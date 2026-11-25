@@ -50,12 +50,10 @@ export function assertWhatIfKnowledge(knowledge: string, now = Date.now()): void
 
 /**
  * The rules a deal is scored on, for which funds. The database decides
- * (compliance.deal_score_plans): rules marked deal_surface cover every fund on
- * the deal, and any other active rule covers the funds with a limit assigned to
- * them. The pro forma panel, the hypo and capacity read the same plan.
- * There is no rule-wide limit: compliance.resolve_threshold skips a fund with
- * no threshold row of its own, so a deal_surface rule only limits the funds
- * that have their own limit for it.
+ * (compliance.deal_score_plans): a rule covers the funds with a limit assigned
+ * to them. A rule marked deal_surface is scored although it is inactive as a
+ * standing rule, and likewise only on funds with a limit. The pro forma panel,
+ * the hypo and capacity read the same plan. There is no rule-wide limit.
  */
 export async function loadDealScorePlans(
   compliance: ComplianceSchema,
