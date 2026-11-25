@@ -645,7 +645,7 @@ export const entityResolvers = {
               validFrom: v.valid_from,
               validTo: v.valid_to,
               confidenceScore: v.confidence_score,
-              receivedAt: v.last_received_at || v.system_from,
+              receivedAt: v.received_at || v.last_received_at || v.system_from,
             };
           }),
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),

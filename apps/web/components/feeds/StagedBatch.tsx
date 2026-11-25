@@ -7,6 +7,10 @@ import { EntityResolutionStep } from '@/components/feeds/EntityResolutionStep';
 import type { ColumnAssignment } from '@/lib/feeds/suggest';
 import type { BatchDetail, BatchSummary } from '@tapestrai/mcp-server/src/feeds/load-batches';
 import type { EntityResolution, EntityResolutionDecision } from '@tapestrai/mcp-server/src/feeds/types';
+import type { LoadJob } from '@/lib/feeds/background-loads';
+
+/** How often a queued stage or promote is looked at while the page waits for it. */
+const FOLLOW_MS = 4000;
 
 export type StageState = 'none' | 'staged' | 'blocked' | 'promoted';
 
@@ -25,7 +29,8 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
  * Stage, check, promote. Staging keeps what the load would do and runs the data
  * quality rules on each record as it would stand. A failing value can be
  * corrected here. Nothing is live until Promote, and a promoted batch can be
- * reverted.
+ * reverted. A large file is staged and promoted by the worker: the page follows
+ * the queued load, and a page opened while it runs picks it up again.
  */
 export function StagedBatch({
   fileId,
@@ -57,12 +62,17 @@ export function StagedBatch({
   const [error, setError] = useState<string | null>(null);
   const [resolutions, setResolutions] = useState<EntityResolution[]>([]);
   const [override, setOverride] = useState('');
+  /** A stage or promote queued for the worker, until it finishes. */
+  const [job, setJob] = useState<LoadJob | null>(null);
   const seenSignal = useRef(stageSignal);
+  const locked = busy !== null || job !== null;
 
   const load = useCallback(async () => {
     try {
-      const data = await call<{ batches: BatchSummary[]; canPromote: boolean }>(`/api/feeds/position-file/${fileId}/stage`);
+      const data = await call<{ batches: BatchSummary[]; canPromote: boolean; load: LoadJob | null }>(`/api/feeds/position-file/${fileId}/stage`);
       setCanPromote(data.canPromote);
+      // A load of this file still running: follow it.
+      setJob(data.load || null);
       const staged = data.batches.find((item) => item.status === 'STAGED');
       setLast(data.batches.find((item) => item.status === 'PROMOTED' || item.status === 'FAILED' || item.status === 'REVERTED') || null);
       if (staged) {
@@ -82,6 +92,7 @@ export function StagedBatch({
     setResolutions([]);
     setError(null);
     setStagedKey('');
+    setJob(null);
     void load();
   }, [load]);
 
@@ -98,12 +109,16 @@ export function StagedBatch({
     setBusy('stage');
     setError(null);
     try {
-      const outcome = await call<{ kind: 'staged' | 'needs_resolution'; batch?: BatchDetail; resolutions?: EntityResolution[]; canPromote: boolean }>(
+      const outcome = await call<{ kind: 'staged' | 'needs_resolution' | 'queued'; batch?: BatchDetail; resolutions?: EntityResolution[]; job?: LoadJob; canPromote: boolean }>(
         `/api/feeds/position-file/${fileId}/stage`,
         { columnMappings: assignments, asOfDate, resolutions: decisions },
       );
       setCanPromote(outcome.canPromote);
-      if (outcome.kind === 'needs_resolution') {
+      if (outcome.kind === 'queued') {
+        setResolutions([]);
+        setJob(outcome.job || null);
+        setStagedKey(mappingKey);
+      } else if (outcome.kind === 'needs_resolution') {
         setResolutions(outcome.resolutions || []);
       } else {
         setResolutions([]);
@@ -128,7 +143,12 @@ export function StagedBatch({
     setBusy(action);
     setError(null);
     try {
-      const data = await call<{ batch: BatchDetail }>(`/api/feeds/batches/${target}`, { action, ...body });
+      const data = await call<{ batch: BatchDetail; job?: LoadJob }>(`/api/feeds/batches/${target}`, { action, ...body });
+      if (data.job) {
+        // Promoted by the worker: the batch stays as it is until the load finishes.
+        setJob(data.job);
+        return;
+      }
       setBatch(data.batch.status === 'STAGED' ? data.batch : null);
       setLast(data.batch.status === 'DISCARDED' ? last : data.batch);
       setOverride('');
@@ -139,6 +159,41 @@ export function StagedBatch({
       setBusy(null);
     }
   }
+
+  useEffect(() => {
+    if (!job || (job.status !== 'QUEUED' && job.status !== 'RUNNING')) return;
+    let stopped = false;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await call<{ job: LoadJob }>(`/api/feeds/jobs/${job.id}`);
+        if (stopped) return;
+        const next = data.job;
+        if (next.status === 'QUEUED' || next.status === 'RUNNING') {
+          setJob(next);
+          return;
+        }
+        setJob(null);
+        if (next.status !== 'SUCCEEDED') {
+          setError(next.errorMessage || `The ${next.jobType === 'load.promote' ? 'promote' : 'staging'} did not finish.`);
+          void load();
+          return;
+        }
+        const resolved = next.result as { kind?: string; resolutions?: EntityResolution[] } | null;
+        if (next.jobType === 'load.stage' && resolved?.kind === 'needs_resolution') {
+          setResolutions(resolved.resolutions || []);
+          return;
+        }
+        await load();
+        if (next.jobType === 'load.promote') onPromoted();
+      } catch (err: any) {
+        if (!stopped) setError(err?.message || 'The load could not be followed');
+      }
+    }, FOLLOW_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [job, load, onPromoted]);
 
   async function correct(valueId: string, value: string, reason: string) {
     if (!batch) return;
@@ -166,14 +221,24 @@ export function StagedBatch({
 
       {error && <p className="load-sub" style={{ color: '#b42318' }}>{error}</p>}
 
+      {job && (
+        <p className="load-sub" role="status" style={{ margin: '0 0 8px' }}>
+          <b>{job.jobType === 'load.promote' ? 'Promoting' : 'Staging and checking'} in the background.</b>{' '}
+          {job.status === 'QUEUED'
+            ? (job.ahead > 0 ? `${count(job.ahead, 'load')} of this client ${job.ahead === 1 ? 'is' : 'are'} ahead of it. ` : 'It starts shortly. ')
+            : `Started ${job.startedAt ? new Date(job.startedAt).toLocaleTimeString() : 'just now'}. `}
+          A large file takes some minutes. You can leave this page; it carries on, and shows here when you come back.
+        </p>
+      )}
+
       {resolutions.length > 0 && (
-        <EntityResolutionStep resolutions={resolutions} applying={busy === 'stage'} onApply={(decisions) => stage(decisions)} />
+        <EntityResolutionStep resolutions={resolutions} applying={busy === 'stage' || job !== null} onApply={(decisions) => stage(decisions)} />
       )}
 
       {!batch && resolutions.length === 0 && (
         <p className="load-sub">
-          <button type="button" className="btn" disabled={!ready || busy !== null} onClick={() => stage()}>
-            {busy === 'stage' ? 'Staging...' : 'Stage and check'}
+          <button type="button" className="btn" disabled={!ready || locked} onClick={() => stage()}>
+            {busy === 'stage' || job?.jobType === 'load.stage' ? 'Staging...' : 'Stage and check'}
           </button>
           {!ready && ' Confirm the mapping and run the review first.'}
         </p>
@@ -184,10 +249,10 @@ export function StagedBatch({
           {stale && (
             <p className="load-sub" style={{ color: '#b54708', margin: 0 }}>
               The mapping or date changed after this was staged.{' '}
-              <button type="button" className="btn" disabled={!ready || busy !== null} onClick={() => stage()}>Stage again</button>
+              <button type="button" className="btn" disabled={!ready || locked} onClick={() => stage()}>Stage again</button>
             </p>
           )}
-          <BatchChecks batch={batch} busy={busy !== null} onCorrect={correct} />
+          <BatchChecks batch={batch} busy={locked} onCorrect={correct} />
 
           {blocking > 0 && canPromote && (
             <label className="load-sub" style={{ display: 'grid', gap: 4, margin: 0 }}>
@@ -200,12 +265,12 @@ export function StagedBatch({
             <button
               type="button"
               className="load-btn"
-              disabled={!canPromote || stale || busy !== null || (blocking > 0 && !override.trim())}
+              disabled={!canPromote || stale || locked || (blocking > 0 && !override.trim())}
               onClick={() => act('promote', { overrideReason: override })}
             >
-              {busy === 'promote' ? 'Promoting...' : 'Promote to live records'}
+              {busy === 'promote' || job?.jobType === 'load.promote' ? 'Promoting...' : 'Promote to live records'}
             </button>
-            <button type="button" className="load-btn sec" disabled={busy !== null} onClick={() => act('discard')}>Discard</button>
+            <button type="button" className="load-btn sec" disabled={locked} onClick={() => act('discard')}>Discard</button>
             {!canPromote && <span className="load-sub">Promoting needs the load.promote permission. Ask a client admin.</span>}
           </span>
         </div>
@@ -224,7 +289,7 @@ export function StagedBatch({
           )}
           {last.drift.length > 0 && <> What was written differs from what was staged: {last.drift.join('; ')}.</>}
           {(last.status === 'PROMOTED' || last.status === 'FAILED') && canPromote && (
-            <>{' '}<ConfirmButton disabled={busy !== null} confirmLabel="Yes, take it back" title="Takes back what this batch wrote. Anything changed since is left alone." onConfirm={() => void act('revert', {}, last.id)}>{busy === 'revert' ? 'Reverting...' : 'Revert this batch'}</ConfirmButton></>
+            <>{' '}<ConfirmButton disabled={locked} confirmLabel="Yes, take it back" title="Takes back what this batch wrote. Anything changed since is left alone." onConfirm={() => void act('revert', {}, last.id)}>{busy === 'revert' ? 'Reverting...' : 'Revert this batch'}</ConfirmButton></>
           )}
         </p>
       )}

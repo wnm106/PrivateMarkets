@@ -56,7 +56,7 @@ export const goldenSourceResolvers = {
         resolutionVersion: data.resolution_version,
         resolvedAt: data.resolved_at,
         competingValues: data.competing_values || [],
-        isStale: receiptIsStale(data.last_received_at || data.system_from, data.source_registry?.source_code),
+        isStale: receiptIsStale(data.received_at || data.last_received_at || data.system_from, data.source_registry?.source_code),
       };
     },
 
@@ -80,7 +80,7 @@ export const goldenSourceResolvers = {
         resolutionVersion: row.resolution_version,
         resolvedAt: row.resolved_at,
         competingValues: row.competing_values || [],
-        isStale: receiptIsStale(row.last_received_at || row.system_from, row.source_registry?.source_code),
+        isStale: receiptIsStale(row.received_at || row.last_received_at || row.system_from, row.source_registry?.source_code),
       }));
     },
 

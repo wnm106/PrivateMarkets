@@ -106,9 +106,19 @@ export async function endGoldenValue(
     .lte('valid_from', input.from)
     .gte('valid_to', input.from);
   if (error) throw new Error(message(error, 'The value could not be read.'));
+  // A row received again since it was written keeps that as a receipt (golden_master.value_receipts).
+  const receipts = new Map<string, string>();
+  const rowIds = ((rows || []) as Array<{ id: string }>).map((row) => row.id);
+  if (rowIds.length) {
+    const { data: kept, error: receiptError } = await supabase.schema('golden_master').from('value_receipts').select('value_id, received_at').in('value_id', rowIds);
+    if (receiptError) throw new Error(message(receiptError, 'The value could not be read.'));
+    for (const receipt of (kept || []) as Array<{ value_id: string; received_at: string }>) receipts.set(receipt.value_id, receipt.received_at);
+  }
 
   let ended = 0;
   for (const row of (rows || []) as Array<Record<string, any>>) {
+    const receivedAt = [row.last_received_at, receipts.get(row.id)].filter(Boolean).sort().pop();
+    if (receivedAt) row.received_at = receivedAt;
     const started = String(row.valid_from).slice(0, 10);
     if (started < input.from) {
       const { error: keepError } = await table().insert({
@@ -133,7 +143,8 @@ export async function endGoldenValue(
         period_grain: row.period_grain ?? null,
         statement_basis: row.statement_basis ?? null,
         load_batch_id: row.load_batch_id ?? null,
-        last_received_at: row.last_received_at ?? null,
+        // The earlier part was received when the row was, receipts included.
+        last_received_at: row.received_at ?? row.last_received_at ?? null,
       });
       if (keepError) throw new Error(message(keepError, 'The earlier value could not be kept.'));
     }

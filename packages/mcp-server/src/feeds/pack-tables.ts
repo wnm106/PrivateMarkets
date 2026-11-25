@@ -19,6 +19,7 @@ import { findStoredMap, headerSignature, proposeLoadIdentity, type LoadMapIdenti
 import { normalizeSourceCode } from './row-context';
 import { describeOrphans, feedMapFromAssignments, orphanColumns, type AssignmentRole, type ColumnAssignment } from './suggest';
 import type { CellLocation, FeedLoadResult, PageSize, TransformKind } from './types';
+import { STORED_FILE_COLUMNS, importRows, saveImportRows } from './import-file-store';
 
 const ROLES: readonly AssignmentRole[] = ['ignore', 'filter', 'as_of', 'source', 'identity', 'name', 'alias', 'attribute', 'parent'];
 const TRANSFORMS: readonly TransformKind[] = ['none', 'trim', 'number', 'percent', 'date', 'uppercase', 'lowercase', 'list', 'replace'];
@@ -141,7 +142,10 @@ interface InstanceRow {
   source_id: string | null;
   map_code: string | null;
   headers: string[] | null;
-  parsed_rows: Record<string, string>[] | null;
+  /** Filled from import-file-store when the file has one table, so tablesOf can show it. */
+  parsed_rows?: Record<string, string>[] | null;
+  file_path?: string | null;
+  rows_stored?: boolean | null;
   column_mappings: ColumnAssignment[] | null;
   tables: StoredTable[] | null;
   table_id: string | null;
@@ -160,12 +164,15 @@ async function readInstance(client: SupabaseClient, id: string, clientId: string
   const row = await client
     .schema('entity_instances')
     .from('import_instances')
-    .select('id, file_name, status, as_of_date, source_code, source_id, map_code, headers, parsed_rows, column_mappings, tables, table_id')
+    .select(`id, file_name, status, as_of_date, source_code, source_id, map_code, headers, column_mappings, tables, table_id, ${STORED_FILE_COLUMNS}`)
     .eq('id', id)
     .eq('client_id', clientId)
     .single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'That file is not stored for this client.');
-  return row.data as InstanceRow;
+  const instance = row.data as InstanceRow;
+  // A file with one table is shown from its own rows, kept where import-file-store keeps them.
+  if (!Array.isArray(instance.tables) || instance.tables.length === 0) instance.parsed_rows = await importRows(client, instance);
+  return instance;
 }
 
 function tablesOf(row: InstanceRow): { tables: StoredTable[]; selectedId: string } {
@@ -302,10 +309,10 @@ export async function loadImportTable(id: string, clientId: string, input: Table
   if (!planned.selected) {
     // The stored map belongs to the table that was selected before. This table gets its own.
     const identity = await identityFor(database, clientId, planned);
+    await saveImportRows(database, clientId, id, planned.table.rows);
     Object.assign(patch, {
       table_id: planned.table.id,
       headers: planned.table.headers,
-      parsed_rows: planned.table.rows,
       row_count: planned.table.rows.length,
       map_code: identity.mapCode,
       map_reuse: null,

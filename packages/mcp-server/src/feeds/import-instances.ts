@@ -44,6 +44,7 @@ import {
 } from './suggest';
 import type { CellLocation, EntityResolution, EntityResolutionDecision, FeedLoadResult, LoadReject, PageSize } from './types';
 import { parseUsDate } from './values';
+import { STORED_FILE_COLUMNS, importFileBytes, importRows, importRowsPage, removeImportFile, saveImportFile, saveImportRows } from './import-file-store';
 import {
   findStoredMap,
   preferOwnMap,
@@ -320,9 +321,7 @@ export async function createImportInstance(
     ...(fileSource ? { source_code: fileSource } : {}),
     file_name: fileName,
     media_type: mediaType,
-    source_base64: bytes.toString('base64'),
     headers: upload.headers,
-    parsed_rows: upload.rows,
     column_mappings: columnMappings,
     as_of_date: suggestedAsOf(columnMappings, upload.rows),
     status: 'READY',
@@ -331,6 +330,16 @@ export async function createImportInstance(
     ...intakeColumns(upload),
   }).select('id').single();
   if (inserted.error || !inserted.data) throw new Error(inserted.error?.message || 'The file could not be stored');
+  // The file and its rows are kept beside the row, a page at a time (import-file-store). If either
+  // cannot be kept, nothing of the upload stays.
+  try {
+    await saveImportFile(client, clientId, inserted.data.id, mediaType, bytes);
+    await saveImportRows(client, clientId, inserted.data.id, upload.rows);
+  } catch (error) {
+    await removeImportFile(client, clientId, inserted.data.id).catch(() => undefined);
+    await client.schema('entity_instances').from('import_instances').delete().eq('id', inserted.data.id).eq('client_id', clientId);
+    throw error;
+  }
   // The tables are what gets mapped. The reading is every page's words, kept so the file is indexed whole
   // (notes and footnotes included) without being sent to the reader a second time.
   if (upload.reading) await saveReading(client, clientId, await sha256Hex(bytes), upload.reading);
@@ -340,13 +349,14 @@ export async function createImportInstance(
 /** Re-read the stored file and replace the column mapping. Load history stays. */
 export async function refreshImportInstance(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
-  const existing = await client.schema('entity_instances').from('import_instances').select('id, file_name, media_type, source_base64, intake_method, tables, table_id').eq('id', id).eq('client_id', clientId).single();
+  const existing = await client.schema('entity_instances').from('import_instances').select(`id, file_name, media_type, intake_method, tables, table_id, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
-  if (!existing.data.source_base64) throw new Error('The original file is not stored, so it cannot be read again.');
   // A document that was read by an outside reader keeps its tables. Reading it again would cost another parse.
   const stored = storedUpload(existing.data);
+  const bytes = stored ? null : await importFileBytes(client, existing.data);
+  if (!stored && !bytes) throw new Error('The original file is not stored, so it cannot be read again.');
   const upload = stored || await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
-    readUpload(existing.data.file_name, existing.data.media_type || '', Buffer.from(existing.data.source_base64, 'base64'), false),
+    readUpload(existing.data.file_name, existing.data.media_type || '', bytes!, false),
   );
   upload.context = { fileName: existing.data.file_name, note: upload.intake?.note };
   const planned = await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
@@ -356,9 +366,9 @@ export async function refreshImportInstance(id: string, clientId: string, client
   const { columnMappings, identity } = planned;
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', identity.sourceCode).maybeSingle();
   if (source.error) throw new Error(source.error.message);
+  await saveImportRows(client, clientId, id, upload.rows);
   const updated = await client.schema('entity_instances').from('import_instances').update({
     headers: upload.headers,
-    parsed_rows: upload.rows,
     column_mappings: columnMappings,
     row_count: upload.rows.length,
     as_of_date: suggestedAsOf(columnMappings, upload.rows),
@@ -370,9 +380,12 @@ export async function refreshImportInstance(id: string, clientId: string, client
   return getImportInstance(id, clientId, client);
 }
 
+/** Every column of an import but the file and its rows, which import-file-store reads where they are kept. */
+const INSTANCE_COLUMNS = `id, client_id, source_id, map_code, file_name, media_type, headers, column_mappings, as_of_date, status, row_count, received_at, started_at, completed_at, result, runs, error_message, map_reuse, source_code, intake_method, intake_note, intake_profile, tables, table_id, document_id, document_note, ${STORED_FILE_COLUMNS}`;
+
 export async function getImportInstance(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
   const mappings = (row.data.column_mappings || []) as ColumnAssignment[];
   const maps = await savedMaps(client, clientId);
@@ -424,10 +437,10 @@ export async function selectImportTable(id: string, clientId: string, tableId: s
   if (planned.artifact) await saveReusableMap(client, clientId, planned.artifact);
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', planned.identity.sourceCode).maybeSingle();
   if (source.error) throw new Error(source.error.message);
+  await saveImportRows(client, clientId, id, chosen.rows);
   const updated = await client.schema('entity_instances').from('import_instances').update({
     table_id: chosen.id,
     headers: chosen.headers,
-    parsed_rows: chosen.rows,
     row_count: chosen.rows.length,
     column_mappings: planned.columnMappings,
     as_of_date: suggestedAsOf(planned.columnMappings, chosen.rows),
@@ -442,10 +455,11 @@ export async function selectImportTable(id: string, clientId: string, tableId: s
 /** The original bytes of an upload, for showing the source document. */
 export async function getImportFile(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<{ fileName: string; mediaType: string; bytes: Buffer }> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('file_name, media_type, source_base64').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(`id, file_name, media_type, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
-  if (!row.data.source_base64) throw new Error('The original file is not stored.');
-  return { fileName: row.data.file_name, mediaType: row.data.media_type || 'application/octet-stream', bytes: Buffer.from(row.data.source_base64, 'base64') };
+  const bytes = await importFileBytes(client, row.data);
+  if (!bytes) throw new Error('The original file is not stored.');
+  return { fileName: row.data.file_name, mediaType: row.data.media_type || 'application/octet-stream', bytes };
 }
 
 export interface ImportLocations {
@@ -477,17 +491,19 @@ export interface ImportRows {
 /** A window of the rows read from the selected table, so a screen can show a value where it sits. */
 export async function getImportRows(id: string, clientId: string, from = 0, count = 40, client: SupabaseClient = useClient()): Promise<ImportRows> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('headers, parsed_rows').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(`id, headers, row_count, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
   const headers = (Array.isArray(row.data.headers) ? row.data.headers : []) as string[];
-  const all = (Array.isArray(row.data.parsed_rows) ? row.data.parsed_rows : []) as Record<string, string>[];
   const size = Math.min(200, Math.max(1, Math.trunc(count) || 40));
-  const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, all.length - 1));
+  const known = Number(row.data.row_count || 0);
+  const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, known - 1));
+  // Only the window is read, not the whole file.
+  const page = await importRowsPage(client, row.data, start, size);
   return {
     headers,
     from: start,
-    rowCount: all.length,
-    rows: all.slice(start, start + size).map((cells) => Object.fromEntries(headers.map((header) => [header, String(cells[header] ?? '').slice(0, 200)]))),
+    rowCount: page.total,
+    rows: page.rows.map((cells) => Object.fromEntries(headers.map((header) => [header, String(cells[header] ?? '').slice(0, 200)]))),
   };
 }
 
@@ -575,7 +591,7 @@ export async function processImportInstance(
   const actorId = options.actorId ?? batch?.userId ?? null;
   const db = client || useClient();
   assertLocalSupabase(db);
-  const existing = await db.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const existing = await db.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
   const mappings = columnMappings || (existing.data.column_mappings as ColumnAssignment[]);
   const asOf = asOfDate || existing.data.as_of_date;
@@ -647,7 +663,7 @@ export async function processImportInstance(
     try {
       result = await executeParsedFeed(map, existing.data.file_name, {
         headers: existing.data.headers || [],
-        rows: applyCellEdits(existing.data.parsed_rows || [], batch?.cellEdits),
+        rows: applyCellEdits(await importRows(db, existing.data), batch?.cellEdits),
         locations: located?.locations,
         pages: located?.pages,
       }, asOf, db, clientId, cleanSource(existing.data.source_code) || undefined, {
@@ -720,7 +736,7 @@ export async function previewImportInstance(
 ): Promise<FeedLoadResult> {
   const db = client || useClient();
   assertLocalSupabase(db);
-  const existing = await db.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const existing = await db.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
   const mappings = columnMappings || (existing.data.column_mappings as ColumnAssignment[]);
   const asOf = asOfDate || existing.data.as_of_date;
@@ -746,7 +762,7 @@ export async function previewImportInstance(
   return executeParsedFeed(
     map,
     existing.data.file_name,
-    { headers: existing.data.headers || [], rows: applyCellEdits(existing.data.parsed_rows || [], extra.cellEdits), locations: located?.locations, pages: located?.pages },
+    { headers: existing.data.headers || [], rows: applyCellEdits(await importRows(db, existing.data), extra.cellEdits), locations: located?.locations, pages: located?.pages },
     asOf,
     db,
     clientId,
