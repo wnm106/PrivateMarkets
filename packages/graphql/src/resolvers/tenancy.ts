@@ -120,6 +120,8 @@ export const tenancyResolvers = {
         id: context.user.id,
         email: context.user.email,
         displayName: profile?.display_name ?? null,
+        chatVoice: profile?.chat_voice ?? 'business',
+        chatInstructions: profile?.chat_instructions ?? null,
         isTenantAdmin,
         canAccessAdmin: access.canAccessAdmin,
         canManageEntityAccess: access.canManageEntityAccess,
@@ -529,17 +531,28 @@ export const tenancyResolvers = {
       }
     },
 
-    updateProfile: async (_: any, args: { input: { displayName?: string } }, context: Context) => {
+    updateProfile: async (_: any, args: { input: { displayName?: string; chatVoice?: string; chatInstructions?: string | null } }, context: Context) => {
       try {
         if (!context.user) {
           return { success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
         }
-        if (args.input.displayName === undefined) {
+        const { displayName, chatVoice, chatInstructions } = args.input;
+        if (displayName === undefined && chatVoice === undefined && chatInstructions === undefined) {
           return { success: false, errors: [{ field: 'general', message: 'No fields to update', code: 'NO_CHANGES' }] };
         }
+        if (chatVoice !== undefined && !['business', 'steward', 'technical'].includes(chatVoice)) {
+          return { success: false, errors: [{ field: 'chatVoice', message: 'Voice must be business, steward or technical', code: 'INVALID_VOICE' }] };
+        }
+        if (chatInstructions && chatInstructions.length > 2000) {
+          return { success: false, errors: [{ field: 'chatInstructions', message: 'Chat instructions can be at most 2000 characters', code: 'TOO_LONG' }] };
+        }
+        const changes: Record<string, unknown> = {};
+        if (displayName !== undefined) changes.display_name = displayName.trim() || null;
+        if (chatVoice !== undefined) changes.chat_voice = chatVoice;
+        if (chatInstructions !== undefined) changes.chat_instructions = chatInstructions?.trim() || null;
         const { data: profile, error } = await tn(context)
           .from('profiles')
-          .update({ display_name: args.input.displayName.trim() || null })
+          .update(changes)
           .eq('id', context.user.id)
           .select('*')
           .maybeSingle();
@@ -557,6 +570,8 @@ export const tenancyResolvers = {
           id: context.user.id,
           email: context.user.email,
           displayName: profile.display_name ?? null,
+          chatVoice: profile.chat_voice ?? 'business',
+          chatInstructions: profile.chat_instructions ?? null,
           isTenantAdmin,
           canAccessAdmin: access.canAccessAdmin,
           canManageEntityAccess: access.canManageEntityAccess,

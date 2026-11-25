@@ -152,6 +152,8 @@ type AttributeDefinition {
   catalogIsVisible: Boolean!
   # True when the client this session is working in hides the field.
   hiddenForClient: Boolean!
+  # The catalog's own name. attributeName is what the client this session is working in calls the field.
+  catalogName: String!
   
   # Aggregation and precision
   aggregationType: String
@@ -1134,6 +1136,9 @@ type DeleteComplianceThresholdResult {
 type DealComplianceScore {
   rules: [ComplianceFundRule!]!
   results: [ComplianceEvaluationResult!]!
+  # The results that count one of this deal's positions: the rules the deal moves.
+  # The other results are the fund as it stands, which the deal does not change.
+  dealResultIds: [ID!]!
   errors: [MutationError!]!
 }
 
@@ -1969,6 +1974,10 @@ type DomainTypeRecord {
   domainName: String!
   # The catalog's own name. Edit screens write this one.
   catalogName: String!
+  # The catalog's own flag. isActive is also false when the client this session is working in turned the type off.
+  catalogIsActive: Boolean!
+  # True when the client this session is working in turned the type off.
+  hiddenForClient: Boolean!
   description: String
   isActive: Boolean!
   createdAt: DateTime!
@@ -2024,10 +2033,76 @@ type ClientCatalogSettings {
   fields: [ClientCatalogField!]!
 }
 
-type ClientCatalogResult {
+# One field in a client's catalog tree.
+type ClientCatalogTreeField {
+  attributeId: ID!
+  attributeCode: String!
+  catalogName: String!
+  # What the client calls the field, when it has its own name.
+  displayName: String
+  sectionName: String!
+  sortOrder: Int!
+  isRequired: Boolean!
+  isDerived: Boolean!
+  # False when the catalog hides the field for every client.
+  catalogIsVisible: Boolean!
+  # True when this client hides it.
+  hidden: Boolean!
+}
+
+type ClientCatalogTreeSection {
+  sectionName: String!
+  displayOrder: Int!
+}
+
+# One entity type in a client's catalog tree. The whole-tree list leaves
+# sections and fields out (fieldsLoaded false); clientCatalogType returns them.
+type ClientCatalogTreeType {
+  domainCode: String!
+  catalogName: String!
+  displayName: String
+  # The client turned the whole type off.
+  hidden: Boolean!
+  catalogIsActive: Boolean!
+  clientOwned: Boolean!
+  # False when a curated client's modules do not include the type.
+  inModules: Boolean!
+  groupCode: String
+  groupName: String
+  groupOrder: Int!
+  displayOrder: Int!
+  parentDomainCode: String
+  fieldCount: Int!
+  hiddenFieldCount: Int!
+  renamedFieldCount: Int!
+  fieldsLoaded: Boolean!
+  aliases: [ClientTypeAlias!]!
+  sections: [ClientCatalogTreeSection!]!
+  fields: [ClientCatalogTreeField!]!
+}
+
+# One client's catalog: every entity type it can have, what it calls each,
+# and what it turned off.
+type ClientCatalogTree {
+  clientId: ID!
+  clientName: String
+  canEdit: Boolean!
+  # True when the caller's own session is working in this client.
+  sessionClient: Boolean!
+  types: [ClientCatalogTreeType!]!
+}
+
+type ClientCatalogTypeResult {
   success: Boolean!
   errors: [MutationError!]!
-  settings: ClientCatalogSettings
+  type: ClientCatalogTreeType
+}
+
+# The one client this session is working in. clientId is null when there is none or several.
+type SessionCatalogClient {
+  clientId: ID
+  clientName: String
+  canEdit: Boolean!
 }
 
 # Active-record count for one entity type. Counted from master entities,
@@ -2357,6 +2432,10 @@ type Me {
   id: ID!
   email: String
   displayName: String
+  # How the assistant words answers: business, steward or technical.
+  chatVoice: String!
+  # The person's own notes to the assistant.
+  chatInstructions: String
   isTenantAdmin: Boolean!
   # True for tenant admins and for client members who manage users, roles, or entity access.
   canAccessAdmin: Boolean!
@@ -2389,6 +2468,8 @@ type UpdateProfileResult {
 
 input UpdateProfileInput {
   displayName: String
+  chatVoice: String
+  chatInstructions: String
 }
 
 type MutationResult {
@@ -3389,8 +3470,14 @@ type Query {
   
   # Metadata queries
   domainTypes: [DomainTypeRecord!]!
-  # What the client this session is working in calls an entity type, and the fields it hides.
+  # One client's catalog as a tree, without each type's fields.
+  clientCatalogTree(clientId: ID!): ClientCatalogTree!
+  # One entity type of a client's tree, with its sections and fields.
+  clientCatalogType(clientId: ID!, domainCode: String!): ClientCatalogTreeType
+  # For the client this session is working in: one entity type's fields with how many records hold a value.
   clientCatalogSettings(domainCode: String!): ClientCatalogSettings!
+  # The one client this session is working in, for a screen that edits that client's own names.
+  sessionCatalogClient: SessionCatalogClient!
   domainGroups: [DomainGroup!]!
   domainRecordCounts: [DomainRecordCount!]!
   """
@@ -3675,14 +3762,18 @@ type Mutation {
   createDomainType(input: CreateDomainTypeInput!): CreateDomainTypeResult!
   createDomainGroup(input: CreateDomainGroupInput!): CreateDomainGroupResult!
   updateDomainType(input: UpdateDomainTypeInput!): UpdateDomainTypeResult!
-  # Set what the session's client calls an entity type. A blank name clears it.
-  setClientEntityTypeName(domainCode: String!, displayName: String): ClientCatalogResult!
-  # Hide or show fields for the session's client. A required field cannot be hidden.
-  setClientFieldsHidden(domainCode: String!, attributeIds: [ID!]!, hidden: Boolean!): ClientCatalogResult!
-  # Add a word the session's client uses for an entity type. Import mapping and search match on it.
-  addClientEntityTypeAlias(domainCode: String!, label: String!): ClientCatalogResult!
-  # Remove one of the session client's own words. A shared alias is not touched.
-  removeClientEntityTypeAlias(domainCode: String!, aliasId: ID!): ClientCatalogResult!
+  # Turn a whole entity type off or on for a client. Its records stay stored.
+  setClientTypeHidden(clientId: ID!, domainCode: String!, hidden: Boolean!): ClientCatalogTypeResult!
+  # Hide or show fields of one entity type for a client. A required field cannot be hidden.
+  setClientFieldsHidden(clientId: ID!, domainCode: String!, attributeIds: [ID!]!, hidden: Boolean!): ClientCatalogTypeResult!
+  # Set what a client calls an entity type. A blank name clears it.
+  setClientTypeName(clientId: ID!, domainCode: String!, displayName: String): ClientCatalogTypeResult!
+  # Add a word a client uses for an entity type. Import mapping and search match on it.
+  addClientTypeWord(clientId: ID!, domainCode: String!, label: String!): ClientCatalogTypeResult!
+  # Remove one of a client's own words. A shared alias is not touched.
+  removeClientTypeWord(clientId: ID!, domainCode: String!, aliasId: ID!): ClientCatalogTypeResult!
+  # Set what the client this session is working in calls a field. A blank name clears it.
+  setClientFieldName(attributeId: ID!, displayName: String): MutationResult!
   deleteDomainType(id: ID!): DeleteDomainTypeResult!
   createAttribute(input: CreateAttributeInput!): CreateAttributeResult!
   updateAttributeDefinition(input: UpdateAttributeDefinitionInput!): UpdateAttributeDefinitionResult!

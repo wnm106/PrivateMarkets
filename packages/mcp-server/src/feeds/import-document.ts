@@ -6,6 +6,7 @@ import { assertLocalSupabase, localSupabase } from './feed-loader';
 import { llamaParseConfigured, readWithLlamaParse } from './llama-parse';
 import { couldBeName, rankHits, type EntityLookup, type StoredHit } from './entity-values';
 import type { ColumnAssignment } from './suggest';
+import { fileFit, poorFitShare, proposeRecordType, type FileFit, type RecordTypeProposal } from './record-type-fit';
 import { importFileBytes, importRows, type StoredFileRow } from './import-file-store';
 
 /**
@@ -91,6 +92,10 @@ export interface FileUnderstanding {
   documentTypes: { code: string; name: string }[];
   /** Whether the original can be shown as a page: a PDF or a picture. */
   viewable: boolean;
+  /** How many of the file's columns found somewhere to go. */
+  fit: FileFit;
+  /** Set when the file fits poorly: a record type made from its own columns, for a person to accept or change. */
+  newRecordType: RecordTypeProposal | null;
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -605,6 +610,8 @@ export async function understandImportFile(id: string, clientId: string, client?
     matches = (found.data || []).map((row: any) => ({ id: row.id, code: row.entity_code, name: row.entity_name, domainCode: row.domain_code }));
   }
 
+  const fit = fileFit(mappings, { poorShare: poorFitShare() });
+
   let document: FileUnderstanding['document'] = null;
   if (file.document_id) {
     const got = await db.rpc('document_get', { p_id: file.document_id });
@@ -646,6 +653,15 @@ export async function understandImportFile(id: string, clientId: string, client?
     documentNote: file.document_note || null,
     documentTypes: (await documentTypes(db, clientId).catch(() => [])).map(({ code, name }) => ({ code, name })),
     viewable: /\.(pdf|png|jpe?g)$/i.test(String(file.file_name)),
+    fit,
+    newRecordType: fit.poor
+      ? proposeRecordType(mappings, {
+          fileName: String(file.file_name),
+          // One of several tables is named for what it holds. A file with one table is named by the file.
+          tableName: tables.length > 1 ? tables.find((table) => table.id === selectedId)?.name : null,
+          rowCount: Number(file.row_count) || 0,
+        })
+      : null,
   };
 }
 

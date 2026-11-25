@@ -349,6 +349,7 @@ export function EntityAttributeTable({
   onSelect,
   entityIds,
   embedded = false,
+  fillHeight = false,
   publishAs,
   publishLabel,
 }: {
@@ -370,6 +371,8 @@ export function EntityAttributeTable({
   entityIds?: readonly string[];
   /** Stacked section: no register chrome, sized to the rows. */
   embedded?: boolean;
+  /** When embedded and long, grow to the height of the window instead of a fixed 520px. */
+  fillHeight?: boolean;
 }) {
   const router = useRouter();
   const inspect = useAttributeInspect();
@@ -692,7 +695,8 @@ export function EntityAttributeTable({
   const shown = rows.length;
   const scopeOnly = scopedIds != null && filters.every((filter) => filter.field === 'entity_id' && filter.op === 'in');
   const embeddedAuto = embedded && !(loading && rows.length === 0) && rows.length <= 12;
-  const embeddedHeight = rows.length > 12 ? 520 : 240;
+  // A grid that fills its page takes the rest of the window. Others keep a fixed height.
+  const embeddedHeight = rows.length > 12 ? (fillHeight ? 'max(360px, calc(100vh - 190px))' : 520) : 240;
 
   const gridActions = useRef({ domainKey });
   gridActions.current = { domainKey };

@@ -6,16 +6,18 @@ import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/gra
 import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
 import { IcMemo, MEMO_TAB } from './IcMemo';
-import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, useDealComplianceScore } from './DealCompliance';
+import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, proFormaStory, resultKey, useDealComplianceScore } from './DealCompliance';
 import { DealHypoPanel, HYPO_HOW_TO_READ, hypoTabData, useDealHypo } from './DealHypo';
 import { CapacityRules, formatReading } from './CapacityRules';
-import { standingsForFund, type CapacityReading } from '@/lib/capacity-view';
+import { fundBans, standingsForFund, tightestRoom, type CapacityReading } from '@/lib/capacity-view';
 import { DealSyndicate, SYNDICATE_TAB } from './DealSyndicate';
 import { CLOSING_TAB, DealClosing } from './DealClosing';
 import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
-import { DEAL_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
+import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
+import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
+import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, isOmitted, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { certifyBlockedBy, type Figures } from '@/lib/certification';
@@ -46,6 +48,11 @@ export function allocationFigures(preview: { allocated: number; unallocated: num
 }
 import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
 
+/** Keys of the rules a fund's capacity list shows, so the pro forma does not list them twice. */
+function sizedKeys(fundId: string, readings: CapacityReading[], rows: Parameters<typeof standingsForFund>[2]): Set<string> {
+  return new Set(standingsForFund(fundId, readings, rows).map((item) => resultKey(item.reading.fundId, item.reading.ruleCode, item.reading.groupValue)));
+}
+
 /** Each deal tab the page can show, as the assistant is told of it before it loads. */
 const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
   memo: MEMO_TAB,
@@ -55,7 +62,12 @@ const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
   financials: FINANCIALS_TAB,
   performance: PERFORMANCE_TAB,
   compliance: COMPLIANCE_TAB,
+  collateral: COLLATERAL_TAB,
+  borrowingBase: BORROWING_BASE_TAB,
 };
+
+/** The tabs every deal has, for when the surface has not resolved. A conditional tab waits for it. */
+const FALLBACK_KEYS = [...DEAL_PANEL_KEYS].filter((key) => !DEAL_CONDITIONAL_PANEL_KEYS.has(key));
 
 const REASONS = [
   ['LIQ', 'Liquidity or reserve constraint'],
@@ -320,7 +332,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ fundId: string; trancheId: string; amount: string; reason: string; note: string; type: 'override' | 'exclude' } | null>(null);
-  const [tab, setTab] = useState<'capital' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance'>('capital');
+  const [tab, setTab] = useState<'capital' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance' | 'collateral' | 'borrowingBase'>('capital');
   // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
   const [scoreBaseline, setScoreBaseline] = useState<string | null>(null);
   const scoreNow = `${JSON.stringify(holds)}|${JSON.stringify(adjustments)}`;
@@ -343,14 +355,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const warmKeys = useMemo(() => {
     if (!releaseTabs) return [];
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key !== 'capital');
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital');
   }, [live.pages, releaseTabs]);
   const warmed = useWarmTabs(warmKeys, tab);
   // Every tab is published from the start, as not loaded (docs/SURFACE_TABS.md rule 4).
   // Each tab's own entry replaces its placeholder once it has loaded.
   const shownKeys = useMemo(() => {
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key in DEAL_TAB_INFO);
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key in DEAL_TAB_INFO);
   }, [live.pages]);
   usePublishTabs(useMemo(
     () => Object.fromEntries(shownKeys.map((key) => [key, { ...DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
@@ -578,6 +590,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     servicing: 'Servicing',
     financials: 'Financials',
     performance: 'Performance',
+    collateral: 'Collateral',
+    borrowingBase: 'Borrowing base',
   } as const)[tab];
   usePublishViewContext({
     activity: 'viewing',
@@ -608,7 +622,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   usePublishTab('capital', {
     label: 'Capital',
     purpose: 'How the deal\'s hold is allocated across our funds, by tranche: the allocation grid, liquidity and the portfolio detail.',
-    howToRead: 'This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. A full test of every rule is the Compliance tab\'s Hypo run.',
+    howToRead: 'This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run.',
     data: preview ? {
     certification: scope.certification
       ? {
@@ -644,18 +658,44 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         room: item.reading.room,
         allocatedHere: item.used,
         status: item.label,
+        subPortfolioOnly: item.sleeveOnly,
       }));
+      const tightest = (fundId: string) => {
+        const standings = standingsForFund(fundId, preview.capacities || [], preview.rows);
+        const top = tightestRoom(standings, tranches.map((tranche) => tranche.id));
+        return {
+          roomBeforeAllocation: top ? top.room : null,
+          allocatedHere: top ? top.used : null,
+          leftAfterAllocation: top ? top.left : null,
+          rule: top?.standing.reading.ruleName || null,
+          group: top?.standing.reading.groupValue || null,
+          heldBy: top?.standing.ownerId ? preview.rows.find((other) => other.fundId === top.standing.ownerId)?.fundName || null : null,
+          countsOnly: top?.partialTrancheIds ? top.partialTrancheIds.map((id) => tranches.find((tranche) => tranche.id === id)?.name || id) : null,
+          trancheCaps: (top?.trancheCaps || []).map((cap) => ({
+            tranches: (cap.partialTrancheIds || []).map((id) => tranches.find((tranche) => tranche.id === id)?.name || id),
+            atMost: cap.room,
+            allocatedHere: cap.used,
+            left: cap.left,
+            rule: cap.standing.reading.ruleName,
+          })),
+          notPermitted: fundBans(standings).map((item) => item.reading.groupValue || item.reading.ruleName),
+        };
+      };
       return {
         portfolio: row.fundName,
         availableCapital: row.availableCapital,
         total: row.total,
+        tightestHeadroom: tightest(row.fundId),
         complianceRules: rules(row.fundId),
+        proForma: proFormaStory(row.fundId, complianceFunds, complianceScore.board, sizedKeys(row.fundId, preview.capacities || [], preview.rows)),
         tranches: cells(row),
         subPortfolios: preview.rows.filter((item) => item.parentFundId === row.fundId).map((item) => ({
           subPortfolio: item.fundName,
           availableCapital: item.availableCapital,
           total: item.total,
+          tightestHeadroom: tightest(item.fundId),
           complianceRules: rules(item.fundId),
+          proForma: proFormaStory(item.fundId, complianceFunds, complianceScore.board, sizedKeys(item.fundId, preview.capacities || [], preview.rows)),
           tranches: cells(item),
         })),
       };
@@ -732,7 +772,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
           { slotCode: 'SERVICING', slotName: 'Servicing', status: 'RENDERED', decision: '', panelKey: 'servicing' },
           { slotCode: 'FINANCIALS', slotName: 'Financials', status: 'RENDERED', decision: '', panelKey: 'financials' },
           { slotCode: 'PERFORMANCE', slotName: 'Performance', status: 'RENDERED', decision: '', panelKey: 'performance' },
-        ]).map((page) => {
+        ]).filter((page) => !isOmitted(page)).map((page) => {
           const key = mountedPanel(page, DEAL_PANEL_KEYS);
           const open = Boolean(key);
           return (
@@ -797,6 +837,18 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             tranches={preview.tranches}
             rows={preview.rows}
           />
+        </div>
+      )}
+
+      {warmed.has('collateral') && preview && (
+        <div hidden={tab !== 'collateral'}>
+          <DealCollateral dealId={dealId} dealName={title} />
+        </div>
+      )}
+
+      {warmed.has('borrowingBase') && preview && (
+        <div hidden={tab !== 'borrowingBase'}>
+          <DealBorrowingBase dealId={dealId} dealName={title} />
         </div>
       )}
 
@@ -1240,6 +1292,8 @@ function FundPanel({
 }) {
   const sleeve = row.level === 'SLEEVE';
   const share = allocated ? row.total / allocated : 0;
+  // The rules the capacity list already shows with their figure now and with the deal.
+  const sized = sizedKeys(row.fundId, readings, rows);
   const used = row.availableCapital ? row.total / row.availableCapital : 0;
   const liquidity = limitStatus(row.total, row.availableCapital);
 
@@ -1354,12 +1408,14 @@ function FundPanel({
         <div className={`da-gauge ${liquidity.kind}`}><i style={{ width: `${Math.min(100, liquidity.ratio * 100)}%` }} /></div>
       </section>
       <section>
-        <h4>Compliance capacity</h4>
-        <CapacityRules fundId={row.fundId} readings={readings} rows={rows} onOpenHypo={onOpenHypo} />
+        <h4>Compliance with this allocation</h4>
+        <CapacityRules fundId={row.fundId} readings={readings} rows={rows} tranches={tranches} onOpenHypo={onOpenHypo}>
+          <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} part="moved" sized={sized} />
+        </CapacityRules>
       </section>
       <section>
-        <h4>Compliance rules, pro forma</h4>
-        <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} />
+        <h4>Already outside the limit, not changed by this deal</h4>
+        <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} part="outside" />
       </section>
     </>
   );

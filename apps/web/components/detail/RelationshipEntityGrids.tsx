@@ -19,6 +19,7 @@ export function RelationshipEntityGrids({
   asOfDate?: string;
 }) {
   const [names, setNames] = useState<Record<string, string> | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const pending = useMemo(
     () => relationshipGrids(parents, children, entityId),
     [parents, children, entityId],
@@ -60,39 +61,74 @@ export function RelationshipEntityGrids({
     );
   }
 
-  const repeated = new Set<string>();
-  const seen = new Set<string>();
-  for (const grid of grids) {
-    if (seen.has(grid.domainCode)) repeated.add(grid.domainCode);
-    seen.add(grid.domainCode);
-  }
+  const keyOf = (grid: { side: string; domainCode: string }) => `${grid.side}:${grid.domainCode}`;
+  const nameOf = (code: string) => names[code] || domainLabel(code);
+  const active = grids.find((grid) => keyOf(grid) === selected) || grids[0];
+  const sides = [
+    { side: 'parent' as const, title: 'Parents', hint: 'Records this one belongs to' },
+    { side: 'child' as const, title: 'Children', hint: 'Records that belong to this one' },
+  ].map((group) => {
+    const items = grids.filter((grid) => grid.side === group.side);
+    return { ...group, items, total: items.reduce((sum, grid) => sum + grid.entityIds.length, 0) };
+  }).filter((group) => group.items.length > 0);
 
   return (
-    <div className="relationship-grids">
-      {grids.map((grid) => {
-        const name = names[grid.domainCode] || domainLabel(grid.domainCode);
-        return (
-          <section key={`${grid.side}:${grid.domainCode}`} className="field-section" aria-label={name}>
+    <div className="relationship-split">
+      <nav className="relationship-tree" aria-label="Relationships">
+        {sides.map((group) => (
+          <div key={group.side} className="relationship-tree-group" role="group" aria-label={group.title}>
+            <div className="relationship-tree-head" title={group.hint}>
+              <span>{group.title}</span>
+              <span
+                className="relationship-tree-count"
+                data-derived={`Number of ${group.title.toLowerCase()} records: the linked records of every type listed under ${group.title}, added together.`}
+                title={`${group.total} linked records across ${group.items.length} types`}
+              >{group.total}</span>
+            </div>
+            {group.items.map((grid) => {
+              const isActive = active && keyOf(grid) === keyOf(active);
+              return (
+                <button
+                  key={keyOf(grid)}
+                  type="button"
+                  className={`relationship-tree-item${isActive ? ' active' : ''}`}
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => setSelected(keyOf(grid))}
+                >
+                  <span className="relationship-tree-name">{nameOf(grid.domainCode)}</span>
+                  <span
+                    className="relationship-tree-count"
+                    data-derived={`Number of ${nameOf(grid.domainCode)} records linked to this record as ${group.side === 'parent' ? 'parents' : 'children'}.`}
+                    title={`${grid.entityIds.length} ${nameOf(grid.domainCode)} records`}
+                  >{grid.entityIds.length}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+      <div className="relationship-grids">
+        {active && (
+          <section key={keyOf(active)} className="field-section" aria-label={nameOf(active.domainCode)}>
             <div className="field-section-head">
               <div className="field-section-name">
-                {name}
-                {repeated.has(grid.domainCode) && (
-                  <span className="relationship-grid-side">{grid.side === 'parent' ? 'From' : 'To'}</span>
-                )}
+                {nameOf(active.domainCode)}
+                <span className="relationship-grid-side">{active.side === 'parent' ? 'Parent' : 'Child'}</span>
               </div>
-              <div className="field-section-count">{grid.entityIds.length}</div>
+              <div className="field-section-count">{active.entityIds.length}</div>
             </div>
             <EntityAttributeTable
-              domainCode={grid.domainCode}
-              domainKey={domainHref(grid.domainCode).replace(/^\//, '')}
+              domainCode={active.domainCode}
+              domainKey={domainHref(active.domainCode).replace(/^\//, '')}
               asOfDate={asOfDate}
-              entityIds={grid.entityIds}
+              entityIds={active.entityIds}
               embedded
-              emptyMessage={`No ${name} records.`}
+              fillHeight
+              emptyMessage={`No ${nameOf(active.domainCode)} records.`}
             />
           </section>
-        );
-      })}
+        )}
+      </div>
     </div>
   );
 }

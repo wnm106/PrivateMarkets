@@ -379,6 +379,10 @@ type DomainTypeRecord {
   domainName: String!
   # The catalog's own name. Edit screens write this one.
   catalogName: String!
+  # The catalog's own flag. isActive is also false when the client this session is working in turned the type off.
+  catalogIsActive: Boolean!
+  # True when the client this session is working in turned the type off.
+  hiddenForClient: Boolean!
   description: String
   isActive: Boolean!
   createdAt: DateTime!

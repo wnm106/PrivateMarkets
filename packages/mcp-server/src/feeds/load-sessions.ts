@@ -74,10 +74,12 @@ async function specialistCatalog(client: SupabaseClient, clientId: string): Prom
     .filter((map) => map && map.mapCode && Array.isArray(map.domains));
   const labels = aliasLabelsByAttribute(words);
   const hidden = new Set(words.hiddenAttributeIds);
+  const typesOff = new Set(words.hiddenDomainCodes);
   return {
     attributes: (attributes.data || []).map((row: any) => ({
       attributeCode: row.attribute_code,
-      attributeName: row.attribute_name,
+      // The client's own name for the field, where it has one. The catalog name stays one of its words.
+      attributeName: words.attributeLabels[row.id] || row.attribute_name,
       dataType: row.data_type,
       domainCode: row.domain_code,
       referenceListCode: row.reference_list_code,
@@ -85,7 +87,10 @@ async function specialistCatalog(client: SupabaseClient, clientId: string): Prom
       ...(hidden.has(row.id) ? { hiddenForClient: true } : {}),
     })),
     // A type goes by the name this client gives it; its catalog name stays one of its aliases.
-    domains: (domains.data || []).map((row: any) => ({ code: row.domain_code, name: words.labels[row.domain_code] || row.domain_name })),
+    // An entity type the client turned off is not offered as something to load into.
+    domains: (domains.data || [])
+      .filter((row: any) => !typesOff.has(row.domain_code))
+      .map((row: any) => ({ code: row.domain_code, name: words.labels[row.domain_code] || row.domain_name })),
     domainAliases: words.domainAliases.map((alias) => ({ domainCode: alias.domainCode, aliasLabel: alias.aliasLabel })),
     nameAliases: words.nameAliases,
     sources: (sources.data || []).map((row: any) => ({ code: row.source_code, name: row.source_name })),

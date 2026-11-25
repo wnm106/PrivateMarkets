@@ -32,22 +32,29 @@ type CatalogCounts = {
 };
 
 const catalogCountCache = new WeakMap<object, Promise<CatalogCounts>>();
-const catalogNameCache = new WeakMap<object, Promise<Map<string, string>>>();
+interface CatalogType {
+  name: string;
+  isActive: boolean;
+}
+
+const catalogNameCache = new WeakMap<object, Promise<Map<string, CatalogType>>>();
 
 /**
- * The catalog's own name for every entity type, read once per request from the
- * catalog table. The public view's name is what the session's client calls the type.
+ * The catalog's own name and active flag for every entity type, read once per
+ * request from the catalog table. The public view's name is what the session's
+ * client calls the type, and its flag is false for a type that client turned off.
  */
-function catalogNames(context: Context): Promise<Map<string, string>> {
+function catalogNames(context: Context): Promise<Map<string, CatalogType>> {
   const cached = catalogNameCache.get(context);
   if (cached) return cached;
   const pending = (async () => {
     const { data, error } = await context.supabase
       .schema('metadata_register')
       .from('domain_types')
-      .select('domain_code, domain_name');
+      .select('domain_code, domain_name, is_active');
     if (error) throw error;
-    return new Map((data || []).map((row: { domain_code: string; domain_name: string }) => [row.domain_code, row.domain_name]));
+    return new Map((data || []).map((row: { domain_code: string; domain_name: string; is_active: boolean | null }) =>
+      [row.domain_code, { name: row.domain_name, isActive: row.is_active !== false }]));
   })();
   catalogNameCache.set(context, pending);
   return pending;
@@ -1095,7 +1102,9 @@ export const entityResolvers = {
             .reduce((max, row) => Math.max(max, Number(row.display_group) || 0), 0);
           displayGroup = highest + 10;
         }
+        // The catalog table: the public view's attribute_name is what the session's client calls the field.
         const { data, error } = await context.supabase
+          .schema('metadata_register')
           .from('attribute_register')
           .insert({
             attribute_code: input.attributeCode,
@@ -1929,7 +1938,15 @@ export const entityResolvers = {
   DomainTypeRecord: {
     catalogName: async (parent: { domainCode: string; domainName: string }, _: unknown, context: Context) => {
       const names = await catalogNames(context);
-      return names.get(parent.domainCode) ?? parent.domainName;
+      return names.get(parent.domainCode)?.name ?? parent.domainName;
+    },
+    catalogIsActive: async (parent: { domainCode: string; isActive: boolean }, _: unknown, context: Context) => {
+      const names = await catalogNames(context);
+      return names.get(parent.domainCode)?.isActive ?? parent.isActive !== false;
+    },
+    hiddenForClient: async (parent: { domainCode: string; isActive: boolean }, _: unknown, context: Context) => {
+      const names = await catalogNames(context);
+      return (names.get(parent.domainCode)?.isActive ?? true) && parent.isActive === false;
     },
     ownedAttributeCount: async (parent: { domainCode: string }, _: unknown, context: Context) => {
       const counts = await catalogCounts(context);

@@ -231,3 +231,19 @@ A dry run on the hosted project on 2026-11-24 applied both migrations in one tra
 It was applied the same way, straight after the first. Afterwards a signed-in member read the same 90 shared aliases as before (10 for entity types, 10 for record names, 70 for fields), with no client alias stored, and the import screen's catalog returned the same 2,344 targets through the new reader.
 
 This one has no order to keep with the app. The app reads the words through one loader that falls back to the three tables when the function is missing, so it works before and after.
+
+## Applied on 2026-11-25: 20261124140000_client_catalog_tree
+
+A client's catalog managed as a tree, an entity type turned off for one client, and a client's own name for a field ([ALIASES.md](ALIASES.md), "Per client"). It adds `client_domain_settings.is_hidden` and `client_attribute_settings.display_name`, replaces the views `public.domain_types` and `public.attribute_register` and the functions `get_attributes_with_aggregation`, `alias_words` and `reporting.field_meta`, and adds `public.client_catalog_tree` and the `public.client_set_*` functions that change one named client. No record changes. It goes after `20261124130000_client_aliases`.
+
+A dry run on the hosted project on 2026-11-24, in a transaction that rolled back, applied it and checked it as a member of one client, as staff simulating a client, and as the service role. The whole tree for a client was 27 KB and one entity type with its fields 13 KB. A grid column heading costs about one millisecond more per column, for the lookup of the client's field name.
+
+A second rolled-back dry run on 2026-11-25 matched the first. The first apply that day failed to connect ("password authentication failed for user cli_login_postgres") while `migration repair` still recorded the version, so the history said applied before anything ran. It was applied again in one transaction and checked: the new columns and functions exist, and a signed-in member read 59 active entity types and 1,157 visible fields, as before, with no client setting stored. After an apply, check that its objects exist; a recorded version does not prove it ran.
+
+Since it was applied, `attribute_name` and `is_active` cannot be written through the public views either. An app built before this change creates attributes through `public.attribute_register` (the entity type page, statement templates and the assistant's create-attribute tool), so creating an attribute fails in that build until the app from this change is deployed. The app from this change writes the catalog tables.
+
+## Applied on 2026-11-25: 20261125120000_client_member_directory_text
+
+`tenancy.client_member_directory`, which the Members & Roles tab on Admin, Clients, Users & Roles reads, had failed with "structure of query does not match function result type" (42804) on every call since `00028_tenancy_functions`: it returns `display_name` as `TEXT`, and `tenancy.profiles.display_name` has been `VARCHAR(255)` since `00026_tenancy_core`. The migration recreates it from the live definition with one change, `p.display_name::TEXT`, and states its grants again (`authenticated` and `service_role`). No other function returns that column into a text result; `tenancy.entity_access_rows` reads it into jsonb, which is fine. No record changes. Tested by `supabase/tests/22_client_member_directory.sql`.
+
+A dry run on the hosted project, in a transaction that rolled back, showed the 42804 before the change and, after it, a signed-in client admin listing their client's 2 members with email and name and refused another client's (42501). It was then applied in one transaction through `db query --linked`, checked (the live body has the cast; a signed-in client admin reads 2 of 2 members, each with an email and a name), and only then recorded with `migration repair`.

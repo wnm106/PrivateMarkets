@@ -197,6 +197,9 @@ export function AppGrid<T>({
 
   useEffect(() => {
     api?.resetRowHeights();
+    // getRowClass only runs when a row is built, so a class set from layout
+    // state (an open row) would otherwise stay on after the state changes.
+    api?.redrawRows();
   }, [api, layoutKey]);
 
   const defaultColDef = useMemo<ColDef<T>>(() => ({

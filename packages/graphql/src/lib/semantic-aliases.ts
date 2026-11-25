@@ -349,20 +349,26 @@ export interface AliasWords {
   clientId: string | null;
   /** Entity type code to the name the client gives that type. */
   labels: Record<string, string>;
+  /** Field id to the name the client gives that field. */
+  attributeLabels: Record<string, string>;
   domainAliases: DomainAlias[];
   nameAliases: EntityNameAlias[];
   attributeAliases: AttributeAliasWord[];
   /** Fields the client hides. Still stored and loadable; shown as hidden where a person picks a field. */
   hiddenAttributeIds: string[];
+  /** Entity types the client turned off. They are not offered as something to load into. */
+  hiddenDomainCodes: string[];
 }
 
 export const NO_ALIAS_WORDS: AliasWords = {
   clientId: null,
   labels: {},
+  attributeLabels: {},
   domainAliases: [],
   nameAliases: [],
   attributeAliases: [],
   hiddenAttributeIds: [],
+  hiddenDomainCodes: [],
 };
 
 function mapTypeWord(row: any): DomainAlias {
@@ -383,19 +389,24 @@ export function parseAliasWords(value: unknown): AliasWords {
   const row = (typeof value === 'string' ? JSON.parse(value) : value) as Record<string, any> | null;
   if (!row || typeof row !== 'object') return NO_ALIAS_WORDS;
   const list = (key: string): any[] => (Array.isArray(row[key]) ? row[key] : []);
-  const labels: Record<string, string> = {};
-  if (row.labels && typeof row.labels === 'object') {
-    for (const [code, name] of Object.entries(row.labels)) {
-      if (typeof name === 'string' && name.trim()) labels[code] = name;
+  const namesIn = (value: unknown): Record<string, string> => {
+    const names: Record<string, string> = {};
+    if (value && typeof value === 'object') {
+      for (const [key, name] of Object.entries(value)) {
+        if (typeof name === 'string' && name.trim()) names[key] = name;
+      }
     }
-  }
+    return names;
+  };
   return {
     clientId: row.client_id ? String(row.client_id) : null,
-    labels,
+    labels: namesIn(row.labels),
+    attributeLabels: namesIn(row.attribute_labels),
     domainAliases: list('types').filter((item) => item?.domain_code && item?.alias_label).map(mapTypeWord),
     nameAliases: list('names').filter((item) => item?.domain_code && item?.alias_label).map(mapTypeWord),
     attributeAliases: list('attributes').filter((item) => item?.attribute_id && item?.alias_label).map(mapAttributeWord),
     hiddenAttributeIds: list('hidden_attribute_ids').map(String),
+    hiddenDomainCodes: list('hidden_domain_codes').map(String),
   };
 }
 

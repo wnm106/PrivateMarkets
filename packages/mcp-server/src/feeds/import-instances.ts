@@ -28,6 +28,7 @@ import {
   storeAssignment,
   type ReusableMap,
 } from './reusable-map';
+import { applyRecordTypePlan, planRecordType, poorFitShare, type RecordTypeChoice } from './record-type-fit';
 import { normalizeSourceCode } from './row-context';
 import {
   applyListSuggestions,
@@ -123,6 +124,8 @@ export interface ImportInstanceDetail extends ImportInstanceSummary {
   columnMappings: ColumnAssignment[];
   loadWaves: string[][];
   headers: string[];
+  /** A file with less than this share of its columns placed does not fit the record types there are. */
+  poorFitShare: number;
 }
 
 function useClient(client?: SupabaseClient): SupabaseClient {
@@ -158,17 +161,20 @@ async function attributeCatalog(client: SupabaseClient, clientId: string): Promi
   if (failure) throw new Error(failure.message);
   const labels = aliasLabelsByAttribute(words);
   const hidden = new Set(words.hiddenAttributeIds);
+  const typesOff = new Set(words.hiddenDomainCodes);
   return {
     attributes: (attributes.data || []).map((row: any) => ({
       attributeCode: row.attribute_code,
-      attributeName: row.attribute_name,
+      // The client's own name for the field, where it has one. The catalog name stays one of its words.
+      attributeName: words.attributeLabels[row.id] || row.attribute_name,
       dataType: row.data_type,
       domainCode: row.domain_code,
       referenceListCode: row.reference_list_code,
       aliasLabels: labels.get(row.id) || [],
       ...(hidden.has(row.id) ? { hiddenForClient: true } : {}),
     })),
-    domains: (domains.data || []).map((row: any) => row.domain_code),
+    // An entity type the client turned off is not offered as something to load into.
+    domains: (domains.data || []).map((row: any) => row.domain_code).filter((code: string) => !typesOff.has(code)),
     domainAliases: words.domainAliases,
     nameAliases: words.nameAliases,
     domainLabels: words.labels,
@@ -409,6 +415,7 @@ export async function getImportInstance(id: string, clientId: string, client: Su
     columnMappings: mappings,
     headers: row.data.headers || [],
     loadWaves: map.domains.length > 0 ? dependencyLoadWaves(map.domains) : [],
+    poorFitShare: poorFitShare(),
   };
 }
 
@@ -560,6 +567,46 @@ export async function trackImportAttribute(
   };
   await materialize(client, clientId, [recommendation], [recommendation.id]);
   return { attributeCode, domainCode: input.domainCode };
+}
+
+/**
+ * Add a record type made from this file's columns, for a file that does not fit the
+ * record types there are. The record type, its standard template and its fields are
+ * created, and the file's columns are pointed at them. Nothing is created unless the
+ * user asks, and no values are loaded: the mapping stage and the load come after.
+ */
+export async function addImportRecordType(
+  id: string,
+  clientId: string,
+  choice: RecordTypeChoice,
+  client: SupabaseClient = useClient(),
+): Promise<ImportInstanceDetail> {
+  assertLocalSupabase(client);
+  const existing = await client.schema('entity_instances').from('import_instances').select('id, file_name, column_mappings').eq('id', id).eq('client_id', clientId).single();
+  if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
+  const mappings = (existing.data.column_mappings || []) as ColumnAssignment[];
+  const plan = planRecordType(choice, mappings.map((item) => item.sourceColumn));
+  // A code the client already owns is added to, so a second try after a failure finishes the job.
+  // A shared record type is not: its fields are the same for every client.
+  const taken = await client.schema('metadata_register').from('domain_types').select('domain_code, domain_name, client_id').eq('domain_code', plan.domainCode).maybeSingle();
+  if (taken.error) throw new Error(taken.error.message);
+  if (taken.data && taken.data.client_id !== clientId) {
+    throw new Error(`There is already a record type called ${taken.data.domain_name || plan.domainCode}. Choose a different name, or map the columns to that one.`);
+  }
+  const recommendation: SchemaRecommendation = {
+    id: `domain:${plan.domainCode}`,
+    kind: 'domain',
+    title: `Add ${plan.domainName}`,
+    rationale: `Added from the file ${existing.data.file_name}, whose columns did not fit an existing record type.`,
+    payload: { domainCode: plan.domainCode, domainName: plan.domainName, templateCode: `${plan.domainCode}_STANDARD`, columns: plan.columns },
+  };
+  await materialize(client, clientId, [recommendation], [recommendation.id]);
+  const skipped = choice.columns.filter((item) => item.role === 'skip').map((item) => item.column);
+  const updated = await client.schema('entity_instances').from('import_instances').update({
+    column_mappings: applyRecordTypePlan(mappings, plan, skipped),
+  }).eq('id', id).eq('client_id', clientId);
+  if (updated.error) throw new Error(updated.error.message);
+  return getImportInstance(id, clientId, client);
 }
 
 /** A load still marked PROCESSING after this long is treated as abandoned. */

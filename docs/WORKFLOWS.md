@@ -56,6 +56,7 @@ Workflows run on the job worker. See [JOBS.md](JOBS.md) for running it. On top o
 | `LLAMA_CLOUD_API_KEY` | Reading a scan, a picture or a Word file in a file step | See [Reading a whole file](#reading-a-whole-file) |
 | `VOYAGE_API_KEY` | Searching a file's words by meaning | Without it `search_documents` finds by words only. See [DOCUMENTS.md](DOCUMENTS.md) |
 | `GEMINI_API_KEY` | Agent steps set to Gemini | |
+| `IMPORT_POOR_FIT_SHARE` | Optional | The share of a file's columns that must find a home before the file counts as fitting. Default `0.5`. Set on the web app. See [A file that does not fit](#a-file-that-does-not-fit) |
 | `WORKFLOW_AGENT_MODEL` | Optional | Default `claude-opus-5-5` |
 | `WORKFLOW_AGENT_EFFORT` | Optional | `low`, `medium`, `high` (default), `xhigh`, `max` |
 
@@ -518,8 +519,8 @@ Later steps read what the person left as `{{steps.<step>.result.<key>}}`, and ea
 |---|---|---|---|
 | Receive a file (`load.receive`) | What the run expects, the files stored in Load data with those naming the run's records first and where each stands (not loaded yet, loaded on a date, failed), an upload control, and the chosen file as it is | `received`, `none` | Received: the file is still stored |
 | Choose the record a file is about (`intake.record`) | A stored file beside the records of one type it resembles, best first, with how surely each was found, and a search of all records of the type | `chosen`, `none` | Chosen: the record is a stored record of the type |
-| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
-| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
+| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search. A file that does not fit the record types there are is offered a record type of its own | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
+| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run. A file that does not fit is offered a record type of its own here too | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
 | Check staged values (`load.quality`) | A staged batch with its data quality checks, and corrections | `approved`, `discarded` | Approved: the batch is still staged, and no critical check fails because of it unless a reason was given. Approving needs `load.promote` |
 | Check a filed report (`nav.report`) | A stored 10-Q or annual report the run held: why it was held, the fund to choose when the report names none on file, and how it maps onto the fund's NAV statement: each line at both dates and the report lines behind it, the lines left out and why, the schedule of investments, the report's own checks, and a trial load | `confirmed`, `abandoned` | Confirmed: the report has a fund and maps onto the NAV statement at its period end |
 
@@ -530,6 +531,17 @@ A stage that was left with a file shows that file again whenever its decision is
 **The engine checks, not the page.** When a person leaves a stage, the engine asks a read-only tool whether what the screen requires is true. If it is not, the stage is handed back to the person with the reason, and the run waits on it again. So a stage cannot be passed by calling the API directly.
 
 A permission a screen names for an outcome is held on the stage when it opens, and the database refuses that outcome from anyone who lacks it. This is how the person who approves a batch must hold `load.promote`, while the fixed step that then promotes it runs as the client's service account like any other step.
+
+### A file that does not fit
+
+Columns are matched one at a time, so two columns of a file can land on a record type the rest of the file has nothing to do with. The Understand and Map screens also look at the file as a whole (`packages/mcp-server/src/feeds/record-type-fit.ts`).
+
+- **Fit.** Of the columns that hold values, how many found somewhere to go. A column a person chose to leave out is decided and is not counted. A file fits poorly when under half its columns are placed (`IMPORT_POOR_FIT_SHARE`) and at least three are not.
+- **What is offered.** A record type made from the file's own columns: the ones with nowhere to go, and the ones matched to a record type the file does not identify, since those would not load either. Columns on a record type the file does identify stay where they are. The column that differs on nearly every row is offered as the identifier, a column called name or description as the name, and the rest as fields whose type is read from the values. A code made of digits stays text.
+- **What the person does.** Names the record type, changes any column's use, field name or type, and confirms, or keeps the mapping as it is. Nothing is created before that.
+- **What is created.** The record type, its standard template and its fields, for the client, by the same code the Data Specialist uses (`materialize`). A field's code carries the record type's code in front, so a field called Amount here is not another type's Amount. The file's columns are then pointed at the new record type. No values are loaded. Adding needs permission to change the client's schema (`can_write_schema_row`).
+
+The names come from the file's headers and its sheet or file name. A model does not name them.
 
 ### Where a value was read
 
@@ -558,7 +570,7 @@ Every run opens as a list of its steps with the decisions it needs from people n
 
 A way out of a step that goes straight to End (Abandoned, Rejected, a Condition that ends the run) stops the run; it is not counted as another route. Steps every route reaches are numbered even after an undecided choice. A run with no review, form or stage on its path says it needs no decisions.
 
-**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table and the record it is about; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
+**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table, the record it is about and, for a file that does not fit, whether to add a record type; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
 
 A review walks its changes one at a time, flagged ones first, and a change comes up only after the changes it depends on are decided.
 

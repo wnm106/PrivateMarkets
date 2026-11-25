@@ -31,7 +31,7 @@ const td: CSSProperties = { padding: '5px 10px', fontSize: 12.5, verticalAlign: 
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section style={{ padding: '12px 16px', borderTop: '1px solid var(--line)' }}>
+    <section style={{ padding: '12px var(--pane-pad, 16px)', borderTop: '1px solid var(--line)' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 6 }}>
         <h3 style={{ ...label, margin: 0 }}>{title}</h3>
         {note && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{note}</span>}
@@ -91,12 +91,14 @@ const READS_SHOWN = 12;
 
 interface Props {
   step: StepDetail;
+  /** Shown inside the step's own card in the step list, which already gives its name and where it stands and closes it. The pane then has no frame, title or close control of its own. */
+  embedded?: boolean;
   /** The label of the control that leaves the step: back to the open decision, or close. */
-  backLabel: string;
-  onBack(): void;
+  backLabel?: string;
+  onBack?(): void;
 }
 
-export function StepPane({ step, backLabel, onBack }: Props) {
+export function StepPane({ step, embedded = false, backLabel, onBack }: Props) {
   const [allReads, setAllReads] = useState(false);
   const state = STATE_WORD[step.state];
   const ran = step.state !== 'ahead';
@@ -115,17 +117,22 @@ export function StepPane({ step, backLabel, onBack }: Props) {
   ].filter(Boolean);
 
   return (
-    <article aria-label={`Step: ${step.label}`} style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', overflow: 'hidden' }}>
-      <header style={{ padding: '14px 16px 12px', display: 'grid', gap: 6 }}>
+    <article
+      aria-label={`Step: ${step.label}`}
+      style={embedded ? ({ '--pane-pad': '0px', minWidth: 0 } as CSSProperties) : { border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', overflow: 'hidden' }}
+    >
+      <header style={{ padding: embedded ? '0 0 12px' : '14px 16px 12px', display: 'grid', gap: 6 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={label}>Step · {BY_WORD[step.kind]}</span>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: state.fg, background: state.bg, padding: '1px 8px', borderRadius: 999 }}>{state.label}</span>
-          {step.changesData && step.type === 'tool' && <span style={{ fontSize: 11.5, fontWeight: 700, color: '#92400e', background: '#fef3c7', padding: '1px 8px', borderRadius: 999 }}>Changes data</span>}
-          <button type="button" className="btn" onClick={onBack} style={{ marginLeft: 'auto', fontSize: 12.5 }}>
-            {backLabel}
-          </button>
+          <span style={{ fontSize: 12, fontWeight: 700, color: state.fg, background: state.bg, padding: '1px 8px', borderRadius: 999 }}>{state.label}</span>
+          {step.changesData && step.type === 'tool' && <span style={{ fontSize: 12, fontWeight: 700, color: '#92400e', background: '#fef3c7', padding: '1px 8px', borderRadius: 999 }}>Changes data</span>}
+          {!embedded && onBack && (
+            <button type="button" className="btn" onClick={onBack} style={{ marginLeft: 'auto', fontSize: 12.5 }}>
+              {backLabel || 'Close'}
+            </button>
+          )}
         </div>
-        <h2 style={{ fontSize: 17, fontWeight: 600, margin: 0 }}>{step.label}</h2>
+        {!embedded && <h2 style={{ fontSize: 17, fontWeight: 600, margin: 0 }}>{step.label}</h2>}
         {step.did && <p style={{ fontSize: 13.5, lineHeight: 1.5, margin: 0, color: step.state === 'failed' ? '#b91c1c' : 'var(--ink)' }}>{step.did}</p>}
         {step.facts.length > 0 && (
           <div style={{ display: 'flex', gap: '2px 18px', flexWrap: 'wrap' }}>

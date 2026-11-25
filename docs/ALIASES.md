@@ -56,15 +56,23 @@ Chat uses the same lists:
 
 ## Per client
 
-The lists above are shared by every client. A client can add to them, and two more settings belong to one client. None of this changes a code or a stored value.
+The lists above are shared by every client. A client can add to them, and four more settings belong to one client. None of this changes a code or a stored value.
 
 | Setting | Table | What changes |
 |---|---|---|
-| What the client calls an entity type | `metadata_register.client_domain_settings` | The type's name wherever it is shown: menus, search, record pages, the assistant. `ISSUER` can be Borrower for one client and Company for another. |
-| A shared field the client hides | `metadata_register.client_attribute_settings` | The field leaves that client's record pages, forms, column lists and the Excel add-in. Its values stay stored, and calculations, compliance and saved views still read them. A field every record must have cannot be hidden. |
+| What the client calls an entity type | `metadata_register.client_domain_settings.display_name` | The type's name wherever it is shown: menus, search, record pages, the assistant. `ISSUER` can be Borrower for one client and Company for another. |
+| An entity type the client turns off | `metadata_register.client_domain_settings.is_hidden` | The type leaves that client's menus, search, lists and import targets. Its records stay stored, and calculations and compliance still read them. |
+| What the client calls a field | `metadata_register.client_attribute_settings.display_name` | The field's name on that client's record pages, forms, grids and import targets. Two fields of one entity type cannot share a name. |
+| A shared field the client hides | `metadata_register.client_attribute_settings.is_hidden` | The field leaves that client's record pages, forms, column lists and the Excel add-in. Its values stay stored, and calculations, compliance and saved views still read them. A field every record must have cannot be hidden. |
 | A word the client uses for an entity type | `metadata_register.domain_aliases` with a `client_id` | Import mapping, chat search and the Excel formula builder read it for that client only. It wins over a shared alias with the same words, so Portfolio can mean a fund for everyone and an account for one client. |
 
-All three are set on an entity type's admin page, on the **For this client** tab, by someone who may edit that client's entities. The tab counts the records holding a value in each field today, and can hide every shown field that has none.
+### Where they are set
+
+**Admin, Clients, Users & Roles, Entities & Fields** shows one client's catalog as a tree: catalog group, entity type, section, field. A ticked box is on for that client. Clearing an entity type turns the whole type off; opening it and clearing a section or single fields turns off just those. Opening a type also shows the client's name for it and the words that mean it. Staff choose any client there without simulating it; someone in a client sees their own. The tree reads `public.client_catalog_tree(client)` and changes go through `public.client_set_domains_hidden`, `client_set_attributes_hidden`, `client_set_domain_label`, `client_add_domain_alias` and `client_remove_domain_alias`, each naming the client and each checking that the caller may edit it.
+
+When the signed-in person is working in the client they opened (simulating it, or a member of it), the tree counts the records holding a value in each field today and can turn off every field that has none. For another client those counts are not shown, because a count reads records as the caller.
+
+**Admin, Entity Management, an entity type, Attributes**: the editor that opens under an attribute has a line for the client's own name for that field. It sets the name for the client the session is working in (`public.set_client_attribute_label`), so staff simulate the client first.
 
 ### A client's words
 
@@ -86,15 +94,18 @@ A signed-in request calls `public.session_alias_words()`, which uses the session
 
 The public views apply it, so no reader has to:
 
-- `public.domain_types.domain_name` is the client's name where it has one. `catalog_domain_name` is the catalog's.
-- `public.attribute_register.is_visible` is false for a field the client hides. `catalog_is_visible` is the catalog's own flag, and `hidden_for_client` says the client hid it.
+- `public.domain_types.domain_name` is the client's name where it has one, and `is_active` is false for a type the client turned off. `catalog_domain_name` and `catalog_is_active` are the catalog's, and `hidden_for_client` says the client turned it off.
+- `public.attribute_register.attribute_name` is the client's name where it has one, and `is_visible` is false for a field the client hides. `catalog_attribute_name` and `catalog_is_visible` are the catalog's, and `hidden_for_client` says the client hid it.
+- `reporting.field_meta` heads a grid column with the client's name for the field.
 
-Those two columns cannot be written through the views. Code that changes the catalog's name or visible flag writes `metadata_register.domain_types` or `metadata_register.attribute_register`. An edit screen reads `catalogName` and `catalogIsVisible`, so it never saves one client's setting into the catalog.
+Those four columns cannot be written through the views. Code that adds or changes a catalog row writes `metadata_register.domain_types` or `metadata_register.attribute_register`. An edit screen reads `catalogName`, `catalogIsActive` and `catalogIsVisible`, so it never saves one client's setting into the catalog.
 
-Server code that runs with the service role has no session client. When it knows which client a job is for, it calls `metadata_register.client_domain_labels(client)` and `metadata_register.client_hidden_attribute_ids(client)`.
+Server code that runs with the service role has no session client. When it knows which client a job is for, it calls `metadata_register.alias_words(client)`, which carries that client's names for entity types and fields, the fields it hides and the entity types it turned off.
 
 ### Not built yet
 
-- The tab edits a client's words for an entity type. A client's own record-name and field aliases can be stored and are read, but have no screen yet.
+- A client's own record-name and field aliases can be stored and are read, but have no screen. A field's client name is matched by imports and search; extra words for a field are not editable yet.
+- The tree renames entity types, not fields. A field is renamed from its own editor, for the client the session is working in.
+- Names shown by database functions other than the grid still use the catalog name: the calculation breakdown, the data quality dashboard, stale-value lists and the Excel field matcher.
 - The import screens name an entity type with `domainLabel` in a few places outside the target list (a heading, a fallback label). Those still show the built-in label, not the client's name.
-- A surface or narrative that spells an entity type's name in its own text does not follow a client's name.
+- A surface or narrative that spells an entity type's or field's name in its own text does not follow a client's name.

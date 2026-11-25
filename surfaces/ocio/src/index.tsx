@@ -165,6 +165,8 @@ function Ocio() {
   const [adding, setAdding] = useState(false);
   // The side list is a second view of the same targets: shown when there is room for it beside the grid.
   const [sideOpen, setSideOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1700);
+  // The comparison columns (how the next level adds up, the client's target) are asked for, and stay on across tabs.
+  const [rollUps, setRollUps] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   /** Saves run in order; and the target records they made, by fund, until the next load brings them back. */
@@ -411,7 +413,7 @@ function Ocio() {
             {!sideOpen && <button className="btn btn-sm" onClick={() => setSideOpen(true)}>Assigned targets ({open.targetCount})</button>}
           </div>
           {(tab === 'strategy' || tab === 'region' || tab === 'structure') && (
-            <TargetGrid key={`${f.id}-${tab}`} fund={f} lens={tab} data={data} trees={trees} list={open.list} editable={editable} onEdit={onTargetEdit} />
+            <TargetGrid key={`${f.id}-${tab}`} fund={f} lens={tab} data={data} trees={trees} list={open.list} editable={editable} rollUps={rollUps} onRollUps={setRollUps} onEdit={onTargetEdit} />
           )}
           {tab === 'pacing' && (
             <PacingTab fund={f} summary={open} pacing={open.pacing} data={data} asOf={asOf} editable={editable}

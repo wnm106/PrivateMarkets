@@ -48,9 +48,8 @@ import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import { TemplateAttributePicker, type PickerAttribute } from '@/components/forms/TemplateAttributePicker';
 import { EntityAttributeGrid } from '@/components/admin/EntityAttributeGrid';
 import { AttributeSectionsPanel } from '@/components/admin/AttributeSectionsPanel';
-import { ClientCatalogPanel } from '@/components/admin/ClientCatalogPanel';
 
-type TabType = 'attributes' | 'sections' | 'templates' | 'relationships' | 'identifiers' | 'intersections' | 'client';
+type TabType = 'attributes' | 'sections' | 'templates' | 'relationships' | 'identifiers' | 'intersections';
 
 interface DomainGroup {
   id: string;
@@ -69,7 +68,11 @@ interface DomainType {
   /** The catalog's own name, which the edit form changes. */
   catalogName?: string;
   description?: string;
+  /** False when the catalog retired the type, or the client this session is working in turned it off. */
   isActive: boolean;
+  /** The catalog's own flag, which the edit form changes. */
+  catalogIsActive?: boolean;
+  hiddenForClient?: boolean;
   clientId?: string | null;
   clientName?: string | null;
   isCore?: boolean;
@@ -101,6 +104,8 @@ interface Attribute {
   isVisible?: boolean;
   catalogIsVisible?: boolean;
   hiddenForClient?: boolean;
+  /** The catalog's own name; attributeName is what the client this session is working in calls the field. */
+  catalogName?: string | null;
   aggregationType?: string;
   weightAttributeCode?: string;
   numericPrecision?: number;
@@ -876,7 +881,20 @@ export default function EntityTypeDetailPage() {
                   Not in search
                 </span>
               )}
-              {!domain.isActive && (
+              {domain.hiddenForClient && (
+                <span style={{
+                  fontSize: '12px',
+                  padding: '2px 8px',
+                  background: 'var(--bg-alt)',
+                  color: 'var(--ink-3)',
+                  fontWeight: 600,
+                  textTransform: 'none',
+                  letterSpacing: 0,
+                }}>
+                  Off for the client you are working in
+                </span>
+              )}
+              {!domain.isActive && !domain.hiddenForClient && (
                 <span style={{
                   fontSize: '11px',
                   padding: '2px 8px',
@@ -965,11 +983,6 @@ export default function EntityTypeDetailPage() {
           isActive={activeTab === 'intersections'}
           onClick={() => setActiveTab('intersections')}
         />
-        <TabButton
-          label="For this client"
-          isActive={activeTab === 'client'}
-          onClick={() => setActiveTab('client')}
-        />
       </div>
 
       {/* Tab Content */}
@@ -990,19 +1003,6 @@ export default function EntityTypeDetailPage() {
             onPatch={(id, patch) => {
               setAttributes((current) => current.map((attribute) => attribute.id === id ? { ...attribute, ...patch } : attribute));
             }}
-          />
-        </Section>
-      )}
-
-      {activeTab === 'client' && (
-        <Section
-          title="For this client"
-          subtitle="What the client you are working in calls this entity type, and which of its fields it hides"
-        >
-          <ClientCatalogPanel
-            domainCode={domain.domainCode}
-            onNameChanged={(name) => setDomain((current) => current ? { ...current, domainName: name } : current)}
-            onFieldsChanged={() => { void refreshAttributes(); }}
           />
         </Section>
       )}
@@ -1562,7 +1562,8 @@ function EditDomainModal({
     // The catalog's name: domainName may be what one client calls the type.
     domainName: domain.catalogName || domain.domainName,
     description: domain.description || '',
-    isActive: domain.isActive,
+    // The catalog's flag: isActive is also false when the client being worked in turned the type off.
+    isActive: domain.catalogIsActive ?? domain.isActive,
     groupCode: domain.group?.groupCode || '',
     parentDomainCode: domain.parentDomainCode || '',
     isCore: Boolean(domain.isCore),

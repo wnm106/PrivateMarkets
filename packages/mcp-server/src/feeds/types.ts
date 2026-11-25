@@ -90,6 +90,10 @@ export interface PageSize {
 export interface ParsedTable {
   headers: string[];
   rows: Record<string, string>[];
+  /** 1-based row of the file that held the headers, when it was not the first. */
+  headerRow?: number;
+  /** Text rows found above the header (title, period, account), one line per row. */
+  preamble?: string[];
   /** Same shape as `rows` by `headers`. Present for tables read from a document. */
   locations?: (CellLocation | null)[][];
   pages?: PageSize[];

@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { nestDomainLinks } from '@/lib/domain-nav';
 import { domainHref } from '@/lib/domain-routes';
-import { SKILL_NAV } from '@/lib/skill-catalog';
 import { filterByTools } from '@/lib/client-modules';
 import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@/lib/surface-links';
 import { BrandLogo } from './BrandLogo';
@@ -109,7 +108,6 @@ function adminLinkActive(pathname: string, href: string) {
   if (href === '/admin/templates' && (pathname === '/admin/templates/studio' || pathname.startsWith('/admin/templates/studio/'))) {
     return false;
   }
-  if (href === '/admin/skills') return pathname === '/admin/skills';
   if (href === '/admin/compliance') {
     return pathname === '/admin/compliance' || (/^\/admin\/compliance\/[^/]+$/.test(pathname) && pathname !== '/admin/compliance/funds');
   }
@@ -503,7 +501,7 @@ export function AppSidebar({
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (ADMIN.some((item) => adminLinkActive(pathname, item.href)) || SKILL_NAV.some((skill) => navActive(pathname, skill.href))) ? 'active' : ''}`}
+            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (ADMIN.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
             onClick={() => toggleSection('admin')}
             aria-expanded={!collapsed && openSection === 'admin'}
             title="Admin"
@@ -519,43 +517,16 @@ export function AppSidebar({
           {!collapsed && openSection === 'admin' && (
             <div className="sidebar-sub">
               {ADMIN.map((item) => (
-                item.href === '/admin/skills' ? (
-                  <div key={item.href} className="sidebar-skill-group">
-                    <Link
-                      href={item.href}
-                      className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
-                      title={item.label}
-                      aria-current={pathname === item.href ? 'page' : undefined}
-                    >
-                      <NavIcon name={item.icon} />
-                      <span className="sidebar-label">{item.label}</span>
-                    </Link>
-                    <div className="sidebar-skill-links">
-                      {SKILL_NAV.map((skill) => (
-                        <Link
-                          key={skill.id}
-                          href={skill.href}
-                          className={`sidebar-sublink ${navActive(pathname, skill.href) ? 'active' : ''}`}
-                          title={skill.name}
-                          aria-current={navActive(pathname, skill.href) ? 'page' : undefined}
-                        >
-                          <span className="sidebar-label">{skill.name}</span>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
-                    title={item.label}
-                    aria-current={adminLinkActive(pathname, item.href) ? 'page' : undefined}
-                  >
-                    <NavIcon name={item.icon} />
-                    <span className="sidebar-label">{item.label}</span>
-                  </Link>
-                )
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
+                  title={item.label}
+                  aria-current={adminLinkActive(pathname, item.href) ? 'page' : undefined}
+                >
+                  <NavIcon name={item.icon} />
+                  <span className="sidebar-label">{item.label}</span>
+                </Link>
               ))}
             </div>
           )}
