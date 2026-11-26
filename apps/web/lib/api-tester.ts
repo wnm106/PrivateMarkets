@@ -12,6 +12,7 @@ export const SECURITY_CAPACITY_QUERY = `query SecurityCapacity($security: String
     asOfDate
     knowledgeDate
     limitKind
+    method
     elapsedMs
     funds {
       fundId
@@ -78,7 +79,8 @@ export interface CapacityFund {
   capacityPar: number | null;
   bindingRuleCode: string | null;
   bindingGroup: string | null;
-  elapsedMs: number;
+  /** Null when every fund was read in one batched call. */
+  elapsedMs: number | null;
   lines: CapacityLine[];
   errors: ApiError[];
 }
@@ -90,6 +92,8 @@ export interface CapacityReport {
   asOfDate: string;
   knowledgeDate: string;
   limitKind: string;
+  /** BATCHED: every fund read together, as the deal page reads it. PER_FUND: investmentCapacity for each fund. */
+  method: 'BATCHED' | 'PER_FUND';
   elapsedMs: number;
   funds: CapacityFund[];
   errors: ApiError[];
@@ -159,7 +163,7 @@ export function fundCapacityHow(fund: CapacityFund, report: CapacityReport): Der
   return {
     title: `${fund.fundName} capacity`,
     value: capacityWords(fund),
-    formula: `The most par of ${security} ${fund.fundName} can add before any of its ${fund.ruleCodes.length} scored rules crosses its ${report.limitKind.toLowerCase()} limit: the smallest capacity among the rules the buy worsens${binding ? `, set by ${ruleTitle(binding)}` : ''}. Worked out by investmentCapacity at ${report.asOfDate}.`,
+    formula: `The most par of ${security} ${fund.fundName} can add before any of its ${fund.ruleCodes.length} scored rules crosses its ${report.limitKind.toLowerCase()} limit: the smallest capacity among the rules the buy worsens${binding ? `, set by ${ruleTitle(binding)}` : ''}. ${report.method === 'BATCHED' ? 'Read with every fund together from compliance.deal_capacity_observations and solved by compliance-capacity.ts, as the deal page reads it' : 'Worked out by investmentCapacity for this fund'}, at ${report.asOfDate}.`,
     rows,
     more: Math.max(0, fund.lines.length - rows.length),
   };
@@ -173,7 +177,9 @@ export function lineHow(line: CapacityLine, fund: CapacityFund, report: Capacity
     nativeHeadroom: line.limitDirection === 'MIN'
       ? 'Reading now minus the limit, in the rule\'s own unit.'
       : 'Limit minus the reading now, in the rule\'s own unit.',
-    capacityPar: 'The par of this security at which the rule reaches its limit, solved from probe buys and checked against the evaluator. No cap means buying more never reaches the limit.',
+    capacityPar: report.method === 'BATCHED'
+      ? 'The par of this security at which the rule reaches its hard limit, solved from the evaluator\'s figures with and without a $1 probe, and walked step by step where a rank band moves the limit. No cap means buying more never reaches the limit.'
+      : 'The par of this security at which the rule reaches its limit, solved from probe buys and checked against the evaluator. No cap means buying more never reaches the limit.',
   };
   const shown = field === 'capacityPar' ? (line.capacityPar == null ? 'No cap' : money(line.capacityPar)) : reading(line[field]);
   return {
@@ -220,6 +226,7 @@ export function capacityTabData(request: { security: string; asOfDate: string; k
     otherMatches: report.otherMatches.slice(0, 10).map((row) => `${row.entityCode} (${row.entityName})`),
     errors: report.errors.map((error) => error.message),
     summary,
+    method: report.method,
     elapsed: seconds(report.elapsedMs),
     funds: report.funds.filter((fund) => fund.scored).slice(0, 60).map((fund) => ({
       fund: fund.fundName,

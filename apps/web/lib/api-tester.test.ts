@@ -9,7 +9,7 @@ const fund = (over: Partial<CapacityFund>): CapacityFund => ({
 
 const report = (funds: CapacityFund[]): CapacityReport => ({
   query: 'acme', security: { id: 's', entityCode: 'ACME', entityName: 'Acme TLB', domainCode: 'SECURITY' }, otherMatches: [],
-  asOfDate: '2026-11-26', knowledgeDate: '2026-11-26T23:59:59.999Z', limitKind: 'HARD', elapsedMs: 3000, funds, errors: [],
+  asOfDate: '2026-11-26', knowledgeDate: '2026-11-26T23:59:59.999Z', limitKind: 'HARD', method: 'BATCHED', elapsedMs: 3000, funds, errors: [],
 });
 
 describe('capacityWords', () => {

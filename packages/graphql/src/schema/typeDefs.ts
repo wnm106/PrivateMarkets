@@ -1438,7 +1438,8 @@ type SecurityCapacityFund {
   bindingRuleCode: String
   bindingGroup: String
   lines: [ComplianceCapacityLine!]!
-  elapsedMs: Int!
+  # Null when every fund was read in one batched call.
+  elapsedMs: Int
   errors: [MutationError!]!
 }
 
@@ -1449,6 +1450,9 @@ type SecurityCapacityReport {
   asOfDate: Date!
   knowledgeDate: DateTime!
   limitKind: String!
+  # BATCHED (hard limit: every fund read together, as the deal page reads it)
+  # or PER_FUND (soft limit: investmentCapacity for each fund).
+  method: String!
   funds: [SecurityCapacityFund!]!
   elapsedMs: Int!
   errors: [MutationError!]!

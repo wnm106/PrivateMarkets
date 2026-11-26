@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity } from './security-capacity';
+import { fundQuoteFromLines, fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity } from './security-capacity';
+import type { DealCapacityLine } from './compliance-capacity';
 
 const sec = (id: string, entityCode: string, entityName: string) => ({ id, entityCode, entityName, domainCode: 'SECURITY' });
 
@@ -62,5 +63,37 @@ describe('mapWithLimit', () => {
     });
     expect(out).toEqual([50, 10, 30, 20, 40]);
     expect(peak).toBe(2);
+  });
+});
+
+describe('fundQuoteFromLines', () => {
+  const line = (over: Partial<DealCapacityLine>): DealCapacityLine => ({
+    fundId: 'f', securityId: 's', ruleCode: 'R', ruleName: 'Rule', groupValue: null, groupLabel: null, direction: 'MAX',
+    resultUnit: 'PERCENTAGE', baseNumerator: 2, baseDenominator: 100, baseValue: 2, hardLimit: 5, softLimit: null,
+    numeratorSlope: 1, denominatorSlope: 1, impact: 'worsens', capacity: 3_000_000, rankSensitive: false, ...over,
+  });
+
+  it('takes the smallest room as the capacity and marks that line binding', () => {
+    const quote = fundQuoteFromLines([
+      line({ ruleCode: 'SECTOR', ruleName: 'Sector', groupValue: 'Tech', capacity: 9_000_000 }),
+      line({ ruleCode: 'ISSUER', ruleName: 'Issuer', groupValue: 'Acme', capacity: 3_000_000 }),
+    ]);
+    expect(quote.capacityPar).toBe(3_000_000);
+    expect(quote.bindingRuleCode).toBe('ISSUER');
+    expect(quote.bindingGroup).toBe('Acme');
+    expect(quote.lines.map((l) => [l.ruleCode, l.binding])).toEqual([['ISSUER', true], ['SECTOR', false]]);
+    expect(quote.lines[0].nativeHeadroom).toBe(3);
+  });
+
+  it('reads a floor as reading minus limit', () => {
+    const quote = fundQuoteFromLines([line({ direction: 'MIN', baseValue: 150, hardLimit: 120 })]);
+    expect(quote.lines[0].nativeHeadroom).toBe(30);
+  });
+
+  it('is uncapped when no line has a ceiling', () => {
+    const quote = fundQuoteFromLines([line({ capacity: null })]);
+    expect(quote.capacityPar).toBeNull();
+    expect(quote.bindingRuleCode).toBeNull();
+    expect(quote.lines[0].binding).toBe(false);
   });
 });

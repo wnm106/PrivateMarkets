@@ -605,6 +605,8 @@ export interface DealCapacityLine {
   resultUnit: string | null;
   baseNumerator: number | null;
   baseDenominator: number | null;
+  /** The evaluator's figure for the group on the book without the buy. */
+  baseValue?: number | null;
   hardLimit: number | null;
   softLimit: number | null;
   /** Per unit of par of this security. */
@@ -688,6 +690,7 @@ export function solveObservedLine(row: DealObservationRow, securityId: string, l
     resultUnit: row.result_unit,
     baseNumerator: base.num,
     baseDenominator: hasDenominator ? base.den : null,
+    baseValue: asNumber(row.base_value) ?? baseFigure(base.num, hasDenominator ? base.den : null, row.result_unit),
     hardLimit: limit,
     softLimit: asNumber(row.probe_soft_limit) ?? asNumber(row.base_soft_limit),
     numeratorSlope: a,
@@ -696,6 +699,18 @@ export function solveObservedLine(row: DealObservationRow, securityId: string, l
     capacity: downToCents(solved.capacityPar),
     rankSensitive: Boolean(row.rank_sensitive),
   };
+}
+
+/**
+ * The group's figure on the book without the buy, from its numerator and
+ * denominator, scaled as the evaluator scales the unit. The probe-first read
+ * returns no base row, so this is the reading the room is solved from.
+ */
+function baseFigure(num: number | null, den: number | null, unit: string | null): number | null {
+  if (num == null) return null;
+  if (den == null) return num;
+  if (den === 0) return null;
+  return (num / den) * scaleOf(unit);
 }
 
 /**

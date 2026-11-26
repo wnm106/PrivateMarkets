@@ -1,9 +1,11 @@
 /**
  * Capacity for one security across every fund: which security a typed
  * query finds, the order funds are reported in, and running one capacity
- * quote per fund a few at a time. The quotes themselves come from
- * ComplianceEngine.investmentCapacity; nothing here works out headroom.
+ * quote per fund a few at a time. The room itself is solved by
+ * compliance-capacity.ts; nothing here works out headroom.
  */
+
+import { nativeHeadroom, type DealCapacityLine } from './compliance-capacity';
 
 export interface SecurityRow {
   id: string;
@@ -86,4 +88,58 @@ export async function mapWithLimit<T, R>(items: T[], limit: number, work: (item:
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
   return results;
+}
+
+/** One rule and group a buy moves, as securityCapacity reports it. */
+export interface QuoteLine {
+  ruleCode: string;
+  ruleName: string;
+  groupByValue: string | null;
+  limitDirection: 'MAX' | 'MIN';
+  impact: string;
+  baselineValue: number | null;
+  limitValue: number | null;
+  nativeHeadroom: number | null;
+  capacityPar: number | null;
+  binding: boolean;
+}
+
+export interface FundQuote {
+  capacityPar: number | null;
+  bindingRuleCode: string | null;
+  bindingGroup: string | null;
+  lines: QuoteLine[];
+}
+
+/**
+ * One fund's quote from the lines compliance-capacity.ts solved for it: the
+ * capacity is the smallest room any line leaves, and that line binds. No
+ * capped line means no rule caps the buy.
+ */
+export function fundQuoteFromLines(lines: DealCapacityLine[]): FundQuote {
+  let binding: DealCapacityLine | null = null;
+  for (const line of lines) {
+    if (line.capacity == null) continue;
+    if (!binding || line.capacity < (binding.capacity as number)) binding = line;
+  }
+  const out = [...lines]
+    .sort((a, b) => (a.capacity ?? Infinity) - (b.capacity ?? Infinity) || a.ruleName.localeCompare(b.ruleName))
+    .map((line) => ({
+      ruleCode: line.ruleCode,
+      ruleName: line.ruleName,
+      groupByValue: line.groupValue,
+      limitDirection: line.direction,
+      impact: line.impact,
+      baselineValue: line.baseValue ?? null,
+      limitValue: line.hardLimit,
+      nativeHeadroom: nativeHeadroom(line.baseValue ?? null, line.hardLimit, line.direction),
+      capacityPar: line.capacity,
+      binding: line === binding,
+    }));
+  return {
+    capacityPar: binding ? binding.capacity : null,
+    bindingRuleCode: binding ? binding.ruleCode : null,
+    bindingGroup: binding ? binding.groupValue : null,
+    lines: out,
+  };
 }

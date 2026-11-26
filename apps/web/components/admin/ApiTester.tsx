@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { graphqlQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
@@ -34,7 +35,19 @@ type TabKey = keyof typeof TABS;
 export function ApiTester() {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
-  const [tab, setTab] = useState<TabKey>('capacity');
+  // The open tab is in the URL (?tab=json), so a reload or a shared link opens it.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const asked = searchParams.get('tab');
+  const [tab, setOpenTab] = useState<TabKey>(asked && asked in TABS ? (asked as TabKey) : 'capacity');
+  const setTab = useCallback((next: TabKey) => {
+    setOpenTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'capacity') params.delete('tab'); else params.set('tab', next);
+    const text = params.toString();
+    // History API, not router.replace: Next keeps useSearchParams in sync without re-rendering the page on the server.
+    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+  }, [pathname]);
   const [security, setSecurity] = useState('');
   const [limitKind, setLimitKind] = useState<'HARD' | 'SOFT'>('HARD');
   const [hits, setHits] = useState<SecurityHit[]>([]);
@@ -192,6 +205,8 @@ function CapacityResult({ report, onPick }: { report: CapacityReport; onPick: (c
   const [showUnscored, setShowUnscored] = useState(false);
   const summary = useMemo(() => summarize(report), [report]);
   const scored = report.funds.filter((fund) => fund.scored);
+  // Against the hard limit every fund is read in one batched call, so there is no time per fund.
+  const perFund = report.method === 'PER_FUND';
   const unscored = report.funds.filter((fund) => !fund.scored);
   const toggle = (id: string) => setOpen((prev) => {
     const next = new Set(prev);
@@ -237,6 +252,7 @@ function CapacityResult({ report, onPick }: { report: CapacityReport; onPick: (c
               {count('Funds capped', summary.cappedCount, 'Scored funds with a positive capacity: some rule limits the buy.')} capped,{' '}
               {count('Funds blocked', summary.blockedCount, 'Scored funds whose capacity is zero: a rule allows none of this security.')} blocked
               {summary.failedCount > 0 && <>, {count('Funds failed', summary.failedCount, 'Scored funds whose capacity call returned an error.')} failed</>}.
+              {' '}{perFund ? 'Each fund run on its own (soft limit).' : 'Every fund read together, as the deal page reads it.'}
               {' '}Took <Derived name="Elapsed" how={() => ({ title: 'Elapsed', value: seconds(report.elapsedMs), formula: 'Time the server took to answer the whole request, every fund included.' })}>{seconds(report.elapsedMs)}</Derived>.
             </p>
           </div>
@@ -252,12 +268,12 @@ function CapacityResult({ report, onPick }: { report: CapacityReport; onPick: (c
                     <th>Binding rule</th>
                     <th className="num">Rules scored</th>
                     <th className="num">Rules impacted</th>
-                    <th className="num">Time</th>
+                    {perFund && <th className="num">Time</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {scored.map((fund) => (
-                    <FundRows key={fund.fundId} fund={fund} report={report} child={Boolean(fund.parentFundId && scored.some((other) => other.fundId === fund.parentFundId))} open={open.has(fund.fundId)} onToggle={() => toggle(fund.fundId)} />
+                    <FundRows key={fund.fundId} fund={fund} report={report} child={Boolean(fund.parentFundId && scored.some((other) => other.fundId === fund.parentFundId))} open={open.has(fund.fundId)} onToggle={() => toggle(fund.fundId)} perFund={perFund} />
                   ))}
                 </tbody>
               </table>
@@ -277,7 +293,8 @@ function CapacityResult({ report, onPick }: { report: CapacityReport; onPick: (c
   );
 }
 
-function FundRows({ fund, report, child, open, onToggle }: { fund: CapacityFund; report: CapacityReport; child: boolean; open: boolean; onToggle: () => void }) {
+function FundRows({ fund, report, child, open, onToggle, perFund }: { fund: CapacityFund; report: CapacityReport; child: boolean; open: boolean; onToggle: () => void; perFund: boolean }) {
+  const columns = perFund ? 6 : 5;
   const binding = fund.lines.find((line) => line.binding);
   const rulesHow = (): Derivation => ({
     title: `${fund.fundName}: rules scored`,
@@ -289,7 +306,9 @@ function FundRows({ fund, report, child, open, onToggle }: { fund: CapacityFund;
   const impactedHow = (): Derivation => ({
     title: `${fund.fundName}: rules impacted`,
     value: String(fund.lines.length),
-    formula: 'Rule and group lines the buy moves, as investmentCapacity returns them: toward a limit (worsens), against it (blocks) or away from it (improves). Rules the buy does not move are not listed.',
+    formula: report.method === 'BATCHED'
+      ? 'Rule and group lines the buy moves toward its hard limit (worsens) or that allow none of it (blocks). Rules the buy leaves alone or improves are not listed.'
+      : 'Rule and group lines the buy moves, as investmentCapacity returns them: toward a limit (worsens), against it (blocks) or away from it (improves). Rules the buy does not move are not listed.',
     rows: fund.lines.slice(0, 14).map((line) => ({ label: line.ruleName, sub: line.groupByValue || undefined, value: IMPACT_LABEL[line.impact] || line.impact })),
     more: Math.max(0, fund.lines.length - 14),
   });
@@ -311,14 +330,14 @@ function FundRows({ fund, report, child, open, onToggle }: { fund: CapacityFund;
         <td>{fund.errors.length ? fund.errors[0].message : binding ? <>{binding.ruleName}{binding.groupByValue ? <small>{binding.groupByValue}</small> : null}</> : fund.bindingRuleCode || '—'}</td>
         <td className="num"><Derived name="Rules scored" how={rulesHow}>{fund.ruleCodes.length}</Derived></td>
         <td className="num"><Derived name="Rules impacted" how={impactedHow}>{fund.lines.length}</Derived></td>
-        <td className="num"><Derived name="Time" how={() => ({ title: `${fund.fundName}: time`, value: seconds(fund.elapsedMs), formula: 'Time this fund\'s investmentCapacity call took on the server.' })}>{seconds(fund.elapsedMs)}</Derived></td>
+        {perFund && <td className="num"><Derived name="Time" how={() => ({ title: `${fund.fundName}: time`, value: seconds(fund.elapsedMs ?? 0), formula: 'Time this fund\'s investmentCapacity call took on the server.' })}>{seconds(fund.elapsedMs ?? 0)}</Derived></td>}
       </tr>
       {open && fund.errors.map((error, index) => (
-        <tr key={`e${index}`} className="x-api-linerow"><td colSpan={6} className="x-api-error">{error.message}</td></tr>
+        <tr key={`e${index}`} className="x-api-linerow"><td colSpan={columns} className="x-api-error">{error.message}</td></tr>
       ))}
       {open && fund.lines.length > 0 && (
         <tr className="x-api-linerow">
-          <td colSpan={6}>
+          <td colSpan={columns}>
             <table className="x-api-lines">
               <thead>
                 <tr>

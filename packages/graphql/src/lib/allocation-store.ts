@@ -575,6 +575,67 @@ const PROBE_PAR = 1;
 const CAPACITY_FUNDS_PER_CALL = 5;
 const CAPACITY_CALLS_IN_FLIGHT = 3;
 
+/** One security bought in one fund, as compliance.deal_capacity_observations reads it. */
+export interface CapacityLeg {
+  security_id: string;
+  tranche_id: string | null;
+  par: number;
+  unfunded: boolean;
+}
+
+/**
+ * The room each security has on each fund, rule and group, before the hard
+ * limit. compliance.deal_capacity_observations runs the evaluator on each
+ * fund's book and with a $1 probe of each security; compliance-capacity.ts
+ * solves the room from the two, and walks a rank band where the limit moves
+ * with the buy. The deal page and securityCapacity both read capacity here.
+ */
+export async function solveCapacityLines(supabase: SupabaseClient, args: {
+  fundIds: string[];
+  securityIds: string[];
+  legFor: (securityId: string, par: number) => CapacityLeg;
+  asOf: string;
+  knowledge: string;
+  /** Names the scenario the probe positions are written under. Null reads as CAPACITY. */
+  dealCode: string | null;
+}): Promise<DealCapacityLine[]> {
+  const { fundIds, securityIds, legFor, asOf, knowledge, dealCode } = args;
+  if (!fundIds.length || !securityIds.length) return [];
+  // The funds are read a few at a time. Each call evaluates every rule on each
+  // fund twice, and a signed-in call has the database's 8 second statement
+  // limit, which a deal with many funds passes in one call. Funds are
+  // independent, so the batches' rows are joined in fund order.
+  const observe = async (funds: string[], legs: CapacityLeg[], ruleCodes: string[] | null, allGroups: boolean) => {
+    const batches: string[][] = [];
+    for (let index = 0; index < funds.length; index += CAPACITY_FUNDS_PER_CALL) batches.push(funds.slice(index, index + CAPACITY_FUNDS_PER_CALL));
+    const rowsByBatch: DealObservationRow[][] = [];
+    await inParallel(batches.map((batch, index) => ({ batch, index })), CAPACITY_CALLS_IN_FLIGHT, async ({ batch, index }) => {
+      const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
+        p_fund_ids: batch,
+        p_legs: legs,
+        p_as_of_date: asOf,
+        p_knowledge_date: knowledge,
+        p_deal_code: dealCode,
+        p_rule_codes: ruleCodes,
+        p_all_groups: allGroups,
+      });
+      if (error) throw new Error(error.message);
+      rowsByBatch[index] = (data || []) as DealObservationRow[];
+    });
+    return rowsByBatch.flat();
+  };
+
+  const rows = await observe(fundIds, securityIds.map((id) => legFor(id, PROBE_PAR)), null, false);
+  const { lines: solved, errors } = solveDealObservations(rows);
+  if (errors.length) throw new Error(`Compliance capacity could not be read. ${errors.join(' ')}`);
+  // A rank band can move the limit, or another group's limit, as the buy grows.
+  for (const line of solved) {
+    if (!line.rankSensitive || line.capacity == null || line.capacity <= 0) continue;
+    line.capacity = await walkRankedCapacity(line, (par) => observe([line.fundId], [legFor(line.securityId, par)], [line.ruleCode], true));
+  }
+  return solved;
+}
+
 /**
  * Caps are the compliance rule capacities for each fund and security.
  * compliance.deal_capacity_observations runs the rule evaluator on each fund's
@@ -624,41 +685,7 @@ async function attachComplianceCapacity(
     empty();
     return [];
   }
-  // The funds are read a few at a time. Each call evaluates every rule on each
-  // fund twice, and a signed-in call has the database's 8 second statement
-  // limit, which a deal with many funds passes in one call. Funds are
-  // independent, so the batches' rows are joined in fund order.
-  const observe = async (funds: string[], legs: ReturnType<typeof legFor>[], ruleCodes: string[] | null, allGroups: boolean) => {
-    const batches: string[][] = [];
-    for (let index = 0; index < funds.length; index += CAPACITY_FUNDS_PER_CALL) batches.push(funds.slice(index, index + CAPACITY_FUNDS_PER_CALL));
-    const rowsByBatch: DealObservationRow[][] = [];
-    await inParallel(batches.map((batch, index) => ({ batch, index })), CAPACITY_CALLS_IN_FLIGHT, async ({ batch, index }) => {
-      const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
-        p_fund_ids: batch,
-        p_legs: legs,
-        p_as_of_date: asOf,
-        p_knowledge_date: knowledge,
-        p_deal_code: dealCode,
-        p_rule_codes: ruleCodes,
-        p_all_groups: allGroups,
-      });
-      if (error) throw new Error(error.message);
-      rowsByBatch[index] = (data || []) as DealObservationRow[];
-    });
-    return rowsByBatch.flat();
-  };
-
-  const solve = async (): Promise<DealCapacityLine[]> => {
-    const rows = await observe(fundIds, securityIds.map((id) => legFor(id, PROBE_PAR)), null, false);
-    const { lines: solved, errors } = solveDealObservations(rows);
-    if (errors.length) throw new Error(`Compliance capacity could not be read. ${errors.join(' ')}`);
-    // A rank band can move the limit, or another group's limit, as the buy grows.
-    for (const line of solved) {
-      if (!line.rankSensitive || line.capacity == null || line.capacity <= 0) continue;
-      line.capacity = await walkRankedCapacity(line, (par) => observe([line.fundId], [legFor(line.securityId, par)], [line.ruleCode], true));
-    }
-    return solved;
-  };
+  const solve = () => solveCapacityLines(supabase, { fundIds, securityIds, legFor, asOf, knowledge, dealCode });
   // The probes do not depend on the amounts being edited, so an edit reuses
   // the lines read when the deal was opened. The lines are not changed below.
   const lines = cache

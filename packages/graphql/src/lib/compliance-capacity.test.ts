@@ -7,6 +7,8 @@ import {
   observationFromProbes,
   searchFeasiblePar,
   solveCapacityLine,
+  solveObservedLine,
+  type DealObservationRow,
   type SnapshotRow,
 } from './compliance-capacity';
 
@@ -455,5 +457,27 @@ describe('normalizeProformaLegs', () => {
     expect(() => normalizeProformaLegs([])).toThrow(/at least one/);
     expect(() => normalizeProformaLegs([{ securityCode: 'SEC', par: 0 }])).toThrow(/non-zero par/);
     expect(() => normalizeProformaLegs([{ par: 1 }])).toThrow(/needs a security/);
+  });
+});
+
+describe('solveObservedLine base reading', () => {
+  const probeFirst = (over: Partial<DealObservationRow>): DealObservationRow => ({
+    fund_id: 'f', rule_code: 'R', rule_name: 'Rule', group_value: 'G', group_label: null, limit_direction: 'MAX', result_unit: 'PERCENTAGE',
+    base_numerator: null, base_denominator: null, base_value: null, base_status: null, base_soft_limit: null, base_hard_limit: null,
+    probe_numerator: 101, probe_denominator: 1000, probe_value: 10.1, probe_status: 'PASS', probe_soft_limit: null, probe_hard_limit: 20,
+    probe_rank: null, contributions: { s: { par: 1, numerator: 1, denominator: 0 } }, rank_sensitive: false, error_message: null, ...over,
+  });
+
+  it('works out the reading without the buy when only the probe was evaluated', () => {
+    expect(solveObservedLine(probeFirst({}), 's')?.baseValue).toBeCloseTo(10);
+  });
+
+  it('reads an amount rule as its numerator', () => {
+    const line = solveObservedLine(probeFirst({ result_unit: 'CURRENCY', probe_denominator: null, probe_value: 101 }), 's');
+    expect(line?.baseValue).toBe(100);
+  });
+
+  it('keeps the evaluator\'s own base figure when it returns one', () => {
+    expect(solveObservedLine(probeFirst({ base_numerator: 100, base_denominator: 1000, base_value: 9.99 }), 's')?.baseValue).toBe(9.99);
   });
 });

@@ -8,7 +8,8 @@ import { conditionValueKey, type RelationshipHopRef } from '../lib/compliance-po
 import { parseFundBoardResultPayload, selectLatestFundResults } from '../lib/fund-board-results';
 import { knowledgeInstant } from '../lib/fund-surface';
 import { ok } from '../lib/db-result';
-import { fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity, type SecurityRow } from '../lib/security-capacity';
+import { fundQuoteFromLines, fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity, type SecurityRow } from '../lib/security-capacity';
+import { solveCapacityLines } from '../lib/allocation-store';
 import { groupBy, loaderFor } from '../lib/request-loaders';
 
 // `compliance` lives in a non-public Postgres schema; every call must go
@@ -1131,9 +1132,12 @@ async function findSecurities(context: Context, query: string): Promise<Security
 
 /**
  * One security's capacity in every fund. The funds each rule is scored for
- * come from compliance.deal_score_plans, and each fund's quote is
- * ComplianceEngine.investmentCapacity on exactly those rules. A fund no rule
- * is scored for is listed and not run.
+ * come from compliance.deal_score_plans. Against the hard limit, every scored
+ * fund is read together the way the deal page reads it (solveCapacityLines:
+ * deal_capacity_observations a few funds at a time, solved by
+ * compliance-capacity.ts). That path solves to the hard limit only, so a soft
+ * limit runs ComplianceEngine.investmentCapacity per fund. A fund no rule is
+ * scored for is listed and not run.
  */
 async function loadSecurityCapacity(context: Context, args: {
   security: string;
@@ -1151,6 +1155,7 @@ async function loadSecurityCapacity(context: Context, args: {
     asOfDate: args.asOfDate,
     knowledgeDate,
     limitKind,
+    method: limitKind === 'SOFT' ? 'PER_FUND' : 'BATCHED',
     funds: [],
     elapsedMs: Date.now() - started,
     errors: [{ field: 'security', message, code }],
@@ -1180,6 +1185,52 @@ async function loadSecurityCapacity(context: Context, args: {
       entityName: row.entity_name,
       parentFundId: parentOf.get(row.id) || null,
     })));
+
+    if (limitKind === 'HARD') {
+      const scoredIds = ordered.filter((fund) => rulesByFund.has(fund.id)).map((fund) => fund.id);
+      const solved = await solveCapacityLines(context.supabase, {
+        fundIds: scoredIds,
+        securityIds: [found.id],
+        legFor: (securityId, par) => ({ security_id: securityId, tranche_id: null, par, unfunded: false }),
+        asOf: args.asOfDate,
+        knowledge: knowledgeDate,
+        dealCode: null,
+      });
+      const linesByFund = new Map<string, typeof solved>();
+      for (const line of solved) {
+        const list = linesByFund.get(line.fundId) || [];
+        list.push(line);
+        linesByFund.set(line.fundId, list);
+      }
+      return {
+        query: args.security,
+        security: found,
+        otherMatches: others,
+        asOfDate: args.asOfDate,
+        knowledgeDate,
+        limitKind,
+        method: 'BATCHED',
+        funds: ordered.map((fund) => {
+          const ruleCodes = (rulesByFund.get(fund.id) || []).sort();
+          const quote = ruleCodes.length
+            ? fundQuoteFromLines(linesByFund.get(fund.id) || [])
+            : { capacityPar: null, bindingRuleCode: null, bindingGroup: null, lines: [] };
+          return {
+            fundId: fund.id,
+            fundCode: fund.entityCode,
+            fundName: fund.entityName,
+            parentFundId: fund.parentFundId,
+            scored: ruleCodes.length > 0,
+            ruleCodes,
+            ...quote,
+            elapsedMs: null,
+            errors: [],
+          };
+        }),
+        elapsedMs: Date.now() - started,
+        errors: [],
+      };
+    }
 
     const engine = new ComplianceEngine(context.supabase);
     const rows = await mapWithLimit(ordered, 3, async (fund) => {
@@ -1226,6 +1277,7 @@ async function loadSecurityCapacity(context: Context, args: {
       asOfDate: args.asOfDate,
       knowledgeDate,
       limitKind,
+      method: 'PER_FUND',
       funds: rows,
       elapsedMs: Date.now() - started,
       errors: [],
