@@ -7,6 +7,8 @@ import {
   emptyDraft,
   groupResponsibilities,
   holderLabel,
+  recordDraft,
+  responsibleSource,
   type Responsibility,
 } from './responsibilities';
 
@@ -81,5 +83,23 @@ describe('responsibilities', () => {
       { entityId: domain.entityId, domainCode: domain.domainCode, userId: domain.userId, roleCode: domain.roleCode, includeChildren: domain.includeChildren, note: domain.note, clientId: domain.clientId },
       { entityId: null, domainCode: 'ISSUER', userId: null, roleCode: 'OPS_LEAD', includeChildren: true, note: 'covers leave', clientId: 'c-1' },
     );
+  });
+});
+
+describe('one record', () => {
+  it('says where the people responsible now come from', () => {
+    const person = { userId: 'u-1', name: 'Ana', isBackup: false };
+    assert.equal(responsibleSource([], []), 'NONE');
+    assert.equal(responsibleSource([person], []), 'ABOVE');
+    assert.equal(responsibleSource([person], [row({ userId: 'u-1' })]), 'HERE');
+  });
+
+  it('starts an assignment on the record, with the records under it', () => {
+    const draft = recordDraft('e-9', 'Fund A');
+    assert.equal(draft.subjectType, 'ENTITY');
+    assert.equal(draft.entityId, 'e-9');
+    assert.equal(draft.includeChildren, true);
+    assert.equal(draftProblem(draft), 'Choose the person who is responsible.');
+    assert.equal(draftInput({ ...draft, userId: 'u-1' }, 'c-1').entityId, 'e-9');
   });
 });

@@ -44,6 +44,36 @@ export const RESPONSIBILITIES_QUERY = `
   }
 `;
 
+/** One record: who is responsible now (the nearest assignment wins), and what is named on the record itself. */
+export const RECORD_RESPONSIBILITY_QUERY = `
+  query RecordResponsibility($entityId: ID!) {
+    responsibleForEntity(entityId: $entityId) { userId name isBackup }
+    responsibilities(entityId: $entityId) { ${RESPONSIBILITY_FIELDS} }
+    responsibilityChoices { clientId canManage people roles activities }
+  }
+`;
+
+export interface ResponsiblePerson {
+  userId: string;
+  name: string;
+  isBackup: boolean;
+}
+
+/**
+ * Where the people responsible now come from. The nearest assignment wins, so
+ * anything named on the record itself decides it; otherwise it is a record
+ * above it (a fund above a position, an issuer above a security) or its domain.
+ */
+export function responsibleSource(people: readonly ResponsiblePerson[], here: readonly Responsibility[]): 'NONE' | 'HERE' | 'ABOVE' {
+  if (here.length > 0) return 'HERE';
+  return people.length > 0 ? 'ABOVE' : 'NONE';
+}
+
+/** A new assignment on one record, with the record already chosen. */
+export function recordDraft(entityId: string, entityName: string): ResponsibilityDraft {
+  return { ...emptyDraft(), subjectType: 'ENTITY', entityId, entityName };
+}
+
 export const RESPONSIBILITY_CHOICES_QUERY = `
   query ResponsibilityChoices($clientId: ID) { responsibilityChoices(clientId: $clientId) { clientId canManage people roles activities } }
 `;
