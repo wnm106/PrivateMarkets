@@ -9,7 +9,7 @@
  * the same thing.
  */
 
-import type { RecCheck, RecItem, RecReview } from './fund-rec';
+import type { RecBind, RecCheck, RecItem, RecReview } from './fund-rec';
 import type { PackComponentKey, PackStatus } from './nav-pack';
 
 type Review = RecReview & { fundCode?: string };
@@ -37,6 +37,10 @@ export interface BreakEntry {
   blocking: boolean;
   /** The part of the NAV pack it is about, for a pack check or a missing part. */
   component?: PackComponentKey;
+  /** Where the first figure comes from: the check's first side, or the item's administrator figure. */
+  reportedSources: RecBind[];
+  /** Where the second figure comes from. */
+  expectedSources: RecBind[];
 }
 
 export interface BreakSummary {
@@ -138,11 +142,11 @@ const REPORT_GUIDANCE: Guidance = {
   owner: 'Fund administrator',
 };
 
-const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer' };
+const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer', pos: 'Portfolio accountant' };
 
 /** Who gets each input on file. */
 const GAP_OWNER: Record<string, string> = {
-  statement: 'Fund administrator', prior: 'Fund accountant', marks: 'Valuation analyst', roll: 'Portfolio accountant',
+  statement: 'Fund administrator', prior: 'Fund accountant', marks: 'Valuation analyst', roll: 'Portfolio accountant', schedule: 'Fund administrator',
   bank: 'Fund accountant', lender: 'Treasury', notices: 'Investor services', terms: 'Fund accountant',
 };
 
@@ -185,6 +189,8 @@ function checkEntry(check: RecCheck): BreakEntry {
     action: guide.action,
     owner: guide.owner,
     blocking: !missing,
+    reportedSources: check.aSources ?? [],
+    expectedSources: check.bSources ?? [],
     ...(check.component ? { component: check.component } : {}),
   };
 }
@@ -202,6 +208,8 @@ function itemEntry(item: RecItem): BreakEntry {
     action: item.decision === 'QUERY' ? `With the administrator: ${item.note || 'query sent'}` : 'Accept, adjust, or query the administrator on the reconciliation page.',
     owner: ITEM_OWNER[item.tab],
     blocking: item.decision !== 'ACCEPT' && item.decision !== 'ADJUST',
+    reportedSources: item.adminSources ?? [],
+    expectedSources: item.oursSources ?? [],
   };
 }
 
@@ -219,6 +227,7 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `gap:${item.key}`, title: item.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: /[.!?]$/.test(item.detail) ? item.detail : `${item.detail}.`,
       action: `Get the ${item.label.toLowerCase()} on file for the period.`, owner: GAP_OWNER[item.key] || 'Fund accountant', blocking: false,
+      reportedSources: [], expectedSources: [],
     }));
   // Each part of the NAV pack the fund's terms call for, or the fund lists, that is not on file.
   const parts = review.pack?.components ?? [];
@@ -227,7 +236,7 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `pack:${part.key}`, title: part.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: `${part.detail}. The pack should hold: ${part.covers.charAt(0).toLowerCase()}${part.covers.slice(1)}.`,
       action: `Ask for the ${part.label.charAt(0).toLowerCase()}${part.label.slice(1)} for the period and load it.`, owner: part.owner, blocking: part.required,
-      component: part.key,
+      component: part.key, reportedSources: [], expectedSources: [],
     });
   }
   const entries = [...breaks, ...missing, ...items, ...gaps];

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { ParsedTable } from './types';
+import { detectHeaderRow } from '@tapestrai/graphql/src/lib/import-intake/interpret';
 import { assertSafeSpreadsheet } from '@tapestrai/graphql/src/lib/spreadsheet-safety';
 
 export function parseDelimited(text: string, delimiter: ',' | '\t' | ';'): ParsedTable {
@@ -43,18 +44,32 @@ export function parseDelimited(text: string, delimiter: ',' | '\t' | ';'): Parse
     grid.push(row);
   }
 
-  const headers = (grid.shift() || []).map((header) => header.trim());
-  const rows = grid
-    .filter((cells) => cells.some((value) => value.trim() !== ''))
-    .map((cells) => {
-      const record: Record<string, string> = {};
-      headers.forEach((header, index) => {
-        if (!header) return;
-        record[header] = (cells[index] ?? '').trim();
-      });
-      return record;
-    });
-  return { headers: headers.filter(Boolean), rows };
+  return tableFromGrid(grid.map((cells) => cells.map((cell) => cell.trim())));
+}
+
+/**
+ * One table from a grid of cells. The header is the row the detector finds, not
+ * necessarily the first: exports often put a title, period and account above it.
+ * Columns stay where they are, so a blank header cell leaves its column out
+ * without shifting the ones after it. `firstRow` is the 1-based file row of grid[0].
+ */
+export function tableFromGrid(grid: string[][], firstRow = 1): ParsedTable {
+  const lines = grid.map((cells, index) => ({ cells, row: firstRow + index })).filter((line) => line.cells.some(Boolean));
+  const at = detectHeaderRow(lines.map((line) => line.cells)) ?? 0;
+  const header = lines[at];
+  if (!header) return { headers: [], rows: [] };
+  const columns = header.cells.map((name, index) => ({ name, index })).filter((column) => column.name);
+  const rows = lines.slice(at + 1).map((line) => {
+    const record: Record<string, string> = {};
+    for (const column of columns) record[column.name] = line.cells[column.index] ?? '';
+    return record;
+  });
+  const table: ParsedTable = { headers: columns.map((column) => column.name), rows };
+  if (header.row > firstRow || at > 0) {
+    table.headerRow = header.row;
+    table.preamble = lines.slice(0, at).map((line) => line.cells.filter(Boolean).join(' | '));
+  }
+  return table;
 }
 
 export function parseCsv(text: string): ParsedTable {
@@ -78,30 +93,24 @@ function cellToString(value: unknown): string {
   return String(value).trim();
 }
 
+/** A sheet as a table. Blank rows are kept while reading so a row number means the same as in Excel. */
+function sheetToTable(sheet: XLSX.WorkSheet): ParsedTable {
+  const matrix = XLSX.utils.sheet_to_json<(string | number | Date | null)[]>(sheet, {
+    header: 1,
+    raw: true,
+    defval: '',
+    blankrows: true,
+  });
+  const firstRow = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']).s.r + 1 : 1;
+  return tableFromGrid(matrix.map((cells) => (cells || []).map((cell) => cellToString(cell))), firstRow);
+}
+
 export function parseXlsx(buffer: Buffer): ParsedTable {
   assertSafeSpreadsheet(buffer);
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) return { headers: [], rows: [] };
-  const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils.sheet_to_json<(string | number | Date | null)[]>(sheet, {
-    header: 1,
-    raw: true,
-    defval: '',
-    blankrows: false,
-  });
-  const [headerRow, ...body] = matrix;
-  const headers = (headerRow || []).map((cell) => cellToString(cell)).filter(Boolean);
-  const rows = body
-    .filter((cells) => cells.some((cell) => cellToString(cell) !== ''))
-    .map((cells) => {
-      const record: Record<string, string> = {};
-      headers.forEach((header, index) => {
-        record[header] = cellToString(cells[index]);
-      });
-      return record;
-    });
-  return { headers, rows };
+  return sheetToTable(workbook.Sheets[sheetName]);
 }
 
 export function parseTabularFile(fileName: string, bytes: Buffer): ParsedTable {
@@ -121,33 +130,11 @@ export interface NamedTable {
   table: ParsedTable;
 }
 
-function matrixToTable(matrix: (string | number | Date | null)[][]): ParsedTable {
-  const [headerRow, ...body] = matrix;
-  const headers = (headerRow || []).map((cell) => cellToString(cell)).filter(Boolean);
-  const rows = body
-    .filter((cells) => cells.some((cell) => cellToString(cell) !== ''))
-    .map((cells) => {
-      const record: Record<string, string> = {};
-      headers.forEach((header, index) => {
-        record[header] = cellToString(cells[index]);
-      });
-      return record;
-    });
-  return { headers, rows };
-}
-
 export function parseWorkbook(buffer: Buffer): NamedTable[] {
   assertSafeSpreadsheet(buffer);
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   return workbook.SheetNames.map((name, index) => {
-    const sheet = workbook.Sheets[name];
-    const matrix = XLSX.utils.sheet_to_json<(string | number | Date | null)[]>(sheet, {
-      header: 1,
-      raw: true,
-      defval: '',
-      blankrows: false,
-    });
-    return { id: `sheet-${index}`, name, table: matrixToTable(matrix) };
+    return { id: `sheet-${index}`, name, table: sheetToTable(workbook.Sheets[name]) };
   }).filter((item) => item.table.headers.length > 0 && item.table.rows.length > 0);
 }
 

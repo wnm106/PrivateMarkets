@@ -111,7 +111,7 @@ export interface SurfaceManifest {
   domains?: readonly string[];
   /** Permission codes the user must hold (all of them). Empty means any signed-in user. */
   requiredPermissions?: readonly string[];
-  /** Client codes allowed to open it. Omit for every client. */
+  /** Client codes allowed to open it, tenant admins included. Omit for every client. */
   clients?: readonly string[];
 }
 
@@ -128,16 +128,23 @@ export type SurfaceAccess =
   | { allowed: true }
   | { allowed: false; reason: 'client' | 'permission' | 'sdk' };
 
-/** Pure gate shared by the host and tests. Tenant admins pass the client and permission checks. */
+/**
+ * Pure gate shared by the host and tests.
+ *
+ * The client list holds for everyone, tenant admins included: a surface reads
+ * the working client's records, so it has nothing to show in a client it was
+ * not set up for. A tenant admin reaches it by simulating one of its clients.
+ * Tenant admins pass the permission check only.
+ */
 export function checkSurfaceAccess(
   manifest: SurfaceManifest,
   user: { clientCode: string | null; permissions: readonly string[]; isTenantAdmin?: boolean },
 ): SurfaceAccess {
   if (manifest.sdkVersion !== SURFACE_SDK_VERSION) return { allowed: false, reason: 'sdk' };
-  if (user.isTenantAdmin) return { allowed: true };
   if (manifest.clients && (!user.clientCode || !manifest.clients.includes(user.clientCode))) {
     return { allowed: false, reason: 'client' };
   }
+  if (user.isTenantAdmin) return { allowed: true };
   const missing = (manifest.requiredPermissions || []).some((code) => !user.permissions.includes(code));
   return missing ? { allowed: false, reason: 'permission' } : { allowed: true };
 }

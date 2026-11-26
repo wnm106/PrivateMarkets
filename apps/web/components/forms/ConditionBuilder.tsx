@@ -153,6 +153,8 @@ export interface ConditionBuilderProps {
   patchRight?: (text: string, operator: string, ctx: OperandContext) => RowPatch;
   /** False keeps each group to all-of or any-of, so it can be written as a flat AND/OR line. */
   allowMixed?: boolean;
+  /** The left side is a field and the right side a typed value: no expressions. */
+  fieldsAndValuesOnly?: boolean;
   emptyText?: string;
   leadText?: string;
   onCommit: (next: ComplianceCondition[]) => void;
@@ -169,6 +171,7 @@ export function ConditionBuilder({
   patchLeft = defaultLeftPatch,
   patchRight = defaultRightPatch,
   allowMixed = true,
+  fieldsAndValuesOnly,
   emptyText = 'Every record counts.',
   leadText = 'Record must match',
   onCommit,
@@ -298,6 +301,7 @@ export function ConditionBuilder({
                           loading={loading}
                           disabled={disabled}
                           error={cond.leftError}
+                          pickOnly={fieldsAndValuesOnly}
                         />
                         <select
                           className="select"
@@ -323,6 +327,7 @@ export function ConditionBuilder({
                             ctx={ctx}
                             loading={loading}
                             error={cond.rightError}
+                            valueOnly={fieldsAndValuesOnly}
                           />
                         )}
                         <button type="button" className="cond-remove" aria-label="Remove condition" onClick={() => edit((draft) => { draft[gi].rows.splice(ri, 1); })}>✕</button>

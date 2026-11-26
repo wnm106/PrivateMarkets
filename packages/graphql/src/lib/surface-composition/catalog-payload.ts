@@ -4,16 +4,19 @@
  * database can write the whole catalog in one transaction.
  */
 
+import type { ApplicabilityCondition, ApplicabilityOperator, ApplicabilityRules } from './resolve';
+
 export interface ConditionInput {
-  attribute?: string;
+  attributeCode?: string;
   operator?: string;
-  value?: string;
+  value?: unknown;
+  group?: number;
+  join?: string;
 }
 
 export interface LayoutInput {
   name?: string;
   mode?: string;
-  logic?: string;
   conditions?: ConditionInput[];
   recordNames?: string[];
 }
@@ -22,7 +25,6 @@ export interface TabInput {
   slotCode?: string | null;
   name?: string;
   appearance?: string;
-  logic?: string;
   conditions?: ConditionInput[];
   layouts?: LayoutInput[];
 }
@@ -54,12 +56,6 @@ export interface PriorCatalog {
   components: ReadonlyMap<string, { name: string; description: string | null; displayOrder: number }>;
 }
 
-interface RuleCondition {
-  attributeCode: string;
-  operator: 'equals' | 'not_equals';
-  value: string;
-}
-
 export interface CatalogPayload {
   experiences: Array<{
     code: string;
@@ -68,7 +64,7 @@ export interface CatalogPayload {
     is_baseline: boolean;
     priority: number;
     display_order: number;
-    rules: { logic: 'AND' | 'OR'; conditions: RuleCondition[] };
+    rules: ApplicabilityRules;
   }>;
   slots: Array<{
     code: string;
@@ -122,18 +118,31 @@ export function asTabs(raw: unknown): TabInput[] {
   });
 }
 
-function ruleLogic(value: string | undefined): 'AND' | 'OR' {
-  return value === 'OR' ? 'OR' : 'AND';
-}
+const VALUE_OPERATORS = new Set<ApplicabilityOperator>(['equals', 'not_equals', 'gt', 'gte', 'lt', 'lte']);
+const LIST_OPERATORS = new Set<ApplicabilityOperator>(['in', 'not_in']);
+const BARE_OPERATORS = new Set<ApplicabilityOperator>(['is_null', 'is_not_null', 'relationship_present', 'relationship_absent']);
 
-function ruleConditions(conditions: ConditionInput[] | undefined): RuleCondition[] {
-  return (conditions || [])
-    .filter((condition) => condition.attribute && condition.value)
-    .map((condition) => ({
-      attributeCode: String(condition.attribute),
-      operator: condition.operator === 'is_not' ? 'not_equals' as const : 'equals' as const,
-      value: String(condition.value),
-    }));
+/** A condition that cannot be evaluated stops the save. It is never dropped. */
+function ruleConditions(conditions: ConditionInput[] | undefined, tabName: string): ApplicabilityCondition[] {
+  const unfinished = () => new Error(`A condition on ${tabName} is not finished.`);
+  return (conditions || []).map((condition) => {
+    const operator = condition.operator as ApplicabilityOperator;
+    if (!condition.attributeCode) throw unfinished();
+    const rule: ApplicabilityCondition = { attributeCode: String(condition.attributeCode), operator };
+    if (VALUE_OPERATORS.has(operator)) {
+      if (condition.value === undefined || condition.value === null || condition.value === '') throw unfinished();
+      rule.value = String(condition.value);
+    } else if (LIST_OPERATORS.has(operator)) {
+      const list = Array.isArray(condition.value) ? condition.value.map(String).filter(Boolean) : [];
+      if (list.length === 0) throw unfinished();
+      rule.value = list;
+    } else if (!BARE_OPERATORS.has(operator)) {
+      throw new Error(`A condition on ${tabName} uses an operator surfaces cannot read.`);
+    }
+    rule.group = Number.isInteger(condition.group) && Number(condition.group) > 0 ? Number(condition.group) : 1;
+    rule.join = condition.join === 'OR' ? 'OR' : 'AND';
+    return rule;
+  });
 }
 
 function uniqueCode(preferred: string | null | undefined, name: string, used: Set<string>): string {
@@ -182,10 +191,14 @@ export function buildCatalogPayload(
     const optionality = tab.appearance === 'when' ? 'when_qualified' as const : 'always' as const;
     const layouts: LayoutInput[] = Array.isArray(tab.layouts) && tab.layouts.length > 0
       ? tab.layouts
-      : [{ name, mode: 'everyone', logic: 'AND', conditions: [], recordNames: [] }];
+      : [{ name, mode: 'everyone', conditions: [], recordNames: [] }];
 
     let gateCode: string | null = null;
-    if (optionality === 'when_qualified') {
+    // A conditional tab with no condition of its own, whose layouts each have a rule,
+    // opens when one of them matches. An empty gate would close it on every record.
+    const openedByLayouts = (tab.conditions || []).length === 0
+      && layouts.every((layout) => layout.mode === 'rule' || layout.mode === 'records');
+    if (optionality === 'when_qualified' && !openedByLayouts) {
       gateCode = uniqueCode(`GATE_${slotCode}`, name, usedExperiences);
       payload.experiences.push({
         code: gateCode,
@@ -194,7 +207,7 @@ export function buildCatalogPayload(
         is_baseline: false,
         priority: 10,
         display_order: index + 2,
-        rules: { logic: ruleLogic(tab.logic), conditions: ruleConditions(tab.conditions) },
+        rules: { conditions: ruleConditions(tab.conditions, name) },
       });
     }
 
@@ -211,9 +224,13 @@ export function buildCatalogPayload(
       const layoutName = (layout.name || '').trim() || name;
       const mode = layout.mode === 'records' || layout.mode === 'rule' ? layout.mode : 'everyone';
       const recordNames = (layout.recordNames || []).map((record) => String(record)).filter(Boolean);
-      const conditions: RuleCondition[] = mode === 'records'
+      const conditions: ApplicabilityCondition[] = mode === 'records'
         ? recordNames.map((record) => ({ attributeCode: 'ENTITY_NAME', operator: 'equals' as const, value: record }))
-        : mode === 'rule' ? ruleConditions(layout.conditions) : [];
+        : mode === 'rule' ? ruleConditions(layout.conditions, name) : [];
+      // A layout with no rule would reach every record and take the default's place.
+      if (mode !== 'everyone' && conditions.length === 0) {
+        throw new Error(`Layout ${layoutName} on ${name} needs a condition or a record.`);
+      }
 
       let layoutCode: string | null = null;
       if (conditions.length > 0) {
@@ -225,7 +242,7 @@ export function buildCatalogPayload(
           is_baseline: false,
           priority: 10,
           display_order: 100 + index * 10 + layoutIndex,
-          rules: { logic: mode === 'records' ? 'OR' : ruleLogic(layout.logic), conditions },
+          rules: mode === 'records' ? { logic: 'OR', conditions } : { conditions },
         });
       }
 

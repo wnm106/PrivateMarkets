@@ -1,0 +1,245 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { defineSurface } from '@tapestrai/surface-sdk';
+import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import { manifest } from './manifest';
+import { INVESTOR_CSS } from './styles';
+import { loadDocuments, loadInvestor, loadLists, loadOwners, loadPipeline, writeAttribute, type ProfileLists } from './lib/data';
+import { money, multiple, pct } from './lib/format';
+import { PROFILE_ATTR } from './lib/how';
+import { buildTabs, TAB_INFO } from './lib/publish';
+import { TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
+import { DerivationLayer, ErrorPanel, Loading } from './components/common';
+import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, tabCount, type ProfileEdit } from './components/Detail';
+import { PipelineView } from './components/Pipeline';
+
+/** URL state: read once from the query string, then kept locally and mirrored to the URL. */
+function useUrlState(name: string): [string | null, (value: string | null) => void] {
+  const host = useSurfaceHost();
+  const [param, setParam] = host.useQueryParam(name);
+  const [value, setValue] = useState<string | null>(param);
+  useEffect(() => { setValue(param); }, [param]);
+  const set = useCallback((next: string | null) => { setValue(next); setParam(next); }, [setParam]);
+  return [value, set];
+}
+
+/** What a profile edit changes on the screen's copy, so the new value shows before the write returns. */
+function patchProfile(profile: Profile, edit: ProfileEdit): Profile {
+  switch (edit.key) {
+    case 'type': return { ...profile, typeCode: edit.value, typeLabel: edit.label };
+    case 'domicile': return { ...profile, domicileCode: edit.value, domicileLabel: edit.label };
+    case 'tax': return { ...profile, taxStatusCode: edit.value, taxStatusLabel: edit.label };
+    case 'kyc': return { ...profile, kycStatusCode: edit.value, kycStatusLabel: edit.label };
+    case 'aum': return { ...profile, aum: Number(edit.value) };
+    case 'pmTarget': return { ...profile, pmTargetPct: Number(edit.value) };
+    case 'since': return { ...profile, since: edit.value };
+    default: return { ...profile, consultant: edit.value };
+  }
+}
+
+/** The stored value and its label for one profile field, as they stand now. */
+function currentValue(profile: Profile, key: ProfileEdit['key']): { value: string; label: string } {
+  const text = (value: string | number | null | undefined) => (value == null ? '' : String(value));
+  switch (key) {
+    case 'type': return { value: text(profile.typeCode), label: text(profile.typeLabel) };
+    case 'domicile': return { value: text(profile.domicileCode), label: text(profile.domicileLabel) };
+    case 'tax': return { value: text(profile.taxStatusCode), label: text(profile.taxStatusLabel) };
+    case 'kyc': return { value: text(profile.kycStatusCode), label: text(profile.kycStatusLabel) };
+    case 'aum': return { value: text(profile.aum), label: money(profile.aum) };
+    case 'pmTarget': return { value: text(profile.pmTargetPct), label: pct(profile.pmTargetPct) };
+    case 'since': return { value: text(profile.since), label: text(profile.since) };
+    default: return { value: text(profile.consultant), label: text(profile.consultant) };
+  }
+}
+
+interface UndoEntry { investorId: string; edit: ProfileEdit; name: string }
+
+function InvestorSurface() {
+  const host = useSurfaceHost();
+  const [investorParam, setInvestorParam] = useUrlState('investor');
+  const [tabParam, setTabParam] = useUrlState('tab');
+  const [strategyParam, setStrategyParam] = useUrlState('strategy');
+  const tab: TabKey = (TAB_KEYS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'investments';
+
+  const [pipeline, setPipeline] = useState<Pipeline | null>(null);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [shown, setShown] = useState<PipelineRow[] | null>(null);
+  const [investor, setInvestor] = useState<Investor | null>(null);
+  const [investorError, setInvestorError] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<DocumentRow[] | null>(null);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
+  const [owners, setOwners] = useState<Record<string, string>>({});
+  const [lists, setLists] = useState<ProfileLists | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(0);
+  const [undoCount, setUndoCount] = useState(0);
+  const undo = useRef<UndoEntry[]>([]);
+  const wanted = useRef<string | null>(null);
+  const editable = host.permissions.includes('entity.write');
+
+  // The host object is made again when the shell around the surface draws again (a drawer opening,
+  // say). Reads go through the latest one, and run again only when the dates or the investor change.
+  const live = useRef(host);
+  live.current = host;
+
+  const refreshPipeline = useCallback(async () => {
+    const result = await loadPipeline(live.current);
+    setPipeline(result.data);
+    setPipelineError(result.error);
+  }, []);
+
+  const refreshInvestor = useCallback(async (id: string) => {
+    wanted.current = id;
+    setInvestorError(null);
+    const [result, docs] = await Promise.all([loadInvestor(live.current, id), loadDocuments(live.current, id)]);
+    // A slower answer for an investor that is no longer the one open is dropped.
+    if (wanted.current !== id) return;
+    setInvestor(result.data);
+    setInvestorError(result.error);
+    setDocuments(docs.documents);
+    setDocumentsError(docs.error);
+  }, []);
+
+  useEffect(() => { setPipeline(null); void refreshPipeline(); }, [refreshPipeline, host.asOfDate, host.knowledgeDate]);
+  useEffect(() => {
+    setInvestor(null);
+    setDocuments(null);
+    setSaveError(null);
+    if (investorParam) void refreshInvestor(investorParam);
+    else wanted.current = null;
+  }, [investorParam, refreshInvestor, host.asOfDate, host.knowledgeDate]);
+  useEffect(() => {
+    void loadOwners(live.current).then(setOwners);
+    void loadLists(live.current).then(setLists);
+  }, []);
+
+  const open = investor && investor.profile.id === investorParam ? investor : null;
+  const openName = open?.profile.name || pipeline?.investors.find((row) => row.profile.id === investorParam)?.profile.name || null;
+
+  host.useCrumbs(investorParam
+    ? [{ label: 'Investor pipeline', href: host.basePath }, { label: openName || 'Investor' }]
+    : [{ label: 'Investor pipeline' }]);
+
+  host.usePublishFocus(open ? {
+    entityId: open.profile.id,
+    entityName: open.profile.name,
+    entityCode: open.profile.code,
+    domainCode: 'INVESTOR',
+    summary: [open.profile.typeLabel, open.profile.domicileLabel].filter(Boolean).join(', ') || 'Investor',
+    snapshot: {
+      commitment: money(open.totals.commitment),
+      called: money(open.totals.called),
+      distributed: money(open.totals.distributed),
+      nav: money(open.totals.nav),
+      tvpi: multiple(open.totals.tvpi),
+      investments: open.totals.investments,
+      strategies: open.byStrategy.map((group) => group.label),
+      estimatedInvestments: open.totals.estimatedInvestments,
+      openTab: TAB_INFO[tab].label,
+    },
+  } : null);
+
+  const tabs = useMemo(
+    () => buildTabs({ pipeline, shown: investorParam ? null : shown, owners, investor: open, investorChosen: !!investorParam && !investorError, documents }),
+    [pipeline, shown, owners, open, investorParam, investorError, documents],
+  );
+  host.usePublishTabs(tabs);
+
+  /**
+   * Show the change at once, then store it as a manual entry from the As Of date. A refused
+   * write puts the old value back and says why. A change can be undone when there was a value
+   * before it; a first entry has nothing to go back to.
+   */
+  const applyEdit = useCallback(async (edit: ProfileEdit, record = true) => {
+    const target = investor;
+    if (!target) return;
+    const before = currentValue(target.profile, edit.key);
+    const [code, name] = PROFILE_ATTR[edit.key];
+    setInvestor((current) => (current && current.profile.id === target.profile.id ? { ...current, profile: patchProfile(current.profile, edit) } : current));
+    setSaveError(null);
+    setSaving((n) => n + 1);
+    const failed = await writeAttribute(live.current, target.profile.id, code, edit.value, `Investor surface: ${name} set to ${edit.label}`);
+    setSaving((n) => n - 1);
+    if (failed) {
+      setInvestor((current) => (current && current.profile.id === target.profile.id ? { ...current, profile: patchProfile(current.profile, { key: edit.key, ...before }) } : current));
+      setSaveError(`${name} was not saved: ${failed}`);
+      return;
+    }
+    if (record && before.value) {
+      undo.current.push({ investorId: target.profile.id, edit: { key: edit.key, ...before }, name });
+      if (undo.current.length > 40) undo.current.shift();
+    }
+    setUndoCount(undo.current.filter((entry) => entry.investorId === target.profile.id).length);
+    void refreshPipeline();
+  }, [investor, refreshPipeline]);
+
+  const undoLast = useCallback(() => {
+    const index = undo.current.map((entry) => entry.investorId).lastIndexOf(investor?.profile.id || '');
+    if (index < 0) return;
+    const [entry] = undo.current.splice(index, 1);
+    void applyEdit(entry.edit, false);
+  }, [applyEdit, investor]);
+
+  useEffect(() => { setUndoCount(undo.current.filter((entry) => entry.investorId === investorParam).length); }, [investorParam]);
+
+  let body;
+  if (!investorParam) {
+    if (pipelineError && !pipeline) body = <ErrorPanel message={`The investors could not be read: ${pipelineError}`} onRetry={() => void refreshPipeline()} />;
+    else if (!pipeline) body = <Loading text="Loading investors, commitments and statements…" />;
+    else if (!pipeline.investors.length) body = <div className="xp-empty">No investors yet. An investor appears here once its record exists; its capital appears once it has a commitment to a fund.</div>;
+    else body = <PipelineView pipeline={pipeline} owners={owners} strategy={strategyParam || 'all'} onStrategy={(code) => setStrategyParam(code === 'all' ? null : code)} onShown={setShown} />;
+  } else if (investorError && !open) {
+    body = <ErrorPanel message={`The investor could not be read: ${investorError}`} onRetry={() => void refreshInvestor(investorParam)} />;
+  } else if (!open) {
+    body = <Loading text={`Loading ${openName || 'the investor'}: investments, statements and look-through…`} />;
+  } else {
+    body = (
+      <>
+        <Ribbon investor={open} owner={owners[open.profile.id] || null} lists={lists} editable={editable} onEdit={(edit) => void applyEdit(edit)} />
+        {saveError && <ErrorPanel message={saveError} />}
+        <div className="x-tabrow">
+          <div className="da-tabs x-tabs" role="tablist">
+            {TAB_KEYS.map((key) => {
+              const n = tabCount(open, key);
+              return (
+                <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
+                  {TAB_INFO[key].label}{n && <span className="x-tabn">{n}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {tab === 'investments' && <InvestmentsTab investor={open} />}
+        {tab === 'capital' && <CapitalTab investor={open} />}
+        {tab === 'lookthrough' && <LookthroughTab investor={open} />}
+        {tab === 'statements' && <StatementsTab investor={open} documents={documents} documentsError={documentsError} />}
+        {tab === 'structure' && <StructureTab investor={open} />}
+      </>
+    );
+  }
+
+  return (
+    <div className="view-fade da inv">
+      <style>{INVESTOR_CSS}</style>
+      <DerivationLayer>
+        {investorParam && (
+          <header className="page-header">
+            <div className="page-title-block">
+              <SurfaceLink href={host.basePath} className="btn btn-sm">All investors</SurfaceLink>
+            </div>
+            <div className="page-actions">
+              {saving > 0 && <span className="da-note" role="status">Saving…</span>}
+              {open && !editable && <span className="da-note">You can view this investor. Changing its profile needs permission to edit records.</span>}
+              <button className="btn btn-sm" title="Undo the last profile change" disabled={!undoCount || !editable} onClick={undoLast}>Undo</button>
+              {open && <a className="btn btn-sm" href={host.href(`/investors/${open.profile.id}`)}>Open the record</a>}
+            </div>
+          </header>
+        )}
+        {body}
+      </DerivationLayer>
+    </div>
+  );
+}
+
+export default defineSurface({ manifest, Component: InvestorSurface });

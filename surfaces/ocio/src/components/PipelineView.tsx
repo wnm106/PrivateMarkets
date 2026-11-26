@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
-import type { Commitment, Deal, OcioData } from '../lib/types';
+import type { Commitment, Deal, Fund, OcioData } from '../lib/types';
 import { fmtDate, fmtPct, fmtUsd, parseDay } from '../lib/format';
 import { commitmentsOf, type Trees } from '../lib/tree';
 import { profileFor, runAllocation, targetHeadroom, type Allocation, type AllocInput } from '../lib/sharing';
@@ -26,23 +26,33 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
   const [checks, setChecks] = useState<Record<string, { approved: boolean; lines: ProformaLine[]; error: string | null }> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Bumped by Re-run: capacity is read again from the engine and the same allocation runs.
+  const [run, setRun] = useState(0);
 
-  const profiles = useMemo(() => new Map(sleeves.map((s) => [s.id, profileFor(s, deal, data.funds, data.commitments, trees, asOf, excluded.has(s.id))])), [sleeves, deal, data, trees, asOf, excluded]);
+  // An excluded client excludes every sleeve under it: they are ignored completely.
+  const profiles = useMemo(() => {
+    const out = (s: Fund) => excluded.has(s.id) || (!!s.parentId && excluded.has(s.parentId));
+    return new Map(sleeves.map((s) => [s.id, profileFor(s, deal, data.funds, data.commitments, trees, asOf, out(s))]));
+  }, [sleeves, deal, data, trees, asOf, excluded]);
   const securityId = deal.securityId;
+
+  // A new deal or new dates start a clean slate.
+  useEffect(() => {
+    setOverrides({});
+    setExcluded(new Set());
+  }, [deal.id, host.asOfDate, host.knowledgeDate]);
 
   useEffect(() => {
     let cancelled = false;
     setCaps(null);
     setChecks(null);
-    setOverrides({});
-    setExcluded(new Set());
     const targeted = sleeves.filter((s) => profileFor(s, deal, data.funds, data.commitments, trees, asOf, false).targeted);
     Promise.all(targeted.map(async (s) => [s.id, await capacityFor(host, s.id, securityId, deal.close)] as const)).then((rows) => {
       if (!cancelled) setCaps(Object.fromEntries(rows));
     });
     return () => { cancelled = true; };
-    // A new deal or new dates reload capacity; the host is stable.
-  }, [deal.id, host.asOfDate, host.knowledgeDate]);
+    // A new deal, new dates or a re-run reload capacity; the host is stable.
+  }, [deal.id, host.asOfDate, host.knowledgeDate, run]);
 
   const allocation: Allocation = useMemo(() => {
     const inputs: AllocInput[] = sleeves.map((s) => {
@@ -55,7 +65,9 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
 
   const rows = allocation.rows.filter((r) => showAll || r.profile.targeted);
   const hidden = allocation.rows.length - rows.length;
-  const byClient = data.funds.filter((f) => f.kind === 'client').map((c) => ({ client: c, rows: rows.filter((r) => r.fund.parentId === c.id) })).filter((g) => g.rows.length);
+  const byClient = data.funds.filter((f) => f.kind === 'client').map((c) => ({ client: c, parent: allocation.parents.find((p) => p.id === c.id), rows: rows.filter((r) => r.fund.parentId === c.id) })).filter((g) => g.rows.length);
+  const toggleExclude = (id: string) => setExcluded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const anyTyped = Object.values(overrides).some((o) => Object.keys(o).length > 0);
   const unallocated = allocation.unallocated.reduce((s, v) => s + v, 0);
   const staged = deal.plans.length > 0;
 
@@ -116,7 +128,7 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
       <div className="da-sechead">
         <div>
           <h2>Allocation grid · {deal.name}</h2>
-          <p className="da-note">Each sleeve&apos;s sharing ratio is its remaining profile allocation spread over the years left in its investment period, as a share of all eligible sleeves. Capacity is the most the compliance engine lets the sleeve commit before a hard limit, or the headroom under a typed target maximum, whichever is lower. Amounts in $M.</p>
+          <p className="da-note">Each tranche is allocated to clients first, then split across their sleeves. Each sleeve&apos;s sharing ratio is its remaining profile allocation spread over the years left in its investment period, as a share of all eligible sleeves; a client&apos;s is its sleeves&apos; added up. A capped sleeve&apos;s remainder goes to the others. An amount you type on a client is kept and the other clients are reallocated; one typed on a sleeve locks that sleeve and its siblings share the rest of the client’s amount; an excluded client or sleeve is left out entirely. Capacity is the most the compliance engine lets the sleeve commit before a hard limit, or the headroom under a typed target maximum, whichever is lower. Amounts in $M.</p>
           <div className="x-chips">
             {[deal.tags.cat, deal.tags.ac, deal.tags.st, deal.tags.sub, deal.tags.rg, deal.tags.ty].filter(Boolean).map((c) => <span key={c!} className="da-chip">{data.taxonomy.labels[c!] || c}</span>)}
             {deal.sector && <span className="da-chip" title="Sector">{deal.sector}</span>}
@@ -135,7 +147,8 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
         <span style={{ marginLeft: 'auto' }}>
           {!caps && <span className="da-note">Asking the compliance engine for each sleeve&apos;s capacity… </span>}
           {busy && <span className="da-note">{busy} </span>}
-          <button className="btn btn-sm" onClick={() => { setOverrides({}); setExcluded(new Set()); }}>Reset allocation</button>{' '}
+          <button className="btn btn-sm" disabled={!caps || !!busy} title="Read capacity again and run the same allocation, keeping every amount you typed and every exclusion" onClick={() => { setRun((n) => n + 1); setMessage('Allocation re-run. Amounts you typed and exclusions were kept; everything else was reallocated.'); }}>Re-run allocation</button>{' '}
+          <button className="btn btn-sm" disabled={!anyTyped && !excluded.size} title="Remove every amount you typed and every exclusion" onClick={() => { setOverrides({}); setExcluded(new Set()); setMessage('Allocation cleared. Every typed amount and exclusion was removed.'); }}>Clear allocation</button>{' '}
           <button className="btn btn-sm" disabled={!caps || !!busy} onClick={check}>Check compliance</button>{' '}
           <button className="btn btn-sm btn-primary" disabled={!editable || !caps || !!busy || staged || allocation.allocated < 0.5} title={staged ? 'A funding plan is already staged for this deal' : 'Write draft funding plans for review. Nothing is booked.'} onClick={stage}>Stage funding plan</button>
         </span>
@@ -155,17 +168,41 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
             </tr>
           </thead>
           <tbody>
-            {byClient.map(({ client, rows: rs }) => {
-              const total = rs.reduce((s, r) => s + r.total, 0);
+            {byClient.map(({ client, parent, rows: rs }) => {
+              const total = parent?.total ?? rs.reduce((s, r) => s + r.total, 0);
               return (
                 <Fragment key={client.id}>
                   <tr className="par">
-                    <td><b>{client.name}</b><small> {rs.length} sleeve{rs.length === 1 ? '' : 's'}</small></td>
+                    <td>
+                      <b>{client.name}</b><small> {rs.length} sleeve{rs.length === 1 ? '' : 's'}</small>{' '}
+                      <button className="btn btn-sm" disabled={!editable} title="Leave this client and all its sleeves out of this deal" onClick={() => toggleExclude(client.id)}>{excluded.has(client.id) ? 'Include' : 'Exclude'}</button>
+                    </td>
                     <td className="num">{added(`${client.name} profile allocation`, m2(rs.reduce((s, r) => s + r.profile.allocUsd, 0)), 'Its sleeves’ profile allocations added up, in $M.', rs.map((r) => ({ label: r.fund.name, value: m2(r.profile.allocUsd) })))}</td>
                     <td className="num">{added(`${client.name} annual pace`, m2(rs.reduce((s, r) => s + r.profile.annual, 0)), 'Its sleeves’ annual pace added up, in $M.', rs.map((r) => ({ label: r.fund.name, value: m2(r.profile.annual) })))}</td>
                     <td className="num"><b>{added(`${client.name} sharing ratio`, fmtPct(rs.reduce((s, r) => s + r.ratio, 0) * 100), 'Its sleeves’ sharing ratios added up.', rs.map((r) => ({ label: r.fund.name, value: fmtPct(r.ratio * 100) || '0%' })))}</b></td>
                     <td />
-                    {deal.tranches.map((t, ti) => <td key={t.id} className="num"><b>{added(`${client.name} ${t.name} allocation`, m2(rs.reduce((s, r) => s + (r.alloc[ti] || 0), 0)), 'What its sleeves take of this tranche, added up, in $M.', rs.map((r) => ({ label: r.fund.name, value: m2(r.alloc[ti] || 0) })))}</b></td>)}
+                    {deal.tranches.map((t, ti) => {
+                      const amount = parent?.alloc[ti] ?? 0;
+                      const open = !!parent && parent.ratio > 0;
+                      return (
+                        <td key={t.id} className="num act">
+                          <Derived name={`${client.name} ${t.name} allocation`} how={() => ({ title: `${client.name}: ${t.name}`, value: fmtUsd(amount) || '$0', formula: parent?.overridden[ti] ? 'The amount you typed for this client. It is kept as typed, comes off the tranche hold, and is split across its sleeves by annual pace, capped at their capacity.' : 'The tranche hold, less any amount typed for a client, shared across clients by their eligible sleeves’ annual pace and capped at those sleeves’ capacity. An amount typed on one of its sleeves does not change it: that sleeve keeps what was typed and its other sleeves share the rest the same way.', rows: [{ label: 'Tranche hold', value: fmtUsd(t.hold) || '$0', bind: trancheBind(t) }, { label: 'Client sharing ratio', value: fmtPct((parent?.ratio || 0) * 100) || '0%' }, ...rs.map((r) => ({ label: r.fund.name, sub: r.overridden[ti] ? 'Typed' : undefined, value: fmtUsd(r.alloc[ti] || 0) || '$0' }))] })}>
+                            <input
+                              defaultValue={open ? (amount / M).toFixed(2) : ''}
+                              key={`${client.id}-${ti}-${Math.round(amount)}`}
+                              aria-label={`${client.name} ${t.name} allocation in $M`}
+                              disabled={!editable || !open}
+                              onBlur={(e) => {
+                                const raw = e.target.value.trim();
+                                if (raw === '') setOverride(client.id, ti, '');
+                                else if (raw !== (amount / M).toFixed(2)) setOverride(client.id, ti, raw);
+                              }}
+                            />
+                          </Derived>
+                          <small className={parent?.overridden[ti] || parent?.imbalance[ti] ? 'fs-warn' : undefined}>{parent?.imbalance[ti] ? 'Sleeves do not add up' : parent?.overridden[ti] ? 'Adjusted' : parent?.cappedAt[ti] ? 'Capped' : excluded.has(client.id) ? 'Excluded' : t.hold ? `${fmtPct((amount / t.hold) * 100)} of tranche` : ''}</small>
+                        </td>
+                      );
+                    })}
                     <td className="num"><b>{added(`${client.name} total allocation`, m2(total), 'What its sleeves take across every tranche, added up, in $M.', rs.map((r) => ({ label: r.fund.name, value: m2(r.total) })))}</b><small> {allocation.hold ? fmtPct((total / allocation.hold) * 100) : ''} of hold</small></td>
                     {checks && <td />}
                   </tr>
@@ -179,7 +216,7 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
                         <td>
                           <b>{r.fund.name}</b>
                           <small> {p.reason || (p.strategyKey ? p.strategyKey.split('/').map((c) => data.taxonomy.labels[c] || c).join(' › ') : '')}</small>{' '}
-                          <button className="btn btn-sm" disabled={!editable} title="Leave this sleeve out of this deal" onClick={() => setExcluded((s) => { const n = new Set(s); if (n.has(r.fund.id)) n.delete(r.fund.id); else n.add(r.fund.id); return n; })}>{excluded.has(r.fund.id) ? 'Include' : 'Exclude'}</button>
+                          <button className="btn btn-sm" disabled={!editable || (!!r.fund.parentId && excluded.has(r.fund.parentId))} title="Leave this sleeve out of this deal" onClick={() => toggleExclude(r.fund.id)}>{excluded.has(r.fund.id) ? 'Include' : 'Exclude'}</button>
                         </td>
                         <td className="num"><Derived name={`${r.fund.name} profile allocation`} how={() => ({ title: `${r.fund.name}: profile allocation`, value: fmtUsd(p.allocUsd) || '$0', formula: 'The sleeve’s program size, times its strategy target share for this deal’s profile, times its region share when one is set. What is already deployed in that profile comes off it to give what is left.', rows: [{ label: 'Program size', value: fmtUsd(p.programUsd) || '—', bind: fundBind.program(r.fund) }, { label: 'Strategy target share', value: fmtPct(p.strategyPct * 100) || '0%', bind: (p.strategyKey ? shownTargetBind(r.fund, 'strategy', p.strategyKey, 'pct') : null) ?? undefined }, ...(p.regionPct != null ? [{ label: `Region share (${p.regionSource === 'client' ? 'from the client' : 'sleeve'})`, value: fmtPct(p.regionPct * 100) }] : []), { label: 'Already deployed in this profile', value: fmtUsd(p.deployed) || '$0' }, { label: 'Left to deploy', value: fmtUsd(Math.max(0, p.remaining)) || '$0' }] })}>{(p.allocUsd / M).toFixed(2)}<small> {fmtPct(p.strategyPct * 100)}{p.regionPct != null ? ` × ${fmtPct(p.regionPct * 100)}` : ''} · {(p.deployed / M).toFixed(2)} deployed</small></Derived></td>
                         <td className="num"><Derived name={`${r.fund.name} annual pace`} how={() => ({ title: `${r.fund.name}: annual pace`, value: fmtUsd(p.annual) || '$0', formula: 'What is left of the profile allocation, divided by the years left in the sleeve’s investment period at your As Of date.', rows: [{ label: 'Left to deploy', value: fmtUsd(Math.max(0, p.remaining)) || '$0' }, { label: 'Years left', value: p.years.toFixed(2) }, { label: 'Investment period end', value: fmtDate(p.end), bind: fundBind.end(r.fund) }] })}>{(p.annual / M).toFixed(2)}<small> {(Math.max(0, p.remaining) / M).toFixed(2)} over {p.years.toFixed(2)} yrs</small></Derived></td>
@@ -193,7 +230,7 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
                         </td>
                         {deal.tranches.map((t, ti) => (
                           <td key={t.id} className="num act">
-                            <Derived name={`${r.fund.name} ${t.name} allocation`} how={() => ({ title: `${r.fund.name}: ${t.name}`, value: fmtUsd(r.alloc[ti] || 0) || '$0', formula: 'The tranche’s hold times this sleeve’s sharing ratio, capped at its capacity. A figure you type takes its place and is marked Adjusted. Nothing is saved until the funding plan is staged.', rows: [{ label: 'Tranche hold', value: fmtUsd(t.hold) || '$0', bind: trancheBind(t) }, { label: 'Sharing ratio', value: fmtPct(r.ratio * 100) || '0%' }, { label: 'By ratio', value: fmtUsd(r.proRata[ti] || 0) || '$0' }, { label: 'Allocated', value: fmtUsd(r.alloc[ti] || 0) || '$0' }] })}>
+                            <Derived name={`${r.fund.name} ${t.name} allocation`} how={() => ({ title: `${r.fund.name}: ${t.name}`, value: fmtUsd(r.alloc[ti] || 0) || '$0', formula: 'Its client’s amount of the tranche, split across the client’s sleeves by annual pace and capped at this sleeve’s capacity; what a capped sleeve cannot take goes to the others. A figure you type is kept as typed and marked Adjusted. It does not change the client’s amount; the client’s other sleeves share what is left. Nothing is saved until the funding plan is staged.', rows: [{ label: 'Tranche hold', value: fmtUsd(t.hold) || '$0', bind: trancheBind(t) }, { label: 'Sharing ratio', value: fmtPct(r.ratio * 100) || '0%' }, { label: 'By ratio', value: fmtUsd(r.proRata[ti] || 0) || '$0' }, { label: 'Allocated', value: fmtUsd(r.alloc[ti] || 0) || '$0' }] })}>
                             <input
                               defaultValue={r.alloc[ti] != null ? ((r.alloc[ti] || 0) / M).toFixed(2) : ''}
                               key={`${r.fund.id}-${ti}-${Math.round(r.alloc[ti] || 0)}`}
@@ -206,10 +243,10 @@ function AllocationGrid({ deal, data, trees, asOf, editable, onStaged }: { deal:
                               }}
                             />
                             </Derived>
-                            <small className={r.overridden[ti] ? 'fs-warn' : undefined}>{r.overridden[ti] ? 'Adjusted' : r.capped && (r.alloc[ti] || 0) < r.proRata[ti] - 1 ? 'Capped' : t.hold ? `${fmtPct(((r.alloc[ti] || 0) / t.hold) * 100)} of tranche` : ''}</small>
+                            <small className={r.overridden[ti] ? 'fs-warn' : undefined}>{r.overridden[ti] ? 'Adjusted' : r.cappedAt[ti] ? 'Capped' : t.hold ? `${fmtPct(((r.alloc[ti] || 0) / t.hold) * 100)} of tranche` : ''}</small>
                           </td>
                         ))}
-                        <td className="num"><Derived name={`${r.fund.name} total allocation`} how={() => ({ title: `${r.fund.name}: total allocation`, value: fmtUsd(r.total) || '$0', formula: 'Each tranche’s hold split by sharing ratio, capped at the sleeve’s capacity, with any amount you typed taking its place.', rows: deal.tranches.map((t, ti) => ({ label: t.name, sub: r.overridden[ti] ? 'Adjusted by hand' : undefined, value: fmtUsd(r.alloc[ti] || 0) || '$0' })) })}><b>{(r.total / M).toFixed(2)}</b></Derived>{r.overCap && <small className="fs-warn"> Over capacity</small>}</td>
+                        <td className="num"><Derived name={`${r.fund.name} total allocation`} how={() => ({ title: `${r.fund.name}: total allocation`, value: fmtUsd(r.total) || '$0', formula: 'Each tranche allocated to clients, then to their sleeves, by annual pace and capped at capacity, with any amount you typed kept as typed.', rows: deal.tranches.map((t, ti) => ({ label: t.name, sub: r.overridden[ti] ? 'Adjusted by hand' : undefined, value: fmtUsd(r.alloc[ti] || 0) || '$0' })) })}><b>{(r.total / M).toFixed(2)}</b></Derived>{r.overCap && <small className="fs-warn"> Over capacity</small>}</td>
                         {checks && (
                           <td>
                             {!chk ? <span className="x-nil">·</span>

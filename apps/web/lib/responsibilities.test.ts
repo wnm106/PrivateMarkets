@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  assignmentCounts,
+  buildResponsibilityTree,
   coverageLabel,
   draftInput,
   draftProblem,
   emptyDraft,
-  groupResponsibilities,
   holderLabel,
+  recordDraft,
+  responsibleSource,
   type Responsibility,
 } from './responsibilities';
 
@@ -46,17 +49,6 @@ describe('responsibilities', () => {
     assert.equal(coverageLabel(row({ subjectType: 'DOMAIN', activityName: 'Data quality' })), 'Data quality');
   });
 
-  it('groups by subject, domains first, backups last', () => {
-    const groups = groupResponsibilities([
-      row({ id: 'a', isBackup: true, userName: 'Zed' }),
-      row({ id: 'b', userName: 'Ana' }),
-      row({ id: 'c', subjectType: 'DOMAIN', entityId: null, entityName: null, domainCode: 'ISSUER' }),
-      row({ id: 'd', entityId: 'e-2', entityName: 'Brightwater III' }),
-    ]);
-    assert.deepEqual(groups.map((group) => group.title), ['Every ISSUER', 'Brightwater III', 'Halyard II']);
-    assert.deepEqual(groups[2].rows.map((entry) => entry.id), ['b', 'a']);
-  });
-
   it('checks a draft and builds its input', () => {
     const draft = emptyDraft();
     assert.match(draftProblem(draft) || '', /record/);
@@ -81,5 +73,67 @@ describe('responsibilities', () => {
       { entityId: domain.entityId, domainCode: domain.domainCode, userId: domain.userId, roleCode: domain.roleCode, includeChildren: domain.includeChildren, note: domain.note, clientId: domain.clientId },
       { entityId: null, domainCode: 'ISSUER', userId: null, roleCode: 'OPS_LEAD', includeChildren: true, note: 'covers leave', clientId: 'c-1' },
     );
+  });
+});
+
+describe('one record', () => {
+  it('says where the people responsible now come from', () => {
+    const person = { userId: 'u-1', name: 'Ana', isBackup: false };
+    assert.equal(responsibleSource([], []), 'NONE');
+    assert.equal(responsibleSource([person], []), 'ABOVE');
+    assert.equal(responsibleSource([person], [row({ userId: 'u-1' })]), 'HERE');
+  });
+
+  it('starts an assignment on the record, with the records under it', () => {
+    const draft = recordDraft('e-9', 'Fund A');
+    assert.equal(draft.subjectType, 'ENTITY');
+    assert.equal(draft.entityId, 'e-9');
+    assert.equal(draft.includeChildren, true);
+    assert.equal(draftProblem(draft), 'Choose the person who is responsible.');
+    assert.equal(draftInput({ ...draft, userId: 'u-1' }, 'c-1').entityId, 'e-9');
+  });
+});
+
+describe('the tree of entity types and entities', () => {
+  const type = (code: string, name: string, displayOrder: number, parentCode: string | null = null) =>
+    ({ code, name, groupName: 'Book', groupOrder: 1, displayOrder, parentCode });
+  const domains = [type('FUND', 'Fund', 1), type('POSITION', 'Position', 2, 'FUND'), type('ISSUER', 'Issuer', 3)];
+  const rows = [
+    row({ id: 'a', isBackup: true, userName: 'Zed' }),
+    row({ id: 'b', userName: 'Ana' }),
+    row({ id: 'c', subjectType: 'DOMAIN', entityId: null, entityName: null, domainCode: 'ISSUER' }),
+    row({ id: 'd', entityId: 'e-2', entityName: 'Brightwater III' }),
+  ];
+
+  it('lists every type, nested, with its assignments and backups last', () => {
+    const tree = buildResponsibilityTree({ domains, rows });
+    assert.deepEqual(tree.map((node) => [node.domain.code, node.depth]), [['FUND', 0], ['POSITION', 1], ['ISSUER', 0]]);
+    assert.deepEqual(tree[0].records.map((record) => record.entityName), ['Brightwater III', 'Halyard II']);
+    assert.deepEqual(tree[0].records[1].rows.map((entry) => entry.id), ['b', 'a']);
+    assert.deepEqual(tree[2].typeRows.map((entry) => entry.id), ['c']);
+  });
+
+  it('keeps only what is assigned for one person', () => {
+    const tree = buildResponsibilityTree({ domains, rows: [rows[2]], assignedOnly: true });
+    assert.deepEqual(tree.map((node) => node.domain.code), ['ISSUER']);
+    assert.deepEqual(buildResponsibilityTree({ domains, rows: [], assignedOnly: true }), []);
+  });
+
+  it('searches types and entities, adding the matches found elsewhere', () => {
+    const matches = [{ id: 'e-7', entityName: 'Halyard position', domainCode: 'POSITION' }];
+    const tree = buildResponsibilityTree({ domains, rows, query: 'halyard', matches });
+    assert.deepEqual(tree.map((node) => [node.domain.code, node.records.map((record) => record.entityId)]), [['FUND', ['e-1']], ['POSITION', ['e-7']]]);
+    const byType = buildResponsibilityTree({ domains, rows, query: 'fund' });
+    assert.deepEqual(byType.map((node) => node.domain.code), ['FUND']);
+    assert.equal(byType[0].records.length, 2);
+  });
+
+  it('never hides an assignment on a type the catalog does not list', () => {
+    const tree = buildResponsibilityTree({ domains, rows: [row({ entityId: 'e-3', domainCode: 'RETIRED' })] });
+    assert.ok(tree.some((node) => node.domain.code === 'RETIRED' && node.records.length === 1));
+  });
+
+  it('counts the types and entities assigned', () => {
+    assert.deepEqual(assignmentCounts(rows), { types: 1, entities: 2 });
   });
 });

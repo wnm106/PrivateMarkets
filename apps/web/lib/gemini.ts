@@ -1,5 +1,4 @@
 import type { ChatConversation } from './chat-history';
-import type { ChatVoice } from './chat-voice';
 import type { SkillId, SkillState, SkillView } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { authHeaders } from './reporting';
 
@@ -41,8 +40,6 @@ export interface ChatContext {
   attachmentIds?: string[];
   /** Current report-designer draft, so the assistant can iterate on it. */
   designerDraft?: Record<string, any>;
-  /** How this reply should be phrased. */
-  voice?: ChatVoice;
   /** Guided skill to run. A designer sets this; otherwise the server infers it. */
   skill?: SkillId;
   /** Ledger from the previous turn, so the interview continues if it is not stored yet. */
@@ -117,7 +114,6 @@ export async function sendGeminiMessage(
       conversationId: context?.conversationId,
       attachmentIds: context?.attachmentIds,
       designerDraft: context?.designerDraft,
-      voice: context?.voice,
       skill: context?.skill,
       skillState: context?.skillState,
     }),

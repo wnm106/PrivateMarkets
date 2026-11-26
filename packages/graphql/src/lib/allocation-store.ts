@@ -19,7 +19,8 @@ import {
   type AllocationSleeve,
   type AllocationTranche,
 } from './allocation-engine';
-import { solveDealObservations, walkRankedCapacity, type DealObservationRow } from './compliance-capacity';
+import { solveDealObservations, walkRankedCapacity, type DealCapacityLine, type DealObservationRow } from './compliance-capacity';
+import { cachedCapacity, capacityCacheKey, forgetDealCapacity } from './capacity-cache';
 import { knowledgeInstant } from './fund-surface';
 import { knownAt } from './known-at';
 
@@ -291,6 +292,8 @@ export async function loadAllocationDraft(
   holds: AllocationHold[] | null | undefined,
   adjustments: AllocationAdjustment[] | null | undefined,
   knowledgeInput?: string | null,
+  /** The caller's user id. With it, capacity read on open is reused by the edits that follow. */
+  capacityCacheScope?: string | null,
 ): Promise<AllocationDraft> {
   const asOf = asOfDate(asOfInput);
   // What was known by the user's Knowledge date: a day means the end of it.
@@ -471,6 +474,7 @@ export async function loadAllocationDraft(
     deal.entity_code,
     asOf,
     knowledge,
+    capacityCacheScope ? { scope: capacityCacheScope, dealId: deal.id, knowledgeInput } : null,
   );
 
   const positions: LoadedPosition[] = [];
@@ -567,6 +571,10 @@ export async function loadAllocationDraft(
 /** One dollar of each security: small enough that ranks are read as the buy starts. */
 const PROBE_PAR = 1;
 
+/** Funds per deal_capacity_observations call, and how many calls run at once. */
+const CAPACITY_FUNDS_PER_CALL = 5;
+const CAPACITY_CALLS_IN_FLIGHT = 3;
+
 /**
  * Caps are the compliance rule capacities for each fund and security.
  * compliance.deal_capacity_observations runs the rule evaluator on each fund's
@@ -583,6 +591,7 @@ async function attachComplianceCapacity(
   dealCode: string,
   asOf: string,
   knowledge: string,
+  cache: { scope: string; dealId: string; knowledgeInput: string | null | undefined } | null,
 ): Promise<CapacityReading[]> {
   const fundIds = [
     ...portfolios.map((portfolio) => portfolio.id),
@@ -615,29 +624,54 @@ async function attachComplianceCapacity(
     empty();
     return [];
   }
+  // The funds are read a few at a time. Each call evaluates every rule on each
+  // fund twice, and a signed-in call has the database's 8 second statement
+  // limit, which a deal with many funds passes in one call. Funds are
+  // independent, so the batches' rows are joined in fund order.
   const observe = async (funds: string[], legs: ReturnType<typeof legFor>[], ruleCodes: string[] | null, allGroups: boolean) => {
-    const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
-      p_fund_ids: funds,
-      p_legs: legs,
-      p_as_of_date: asOf,
-      p_knowledge_date: knowledge,
-      p_deal_code: dealCode,
-      p_rule_codes: ruleCodes,
-      p_all_groups: allGroups,
+    const batches: string[][] = [];
+    for (let index = 0; index < funds.length; index += CAPACITY_FUNDS_PER_CALL) batches.push(funds.slice(index, index + CAPACITY_FUNDS_PER_CALL));
+    const rowsByBatch: DealObservationRow[][] = [];
+    await inParallel(batches.map((batch, index) => ({ batch, index })), CAPACITY_CALLS_IN_FLIGHT, async ({ batch, index }) => {
+      const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
+        p_fund_ids: batch,
+        p_legs: legs,
+        p_as_of_date: asOf,
+        p_knowledge_date: knowledge,
+        p_deal_code: dealCode,
+        p_rule_codes: ruleCodes,
+        p_all_groups: allGroups,
+      });
+      if (error) throw new Error(error.message);
+      rowsByBatch[index] = (data || []) as DealObservationRow[];
     });
-    if (error) throw new Error(error.message);
-    return (data || []) as DealObservationRow[];
+    return rowsByBatch.flat();
   };
 
-  const rows = await observe(fundIds, securityIds.map((id) => legFor(id, PROBE_PAR)), null, false);
-  const { lines, errors } = solveDealObservations(rows);
-  if (errors.length) throw new Error(`Compliance capacity could not be read. ${errors.join(' ')}`);
-
-  // A rank band can move the limit, or another group's limit, as the buy grows.
-  for (const line of lines) {
-    if (!line.rankSensitive || line.capacity == null || line.capacity <= 0) continue;
-    line.capacity = await walkRankedCapacity(line, (par) => observe([line.fundId], [legFor(line.securityId, par)], [line.ruleCode], true));
-  }
+  const solve = async (): Promise<DealCapacityLine[]> => {
+    const rows = await observe(fundIds, securityIds.map((id) => legFor(id, PROBE_PAR)), null, false);
+    const { lines: solved, errors } = solveDealObservations(rows);
+    if (errors.length) throw new Error(`Compliance capacity could not be read. ${errors.join(' ')}`);
+    // A rank band can move the limit, or another group's limit, as the buy grows.
+    for (const line of solved) {
+      if (!line.rankSensitive || line.capacity == null || line.capacity <= 0) continue;
+      line.capacity = await walkRankedCapacity(line, (par) => observe([line.fundId], [legFor(line.securityId, par)], [line.ruleCode], true));
+    }
+    return solved;
+  };
+  // The probes do not depend on the amounts being edited, so an edit reuses
+  // the lines read when the deal was opened. The lines are not changed below.
+  const lines = cache
+    ? await cachedCapacity(capacityCacheKey({
+      scope: cache.scope,
+      dealId: cache.dealId,
+      dealCode,
+      asOf,
+      knowledgeInput: cache.knowledgeInput,
+      fundIds,
+      legs: securityIds.map((id) => ({ securityId: id, unfunded: legFor(id, PROBE_PAR).unfunded })),
+    }), cache.dealId, solve)
+    : await solve();
 
   const groupOf = (value: string | null) => (value && value !== '__ALL__' && value !== '__UNASSIGNED__' ? value : null);
   // One reading per fund, rule and group. Securities in one group share its room.
@@ -1142,7 +1176,15 @@ export async function commitAllocation(
       // leaves out, so the parent is not counted twice. A portfolio with no sleeves holds
       // its own proposal.
       role = parents.has(row.fundId) ? 'LOCK' : 'PROPOSAL';
-      if (role === 'LOCK' && !adjustment) return;
+      if (role === 'LOCK' && !adjustment) {
+        // A parent override that was cleared must not come back as an override on the next read.
+        const lockId = existing.get(`${row.fundId}|${cell.trancheId}|LOCK`);
+        if (lockId) {
+          await ledger.close(lockId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual, draft.asOf);
+          await ledger.close(lockId, requireDef('MARKET_VALUE').id, manual, draft.asOf);
+        }
+        return;
+      }
       if (role === 'PROPOSAL' && !cell.eligible && cell.amount === 0 && !adjustment) return;
     }
     const positionId = await ensurePosition(row.fundId, row.fundName, cell.trancheId, role);
@@ -1175,6 +1217,8 @@ export async function commitAllocation(
     await put(position.id, 'MARKET_VALUE', '0', 0, null, engine, false, null);
   });
 
+  // The book changed, so the next preview reads capacity again.
+  if (!hypo) forgetDealCapacity(draft.dealId);
   return preview;
 }
 

@@ -17,11 +17,18 @@ import {
 import {
   CLEAR_MANUAL_OVERRIDE_MUTATION,
   DATA_QUALITY_DASHBOARD_QUERY,
+  DOMAIN_TYPES_QUERY,
   FIELD_LINEAGE_QUERY,
+  REOPEN_CONSENSUS_MUTATION,
+  RESOLVE_CONSENSUS_MUTATION,
   SUBMIT_MANUAL_OVERRIDE_MUTATION,
   graphqlMutation,
   graphqlQuery,
 } from '@/lib/graphql';
+import { listDisplayLabel, useAttributeDisplay, useAttributeListOptions } from '@/components/forms/AttributeValueInput';
+import { formatAttributeValue } from '@/components/detail/attribute-source';
+import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/TypeaheadSelect';
+import { entityTypeName, groupRecordsByType } from '@/lib/entity-groups';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishViewContext } from '@/lib/view-context';
 
@@ -78,6 +85,25 @@ export function ConflictResolution() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const entities = useMemo(() => entitiesFromConflicts(conflicts), [conflicts]);
+  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    void graphqlQuery<{ domainTypes: Array<{ domainCode: string; domainName: string }> }>(DOMAIN_TYPES_QUERY, {})
+      .then((result) => setTypeNames(Object.fromEntries((result.data?.domainTypes ?? []).map((type) => [type.domainCode, type.domainName]))))
+      .catch(() => undefined);
+  }, []);
+  // Grouped by entity type and ordered by name, as the main search shows records.
+  const recordOptions = useMemo<TypeaheadOption[]>(
+    () => groupRecordsByType(entities, (entity) => entityTypeName(entity.domainCode, typeNames[entity.domainCode])).flatMap((group) =>
+      group.records.map((entity) => ({
+        value: entity.id,
+        label: entity.entityName,
+        selectedLabel: `${entity.entityName} · ${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
+        group: group.name,
+        hint: `${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
+        search: entity.entityCode,
+      }))),
+    [entities, typeNames],
+  );
   const selected = entities.find((entity) => entity.id === entityId)
     ?? (entityId ? { id: entityId, entityCode: 'Record', entityName: 'This record', domainCode: '', conflictCount: 0 } : null);
   const entityConflicts = conflicts.filter((row) => row.id === entityId);
@@ -175,42 +201,76 @@ export function ConflictResolution() {
       return false;
     }
     const golden = field.candidates.find((row) => row.golden);
-    if (golden?.source === 'MANUAL' && valuesAgree(golden.value, value) && choice.kind === 'source') {
-      setSaved((current) => ({ ...current, [field.attributeCode]: value }));
-      return true;
-    }
+    // Keeping the golden value accepts the variance and writes no value. Any other
+    // value is written as a manual override first, and the variance is then accepted.
+    const keepsGolden = Boolean(golden && valuesAgree(golden.value, value));
     setBusy(field.attributeCode);
     setError(null);
-    const sourceName = choice.kind === 'source'
-      ? field.candidates.find((row) => row.source === choice.source)?.sourceName
-      : null;
-    const result = await graphqlMutation<{ submitManualOverride: { success: boolean; errors: Array<{ message: string }> } }>(
-      SUBMIT_MANUAL_OVERRIDE_MUTATION,
-      {
-        input: {
-          entityId,
-          attributeCode: field.attributeCode,
-          value,
-          validFrom: asOfDate,
-          overrideReason: `${reason}. ${note.trim()}${sourceName ? ` Kept ${sourceName}.` : ''}`,
+    if (!keepsGolden) {
+      const sourceName = choice.kind === 'source'
+        ? field.candidates.find((row) => row.source === choice.source)?.sourceName
+        : null;
+      const result = await graphqlMutation<{ submitManualOverride: { success: boolean; errors: Array<{ message: string }> } }>(
+        SUBMIT_MANUAL_OVERRIDE_MUTATION,
+        {
+          input: {
+            entityId,
+            attributeCode: field.attributeCode,
+            value,
+            validFrom: asOfDate,
+            overrideReason: `${reason}. ${note.trim()}${sourceName ? ` Kept ${sourceName}.` : ''}`,
+          },
         },
-      },
+      );
+      const saveError = result.error?.message || result.data?.submitManualOverride?.errors?.[0]?.message;
+      if (saveError || !result.data?.submitManualOverride?.success) {
+        setError(saveError || `Could not keep the value for ${field.attributeName}.`);
+        setBusy(null);
+        return false;
+      }
+    }
+    const resolved = await graphqlMutation<{ resolveConsensus: { success: boolean; errors: Array<{ message: string }> } }>(
+      RESOLVE_CONSENSUS_MUTATION,
+      { input: { entityId, attributeCode: field.attributeCode, asOf: asOfDate, keptValue: value, reason, note: note.trim() } },
     );
-    const saveError = result.error?.message || result.data?.submitManualOverride?.errors?.[0]?.message;
-    if (saveError || !result.data?.submitManualOverride?.success) {
-      setError(saveError || `Could not keep the value for ${field.attributeName}.`);
+    const resolveError = resolved.error?.message || resolved.data?.resolveConsensus?.errors?.[0]?.message;
+    if (resolveError || !resolved.data?.resolveConsensus?.success) {
+      setError(resolveError || `Could not accept the variance on ${field.attributeName}.`);
       setBusy(null);
       return false;
     }
     setSaved((current) => ({ ...current, [field.attributeCode]: value }));
     setBusy(null);
-    const refresh = await graphqlQuery<{ fieldLineage: LineageField[] }, { entityId: string; asOfDate: string; knowledgeDate: string | null }>(
-      FIELD_LINEAGE_QUERY,
-      { entityId, asOfDate, knowledgeDate: knownAt },
-      'network-only',
-    );
-    if (refresh.data?.fieldLineage) setLineage(refresh.data.fieldLineage);
+    if (!keepsGolden) {
+      const refresh = await graphqlQuery<{ fieldLineage: LineageField[] }, { entityId: string; asOfDate: string; knowledgeDate: string | null }>(
+        FIELD_LINEAGE_QUERY,
+        { entityId, asOfDate, knowledgeDate: knownAt },
+        'network-only',
+      );
+      if (refresh.data?.fieldLineage) setLineage(refresh.data.fieldLineage);
+    }
     return true;
+  };
+
+  const reopenField = async (field: ResolutionField) => {
+    if (!entityId) return;
+    setBusy(field.attributeCode);
+    setError(null);
+    const result = await graphqlMutation<{ reopenConsensus: { success: boolean; errors: Array<{ message: string }> } }>(
+      REOPEN_CONSENSUS_MUTATION,
+      { input: { entityId, attributeCode: field.attributeCode, asOf: asOfDate } },
+    );
+    const reopenError = result.error?.message || result.data?.reopenConsensus?.errors?.[0]?.message;
+    setBusy(null);
+    if (reopenError || !result.data?.reopenConsensus?.success) {
+      setError(reopenError || `Could not reopen ${field.attributeName}.`);
+      return;
+    }
+    setSaved((current) => {
+      const next = { ...current };
+      delete next[field.attributeCode];
+      return next;
+    });
   };
 
   const applyAll = async () => {
@@ -279,18 +339,20 @@ export function ConflictResolution() {
           {selected ? `${selected.entityName} · ${fields.length} ${fields.length === 1 ? 'conflict' : 'conflicts'}` : 'Resolve conflicts'}
         </div>
         <div className="resolve-sub">
-          Choose the value that should win for each field. Keeping a value writes a manual override as of {asOfDate}, so a later sync does not replace it. Other sources stay on the record, and consensus still counts the field until they match.
+          Choose the value that should win for each field. Keeping the golden value accepts the variance as of {asOfDate} and writes nothing. Keeping another value writes it as a manual override, so a later sync does not replace it, and accepts the variance. An accepted field passes consensus until a source sends a different value or the golden value changes, and then it comes back here.
         </div>
         {entities.length > 0 && (
           <div className="resolve-progress">
             <label htmlFor="resolve-entity" className="progress-label">Record</label>
-            <select id="resolve-entity" className="select" value={selected?.id ?? ''} onChange={(event) => chooseEntity(event.target.value)}>
-              {entities.map((entity) => (
-                <option key={entity.id} value={entity.id}>
-                  {entity.entityName} · {entity.conflictCount} {entity.conflictCount === 1 ? 'conflict' : 'conflicts'}
-                </option>
-              ))}
-            </select>
+            <div className="resolve-record-picker">
+              <TypeaheadSelect
+                id="resolve-entity"
+                options={recordOptions}
+                value={selected?.id ?? ''}
+                placeholder="Search records with conflicts"
+                onChange={(next) => { if (next) chooseEntity(next); }}
+              />
+            </div>
             {fields.map((field) => (
               <div key={field.attributeCode} className={`progress-step ${saved[field.attributeCode] ? 'done' : ''}`} />
             ))}
@@ -323,6 +385,7 @@ export function ConflictResolution() {
               }}
               onApply={() => applyField(field)}
               onClear={field.candidates.some((row) => row.source === 'MANUAL') ? () => clearOverride(field) : undefined}
+              onReopen={() => reopenField(field)}
             />
           ))}
         </div>
@@ -385,6 +448,7 @@ function FieldCard({
   onCustom,
   onApply,
   onClear,
+  onReopen,
 }: {
   index: number;
   field: ResolutionField;
@@ -396,10 +460,15 @@ function FieldCard({
   onCustom: (value: string) => void;
   onApply: () => void;
   onClear?: () => void;
+  onReopen: () => void;
 }) {
   const golden = field.candidates.find((row) => row.golden);
   const selectedSource = choice?.kind === 'source' ? choice.source : choice?.kind === 'custom' ? null : golden?.source;
   const saved = savedValue != null;
+  // Values show in the attribute's own display format, as they do on the record. The raw value is what is saved.
+  const meta = useAttributeDisplay(field.attributeCode);
+  const options = useAttributeListOptions(field.attributeCode);
+  const display = (value: string | null) => (value == null || value === '' ? '—' : listDisplayLabel(value, options) || formatAttributeValue(value, meta?.dataType ?? undefined, meta));
   return (
     <div className="conflict-card" style={saved ? undefined : { borderColor: 'var(--accent)', boxShadow: '0 0 0 2px #fef6ec' }}>
       <div className="conflict-card-head" style={saved ? { background: '#f0f7f2', borderBottomColor: '#c9e4d4' } : { background: '#fef6ec', borderBottomColor: '#f4d4a3' }}>
@@ -411,14 +480,25 @@ function FieldCard({
           </div>
         </div>
         <span className={`severity-pill ${field.candidates.length > 3 ? 'high' : 'med'}`}>
-          {saved ? 'Kept' : `${field.candidates.length} active values`}
+          {saved ? 'Accepted' : field.reopened ? 'Reopened' : `${field.candidates.length} active values`}
         </span>
       </div>
+      {field.reopened && !saved && (
+        <div className="conflict-reopened">
+          <strong>Reopened.</strong>{' '}
+          The variance was accepted on {formatWhen(field.reopened.resolvedAt)}, keeping {display(field.reopened.resolvedValue)}.{' '}
+          {field.reopened.changedSources.length > 0
+            ? `Since then ${field.reopened.changedSources.join(', ')} sent a different value.`
+            : 'Since then the golden value changed.'}
+          {field.reopened.note ? ` Note: ${field.reopened.note}` : ''}
+        </div>
+      )}
       <div className="candidates-grid" role="radiogroup" aria-label={field.attributeName} style={{ gridTemplateColumns: `repeat(${Math.min(field.candidates.length + 1, 4)}, minmax(0, 1fr))` }}>
         {field.candidates.map((candidate) => (
           <CandidateCard
             key={candidate.source}
             candidate={candidate}
+            shown={display(candidate.value)}
             selected={choice?.kind !== 'custom' && selectedSource === candidate.source}
             onSelect={() => onChoose({ kind: 'source', source: candidate.source })}
           />
@@ -444,13 +524,14 @@ function FieldCard({
       </div>
       <div style={{ display: 'flex', gap: 8, padding: '10px 14px', justifyContent: 'flex-end' }}>
         {onClear && <button type="button" className="btn btn-sm" disabled={busy} onClick={onClear}>Clear the manual override</button>}
+        {saved && <button type="button" className="btn btn-sm" disabled={busy} onClick={onReopen}>Reopen</button>}
         <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={onApply}>{busy ? 'Saving…' : saved ? 'Keep again' : 'Keep this value'}</button>
       </div>
     </div>
   );
 }
 
-function CandidateCard({ candidate, selected, onSelect }: { candidate: SourceCandidate; selected: boolean; onSelect: () => void }) {
+function CandidateCard({ candidate, shown, selected, onSelect }: { candidate: SourceCandidate; shown: string; selected: boolean; onSelect: () => void }) {
   const paint = sourcePaint(candidate.source);
   return (
     <div className={`candidate ${selected ? 'selected' : ''} ${candidate.golden && !selected ? 'winner' : ''}`} onClick={onSelect} role="radio" aria-checked={selected} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(); }}>
@@ -462,7 +543,7 @@ function CandidateCard({ candidate, selected, onSelect }: { candidate: SourceCan
         {candidate.golden && <span className="candidate-flag winner">Golden</span>}
         {selected && !candidate.golden && <span className="candidate-flag selected">Selected</span>}
       </div>
-      <div className={`candidate-value ${selected || candidate.golden ? '' : 'muted'}`}>{candidate.value}</div>
+      <div className={`candidate-value ${selected || candidate.golden ? '' : 'muted'}`} title={shown !== candidate.value ? candidate.value ?? undefined : undefined}>{shown}</div>
       <div className="candidate-meta">
         <span className="k">Received</span>
         <span className="v">{formatWhen(candidate.receivedAt)}</span>

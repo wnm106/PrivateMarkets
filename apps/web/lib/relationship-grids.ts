@@ -27,7 +27,10 @@ export function classifyRecordRelationships(
     const stay: RelatedEntityRef[] = [];
     const securities: RelatedEntityRef[] = [];
     for (const parent of parents) {
-      if (domainOf(parent) === 'SECURITY') securities.push(parent);
+      // A record stored as the parent of an issuer through a code like STATEMENT_ISSUER,
+      // PERIOD_ISSUER or DEAL_ISSUER belongs to the issuer, so the issuer shows it as a child.
+      const code = (parent.relationshipCode || '').trim().toUpperCase();
+      if (domainOf(parent) !== 'ISSUER' && (domainOf(parent) === 'SECURITY' || code.endsWith('_ISSUER'))) securities.push(parent);
       else stay.push(parent);
     }
     return { parents: stay, children: [...children, ...securities] };

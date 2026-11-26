@@ -382,12 +382,16 @@ async function resolveForSurface(
   context: Context,
   args: { surfaceCode: string; profileCode?: string | null; entityId?: string | null; entityCode?: string | null; facts?: unknown },
 ) {
-  const catalog = await loadCatalog(context, args.surfaceCode);
+  // The surface's catalog and the record's facts do not depend on each other: read them together.
+  const forEntity = Boolean(args.entityId || args.entityCode);
+  const [catalog, entity] = await Promise.all([
+    loadCatalog(context, args.surfaceCode),
+    forEntity ? loadEntityFacts(context, args.entityId, args.entityCode) : Promise.resolve(null),
+  ]);
   if (!catalog) return null;
 
   const overlay = args.facts ? normalizeFacts(args.facts) : null;
-  if (args.entityId || args.entityCode) {
-    const entity = await loadEntityFacts(context, args.entityId, args.entityCode);
+  if (forEntity) {
     if (!entity) throw new Error(`No entity found for ${args.entityCode || args.entityId}.`);
     const facts = overlay ? mergeFacts(entity.facts, overlay) : entity.facts;
     const notes = [

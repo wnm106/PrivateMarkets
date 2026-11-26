@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { graphqlMutation } from '@/lib/graphql';
-import { dealCheckResults, resultsForAssignedRules, resultsForFund } from '@/lib/deal-compliance-view';
+import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from '@/lib/deal-compliance-view';
 import { usePublishTab } from '@/lib/view-context';
 import { useTemporalStore } from '@/lib/store';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 
 /** What the Compliance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const COMPLIANCE_TAB = {
@@ -50,6 +51,8 @@ export interface FundResult {
 interface Board {
   rules: FundRule[];
   results: FundResult[];
+  /** Results that count one of this deal's positions. */
+  dealResultIds?: string[];
 }
 
 type Bucket = 'all' | 'over' | 'near' | 'within' | 'na';
@@ -237,6 +240,7 @@ const SCORE = `
     scoreDealCompliance(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
       rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel }
       results { id ruleId anchorEntityId groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
+      dealResultIds
       errors { message }
     }
   }
@@ -326,7 +330,7 @@ export function useDealComplianceScore({
           setError(message || 'Could not score this allocation');
           return;
         }
-        setBoard({ rules: scored.rules, results: scored.results });
+        setBoard({ rules: scored.rules, results: scored.results, dealResultIds: scored.dealResultIds || [] });
         if (!scored.results.length && message) setError(message);
       }).catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not score this allocation');
@@ -355,78 +359,181 @@ function childrenOfFunds(funds: Array<{ fundId: string; parentFundId?: string | 
   return children;
 }
 
+/**
+ * A result already outside its limit: a hard or soft breach, or over the
+ * limit. A result exactly at its limit passes (a minimum of 1 met by 1).
+ */
+function outsideLimit(result: FundResult, direction?: string | null): boolean {
+  if (result.status === 'HARD_BREACH' || result.status === 'SOFT_BREACH') return true;
+  return reading(result, direction).label === 'Over limit';
+}
+
+const TONE_ORDER: Record<string, number> = { breach: 0, near: 2, ok: 3, na: 4 };
+
+/** The key a capacity reading and a pro forma result share: fund, rule and group. */
+export function resultKey(fundId: string, ruleCode: string, group: string | null | undefined): string {
+  const value = group && group !== '__ALL__' && group !== '__UNASSIGNED__' ? group : '';
+  return `${fundId}|${ruleCode}|${value}`;
+}
+
+export interface ProFormaSplit {
+  moved: FundResult[];
+  outside: FundResult[];
+  otherWithin: number;
+  /** False when the deal places nothing the rules count on this fund. */
+  dealOnFund: boolean;
+}
+
+/**
+ * One fund's pro forma, as the side panel and the capital tab show it: the
+ * rules this deal moves (a result counts a deal position), then the fund's
+ * other rules that are already outside their limit. Rules the deal does not
+ * move and that are within their limit are only counted.
+ */
+export function proFormaForFund(
+  fundId: string,
+  funds: Array<{ fundId: string; parentFundId?: string | null }>,
+  board: Board | null,
+): ProFormaSplit {
+  const rules = new Map((board?.rules || []).map((rule) => [rule.id, rule]));
+  const byFund = new Map<string, FundResult[]>();
+  for (const result of board?.results || []) {
+    const list = byFund.get(result.anchorEntityId) || [];
+    list.push(result);
+    byFund.set(result.anchorEntityId, list);
+  }
+  const direction = (result: FundResult) => result.limitDirection || rules.get(result.ruleId)?.limitDirection;
+  const visible = resultsForAssignedRules(fundId, byFund, childrenOfFunds(funds)).filter((result) => rules.has(result.ruleId));
+  // The capacity list's order: status first, then how close the result is to its limit.
+  visible.sort((left, right) => (
+    (TONE_ORDER[reading(left, direction(left)).tone] ?? 9) - (TONE_ORDER[reading(right, direction(right)).tone] ?? 9)
+    || (utilisation(right, direction(right)) ?? -1) - (utilisation(left, direction(left)) ?? -1)
+  ));
+  const dealIds = new Set(board?.dealResultIds || []);
+  const split = splitByDeal(visible, dealIds, (result) => outsideLimit(result, direction(result)));
+  return { ...split, dealOnFund: split.moved.length > 0 };
+}
+
+/**
+ * The pro forma as plain lines, for the tab the assistant reads. Null until
+ * scored. `sized` holds the capacity keys already shown with their figure now
+ * and with the deal; those moved rules are left out here.
+ */
+export function proFormaStory(
+  fundId: string,
+  funds: Array<{ fundId: string; fundName: string; parentFundId?: string | null }>,
+  board: Board | null,
+  sized: ReadonlySet<string> = new Set(),
+) {
+  if (!board) return null;
+  const rules = new Map(board.rules.map((rule) => [rule.id, rule]));
+  const split = proFormaForFund(fundId, funds, board);
+  const line = (result: FundResult) => {
+    const rule = rules.get(result.ruleId);
+    return {
+      rule: rule?.ruleName || result.ruleId,
+      group: result.groupByValue || null,
+      heldBy: result.anchorEntityId === fundId ? null : funds.find((fund) => fund.fundId === result.anchorEntityId)?.fundName || null,
+      withDeal: formatMeasure(result.computedValue, rule?.resultUnit),
+      limit: formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule?.resultUnit),
+      status: reading(result, result.limitDirection || rule?.limitDirection).label,
+    };
+  };
+  return {
+    movedNotSized: split.moved
+      .filter((result) => !sized.has(resultKey(result.anchorEntityId, rules.get(result.ruleId)?.ruleCode || '', result.groupByValue)))
+      .map(line),
+    alreadyOutsideLimit: split.outside.map(line),
+    otherRulesWithinLimit: split.otherWithin,
+  };
+}
+
+/**
+ * One part of a fund's pro forma, scored with this allocation in.
+ * `moved`: the rules this allocation moves that capacity does not size
+ * (`sized` holds the ones it does), shown under the capacity list.
+ * `outside`: the fund's other rules already outside their limit, which this
+ * allocation does not change.
+ */
 export function ComplianceGaugeList({
   fundId,
   funds,
   score,
+  part,
+  sized = new Set(),
 }: {
   fundId: string;
   funds: Array<{ fundId: string; fundName: string; parentFundId?: string | null }>;
   score: DealComplianceScore;
+  part: 'moved' | 'outside';
+  sized?: ReadonlySet<string>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const rules = useMemo(() => new Map((score.board?.rules || []).map((rule) => [rule.id, rule])), [score.board]);
-  const rows = useMemo(() => {
-    const byFund = new Map<string, FundResult[]>();
-    for (const result of score.board?.results || []) {
-      const list = byFund.get(result.anchorEntityId) || [];
-      list.push(result);
-      byFund.set(result.anchorEntityId, list);
-    }
-    const visible = resultsForAssignedRules(fundId, byFund, childrenOfFunds(funds));
-    visible.sort((left, right) => {
-      const leftUse = utilisation(left, left.limitDirection || rules.get(left.ruleId)?.limitDirection);
-      const rightUse = utilisation(right, right.limitDirection || rules.get(right.ruleId)?.limitDirection);
-      return (rightUse ?? -1) - (leftUse ?? -1);
-    });
-    return visible;
-  }, [score.board, fundId, funds, rules]);
+  const split = useMemo(() => proFormaForFund(fundId, funds, score.board), [fundId, funds, score.board]);
 
-  if (score.loading && rows.length === 0) return <p className="da-note">Scoring this allocation against the fund's limits.</p>;
-  if (!rows.length) return <p className="da-note">{score.error || 'No compliance limits are assigned to this fund.'}</p>;
+  const row = (result: FundResult) => {
+    const rule = rules.get(result.ruleId);
+    if (!rule) return null;
+    const view = reading(result, result.limitDirection || rule.limitDirection);
+    const ratio = utilisation(result, result.limitDirection || rule.limitDirection) ?? 0;
+    const owner = result.anchorEntityId === fundId
+      ? ''
+      : funds.find((fund) => fund.fundId === result.anchorEntityId)?.fundName.replace(/^[^:]+:\s*/, '') || '';
+    const group = result.groupByValue ? `${rule.groupLabel || 'Group'} ${result.groupByValue}` : '';
+    const open = openId === result.id;
+    const sections = detailSections(rule, result);
+    return (
+      <div key={result.id} className={`da-rule${open ? ' open' : ''}`}>
+        <button
+          type="button"
+          className="da-rulehead"
+          aria-expanded={open}
+          onClick={() => setOpenId(open ? null : result.id)}
+        >
+          <span className="da-ruleline">
+            <span className="da-twist" aria-hidden="true">{open ? '▾' : '▸'}</span>
+            <b>
+              <span className="da-rulename">{rule.ruleName}</span>
+              {(group || owner) && <span className="da-rulegroup">{[group, owner && `(${owner})`].filter(Boolean).join(' ')}</span>}
+            </b>
+            <span className={`da-st ${view.tone}`}>{view.label}</span>
+          </span>
+          <span className={`da-gauge ${view.tone}`}><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></span>
+        </button>
+        {open && (
+          <div className="da-ruledetail">
+            {sections.map((section) => (
+              <div key={section.label}><span>{section.label}</span><b>{section.value}</b></div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
+  if (part === 'moved') {
+    const unsized = split.moved.filter((result) => !sized.has(resultKey(result.anchorEntityId, rules.get(result.ruleId)?.ruleCode || '', result.groupByValue)));
+    if (!unsized.length) return null;
+    return (
+      <>
+        <p className="da-note">Also moved by this allocation. These have no room to size (a count, or no limit on the group), so only the result with it in is shown.</p>
+        {unsized.map(row)}
+      </>
+    );
+  }
+
+  if (score.loading && !score.board) return <p className="da-note">Scoring this allocation against the fund's limits.</p>;
+  if (!score.board) return <p className="da-note">{score.error || 'The pro forma has not been scored.'}</p>;
   return (
     <>
-      {score.loading && <p className="da-note">Updating the pro-forma for this deal.</p>}
-      {rows.map((result) => {
-        const rule = rules.get(result.ruleId);
-        if (!rule) return null;
-        const view = reading(result, result.limitDirection || rule.limitDirection);
-        const ratio = utilisation(result, result.limitDirection || rule.limitDirection) ?? 0;
-        const owner = result.anchorEntityId === fundId
-          ? ''
-          : funds.find((fund) => fund.fundId === result.anchorEntityId)?.fundName.replace(/^[^:]+:\s*/, '') || '';
-        const group = result.groupByValue ? `${rule.groupLabel || 'Group'} ${result.groupByValue}` : '';
-        const open = openId === result.id;
-        const sections = detailSections(rule, result);
-        return (
-          <div key={result.id} className={`da-rule${open ? ' open' : ''}`}>
-            <button
-              type="button"
-              className="da-rulehead"
-              aria-expanded={open}
-              onClick={() => setOpenId(open ? null : result.id)}
-            >
-              <span className="da-ruleline">
-                <span className="da-twist" aria-hidden="true">{open ? '▾' : '▸'}</span>
-                <b>
-                  <span className="da-rulename">{rule.ruleName}</span>
-                  {(group || owner) && <span className="da-rulegroup">{[group, owner && `(${owner})`].filter(Boolean).join(' ')}</span>}
-                </b>
-                <span className={`da-st ${view.tone}`}>{view.label}</span>
-              </span>
-              <span className={`da-gauge ${view.tone}`}><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></span>
-            </button>
-            {open && (
-              <div className="da-ruledetail">
-                {sections.map((section) => (
-                  <div key={section.label}><span>{section.label}</span><b>{section.value}</b></div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      <p className="da-note">The fund breaches these on its own book. Buying this deal does not move them.</p>
+      {split.outside.length ? split.outside.map(row) : <p className="da-note">None: no other rule on this fund is outside its limit.</p>}
+      {split.otherWithin > 0 && (
+        <p className="da-note">
+          {split.otherWithin} other {split.otherWithin === 1 ? 'rule is' : 'rules are'} within limit and not moved by this deal. The Compliance tab lists every rule.
+        </p>
+      )}
     </>
   );
 }
@@ -546,6 +653,29 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
     },
   });
 
+  const countHow = (label: string, value: number, formula: string): Derivation => ({
+    title: label,
+    value: String(value),
+    formula,
+    rows: [
+      { label: 'Within limit', value: String(dealTally.within) },
+      { label: 'Near or at limit', value: String(dealTally.near) },
+      { label: 'At or over the limit', value: String(dealTally.over) },
+      { label: 'Portfolios scored', value: String(funds.length) },
+    ],
+  });
+  const resultHow = (rule: { ruleName: string; resultUnit?: string | null; limitDirection?: string | null }, result: { computedValue?: number | null; hardLimitValue?: number | null; softLimitValue?: number | null; groupByValue?: string | null }, ratio: number | null, shown: string): Derivation => ({
+    title: `${rule.ruleName}${result.groupByValue ? `, ${result.groupByValue}` : ''}`,
+    value: shown,
+    formula: `The rule scored by the compliance evaluator on ${selected?.fundName || 'the portfolio'}'s book with this allocation in. Utilisation is the pro-forma figure as a share of the limit${rule.limitDirection === 'MIN' ? ', read the other way for a minimum' : ''}.`,
+    rows: [
+      { label: 'Pro-forma', value: formatMeasure(result.computedValue, rule.resultUnit) },
+      { label: 'Limit', value: formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit) },
+      ...(result.softLimitValue != null && result.hardLimitValue != null ? [{ label: 'Soft limit', value: formatMeasure(result.softLimitValue, rule.resultUnit) }] : []),
+      { label: 'Utilisation', value: ratio == null ? '—' : `${Math.round(ratio * 100)}%` },
+    ],
+  });
+
   return (
     <section className="da-sec dc">
       <div className="dc-top">
@@ -556,26 +686,26 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
       <div className="dc-kpis">
         <div>
           <span>Checks run</span>
-          <b>{loading ? '—' : dealTally.total}</b>
+          <b>{loading ? '—' : <Derived name="Checks run" how={() => countHow('Checks run', dealTally.total, 'Every rule result scored for this deal, across the portfolios it is allocated to.')}>{dealTally.total}</Derived>}</b>
           <small>{funds.length} portfolio{funds.length === 1 ? '' : 's'}</small>
         </div>
         <div>
           <span>Within limit</span>
-          <b>{loading ? '—' : dealTally.within}</b>
+          <b>{loading ? '—' : <Derived name="Within limit" how={() => countHow('Within limit', dealTally.within, 'Results that stay inside the limit with this allocation.')}>{dealTally.within}</Derived>}</b>
         </div>
         <div>
           <span>Near or at limit</span>
-          <b className={dealTally.near ? 'near' : ''}>{loading ? '—' : dealTally.near}</b>
+          <b className={dealTally.near ? 'near' : ''}>{loading ? '—' : <Derived name="Near or at limit" how={() => countHow('Near or at limit', dealTally.near, 'Results past the soft limit, or within reach of the hard limit, with this allocation.')}>{dealTally.near}</Derived>}</b>
           <small>Watch list</small>
         </div>
         <div>
           <span>Breaches</span>
-          <b className={dealTally.over ? 'breach' : ''}>{loading ? '—' : dealTally.over}</b>
+          <b className={dealTally.over ? 'breach' : ''}>{loading ? '—' : <Derived name="Breaches" how={() => countHow('Breaches', dealTally.over, 'Results at or over the hard limit with this allocation.')}>{dealTally.over}</Derived>}</b>
           <small>{dealTally.over ? 'At or over the limit' : 'None'}</small>
         </div>
         <div>
           <span>Exceptions pending</span>
-          <b>0</b>
+          <b><Derived name="Exceptions pending" how={() => ({ title: 'Exceptions pending', value: '0', formula: 'Waivers waiting for approval. There is no waiver register yet, so there are none.' })}>0</Derived></b>
           <small>No waiver register</small>
         </div>
       </div>
@@ -667,12 +797,12 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
                           <small>{owner ? `${owner}. ` : ''}{explain(rule, result)}</small>
                         </td>
                         <td>{CATEGORY[rule.ruleCategory] || rule.ruleCategory}</td>
-                        <td className="num">{formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit)}</td>
-                        <td className="num">{formatMeasure(result.computedValue, rule.resultUnit)}</td>
+                        <td className="num"><Derived name={`${rule.ruleName} limit`} how={() => resultHow(rule, result, ratio, formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit))}>{formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit)}</Derived></td>
+                        <td className="num"><Derived name={`${rule.ruleName} pro-forma`} how={() => resultHow(rule, result, ratio, formatMeasure(result.computedValue, rule.resultUnit))}>{formatMeasure(result.computedValue, rule.resultUnit)}</Derived></td>
                         <td>
                           <div className="dc-util">
                             <div className={`da-gauge ${place.tone}`}><i style={{ width: `${Math.min(100, Math.max(0, (ratio || 0) * 100))}%` }} /></div>
-                            <span>{ratio == null ? '—' : `${Math.round(ratio * 100)}%`}</span>
+                            <span>{ratio == null ? '—' : <Derived name={`${rule.ruleName} utilisation`} how={() => resultHow(rule, result, ratio, `${Math.round(ratio * 100)}%`)}>{`${Math.round(ratio * 100)}%`}</Derived>}</span>
                           </div>
                         </td>
                         <td><span className={`da-st ${place.tone}`}>{place.label}</span></td>

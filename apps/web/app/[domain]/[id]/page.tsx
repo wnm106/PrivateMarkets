@@ -8,6 +8,7 @@ import { GoldenRecordHeader } from '@/components/detail/GoldenRecordHeader';
 import { GoldenRecordSections, type TemplateAttribute, type LineageData } from '@/components/detail/GoldenRecordSections';
 import { SourceContributionPanel } from '@/components/detail/SourceContributionPanel';
 import { ActiveConflictsPanel } from '@/components/detail/ActiveConflictsPanel';
+import { ResponsibilityPanel } from '@/components/detail/ResponsibilityPanel';
 import { sources, type SourceKey } from '@/lib/data';
 import { getDomainConfig, type DomainKey } from '@/lib/mock-data';
 import { useTemporalStore } from '@/lib/store';
@@ -539,6 +540,7 @@ export default function DynamicEntityDetailPage() {
           <>
             <SourceContributionPanel sources={sourceContributions} />
             <ActiveConflictsPanel conflicts={conflicts} entityId={entity.id} />
+            <ResponsibilityPanel entityId={entity.id} entityName={entity.entityName} />
           </>
         )}
       />

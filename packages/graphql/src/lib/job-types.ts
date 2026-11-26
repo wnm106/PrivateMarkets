@@ -167,6 +167,22 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: {},
     schedulable: false,
   },
+  {
+    code: 'load.stage',
+    label: 'Stage a large file',
+    description: 'Stages a stored file of many rows and checks it, for the person who asked on Load data. A client\'s loads run one at a time.',
+    scope: 'CLIENT',
+    payloadExample: { importInstanceId: '' },
+    schedulable: false,
+  },
+  {
+    code: 'load.promote',
+    label: 'Promote a large batch',
+    description: 'Writes a staged batch of many rows to live records, for the person who asked on Load data. A client\'s loads run one at a time.',
+    scope: 'CLIENT',
+    payloadExample: { batchId: '' },
+    schedulable: false,
+  },
 ];
 
 export function jobType(code: string): JobTypeDef | null {

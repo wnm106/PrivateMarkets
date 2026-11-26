@@ -881,7 +881,9 @@ const createAttribute: ToolDefinition = {
     required: ['attributeCode', 'attributeName', 'dataType'],
   },
   execute: async (args, supabase) => {
+    // The catalog table: the public view's attribute_name is what the session's client calls the field.
     const { data, error } = await supabase
+      .schema('metadata_register')
       .from('attribute_register')
       .insert({
         attribute_code: args.attributeCode, attribute_name: args.attributeName,

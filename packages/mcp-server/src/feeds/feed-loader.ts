@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { EntityMatchIndex, codeUnavailableMessage, identifierCatalog, type IdentifierCatalog, type IdentifierTerm, type MatchEntity, type ResolveHit } from './entity-match';
+import { EntityMatchIndex, candidateKeys, codeUnavailableMessage, identifierCatalog, twinNameKeys, type IdentifierCatalog, type IdentifierTerm, type IncomingEntity, type MatchEntity, type ResolveHit } from './entity-match';
 import { chooseRelationship, dependencyLoadOrder, dependencyLoadWaves, relationshipEndpoints, type RelationshipTypeRow } from './load-order';
 import { readImportFile } from './intake';
 import { parseTabularFile } from './parse-table';
@@ -16,6 +16,10 @@ const OPEN_TO = '9999-12-31';
 const OPEN_SYSTEM_TO = '9999-12-31 23:59:59';
 const MAX_REJECTS = 500;
 const DRY_PREFIX = 'dry:';
+/** A value row a queued change will write, before the change is sent. */
+const CHANGE_PREFIX = 'change:';
+/** Value changes per call. Each call must finish well inside the API's 8 second statement limit. */
+const CHANGE_CHUNK = 250;
 
 interface AttributeMeta {
   id: string;
@@ -546,24 +550,147 @@ async function clientEntityIds(db: SupabaseClient, clientId: string, ids: readon
   return own;
 }
 
+const MATCH_COLUMNS = 'id, entity_code, entity_name, domain_code, client_id, is_active, merged_into_id, match_code_key';
+/** Name keys per request: each is two contains-filters in one or=(...), which must fit in a URL. */
+const NAME_KEYS_PER_CALL = 40;
+
+/**
+ * The stored records of this domain the file's rows could match, by code,
+ * identifier, name or alias (candidateKeys), and every record whose code or name
+ * is not plain ASCII. Only this client's. The database hands over every record
+ * that could match; EntityMatchIndex then decides.
+ */
+async function matchCandidates(
+  db: SupabaseClient,
+  domainCode: string,
+  clientId: string,
+  incoming: readonly IncomingEntity[],
+  catalog: IdentifierCatalog,
+  attributeIdList: string[],
+): Promise<any[]> {
+  const rows = new Map<string, any>();
+  const ids = new Set<string>();
+  const entities = () => db.schema('entity_instances').from('master_entities').select(MATCH_COLUMNS)
+    .eq('client_id', clientId).eq('domain_code', domainCode);
+  const keep = (found: any[]) => { for (const row of found) rows.set(row.id, row); };
+  const containsAll = (column: string, names: string[][]) => names.map((words) => `${column}.cs.{${words.join(',')}}`);
+
+  const byNames = async (names: string[][]) => {
+    for (let offset = 0; offset < names.length; offset += NAME_KEYS_PER_CALL) {
+      const chunk = names.slice(offset, offset + NAME_KEYS_PER_CALL);
+      keep(await pageRows((from, to) => entities()
+        .or([...containsAll('match_name_tokens', chunk), ...containsAll('match_code_tokens', chunk)].join(','))
+        .order('id').range(from, to)));
+      const aliased = await pageRows((from, to) => db.schema('entity_instances').from('entity_aliases').select('id, entity_id')
+        .eq('is_active', true).or(containsAll('match_tokens', chunk).join(',')).order('id').range(from, to));
+      for (const row of aliased) ids.add(row.entity_id);
+    }
+  };
+
+  const keys = candidateKeys(incoming, catalog);
+  for (let offset = 0; offset < keys.codes.length; offset += 200) {
+    const chunk = keys.codes.slice(offset, offset + 200);
+    keep(await pageRows((from, to) => entities().in('match_code_key', chunk).order('id').range(from, to)));
+    if (attributeIdList.length) {
+      const held = await pageRows((from, to) => db.schema('golden_master').from('identifier_match_keys').select('entity_id')
+        .in('attribute_id', attributeIdList).in('match_key', chunk).order('entity_id').range(from, to));
+      for (const row of held) ids.add(row.entity_id);
+    }
+  }
+  // A row whose code finds a stored record is decided by that code (resolveCode always
+  // answers), so its name is never consulted. Names are looked up for the other rows only:
+  // on a reload, almost none.
+  const coded = new Set([...rows.values()].map((row) => String(row.match_code_key || '')).filter(Boolean));
+  const names = candidateKeys(incoming.filter((item) => !coded.has(compactIdentifier(item.code))), catalog).names;
+  await byNames(names);
+
+  // Upper and lower case outside ASCII can differ between JavaScript and Postgres: hand those over whole.
+  keep(await pageRows((from, to) => entities().eq('match_ascii', false).order('id').range(from, to)));
+  const unusual = await pageRows((from, to) => db.schema('entity_instances').from('entity_aliases').select('id, entity_id')
+    .eq('is_active', true).eq('match_ascii', false).order('id').range(from, to));
+  for (const row of unusual) ids.add(row.entity_id);
+  if (attributeIdList.length) {
+    const held = await pageRows((from, to) => db.schema('golden_master').from('identifier_match_keys').select('entity_id')
+      .in('attribute_id', attributeIdList).eq('match_ascii', false).order('entity_id').range(from, to));
+    for (const row of held) ids.add(row.entity_id);
+  }
+
+  const fetchIds = async () => {
+    const wanted = [...ids].filter((id) => !rows.has(id));
+    ids.clear();
+    for (let offset = 0; offset < wanted.length; offset += 150) {
+      keep(await pageRows((from, to) => entities().in('id', wanted.slice(offset, offset + 150)).order('id').range(from, to)));
+    }
+  };
+  await fetchIds();
+
+  // A record whose name is its code is matched through the records of that name.
+  const asked = new Set(names.map((words) => words.join(' ')));
+  const twins = twinNameKeys([...rows.values()].map((row) => ({ code: row.entity_code || '', name: row.entity_name || '' })))
+    .filter((words) => !asked.has(words.join(' ')));
+  if (twins.length) {
+    await byNames(twins);
+    await fetchIds();
+  }
+  return [...rows.values()];
+}
+
+function incomingOf(entity: EntityDraft): IncomingEntity {
+  return { code: entity.code, name: entity.name, attributes: entity.attributes, aliases: entity.aliases.map((alias) => alias.aliasLabel) };
+}
+
+/** What a domain's match index is built from, read once per load and domain. */
+interface MatchData {
+  rows: any[];
+  terms: Map<string, Map<string, IdentifierTerm[]>>;
+  aliasByEntity: Map<string, string[]>;
+}
+
 /**
  * The records a file row may match: this client's, and no one else's. The
  * loader reads with the service role, so every read here names the client.
+ * Resolving and writing build the same index; with a cache the second builds
+ * it from what the first read, as fresh objects, since matching changes them.
  */
 async function loadEntityMatchIndex(
   db: SupabaseClient,
   domainCode: string,
   clientId: string,
-  codes: string[],
+  incoming: readonly IncomingEntity[],
   catalog: IdentifierCatalog,
   attributeIds: Map<string, string>,
+  cache?: Map<string, MatchData>,
 ): Promise<EntityMatchIndex> {
+  const data = cache?.get(domainCode) || await readMatchData(db, domainCode, clientId, incoming, catalog, attributeIds);
+  cache?.set(domainCode, data);
   const index = new EntityMatchIndex(catalog, domainCode, clientId);
-  const domainRows = await pageRows((from, to) => db.schema('entity_instances').from('master_entities')
-    .select('id, entity_code, entity_name, domain_code, client_id, is_active, merged_into_id')
-    .eq('domain_code', domainCode)
-    .eq('client_id', clientId)
-    .range(from, to));
+  for (const row of data.rows) {
+    index.add({
+      id: row.id,
+      code: row.entity_code,
+      name: row.entity_name || '',
+      domainCode: row.domain_code,
+      clientId: row.client_id,
+      active: row.is_active !== false && !row.merged_into_id,
+      provisional: false,
+      identifiers: new Map(),
+      identifierTerms: data.terms.get(row.id) || new Map(),
+      aliases: data.aliasByEntity.get(row.id) || [],
+    });
+  }
+  return index;
+}
+
+async function readMatchData(
+  db: SupabaseClient,
+  domainCode: string,
+  clientId: string,
+  incoming: readonly IncomingEntity[],
+  catalog: IdentifierCatalog,
+  attributeIds: Map<string, string>,
+): Promise<MatchData> {
+  const codes = incoming.map((item) => item.code);
+  const domainRows = await matchCandidates(db, domainCode, clientId, incoming, catalog, [...attributeIds.values()]);
   const codeRows: any[] = [];
   for (let offset = 0; offset < codes.length; offset += 100) {
     const chunk = codes.slice(offset, offset + 100);
@@ -612,9 +739,9 @@ async function loadEntityMatchIndex(
   const aliasByEntity = new Map<string, string[]>();
   for (let offset = 0; offset < entityIds.length; offset += 150) {
     const chunk = entityIds.slice(offset, offset + 150);
-    const stored = await db.schema('entity_instances').from('entity_aliases').select('entity_id, alias_label').eq('is_active', true).in('entity_id', chunk);
-    if (stored.error) throw new Error(stored.error.message);
-    for (const row of stored.data || []) {
+    const stored = await pageRows((from, to) => db.schema('entity_instances').from('entity_aliases').select('id, entity_id, alias_label')
+      .eq('is_active', true).in('entity_id', chunk).order('id').range(from, to));
+    for (const row of stored) {
       const label = String(row.alias_label || '').trim();
       if (!label) continue;
       const list = aliasByEntity.get(row.entity_id) || [];
@@ -623,22 +750,7 @@ async function loadEntityMatchIndex(
     }
   }
 
-  for (const row of byId.values()) {
-    const matchEntity: MatchEntity = {
-      id: row.id,
-      code: row.entity_code,
-      name: row.entity_name || '',
-      domainCode: row.domain_code,
-      clientId: row.client_id,
-      active: row.is_active !== false && !row.merged_into_id,
-      provisional: false,
-      identifiers: new Map(),
-      identifierTerms: terms.get(row.id) || new Map(),
-      aliases: aliasByEntity.get(row.id) || [],
-    };
-    index.add(matchEntity);
-  }
-  return index;
+  return { rows: [...byId.values()], terms, aliasByEntity };
 }
 
 async function storeDraftAliases(db: SupabaseClient, entities: EntityDraft[], idByCode: Map<string, string>): Promise<void> {
@@ -660,8 +772,25 @@ async function storeDraftAliases(db: SupabaseClient, entities: EntityDraft[], id
     }
   }
   if (rows.length === 0) return;
-  const saved = await db.schema('entity_instances').from('entity_aliases').upsert(rows, { onConflict: 'entity_id,alias_code' });
-  if (saved.error) throw new Error(saved.error.message);
+  // One row per record and alias code: an upsert may not change a row twice.
+  const byKey = new Map(rows.map((row) => [`${row.entity_id}|${row.alias_code}`, row]));
+  // Only an alias that is new, renamed, re-kinded or inactive is written: a reload of the same file writes none.
+  const entityIds = [...new Set([...byKey.values()].map((row) => row.entity_id))];
+  for (let offset = 0; offset < entityIds.length; offset += 150) {
+    const stored = await pageRows((from, to) => db.schema('entity_instances').from('entity_aliases')
+      .select('id, entity_id, alias_code, alias_label, alias_kind, is_active')
+      .in('entity_id', entityIds.slice(offset, offset + 150)).order('id').range(from, to));
+    for (const row of stored) {
+      const key = `${row.entity_id}|${row.alias_code}`;
+      const next = byKey.get(key);
+      if (next && row.is_active === true && row.alias_label === next.alias_label && row.alias_kind === next.alias_kind) byKey.delete(key);
+    }
+  }
+  const changed = [...byKey.values()];
+  for (let offset = 0; offset < changed.length; offset += 500) {
+    const saved = await db.schema('entity_instances').from('entity_aliases').upsert(changed.slice(offset, offset + 500), { onConflict: 'entity_id,alias_code' });
+    if (saved.error) throw new Error(saved.error.message);
+  }
 }
 
 function sameValue(existing: any, next: { golden_value: string; golden_value_numeric: number | null; golden_value_date: string | null }): boolean {
@@ -859,18 +988,68 @@ export async function executeParsedFeed(
   const createdBy: { created_by?: string; updated_by?: string } = actorId ? { created_by: actorId, updated_by: actorId } : {};
   const updatedBy: { updated_by?: string } = actorId ? { updated_by: actorId } : {};
   /**
-   * Changes a value row the bi-temporal way: the row stops being current
-   * knowledge and a copy with the change is written, so an earlier knowledge
+   * Changes to stored value rows, written in order, many per call
+   * (golden_master.apply_value_changes). A supersede changes a row the
+   * bi-temporal way, through golden_master.supersede_value: the row stops being
+   * current knowledge and a changed copy is written, so an earlier knowledge
    * date still sees what was known then. Never update value or period columns
-   * in place. Returns the new row's id.
+   * in place. A touch only notes that an unchanged value was received again.
+   *
+   * Until the queue is written, a superseded row is named by the placeholder
+   * queueChange returns, so a later change in the same load (a period closed
+   * after its value changed) builds on the new row. A change that fails is an
+   * error of the load, which fails it.
    */
-  const supersedeValue = async (id: string, patch: Record<string, unknown>): Promise<{ id: string | null; error: string | null }> => {
-    const { data, error } = await db.schema('golden_master').rpc('supersede_value', {
-      p_id: id,
-      p_patch: patch,
-      p_load_batch_id: batchTag.load_batch_id ?? null,
-    });
-    return error ? { id: null, error: error.message } : { id: String(data), error: null };
+  type QueuedChange = {
+    key: string;
+    op: 'touch' | 'supersede';
+    target: string;
+    at?: string;
+    patch?: Record<string, unknown>;
+    done?: (id: string, target: string) => void;
+  };
+  const queuedChanges: QueuedChange[] = [];
+  const changedRows = new Map<string, string | null>();
+  let changeCount = 0;
+  const queueChange = (change: Omit<QueuedChange, 'key'>): string => {
+    const key = `${CHANGE_PREFIX}${changeCount++}`;
+    queuedChanges.push({ ...change, key });
+    return key;
+  };
+  const rowFor = (target: string): string | null => (target.startsWith(CHANGE_PREFIX) ? changedRows.get(target) ?? null : target);
+  const flushChanges = async () => {
+    const queue = queuedChanges.splice(0);
+    if (queue.length === 0) return;
+    for (let offset = 0; offset < queue.length; offset += CHANGE_CHUNK) {
+      const chunk = queue.slice(offset, offset + CHANGE_CHUNK);
+      const inChunk = new Map(chunk.map((change, index) => [change.key, index]));
+      const items = chunk.map((change) => {
+        const what = change.op === 'touch' ? { op: 'touch', at: change.at } : { op: 'supersede', patch: change.patch };
+        const ref = inChunk.get(change.target);
+        return ref !== undefined ? { ...what, ref } : { ...what, id: rowFor(change.target) };
+      });
+      const answer = await db.schema('golden_master').rpc('apply_value_changes', {
+        p_items: items,
+        p_load_batch_id: batchTag.load_batch_id ?? null,
+      });
+      if (answer.error) {
+        for (const change of chunk) changedRows.set(change.key, null);
+        errors.push(`${chunk.length} value ${chunk.length === 1 ? 'change' : 'changes'} could not be written: ${answer.error.message}`);
+        continue;
+      }
+      const answers = (answer.data || []) as { id?: string | null; error?: string }[];
+      chunk.forEach((change, index) => {
+        const result = answers[index];
+        const target = rowFor(change.target);
+        if (!result?.id || !target) {
+          changedRows.set(change.key, null);
+          errors.push(result?.error || 'A value change was not written');
+          return;
+        }
+        changedRows.set(change.key, result.id);
+        change.done?.(result.id, target);
+      });
+    }
   };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate)) {
     throw new Error('As-of date must be YYYY-MM-DD');
@@ -918,12 +1097,15 @@ export async function executeParsedFeed(
   const externalIds = new Map<string, Map<string, string>>();
   for (const [domainCode, codes] of externalByDomain) {
     const list = [...codes];
-    // A parent named by code is looked for among this client's records only.
-    const found = list.length
-      ? await db.schema('entity_instances').from('master_entities').select('id, entity_code').eq('domain_code', domainCode).eq('client_id', catalog.clientId).in('entity_code', list)
-      : { data: [], error: null };
-    if (found.error) throw new Error(found.error.message);
-    externalIds.set(domainCode, new Map((found.data || []).map((row: any) => [row.entity_code, row.id])));
+    const byCode = new Map<string, string>();
+    // A parent named by code is looked for among this client's records only. In chunks, so a
+    // large file stays inside the request's length and the 1,000-row page.
+    for (let offset = 0; offset < list.length; offset += 200) {
+      const found = await db.schema('entity_instances').from('master_entities').select('id, entity_code').eq('domain_code', domainCode).eq('client_id', catalog.clientId).in('entity_code', list.slice(offset, offset + 200));
+      if (found.error) throw new Error(found.error.message);
+      for (const row of (found.data || []) as { id: string; entity_code: string }[]) byCode.set(row.entity_code, row.id);
+    }
+    externalIds.set(domainCode, byCode);
   }
   const domainStats: DomainLoadStats[] = [];
   const warnings: string[] = [];
@@ -947,14 +1129,16 @@ export async function executeParsedFeed(
   const chosenFor = (hit: Extract<ResolveHit, { kind: 'ambiguous' }>, decision: EntityResolutionDecision) =>
     hit.entities.find((item) => item.id === decision.entityId && item.clientId === catalog.clientId && mappable.has(item.id));
 
+  // Read once per domain: resolving and writing match against the same stored records.
+  const matchData = new Map<string, MatchData>();
   for (const domainCode of order) {
     const domain = domainByCode.get(domainCode);
     if (!domain) continue;
     const entities = drafts.get(domainCode) || [];
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map((entity) => entity.code), matchCatalog, attributeIds);
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData);
     for (const entity of entities) {
-      const incoming = { code: entity.code, name: entity.name, attributes: entity.attributes, aliases: entity.aliases.map((alias) => alias.aliasLabel) };
+      const incoming = incomingOf(entity);
       const hit = index.resolve(incoming, entity.asOf || asOfDate);
       const decision = decisionFor(decisions, domainCode, entity.code);
       if (hit.kind === 'ambiguous' && !decision) {
@@ -1033,9 +1217,8 @@ export async function executeParsedFeed(
     const templateId = catalog.templates.get(domain.templateCode) || null;
     if (!templateId) warnings.push(`Template ${domain.templateCode} was not found. Entities will load without it.`);
 
-    const codes = entities.map((entity) => entity.code);
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, codes, matchCatalog, attributeIds);
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData);
     const idByCode = new Map<string, string>();
     const linkedTo = new Map<string, string>();
     const pending = new Map<string, EntityDraft>();
@@ -1050,7 +1233,7 @@ export async function executeParsedFeed(
     };
 
     for (const entity of entities) {
-      const incoming = { code: entity.code, name: entity.name, attributes: entity.attributes, aliases: entity.aliases.map((alias) => alias.aliasLabel) };
+      const incoming = incomingOf(entity);
       let hit = index.resolve(incoming, entity.asOf || asOfDate);
       const decision = decisionFor(decisions, domainCode, entity.code);
       if (hit.kind === 'ambiguous') {
@@ -1090,7 +1273,9 @@ export async function executeParsedFeed(
           // A code used as the name, or a blank cell, must never overwrite the stored name.
           const separateName = Boolean(domain.nameColumn) && domain.nameColumn !== domain.identityColumn;
           const rowName = separateName && entity.name && entity.name !== entity.code ? entity.name : null;
-          const update = dry || !rowName ? { error: null } : await db.schema('entity_instances').from('master_entities').update({
+          // Written only when it differs from the stored name: a reload of the same file renames nothing.
+          const renamed = rowName && rowName !== hit.entity.name;
+          const update = dry || !renamed ? { error: null } : await db.schema('entity_instances').from('master_entities').update({
             entity_name: rowName,
             updated_at: new Date().toISOString(),
             ...updatedBy,
@@ -1391,36 +1576,23 @@ export async function executeParsedFeed(
           let changed = false;
           for (const slice of sameSlices) {
             if (sameValue(slice, value)) {
-              const touch = dry ? { error: null } : await db.schema('golden_master').from('entity_attribute_values').update({
-                last_received_at: receivedAt,
-              }).eq('id', slice.id);
-              if (touch.error) errors.push(touch.error.message);
+              if (!dry) queueChange({ op: 'touch', target: slice.id, at: receivedAt });
               continue;
             }
-            const update = dry ? { id: null, error: null } : await supersedeValue(slice.id, {
-              ...value,
-              precedence_rank: valueSource.rank,
-              last_received_at: receivedAt,
-              metadata: valueMetadata,
+            changed = true;
+            if (dry) continue;
+            const before = {
+              golden_value: slice.golden_value ?? null,
+              golden_value_numeric: slice.golden_value_numeric ?? null,
+              golden_value_date: slice.golden_value_date ?? null,
+            };
+            // Later steps of this load refer to the row that will be current.
+            slice.id = queueChange({
+              op: 'supersede',
+              target: slice.id,
+              patch: { ...value, precedence_rank: valueSource.rank, last_received_at: receivedAt, metadata: valueMetadata },
+              done: (id, target) => recorder?.journal?.({ kind: 'VALUE_SUPERSEDE', targetId: target, before, after: { ...value, replacement_id: id } }),
             });
-            if (update.error) errors.push(update.error);
-            else {
-              changed = true;
-              if (!dry && update.id) {
-                recorder?.journal?.({
-                  kind: 'VALUE_SUPERSEDE',
-                  targetId: slice.id,
-                  before: {
-                    golden_value: slice.golden_value ?? null,
-                    golden_value_numeric: slice.golden_value_numeric ?? null,
-                    golden_value_date: slice.golden_value_date ?? null,
-                  },
-                  after: { ...value, replacement_id: update.id },
-                });
-                // Later steps of this load refer to the row that is current now.
-                slice.id = update.id;
-              }
-            }
           }
           tell(changed ? 'UPDATE' : 'UNCHANGED', sameSlices[0]?.golden_value ?? null);
           if (changed) attributeStats.updated += 1;
@@ -1433,8 +1605,7 @@ export async function executeParsedFeed(
         if (alreadyTrue.length > 0) {
           for (const slice of alreadyTrue) {
             if (dry || String(slice.id).startsWith('pending:') || slice.source_id !== valueSource.id) continue;
-            const touch = await db.schema('golden_master').from('entity_attribute_values').update({ last_received_at: receivedAt }).eq('id', slice.id);
-            if (touch.error) errors.push(touch.error.message);
+            queueChange({ op: 'touch', target: slice.id, at: receivedAt });
           }
           attributeStats.unchanged += 1;
           queuedAttributes.add(sliceKey);
@@ -1450,20 +1621,20 @@ export async function executeParsedFeed(
           const covering = slices.find((row) => row.id === planned.closeId);
           const queuedRow = planned.closeId.startsWith('pending:') ? (covering as any)?.queued : null;
           if (queuedRow) queuedRow.valid_to = planned.closeTo;
-          const close = dry || queuedRow ? { id: null, error: null } : await supersedeValue(planned.closeId, { valid_to: planned.closeTo });
-          if (close.error) errors.push(close.error);
-          else if (covering) {
-            if (!dry && !queuedRow && close.id) {
-              recorder?.journal?.({
-                kind: 'VALUE_SUPERSEDE',
-                targetId: planned.closeId,
-                before: { valid_to: String(covering.valid_to).slice(0, 10) },
-                after: { valid_to: planned.closeTo, replacement_id: close.id },
-              });
-              covering.id = close.id;
-            }
-            covering.valid_to = planned.closeTo;
+          if (!dry && !queuedRow) {
+            const was = covering ? String(covering.valid_to).slice(0, 10) : null;
+            const closeTo = planned.closeTo;
+            const placeholder = queueChange({
+              op: 'supersede',
+              target: planned.closeId,
+              patch: { valid_to: closeTo },
+              done: (id, target) => {
+                if (covering) recorder?.journal?.({ kind: 'VALUE_SUPERSEDE', targetId: target, before: { valid_to: was }, after: { valid_to: closeTo, replacement_id: id } });
+              },
+            });
+            if (covering) covering.id = placeholder;
           }
+          if (covering) covering.valid_to = planned.closeTo;
         }
         queuedAttributes.add(sliceKey);
         const queuedValues: Record<string, unknown> = {
@@ -1497,6 +1668,8 @@ export async function executeParsedFeed(
       }
       }
     }
+    // Periods close before the rows that follow them are inserted.
+    await flushChanges();
     await flushAttributes();
 
     const relationshipRows: Record<string, unknown>[] = [];
@@ -1545,12 +1718,15 @@ export async function executeParsedFeed(
     const childIds = [...new Set(relationshipRows.map((row) => String(row.child_entity_id)))].filter((id) => !id.startsWith(DRY_PREFIX));
     for (let offset = 0; offset < childIds.length; offset += 150) {
       const chunk = childIds.slice(offset, offset + 150);
-      const found = await db.schema('entity_instances').from('entity_relationships')
+      // Paged: a child such as a fund can hold thousands of links, and one page stops at 1,000 rows.
+      // A link missed here looks new, and inserting it again breaks the unique key.
+      const found = await pageRows((from, to) => db.schema('entity_instances').from('entity_relationships')
         .select('id, parent_entity_id, child_entity_id, relationship_code, valid_from, valid_to, metadata')
         .in('child_entity_id', chunk)
-        .gte('system_to', receivedAt);
-      if (found.error) throw new Error(found.error.message);
-      for (const row of (found.data || []) as StoredLink[]) {
+        .gte('system_to', receivedAt)
+        .order('id')
+        .range(from, to));
+      for (const row of found as StoredLink[]) {
         const key = `${row.child_entity_id}|${row.relationship_code}`;
         const list = storedLinks.get(key) || [];
         list.push(row);

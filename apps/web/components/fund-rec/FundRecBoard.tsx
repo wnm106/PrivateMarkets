@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { useSurfaceNav } from '@/lib/surface-nav';
+import { STAGES, type StageState } from '@tapestrai/graphql/src/lib/rec-stages';
 import {
   FUND_REC_BOARD_QUERY, HEALTH_LABEL, dayCount, healthTone, millions, percent, shortDate,
   type FundRecBoard as Board,
@@ -20,6 +21,9 @@ const FILTERS = [
 
 type Filter = (typeof FILTERS)[number][0];
 
+const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
+const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready', open: 'To settle', blocked: 'With admin', waiting: 'Not on file' };
+
 export function FundRecBoard() {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const [board, setBoard] = useState<Board | null>(null);
@@ -28,7 +32,7 @@ export function FundRecBoard() {
   const [filter, setFilter] = useState<Filter>('all');
   const [frequency, setFrequency] = useState<'ALL' | 'MONTHLY' | 'QUARTERLY'>('ALL');
 
-  useSurfaceNav([{ label: 'Fund reconciliation' }]);
+  useSurfaceNav([{ label: 'Reconciliation' }]);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,8 +63,8 @@ export function FundRecBoard() {
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Close</span>
-          <h1>Fund reconciliation</h1>
-          <p>Where every fund stands in its monthly or quarterly close, as of {shortDate(asOfDate)}.</p>
+          <h1>Reconciliation</h1>
+          <p>Where every fund stands in its monthly or quarterly close, as of {shortDate(asOfDate)}. Each close runs the same six stages, from the administrator&apos;s pack to a certified NAV.</p>
         </div>
         <div className="da-facts five">
           <div className="da-fact big"><span>Funds closing</span><strong>{loading ? '—' : count}</strong></div>
@@ -82,6 +86,15 @@ export function FundRecBoard() {
         <div className="xp-empty">No fund has a close calendar. Set a close frequency on a fund record to put it on this board.</div>
       )}
 
+      <ol className="rec-process" aria-label="How a close runs">
+        {STAGES.map((stage, index) => (
+          <li key={stage.key}>
+            <span className="rec-stage-num">{index + 1}</span>
+            <span><b>{stage.label}</b><small>{stage.question}</small></span>
+          </li>
+        ))}
+      </ol>
+
       {board && board.funds.length > 0 && (
         <>
           <div className="da-tabs" role="tablist" aria-label="Filter closes">
@@ -101,13 +114,13 @@ export function FundRecBoard() {
           <section className="da-sec">
             <div className="da-sechead">
               <h2>Current closes</h2>
-              <p>Each fund is shown for the period now closing. Open a row to work the reconciliation.</p>
+              <p>Each fund is shown for the period now closing. Continue opens the close on its first stage with something to settle.</p>
             </div>
             <div className="da-gridwrap">
               <table className="da-grid">
                 <thead>
                   <tr>
-                    <th>Fund</th><th>Close</th><th>Certify by</th><th>Status</th><th>Steps</th>
+                    <th>Fund</th><th>Close</th><th>Certify by</th><th>Status</th><th>Stages</th>
                     <th className="num">Breaks</th><th className="num">Items open</th><th className="num">With admin</th>
                     <th className="num">NAV ($M)</th><th>Inputs</th><th>Next step</th>
                   </tr>
@@ -126,15 +139,36 @@ export function FundRecBoard() {
                         <small>{row.healthNote}{row.atRisk && row.health !== 'CERTIFIED' ? ' · at risk' : ''}</small>
                       </td>
                       <td>
-                        {row.stepsDone} of {row.stepsTotal}
-                        <div className="da-bar"><i style={{ width: `${(row.stepsDone / row.stepsTotal) * 100}%` }} /></div>
+                        <span className="rec-dots" role="list" aria-label="Stages">
+                          {(row.stages ?? []).map((stage) => (
+                            <i
+                              key={stage.key}
+                              role="listitem"
+                              className={`rec-dot ${STAGE_TONE[stage.state]}`}
+                              title={`${stage.number}. ${stage.label}: ${STAGE_WORD[stage.state]}. ${stage.detail}`}
+                              aria-label={`${stage.label}: ${STAGE_WORD[stage.state]}`}
+                            />
+                          ))}
+                        </span>
+                        <small>{row.stepsDone} of {row.stepsTotal} steps</small>
                       </td>
                       <td className="num">{row.breaks ? <span className="da-st breach">{row.breaks}</span> : row.missing ? <span className="da-st na">{row.missing} missing</span> : '0'}</td>
                       <td className="num">{row.itemsTotal ? `${row.itemsOpen} of ${row.itemsTotal}` : '—'}</td>
                       <td className="num">{row.queries || '—'}</td>
                       <td className="num">{millions(row.navProposed ?? row.navReported)}<small>{row.navChangePct == null ? '' : `${percent(row.navChangePct, 1, true)} on prior`}</small></td>
                       <td>{row.readyForRec ? <span className="da-st ok">Ready</span> : <span className="da-st near" title={row.gaps.join(', ')}>{row.gaps.length} missing</span>}</td>
-                      <td>{row.nextStep || 'None'}<small>{row.nextDue ? `Due ${shortDate(row.nextDue)}` : ''}</small></td>
+                      <td>
+                        {(() => {
+                          const stages = row.stages ?? [];
+                          const now = stages.find((stage) => stage.state === 'open' || stage.state === 'blocked') ?? stages[stages.length - 1];
+                          return (
+                            <>
+                              <Link href={`/fund-rec/${row.fundId}`} className="btn btn-sm">{row.certified ? 'Open' : now ? `Continue: ${now.label}` : 'Open'}</Link>
+                              <small>{row.nextStep || 'None'}{row.nextDue ? ` · due ${shortDate(row.nextDue)}` : ''}</small>
+                            </>
+                          );
+                        })()}
+                      </td>
                     </tr>
                   ))}
                   {!rows.length && <tr><td colSpan={11}>No fund matches this filter.</td></tr>}

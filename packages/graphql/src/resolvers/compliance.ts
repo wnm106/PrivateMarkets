@@ -588,6 +588,9 @@ export const complianceResolvers = {
         if (ownError) throw new Error(ownError.message);
         const proposalIds = new Set((ownPositions || []).map((row) => row.id as string));
         const impacted = dealSurfaceResults(results, fundIds, proposalIds);
+        const dealResultIds = impacted
+          .filter((result) => (result.contributingEntityIds || []).some((id) => proposalIds.has(id)))
+          .map((result) => result.id);
 
         return {
           rules: plans.map(({ rule: row, groupLabel }) => {
@@ -606,11 +609,12 @@ export const complianceResolvers = {
             };
           }),
           results: impacted,
+          dealResultIds,
           errors: failures.map((message) => ({ field: 'general', message, code: 'EVALUATE_FAILED' })),
         };
       } catch (error: any) {
         console.error('Error scoring deal compliance:', error);
-        return { rules: [], results: [], errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
+        return { rules: [], results: [], dealResultIds: [], errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
       }
     },
 

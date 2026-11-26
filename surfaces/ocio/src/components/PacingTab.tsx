@@ -6,7 +6,7 @@ import { fmtDate, fmtUsd, fmtX, parseMeasure } from '../lib/format';
 import { endOf, velocityTone, type Pacing } from '../lib/pacing';
 import type { FundSummary } from '../lib/summary';
 import { fundBind, yearTargetBind } from '../lib/binds';
-import { cumVelocityHow, deployedHow, velocityHow } from '../lib/how';
+import { cumVelocityHow, deployedHow, runRateHow, velocityHow } from '../lib/how';
 import { Bound, Derived, Empty, useInputInspect, type BindTarget } from './common';
 
 const TONE: Record<string, string> = { bad: 'breach', warn: 'near', ok: 'ok', ahead: 'ok', '': 'na' };
@@ -71,6 +71,9 @@ export function PacingTab({ fund, summary, pacing, data, asOf, editable, onAnnua
         <label>Annual deployment target{' '}
           <YearInput value={fund.annual} placeholder="e.g. 150M" label="Annual deployment target" disabled={!editable} bind={fundBind.annual(fund)} onCommit={(v) => { if (v != null) onAnnual(v); }} />
         </label>
+        <span>Run-rate, last 12 months <b><Derived name="Run-rate, last 12 months" how={() => runRateHow(summary)}>{fmtUsd(P.ltm) || '$0'}/yr</Derived></b>
+          {P.remaining != null && <span className="x-mut"> · {fmtUsd(P.remaining) || '$0'} left{P.yearsAtRunRate != null ? ` · ≈${P.yearsAtRunRate.toFixed(1)} yrs at this pace` : ''}</span>}
+        </span>
         <span className="da-note">The first year is prorated from the start date. Type a figure in any year&apos;s target to override it. Pacing is measured as of {fmtDate(asOf)}.</span>
       </div>
       <div className="x-charts">

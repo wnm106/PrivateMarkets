@@ -191,6 +191,72 @@ describe('OCIO sharing ratios', () => {
     assert.equal(capped.rows[0].binding, 'LIMIT');
   });
 
+  describe('two-level allocation', () => {
+    // Clients c1 (sleeves a, b) and c2 (sleeve x). Paces 3 : 1 : 2.
+    const setup = (caps: Record<string, number | null> = {}, excluded: string[] = []) => {
+      const a = fund('a', { parentId: 'c1' });
+      const b = fund('b', { parentId: 'c1' });
+      const x = fund('x', { parentId: 'c2' });
+      a.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 300_000_000 };
+      b.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 100_000_000 };
+      x.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 200_000_000 };
+      const funds = [a, b, x];
+      return funds.map((f) => ({
+        fund: f,
+        profile: profileFor(f, deal, funds, [], trees, asOf, excluded.includes(f.id) || excluded.includes(f.parentId || '')),
+        engineCap: caps[f.id] ?? null,
+        bindingRule: caps[f.id] != null ? 'LIMIT' : null,
+        headroom: null,
+      }));
+    };
+    const total = (r: ReturnType<typeof runAllocation>, id: string) => Math.round(r.rows.find((row) => row.fund.id === id)!.total);
+    const client = (r: ReturnType<typeof runAllocation>, id: string) => Math.round(r.parents.find((p) => p.id === id)!.total);
+
+    it('allocates to clients by their sleeves’ pace, then to the sleeves', () => {
+      const r = runAllocation(deal, setup(), {});
+      assert.equal(client(r, 'c1'), 20_000_000);
+      assert.equal(client(r, 'c2'), 10_000_000);
+      assert.equal(total(r, 'a'), 15_000_000);
+      assert.equal(total(r, 'b'), 5_000_000);
+    });
+
+    it('gives a capped sleeve’s remainder to its sibling first, then to other clients once the client is full', () => {
+      const sibling = runAllocation(deal, setup({ a: 10_000_000 }), {});
+      assert.equal(total(sibling, 'a'), 10_000_000);
+      assert.equal(total(sibling, 'b'), 10_000_000);
+      assert.equal(total(sibling, 'x'), 10_000_000);
+      const full = runAllocation(deal, setup({ a: 5_000_000, b: 5_000_000 }), {});
+      assert.equal(client(full, 'c1'), 10_000_000);
+      assert.equal(total(full, 'x'), 20_000_000);
+      assert.equal(Math.round(full.allocated), 30_000_000);
+    });
+
+    it('locks a typed sleeve without locking its client: the client keeps its share and its other sleeves take the rest', () => {
+      const r = runAllocation(deal, setup(), { b: { 0: 12_000_000 } });
+      assert.equal(total(r, 'b'), 12_000_000);
+      assert.equal(client(r, 'c1'), 20_000_000);
+      assert.equal(total(r, 'a'), 8_000_000);
+      assert.equal(total(r, 'x'), 10_000_000);
+      // Typed above the client's whole share: the client is held at it and the excess comes off c2.
+      const over = runAllocation(deal, setup(), { b: { 0: 25_000_000 } });
+      assert.equal(client(over, 'c1'), 25_000_000);
+      assert.equal(total(over, 'a'), 0);
+      assert.equal(total(over, 'x'), 5_000_000);
+    });
+
+    it('keeps a typed client amount, takes it off the hold and reallocates the other clients', () => {
+      const top = runAllocation(deal, setup(), { c2: { 0: 3_000_000 } });
+      assert.equal(total(top, 'x'), 3_000_000);
+      assert.equal(client(top, 'c1'), 27_000_000);
+    });
+
+    it('ignores an excluded client and its sleeves completely, including what was typed for them', () => {
+      const r = runAllocation(deal, setup({}, ['c1']), { a: { 0: 5_000_000 } });
+      assert.equal(total(r, 'a'), 0);
+      assert.equal(total(r, 'x'), 30_000_000);
+    });
+  });
+
   it('leaves out a sleeve with no target for the profile', () => {
     const p = profileFor(fund('c'), deal, [fund('c')], [], trees, asOf, false);
     assert.equal(p.eligible, false);
