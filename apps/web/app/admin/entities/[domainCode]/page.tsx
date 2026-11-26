@@ -47,6 +47,8 @@ import { definingParentDomains, parentEntityColumns, toParentLinkCounts, type Pa
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import { TemplateAttributePicker, type PickerAttribute } from '@/components/forms/TemplateAttributePicker';
 import { EntityAttributeGrid } from '@/components/admin/EntityAttributeGrid';
+import { RecordConditionBuilder } from '@/components/forms/RecordConditionBuilder';
+import { conditionsFromRows, recordOperandContext, rowsFromRules, rowsIssue } from '@/lib/record-conditions';
 import { AttributeSectionsPanel } from '@/components/admin/AttributeSectionsPanel';
 
 type TabType = 'attributes' | 'sections' | 'templates' | 'relationships' | 'identifiers' | 'intersections';
@@ -2757,17 +2759,6 @@ function IntersectionTypeForm({
 // ============== TEMPLATE EDITOR MODAL ==============
 // Comprehensive editor for a template: metadata, applicability rules, and attribute assignments.
 
-interface ApplicabilityCondition {
-  attributeCode: string;
-  operator: 'eq' | 'neq' | 'in' | 'not_in' | 'gt' | 'lt' | 'gte' | 'lte' | 'contains' | 'exists';
-  value: string;
-}
-
-interface ApplicabilityRules {
-  conditions: ApplicabilityCondition[];
-  logic: 'AND' | 'OR';
-}
-
 function TemplateEditorModal({
   template,
   domainCode,
@@ -2789,12 +2780,7 @@ function TemplateEditorModal({
   const [templateName, setTemplateName] = useState(template.templateName);
   const [description, setDescription] = useState(template.description || '');
   const [isActive, setIsActive] = useState(template.isActive);
-  const [rules, setRules] = useState<ApplicabilityRules>(
-    template.applicabilityRules && Object.keys(template.applicabilityRules).length > 0
-      ? template.applicabilityRules
-      : { conditions: [], logic: 'AND' }
-  );
-
+  const [ruleRows, setRuleRows] = useState(() => rowsFromRules(template.applicabilityRules));
   const currentAttributes = template.attributes || [];
   const assignedAttributeIds = new Set(currentAttributes.map(a => a.attributeId));
   const availableAttributes = allAttributes.filter(a => !assignedAttributeIds.has(a.id));
@@ -2804,29 +2790,9 @@ function TemplateEditorModal({
   };
 
   const handleSaveRules = () => {
-    onUpdateTemplate({ applicabilityRules: rules });
-  };
-
-  const addCondition = () => {
-    setRules(prev => ({
-      ...prev,
-      conditions: [...prev.conditions, { attributeCode: '', operator: 'eq', value: '' }],
-    }));
-  };
-
-  const updateCondition = (index: number, field: keyof ApplicabilityCondition, value: string) => {
-    setRules(prev => {
-      const newConditions = [...prev.conditions];
-      newConditions[index] = { ...newConditions[index], [field]: value };
-      return { ...prev, conditions: newConditions };
-    });
-  };
-
-  const removeCondition = (index: number) => {
-    setRules(prev => ({
-      ...prev,
-      conditions: prev.conditions.filter((_, i) => i !== index),
-    }));
+    // The column can hold other settings, such as a statement's kind. They are kept.
+    const { logic: _logic, ...kept } = template.applicabilityRules || {};
+    onUpdateTemplate({ applicabilityRules: { ...kept, conditions: conditionsFromRows(ruleRows) } });
   };
 
   const handleDeleteTemplate = async (template: Template) => {
@@ -2855,12 +2821,11 @@ function TemplateEditorModal({
       )}
       {activeSection === 'rules' && (
         <TemplateRulesSection
-          rules={rules}
-          setRules={setRules}
+          domainCode={domainCode}
+          domainName={domainName}
+          rows={ruleRows}
+          setRows={setRuleRows}
           allAttributes={allAttributes}
-          addCondition={addCondition}
-          updateCondition={updateCondition}
-          removeCondition={removeCondition}
           onSave={handleSaveRules}
         />
       )}
@@ -3008,101 +2973,34 @@ function TemplateDetailsSection({
 
 
 function TemplateRulesSection({
-  rules, setRules, allAttributes, addCondition, updateCondition, removeCondition, onSave,
+  domainCode, domainName, rows, setRows, allAttributes, onSave,
 }: {
-  rules: ApplicabilityRules;
-  setRules: (r: ApplicabilityRules) => void;
+  domainCode: string;
+  domainName: string;
+  rows: ReturnType<typeof rowsFromRules>;
+  setRows: (rows: ReturnType<typeof rowsFromRules>) => void;
   allAttributes: Attribute[];
-  addCondition: () => void;
-  updateCondition: (index: number, field: keyof ApplicabilityCondition, value: string) => void;
-  removeCondition: (index: number) => void;
   onSave: () => void;
 }) {
+  const used = rows.map((row) => row.attributeCode).filter(Boolean);
+  const { ctx } = recordOperandContext(domainCode, domainName, allAttributes, used);
+  const issue = rowsIssue(rows);
   return (
     <div style={{ display: 'grid', gap: '16px' }}>
       <div style={{ fontSize: '12px', color: 'var(--ink-3)', lineHeight: '1.5' }}>
-        Define which records this template applies to. Conditions are evaluated against entity attributes
-        when assigning templates. Leave empty to apply to all records of this type.
+        Define which records this template applies to. Conditions are tested against a record&apos;s attributes
+        when a template is assigned to it. A template with no condition is not assigned this way.
       </div>
-      {rules.conditions.length > 1 && (
-        <div className="field">
-          <label>Combine conditions with</label>
-          <select
-            className="select"
-            value={rules.logic}
-            onChange={e => setRules({ ...rules, logic: e.target.value as 'AND' | 'OR' })}
-          >
-            <option value="AND">ALL conditions must match (AND)</option>
-            <option value="OR">ANY condition can match (OR)</option>
-          </select>
-        </div>
-      )}
-      {rules.conditions.map((condition, idx) => (
-        <div
-          key={idx}
-          style={{
-            display: 'grid', gridTemplateColumns: '1fr 120px 1fr auto', gap: '8px', alignItems: 'end',
-            padding: '12px', background: 'var(--surface, #fafafa)', border: '1px solid var(--line)', borderRadius: '6px',
-          }}
-        >
-          <div>
-            <label style={{ fontSize: '11px', color: 'var(--ink-3)' }}>Attribute</label>
-            <select
-              className="select"
-              value={condition.attributeCode}
-              onChange={e => updateCondition(idx, 'attributeCode', e.target.value)}
-              style={{ fontSize: '12px' }}
-            >
-              <option value="">Select attribute...</option>
-              {allAttributes.map(a => (
-                <option key={a.id} value={a.attributeCode}>{a.attributeName} ({a.attributeCode})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label style={{ fontSize: '11px', color: 'var(--ink-3)' }}>Operator</label>
-            <select
-              className="select"
-              value={condition.operator}
-              onChange={e => updateCondition(idx, 'operator', e.target.value)}
-              style={{ fontSize: '12px' }}
-            >
-              <option value="eq">equals</option>
-              <option value="neq">not equals</option>
-              <option value="in">in list</option>
-              <option value="not_in">not in list</option>
-              <option value="gt">greater than</option>
-              <option value="lt">less than</option>
-              <option value="gte">&ge;</option>
-              <option value="lte">&le;</option>
-              <option value="contains">contains</option>
-              <option value="exists">exists</option>
-            </select>
-          </div>
-          <div>
-            <label style={{ fontSize: '11px', color: 'var(--ink-3)' }}>Value</label>
-            <input
-              type="text"
-              className="text-input"
-              value={condition.value}
-              onChange={e => updateCondition(idx, 'value', e.target.value)}
-              placeholder={condition.operator === 'in' || condition.operator === 'not_in' ? 'val1, val2, val3' : 'Value'}
-              style={{ fontSize: '12px' }}
-            />
-          </div>
-          <button
-            className="btn"
-            style={{ color: 'var(--red)', fontSize: '11px', padding: '6px 8px' }}
-            onClick={() => removeCondition(idx)}
-            title="Remove condition"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-      <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between', paddingTop: '8px' }}>
-        <button className="btn" onClick={addCondition} style={{ fontSize: '12px' }}>+ Add Condition</button>
-        <button className="btn btn-primary" onClick={onSave}>Save Rules</button>
+      <RecordConditionBuilder
+        rows={rows}
+        ctx={ctx}
+        emptyText="No conditions yet."
+        leadText="Template applies when"
+        onCommit={setRows}
+      />
+      <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '8px' }}>
+        {issue && <span style={{ fontSize: '12px', color: 'var(--ink-3)' }}>{issue}</span>}
+        <button className="btn btn-primary" onClick={onSave} disabled={Boolean(issue)}>Save Rules</button>
       </div>
     </div>
   );

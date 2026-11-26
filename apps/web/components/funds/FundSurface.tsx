@@ -29,6 +29,12 @@ const STRATEGIES = [
   ['SPECIAL_SITUATIONS', 'Special situations'],
 ] as const;
 
+const STRUCTURES = [
+  ['PUBLIC_BDC', 'Public BDC'],
+  ['CLOSED_END', 'Closed-end'],
+  ['OPEN_END', 'Open-end'],
+] as const;
+
 const INVESTOR_TYPES = [
   ['PENSION', 'Pension'],
   ['INSURANCE', 'Insurance'],
@@ -42,12 +48,6 @@ const INVESTOR_TYPES = [
 const ACTIVITY_STATUSES = ['FUNDED', 'PAID', 'PROJECTED', 'SCHEDULED'] as const;
 
 type TabKey = (typeof TABS)[number][0] | 'accounts' | 'filings';
-type FundStructure = 'PUBLIC_BDC' | 'CLOSED_END';
-
-function defaultStructure(name: string): FundStructure {
-  if (name === 'Meridian Credit Fund I' || name === 'Harbor Senior Income') return 'PUBLIC_BDC';
-  return 'CLOSED_END';
-}
 
 interface Cell { amount: number | null; entityId: string | null; attributeCode: string | null }
 interface Line {
@@ -426,23 +426,20 @@ const FUND_TAB_INFO = {
   },
 } satisfies Record<string, Omit<TabPayload, 'data'>>;
 
-/** Tabs shown only for one fund structure. */
-const STRUCTURE_TABS: Partial<Record<keyof typeof FUND_TAB_INFO, string>> = { accounts: 'CLOSED_END', filings: 'PUBLIC_BDC' };
+/** Tabs the surface rules open for some funds only. */
+const CONDITIONAL_TABS = new Set(['accounts', 'filings']);
 
 /**
- * Every tab with data: null, for while the fund is still loading. A structure tab
- * is listed only when the structure is already known from the surface rules.
+ * Every tab with data: null, for while the fund is still loading. A conditional tab
+ * is listed only when the surface rules are already known to open it.
  */
-function pendingFundTabs(structure: string): Record<string, TabPayload> {
+function pendingFundTabs(open: ReadonlySet<string>): Record<string, TabPayload> {
   return Object.fromEntries(Object.entries(FUND_TAB_INFO)
-    .filter(([key]) => {
-      const only = STRUCTURE_TABS[key as keyof typeof FUND_TAB_INFO];
-      return !only || only === structure;
-    })
+    .filter(([key]) => !CONDITIONAL_TABS.has(key) || open.has(key))
     .map(([key, tab]) => [key, { ...tab, data: null }]));
 }
 
-function fundTabs(fund: Surface, structure: string): Record<string, TabPayload> {
+function fundTabs(fund: Surface, open: ReadonlySet<string>): Record<string, TabPayload> {
   const navPer100 = fund.commitments ? (fund.nav / fund.commitments) * 100 : null;
   const line = (row: Line) => ({ label: row.label, administrator: row.administrator, shadow: row.shadow, variance: row.variance, variancePct: row.variancePct, status: row.status });
   return {
@@ -519,7 +516,7 @@ function fundTabs(fund: Surface, structure: string): Record<string, TabPayload> 
         positions: cap(fund.positions.filter((position) => position.active), 80).map((position) => ({ name: position.name, sector: position.sector, issuer: position.issuer, fairValue: position.fairValue, coupon: position.coupon, leverage: position.leverage, floating: position.floating, mark: position.mark })),
       },
     },
-    ...(structure === 'CLOSED_END' ? {
+    ...(open.has('accounts') ? {
       accounts: {
         ...FUND_TAB_INFO.accounts,
         data: {
@@ -528,7 +525,7 @@ function fundTabs(fund: Surface, structure: string): Record<string, TabPayload> 
         },
       },
     } : {}),
-    ...(structure === 'PUBLIC_BDC' ? {
+    ...(open.has('filings') ? {
       filings: {
         ...FUND_TAB_INFO.filings,
         data: {
@@ -545,17 +542,9 @@ export function FundSurface({ fundId }: { fundId: string }) {
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [surface, setSurface] = useState<Surface | null>(null);
   const [tab, setTab] = useState<TabKey>('nav');
-  const [structureOverride, setStructureOverride] = useState<FundStructure | null>(null);
-  const baselineRules = useLiveSurface('FUND_SURFACE', fundId);
-  const storedStructure = baselineRules.resolution?.facts.find((fact) => fact.key === 'FUND_STRUCTURE')?.value || '';
-  const effectiveStructure = structureOverride || storedStructure || (surface?.fundName ? defaultStructure(surface.fundName) : '');
-  const structureOverlay = Boolean(effectiveStructure && effectiveStructure !== storedStructure);
-  const ruled = useLiveSurface(
-    'FUND_SURFACE',
-    fundId,
-    structureOverlay ? { FUND_STRUCTURE: effectiveStructure } : null,
-  );
-  const livePages = structureOverlay ? ruled.pages : baselineRules.pages;
+  const rules = useLiveSurface('FUND_SURFACE', fundId);
+  const structure = rules.resolution?.facts.find((fact) => fact.key === 'FUND_STRUCTURE')?.value || '';
+  const livePages = rules.pages;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -578,8 +567,6 @@ export function FundSurface({ fundId }: { fundId: string }) {
     setError(data.errors?.[0]?.message || null);
     setLoading(false);
   }, [latest, asOfDate, fundId, knowledgeDate]);
-
-  useEffect(() => { setStructureOverride(null); }, [fundId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -671,7 +658,8 @@ export function FundSurface({ fundId }: { fundId: string }) {
       ]
     : [{ label: 'Fund surface' }]);
 
-  usePublishTabs(surface ? fundTabs(surface, effectiveStructure) : pendingFundTabs(effectiveStructure));
+  const openPanels = new Set(livePages.map((page) => mountedPanel(page, FUND_PANEL_KEYS)).filter((key): key is string => Boolean(key)));
+  usePublishTabs(surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels));
 
   if (loading && !surface) return <div className="xp-empty">Loading fund…</div>;
   if (!surface) return <div className="xp-error">{error || 'Fund not found'}</div>;
@@ -713,15 +701,21 @@ export function FundSurface({ fundId }: { fundId: string }) {
               </select>
             </Src>
             {'. '}
-            <select
-              aria-label="Fund structure"
-              title="This value is a fact. The saved surface rules decide which tabs it opens."
-              value={structureOverride || storedStructure || defaultStructure(fund.fundName)}
-              onChange={(event) => setStructureOverride(event.target.value as FundStructure)}
-            >
-              <option value="CLOSED_END">Closed-end</option>
-              <option value="PUBLIC_BDC">Public BDC</option>
-            </select>
+            <Src bind={ofFund('FUND_STRUCTURE', 'Fund Structure')} value={STRUCTURES.find(([code]) => code === structure)?.[1] || structure}>
+              <select
+                aria-label="Fund structure"
+                title="Saved on the fund. The surface rules decide which tabs it opens."
+                value={structure}
+                disabled={!rules.resolution}
+                onChange={(event) => {
+                  void save(fund.fundId, 'FUND_STRUCTURE', event.target.value).then(rules.reload);
+                }}
+              >
+                {!structure && <option value="" disabled>{rules.resolution ? 'Structure not set' : 'Loading structure…'}</option>}
+                {structure && !STRUCTURES.some(([code]) => code === structure) && <option value={structure}>{structure}</option>}
+                {STRUCTURES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </Src>
             {', '}
             <EditableValue label="Vintage" kind="text" bind={ofFund('FUND_VINTAGE', 'Vintage')} value={fund.vintage} display={fund.vintage || '—'} onSave={(value) => save(fund.fundId, 'FUND_VINTAGE', value)} />
             {' vintage. Reporting as of '}

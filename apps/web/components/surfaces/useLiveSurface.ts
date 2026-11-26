@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { loadSurfaceResolution, type SurfaceResolution } from '@/lib/surfaces';
 
 /** Panels this build can mount. The database names which tab uses which one. */
@@ -36,6 +36,9 @@ export function useLiveSurface(
   const [resolution, setResolution] = useState<SurfaceResolution | null>(null);
   const [error, setError] = useState<string | null>(null);
   const factKey = JSON.stringify(facts || {});
+  const [version, setVersion] = useState(0);
+  /** Read the surface again, after a value its rules test has changed. */
+  const reload = useCallback(() => setVersion((current) => current + 1), []);
 
   useEffect(() => {
     if (!surfaceCode || !entityId) return;
@@ -57,12 +60,13 @@ export function useLiveSurface(
       cancelled = true;
       window.removeEventListener('focus', onFocus);
     };
-  }, [surfaceCode, entityId, factKey]);
+  }, [surfaceCode, entityId, factKey, version]);
 
   return {
     resolution,
     pages: resolution?.pages ?? [],
     error,
+    reload,
   };
 }
 
