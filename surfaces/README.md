@@ -34,6 +34,8 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 - A table that can grow taller than the window scrolls in its own frame with a sticky header.
 - A side panel that repeats the main area can be hidden.
 
+**Pick a thing in a tree, pick a view of it in tabs.** Items that nest, or more than about eight peers, are chosen from a tree beside the panel; one item's facets are tabs; a panel shows one subject, with no more than four headed sections. New content goes where `docs/NAVIGATION.md` says, never appended at the bottom or nested under an unrelated heading. Keep the open tab and the selected item in the URL with `host.useQueryParam`.
+
 **One stylesheet.** What the house kit lacks goes in one scoped block of `x-` classes, each defined once and meaning one thing on every tab. Never paste together style blocks that were written for separate views.
 
 **Nothing dropped quietly.** If a brief or a view shows a control, a column or a value, it is in the build, or it is in a "Left out or changed" list handed back with the work. A question a brief lists as open is put to the person; the builder does not answer it.

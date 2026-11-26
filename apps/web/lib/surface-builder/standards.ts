@@ -155,6 +155,20 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     references: ['docs/WORKFLOWS.md', 'packages/graphql/src/lib/workflow-graph.ts'],
   },
   {
+    id: 'navigation-structure',
+    area: 'ux',
+    title: 'Pick a thing in a tree, pick a view of it in tabs',
+    rule: 'Items that nest, or more than about eight peers, are chosen from a tree beside the panel. One item’s separate facets are tabs, each answering one question. A panel shows one subject. New content goes into the tab whose question it answers, a new tab, a tree level for children, or the other thing’s own page; never appended at the bottom or nested under an unrelated heading.',
+    howTo: 'Follow docs/NAVIGATION.md. Copy the tree beside a panel from app/admin/responsibilities with ResponsibilityTree, and tabs from AllocationBoard or FundSurface (da-tabs, role="tablist"). Keep the selected item and the open tab in the URL.',
+    howToSdk: 'Follow docs/NAVIGATION.md. Keep the open tab and the selected tree item in the URL with host.useQueryParam, as surfaces/ocio does. Use da-tabs with role="tablist" and a tree with role="tree".',
+    accept: [
+      'The acceptance script reports at most 4 headed sections stacked in the open panel, and a page no taller than 3 screens, on every tab.',
+      'The open tab and the selected tree item survive a reload.',
+      'Every view in the brief maps to a tree level, a tab or a panel section of the same subject, or is in the "Left out or changed" list.',
+    ],
+    references: ['docs/NAVIGATION.md', 'apps/web/components/responsibilities/ResponsibilityTree.tsx', 'apps/web/components/allocation/AllocationBoard.tsx'],
+  },
+  {
     id: 'states',
     area: 'ux',
     title: 'Loading, empty and error states',

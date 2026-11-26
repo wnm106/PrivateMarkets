@@ -10,6 +10,15 @@ This is required for every surface, existing and new. Read `docs/SURFACE_TABS.md
 - A tab that has not loaded publishes `data: null`. Build tab data from the same variables the tab draws, with the user's As Of and Knowledge dates applied.
 - Do not finish a surface change until each tab is published and the checklist in `docs/SURFACE_TABS.md` is met. If you cannot meet it, say which tab is missing and why. Do not skip it silently.
 
+## Navigation: pick a thing in a tree, pick a view of it in tabs
+
+This is required for every screen, existing and new. Read `docs/NAVIGATION.md` before you add a screen or add content to one, and follow it.
+
+- Items that nest, or more than about eight peers, are chosen from a tree beside the panel. One item's separate facets are tabs. A panel shows one subject.
+- Place new content by the steps in "Where a new piece of content goes": into the tab whose question it answers, as a new tab, as a tree level for children, or on the other thing's own page. Never append it at the bottom of a page, and never nest an unrelated section under another heading.
+- No more than four headed sections stacked in one panel. The selected tree item and the open tab are in the URL.
+- If new content fits none of the steps, ask where it goes before you build it.
+
 ## Surfaces: every value answers right-click, and done is measured
 
 This is required for every surface, existing and new. Read "What every value and every screen must do" in `surfaces/README.md` before you build or change a surface, and follow it.

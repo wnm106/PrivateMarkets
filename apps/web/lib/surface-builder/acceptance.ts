@@ -104,6 +104,19 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
   // 8. The page does not scroll sideways.
   var sideways = document.documentElement.scrollWidth > window.innerWidth + 1;
 
+  // 9. One subject per panel: no long stack of headed sections in the open tab (docs/NAVIGATION.md).
+  // Headings inside a tree, a side rail, a dialog or a table frame are not sections of the panel.
+  var sections = Array.prototype.filter.call(root.querySelectorAll('h2, h3'), function (heading) {
+    return visible(heading) && !heading.closest('aside, nav, [role=tree], [role=dialog], [role=tablist], table');
+  });
+
+  // 10. The page fits in about three screens; a taller table scrolls in its own frame instead.
+  // The app shell scrolls inside its main column, not the document, so measure whichever scrolls the surface.
+  var scroller = root;
+  while (scroller && scroller !== document.documentElement && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  var pageHeight = Math.max(document.documentElement.scrollHeight, scroller ? scroller.scrollHeight : 0);
+  var tall = pageHeight > window.innerHeight * 3;
+
   var tab = (root.querySelector('[role=tab][aria-selected=true]') || {}).innerText || '';
   var key = Object.keys(expect.minBound).filter(function (name) { return tab.toLowerCase().indexOf(name.toLowerCase()) === 0; })[0];
   var need = key ? expect.minBound[key] : 0;
@@ -120,6 +133,8 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
     line('Tall tables keep their header', lostHeaders.length === 0, lostHeaders.length),
     line('Each class defined once', duplicates.length === 0, duplicates.length, duplicates.slice(0, 8)),
     line('No sideways page scroll', !sideways, sideways ? 'scrolls' : 'fits'),
+    line('One subject per panel (at most 4 headed sections)', sections.length <= 4, sections.length + ' sections', sample(sections)),
+    line('Page fits in three screens', !tall, Math.round(pageHeight / window.innerHeight * 10) / 10 + ' screens'),
   ];
   return { tab: tab.replace(/\s+/g, ' ').trim(), viewport: window.innerWidth + 'x' + window.innerHeight, passed: lines.every(function (l) { return l.pass; }), lines: lines };
 })`;

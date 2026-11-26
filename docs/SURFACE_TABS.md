@@ -1,6 +1,6 @@
 # Surface tabs and the assistant
 
-The assistant answers from what the user has on screen before it queries anything. A surface with tabs must therefore tell the assistant what **every** tab shows, whether or not that tab is open. This page is the required pattern. It applies to every surface, existing and new.
+The assistant answers from what the user has on screen before it queries anything. A surface with tabs must therefore tell the assistant what **every** tab shows, whether or not that tab is open. This page is the required pattern. It applies to every surface, existing and new. When to use tabs at all, and when a tree is the right control instead, is in `docs/NAVIGATION.md`.
 
 ## The rule
 
