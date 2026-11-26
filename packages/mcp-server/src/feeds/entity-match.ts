@@ -132,6 +132,50 @@ function compositeKeys(values: Map<string, string[]>, composite: readonly string
   return keys;
 }
 
+/**
+ * What the database filters by to find the stored records these rows could
+ * match: codes and identifier values as compactIdentifier gives them, and each
+ * name, code and alias as the words of its nameKey. The columns that serve them
+ * are in supabase/migrations/20261124160000_match_candidate_keys.sql. They only
+ * narrow the records read; EntityMatchIndex decides every match.
+ */
+export function candidateKeys(items: readonly IncomingEntity[], catalog: IdentifierCatalog): { codes: string[]; names: string[][] } {
+  const tracked = new Set([...catalog.singles, ...catalog.composites.flat()]);
+  const codes = new Set<string>();
+  const names = new Map<string, string[]>();
+  const addName = (label: string) => {
+    const key = nameKey(label);
+    if (key) names.set(key, key.split(' '));
+  };
+  for (const item of items) {
+    const code = compactIdentifier(item.code);
+    if (code.length >= 2) codes.add(code);
+    for (const [attributeCode, rawValues] of attributeValues(item.attributes)) {
+      if (!tracked.has(attributeCode)) continue;
+      for (const value of compactValues(rawValues)) codes.add(value);
+    }
+    addName(item.name);
+    addName(item.code);
+    for (const alias of item.aliases || []) addName(alias);
+  }
+  return { codes: [...codes], names: [...names.values()] };
+}
+
+/**
+ * A record whose name is its code is matched through the records of that name
+ * (resolveCode prefers the one with a code of its own). These are the names to
+ * look those up by, as word lists.
+ */
+export function twinNameKeys(entities: readonly { code: string; name: string }[]): string[][] {
+  const names = new Map<string, string[]>();
+  for (const entity of entities) {
+    if (!sameLabel(entity.code, entity.name)) continue;
+    const key = nameKey(entity.name);
+    if (key) names.set(key, key.split(' '));
+  }
+  return [...names.values()];
+}
+
 export class EntityMatchIndex {
   private readonly byId = new Map<string, MatchEntity>();
   private readonly byCode = new Map<string, MatchEntity[]>();

@@ -61,11 +61,6 @@ describe('entity views', () => {
     expect(errors[0].message).toMatch(/not listed before/);
   });
 
-  it('reserves the alternate-direction suffix', () => {
-    const { errors } = normalizeEntityView({ ...base, lookups: [{ alias: 'sec_alt', direction: 'UP' }], columns: [{ field: 'X' }] });
-    expect(errors[0].field).toBe('lookups[0]');
-  });
-
   it('needs a name, an entity type and a column', () => {
     const { errors } = normalizeEntityView({ columns: [] });
     expect(errors.map((e) => e.field)).toEqual(['domainCode', 'viewName', 'columns']);

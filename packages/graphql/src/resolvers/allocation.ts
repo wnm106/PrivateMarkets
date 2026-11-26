@@ -43,7 +43,9 @@ async function build(
   // Always read the compliance capacities. Without them the engine falls back
   // to the fund's own issuer, sponsor and unfunded limits, and the first view
   // of the saved book shows allocations no compliance rule capped.
-  const draft = await loadAllocationDraft(context.supabase, dealId, asOfDate, holds(holdInput), adjustments(adjustmentInput), knowledgeDate);
+  const draft = await loadAllocationDraft(
+    context.supabase, dealId, asOfDate, holds(holdInput), adjustments(adjustmentInput), knowledgeDate, context.user?.id ?? null,
+  );
   return previewFromDraft(draft);
 }
 

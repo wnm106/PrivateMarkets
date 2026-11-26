@@ -169,7 +169,7 @@ function openedStep(detail: StepDetail | null): Record<string, unknown> {
     ...(result && (result.fields.length > 0 || result.lists.length > 0)
       ? { returned: { ...Object.fromEntries(result.fields.slice(0, 12).map((field) => [field.label, field.value])), ...Object.fromEntries(result.lists.map((list) => [list.label, `${list.count} rows`])) } }
       : {}),
-    ...(detail.usage ? { modelCalls: detail.usage.calls, ...(detail.usage.costUsd !== null ? { costUsd: detail.usage.costUsd } : {}) } : {}),
+    ...(detail.usage ? { modelCalls: detail.usage.calls, ...(detail.usage.model ? { model: detail.usage.model } : {}), ...(detail.usage.costUsd !== null ? { costUsd: detail.usage.costUsd } : {}) } : {}),
   };
 }
 

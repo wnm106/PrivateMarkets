@@ -32,6 +32,7 @@ import { chartFromAttributes, planNavReport, type NavReportPlan } from '@tapestr
 import { assertLocalSupabase, executeParsedFeed, localSupabase, type LoadRecorder } from './feed-loader';
 import { finishDirectBatch, openDirectBatch, resultDigest, writeJournal, type JournalEntry } from './load-batch-store';
 import type { CellLocation, FeedLoadResult, FeedMap, PageSize, ParsedTable } from './types';
+import { STORED_FILE_COLUMNS, importFileBytes, saveImportRows } from './import-file-store';
 
 export const ADMIN_SOURCE = 'FUND_ADMIN';
 const STATEMENT_DOMAIN = 'NAV_STATEMENT';
@@ -50,7 +51,8 @@ interface InstanceRow {
   file_name: string;
   status: string;
   tables: StoredTable[] | null;
-  source_base64: string | null;
+  file_path: string | null;
+  rows_stored: boolean | null;
   intake_method: string | null;
   runs: unknown[] | null;
 }
@@ -71,7 +73,7 @@ async function instanceOf(database: SupabaseClient, id: string, clientId: string
   const row = await database
     .schema('entity_instances')
     .from('import_instances')
-    .select('id, file_name, status, tables, source_base64, intake_method, runs')
+    .select(`id, file_name, status, tables, intake_method, runs, ${STORED_FILE_COLUMNS}`)
     .eq('id', id)
     .eq('client_id', clientId)
     .single();
@@ -87,8 +89,8 @@ export async function reportOfFile(database: SupabaseClient, instance: InstanceR
   const stored = Array.isArray(instance.tables) ? instance.tables : [];
   const fromTables = stored.length ? reportFromTables(stored) : null;
   if (fromTables) return fromTables;
-  if (!instance.source_base64) throw new Error(`${instance.file_name} has no stored bytes to read again.`);
-  const bytes = Buffer.from(instance.source_base64, 'base64');
+  const bytes = await importFileBytes(database, instance);
+  if (!bytes) throw new Error(`${instance.file_name} has no stored bytes to read again.`);
   if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error(`${instance.file_name} is not a PDF, so it cannot be read as a filed report.`);
   const pages = await extractPdfFragments(new Uint8Array(bytes));
   const report = readFinancialReport(pages);
@@ -98,11 +100,11 @@ export async function reportOfFile(database: SupabaseClient, instance: InstanceR
   if (!save) return report;
   const tables = reportTables(report, pages.map((page) => ({ page: page.page, width: page.width, height: page.height })));
   const selected = tables.find((table) => table.id.startsWith(REPORT_SCHEDULE_TABLE)) ?? tables[0];
+  await saveImportRows(database, clientId, instance.id, selected.rows);
   const saved = await database.schema('entity_instances').from('import_instances').update({
     tables,
     table_id: selected.id,
     headers: selected.headers,
-    parsed_rows: selected.rows,
     row_count: selected.rows.length,
     intake_method: 'financial_report',
   }).eq('id', instance.id).eq('client_id', clientId);

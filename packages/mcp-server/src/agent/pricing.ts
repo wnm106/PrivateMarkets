@@ -16,6 +16,10 @@ export interface ModelPrice {
   cacheReadRatio: number;
   /** Multiple of the input rate charged to write a cache. */
   cacheWriteRatio: number;
+  /** A prompt of more tokens than this is charged the long rates below. Unset when the model has one rate. */
+  longPromptOver?: number;
+  longInputPerMillion?: number;
+  longOutputPerMillion?: number;
 }
 
 export type PriceCatalog = Record<string, Partial<ModelPrice>>;
@@ -36,7 +40,21 @@ export const DEFAULT_PRICES: PriceCatalog = {
   'gemini-2.0-flash': { inputPerMillion: 0.1, outputPerMillion: 0.4, thinkingPerMillion: 0.4, cacheReadRatio: 0.25, cacheWriteRatio: 1 },
   'gemini-3.8-flash': { inputPerMillion: 0.15, outputPerMillion: 0.6, thinkingPerMillion: 0.6, cacheReadRatio: 0.25, cacheWriteRatio: 1 },
   gemini: { inputPerMillion: 0.15, outputPerMillion: 0.6, thinkingPerMillion: 0.6, cacheReadRatio: 0.25, cacheWriteRatio: 1 },
-  'claude-opus-5-5': { inputPerMillion: 5, outputPerMillion: 25, thinkingPerMillion: 25, cacheReadRatio: 0.1, cacheWriteRatio: 1.25 },
+  // The four models an agent step can choose (workflow-models.ts), at Anthropic's list rates as of November 2026.
+  'claude-fable-5-2': { inputPerMillion: 8, outputPerMillion: 40, thinkingPerMillion: 40, cacheReadRatio: 0.025, cacheWriteRatio: 1.25 },
+  'claude-opus-5-5': { inputPerMillion: 4, outputPerMillion: 20, thinkingPerMillion: 20, cacheReadRatio: 0.05, cacheWriteRatio: 1.25 },
+  'claude-sonnet-5-5': { inputPerMillion: 2, outputPerMillion: 10, thinkingPerMillion: 10, cacheReadRatio: 0.05, cacheWriteRatio: 1.25 },
+  // Haiku 5.5 charges five times as much once a prompt passes 100,000 tokens.
+  'claude-haiku-5-5': {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.5,
+    thinkingPerMillion: 0.5,
+    cacheReadRatio: 0.1,
+    cacheWriteRatio: 1.25,
+    longPromptOver: 100_000,
+    longInputPerMillion: 0.5,
+    longOutputPerMillion: 2.5,
+  },
   'claude-opus': { inputPerMillion: 15, outputPerMillion: 75, thinkingPerMillion: 75, cacheReadRatio: 0.1, cacheWriteRatio: 1.25 },
   'claude-sonnet': { inputPerMillion: 3, outputPerMillion: 15, thinkingPerMillion: 15, cacheReadRatio: 0.1, cacheWriteRatio: 1.25 },
   'claude-haiku': { inputPerMillion: 0.8, outputPerMillion: 4, thinkingPerMillion: 4, cacheReadRatio: 0.1, cacheWriteRatio: 1.25 },
@@ -94,7 +112,18 @@ function dollars(tokens: number, perMillion: number): number {
 }
 
 export function priceUsage(model: string, usage: TokenUsage, catalog?: PriceCatalog): PricedUsage {
-  const card = priceFor(model, catalog);
+  const base = priceFor(model, catalog);
+  // The whole call is charged the long rates when its prompt, cached parts included, is over the model's line.
+  const prompt = usage.inputTokens + usage.cachedInputTokens + usage.cacheWriteTokens;
+  const long = base.longPromptOver !== undefined && prompt > base.longPromptOver;
+  const card: ModelPrice = long
+    ? {
+        ...base,
+        inputPerMillion: base.longInputPerMillion ?? base.inputPerMillion,
+        outputPerMillion: base.longOutputPerMillion ?? base.outputPerMillion,
+        thinkingPerMillion: base.longOutputPerMillion ?? base.thinkingPerMillion,
+      }
+    : base;
   const thinkingBilled = usage.thinkingIncludedInOutput ? 0 : usage.thinkingTokens;
   const cost =
     dollars(usage.inputTokens, card.inputPerMillion) +

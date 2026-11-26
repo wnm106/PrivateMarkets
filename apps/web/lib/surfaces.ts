@@ -1,3 +1,4 @@
+import type { ApplicabilityCondition, ApplicabilityRules } from '@tapestrai/graphql/src/lib/surface-composition/resolve';
 import { graphqlMutation, graphqlQuery } from './graphql';
 
 export interface FundRecord {
@@ -26,10 +27,7 @@ export interface SurfaceExperience {
   qualificationPriority: number;
   displayOrder: number;
   ruleSummary: string;
-  applicabilityRules?: {
-    logic?: string;
-    conditions?: Array<{ attributeCode?: string; operator?: string; value?: unknown }>;
-  };
+  applicabilityRules?: ApplicabilityRules;
 }
 
 export interface SurfacePageVariant {
@@ -241,13 +239,11 @@ export interface SurfaceTabWrite {
   slotCode: string | null;
   name: string;
   appearance: 'always' | 'when';
-  logic: 'AND' | 'OR';
-  conditions: Array<{ attribute: string; operator: 'is' | 'is_not'; value: string }>;
+  conditions: ApplicabilityCondition[];
   layouts: Array<{
     name: string;
     mode: 'everyone' | 'rule' | 'records';
-    logic: 'AND' | 'OR';
-    conditions: Array<{ attribute: string; operator: 'is' | 'is_not'; value: string }>;
+    conditions: ApplicabilityCondition[];
     recordNames: string[];
   }>;
 }

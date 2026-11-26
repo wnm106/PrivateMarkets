@@ -20,17 +20,19 @@ import {
   type CashRec, type CashRule,
 } from '@/lib/cash-rec';
 import { summarizeBreaks, type BreakEntry, type BreakSummary } from '@tapestrai/graphql/src/lib/nav-breaks';
+import { currentStage, recStages, stageOfCheck, stageOfTab, type RecStage, type StageKey, type StageState } from '@tapestrai/graphql/src/lib/rec-stages';
 import { CashRecTab } from './CashRecTab';
 import { NavPackTab } from './NavPackTab';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
 
-type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'val' | 'drift' | 'inputs';
+type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
 const TABS: Array<[TabKey, string]> = [
   ['close', 'Close status'],
   ['breaks', 'Breaks'],
   ['pack', 'NAV pack'],
   ['stmt', 'NAV statement'],
+  ['positions', 'Positions vs administrator'],
   ['roll', 'Position roll-forward'],
   ['cash', 'Cash reconciliation'],
   ['integrity', 'Statement integrity'],
@@ -39,6 +41,11 @@ const TABS: Array<[TabKey, string]> = [
   ['drift', 'Period drift'],
   ['inputs', 'Rec inputs'],
 ];
+
+const TAB_LABEL = Object.fromEntries(TABS) as Record<TabKey, string>;
+
+const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
+const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready to certify', open: 'To settle', blocked: 'With admin', waiting: 'Not on file' };
 
 const SIGNOFF = [['NOT_STARTED', 'Not started'], ['IN_PROGRESS', 'In progress'], ['BLOCKED', 'Blocked'], ['DONE', 'Done']] as const;
 
@@ -57,7 +64,7 @@ const REC_TAB_INFO = {
   close: {
     label: 'Close status',
     purpose: 'Where this period\'s NAV close stands: the steps to certify, who owns them, what blocks certification and which review items are still undecided.',
-    howToRead: 'health and certifyBlock say whether the NAV can be certified now. steps are the close steps in order. items are the review items from the fees, marks and drift tabs; decision is null while undecided.',
+    howToRead: 'health and certifyBlock say whether the NAV can be certified now. stages are the six stages the page walks in order (inputs, NAV, positions, roll-forward, cash, sign-off): state is done, open (something to settle), blocked (an item is with the administrator), waiting (not on file yet) or ready (sign-off only); open counts what is left in the stage; current is the stage the page opens on. steps are the close steps in order. items are the review items from the fees, positions, marks and drift tabs; decision is null while undecided.',
   },
   pack: {
     label: 'NAV pack',
@@ -73,6 +80,11 @@ const REC_TAB_INFO = {
     label: 'NAV statement',
     purpose: 'The administrator\'s NAV statements compared line by line with our own figures for the period.',
     howToRead: 'current is the fund administrator\'s figure, internal is ours, and variance is administrator minus internal where both are on file. Amounts are dollars, except lines whose unit is SHARES (a share count) or PER_SHARE (dollars a share). prior is the figure at the date the period is compared with.',
+  },
+  positions: {
+    label: 'Positions vs administrator',
+    purpose: 'Whether each position in our own book agrees with the administrator\'s schedule of investments at the period end, and which differences are still to decide.',
+    howToRead: 'admin is the administrator\'s market value and ours is our book\'s, in dollars. difference is admin minus ours. result is Ties (within tolerance dollars), Break, Admin only (on the schedule, not in our book) or Ours only. present false means no administrator schedule is on file, so positions are compared in total only on the statements; bookOnFile false means our book has no values to compare. Each difference is a review item: effect is the NAV change if our value is used.',
   },
   roll: {
     label: 'Position roll-forward',
@@ -128,6 +140,7 @@ function recTabs(
   certification: Certification | null,
   view: CertificationView,
   reopened: Certification | null,
+  stages: RecStage[],
 ): Record<string, TabPayload> {
   const undecided = rec.items.filter((item) => item.decision == null);
   const item = (row: FundRec['items'][number]) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, decision: row.decision, note: row.note });
@@ -138,7 +151,10 @@ function recTabs(
         fund: rec.fundName, period: rec.periodLabel, periodEnd: rec.periodEnd, health: rec.health, healthNote: rec.healthNote,
         certified: rec.certified, canCertify: rec.canCertify, certifyBlock: rec.certifyBlock, targetDate: rec.targetDate, daysToTarget: rec.daysToTarget,
         navReported: rec.navReported, navProposed: rec.navProposed, navPrior: rec.navPrior, navChangePct: rec.navChangePct, netIrr: rec.netIrr,
-        adjustments: rec.adjustments, stepsDone: rec.stepsDone, steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
+        adjustments: rec.adjustments,
+        current: currentStage(stages).label,
+        stages: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => TAB_LABEL[key as TabKey]) })),
+        stepsDone: rec.stepsDone, steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
         itemsDecided: rec.itemsDecided, itemsOpen: undecided.length, openItems: head(undecided, 40).map(item),
         insights: insights?.map((point) => point) ?? null,
         certification: certification
@@ -194,6 +210,15 @@ function recTabs(
       ...REC_TAB_INFO.stmt,
       data: { period: rec.periodLabel, statements: rec.statements.map((statement) => ({ kind: statement.kind, title: statement.title, lines: head(statement.lines, 100) })) },
     },
+    positions: {
+      ...REC_TAB_INFO.positions,
+      data: {
+        period: rec.periodLabel, present: rec.holdings.present, bookOnFile: rec.holdings.bookOnFile, tolerance: rec.holdings.tolerance,
+        note: rec.holdings.note, totals: rec.holdings.totals,
+        differences: head(rec.holdings.rows.filter((row) => row.result !== 'Ties'), 60).map(({ id: _id, adminSources: _a, oursSources: _o, ...row }) => row),
+        items: rec.items.filter((row) => row.tab === 'pos').map(item),
+      },
+    },
     roll: {
       ...REC_TAB_INFO.roll,
       data: { present: rec.roll.present, tied: rec.roll.tied, columns: rec.roll.columns, rows: head(rec.roll.rows, 120), total: rec.roll.total, statement: rec.roll.statement, ties: rec.roll.ties },
@@ -238,7 +263,11 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   const [cash, setCash] = useState<CashRec | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
   const [threshold, setThreshold] = useState(10);
-  const [tab, setTab] = useState<TabKey>(TABS.some(([key]) => key === initialTab) ? (initialTab as TabKey) : 'close');
+  const askedTab = TABS.some(([key]) => key === initialTab) ? (initialTab as TabKey) : null;
+  const [tab, setTab] = useState<TabKey>(askedTab ?? 'close');
+  // Until the person picks a stage, the page follows the close to its first stage with something to settle.
+  const [stageKey, setStageKey] = useState<StageKey | null>(askedTab ? stageOfTab(askedTab) : null);
+  const [allItems, setAllItems] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -290,8 +319,8 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   }, [insightStamp]);
 
   useSurfaceNav(rec
-    ? [{ label: 'Fund reconciliation', href: '/fund-rec' }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
-    : [{ label: 'Fund reconciliation', href: '/fund-rec' }]);
+    ? [{ label: 'Reconciliation', href: '/fund-rec' }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
+    : [{ label: 'Reconciliation', href: '/fund-rec' }]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -300,9 +329,10 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   };
 
   const breaks = useMemo(() => (rec ? summarizeBreaks(rec) : null), [rec]);
+  const stages = useMemo(() => (rec ? recStages(rec, cash ? cash.summary : null) : []), [rec, cash]);
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
-  usePublishTabs(rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened) : pendingRecTabs());
+  usePublishTabs(rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened, stages) : pendingRecTabs());
 
   if (!rec) return error ? <div className="xp-error">{error}</div> : <div className="xp-empty">Loading close…</div>;
 
@@ -331,13 +361,36 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
     await scope.reopen(reason);
     await reopen(ctx);
   });
-  const open = rec.items.filter((item) => item.decision == null);
-  const decided = rec.items.length - open.length;
-  const tabCount = (key: TabKey) => (key === 'val' || key === 'fees' || key === 'drift'
-    ? rec.items.filter((item) => item.tab === key && item.decision == null).length
+  const tabCount = (key: TabKey) => (key === 'val' || key === 'fees' || key === 'drift' || key === 'positions'
+    ? rec.items.filter((item) => item.tab === (key === 'positions' ? 'pos' : key) && item.decision == null).length
     : key === 'breaks' ? (breaks ? breaks.counts.breaks + breaks.counts.items : 0)
-    : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || part.status === 'Not on file').length
+    : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
     : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : key === 'cash' && cash ? cash.summary.openFlowCount + cash.summary.openTxnCount : 0);
+
+  const stage = stages.find((entry) => entry.key === stageKey) ?? currentStage(stages);
+  const stageTabs = stage.tabs as TabKey[];
+  const shownTab: TabKey = stageTabs.includes(tab) ? tab : stageTabs.find((key) => tabCount(key) > 0) ?? stageTabs[0];
+  const goStage = (next: RecStage) => {
+    setStageKey(next.key);
+    const tabs = next.tabs as TabKey[];
+    setTab(tabs.find((key) => tabCount(key) > 0) ?? tabs[0]);
+    setAllItems(false);
+  };
+  const openTab = (key: TabKey) => { setStageKey(stageOfTab(key)); setTab(key); };
+  const before = stages[stage.number - 2] ?? null;
+  const after = stages[stage.number] ?? null;
+  // The review queue shows the stage's items; sign-off and the stages without items show every item.
+  const queueAll = allItems || !stage.itemTabs.length;
+  const queue = queueAll ? rec.items : rec.items.filter((item) => stage.itemTabs.includes(item.tab));
+  const queueOpen = queue.filter((item) => item.decision == null).length;
+  const stageSources = (entry: RecStage): RecBind[] => joinSources(
+    ...rec.items.filter((item) => entry.itemTabs.includes(item.tab)).flatMap((item) => [item.adminSources, item.oursSources]),
+    ...rec.steps.filter((step) => entry.tabs.includes(step.tab ?? '') || (entry.key === 'signoff' && (step.key === 'signoff' || step.key === 'certify'))).map((step) => step.sources),
+    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && stageOfCheck(check.id) === entry.key).flatMap((check) => [check.aSources, check.bSources]),
+    ...(entry.key === 'inputs' ? rec.readiness.map((item) => item.sources) : []),
+    ...(entry.key === 'positions' ? [rec.holdings.totalSources.admin, rec.holdings.totalSources.ours] : []),
+    ...(entry.key === 'signoff' ? [rec.sources.progress, rec.sources.certified] : []),
+  );
 
   const proposed = millions(rec.navProposed);
   const reported = millions(rec.navReported);
@@ -389,25 +442,62 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
         </div>
       )}
 
-      <div className="da-tabs" role="tablist">
-        {TABS.map(([key, label]) => {
+      <nav className="rec-stages" aria-label="Close stages">
+        <ol>
+          {stages.map((entry) => (
+            <li key={entry.key}>
+              <RecPress
+                className={`rec-stage ${entry.key === stage.key ? 'on' : ''} ${entry.state}`}
+                sources={stageSources(entry)}
+                display={`${entry.label}: ${entry.detail}`}
+                onClick={() => goStage(entry)}
+                ariaCurrent={entry.key === stage.key ? 'step' : undefined}
+              >
+                <span className="rec-stage-num">{entry.state === 'done' || entry.state === 'ready' ? '\u2713' : entry.number}</span>
+                <span className="rec-stage-text">
+                  <b>{entry.label}</b>
+                  <span className={`da-st ${STAGE_TONE[entry.state]}`}>{entry.open && entry.state !== 'waiting' ? `${entry.open} ${STAGE_WORD[entry.state].toLowerCase()}` : STAGE_WORD[entry.state]}</span>
+                </span>
+              </RecPress>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <section className="rec-stagehead" aria-label={`Stage ${stage.number}: ${stage.label}`}>
+        <div>
+          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === currentStage(stages).key ? ' \u00b7 start here' : ''}</span>
+          <h2>{stage.question}</h2>
+          <p>{stage.guide}</p>
+          <RecBit className="rec-stagedetail" sources={stageSources(stage)} display={stage.detail}>
+            <span className={`da-st ${STAGE_TONE[stage.state]}`}>{STAGE_WORD[stage.state]}</span> {stage.detail}.
+          </RecBit>
+        </div>
+        <div className="rec-stagenav">
+          {before && <button type="button" className="btn" onClick={() => goStage(before)}>Back: {before.label}</button>}
+          {after && <button type="button" className={`btn ${stage.state === 'done' ? 'btn-primary' : ''}`} onClick={() => goStage(after)}>Next: {after.label}</button>}
+        </div>
+      </section>
+
+      <div className="da-tabs" role="tablist" aria-label={`${stage.label} tabs`}>
+        {stageTabs.map((key) => {
           const count = tabCount(key);
           return (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
-              {label}{count ? <i className="da-count">{count}</i> : null}
+            <button key={key} type="button" role="tab" aria-selected={shownTab === key} className={shownTab === key ? 'on' : ''} onClick={() => setTab(key)}>
+              {TAB_LABEL[key]}{count ? <i className="da-count">{count}</i> : null}
             </button>
           );
         })}
       </div>
 
-      <div className={tab === 'cash' ? 'da-main solo' : 'da-main'}>
+      <div className={shownTab === 'cash' ? 'da-main solo' : 'da-main'}>
         <div>
-          {tab === 'close' && <CloseTab rec={rec} onOpen={setTab} onSignoff={(label) => run(() => setSignoff(ctx, SIGNOFF_BY_LABEL[label]))} />}
-          {tab === 'breaks' && breaks && <BreaksTab summary={breaks} onOpen={setTab} />}
-          {tab === 'pack' && <NavPackTab pack={rec.pack} checks={rec.checks} />}
-          {tab === 'stmt' && <StatementTab rec={rec} />}
-          {tab === 'roll' && <RollTab rec={rec} />}
-          {tab === 'cash' && (cash
+          {shownTab === 'close' && <CloseTab rec={rec} onOpen={openTab} onSignoff={(label) => run(() => setSignoff(ctx, SIGNOFF_BY_LABEL[label]))} />}
+          {shownTab === 'breaks' && breaks && <BreaksTab summary={breaks} onOpen={openTab} />}
+          {shownTab === 'pack' && <NavPackTab pack={rec.pack} checks={rec.checks} />}
+          {shownTab === 'stmt' && <StatementTab rec={rec} />}
+          {shownTab === 'roll' && <RollTab rec={rec} />}
+          {shownTab === 'cash' && (cash
             ? <CashRecTab
                 cash={cash}
                 busy={busy}
@@ -427,19 +517,27 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
                 onRules={(rules: CashRule[]) => run(() => saveCashRules(cash, rules, asOfDate))}
               />
             : <div className="xp-empty">Cash reconciliation is not available for this close.</div>)}
-          {tab === 'integrity' && <IntegrityTab rec={rec} />}
-          {tab === 'fees' && <FeesTab rec={rec} />}
-          {tab === 'val' && <MarksTab rec={rec} />}
-          {tab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
-          {tab === 'inputs' && <InputsTab rec={rec} />}
+          {shownTab === 'integrity' && <IntegrityTab rec={rec} />}
+          {shownTab === 'fees' && <FeesTab rec={rec} />}
+          {shownTab === 'val' && <MarksTab rec={rec} />}
+          {shownTab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
+          {shownTab === 'positions' && <PositionsTab rec={rec} />}
+          {shownTab === 'inputs' && <InputsTab rec={rec} />}
         </div>
 
-        {tab !== 'cash' && <aside className="da-panel" aria-label="Review queue">
+        {shownTab !== 'cash' && <aside className="da-panel" aria-label="Review queue">
           <section>
-            <h2 className="da-qtitle">Review queue</h2>
-            <p className="da-note">{decided} of {rec.items.length} items decided. Accept, propose an adjustment, or query the admin.</p>
-            <div className="da-bar"><i style={{ width: `${rec.items.length ? (decided / rec.items.length) * 100 : 100}%` }} /></div>
-            {rec.items.map((item) => {
+            <h2 className="da-qtitle">{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
+            <p className="da-note">
+              {queue.length - queueOpen} of {queue.length} items decided. Accept, propose an adjustment, or query the admin.{' '}
+              {stage.itemTabs.length > 0 && (
+                <button type="button" className="cr-link" onClick={() => setAllItems((value) => !value)}>
+                  {queueAll ? `Show ${stage.label.toLowerCase()} items only` : `Show all ${rec.items.length}`}
+                </button>
+              )}
+            </p>
+            <div className="da-bar"><i style={{ width: `${queue.length ? ((queue.length - queueOpen) / queue.length) * 100 : 100}%` }} /></div>
+            {queue.map((item) => {
               const note = notes[item.id] ?? item.note;
               const adminText = item.unit === 'POINTS' ? item.admin.toFixed(1) : millions(item.admin);
               const oursText = item.unit === 'POINTS' ? item.ours.toFixed(1) : millions(item.ours);
@@ -483,6 +581,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
                 </div>
               );
             })}
+            {!queue.length && rec.items.length > 0 && <p className="da-note">Nothing to decide in this stage.</p>}
             {!rec.items.length && <p className="da-note">{rec.steps[0].state === 'Done' ? 'Nothing to review for this period.' : 'The review queue fills when the administrator pack is loaded.'}</p>}
             <div className="da-ai">
               <h3>From the model</h3>
@@ -555,7 +654,7 @@ function RecNotes({ notes, outcome }: { notes: string; outcome: string }) {
 
 function CloseTab({ rec, onOpen, onSignoff }: { rec: FundRec; onOpen: (tab: TabKey) => void; onSignoff: (label: string) => void }) {
   const next = rec.steps.find((step) => step.state !== 'Done');
-  const tabOf: Record<string, TabKey> = { integrity: 'integrity', roll: 'roll', val: 'val', fees: 'fees', drift: 'drift' };
+  const tabOf: Record<string, TabKey> = { integrity: 'integrity', positions: 'positions', roll: 'roll', val: 'val', fees: 'fees', drift: 'drift' };
   return (
     <>
     <section className="da-sec">
@@ -645,21 +744,27 @@ function BreaksTab({ summary, onOpen }: { summary: BreakSummary; onOpen: (tab: T
               <table className="da-grid">
                 <thead><tr><th>What</th>{kind !== 'gap' && <><th className="num">Reported</th><th className="num">Expected</th><th className="num">Difference</th></>}<th>Cause and next step</th><th>Owner</th></tr></thead>
                 <tbody>
-                  {entries.map((entry) => (
-                    <tr key={entry.id} className={entry.kind === 'break' ? 'flag' : ''}>
-                      <td>
-                        {tab ? <button type="button" className="cr-link" onClick={() => onOpen(entry.component ? 'pack' : tab)}>{entry.title}</button> : entry.title}
-                        {entry.blocking && <span className="da-st breach da-gap">Blocks certification</span>}
-                      </td>
-                      {kind !== 'gap' && <>
-                        <td className="num">{breakFigure(entry.reported, entry.unit)}</td>
-                        <td className="num">{breakFigure(entry.expected, entry.unit)}</td>
-                        <td className={`num ${moveTone(entry.difference, entry.unit === 'USD')}`}>{breakFigure(entry.difference, entry.unit)}</td>
-                      </>}
-                      <td>{entry.cause} <b>Next:</b> {entry.action}</td>
-                      <td>{entry.owner}</td>
-                    </tr>
-                  ))}
+                  {entries.map((entry) => {
+                    const both = joinSources(entry.reportedSources, entry.expectedSources);
+                    const reported = breakFigure(entry.reported, entry.unit);
+                    const expected = breakFigure(entry.expected, entry.unit);
+                    const difference = breakFigure(entry.difference, entry.unit);
+                    return (
+                      <tr key={entry.id} className={entry.kind === 'break' ? 'flag' : ''}>
+                        <RecCell sources={both} display={entry.title}>
+                          {tab ? <button type="button" className="cr-link" onClick={() => onOpen(entry.component ? 'pack' : tab)}>{entry.title}</button> : entry.title}
+                          {entry.blocking && <span className="da-st breach da-gap">Blocks certification</span>}
+                        </RecCell>
+                        {kind !== 'gap' && <>
+                          <RecCell className="num" sources={entry.reportedSources} display={reported}>{reported}</RecCell>
+                          <RecCell className="num" sources={entry.expectedSources} display={expected}>{expected}</RecCell>
+                          <RecCell className={`num ${moveTone(entry.difference, entry.unit === 'USD')}`} sources={both} display={difference}>{difference}</RecCell>
+                        </>}
+                        <td>{entry.cause} <b>Next:</b> {entry.action}</td>
+                        <td>{entry.owner}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -986,6 +1091,95 @@ function DriftTab({ rec, threshold, onThreshold }: { rec: FundRec; threshold: nu
         </tbody>
       </table></div>
     </section>
+  );
+}
+
+/** Our book against the administrator's schedule of investments, position by position. */
+function PositionsTab({ rec }: { rec: FundRec }) {
+  const { holdings } = rec;
+  const [differencesOnly, setDifferencesOnly] = useState(holdings.bookOnFile && holdings.totals.ties < holdings.totals.count);
+  if (!holdings.present) {
+    return (
+      <section className="da-sec">
+        <div className="da-sechead"><h2>Positions vs administrator</h2></div>
+        <div className="xp-empty">{holdings.note} Load the administrator&apos;s schedule of investments (market value from the fund administrator, dated {longDate(rec.periodEnd)}) to compare each position.</div>
+      </section>
+    );
+  }
+  const rows = differencesOnly ? holdings.rows.filter((row) => row.result !== 'Ties') : holdings.rows;
+  const { totals } = holdings;
+  const both = joinSources(holdings.totalSources.admin, holdings.totalSources.ours);
+  const tone = (result: string) => (result === 'Ties' ? 'ok' : result === 'Break' ? 'breach' : 'near');
+  const decisionOf = new Map(rec.items.filter((item) => item.tab === 'pos').map((item) => [item.id.slice('hold:'.length), item]));
+  const said = (value: number | null) => (value == null ? '—' : millions(value));
+  const differ = [totals.breaks ? `${totals.breaks} differ` : '', totals.adminOnly ? `${totals.adminOnly} admin only` : '', totals.oursOnly ? `${totals.oursOnly} ours only` : ''].filter(Boolean).join(', ');
+  return (
+    <>
+      <section className="da-sec">
+        <div className="da-sechead">
+          <h2>Positions vs administrator</h2>
+          <p>Our book against the administrator&apos;s schedule of investments at {longDate(rec.periodEnd)}, $M. A position ties within ${(holdings.tolerance / 1000).toFixed(0)}k.</p>
+        </div>
+        <div className="rec-holdfacts">
+          <RecFact className="da-fact" sources={holdings.totalSources.admin} display={millions(totals.admin)}><span>Administrator</span><strong>{millions(totals.admin)}M</strong><small>{totals.count - totals.oursOnly} positions</small></RecFact>
+          <RecFact className="da-fact" sources={holdings.totalSources.ours} display={millions(totals.ours)}><span>Our book</span><strong>{millions(totals.ours)}M</strong><small>{totals.count - totals.adminOnly} positions</small></RecFact>
+          <RecFact className="da-fact" sources={both} display={signedMillions(totals.difference)}><span>Difference</span><strong>{signedMillions(totals.difference)}</strong><small>Administrator less ours</small></RecFact>
+          <RecFact className="da-fact" sources={both} display={`${totals.ties} of ${totals.count}`}><span>Agree</span><strong>{totals.ties} of {totals.count}</strong><small>{differ || 'Every position agrees'}</small></RecFact>
+        </div>
+        <p className="da-note">
+          {holdings.note}
+          {holdings.bookOnFile && totals.ties < totals.count ? ' Each difference is in the review queue: accept the administrator\'s value, adjust to ours, or query the administrator.' : ''}
+        </p>
+      </section>
+      <section className="da-sec">
+        <div className="da-sechead">
+          <h2>{differencesOnly ? 'Differences' : 'Every position'}</h2>
+          <p>
+            {rows.length} of {holdings.rows.length} shown.{' '}
+            <button type="button" className="cr-link" onClick={() => setDifferencesOnly((value) => !value)}>{differencesOnly ? 'Show every position' : 'Show differences only'}</button>
+          </p>
+        </div>
+        <div className="da-gridwrap">
+          <table className="da-grid">
+            <thead>
+              <tr>
+                <th>Position</th><th>Strategy</th><th className="num">Administrator</th><th className="num">Our book</th>
+                <th className="num">Difference</th><th className="num">Admin cost</th><th className="num">Result</th><th>Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const pair = joinSources(row.adminSources, row.oursSources);
+                const diff = row.difference == null || row.result === 'Ties' ? '—' : signedMillions(row.difference);
+                const item = decisionOf.get(row.id);
+                const decision = item?.decision === 'ACCEPT' ? 'Accepted' : item?.decision === 'ADJUST' ? 'Adjust to ours' : item?.decision === 'QUERY' ? 'With admin' : item ? 'To decide' : 'None needed';
+                const decisionSources = item?.decisionSources.length ? item.decisionSources : pair;
+                return (
+                  <tr key={row.id} className={row.result === 'Ties' ? '' : 'flag'}>
+                    <RecCell sources={pair} display={row.name}>{row.name}</RecCell>
+                    <RecCell sources={pair} display={row.group}>{row.group}</RecCell>
+                    <RecCell className="num" sources={row.adminSources} display={said(row.admin)}>{said(row.admin)}</RecCell>
+                    <RecCell className="num" sources={row.oursSources} display={said(row.ours)}>{said(row.ours)}</RecCell>
+                    <RecCell className={`num ${row.result === 'Ties' ? '' : moveTone(row.difference)}`} sources={pair} display={diff}>{diff}</RecCell>
+                    <RecCell className="num" sources={row.adminSources} display={said(row.adminCost)}>{said(row.adminCost)}</RecCell>
+                    <RecCell className="num" sources={pair} display={row.result}><span className={`da-st ${tone(row.result)}`}>{row.result}</span></RecCell>
+                    <RecCell sources={decisionSources} display={decision}>{decision}</RecCell>
+                  </tr>
+                );
+              })}
+              {!rows.length && <tr><td colSpan={8}>Every position agrees with the administrator.</td></tr>}
+              <tr className="total">
+                <td colSpan={2}>Total</td>
+                <RecCell className="num" sources={holdings.totalSources.admin} display={millions(totals.admin)}>{millions(totals.admin)}</RecCell>
+                <RecCell className="num" sources={holdings.totalSources.ours} display={millions(totals.ours)}>{millions(totals.ours)}</RecCell>
+                <RecCell className={`num ${moveTone(totals.difference)}`} sources={both} display={signedMillions(totals.difference)}>{signedMillions(totals.difference)}</RecCell>
+                <td colSpan={3} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
   );
 }
 

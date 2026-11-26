@@ -47,7 +47,8 @@ describe('endGoldenValue', () => {
     valid_from: '2026-01-01', valid_to: '9999-12-31', precedence_rank: 1, is_manual_override: true,
     override_reason: 'why', metadata: { note: 'n' }, load_batch_id: 'b1',
   };
-  const db = (closed: unknown[] = [{ id: 'r1' }]) => fakeSupabase((call) => {
+  const db = (closed: unknown[] = [{ id: 'r1' }], receipts: unknown[] = []) => fakeSupabase((call) => {
+    if (call.op === 'select' && call.table === 'value_receipts') return { data: receipts };
     if (call.op === 'select') return { data: [row] };
     if (call.op === 'update') return { data: closed };
     return undefined;
@@ -56,8 +57,9 @@ describe('endGoldenValue', () => {
   it('keeps the part before the date as current knowledge, then ends the row in system time only', async () => {
     const { client, calls } = db();
     expect(await endGoldenValue(client, { entityId: 'e', attributeId: 'a', sourceId: 's', from: '2026-11-20' })).toBe(1);
-    const [read, keep, end] = calls;
+    const [read, receipts, keep, end] = calls;
     expect(read).toMatchObject({ schema: 'golden_master', table: 'entity_attribute_values', op: 'select' });
+    expect(receipts).toMatchObject({ schema: 'golden_master', table: 'value_receipts', op: 'select' });
     expect(filterValue(read, 'eq', 'system_to')).toBe(OPEN);
     expect(filterValue(read, 'lte', 'valid_from')).toBe('2026-11-20');
     expect(filterValue(read, 'gte', 'valid_to')).toBe('2026-11-20');
@@ -71,6 +73,17 @@ describe('endGoldenValue', () => {
     expect(end.op).toBe('update');
     expect(Object.keys(end.payload as object)).toEqual(['system_to']);
     expect(filterValue(end, 'eq', 'id')).toBe('r1');
+  });
+
+  it('carries a receipt later than the row onto the part it keeps', async () => {
+    const { client, calls } = db([{ id: 'r1' }], [{ value_id: 'r1', received_at: '2026-11-18T09:00:00Z' }]);
+    (row as Record<string, unknown>).last_received_at = '2026-01-02T00:00:00Z';
+    try {
+      await endGoldenValue(client, { entityId: 'e', attributeId: 'a', sourceId: 's', from: '2026-11-20' });
+      expect(calls.find((call) => call.op === 'insert')!.payload).toMatchObject({ last_received_at: '2026-11-18T09:00:00Z' });
+    } finally {
+      delete (row as any).last_received_at;
+    }
   });
 
   it('writes no earlier part for a row that starts on the date, and fails when the row was not ended', async () => {

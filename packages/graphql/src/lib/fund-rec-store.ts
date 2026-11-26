@@ -3,6 +3,7 @@
  * One fund and one period at a time, or every fund on the close board.
  */
 
+import { recStages, type RecStage } from './rec-stages';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   asOfDate, flag, knowledgeInstant, links, loadEntities, numeric, read, text, valuesFor,
@@ -434,6 +435,10 @@ export async function loadFundRecInput(
         entityId: entity.id, entityName: entity.entity_name, domainCode: 'POSITION', code: 'MARKET_VALUE', name: 'Market Value',
         dataType: 'NUMBER', asOfDate: periodEnd, sourceCode: FUND_ADMIN_SOURCE,
       })),
+      positions: scheduled.map((entity) => ({
+        id: entity.id, name: entity.entity_name,
+        value: sourceAmount(positionNow, entity.id, marketId!, FUND_ADMIN_SOURCE) ?? 0, cost: costOf(entity.id),
+      })),
     }
     : null;
   /* What the pack's valuation support and FX translation are checked against: the administrator's schedule, or our own book. */
@@ -634,6 +639,8 @@ export interface FundRecSummary {
   stepsTotal: number;
   overdueSteps: number;
   nextStep: string | null;
+  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, cash (bank tie only), sign-off. */
+  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail'>>;
   nextDue: string | null;
   itemsOpen: number;
   itemsTotal: number;
@@ -678,6 +685,7 @@ export function summarize(review: RecReview, extra: { fundCode: string; priorOpe
     stepsTotal: review.steps.length,
     overdueSteps: review.steps.filter((step) => step.overdue).length,
     nextStep: next?.name ?? null,
+    stages: recStages(review).map(({ key, number, label, state, open, detail }) => ({ key, number, label, state, open, detail })),
     nextDue: next?.due ?? null,
     itemsOpen: review.items.filter((item) => item.decision == null).length,
     itemsTotal: review.items.length,

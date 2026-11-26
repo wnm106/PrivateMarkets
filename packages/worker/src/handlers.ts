@@ -6,6 +6,7 @@ import { assistantBriefHandler, assistantSweepHandler, assistantWatchHandler, wo
 import { documentProcessHandler } from './documents';
 import { emailScreenHandler, scannerFromEnv } from './email';
 import { connectionCheckHandler, feedCheckHandler, feedPollHandler } from './feeds';
+import { loadPromoteHandler, loadStageHandler } from './loads';
 import { JobError, type JobHandler, type JobRun } from './worker';
 import { engineDeps, workflowAdvanceHandler, workflowStartHandler, workflowTriggersHandler } from './workflow/handlers';
 
@@ -266,6 +267,8 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'workflow.advance': workflowAdvanceHandler(engineDeps(supabase)),
     'workflow.start': workflowStartHandler(supabase),
     'workflow.triggers': workflowTriggersHandler(supabase),
+    'load.stage': loadStageHandler(supabase),
+    'load.promote': loadPromoteHandler(supabase),
   };
   return Object.fromEntries(Object.entries(handlers).map(([code, handler]) => [code, scoped(supabase, handler)]));
 }

@@ -173,8 +173,16 @@ async function scorePlans(db: Client) {
   };
   const before = await plans();
   const { rows: surface } = await db.query(`SELECT rule_code FROM compliance.rules WHERE COALESCE((metadata->>'deal_surface')::boolean, false)`);
+  // A deal-surface rule is scored although it is inactive as a standing rule, but only on funds that have a limit assigned to them.
   for (const { rule_code } of surface) {
-    check((before.get(rule_code) || []).length === ids.length, `deal_score_plans: deal-surface rule ${rule_code} does not cover every fund`);
+    const { rows: limited } = await db.query(
+      `SELECT COALESCE(array_agg(DISTINCT t.entity_id ORDER BY t.entity_id), '{}') AS ids
+       FROM compliance.rule_thresholds t JOIN compliance.rules r ON r.id = t.rule_id
+       WHERE r.rule_code = $1 AND t.entity_id = ANY ($2::uuid[]) AND t.applies AND t.valid_to = '9999-12-31'
+         AND NOT EXISTS (SELECT 1 FROM compliance.rule_thresholds o WHERE o.rule_id = t.rule_id AND o.entity_id = t.entity_id AND o.applies = FALSE AND o.group_value IS NULL AND o.rank_from IS NULL AND o.valid_to = '9999-12-31')`,
+      [rule_code, ids]);
+    const covered = (before.get(rule_code) || []).slice().sort();
+    check(JSON.stringify(covered) === JSON.stringify((limited[0]?.ids || []).slice().sort()), `deal_score_plans: deal-surface rule ${rule_code} does not cover exactly the funds with a limit`);
   }
 
   const { rows: picked } = await db.query(`

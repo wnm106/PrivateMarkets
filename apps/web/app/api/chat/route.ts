@@ -35,7 +35,7 @@ import {
   MAX_INLINE_TEXT_CHARS,
   isImage,
 } from '@/lib/chat-attachments';
-import { chatVoiceInstruction } from '@/lib/chat-voice';
+import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
 import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
@@ -251,7 +251,7 @@ export async function POST(request: NextRequest) {
     const auth = await authenticate(request);
     if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 
-    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, voice, skill: requestedSkill, skillState: clientSkillState } = await request.json();
+    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = await request.json();
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
 
     if (!geminiApiKey) {
@@ -358,7 +358,15 @@ export async function POST(request: NextRequest) {
       : null;
 
     const profile = getContextProfile(skill?.toolContext ?? toolContext);
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(voice) + DOMAIN_GLOSSARY + LINKS_AND_FORMULAS + screenContextBlock(context);
+    // How the assistant speaks, and what this person has told it about themselves, are
+    // kept on their profile so they follow them to any browser.
+    const { data: chatPrefs } = await auth.supabase
+      .schema('tenancy')
+      .from('profiles')
+      .select('chat_voice, chat_instructions')
+      .eq('id', auth.userId)
+      .maybeSingle();
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + DOMAIN_GLOSSARY + LINKS_AND_FORMULAS + screenContextBlock(context);
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {

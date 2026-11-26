@@ -31,7 +31,7 @@ describe('buildCatalogPayload', () => {
         slotCode: 'ACCOUNTS',
         name: 'Capital accounts',
         appearance: 'when',
-        conditions: [{ attribute: 'FUND_STRUCTURE', operator: 'is', value: 'CLOSED_END' }],
+        conditions: [{ attributeCode: 'FUND_STRUCTURE', operator: 'equals', value: 'CLOSED_END' }],
         layouts: [
           { name: 'Standard', mode: 'everyone' },
           { name: 'Named funds', mode: 'records', recordNames: ['Fund A', 'Fund B'] },
@@ -58,7 +58,7 @@ describe('buildCatalogPayload', () => {
     const payload = buildCatalogPayload(
       [
         { slotCode: 'CLOSING', name: 'Closing' },
-        { slotCode: 'FUNDING', name: 'Funding test', appearance: 'when', conditions: [{ attribute: 'A', value: 'B' }] },
+        { slotCode: 'FUNDING', name: 'Funding test', appearance: 'when', conditions: [{ attributeCode: 'A', operator: 'equals', value: 'B' }] },
       ],
       {
         ...none,
@@ -84,6 +84,51 @@ describe('buildCatalogPayload', () => {
       ['Checklist.', 8],
       ['Funding test', 1],
     ]);
+  });
+
+  it('opens a conditional tab from its layouts when the tab has no condition', () => {
+    const lease = [{ attributeCode: 'KIND', operator: 'equals', value: 'LEASE' }];
+    const payload = buildCatalogPayload(
+      [{ name: 'Collateral', appearance: 'when', layouts: [{ name: 'Leases', mode: 'rule', conditions: lease }] }],
+      none,
+    );
+    expect(payload.experiences.map((row) => row.code)).toEqual(['BASELINE', 'LAYOUT_COLLATERAL_1']);
+    expect(payload.variants[0].required).toEqual(['LAYOUT_COLLATERAL_1']);
+
+    // With a layout for everyone, a tab with no condition still opens for no record.
+    const closed = buildCatalogPayload([{ name: 'Empty', appearance: 'when' }], none);
+    expect(closed.variants[0].required).toEqual(['GATE_EMPTY']);
+  });
+
+  it('keeps groups, joins, lists and operators without a value', () => {
+    const payload = buildCatalogPayload(
+      [{
+        name: 'Accounts',
+        appearance: 'when',
+        conditions: [
+          { attributeCode: 'FUND_STRUCTURE', operator: 'in', value: ['CLOSED_END'], group: 1 },
+          { attributeCode: 'PROPERTY_OF', operator: 'relationship_present', group: 2 },
+          { attributeCode: 'NAV', operator: 'gt', value: '10', group: 2, join: 'OR' },
+        ],
+      }],
+      none,
+    );
+    expect(payload.experiences[1].rules.conditions).toEqual([
+      { attributeCode: 'FUND_STRUCTURE', operator: 'in', value: ['CLOSED_END'], group: 1, join: 'AND' },
+      { attributeCode: 'PROPERTY_OF', operator: 'relationship_present', group: 2, join: 'AND' },
+      { attributeCode: 'NAV', operator: 'gt', value: '10', group: 2, join: 'OR' },
+    ]);
+  });
+
+  it('refuses an unfinished condition instead of dropping it', () => {
+    expect(() => buildCatalogPayload(
+      [{ name: 'Accounts', appearance: 'when', conditions: [{ attributeCode: 'A', operator: 'equals', value: '' }] }],
+      none,
+    )).toThrow('not finished');
+    expect(() => buildCatalogPayload(
+      [{ name: 'Accounts', layouts: [{ name: 'Empty', mode: 'rule', conditions: [] }] }],
+      none,
+    )).toThrow('needs a condition');
   });
 
   it('gives two tabs with the same name different codes', () => {

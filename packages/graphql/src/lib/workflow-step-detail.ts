@@ -325,6 +325,12 @@ function conditionWords(config: Record<string, unknown>, graph: WorkflowGraph): 
   return `Whether ${subject} ${OPERATOR[op] || op}${compared}`;
 }
 
+/** To the cent, or to a hundredth of a cent below one: a step on a cheap model costs less than a cent. */
+function roundCost(cost: number): number {
+  const places = cost >= 0.01 ? 100 : 10_000;
+  return Math.round(cost * places) / places;
+}
+
 function whatOf(node: WorkflowNode, changesData: boolean): string {
   const base = nodeTypeDef(node.type)?.description || 'A step of the workflow.';
   if (node.type === 'tool') return changesData ? `${base} This one may change data.` : `${base} This one only reads.`;
@@ -424,7 +430,7 @@ export function stepDetail(input: DetailInput, nodeId: string): StepDetail | nul
       ? (Array.isArray(record(output.proposal).items) ? (record(output.proposal).items as unknown[]) : []).map(record).map((item) => ({ summary: text(item.summary) || text(item.tool), confidence: text(item.confidence) || 'MEDIUM', needsReview: item.needsReview === true, tool: text(item.tool) }))
       : [],
     changes: node.type === 'apply' ? (Array.isArray(output.results) ? (output.results as unknown[]) : []).map(record).map((row) => ({ summary: text(row.summary) || text(row.tool) || 'A change', ok: row.ok === true, error: text(row.error) || null })) : [],
-    usage: usageEvents.length > 0 ? { calls: usageEvents.length, model: text(usageEvents[usageEvents.length - 1].model) || null, costUsd: cost > 0 ? Math.round(cost * 100) / 100 : null } : null,
+    usage: usageEvents.length > 0 ? { calls: usageEvents.length, model: text(usageEvents[usageEvents.length - 1].model) || null, costUsd: cost > 0 ? roundCost(cost) : null } : null,
     history: mine.filter((event) => event.type !== 'agent.usage').map((event) => ({ at: event.createdAt || null, by: byOf(event.actorType), name: text(event.actorName) || null, summary: event.summary })),
     error: text(mark?.errorMessage) || null,
   };

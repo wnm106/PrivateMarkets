@@ -22,6 +22,7 @@ import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
 import { allocationResolvers } from './allocation';
 import { fundSurfaceResolvers } from './fund-surface';
+import { investorSurfaceResolvers } from './investor-surface';
 import { fundRecResolvers } from './fund-rec';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
@@ -77,6 +78,7 @@ export const resolvers = {
     periodReturns: allocationResolvers.Query.periodReturns,
     icMemo: icMemoResolvers.Query.icMemo,
     fundSurface: fundSurfaceResolvers.Query.fundSurface,
+    ...investorSurfaceResolvers.Query,
     ...fundRecResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,

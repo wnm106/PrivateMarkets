@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { defaultClientId } from '../lib/feeds/feed-loader';
 import { createImportInstance, listMappingCatalog, processImportInstance } from '../lib/feeds/import-instances';
+import { importFileBytes, importRows } from '@tapestrai/mcp-server/src/feeds/import-file-store';
 import { dependencyLoadOrder } from '../lib/feeds/load-order';
 import { applyTarget, feedMapFromAssignments, mappingTargets, previewTransform, targetKey } from '../lib/feeds/suggest';
 
@@ -74,11 +75,15 @@ async function main() {
   assert(order.indexOf('FUND') < order.indexOf('POSITION'), `fund before position, got ${order.join(',')}`);
   assert(order.indexOf('SECURITY') < order.indexOf('POSITION'), `security before position, got ${order.join(',')}`);
 
-  const stored = await client.schema('entity_instances').from('import_instances').select('source_base64, parsed_rows, row_count, status, as_of_date').eq('id', instance.id).single();
+  const stored = await client.schema('entity_instances').from('import_instances').select('id, file_path, rows_stored, row_count, status, as_of_date').eq('id', instance.id).single();
   if (stored.error || !stored.data) throw new Error(stored.error?.message || 'stored instance missing');
-  assert(Buffer.from(stored.data.source_base64, 'base64').equals(bytes), 'original file bytes were not kept');
-  assert(stored.data.row_count === 20 && stored.data.parsed_rows.length === 20, `stored rows ${stored.data.row_count}`);
-  assert(String(stored.data.parsed_rows[0]['fund aum']).includes(','), 'stored source still has the formatted amount');
+  // The file and its rows are kept beside the row (import-file-store), not in it.
+  const keptBytes = await importFileBytes(client, stored.data);
+  const keptRows = await importRows(client, stored.data);
+  assert(Boolean(stored.data.file_path) && stored.data.rows_stored === true, 'the file and rows were not kept beside the row');
+  assert(Boolean(keptBytes?.equals(bytes)), 'original file bytes were not kept');
+  assert(stored.data.row_count === 20 && keptRows.length === 20, `stored rows ${stored.data.row_count}`);
+  assert(String(keptRows[0]['fund aum']).includes(','), 'stored source still has the formatted amount');
   assert(stored.data.status === 'READY' && stored.data.as_of_date === '2026-09-30', `queue state ${stored.data.status} ${stored.data.as_of_date}`);
 
   const processed = await processImportInstance(instance.id, clientId, instance.columnMappings, '2026-09-30');

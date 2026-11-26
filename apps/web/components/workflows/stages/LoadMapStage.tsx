@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoadReview } from '@/components/feeds/LoadReview';
+import { NewRecordType } from '@/components/feeds/NewRecordType';
+import { fileFit, proposeRecordType } from '@/lib/feeds/record-type-fit';
 import { SourcePane, type SourceTarget } from '@/components/feeds/SourcePane';
 import type { ColumnAssignment, MappingTarget } from '@/lib/feeds/suggest';
 import type { EntityResolutionDecision } from '@tapestrai/mcp-server/src/feeds/types';
@@ -19,6 +21,8 @@ interface FileDetail {
   tables?: { id: string; name: string; rowCount: number; columnCount: number }[];
   tableId?: string | null;
   columnMappings: ColumnAssignment[];
+  /** A file with less than this share of its columns placed does not fit the record types there are. */
+  poorFitShare?: number;
 }
 
 interface Catalog {
@@ -85,6 +89,17 @@ export function LoadMapStage({ stage, busy, onComplete, onProgress }: StageScree
 
   const chosenDate = asOfMode === 'today' ? todayIso() : asOfDate;
 
+  // Judged from the mapping as it stands on screen, so it goes away once the person finds the columns a home.
+  const [keptMapping, setKeptMapping] = useState(false);
+  const fit = useMemo(() => (detail ? fileFit(detail.columnMappings, { poorShare: detail.poorFitShare }) : null), [detail]);
+  const newRecordType = useMemo(() => {
+    if (!detail || !fit?.poor) return null;
+    const tables = detail.tables || [];
+    // One of several tables is named for what it holds. A file with one table is named by the file.
+    const tableName = tables.length > 1 ? (tables.find((table) => table.id === detail.tableId) || tables[0])?.name : null;
+    return proposeRecordType(detail.columnMappings, { fileName: detail.fileName, tableName, rowCount: detail.rowCount });
+  }, [detail, fit]);
+
   async function replaceFile(url: string, body?: unknown) {
     setWorking('reload');
     setError(null);
@@ -120,6 +135,30 @@ export function LoadMapStage({ stage, busy, onComplete, onProgress }: StageScree
   if (!detail || !catalog) return <div style={{ color: 'var(--ink-3)' }}>Opening the file…</div>;
 
   return (
+    <div style={{ display: 'grid', gap: 12 }}>
+    {fit && newRecordType && !keptMapping && (
+      <NewRecordType
+        key={newRecordType.columns.map((item) => item.column).join('|')}
+        fileId={detail.id}
+        fit={fit}
+        proposal={newRecordType}
+        disabled={busy || working !== null}
+        // What the person has already chosen on this screen is stored first, so it is not lost.
+        beforeAdd={() => json(`/api/feeds/position-file/${detail.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ columnMappings: detail.columnMappings, asOfDate: chosenDate }),
+        })}
+        onAdded={async (file: FileDetail) => {
+          // The new record type and its fields have to be among the places a column can go.
+          setCatalog(await json<Catalog>('/api/feeds/position-file'));
+          open(file);
+          setRevision((value) => value + 1);
+        }}
+        onKeep={() => setKeptMapping(true)}
+        onShowColumn={(column) => setPointing({ column, label: column })}
+      />
+    )}
     <div className="stage-split">
       <div style={{ minWidth: 0 }}>
       {error && <div role="alert" style={{ color: 'var(--red)', marginBottom: 8 }}>{error}</div>}
@@ -189,6 +228,7 @@ export function LoadMapStage({ stage, busy, onComplete, onProgress }: StageScree
         <SourcePane instanceId={detail.id} fileName={detail.fileName} target={pointing} revision={revision} height="min(72vh, 660px)" />
         <p className="load-sub" style={{ margin: '6px 2px 0' }}>Click a column name, or Show in file, to see where it is read from.</p>
       </div>
+    </div>
     </div>
   );
 }

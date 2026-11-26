@@ -427,6 +427,9 @@ type DeleteComplianceThresholdResult {
 type DealComplianceScore {
   rules: [ComplianceFundRule!]!
   results: [ComplianceEvaluationResult!]!
+  # The results that count one of this deal's positions: the rules the deal moves.
+  # The other results are the fund as it stands, which the deal does not change.
+  dealResultIds: [ID!]!
   errors: [MutationError!]!
 }
 

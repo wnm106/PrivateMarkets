@@ -179,13 +179,13 @@ export function ReconciliationHome() {
       <div className="da-crumbs">
         <Link href="/">Home</Link>
         <span>/</span>
-        <strong>Reconcile</strong>
+        <strong>Record reviews</strong>
       </div>
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Review</span>
-          <h1>Reconcile</h1>
-          <p>Review one record against its sources and, when a prior date is set, against that earlier golden record.</p>
+          <h1>Record reviews</h1>
+          <p>Review one record against its sources and, when a prior date is set, against that earlier golden record. A fund&apos;s NAV close, from the administrator&apos;s pack to positions, roll-forward and cash, runs in <Link href="/fund-rec">Reconciliation</Link>.</p>
         </div>
         <div className="da-facts">
           <div className="da-fact big"><span>Reviews</span><strong>{loading ? '—' : definitions.length}</strong></div>

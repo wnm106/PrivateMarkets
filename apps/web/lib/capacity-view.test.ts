@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { figure, standing, standingsForFund, type CapacityReading } from './capacity-view';
+import { figure, standing, standingsForFund, tightestRoom, type CapacityReading } from './capacity-view';
 
 const sector: CapacityReading = {
   fundId: 'inst',
@@ -66,5 +66,56 @@ describe('capacity view', () => {
     const floor: CapacityReading = { ...sector, ruleName: 'Minimum liquidity', limitDirection: 'MIN', resultUnit: 'CURRENCY', numerator: 50e6, denominator: null, hardLimit: 50e6, softLimit: null, room: 0 };
     assert.notEqual(standing(floor, 0).currentTone, 'breach');
     assert.equal(standing({ ...floor, numerator: 49e6 }, 0).currentTone, 'breach');
+  });
+
+  it("reads a 0 limit on one sub-portfolio as that sub-portfolio's, and on every sub-portfolio as the portfolio's", () => {
+    const ban = (fundId: string): CapacityReading => ({ ...sector, fundId, ruleCode: 'FUND_INSTRUMENT_EXPOSURE', ruleName: 'Permitted instrument types', groupValue: 'REVOLVING_CREDIT', trancheIds: ['rcf'], resultUnit: 'CURRENCY', numerator: 0, denominator: null, hardLimit: 0, softLimit: null, room: 0, denominatorGrows: false });
+    const issuer: CapacityReading = { ...sector, fundId: 'mdl', ruleCode: 'FUND_ISSUER_NAV_PCT', ruleName: 'Single-issuer share of NAV', groupValue: 'Brightwater', trancheIds: ['tl', 'rcf'], numerator: 0, denominator: 1200e6, hardLimit: 5, softLimit: null, room: 60e6, denominatorGrows: false };
+    const rows = [
+      { fundId: 'mdl', cells: [{ trancheId: 'tl', amount: 32e6 }, { trancheId: 'rcf', amount: 5e6 }] },
+      { fundId: 'sma', parentFundId: 'mdl', cells: [{ trancheId: 'tl', amount: 5.8e6 }, { trancheId: 'rcf', amount: 0 }] },
+      { fundId: 'off', parentFundId: 'mdl', cells: [{ trancheId: 'tl', amount: 8.8e6 }, { trancheId: 'rcf', amount: 1.7e6 }] },
+    ];
+    const one = standingsForFund('mdl', [issuer, ban('sma')], rows);
+    assert.deepEqual(one.map((item) => item.reading.ruleCode), ['FUND_ISSUER_NAV_PCT', 'FUND_INSTRUMENT_EXPOSURE']);
+    assert.equal(one[1].label, 'Sub-portfolio only');
+    assert.equal(one[1].sleeveOnly, true);
+    assert.equal(one[1].ownerId, 'sma');
+
+    const every = standingsForFund('mdl', [issuer, ban('sma'), ban('off')], rows);
+    const banned = every.filter((item) => item.reading.ruleCode === 'FUND_INSTRUMENT_EXPOSURE');
+    assert.equal(banned.length, 1);
+    assert.equal(banned[0].everySleeve, true);
+    assert.equal(banned[0].label, 'Not permitted, held');
+    assert.equal(banned[0].used, 1.7e6);
+  });
+
+  it('finds the least room before the allocation, leaving out bans and sub-portfolio limits', () => {
+    const issuer: CapacityReading = { ...sector, fundId: 'mdl', ruleCode: 'FUND_ISSUER_NAV_PCT', ruleName: 'Single-issuer share of NAV', groupValue: 'Brightwater', trancheIds: ['tl', 'rcf'], numerator: 0, denominator: 1200e6, hardLimit: 5, softLimit: null, room: 60e6, denominatorGrows: false };
+    const unfunded: CapacityReading = { ...issuer, ruleCode: 'PF_UNFUNDED_COMMITMENTS', ruleName: 'Pro Forma Unfunded Commitments', groupValue: null, trancheIds: ['rcf'], room: 8e6 };
+    const ban: CapacityReading = { ...issuer, fundId: 'sma', ruleCode: 'FUND_INSTRUMENT_EXPOSURE', ruleName: 'Permitted instrument types', groupValue: 'REVOLVING_CREDIT', trancheIds: ['rcf'], resultUnit: 'CURRENCY', numerator: 0, denominator: null, hardLimit: 0, room: 0 };
+    const rows = [
+      { fundId: 'mdl', cells: [{ trancheId: 'tl', amount: 32e6 }, { trancheId: 'rcf', amount: 5e6 }] },
+      { fundId: 'sma', parentFundId: 'mdl', cells: [{ trancheId: 'tl', amount: 5.8e6 }, { trancheId: 'rcf', amount: 0 }] },
+      { fundId: 'off', parentFundId: 'mdl', cells: [{ trancheId: 'tl', amount: 8.8e6 }, { trancheId: 'rcf', amount: 1.7e6 }] },
+    ];
+    // The unfunded limit counts only the revolver: it caps that tranche, not the fund.
+    const tight = tightestRoom(standingsForFund('mdl', [issuer, unfunded, ban], rows), ['tl', 'rcf']);
+    assert.equal(tight?.standing.reading.ruleCode, 'FUND_ISSUER_NAV_PCT');
+    assert.equal(tight?.room, 60e6);
+    assert.equal(tight?.partialTrancheIds, null);
+    assert.deepEqual(tight?.trancheCaps.map((cap) => [cap.standing.reading.ruleCode, cap.room, cap.left, cap.partialTrancheIds]), [['PF_UNFUNDED_COMMITMENTS', 8e6, 3e6, ['rcf']]]);
+    // With no limit on every tranche, the tightest partial one is the headline.
+    const only = tightestRoom(standingsForFund('mdl', [unfunded], rows), ['tl', 'rcf']);
+    assert.equal(only?.room, 8e6);
+    assert.deepEqual(only?.partialTrancheIds, ['rcf']);
+
+    const wide = tightestRoom(standingsForFund('mdl', [issuer, ban], rows), ['tl', 'rcf']);
+    assert.equal(wide?.standing.reading.ruleCode, 'FUND_ISSUER_NAV_PCT');
+    assert.equal(wide?.room, 60e6);
+    assert.equal(wide?.left, 23e6);
+    assert.equal(wide?.partialTrancheIds, null);
+    assert.deepEqual(wide?.trancheCaps, []);
+    assert.equal(tightestRoom(standingsForFund('mdl', [ban], rows), ['tl', 'rcf']), null);
   });
 });

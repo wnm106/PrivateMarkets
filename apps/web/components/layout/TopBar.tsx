@@ -2,11 +2,11 @@
 
 import { useTemporalStore } from '@/lib/store';
 import { useSurfaceNavStore } from '@/lib/surface-nav';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { AsOfDatePicker } from './AsOfDatePicker';
+import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
 
@@ -103,15 +103,7 @@ export function TopBar() {
           aria-expanded={chatOpen}
           title={chatOpen ? 'Close assistant' : 'Open assistant'}
         >
-          <Image
-            className="chat-launcher-avatar"
-            src="/tapestraichat-icon.png"
-            alt=""
-            width={26}
-            height={26}
-            unoptimized
-          />
-          <span className="chat-launcher-label">Chat</span>
+          <ChatIcon className="chat-launcher-avatar" size={18} />
         </button>
       </div>
     </div>

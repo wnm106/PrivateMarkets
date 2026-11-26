@@ -165,6 +165,8 @@ function Ocio() {
   const [adding, setAdding] = useState(false);
   // The side list is a second view of the same targets: shown when there is room for it beside the grid.
   const [sideOpen, setSideOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1700);
+  // The comparison columns (how the next level adds up, the client's target) are asked for, and stay on across tabs.
+  const [rollUps, setRollUps] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   /** Saves run in order; and the target records they made, by fund, until the next load brings them back. */
@@ -360,14 +362,14 @@ function Ocio() {
   if (loading && !data) body = <Loading text="Loading client programs, sleeves and commitments…" />;
   else if (error && !data) body = <ErrorPanel message={error} onRetry={() => { setLoading(true); void load(); }} />;
   else if (!data || !trees || !data.funds.length) {
-    // The records are there for the client the screen is set up for, but a tenant admin can
-    // open it while working in another client (a support session that has run out, say).
+    // The host does not offer this screen outside the clients it is set up for. A tenant admin
+    // can still be left on it when a support session runs out while the page is open.
     // Say that, instead of implying no targets have ever been entered.
     const elsewhere = !!manifest.clients?.length && !manifest.clients.includes(host.clientCode || '');
     body = elsewhere ? (
       <div className="xp-empty" role="status">
         <b>You are not working in the client this screen belongs to.</b> It is set up for {manifest.clients!.join(', ')}
-        {host.clientCode ? <>, and you are working in {host.clientCode}</> : <>, and no client is selected</>}. In the bar at the top of the page, choose that client and select <b>Simulate client</b>.
+        {host.clientCode ? <>, and you are working in {host.clientCode}</> : <>, and no client is selected</>}. Open your account at the bottom left of the page and choose that client under <b>Client</b>.
         A support session ends on its own after eight hours, which returns you here. The targets themselves are untouched.
       </div>
     ) : <div className="xp-empty">No client programs yet. A fund appears here once it has a target percent basis.</div>;
@@ -411,7 +413,7 @@ function Ocio() {
             {!sideOpen && <button className="btn btn-sm" onClick={() => setSideOpen(true)}>Assigned targets ({open.targetCount})</button>}
           </div>
           {(tab === 'strategy' || tab === 'region' || tab === 'structure') && (
-            <TargetGrid key={`${f.id}-${tab}`} fund={f} lens={tab} data={data} trees={trees} list={open.list} editable={editable} onEdit={onTargetEdit} />
+            <TargetGrid key={`${f.id}-${tab}`} fund={f} lens={tab} data={data} trees={trees} list={open.list} editable={editable} rollUps={rollUps} onRollUps={setRollUps} onEdit={onTargetEdit} />
           )}
           {tab === 'pacing' && (
             <PacingTab fund={f} summary={open} pacing={open.pacing} data={data} asOf={asOf} editable={editable}

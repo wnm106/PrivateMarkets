@@ -13,6 +13,7 @@ import {
   type GridApi,
   type FilterChangedEvent,
   type GridReadyEvent,
+  type IAggFuncs,
   type IsFullWidthRow,
   type RowClassParams,
   type RowClickedEvent,
@@ -144,6 +145,8 @@ export interface AppGridProps<T> {
   pagination?: boolean;
   paginationPageSize?: number;
   autoGroupColumnDef?: ColDef<T>;
+  /** Replaces named total functions such as sum. Read once, when the grid is made. */
+  aggFuncs?: IAggFuncs<T>;
   pinnedTopRowData?: T[];
   isFullWidthRow?: IsFullWidthRow<T>;
   fullWidthCellRenderer?: any;
@@ -181,6 +184,7 @@ export function AppGrid<T>({
   pagination,
   paginationPageSize,
   autoGroupColumnDef,
+  aggFuncs,
   pinnedTopRowData,
   isFullWidthRow,
   fullWidthCellRenderer,
@@ -197,6 +201,9 @@ export function AppGrid<T>({
 
   useEffect(() => {
     api?.resetRowHeights();
+    // getRowClass only runs when a row is built, so a class set from layout
+    // state (an open row) would otherwise stay on after the state changes.
+    api?.redrawRows();
   }, [api, layoutKey]);
 
   const defaultColDef = useMemo<ColDef<T>>(() => ({
@@ -265,6 +272,7 @@ export function AppGrid<T>({
         onSortChanged={onSortChanged}
         rowGroupPanelShow={rowGroupPanelShow}
         grandTotalRow={grandTotalRow}
+        {...(aggFuncs ? { aggFuncs } : {})}
         suppressAggFuncInHeader
         pagination={pagination}
         paginationPageSize={paginationPageSize}

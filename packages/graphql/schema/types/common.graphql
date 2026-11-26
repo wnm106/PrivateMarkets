@@ -150,6 +150,8 @@ type AttributeDefinition {
   catalogIsVisible: Boolean!
   # True when the client this session is working in hides the field.
   hiddenForClient: Boolean!
+  # The catalog's own name. attributeName is what the client this session is working in calls the field.
+  catalogName: String!
   
   # Reference list link
   referenceListCode: String

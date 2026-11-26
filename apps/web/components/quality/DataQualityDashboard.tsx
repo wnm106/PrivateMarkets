@@ -269,7 +269,7 @@ function TypeHead({ code, count, singular, plural, score }: { code: string; coun
     <div className="dq-type-head">
       <h2>{code ? domainLabel(code) : 'All types'}</h2>
       <span className="dq-type-meta">
-        {score !== undefined && <strong className="dq-type-score" title="Score for every record of this type">{formatPercent(score)} type score</strong>}
+        {score !== undefined && <strong className="dq-type-score" title="Score for the records of this type that are covered here">{formatPercent(score)} type score</strong>}
         <span>{count.toLocaleString()} {noun}</span>
       </span>
     </div>
@@ -387,9 +387,13 @@ function publishedScore(weights: ScoreWeights | null | undefined) {
 }
 
 /** Who the dashboard covers, in words. */
-function qualityScope(scope: { domainCode: string; entityId?: string }) {
-  return scope.entityId ? 'this record' : scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
+function qualityScope(scope: { domainCode: string; entityId?: string; mine?: boolean }) {
+  if (scope.entityId) return 'this record';
+  if (scope.mine) return scope.domainCode ? `the ${scope.domainCode} records the user is accountable for` : 'the records the user is accountable for';
+  return scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
 }
+
+const MINE_READING = 'My records is selected: every figure is limited to the records the user is accountable for under Data quality (the nearest assignment names them, on the record, a record above it, or its entity type). The firm score here is the score of those records, not of the firm.';
 
 /** The name, purpose and reading notes of each tab, published whether or not the dashboard has loaded. */
 function qualityTabInfo(where: string) {
@@ -443,11 +447,14 @@ export function unopenedQualityTabs(scope: { domainCode: string; entityId?: stri
 function qualityTabs(
   dashboard: Dashboard | null,
   stale: StaleReport | null,
-  scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string },
+  scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string; mine?: boolean },
 ): Record<string, TabPayload> {
   const where = qualityScope(scope);
   const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
-  const info = qualityTabInfo(where);
+  const base = qualityTabInfo(where);
+  const info = !scope.mine
+    ? base
+    : (Object.fromEntries(Object.entries(base).map(([key, tab]) => [key, { ...tab, howToRead: `${MINE_READING} ${tab.howToRead}` }])) as typeof base);
   // The freshness tab loads on its own, so it can publish before the dashboard does.
   const freshness = stale ? {
     scope: where, asOfDate: stale.asOfDate, olderThanDays: stale.olderThanDays, staleValues: stale.count,
@@ -571,6 +578,8 @@ export function DataQualityDashboard({
   const [toDate, setToDate] = useState(today);
   const [fromDate, setFromDate] = useState(shiftBack(today, 'day'));
   const [domainCode, setDomainCode] = useState(fixedDomain || '');
+  /** "My records": only the records the signed-in person is accountable for. Never on one record's dashboard. */
+  const [mine, setMine] = useState(false);
   const [knownDomains, setKnownDomains] = useState<string[]>([]);
   const [domainCatalog, setDomainCatalog] = useState<DomainNavItem[]>([]);
   const [section, setSection] = useState<Section>('availability');
@@ -599,8 +608,9 @@ export function DataQualityDashboard({
     kind: 'data-quality',
     label: openRule?.ruleName || (domainCode ? `${domainCode} data quality` : 'Data quality'),
     domainCode: domainCode || undefined,
-    summary: `${section}, ${view}, ${fromDate} to ${toDate}`,
+    summary: `${mine ? 'my records, ' : ''}${section}, ${view}, ${fromDate} to ${toDate}`,
     snapshot: {
+      records: mine ? 'my records' : 'all records',
       section,
       view,
       period,
@@ -666,8 +676,8 @@ export function DataQualityDashboard({
     return () => { cancelled = true; };
   }, []);
 
-  const refreshJob = useRef({ domainCode, entityId, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded });
-  refreshJob.current = { domainCode, entityId, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded };
+  const refreshJob = useRef({ domainCode, entityId, mine, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded });
+  refreshJob.current = { domainCode, entityId, mine, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded };
   const refreshPump = useRef(false);
   const refreshApplied = useRef('');
   const refreshAlive = useRef(true);
@@ -695,7 +705,7 @@ export function DataQualityDashboard({
             setLoading(true);
             setComparing(false);
             const [dashboardResult, staleResult] = await Promise.all([
-              graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null }>(
+              graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
                 dashboardQuery,
                 {
                   domainCode: job.domainCode || null,
@@ -703,10 +713,11 @@ export function DataQualityDashboard({
                   toDate: job.toDate,
                   knowledgeDate: job.knownAt,
                   entityId: job.entityId || null,
+                  mine: job.mine,
                 },
                 'network-only',
               ),
-              graphqlQuery<{ staleAttributes: StaleReport }, { domainCode: string | null; olderThanDays: number; asOfDate: string; knowledgeDate: string | null; entityId: string | null }>(
+              graphqlQuery<{ staleAttributes: StaleReport }, { domainCode: string | null; olderThanDays: number; asOfDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
                 STALE_ATTRIBUTES_QUERY,
                 {
                   domainCode: job.domainCode || null,
@@ -714,6 +725,7 @@ export function DataQualityDashboard({
                   asOfDate: job.toDate,
                   knowledgeDate: job.knownAt,
                   entityId: job.entityId || null,
+                  mine: job.mine,
                 },
                 'network-only',
               ),
@@ -744,7 +756,7 @@ export function DataQualityDashboard({
               return;
             }
             setComparing(true);
-            const compared = await graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null }>(
+            const compared = await graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
               dashboardQuery,
               {
                 domainCode: job.domainCode || null,
@@ -752,6 +764,7 @@ export function DataQualityDashboard({
                 toDate: job.toDate,
                 knowledgeDate: job.knownAt,
                 entityId: job.entityId || null,
+                mine: job.mine,
               },
               'network-only',
             );
@@ -778,13 +791,13 @@ export function DataQualityDashboard({
     };
 
     pump();
-  }, [domainCode, entityId, fromDate, toDate, knownAt, refreshToken, staleDays, entitiesNeeded]);
+  }, [domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken, staleDays, entitiesNeeded]);
 
   useEffect(() => {
     setOpenKey(null);
     setDetailLimit(DETAIL_PAGE);
     setEntityPages({});
-  }, [domainCode, fromDate, toDate, section, view]);
+  }, [domainCode, mine, fromDate, toDate, section, view]);
 
   useEffect(() => {
     setToDate(asOfDate);
@@ -798,7 +811,16 @@ export function DataQualityDashboard({
     setFromDate(shiftBack(asOfDate, next));
   };
 
+  const chooseRecords = (next: boolean) => {
+    if (next === mine) return;
+    // Figures for one choice must not show, or be published, under the other while the next load runs.
+    setDashboard(null);
+    setStaleReport(null);
+    setMine(next);
+  };
+
   const summary = dashboard?.summary;
+  const noneMine = mine && !loading && dashboard?.summary.entityCount === 0;
   const scopeScore = useMemo(() => (dashboard?.scores ? scoreFromWeights(dashboard.scores) : null), [dashboard]);
   const typeScoreCards = useMemo(() => (
     [...(dashboard?.entityTypeScores ?? [])]
@@ -811,7 +833,7 @@ export function DataQualityDashboard({
       .sort((a, b) => compareScores({ score: a.scored.score, label: a.label }, { score: b.scored.score, label: b.label }))
   ), [dashboard]);
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId }));
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }));
   const filteredEntities = useMemo(() => {
     const rows = (dashboard?.entities ?? []).filter((entity) => {
       if (section === 'availability') return entity.missingCount > 0 || entity.availabilityResolvedCount > 0 || entity.availabilityIntroducedCount > 0;
@@ -962,6 +984,21 @@ export function DataQualityDashboard({
 
       <div className="dq-toolbar">
         {!entityId && (
+          <fieldset className="dq-field dq-records">
+            <legend>Records</legend>
+            <div className="dq-radios">
+              <label>
+                <input type="radio" name="dq-records" checked={!mine} onChange={() => chooseRecords(false)} />
+                All records
+              </label>
+              <label>
+                <input type="radio" name="dq-records" checked={mine} onChange={() => chooseRecords(true)} />
+                My records
+              </label>
+            </div>
+          </fieldset>
+        )}
+        {!entityId && (
           <div className="dq-field dq-domain">
             <label htmlFor="dq-domain">Domain</label>
             <TypeaheadSelect
@@ -1054,7 +1091,7 @@ export function DataQualityDashboard({
           aria-pressed={section === 'availability'}
           onClick={() => setSection('availability')}
         >
-          <PillarHead label="Availability" refreshing={loading} tone={!summary ? 'quiet' : (summary.availabilityPercent ?? 0) >= 99.5 ? 'success' : 'attention'} />
+          <PillarHead label="Availability" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.availabilityPercent ?? 0) >= 99.5 ? 'success' : 'attention'} />
           <div className="pillar-val">
             <span>{loading && !summary ? '…' : formatPercent(summary?.availabilityPercent)}</span>
             {summary && <DirectionMark up={summary.availabilityResolvedCount} down={summary.availabilityIntroducedCount} pending={comparing} upLabel="filled in" downLabel="now missing" />}
@@ -1071,7 +1108,7 @@ export function DataQualityDashboard({
           aria-pressed={section === 'quality'}
           onClick={() => setSection('quality')}
         >
-          <PillarHead label="Quality" refreshing={loading} tone={!summary ? 'quiet' : (summary.qualityPercent ?? 0) >= 99 ? 'success' : 'attention'} />
+          <PillarHead label="Quality" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.qualityPercent ?? 0) >= 99 ? 'success' : 'attention'} />
           <div className="pillar-val">
             <span>{loading && !summary ? '…' : formatPercent(summary?.qualityPercent)}</span>
             {summary && <DirectionMark up={summary.qualityResolvedCount} down={summary.qualityIntroducedCount} pending={comparing} upLabel="now passing" downLabel="now failing" />}
@@ -1122,7 +1159,7 @@ export function DataQualityDashboard({
           aria-pressed={section === 'freshness'}
           onClick={() => setSection('freshness')}
         >
-          <PillarHead label="Freshness" refreshing={loading} tone={!staleReport ? 'quiet' : staleReport.count > 0 ? 'attention' : 'success'} />
+          <PillarHead label="Freshness" refreshing={loading} tone={!staleReport || noneMine ? 'quiet' : staleReport.count > 0 ? 'attention' : 'success'} />
           <div className="pillar-val">
             {loading && !staleReport ? '…' : (staleReport?.count ?? 0).toLocaleString()}
           </div>
@@ -1142,7 +1179,7 @@ export function DataQualityDashboard({
           aria-pressed={section === 'consensus'}
           onClick={() => setSection('consensus')}
         >
-          <PillarHead label="Consensus" refreshing={loading} tone={!dashboard ? 'quiet' : consensusRows.length > 0 ? 'attention' : 'success'} />
+          <PillarHead label="Consensus" refreshing={loading} tone={!dashboard || noneMine ? 'quiet' : consensusRows.length > 0 ? 'attention' : 'success'} />
           <div className="pillar-val">
             {loading && !dashboard ? '…' : consensusRows.length.toLocaleString()}
           </div>
@@ -1155,6 +1192,15 @@ export function DataQualityDashboard({
         </button>
       </div>
 
+      {noneMine ? (
+        <section className="dq-panel">
+          <div className="dq-empty">
+            No {domainCode ? `${domainLabel(domainCode)} ` : ''}records are yours for data quality, so there is nothing to score. Assignments for Data quality, or for every activity, are made on the{' '}
+            <Link href="/admin/responsibilities">Responsibilities</Link> page.
+          </div>
+        </section>
+      ) : (
+        <>
       {view === 'measures' && section === 'availability' && (
         <section className="dq-panel">
           <div className="dq-head">
@@ -1211,6 +1257,7 @@ export function DataQualityDashboard({
                     attributeName={row.attributeName}
                     domainCode={row.domainCode}
                     entityId={entityId}
+                    mine={mine}
                     fromDate={fromDate}
                     toDate={toDate}
                     knownAt={knownAt}
@@ -1915,6 +1962,8 @@ export function DataQualityDashboard({
             );
           })}
         </section>
+      )}
+        </>
       )}
     </div>
   );
@@ -2740,11 +2789,12 @@ function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, act
   );
 }
 
-function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId, fromDate, toDate, knownAt, refreshToken, limit, onMore, onDone }: {
+function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken, limit, onMore, onDone }: {
   attributeCode: string;
   attributeName: string;
   domainCode: string | null;
   entityId?: string;
+  mine: boolean;
   fromDate: string;
   toDate: string;
   knownAt: string | null;
@@ -2761,7 +2811,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
     setError(null);
     graphqlQuery<{ dqAvailabilityDetail: AvailabilityDetailData }>(
       DQ_AVAILABILITY_DETAIL_QUERY,
-      { attributeCode, domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null },
+      { attributeCode, domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null, mine },
       'network-only',
       controller.signal,
     ).then((result) => {
@@ -2773,7 +2823,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
       setDetail(result.data.dqAvailabilityDetail);
     });
     return () => controller.abort();
-  }, [attributeCode, domainCode, entityId, fromDate, toDate, knownAt, refreshToken]);
+  }, [attributeCode, domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken]);
 
   if (error) return <div className="dq-detail"><div className="dq-error">{error}</div></div>;
   if (!detail) return <div className="dq-detail"><div className="dq-empty">Loading entities…</div></div>;

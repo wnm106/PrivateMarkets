@@ -4,11 +4,14 @@ import { useEffect, useState } from 'react';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import { graphqlClient, ME_QUERY, UPDATE_PROFILE_MUTATION } from '@/lib/graphql';
 import { signOutAndRedirect } from '@/components/layout/UserMenu';
+import { CHAT_VOICES, MAX_CHAT_INSTRUCTIONS, isChatVoice, type ChatVoice } from '@/lib/chat-voice';
 
 interface MeData {
   id: string;
   email: string | null;
   displayName: string | null;
+  chatVoice: string;
+  chatInstructions: string | null;
   isTenantAdmin: boolean;
   clients: { id: string; clientName: string }[];
 }
@@ -16,6 +19,9 @@ interface MeData {
 export default function ProfilePage() {
   const [me, setMe] = useState<MeData | null>(null);
   const [displayName, setDisplayName] = useState('');
+  const [chatVoice, setChatVoice] = useState<ChatVoice>('business');
+  const [chatInstructions, setChatInstructions] = useState('');
+  const [savingChat, setSavingChat] = useState(false);
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [provider, setProvider] = useState<string>('email');
@@ -26,7 +32,11 @@ export default function ProfilePage() {
     const result = await graphqlClient.query(ME_QUERY, {}, { requestPolicy: 'network-only' }).toPromise();
     const m = result.data?.me ?? null;
     setMe(m);
-    if (m) setDisplayName(m.displayName ?? '');
+    if (m) {
+      setDisplayName(m.displayName ?? '');
+      setChatVoice(isChatVoice(m.chatVoice) ? m.chatVoice : 'business');
+      setChatInstructions(m.chatInstructions ?? '');
+    }
     const { data } = await supabaseBrowserClient().auth.getUser();
     setProvider(data.user?.app_metadata?.provider ?? 'email');
   };
@@ -75,6 +85,27 @@ export default function ProfilePage() {
     }
   };
 
+  const saveChat = async () => {
+    setSavingChat(true);
+    setMsg(null);
+    try {
+      const result = await graphqlClient
+        .mutation(UPDATE_PROFILE_MUTATION, { input: { chatVoice, chatInstructions } })
+        .toPromise();
+      const updateResult = result.data?.updateProfile;
+      if (result.error || !updateResult?.success) {
+        setMsg({ kind: 'err', text: result.error?.message ?? updateResult?.errors?.[0]?.message ?? 'Failed to save assistant settings' });
+        return;
+      }
+      setMsg({ kind: 'ok', text: 'Assistant settings saved. They apply to your next message.' });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Unknown error' });
+    } finally {
+      setSavingChat(false);
+      setTimeout(() => setMsg(null), 3000);
+    }
+  };
+
   const savePassword = async () => {
     setSavingPassword(true);
     setMsg(null);
@@ -112,6 +143,41 @@ export default function ProfilePage() {
         <input className={input} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         <button className={btn} onClick={saveName} disabled={saving}>
           {saving ? 'Saving…' : 'Save'}
+        </button>
+      </section>
+
+      <section className="space-y-3">
+        <div className="text-[13px] font-medium">Assistant</div>
+        <div className="text-[11px] text-ink-3">Voice</div>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Assistant voice">
+          {CHAT_VOICES.map((voice) => (
+            <button
+              key={voice.id}
+              type="button"
+              role="radio"
+              aria-checked={chatVoice === voice.id}
+              title={voice.hint}
+              onClick={() => setChatVoice(voice.id)}
+              className={`px-3 py-1.5 rounded border text-[13px] ${chatVoice === voice.id ? 'bg-[var(--accent-2)] text-white border-transparent' : 'border-line text-ink-2 hover:bg-bg-alt'}`}
+            >
+              {voice.label}
+            </button>
+          ))}
+        </div>
+        <div className="text-[12px] text-ink-3">{CHAT_VOICES.find((voice) => voice.id === chatVoice)?.hint}</div>
+        <label className="block text-[11px] text-ink-3" htmlFor="chat-instructions">Chat instructions</label>
+        <textarea
+          id="chat-instructions"
+          className={input}
+          rows={6}
+          maxLength={MAX_CHAT_INSTRUCTIONS}
+          value={chatInstructions}
+          placeholder="Tell the assistant who you are, what you focus on and how you like answers. For example: I am a portfolio analyst covering private credit. Lead with exposure and changes since last quarter."
+          onChange={(e) => setChatInstructions(e.target.value)}
+        />
+        <div className="text-[12px] text-ink-3">{chatInstructions.length}/{MAX_CHAT_INSTRUCTIONS} · Sent to the assistant with every message you write. Only you can see or change this.</div>
+        <button className={btn} onClick={saveChat} disabled={savingChat}>
+          {savingChat ? 'Saving…' : 'Save assistant settings'}
         </button>
       </section>
 

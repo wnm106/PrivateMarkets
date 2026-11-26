@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   acceptedLineCodes, FUND_ADMIN_SOURCE, INTERNAL_SOURCE, loadNavLineAttributes, readSourceAmounts, sourceAmount,
 } from './nav-statement-lines';
+import { capitalFromShare, capitalFromStatements, statementsTo, type CapitalStatement } from './investor-capital';
 import { readInBatches } from './read-batches';
 
 const CODES = [
@@ -29,6 +30,8 @@ const CODES = [
   'POSITION_GROSS_IRR', 'POSITION_MARK', 'POSITION_AGENT_MARK', 'POSITION_COUPON', 'POSITION_LEVERAGE',
   'POSITION_IS_FLOATING', 'POSITION_MARK_RESOLVED', 'POSITION_IS_HYPOTHETICAL', 'SECTOR',
   'ISSUER_LEGAL_NAME',
+  'CAPACCT_PERIOD_END', 'CAPACCT_CONTRIBUTIONS', 'CAPACCT_DISTRIBUTIONS', 'CAPACCT_CLOSING',
+  'CAPACCT_CONTRIBUTED_ITD', 'CAPACCT_DISTRIBUTED_ITD', 'CAPACCT_UNFUNDED',
 ] as const;
 
 /** The share-of-book dimensions a rule can carry as metadata.exposure_dimension. */
@@ -257,6 +260,10 @@ export interface FundSurface {
     nav: number;
     status: string;
     pastDue: number;
+    /** STATEMENT: from the investor's latest capital account statement. ESTIMATE: its commitment share of the fund. */
+    source: string;
+    statementDate: string | null;
+    statementId: string | null;
   }>;
   investorTypes: Array<{ label: string; amount: number; sharePct: number | null }>;
   exposure: {
@@ -564,6 +571,44 @@ export async function loadEntities(supabase: SupabaseClient, ids: string[]): Pro
     .range(from, to));
 }
 
+/** Every active record of one entity type the caller may read. */
+export async function loadEntitiesOfDomain(supabase: SupabaseClient, domainCode: string): Promise<EntityRow[]> {
+  const out: EntityRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('master_entities')
+      .select('id, entity_code, entity_name')
+      .eq('domain_code', domainCode)
+      .eq('is_active', true)
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data || []) as EntityRow[]));
+    if ((data || []).length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * What a fund has called and paid out by a date: funded calls and paid
+ * distributions dated on or before it. The fund surface and the investor
+ * surface both read capital to date through this.
+ */
+export function capitalToDate(
+  activities: ReadonlyArray<{ kind: string; status: string; date: string; amount: number }>,
+  asOf: string,
+): { called: number; distributed: number } {
+  const happened = (date: string) => !date || date.slice(0, 10) <= asOf;
+  let called = 0;
+  let distributed = 0;
+  for (const item of activities) {
+    if (!happened(item.date)) continue;
+    if (item.kind === 'CAPITAL_CALL' && item.status === 'FUNDED') called += item.amount;
+    else if (item.kind === 'DISTRIBUTION' && item.status === 'PAID') distributed += item.amount;
+  }
+  return { called, distributed };
+}
+
 export async function loadFundSurface(
   supabase: SupabaseClient,
   fundId: string,
@@ -598,6 +643,11 @@ export async function loadFundSurface(
   const forecastIds = forecastRels.map((row) => row.parent_entity_id);
   const positionIds = positionRels.map((row) => row.parent_entity_id);
 
+  // Capital account statements (PCAPs) on file for the fund, each for one investor and one period.
+  const accountRels = await links(supabase, 'CAPACCT_FUND', 'child_entity_id', [fund.id], ...tie);
+  const accountIds = accountRels.map((row) => row.parent_entity_id);
+  const accountInvestorRels = await links(supabase, 'CAPACCT_INVESTOR', 'parent_entity_id', accountIds, asOf, knowledge);
+
   const investorRels = await links(supabase, 'COMMITMENT_INVESTOR', 'parent_entity_id', commitmentIds, asOf, knowledge);
   const investorOf = new Map(investorRels.map((row) => [row.parent_entity_id, row.child_entity_id]));
   const investorIds = [...new Set(investorRels.map((row) => row.child_entity_id))];
@@ -618,7 +668,7 @@ export async function loadFundSurface(
   const defs = await attributeDefs(supabase);
   const values = await valuesFor(supabase, [
     fund.id, ...commitmentIds, ...activityIds, ...statementIds, ...planIds, ...facilityIds,
-    ...forecastIds, ...positionIds, ...investorIds, ...issuerIds,
+    ...forecastIds, ...positionIds, ...investorIds, ...issuerIds, ...accountIds,
   ], defs, asOf, knowledge);
   const def = (code: string) => defs.get(code);
   const n = (id: string, code: string) => numeric(read(values, id, def(code)));
@@ -662,8 +712,7 @@ export async function loadFundSurface(
   }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.code.localeCompare(b.code)));
 
   const happened = (date: string) => !date || date.slice(0, 10) <= asOf;
-  const called = activities.filter((item) => item.kind === 'CAPITAL_CALL' && item.status === 'FUNDED' && happened(item.date)).reduce((sum, item) => sum + item.amount, 0);
-  const distributed = activities.filter((item) => item.kind === 'DISTRIBUTION' && item.status === 'PAID' && happened(item.date)).reduce((sum, item) => sum + item.amount, 0);
+  const { called, distributed } = capitalToDate(activities, asOf);
   const unfunded = commitments - called;
   const ratio = (top: number) => (called > 0 ? top / called : null);
 
@@ -965,12 +1014,29 @@ export async function loadFundSurface(
     { label: 'Facility balance', emphasize: false, cells: plainForecast((item) => item.facilityBalance) },
   ] : [];
 
+  const statementsOf = new Map<string, CapitalStatement[]>();
+  for (const rel of accountInvestorRels) {
+    const id = rel.parent_entity_id;
+    const periodEnd = t(id, 'CAPACCT_PERIOD_END').slice(0, 10);
+    if (!periodEnd) continue;
+    const list = statementsOf.get(rel.child_entity_id) || [];
+    list.push({
+      id, periodEnd,
+      contributions: n(id, 'CAPACCT_CONTRIBUTIONS'), distributions: n(id, 'CAPACCT_DISTRIBUTIONS'), closing: n(id, 'CAPACCT_CLOSING'),
+      contributedItd: n(id, 'CAPACCT_CONTRIBUTED_ITD'), distributedItd: n(id, 'CAPACCT_DISTRIBUTED_ITD'), unfunded: n(id, 'CAPACCT_UNFUNDED'),
+    });
+    statementsOf.set(rel.child_entity_id, list);
+  }
+
   const investors = commitmentIds.map((id) => {
     const investorId = investorOf.get(id) || '';
     const commitment = num(n(id, 'COMMITMENT_AMOUNT'));
     const share = commitments ? commitment / commitments : null;
     const typeCode = t(investorId, 'INVESTOR_TYPE');
     const pastDue = num(n(id, 'COMMITMENT_PAST_DUE'));
+    // The investor's own statement when one is on file, else its commitment share of the fund (investor-capital.ts).
+    const capital = capitalFromStatements(statementsTo(statementsOf.get(investorId) || [], asOf), commitment)
+      ?? (share != null ? capitalFromShare(share, { called, distributed, nav: navShown }, commitment) : null);
     return {
       id,
       investorId,
@@ -979,12 +1045,15 @@ export async function loadFundSurface(
       typeLabel: INVESTOR_TYPE[typeCode] || typeCode || '—',
       commitment,
       sharePct: share != null ? share * 100 : null,
-      called: share != null ? called * share : 0,
-      unfunded: share != null ? unfunded * share : 0,
-      distributions: share != null ? distributed * share : 0,
-      nav: share != null ? navShown * share : 0,
+      called: num(capital?.called),
+      unfunded: num(capital?.unfunded),
+      distributions: num(capital?.distributed),
+      nav: num(capital?.nav),
       status: t(id, 'COMMITMENT_STATUS') || 'CURRENT',
       pastDue,
+      source: capital?.source || 'ESTIMATE',
+      statementDate: capital?.statementDate || null,
+      statementId: capital?.statementId || null,
     };
   }).sort((a, b) => b.commitment - a.commitment || a.name.localeCompare(b.name));
 

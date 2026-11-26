@@ -78,6 +78,20 @@ describe('classifyRecordRelationships', () => {
     assert.deepEqual(placed.children.map((row) => row.entityId), ['period', 'sec']);
   });
 
+  it('presents statement and period records stored as parents of an issuer as its children', () => {
+    const placed = classifyRecordRelationships(
+      'ISSUER',
+      [
+        { entityId: 'stmt', domainCode: 'STATEMENT_PERIOD', relationshipCode: 'STATEMENT_ISSUER' },
+        { entityId: 'deal', domainCode: 'DEAL', relationshipCode: 'DEAL_ISSUER' },
+        { entityId: 'hold', domainCode: 'ISSUER', relationshipCode: 'ISSUER_OWNERSHIP' },
+      ],
+      [],
+    );
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['hold']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['stmt', 'deal']);
+  });
+
   it('presents the issuer stored as the child of a security as its parent', () => {
     const placed = classifyRecordRelationships(
       'security',

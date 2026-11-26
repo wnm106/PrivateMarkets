@@ -342,7 +342,9 @@ export const metadataResolvers = {
         }
       }
 
+      // The catalog table: the public view's attribute_name is what the session's client calls the field.
       const { data, error } = await supabase
+        .schema('metadata_register')
         .from('attribute_register')
         .insert({
           attribute_code: input.attributeCode,
@@ -988,6 +990,8 @@ function mapAttributeDefinition(row: any) {
     // The catalog's own flag, and whether the session's client hides the field.
     catalogIsVisible: (row.catalog_is_visible ?? row.is_visible) !== false,
     hiddenForClient: row.hidden_for_client === true,
+    // The catalog's own name; attributeName is what the session's client calls the field.
+    catalogName: row.catalog_attribute_name ?? row.attribute_name,
     // Reference list link
     referenceListCode: row.reference_list_code || null,
     referenceListLevel: row.reference_list_level ?? null,

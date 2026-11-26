@@ -128,7 +128,7 @@ export function DealActualReturns({
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' }}>
           <label>Start <input type="date" value={customStart} max={end} onChange={(event) => setCustomStart(event.target.value)} /></label>
           <label>End <input type="date" value={customEnd || asOfDate} onChange={(event) => setCustomEnd(event.target.value)} /></label>
-          {!customStart && <small>No start date means inception.</small>}
+          {!customStart && <span className="da-note">No start date means inception.</span>}
         </div>
       )}
       {invalid && <div className="xp-error">The start date must be before the end date.</div>}

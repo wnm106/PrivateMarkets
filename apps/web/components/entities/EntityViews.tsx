@@ -17,7 +17,7 @@ import {
 import { columnSearchFilterParams } from '@/lib/grid-filters';
 import { domainLabel } from '@/lib/parent-entities';
 import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
-import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue } from '@/lib/grid-aggregation';
+import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
 import { usePublishTab } from '@/lib/view-context';
 import {
@@ -31,9 +31,11 @@ import {
   findLookup,
   pruneLookups,
   relatedEntities,
+  viewCellOwner,
   viewGridField,
   viewGridRequest,
   viewRows,
+  VIEW_ROW_KEY,
   VIEW_ROW_RECORDS,
   type EntityView,
   type EntityViewColumn,
@@ -92,6 +94,9 @@ function formatValue(value: unknown, dataType?: string): string {
   if (kind === 'text' || kind === 'boolean') return text;
   return formatAttributeDisplay(text, { dataType }) || text;
 }
+
+/** A record with several related records has several rows; totals count its values once. */
+const VIEW_AGG_FUNCS = recordAggFuncs(viewCellOwner, (data, field) => numericValue(data?.[field]));
 
 function emptyDraft(domainCode: string): EntityViewDraft {
   return {
@@ -331,6 +336,7 @@ export function EntityViews({
           attributeAggregation(attr?.aggregationType, attr?.dataType),
           (data) => numericValue(data?.[field]),
           weightField ? (data) => numericValue(data?.[weightField]) : null,
+          (params) => recordRows(params, viewCellOwner),
         )
         : undefined;
       return {
@@ -396,11 +402,14 @@ export function EntityViews({
     });
   };
 
+  // The table has a row for each related record, so its rows can outnumber its records.
+  const records = useMemo(() => new Set(rows.map((row) => row.entity_id)).size, [rows]);
+
   // ---- assistant ----
   usePublishTab('views', {
     label: 'Views',
     purpose: `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, and can read a named source instead of the golden value.`,
-    howToRead: 'Each column header names the attribute; a source in brackets means the column shows the value that source supplied, otherwise it is the golden value. A related record column shows one related record per row. matched is every record of this type; rows is the first part of them, with blanks left out.',
+    howToRead: 'Each column header names the attribute; a source in brackets means the column shows the value that source supplied, otherwise it is the golden value. A view with related record columns has a row for every related record, so a record with several related records is repeated on several rows, and a total counts each record once. matched is the number of rows in the whole table; records is how many different records of this type the shown rows cover; rows is the first part of the table, with blanks left out.',
     data: viewsReady && (!gridView || !loading) ? {
       views: views.map((view) => view.viewName),
       open: shown ? (shown.viewName || 'Unsaved view') : null,
@@ -408,7 +417,8 @@ export function EntityViews({
       columns: shown ? shown.columns.map((column) => ({ header: headerOf(shown, column), attribute: pathOf(shown, column), source: sourceName(column.source), lockedLeft: Boolean(column.pinned) })) : [],
       matched,
       shown: rows.length,
-      error: gridError || viewsError || null,
+      records,
+      error:gridError || viewsError || null,
       rows: gridView ? rows.slice(0, 60).map((row) => Object.fromEntries(
         gridView.columns
           .map((column) => [headerOf(gridView, column), displayValue(gridView, column, row[viewGridField(column)]) || null])
@@ -633,6 +643,7 @@ export function EntityViews({
         )}
         <div className="entity-views-count">
           {gridView ? <>Showing <strong>{loading ? '…' : rows.length.toLocaleString()}</strong> of {loading ? '…' : matched.toLocaleString()}</> : null}
+          {gridView && !loading && records < rows.length ? <> rows for <strong>{records.toLocaleString()}</strong> {records === 1 ? 'record' : 'records'}</> : null}
         </div>
       </div>
 
@@ -707,7 +718,7 @@ export function EntityViews({
             <div className="entity-views-attributes">
               <h4>{focus.length ? [entityName(domainCode), ...focus.map(entityName)].join(' > ') : entityName(domainCode)} attributes</h4>
               <input className="xp-input" value={attrSearch} placeholder="Find an attribute" aria-label="Find an attribute" onChange={(event) => setAttrSearch(event.target.value)} />
-              {focus.length > 0 && <p className="entity-views-hint">Each row shows one related {entityName(focusDomain).toLowerCase()} record.</p>}
+              {focus.length > 0 && <p className="entity-views-hint">The table has a row for every related {entityName(focusDomain).toLowerCase()} record.</p>}
               <ul className="entity-views-attr-list">
                 {!attrsByDomain[focusDomain] && <li className="entity-views-hint">Loading attributes...</li>}
                 {attrsByDomain[focusDomain] && focusAttrs.length === 0 && <li className="entity-views-hint">No attribute matches.</li>}
@@ -813,7 +824,8 @@ export function EntityViews({
           <AppGrid
             rows={rows}
             columns={columnDefs}
-            getRowId={(row) => String(row.entity_id || row.entity_code)}
+            getRowId={(row) => String(row[VIEW_ROW_KEY])}
+            aggFuncs={VIEW_AGG_FUNCS}
             autoHeight={false}
             height="100%"
             loading={loading && rows.length === 0}

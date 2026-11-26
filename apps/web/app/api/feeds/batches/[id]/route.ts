@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { discardBatch, editStagedValue, getBatch, promoteBatch, revertBatch } from '@/lib/feeds/load-batches';
+import { discardBatch, editStagedValue, getBatch, promoteBatch, promoteBlockers, revertBatch } from '@/lib/feeds/load-batches';
+import { BACKGROUND_ROWS, batchFile, openLoadFor, queueLoad } from '@/lib/feeds/background-loads';
 import { canPromoteLoads, canWriteLoads, feedClientId, feedWriteClientId, requireFeedUser } from '@/lib/feeds/require-user';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +58,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         userId: who.user.id,
       });
     } else if (action === 'promote') {
-      batch = await promoteBatch(id, who.clientId, { userId: who.user.id, overrideReason: body.overrideReason ? String(body.overrideReason) : null });
+      const overrideReason = body.overrideReason ? String(body.overrideReason) : null;
+      const file = await batchFile(id, who.clientId);
+      if (file.rows >= BACKGROUND_ROWS) {
+        // A large batch is promoted by the worker. What would stop it is said now, not after a wait.
+        const staged = await getBatch(id, who.clientId);
+        const blockers = promoteBlockers(staged.status, staged.quality, overrideReason);
+        if (blockers.length > 0) return NextResponse.json({ error: blockers[0] }, { status: 400 });
+        const job = await openLoadFor(who.clientId, { batchId: id })
+          || await queueLoad(who.clientId, who.user.id, 'load.promote', { batchId: id, importInstanceId: file.importInstanceId, overrideReason });
+        return NextResponse.json({ batch: staged, job, canPromote });
+      }
+      batch = await promoteBatch(id, who.clientId, { userId: who.user.id, overrideReason });
     } else if (action === 'revert') {
       batch = await revertBatch(id, who.clientId, who.user.id);
     } else if (action === 'discard') {
