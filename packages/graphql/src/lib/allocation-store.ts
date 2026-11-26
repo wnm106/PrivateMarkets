@@ -1176,7 +1176,15 @@ export async function commitAllocation(
       // leaves out, so the parent is not counted twice. A portfolio with no sleeves holds
       // its own proposal.
       role = parents.has(row.fundId) ? 'LOCK' : 'PROPOSAL';
-      if (role === 'LOCK' && !adjustment) return;
+      if (role === 'LOCK' && !adjustment) {
+        // A parent override that was cleared must not come back as an override on the next read.
+        const lockId = existing.get(`${row.fundId}|${cell.trancheId}|LOCK`);
+        if (lockId) {
+          await ledger.close(lockId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual, draft.asOf);
+          await ledger.close(lockId, requireDef('MARKET_VALUE').id, manual, draft.asOf);
+        }
+        return;
+      }
       if (role === 'PROPOSAL' && !cell.eligible && cell.amount === 0 && !adjustment) return;
     }
     const positionId = await ensurePosition(row.fundId, row.fundName, cell.trancheId, role);

@@ -27,9 +27,9 @@ interface DomainLink {
 const TOOLS = [
   { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers' },
   { href: '/fund-surface', label: 'Fund surface', icon: 'chart' },
-  { href: '/fund-rec', label: 'Fund reconciliation', icon: 'chart' },
+  { href: '/fund-rec', label: 'Reconciliation', icon: 'chart' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes' },
-  { href: '/reconcile', label: 'Reconcile', icon: 'chart' },
+  { href: '/reconcile', label: 'Record reviews', icon: 'chart' },
   { href: '/lists', label: 'Value Lists', icon: 'layers' },
   { href: '/intersections', label: 'Composite Entities', icon: 'nodes' },
   { href: '/imports', label: 'Load data', icon: 'download' },

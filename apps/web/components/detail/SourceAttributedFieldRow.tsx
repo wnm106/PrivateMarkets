@@ -253,7 +253,7 @@ function InlineFieldValue({
 
   if (!onSave) {
     return (
-      <span className={`sa-field-value ${field.conflict ? 'conflict' : ''}`}>
+      <span className={`sa-field-value sa-field-value-static ${field.conflict ? 'conflict' : ''}`}>
         {target && ref ? <Link href={entityRefHref(ref)} className="crumb-link">{display}</Link> : display}
         {parentNote}
       </span>

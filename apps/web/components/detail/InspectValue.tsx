@@ -50,6 +50,7 @@ export function InspectValue({
   return (
     <span
       className="attr-inspectable"
+      data-attr={bind.code}
       title="Right-click to view sources"
       onContextMenu={(event) => open(event, bind, value == null ? undefined : String(value))}
     >

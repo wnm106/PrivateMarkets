@@ -225,6 +225,27 @@ export const SUBMIT_MANUAL_OVERRIDE_MUTATION = `
   }
 `;
 
+export const RESOLVE_CONSENSUS_MUTATION = `
+  mutation ResolveConsensus($input: ResolveConsensusInput!) {
+    resolveConsensus(input: $input) {
+      success
+      resolutionId
+      acceptedCount
+      errors { field message code }
+    }
+  }
+`;
+
+export const REOPEN_CONSENSUS_MUTATION = `
+  mutation ReopenConsensus($input: ReopenConsensusInput!) {
+    reopenConsensus(input: $input) {
+      success
+      reopenedCount
+      errors { field message code }
+    }
+  }
+`;
+
 export const CLEAR_MANUAL_OVERRIDE_MUTATION = `
   mutation ClearManualOverride($input: ClearManualOverrideInput!) {
     clearManualOverride(input: $input) {
@@ -1814,6 +1835,10 @@ const dataQualityDashboardQuery = (entityRows: string) => `
         sourceCode
         sourceName
         value
+        resolvedAt
+        resolvedValue
+        resolutionNote
+        newSinceResolved
       }
       summary {
         entityCount
@@ -2922,6 +2947,12 @@ export const START_IMPERSONATION_MUTATION = `
 export const STOP_IMPERSONATION_MUTATION = `
   mutation StopImpersonation {
     stopImpersonation { success errors { field message code } }
+  }
+`;
+
+export const RESUME_LAST_CLIENT_MUTATION = `
+  mutation ResumeLastClient {
+    resumeLastClient { success resumed clientId errors { field message code } }
   }
 `;
 

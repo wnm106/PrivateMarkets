@@ -6,6 +6,7 @@ import { graphqlMutation } from '@/lib/graphql';
 import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from '@/lib/deal-compliance-view';
 import { usePublishTab } from '@/lib/view-context';
 import { useTemporalStore } from '@/lib/store';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 
 /** What the Compliance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const COMPLIANCE_TAB = {
@@ -652,6 +653,29 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
     },
   });
 
+  const countHow = (label: string, value: number, formula: string): Derivation => ({
+    title: label,
+    value: String(value),
+    formula,
+    rows: [
+      { label: 'Within limit', value: String(dealTally.within) },
+      { label: 'Near or at limit', value: String(dealTally.near) },
+      { label: 'At or over the limit', value: String(dealTally.over) },
+      { label: 'Portfolios scored', value: String(funds.length) },
+    ],
+  });
+  const resultHow = (rule: { ruleName: string; resultUnit?: string | null; limitDirection?: string | null }, result: { computedValue?: number | null; hardLimitValue?: number | null; softLimitValue?: number | null; groupByValue?: string | null }, ratio: number | null, shown: string): Derivation => ({
+    title: `${rule.ruleName}${result.groupByValue ? `, ${result.groupByValue}` : ''}`,
+    value: shown,
+    formula: `The rule scored by the compliance evaluator on ${selected?.fundName || 'the portfolio'}'s book with this allocation in. Utilisation is the pro-forma figure as a share of the limit${rule.limitDirection === 'MIN' ? ', read the other way for a minimum' : ''}.`,
+    rows: [
+      { label: 'Pro-forma', value: formatMeasure(result.computedValue, rule.resultUnit) },
+      { label: 'Limit', value: formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit) },
+      ...(result.softLimitValue != null && result.hardLimitValue != null ? [{ label: 'Soft limit', value: formatMeasure(result.softLimitValue, rule.resultUnit) }] : []),
+      { label: 'Utilisation', value: ratio == null ? '—' : `${Math.round(ratio * 100)}%` },
+    ],
+  });
+
   return (
     <section className="da-sec dc">
       <div className="dc-top">
@@ -662,26 +686,26 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
       <div className="dc-kpis">
         <div>
           <span>Checks run</span>
-          <b>{loading ? '—' : dealTally.total}</b>
+          <b>{loading ? '—' : <Derived name="Checks run" how={() => countHow('Checks run', dealTally.total, 'Every rule result scored for this deal, across the portfolios it is allocated to.')}>{dealTally.total}</Derived>}</b>
           <small>{funds.length} portfolio{funds.length === 1 ? '' : 's'}</small>
         </div>
         <div>
           <span>Within limit</span>
-          <b>{loading ? '—' : dealTally.within}</b>
+          <b>{loading ? '—' : <Derived name="Within limit" how={() => countHow('Within limit', dealTally.within, 'Results that stay inside the limit with this allocation.')}>{dealTally.within}</Derived>}</b>
         </div>
         <div>
           <span>Near or at limit</span>
-          <b className={dealTally.near ? 'near' : ''}>{loading ? '—' : dealTally.near}</b>
+          <b className={dealTally.near ? 'near' : ''}>{loading ? '—' : <Derived name="Near or at limit" how={() => countHow('Near or at limit', dealTally.near, 'Results past the soft limit, or within reach of the hard limit, with this allocation.')}>{dealTally.near}</Derived>}</b>
           <small>Watch list</small>
         </div>
         <div>
           <span>Breaches</span>
-          <b className={dealTally.over ? 'breach' : ''}>{loading ? '—' : dealTally.over}</b>
+          <b className={dealTally.over ? 'breach' : ''}>{loading ? '—' : <Derived name="Breaches" how={() => countHow('Breaches', dealTally.over, 'Results at or over the hard limit with this allocation.')}>{dealTally.over}</Derived>}</b>
           <small>{dealTally.over ? 'At or over the limit' : 'None'}</small>
         </div>
         <div>
           <span>Exceptions pending</span>
-          <b>0</b>
+          <b><Derived name="Exceptions pending" how={() => ({ title: 'Exceptions pending', value: '0', formula: 'Waivers waiting for approval. There is no waiver register yet, so there are none.' })}>0</Derived></b>
           <small>No waiver register</small>
         </div>
       </div>
@@ -773,12 +797,12 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
                           <small>{owner ? `${owner}. ` : ''}{explain(rule, result)}</small>
                         </td>
                         <td>{CATEGORY[rule.ruleCategory] || rule.ruleCategory}</td>
-                        <td className="num">{formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit)}</td>
-                        <td className="num">{formatMeasure(result.computedValue, rule.resultUnit)}</td>
+                        <td className="num"><Derived name={`${rule.ruleName} limit`} how={() => resultHow(rule, result, ratio, formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit))}>{formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit)}</Derived></td>
+                        <td className="num"><Derived name={`${rule.ruleName} pro-forma`} how={() => resultHow(rule, result, ratio, formatMeasure(result.computedValue, rule.resultUnit))}>{formatMeasure(result.computedValue, rule.resultUnit)}</Derived></td>
                         <td>
                           <div className="dc-util">
                             <div className={`da-gauge ${place.tone}`}><i style={{ width: `${Math.min(100, Math.max(0, (ratio || 0) * 100))}%` }} /></div>
-                            <span>{ratio == null ? '—' : `${Math.round(ratio * 100)}%`}</span>
+                            <span>{ratio == null ? '—' : <Derived name={`${rule.ruleName} utilisation`} how={() => resultHow(rule, result, ratio, `${Math.round(ratio * 100)}%`)}>{`${Math.round(ratio * 100)}%`}</Derived>}</span>
                           </div>
                         </td>
                         <td><span className={`da-st ${place.tone}`}>{place.label}</span></td>

@@ -1,5 +1,7 @@
+import Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { toAgentDef } from '@tapestrai/graphql/src/lib/workflow-agents';
+import type { StepModel } from '@tapestrai/graphql/src/lib/workflow-models';
 import { JobError, type JobHandler } from '../worker';
 import { runAgentStep, type AgentModel } from './agent';
 import { claudeModel } from './claude';
@@ -29,13 +31,15 @@ function toolEnv(): ToolEnv {
 
 export function engineDeps(supabase: SupabaseClient, tools: WorkflowTools = workflowTools(supabase, toolEnv())): EngineDeps {
   // A model is built the first time a step asks for it, so a worker with no
-  // model key still runs workflows that have no agent step.
+  // model key still runs workflows that have no agent step. Steps choose their
+  // own model and effort, so there is one per choice.
   const models = new Map<string, AgentModel>();
-  const model = (provider: string): AgentModel => {
-    const key = provider === 'gemini' ? 'gemini' : 'claude';
+  let claude: Anthropic | null = null;
+  const model = (choice: StepModel): AgentModel => {
+    const key = `${choice.provider}|${choice.model || ''}|${choice.effort || ''}`;
     let found = models.get(key);
     if (!found) {
-      found = key === 'gemini' ? geminiModel() : claudeModel();
+      found = choice.provider === 'gemini' ? geminiModel(fetch, choice.model) : claudeModel((claude ??= new Anthropic()), { model: choice.model, effort: choice.effort });
       models.set(key, found);
     }
     return found;

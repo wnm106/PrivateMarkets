@@ -9,7 +9,7 @@ export const FUND_PANEL_KEYS = new Set([
 ]);
 
 export const DEAL_PANEL_KEYS = new Set([
-  'capital', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase',
+  'capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase',
 ]);
 
 /** Deal panels shown only where the surface qualifies them, never in the fallback tab list. */
@@ -28,14 +28,29 @@ export function mountedPanel(
   return page.panelKey;
 }
 
+/**
+ * The last resolution of each surface for each record in this session. A record opened again
+ * shows its tabs at once from here while the resolution is read again behind it.
+ */
+const lastResolution = new Map<string, SurfaceResolution>();
+const LAST_RESOLUTION_LIMIT = 200;
+
+function remember(key: string, resolution: SurfaceResolution | null) {
+  lastResolution.delete(key);
+  if (!resolution) return;
+  lastResolution.set(key, resolution);
+  if (lastResolution.size > LAST_RESOLUTION_LIMIT) lastResolution.delete(lastResolution.keys().next().value as string);
+}
+
 export function useLiveSurface(
   surfaceCode: string,
   entityId: string,
   facts?: Record<string, string> | null,
 ) {
-  const [resolution, setResolution] = useState<SurfaceResolution | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const factKey = JSON.stringify(facts || {});
+  const cacheKey = `${surfaceCode}|${entityId}|${factKey}`;
+  const [resolution, setResolution] = useState<SurfaceResolution | null>(() => lastResolution.get(cacheKey) ?? null);
+  const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   /** Read the surface again, after a value its rules test has changed. */
   const reload = useCallback(() => setVersion((current) => current + 1), []);
@@ -43,6 +58,8 @@ export function useLiveSurface(
   useEffect(() => {
     if (!surfaceCode || !entityId) return;
     let cancelled = false;
+    const remembered = lastResolution.get(cacheKey);
+    if (remembered) setResolution(remembered);
     const load = async () => {
       const result = await loadSurfaceResolution({
         surfaceCode,
@@ -50,7 +67,10 @@ export function useLiveSurface(
         facts: facts && Object.keys(facts).length > 0 ? { attributes: facts } : undefined,
       });
       if (cancelled) return;
-      setResolution(result.data?.resolveSurface ?? null);
+      const next = result.data?.resolveSurface ?? null;
+      // A failed read keeps what the record last resolved to rather than dropping its tabs.
+      if (next || !result.error) remember(cacheKey, next);
+      setResolution(next ?? (result.error ? lastResolution.get(cacheKey) ?? null : null));
       setError(result.error?.message || null);
     };
     void load();
@@ -60,7 +80,7 @@ export function useLiveSurface(
       cancelled = true;
       window.removeEventListener('focus', onFocus);
     };
-  }, [surfaceCode, entityId, factKey, version]);
+  }, [surfaceCode, entityId, factKey, cacheKey, version]);
 
   return {
     resolution,

@@ -9,6 +9,7 @@ import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 
 /** What the Syndicate tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const SYNDICATE_TAB = {
@@ -321,6 +322,24 @@ export function DealSyndicate({
     ? 'Fully placed'
     : gap > 0 ? 'Still to place' : 'Placed above the facility';
 
+  const byTranche = (title: string, value: string, formula: string, pick: (tranche: (typeof book.shown)[number]) => number): Derivation => ({
+    title,
+    value,
+    formula,
+    rows: book.shown.map((tranche) => ({ label: tranche.label || tranche.name, value: plain(pick(tranche)) })),
+  });
+  const trancheHow = (tranche: (typeof book.shown)[number], what: string, value: string): Derivation => ({
+    title: `${tranche.name}, ${what}`,
+    value,
+    formula: 'Our funds are what the Allocation tab places in the tranche. Other lenders are the allocated amounts on their orders. Placed is both over the tranche size; oversubscription is every order over the tranche size.',
+    rows: [
+      { label: 'Tranche size', value: plain(tranche.size), bind: attrBind(tranche.id, 'DEAL_TRANCHE', 'TRANCHE_SIZE', 'Tranche Size', tranche.name) },
+      { label: 'Our funds', value: plain(book.ours(tranche.id)) },
+      { label: 'Other lenders, allocated', value: plain(book.outside(tranche.id)) },
+      { label: 'Orders', value: plain(book.ordered(tranche.id)) },
+    ],
+  });
+
   return (
     <section className="da-sec">
       <div className="da-sechead">
@@ -337,27 +356,27 @@ export function DealSyndicate({
             <div className="da-facts five">
               <div className="da-fact big">
                 <span>Facility</span>
-                <strong>{millions(facility)}</strong>
+                <strong><Derived name="Facility" how={() => byTranche('Facility', millions(facility), 'Every tranche size, added up.', (tranche) => tranche.size)}>{millions(facility)}</Derived></strong>
                 <span>{book.shown.length} tranche{book.shown.length === 1 ? '' : 's'}</span>
               </div>
               <div className="da-fact big">
                 <span>Our funds</span>
-                <strong>{millions(ourTotal)}</strong>
+                <strong><Derived name="Our funds" how={() => byTranche('Our funds', millions(ourTotal), 'What our funds are allocated in each tranche, added up.', (tranche) => book.ours(tranche.id))}>{millions(ourTotal)}</Derived></strong>
                 <span>{facility ? `${Math.round(ourTotal / facility * 100)}% of facility` : '—'}</span>
               </div>
               <div className="da-fact big">
                 <span>Other lenders</span>
-                <strong>{millions(otherTotal)}</strong>
+                <strong><Derived name="Other lenders" how={() => byTranche('Other lenders', millions(otherTotal), "The allocated amount on the other lenders' orders, added up.", (tranche) => book.outside(tranche.id))}>{millions(otherTotal)}</Derived></strong>
                 <span>{lenders.length} lender{lenders.length === 1 ? '' : 's'}</span>
               </div>
               <div className="da-fact big">
                 <span>Unplaced</span>
-                <strong>{millions(Math.abs(gap) <= 1 ? 0 : gap)}</strong>
+                <strong><Derived name="Unplaced" how={() => byTranche('Unplaced', millions(Math.abs(gap) <= 1 ? 0 : gap), 'The facility less what our funds and other lenders are allocated.', (tranche) => tranche.size - book.ours(tranche.id) - book.outside(tranche.id))}>{millions(Math.abs(gap) <= 1 ? 0 : gap)}</Derived></strong>
                 <span>{gapLabel}</span>
               </div>
               <div className="da-fact big">
                 <span>Oversubscription</span>
-                <strong>{times(orderTotal, facility)}</strong>
+                <strong><Derived name="Oversubscription" how={() => byTranche('Oversubscription', times(orderTotal, facility), 'Every order, ours at our allocation, over the facility.', (tranche) => book.ordered(tranche.id))}>{times(orderTotal, facility)}</Derived></strong>
                 <span>Orders against facility</span>
               </div>
             </div>
@@ -384,10 +403,10 @@ export function DealSyndicate({
                   </div>
                   <dl>
                     <dt>Facility</dt><dd><InspectValue bind={attrBind(tranche.id, 'DEAL_TRANCHE', 'TRANCHE_SIZE', 'Tranche Size', tranche.name)} value={tranche.size}>{millions(tranche.size)}</InspectValue></dd>
-                    <dt>Our funds</dt><dd>{millions(ours)}{tranche.size ? ` (${Math.round(ours / tranche.size * 100)}%)` : ''}</dd>
-                    <dt>Other lenders</dt><dd>{millions(others)}</dd>
-                    <dt>Placed</dt><dd>{tranche.size ? `${Math.round(placed / tranche.size * 100)}%` : '—'}</dd>
-                    <dt>Oversubscription</dt><dd>{times(book.ordered(tranche.id), tranche.size)}</dd>
+                    <dt>Our funds</dt><dd><Derived name="Our funds" how={() => trancheHow(tranche, 'our funds', millions(ours))}>{millions(ours)}{tranche.size ? ` (${Math.round(ours / tranche.size * 100)}%)` : ''}</Derived></dd>
+                    <dt>Other lenders</dt><dd><Derived name="Other lenders" how={() => trancheHow(tranche, 'other lenders', millions(others))}>{millions(others)}</Derived></dd>
+                    <dt>Placed</dt><dd>{tranche.size ? <Derived name="Placed" how={() => trancheHow(tranche, 'placed', `${Math.round(placed / tranche.size * 100)}%`)}>{`${Math.round(placed / tranche.size * 100)}%`}</Derived> : '—'}</dd>
+                    <dt>Oversubscription</dt><dd><Derived name="Oversubscription" how={() => trancheHow(tranche, 'oversubscription', times(book.ordered(tranche.id), tranche.size))}>{times(book.ordered(tranche.id), tranche.size)}</Derived></dd>
                   </dl>
                 </article>
               );
@@ -444,7 +463,9 @@ export function DealSyndicate({
                         <td key={book.shown[index].id} className="num">
                           {cell.allocated > 0 || cell.ordered > 0 ? (
                             <>
-                              <b><InspectValue bind={attrBind(cell.orderId, 'SYNDICATE_ORDER', 'ORDER_ALLOCATED_AMOUNT', 'Allocated Amount', seat.name)} value={cell.allocated}>{plain(cell.allocated)}</InspectValue></b>
+                              <b>{cell.house
+                                ? <Derived name="Our funds" how={() => trancheHow(book.shown[index], 'our funds', plain(cell.allocated))}>{plain(cell.allocated)}</Derived>
+                                : <InspectValue bind={attrBind(cell.orderId, 'SYNDICATE_ORDER', 'ORDER_ALLOCATED_AMOUNT', 'Allocated Amount', seat.name)} value={cell.allocated}>{plain(cell.allocated)}</InspectValue>}</b>
                               <small>
                                 {cell.house || cell.ordered <= 0
                                   ? `Order ${plain(cell.ordered || cell.allocated)}`
@@ -454,7 +475,12 @@ export function DealSyndicate({
                           ) : '—'}
                         </td>
                       ))}
-                      <td className="num"><b>{plain(total)}</b></td>
+                      <td className="num"><b><Derived name={`${seat.name} total`} how={() => ({
+                        title: `${seat.name}, total`,
+                        value: plain(total),
+                        formula: `${seat.name}'s allocated amount in each tranche, added up.`,
+                        rows: cells.map((cell, index) => ({ label: book.shown[index].label || book.shown[index].name, value: plain(cell.allocated) })),
+                      })}>{plain(total)}</Derived></b></td>
                       <td><InspectValue bind={attrBind(seat.id === 'house' ? null : seat.id, 'SYNDICATE_SEAT', 'ASSIGNMENT_STATUS', 'Assignment Documents', seat.name)} value={seat.documents}>{seat.documents}</InspectValue></td>
                     </tr>
                   );
@@ -469,11 +495,11 @@ export function DealSyndicate({
                     <td colSpan={2}>Total placed</td>
                     {book.shown.map((tranche) => (
                       <td key={tranche.id} className="num">
-                        {plain(book.ours(tranche.id) + book.outside(tranche.id))}
+                        <Derived name="Total placed" how={() => trancheHow(tranche, 'total placed', plain(book.ours(tranche.id) + book.outside(tranche.id)))}>{plain(book.ours(tranche.id) + book.outside(tranche.id))}</Derived>
                         <small>of {plain(tranche.size)}</small>
                       </td>
                     ))}
-                    <td className="num">{plain(ourTotal + otherTotal)}</td>
+                    <td className="num"><Derived name="Total placed" how={() => byTranche('Total placed', plain(ourTotal + otherTotal), 'Our funds and other lenders, allocated, added up across tranches.', (tranche) => book.ours(tranche.id) + book.outside(tranche.id))}>{plain(ourTotal + otherTotal)}</Derived></td>
                     <td />
                   </tr>
                 </tfoot>

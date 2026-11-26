@@ -9,7 +9,7 @@ import { SURFACES } from '@/lib/surface-registry';
 /** Built-in pages a person can pin. The first group is pinned until they choose. */
 const PAGES: readonly HomePlace[] = [
   { key: 'page:fund-surface', title: 'Fund surface', description: 'Holdings, limits, and compliance for one fund.', href: '/fund-surface', pinnedByDefault: true },
-  { key: 'page:fund-rec', title: 'Fund reconciliation', description: 'NAV and cash against the administrator.', href: '/fund-rec', pinnedByDefault: true },
+  { key: 'page:fund-rec', title: 'Reconciliation', description: 'Each fund\'s close: NAV, positions, roll-forward and cash against the administrator.', href: '/fund-rec', pinnedByDefault: true },
   { key: 'page:workflows', title: 'Workflows', description: 'Run workflows and review what they propose.', href: '/workflows', pinnedByDefault: false },
   { key: 'page:assistant', title: 'Assistant', description: 'What you follow and when you get a brief.', href: '/assistant', pinnedByDefault: false },
   { key: 'page:merge', title: 'Entity resolution', description: 'Match and merge duplicate records.', href: '/merge', pinnedByDefault: false },

@@ -358,6 +358,7 @@ export function DealFinancials({
               {headlines.map((attr) => (
                 <div
                   className="da-fact attr-inspectable"
+                  data-attr={attr.code}
                   key={attr.code}
                   title="Right-click to view sources"
                   onContextMenu={(event) => openAttribute(event, attr, pinned, formatHeadline(attr, pinned.values[attr.code] ?? null))}
@@ -473,6 +474,7 @@ function StatementTable({
               <tr key={row.code} className={rowClass(row)}>
                 <td
                   className="attr-inspectable"
+                  data-attr={row.code}
                   title="Right-click to view sources"
                   onContextMenu={(event) => onOpen(event, row, labelColumn, row.name)}
                 >
@@ -484,6 +486,7 @@ function StatementTable({
                     <td
                       key={column.key}
                       className={`num attr-inspectable${column.pinned ? ' sum' : ''}${column.forecastStart ? ' cut' : ''}${column.actual ? ' actual' : ''}`}
+                      data-attr={row.code}
                       title="Right-click to view sources"
                       onContextMenu={(event) => onOpen(event, row, column, display)}
                     >

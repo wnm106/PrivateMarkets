@@ -2,6 +2,7 @@ import { isReadTool, resolveTemplates } from '@tapestrai/graphql/src/lib/workflo
 import { normalizeItems, type ListValue, type ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import { MAX_VIEWS, REVIEW_VIEWS, normalizeViews, type ProposalView } from '@tapestrai/graphql/src/lib/workflow-views';
 import { agentCharter, agentProposable, agentReadTools, outsideAgentDomains, type AgentDef } from '@tapestrai/graphql/src/lib/workflow-agents';
+import { stepModel, type StepModel } from '@tapestrai/graphql/src/lib/workflow-models';
 import { runWithAgentContext, takeAgentAudits } from '@tapestrai/mcp-server/src/agent/harness';
 import { checkListValues } from './list-check';
 import { message, type AgentRequest, type AgentResult, type ToolRunner } from './engine';
@@ -46,6 +47,11 @@ export interface ModelTurn {
 export interface AgentModel {
   provider: string;
   model: string;
+  /**
+   * The provider refuses a conversation whose tool list changes after the model
+   * has thought. When true, every turn of a step is sent the same tools.
+   */
+  fixedTools?: boolean;
   userMessage(text: string): unknown;
   resultMessage(results: ModelToolResult[]): unknown;
   turn(system: string, tools: ToolSpec[], messages: unknown[]): Promise<ModelTurn>;
@@ -213,7 +219,8 @@ export interface AgentDeps {
     /** The values an attribute accepts, or null when it takes any value. Without this, proposed values are not checked against lists. */
     listValues?(attributeCode: string, actor: AgentRequest['actor']): Promise<ListValue[] | null>;
   };
-  model(provider: string): AgentModel;
+  /** The model for a step's choice: its provider, the model it names, and how hard it thinks. */
+  model(choice: StepModel): AgentModel;
 }
 
 export async function runAgentStep(request: AgentRequest, deps: AgentDeps): Promise<AgentResult> {
@@ -234,7 +241,8 @@ export async function runAgentStep(request: AgentRequest, deps: AgentDeps): Prom
 
 async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise<AgentResult> {
   const config = request.node.config;
-  const model = deps.model(String(config.provider || 'claude'));
+  // Each step runs on the model it names, so a workflow can spend less on its simpler steps.
+  const model = deps.model(stepModel(config));
   const maxRounds = Math.min(MAX_ROUNDS, Math.max(1, Math.trunc(Number(config.maxRounds)) || DEFAULT_ROUNDS));
 
   const all = deps.tools.specs();
@@ -387,10 +395,11 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
     await request.checkpoint(state);
   }
 
-  // Out of rounds: one last turn with no tools, so the reviewer still gets a summary.
+  // Out of rounds: one last turn to write the summary. The tools are taken away where the provider
+  // allows it; where it does not, the model is told not to call them and any call it makes is not run.
   request.signal?.throwIfAborted();
   state.messages.push(model.userMessage('You have used every tool round this step allows. Do not call any more tools. Write your summary for the reviewer now, and say plainly what you did not get to.'));
-  const last = await auditedTurn(system, [], state.messages);
+  const last = await auditedTurn(system, model.fixedTools ? tools : [], state.messages);
   await request.event('agent.note', `Stopped at the limit of ${maxRounds} rounds`);
   return { summary: last.text || `The agent used all ${maxRounds} rounds without writing a summary.`, items: state.items, views: state.views || [] };
 }

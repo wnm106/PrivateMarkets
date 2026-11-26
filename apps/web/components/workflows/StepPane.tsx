@@ -5,6 +5,8 @@ import { markdownToHtml } from '@/lib/markdown';
 import { durationText, type FactTone } from '@/lib/workflow-story';
 import type { DetailField, DetailList, StepDetail } from '@/lib/workflow-step-detail';
 import { when } from '@/lib/workflows';
+import { workflowModel } from '@tapestrai/graphql/src/lib/workflow-models';
+import { formatUsd } from '@tapestrai/mcp-server/src/agent/pricing';
 
 /**
  * One step of a run, opened from the step list: what kind of step it is, what
@@ -266,7 +268,7 @@ export function StepPane({ step, embedded = false, backLabel, onBack }: Props) {
       )}
 
       {(step.history.length > 0 || step.usage) && (
-        <Section title="As it happened" note={step.usage ? `${step.usage.calls} model ${step.usage.calls === 1 ? 'call' : 'calls'}${step.usage.model ? ` to ${step.usage.model}` : ''}${step.usage.costUsd !== null ? `, about $${step.usage.costUsd.toFixed(2)}` : ''}.` : undefined}>
+        <Section title="As it happened" note={step.usage ? `${step.usage.calls} model ${step.usage.calls === 1 ? 'call' : 'calls'}${step.usage.model ? ` to ${workflowModel(step.usage.model)?.label || step.usage.model}` : ''}${step.usage.costUsd !== null ? `, about ${formatUsd(step.usage.costUsd)}` : ''}.` : undefined}>
           {step.history.length > 0 && (
             <details>
               <summary style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--entity-link)', cursor: 'pointer' }}>

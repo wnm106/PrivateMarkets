@@ -113,6 +113,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [showPageData, setShowPageData] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -184,6 +185,18 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     : viewFocus
       ? `${viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing'} ${viewFocus.label}${viewFocus.summary ? ` · ${viewFocus.summary}` : ''}`
       : context?.page || 'Contextual MDM copilot';
+  // The same line in parts, so the header can show what the assistant is grounded in as a badge.
+  const screenContext: { verb: string | null; badge: string | null; rest: string | null } = activeDesigner
+    ? { verb: 'Designing', badge: activeDesigner.kind.charAt(0).toUpperCase() + activeDesigner.kind.slice(1), rest: null }
+    : viewFocus
+      ? {
+          verb: viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing',
+          badge: viewFocus.label,
+          rest: viewFocus.summary || null,
+        }
+      : context?.page
+        ? { verb: 'Viewing', badge: context.page, rest: null }
+        : { verb: null, badge: null, rest: 'Contextual MDM copilot' };
   const livePage = useMemo(() => {
     if (!viewFocus && !pageData) return null;
     const deal = viewFocus?.snapshot && typeof viewFocus.snapshot === 'object' ? viewFocus.snapshot : {};
@@ -647,11 +660,29 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
       {/* Header */}
       <div className="chat-header">
         <div className="chat-header-title">
-          <span className="chat-header-avatar"><ChatIcon size={20} /></span>
           <div className="chat-header-copy">
             <div className="chat-header-name">tapestr.ai Assistant</div>
             <div className="chat-header-sub" title={screenLabel}>
-              {screenLabel}
+              {screenContext.verb && <span className="chat-header-verb">{screenContext.verb}</span>}
+              {screenContext.badge && (livePage ? (
+                <button
+                  type="button"
+                  className="chat-context-badge is-toggle"
+                  onClick={() => setShowPageData((v) => !v)}
+                  aria-expanded={showPageData}
+                  aria-controls="chat-page-data"
+                  title={showPageData ? 'Hide page data' : 'Show page data'}
+                >
+                  <ChatGlyph name="file" size={12} />
+                  <span className="chat-context-badge-text">{screenContext.badge}</span>
+                </button>
+              ) : (
+                <span className="chat-context-badge">
+                  <ChatGlyph name="file" size={12} />
+                  <span className="chat-context-badge-text">{screenContext.badge}</span>
+                </span>
+              ))}
+              {screenContext.rest && <span className="chat-header-rest">{screenContext.rest}</span>}
             </div>
           </div>
         </div>
@@ -679,14 +710,18 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
         </div>
       </div>
 
-      {livePage && (
-        <details className="chat-page-json">
-          <summary>
+      {/* Closed until the page chip in the header is clicked. */}
+      {livePage && showPageData && (
+        <div className="chat-page-json" id="chat-page-data">
+          <div className="chat-page-json-head">
             <span>Page data</span>
             <small>{[viewFocus?.label, viewFocus?.summary].filter(Boolean).join(' · ') || context?.page}</small>
-          </summary>
+            <button className="chat-history-close" onClick={() => setShowPageData(false)} aria-label="Hide page data">
+              <ChatGlyph name="close" size={14} />
+            </button>
+          </div>
           <pre>{JSON.stringify(livePage, null, 2)}</pre>
-        </details>
+        </div>
       )}
 
       {skillView && (
@@ -813,7 +848,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                 <>
                   You&apos;re {viewFocus.activity === 'editing' ? 'editing' : viewFocus.activity === 'creating' ? 'creating' : 'viewing'}{' '}
                   {viewFocus.label}
-                  {viewFocus.summary ? `, ${viewFocus.summary}` : ''}. The data on this page is under Page data, and I can use it when you ask.
+                  {viewFocus.summary ? `, ${viewFocus.summary}` : ''}. I can use the data on this page when you ask. Click the page name at the top to see it.
                 </>
               ) : (
                 <>

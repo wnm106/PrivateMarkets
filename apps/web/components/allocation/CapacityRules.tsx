@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { fundBans, isProhibition, standingsForFund, tightestRoom, type CapacityReading, type CapacityStanding } from '@/lib/capacity-view';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 
 function words(code: string): string {
   return code.toLowerCase().replace(/_/g, ' ');
@@ -17,6 +18,28 @@ export function formatReading(value: number | null | undefined, unit?: string | 
 
 export function money(value: number): string {
   return `$${(value / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
+}
+
+/** How a rule's reading for this fund is worked out: the evaluator's figure now, with this allocation, and the room. */
+function ruleHow(item: CapacityStanding, fundName: string, shown: string): Derivation {
+  const reading = item.reading;
+  const unit = reading.resultUnit;
+  const share = unit === 'PERCENTAGE' || unit === 'RATIO';
+  return {
+    title: `${reading.ruleName}${reading.groupValue ? `, ${reading.groupValue}` : ''}`,
+    value: shown,
+    formula: `The compliance rule as the evaluator reads it for ${fundName} on the booked book, then with this allocation added to the tranches the rule counts. Room is what the fund can add before the limit${share ? '; the denominator grows with the deal where the rule says so' : ''}.`,
+    rows: [
+      { label: 'Now (booked)', value: formatReading(item.current, unit) },
+      { label: 'With this deal', value: formatReading(item.proForma, unit) },
+      { label: 'Limit', value: formatReading(reading.hardLimit, unit) },
+      ...(reading.softLimit != null ? [{ label: 'Soft limit', value: formatReading(reading.softLimit, unit) }] : []),
+      { label: 'Room before this deal', value: money(Math.max(0, reading.room)) },
+      { label: 'Allocated here', value: money(item.used) },
+      ...(share && reading.numerator != null ? [{ label: 'Numerator', value: money(reading.numerator) }] : []),
+      ...(share && reading.denominator != null ? [{ label: 'Denominator', value: money(reading.denominator) }] : []),
+    ],
+  };
 }
 
 interface FundRow {
@@ -52,6 +75,8 @@ export function CapacityRules({ fundId, readings, rows, tranches = [], onOpenHyp
   const tightest = useMemo(() => tightestRoom(standings, tranches.map((tranche) => tranche.id)), [standings, tranches]);
   const bans = useMemo(() => fundBans(standings), [standings]);
   const trancheName = (id: string) => tranches.find((tranche) => tranche.id === id)?.name || 'a tranche';
+  const fundName = names.get(fundId) || 'this fund';
+  const figure = (item: CapacityStanding, text: string) => <Derived name={item.reading.ruleName} how={() => ruleHow(item, fundName, text)}>{text}</Derived>;
 
   return (
     <>
@@ -59,7 +84,7 @@ export function CapacityRules({ fundId, readings, rows, tranches = [], onOpenHyp
         <div className={`cr-tightest${tightest.left < 0 ? ' over' : ''}`}>
           <span className="cr-tightest-label">Tightest headroom</span>
           <span className="cr-tightest-value">
-            <b>{money(tightest.room)}</b> the most this fund can take
+            <b>{figure(tightest.standing, money(tightest.room))}</b> the most this fund can take
           </span>
           <span>
             Set by {tightest.standing.reading.ruleName}
@@ -85,11 +110,7 @@ export function CapacityRules({ fundId, readings, rows, tranches = [], onOpenHyp
           ))}
         </div>
       )}
-      <p className="da-note">
-        {standings.length
-          ? 'Each rule this allocation moves: the booked book now, then with this allocation, and the room left. Only limits set on each fund are tested; set them under Compliance, Thresholds by fund.'
-          : 'No compliance limit on this fund is used up by this allocation.'}
-      </p>
+      {!standings.length && <p className="da-note">No compliance limit on this fund is used up by this allocation.</p>}
       {standings.map((item) => {
         const reading = item.reading;
         const key = `${reading.fundId}|${reading.ruleCode}|${reading.groupValue ?? ''}`;
@@ -125,11 +146,11 @@ export function CapacityRules({ fundId, readings, rows, tranches = [], onOpenHyp
                 ) : (
                 <span>
                   {item.current != null
-                    ? <>{formatReading(item.current, unit)} <span aria-hidden="true">→</span> <b>{formatReading(item.proForma, unit)}</b> of {formatReading(reading.hardLimit, unit)}</>
-                    : <>Room {money(Math.max(0, reading.room))}</>}
+                    ? <>{figure(item, formatReading(item.current, unit))} <span aria-hidden="true">→</span> <b>{figure(item, formatReading(item.proForma, unit))}</b> of {figure(item, formatReading(reading.hardLimit, unit))}</>
+                    : <>Room {figure(item, money(Math.max(0, reading.room)))}</>}
                 </span>
                 )}
-                {!banned && <span className="cr-room">{money(item.used)} of {money(Math.max(0, reading.room))} room</span>}
+                {!banned && <span className="cr-room">{figure(item, money(item.used))} of {figure(item, money(Math.max(0, reading.room)))} room</span>}
               </span>
               {/* A sub-portfolio's ban does not use up the portfolio, so it draws no fill. */}
               <span className={`da-gauge ${item.tone}`}><i style={{ width: `${banned && item.sleeveOnly && item.used <= 0 ? 0 : Math.min(100, Math.max(0, (item.utilisation ?? 0) * 100))}%` }} /></span>
@@ -137,15 +158,16 @@ export function CapacityRules({ fundId, readings, rows, tranches = [], onOpenHyp
             {open && (
               <div className="da-ruledetail">
                 {item.sleeveOnly && <div><span>Set on</span><b>{owner || 'a sub-portfolio'}, not this fund</b></div>}
-                <div><span>Now (booked)</span><b>{formatReading(item.current, unit)}</b></div>
-                <div><span>With this deal</span><b>{formatReading(item.proForma, unit)}</b></div>
-                <div><span>Limit</span><b>{formatReading(reading.hardLimit, unit)}</b></div>
-                {reading.softLimit != null && <div><span>Soft limit</span><b>{formatReading(reading.softLimit, unit)}</b></div>}
-                <div><span>Room for this deal</span><b>{money(Math.max(0, reading.room))}</b></div>
-                <div><span>Allocated here</span><b>{money(item.used)}</b></div>
-                {reading.numerator != null && <div><span>{share ? 'Numerator' : 'Current amount'}</span><b>{money(reading.numerator)}</b></div>}
+                <div><span>Now (booked)</span><b>{figure(item, formatReading(item.current, unit))}</b></div>
+                <div><span>With this deal</span><b>{figure(item, formatReading(item.proForma, unit))}</b></div>
+                <div><span>Limit</span><b>{figure(item, formatReading(reading.hardLimit, unit))}</b></div>
+                {reading.softLimit != null && <div><span>Soft limit</span><b>{figure(item, formatReading(reading.softLimit, unit))}</b></div>}
+                <div><span>Room for this deal</span><b>{figure(item, money(Math.max(0, reading.room)))}</b></div>
+                <div><span>Allocated here</span><b>{figure(item, money(item.used))}</b></div>
+                {/* An amount rule's numerator is its figure now, shown above. */}
+                {share && reading.numerator != null && <div><span>Numerator</span><b>{figure(item, money(reading.numerator))}</b></div>}
                 {share && reading.denominator != null && (
-                  <div><span>Denominator</span><b>{money(reading.denominator)}{reading.denominatorGrows ? ', grows with the deal' : ''}</b></div>
+                  <div><span>Denominator</span><b>{figure(item, money(reading.denominator))}{reading.denominatorGrows ? ', grows with the deal' : ''}</b></div>
                 )}
               </div>
             )}

@@ -2428,6 +2428,13 @@ type ImpersonationSession {
   startedAt: DateTime!
 }
 
+type ResumeClientResult {
+  success: Boolean!
+  resumed: Boolean!
+  clientId: ID
+  errors: [MutationError!]!
+}
+
 type Me {
   id: ID!
   email: String
@@ -3880,6 +3887,7 @@ type Mutation {
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
   startImpersonation(clientId: ID!, reason: String): MutationResult!
   stopImpersonation: MutationResult!
+  resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!

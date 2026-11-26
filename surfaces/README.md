@@ -53,7 +53,7 @@ surfaces/<code>/
 
 1. Copy `surfaces/fund-index`, rename the package and `code`.
 2. Add one entry to `apps/web/lib/surface-registry.ts` (manifest + lazy loader).
-3. Restrict it with `clients: ['ACME']` in the manifest when it is client specific.
+3. Restrict it with `clients: ['ACME']` in the manifest when it is client specific. The list holds for tenant admins too: they see the surface only while simulating one of those clients.
 4. Open `/s/<code>` locally against the seeded Supabase stack.
 
 ## Working with a forward deployed engineer

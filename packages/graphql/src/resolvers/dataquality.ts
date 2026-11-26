@@ -313,6 +313,40 @@ export const dataQualityResolvers = {
       }
     },
 
+    resolveConsensus: async (_: any, args: { input: { entityId: string; attributeCode: string; asOf?: string | null; keptValue: string; reason?: string | null; note: string } }, context: Context) => {
+      const { input } = args;
+      if (!String(input.note || '').trim()) {
+        return { success: false, resolutionId: null, acceptedCount: 0, errors: [{ field: 'note', message: 'A resolution note is required.', code: 'NOTE_REQUIRED' }] };
+      }
+      // data_quality.resolve_consensus reads the field's disagreements from the dashboard itself.
+      const { data, error } = await dq(context).rpc('resolve_consensus', {
+        p_entity_id: input.entityId,
+        p_attribute_code: input.attributeCode,
+        p_as_of: input.asOf || new Date().toISOString().slice(0, 10),
+        p_kept_value: input.keptValue,
+        p_reason: input.reason || null,
+        p_note: input.note,
+      });
+      if (error) {
+        return { success: false, resolutionId: null, acceptedCount: 0, errors: [{ field: '', message: error.message, code: error.code === '40001' ? 'GOLDEN_CHANGED' : 'RESOLVE_FAILED' }] };
+      }
+      const result = (data || {}) as { resolutionId?: string | null; acceptedCount?: number };
+      return { success: true, resolutionId: result.resolutionId ?? null, acceptedCount: result.acceptedCount ?? 0, errors: [] };
+    },
+
+    reopenConsensus: async (_: any, args: { input: { entityId: string; attributeCode: string; asOf?: string | null } }, context: Context) => {
+      const { input } = args;
+      const { data, error } = await dq(context).rpc('reopen_consensus', {
+        p_entity_id: input.entityId,
+        p_attribute_code: input.attributeCode,
+        p_as_of: input.asOf || new Date().toISOString().slice(0, 10),
+      });
+      if (error) {
+        return { success: false, reopenedCount: 0, errors: [{ field: '', message: error.message, code: 'REOPEN_FAILED' }] };
+      }
+      return { success: true, reopenedCount: Number(data) || 0, errors: [] };
+    },
+
     resolveDQException: async (_: any, args: { input: any }, context: Context) => {
       const { input } = args;
       try {

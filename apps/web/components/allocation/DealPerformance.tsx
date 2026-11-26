@@ -6,6 +6,7 @@ import { attributeText } from '@/lib/experience';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { heldShare, spreadFromPricing } from '@/lib/servicing-schedule';
 import { attrBind, InspectValue } from '@/components/detail/InspectValue';
+import { Derived } from '@/components/detail/DerivedValue';
 import { DealActualReturns } from './DealActualReturns';
 import { projectPerformance, type PerformanceCase, type PerformanceFees } from '@/lib/deal-performance';
 import { usePublishTab } from '@/lib/view-context';
@@ -311,6 +312,21 @@ export function DealPerformance({
     } : null,
   });
 
+  const bridgeHow = (row: { label: string; amount: number; shareOfGross: number | null; irr: number | null; moic: number | null; net?: boolean }, shown: string) => ({
+    title: row.label,
+    value: shown,
+    formula: row.net
+      ? 'Gross profit less the management fee, fund expenses and incentive fee. IRR and MOIC are worked out on the cash flows after those fees.'
+      : `Worked out by the performance model from the deal's projected cash flows and the fund's fee terms. Share of gross is this line over gross profit.`,
+    rows: (model?.bridge || []).map((line) => ({ label: line.label, value: money(line.amount) })),
+  });
+  const sourceHow = (row: { label: string; amount: number; shareOfProfit: number | null; onInvested: number | null }, shown: string) => ({
+    title: row.label,
+    value: shown,
+    formula: `Profit from this source, as a share of the deal's gross profit and of the capital invested${model ? ` (${money(model.invested)})` : ''}.`,
+    rows: (model?.sources || []).map((line) => ({ label: line.label, value: money(line.amount) })),
+  });
+
   return (
     <div className="da">
       <DealActualReturns dealId={dealId} dealName={borrowerName} tranches={tranches} />
@@ -431,7 +447,10 @@ export function DealPerformance({
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_PROFIT', 'Gross Profit')} value={model.grossProfit}>{money(model.grossProfit)}</InspectValue></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_IRR', 'Gross IRR')} value={model.grossIrr}>{pct(model.grossIrr)}</InspectValue></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_MOIC', 'Gross MOIC')} value={model.grossMoic}>{multiple(model.grossMoic)}</InspectValue></td>
-                    <td>100%</td>
+                    <td><Derived name="Share of deal profit" how={() => ({
+                      title: 'Share of deal profit', value: '100%', formula: `Every tranche's share of the deal's gross profit, added up.`,
+                      rows: model.tranches.map((row) => ({ label: row.name, value: pct(row.share, 0), bind: T(row, 'TRANCHE_PROFIT_SHARE', 'Share of Deal Profit') })),
+                    })}>100%</Derived></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_IRR', 'Gross IRR')} value={model.grossIrr}>{points(model.grossIrr)}</InspectValue></td>
                   </tr>
                 </tfoot>
@@ -451,10 +470,16 @@ export function DealPerformance({
                     {model.bridge.map((row) => (
                       <tr key={row.label} className={row.net ? 'net' : ''}>
                         <td>{row.label === 'Management fee' ? `Management fee (${rateLabel(fees.management)} on invested)` : row.label === 'Fund expenses' ? `Fund expenses (${rateLabel(fees.expenses)})` : row.label === 'Incentive fee' ? `Incentive fee (${rateLabel(fees.carry)} over ${rateLabel(fees.hurdle)} hurdle)` : row.label}</td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label] ? D(BRIDGE[row.label].amount, row.label) : null} value={row.amount}>{money(row.amount)}</InspectValue></td>
-                        <td className="num">{row.shareOfGross == null ? '—' : `${(row.shareOfGross * 100).toFixed(1)}%`}</td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label]?.irr ? D(BRIDGE[row.label].irr as string, row.net ? 'Net IRR' : 'Gross IRR') : null} value={row.irr}>{row.irr == null ? '' : pct(row.irr)}</InspectValue></td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label]?.moic ? D(BRIDGE[row.label].moic as string, row.net ? 'Net TVPI' : 'Gross MOIC') : null} value={row.moic}>{row.moic == null ? '' : multiple(row.moic)}</InspectValue></td>
+                        <td className="num">{BRIDGE[row.label]
+                          ? <InspectValue bind={D(BRIDGE[row.label].amount, row.label)} value={row.amount}>{money(row.amount)}</InspectValue>
+                          : <Derived name={row.label} how={() => bridgeHow(row, money(row.amount))}>{money(row.amount)}</Derived>}</td>
+                        <td className="num">{row.shareOfGross == null ? '—' : <Derived name={`${row.label} share of gross`} how={() => bridgeHow(row, `${((row.shareOfGross as number) * 100).toFixed(1)}%`)}>{`${(row.shareOfGross * 100).toFixed(1)}%`}</Derived>}</td>
+                        <td className="num">{row.irr == null ? '' : BRIDGE[row.label]?.irr
+                          ? <InspectValue bind={D(BRIDGE[row.label].irr as string, row.net ? 'Net IRR' : 'Gross IRR')} value={row.irr}>{pct(row.irr)}</InspectValue>
+                          : <Derived name={`${row.label} IRR`} how={() => bridgeHow(row, pct(row.irr))}>{pct(row.irr)}</Derived>}</td>
+                        <td className="num">{row.moic == null ? '' : BRIDGE[row.label]?.moic
+                          ? <InspectValue bind={D(BRIDGE[row.label].moic as string, row.net ? 'Net TVPI' : 'Gross MOIC')} value={row.moic}>{multiple(row.moic)}</InspectValue>
+                          : <Derived name={`${row.label} MOIC`} how={() => bridgeHow(row, multiple(row.moic))}>{multiple(row.moic)}</Derived>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -472,9 +497,11 @@ export function DealPerformance({
                     {model.sources.map((row, index) => (
                       <tr key={row.label} className={index === model.sources.length - 1 ? 'net' : ''}>
                         <td>{row.label}</td>
-                        <td className="num"><InspectValue bind={SOURCES[row.label] ? D(SOURCES[row.label], row.label) : null} value={row.amount}>{money(row.amount)}</InspectValue></td>
-                        <td className="num">{row.shareOfProfit == null ? '—' : `${Math.round(row.shareOfProfit * 100)}%`}</td>
-                        <td className="num">{pct(row.onInvested, 2)}</td>
+                        <td className="num">{SOURCES[row.label]
+                          ? <InspectValue bind={D(SOURCES[row.label], row.label)} value={row.amount}>{money(row.amount)}</InspectValue>
+                          : <Derived name={row.label} how={() => sourceHow(row, money(row.amount))}>{money(row.amount)}</Derived>}</td>
+                        <td className="num">{row.shareOfProfit == null ? '—' : <Derived name={`${row.label} share of profit`} how={() => sourceHow(row, `${Math.round((row.shareOfProfit as number) * 100)}%`)}>{`${Math.round(row.shareOfProfit * 100)}%`}</Derived>}</td>
+                        <td className="num"><Derived name={`${row.label} on invested`} how={() => sourceHow(row, pct(row.onInvested, 2))}>{pct(row.onInvested, 2)}</Derived></td>
                       </tr>
                     ))}
                   </tbody>

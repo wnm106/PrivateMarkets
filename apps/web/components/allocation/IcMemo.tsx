@@ -12,6 +12,7 @@ import {
 import { domainHref } from '@/lib/domain-routes';
 import { usePublishTab } from '@/lib/view-context';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { Derived } from '@/components/detail/DerivedValue';
 import { AttributeValueInput, listDisplayLabel, useAttributeListOptions } from '@/components/forms/AttributeValueInput';
 import {
   couponYield,
@@ -602,8 +603,14 @@ export function IcMemo({
                 );
               })}
               <tr className="total">
-                <td>Total sources</td><td className="num">{plain(sourceTotal)}</td>
-                <td>Total uses</td><td className="num">{plain(useTotal)}</td>
+                <td>Total sources</td><td className="num"><Derived name="Total sources" how={() => ({
+                  title: 'Total sources', value: plain(sourceTotal), formula: 'Every source amount, added up ($M).',
+                  rows: sources.map((item) => ({ label: item.label, value: plain(item.amount), bind: { entityId: item.id, entityName: item.label, domainCode: 'DEAL_CAPITAL_ITEM', code: 'CAPITAL_AMOUNT', name: 'Amount' } })),
+                })}>{plain(sourceTotal)}</Derived></td>
+                <td>Total uses</td><td className="num"><Derived name="Total uses" how={() => ({
+                  title: 'Total uses', value: plain(useTotal), formula: 'Every use amount, added up ($M).',
+                  rows: uses.map((item) => ({ label: item.label, value: plain(item.amount), bind: { entityId: item.id, entityName: item.label, domainCode: 'DEAL_CAPITAL_ITEM', code: 'CAPITAL_AMOUNT', name: 'Amount' } })),
+                })}>{plain(useTotal)}</Derived></td>
               </tr>
             </tbody>
           </table>
@@ -780,20 +787,38 @@ export function IcMemo({
                   {(preview?.tranches || []).map((tranche) => {
                     const cell = row.cells.find((item) => item.trancheId === tranche.id);
                     const show = cell && cell.eligible && cell.amount >= 1;
-                    return <td key={tranche.id} className="num">{show ? plain(cell.amount, 2) : '—'}</td>;
+                    return <td key={tranche.id} className="num">{show ? <Derived name={`${row.fundName} allocation`} how={() => ({
+                      title: `${row.fundName}, ${tranche.label || tranche.name}`, value: plain(cell.amount, 2),
+                      formula: 'The amount the Allocation tab places in this tranche for the portfolio, with any change not yet committed ($M).',
+                      rows: [{ label: 'Portfolio total', value: plain(row.total, 2) }],
+                    })}>{plain(cell.amount, 2)}</Derived> : '—'}</td>;
                   })}
-                  <td className="num">{plain(row.total, 2)}</td>
-                  <td className="num">{allocTotal ? `${(row.total / allocTotal * 100).toFixed(1)}%` : '—'}</td>
+                  <td className="num"><Derived name={`${row.fundName} total`} how={() => ({
+                    title: `${row.fundName}, total`, value: plain(row.total, 2), formula: "The portfolio's amount in each tranche, added up ($M).",
+                    rows: (preview?.tranches || []).map((tranche) => ({ label: tranche.label || tranche.name, value: plain(row.cells.find((item) => item.trancheId === tranche.id)?.amount || 0, 2) })),
+                  })}>{plain(row.total, 2)}</Derived></td>
+                  <td className="num">{allocTotal ? <Derived name={`${row.fundName} share`} how={() => ({
+                    title: `${row.fundName}, share of hold`, value: `${(row.total / allocTotal * 100).toFixed(1)}%`,
+                    formula: `The portfolio's total over everything allocated, ${plain(allocTotal, 2)}.`,
+                    rows: [{ label: 'Portfolio total', value: plain(row.total, 2) }, { label: 'Allocated', value: plain(allocTotal, 2) }],
+                  })}>{`${(row.total / allocTotal * 100).toFixed(1)}%`}</Derived> : '—'}</td>
                 </tr>
               ))}
               <tr className="total">
                 <td>Total</td>
                 {(preview?.tranches || []).map((tranche) => {
                   const amount = placed.reduce((total, row) => total + (row.cells.find((cell) => cell.trancheId === tranche.id && cell.eligible)?.amount || 0), 0);
-                  return <td key={tranche.id} className="num">{plain(amount, 2)}</td>;
+                  return <td key={tranche.id} className="num"><Derived name={`${tranche.name} total`} how={() => ({
+                    title: `${tranche.label || tranche.name}, total`, value: plain(amount, 2), formula: "Each portfolio's amount in the tranche, added up ($M).",
+                    rows: placed.slice(0, 12).map((row) => ({ label: row.fundName, value: plain(row.cells.find((cell) => cell.trancheId === tranche.id && cell.eligible)?.amount || 0, 2) })),
+                    more: Math.max(0, placed.length - 12),
+                  })}>{plain(amount, 2)}</Derived></td>;
                 })}
-                <td className="num">{plain(placed.reduce((total, row) => total + row.total, 0), 2)}</td>
-                <td className="num">100.0%</td>
+                <td className="num"><Derived name="Total allocated" how={() => ({
+                  title: 'Total allocated', value: plain(placed.reduce((total, row) => total + row.total, 0), 2), formula: "Every portfolio's total, added up ($M).",
+                  rows: placed.slice(0, 12).map((row) => ({ label: row.fundName, value: plain(row.total, 2) })), more: Math.max(0, placed.length - 12),
+                })}>{plain(placed.reduce((total, row) => total + row.total, 0), 2)}</Derived></td>
+                <td className="num"><Derived name="Share of hold" how={() => ({ title: 'Share of hold', value: '100.0%', formula: "Every portfolio's share of the allocated hold, added up." })}>100.0%</Derived></td>
               </tr>
             </tbody>
           </table>
@@ -802,7 +827,7 @@ export function IcMemo({
               ? 'The allocation includes manual adjustments.'
               : 'The allocation follows the system rules with no manual adjustments.'}
             {' '}
-            <button type="button" className="btn btn-sm" onClick={onOpenCapital}>Open the Capital structure tab</button>
+            <button type="button" className="btn btn-sm" onClick={onOpenCapital}>Open the Allocation tab</button>
             {' '}to review or change it.
           </p>
         </section>
@@ -996,7 +1021,7 @@ function AttrRead({
   children: ReactNode;
 }) {
   return (
-    <span className="attr-inspectable" title="Right-click to view sources" onContextMenu={(event) => onOpen(event, bind, value)}>
+    <span className="attr-inspectable" data-attr={bind.code} title="Right-click to view sources" onContextMenu={(event) => onOpen(event, bind, value)}>
       {children}
     </span>
   );
@@ -1048,7 +1073,7 @@ function AttrField({
 
   if (!editing) {
     return (
-      <button type="button" className="field-edit attr-inspectable" title="Right-click to view sources" onClick={begin} onContextMenu={open}>
+      <button type="button" className="field-edit attr-inspectable" data-attr={bind.code} title="Right-click to view sources" onClick={begin} onContextMenu={open}>
         {shown}
       </button>
     );

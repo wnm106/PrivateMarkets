@@ -9,6 +9,7 @@ import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 
 /** What the Closing tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const CLOSING_TAB = {
@@ -54,7 +55,7 @@ const FUNDING_STATUS: Record<string, string> = {
 };
 
 const LINK_TAB: Record<string, string> = {
-  CAPITAL: 'Capital structure',
+  CAPITAL: 'Allocation',
   COMPLIANCE: 'Compliance',
   FUNDING: 'Funding',
 };
@@ -330,6 +331,19 @@ export function DealClosing({
     },
   });
 
+  const conditionRows = (pick: (row: (typeof conditions)[number]) => boolean) => conditions.filter(pick).slice(0, 12).map((row) => ({
+    label: row.title,
+    sub: row.due ? `Due ${formatDay(row.due)}` : undefined,
+    value: named(row.status, CONDITION_STATUS),
+    bind: attrBind(row.id, 'CLOSING_CONDITION', 'CONDITION_STATUS', 'Status', row.title),
+  }));
+  const countHow = (title: string, value: string, formula: string, pick: (row: (typeof conditions)[number]) => boolean): Derivation => ({
+    title, value, formula, rows: conditionRows(pick), more: Math.max(0, conditions.filter(pick).length - 12),
+  });
+  const fundingHow = (title: string, value: string, formula: string, pick: (row: (typeof flows)[number]) => number): Derivation => ({
+    title, value, formula, rows: flows.map((row) => ({ label: row.fundName, value: plain(pick(row)) })),
+  });
+
   return (
     <div className="da">
       <section className="da-sec">
@@ -350,22 +364,22 @@ export function DealClosing({
             </div>
             <div className="da-fact">
               <span>Conditions complete</span>
-              <strong>{complete} of {conditions.length}</strong>
-              <small>{conditions.length ? `${Math.round(complete / conditions.length * 100)}%` : '—'}</small>
+              <strong><Derived name="Conditions complete" how={() => countHow('Conditions complete', `${complete} of ${conditions.length}`, 'Closing conditions satisfied or waived, out of every condition on the deal.', (row) => settled(row.status))}>{complete} of {conditions.length}</Derived></strong>
+              <small>{conditions.length ? <Derived name="Share complete" how={() => countHow('Share complete', `${Math.round(complete / conditions.length * 100)}%`, `${complete} of ${conditions.length} conditions are satisfied or waived.`, (row) => settled(row.status))}>{`${Math.round(complete / conditions.length * 100)}%`}</Derived> : '—'}</small>
             </div>
             <div className="da-fact">
               <span>Overdue</span>
-              <strong>{overdue}</strong>
+              <strong><Derived name="Overdue" how={() => countHow('Overdue', String(overdue), `Open conditions whose due date is before ${formatDay(asOfDate)}.`, (row) => Boolean(row.due) && !settled(row.status) && daysBetween(asOfDate, row.due as string) > 0)}>{overdue}</Derived></strong>
               <small>{overdue ? 'Past due' : 'None'}</small>
             </div>
             <div className="da-fact">
               <span>Blocked</span>
-              <strong>{blocked}</strong>
+              <strong><Derived name="Blocked" how={() => countHow('Blocked', String(blocked), 'Conditions marked blocked.', (row) => row.status === 'BLOCKED')}>{blocked}</Derived></strong>
               <small>{blocked ? 'Needs a decision' : 'None'}</small>
             </div>
             <div className="da-fact">
               <span>Funds flow</span>
-              <strong>{millions(funded)}</strong>
+              <strong><Derived name="Funded at close" how={() => fundingHow('Funded at close', millions(funded), 'Cash, leverage line and capital call planned for each fund, added up.', (row) => row.cash + row.line + row.call)}>{millions(funded)}</Derived></strong>
               <small>{flowStatus ? FUNDING_STATUS[flowStatus] || flowStatus : '—'}</small>
             </div>
           </div>
@@ -464,7 +478,14 @@ export function DealClosing({
                         ? <Link href={`${domainHref('FUND')}/${row.fundId}`}>{row.fundName}</Link>
                         : row.fundName}
                     </td>
-                    <td className="num">{plain(row.cash + row.line + row.call)}</td>
+                    <td className="num"><Derived name={`${row.fundName} funded`} how={() => ({
+                      title: `${row.fundName}, funded at close`, value: plain(row.cash + row.line + row.call), formula: 'Cash, leverage line and capital call, added up.',
+                      rows: [
+                        { label: 'Cash', value: plain(row.cash), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CASH_AMOUNT', 'Cash', row.fundName) },
+                        { label: 'Leverage line', value: plain(row.line), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_LINE_AMOUNT', 'Leverage Line', row.fundName) },
+                        { label: 'Capital call', value: plain(row.call), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CALL_AMOUNT', 'Capital Call', row.fundName) },
+                      ],
+                    })}>{plain(row.cash + row.line + row.call)}</Derived></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CASH_AMOUNT', 'Cash', row.fundName)} value={row.cash}>{plain(row.cash)}</InspectValue></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_LINE_AMOUNT', 'Leverage Line', row.fundName)} value={row.line}>{plain(row.line)}</InspectValue></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CALL_AMOUNT', 'Capital Call', row.fundName)} value={row.call}>{plain(row.call)}</InspectValue></td>
@@ -475,10 +496,10 @@ export function DealClosing({
               <tfoot>
                 <tr>
                   <td>Total</td>
-                  <td className="num">{plain(funded)}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.cash, 0))}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.line, 0))}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.call, 0))}</td>
+                  <td className="num"><Derived name="Funded at close" how={() => fundingHow('Funded at close', plain(funded), "Every fund's funding at close, added up.", (row) => row.cash + row.line + row.call)}>{plain(funded)}</Derived></td>
+                  <td className="num"><Derived name="Cash" how={() => fundingHow('Cash', plain(flows.reduce((sum, row) => sum + row.cash, 0)), "Every fund's cash, added up.", (row) => row.cash)}>{plain(flows.reduce((sum, row) => sum + row.cash, 0))}</Derived></td>
+                  <td className="num"><Derived name="Leverage line" how={() => fundingHow('Leverage line', plain(flows.reduce((sum, row) => sum + row.line, 0)), "Every fund's leverage line draw, added up.", (row) => row.line)}>{plain(flows.reduce((sum, row) => sum + row.line, 0))}</Derived></td>
+                  <td className="num"><Derived name="Capital call" how={() => fundingHow('Capital call', plain(flows.reduce((sum, row) => sum + row.call, 0)), "Every fund's capital call, added up.", (row) => row.call)}>{plain(flows.reduce((sum, row) => sum + row.call, 0))}</Derived></td>
                   <td>{closeDate ? `Wire date ${formatDay(closeDate)}` : ''}</td>
                 </tr>
               </tfoot>

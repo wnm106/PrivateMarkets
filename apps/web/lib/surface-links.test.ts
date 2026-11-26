@@ -40,9 +40,11 @@ describe('surface nav links', () => {
     assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
   });
 
-  it('shows every surface to a tenant admin', () => {
-    const links = surfaceNavLinks([deal, fund], { clientCode: null, permissions: [], isTenantAdmin: true });
-    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline', 'fund-index']);
+  it('hides a surface limited to another client from a tenant admin', () => {
+    const links = surfaceNavLinks([deal, fund], { clientCode: 'OTHER', permissions: [], isTenantAdmin: true });
+    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
+    const noClient = surfaceNavLinks([deal, fund], { clientCode: null, permissions: [], isTenantAdmin: true });
+    assert.deepEqual(noClient.map((link) => link.code), ['deal-pipeline']);
   });
 
   it('takes replaced pages out of tools', () => {

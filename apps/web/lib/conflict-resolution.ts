@@ -12,6 +12,21 @@ export interface ConflictRow {
   sourceCode: string;
   sourceName: string;
   value: string | null;
+  /** Set when the field had an accepted variance that no longer holds. */
+  resolvedAt?: string | null;
+  resolvedValue?: string | null;
+  resolutionNote?: string | null;
+  /** This source's value differs from the one accepted, so it reopened the field. */
+  newSinceResolved?: boolean | null;
+}
+
+/** An accepted variance on a field that something has since changed. */
+export interface ReopenedResolution {
+  resolvedAt: string;
+  resolvedValue: string | null;
+  note: string | null;
+  /** The sources whose value differs from the one accepted. */
+  changedSources: string[];
 }
 
 export interface SourceCandidate {
@@ -43,6 +58,7 @@ export interface ResolutionField {
   currentValue: string | null;
   rule: string | null;
   candidates: SourceCandidate[];
+  reopened?: ReopenedResolution | null;
 }
 
 export interface ConflictEntity {
@@ -89,15 +105,29 @@ function candidateFrom(source: string, sourceName: string, value: string | null 
   return { source, sourceName, value: text, receivedAt, precedenceRank, golden };
 }
 
+/** What reopened an accepted variance, from the field's score rows. */
+function reopenedFrom(rows: readonly ConflictRow[]): ReopenedResolution | null {
+  const resolved = rows.find((row) => row.resolvedAt);
+  if (!resolved?.resolvedAt) return null;
+  return {
+    resolvedAt: resolved.resolvedAt,
+    resolvedValue: resolved.resolvedValue ?? null,
+    note: resolved.resolutionNote ?? null,
+    changedSources: rows.filter((row) => row.newSinceResolved).map((row) => row.sourceName || row.sourceCode),
+  };
+}
+
 /**
- * The attributes to resolve for one record. A field is included when another
- * active value disagrees with the golden source. Lineage supplies every source;
- * the score rows fill a field the lineage has not loaded.
+ * The attributes to resolve for one record: the fields the consensus score lists
+ * for it, so a field whose variance was accepted stays off. Lineage supplies every
+ * source; the score rows fill a field the lineage has not loaded.
  */
 export function fieldsForEntity(lineage: readonly LineageField[], conflicts: readonly ConflictRow[]): ResolutionField[] {
   const byCode = new Map<string, ResolutionField>();
+  const listed = new Set(conflicts.map((row) => row.attributeCode));
 
   for (const field of lineage) {
+    if (!listed.has(field.attributeCode)) continue;
     const populated = field.competingValues
       .map((row, index) => candidateFrom(row.source, row.sourceName, row.value, row.receivedAt ?? null, row.precedenceRank, index === 0))
       .filter((row): row is SourceCandidate => row != null);
@@ -135,6 +165,10 @@ export function fieldsForEntity(lineage: readonly LineageField[], conflicts: rea
       rule: null,
       candidates: [golden, other],
     });
+  }
+
+  for (const field of byCode.values()) {
+    field.reopened = reopenedFrom(conflicts.filter((row) => row.attributeCode === field.attributeCode));
   }
 
   return [...byCode.values()].sort((a, b) => a.attributeName.localeCompare(b.attributeName));

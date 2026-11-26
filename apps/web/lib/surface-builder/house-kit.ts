@@ -143,7 +143,7 @@ export const HOUSE_EXAMPLE = `<div class="da">
       <p>Allocated $153.6M of $240.0M</p>
     </div>
   </header>
-  <div class="da-tabs" role="tablist"><button class="on">Capital structure</button><button>Compliance</button><button>Syndicate</button><button>Funding</button></div>
+  <div class="da-tabs" role="tablist"><button class="on">Allocation</button><button>Capital structure</button><button>Compliance</button><button>Syndicate</button><button>Funding</button></div>
   <section class="da-sec">
     <div class="da-sechead"><h2>Allocation by portfolio</h2></div>
     <div class="da-main">

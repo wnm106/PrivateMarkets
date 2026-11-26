@@ -4,16 +4,25 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserSessionIsActive } from '@/lib/auth-token';
-import { graphqlClient, ME_QUERY } from '@/lib/graphql';
+import {
+  CLIENTS_QUERY,
+  graphqlClient,
+  ME_QUERY,
+  START_IMPERSONATION_MUTATION,
+  STOP_IMPERSONATION_MUTATION,
+} from '@/lib/graphql';
 import { loginPath } from '@/lib/safe-next-path';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
+import { switchableClients, workingClient, type ClientRef } from '@/lib/working-client';
+import { ChatGlyph } from './ChatIcon';
 
 interface MeData {
   id: string;
   email: string | null;
   displayName: string | null;
   isTenantAdmin: boolean;
-  clients: { id: string; clientName: string }[];
+  clients: ClientRef[];
+  impersonating: { clientId: string; clientName: string | null } | null;
 }
 
 export function initialsFor(name: string | null | undefined, email: string | null | undefined) {
@@ -64,6 +73,10 @@ export function UserMenu({
   const [me, setMe] = useState<MeData | null>(null);
   const [pending, setPending] = useState(true);
   const [open, setOpen] = useState(false);
+  // Every client, for platform staff, who reach a client through support mode.
+  const [staffClients, setStaffClients] = useState<ClientRef[] | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -110,6 +123,39 @@ export function UserMenu({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [open, handleClickOutside]);
 
+  const isStaff = me?.isTenantAdmin === true;
+  useEffect(() => {
+    if (!open || !isStaff || staffClients) return;
+    let cancelled = false;
+    void graphqlClient
+      .query(CLIENTS_QUERY, {}, { requestPolicy: 'network-only' })
+      .toPromise()
+      .then((result) => {
+        if (!cancelled) setStaffClients(switchableClients(result.data?.clients ?? []));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isStaff, staffClients]);
+
+  // Support mode is the one way to change client today: start it for another
+  // client, or leave it. Either changes what every query returns, so reload.
+  const switchClient = async (clientId: string | null) => {
+    setSwitching(true);
+    setSwitchError(null);
+    const result = clientId
+      ? await graphqlClient.mutation(START_IMPERSONATION_MUTATION, { clientId, reason: 'support' }).toPromise()
+      : await graphqlClient.mutation(STOP_IMPERSONATION_MUTATION, {}).toPromise();
+    const answer = clientId ? result.data?.startImpersonation : result.data?.stopImpersonation;
+    const message = answer?.errors?.[0]?.message || result.error?.message;
+    if (message || !answer?.success) {
+      setSwitchError(message || 'The client could not be changed.');
+      setSwitching(false);
+      return;
+    }
+    window.location.reload();
+  };
+
   if (!me) {
     if (pending) {
       return (
@@ -131,6 +177,8 @@ export function UserMenu({
   }
 
   const label = me.displayName || me.email || 'Account';
+  const working = workingClient(me);
+  const clientLine = working.supportMode ? `${working.label} (support mode)` : working.label;
   const itemStyle: React.CSSProperties = {
     display: 'block',
     width: '100%',
@@ -159,7 +207,7 @@ export function UserMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={label}
+        title={`${label} - ${clientLine}`}
       >
         <div className="avatar">{initialsFor(me.displayName, me.email)}</div>
         {showLabel && (
@@ -168,6 +216,7 @@ export function UserMenu({
             {variant === 'sidebar' && me.email && me.displayName && (
               <span className="user-chip-email">{me.email}</span>
             )}
+            <span className={`user-chip-client${working.supportMode ? ' is-support' : ''}`}>{clientLine}</span>
           </span>
         )}
       </button>
@@ -194,6 +243,49 @@ export function UserMenu({
             {me.isTenantAdmin && (
               <div style={{ color: 'var(--accent)', fontSize: '11px', marginTop: '4px' }}>tapestr.ai tenant admin</div>
             )}
+          </div>
+          <div className="user-menu-client">
+            <div className="user-menu-client-head">
+              <span>Client</span>
+              {working.supportMode && <span className="user-menu-client-tag">Support mode</span>}
+            </div>
+            {isStaff ? (
+              <>
+                <div className="user-menu-client-list" role="group" aria-label="Change client">
+                  {staffClients === null && <div className="user-menu-client-note">Loading clients...</div>}
+                  {(staffClients || []).map((client) => {
+                    const current = working.supportMode && working.clientId === client.id;
+                    return (
+                      <button
+                        key={client.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={current}
+                        className={`user-menu-client-item${current ? ' is-current' : ''}`}
+                        disabled={switching || current}
+                        onClick={() => { void switchClient(client.id); }}
+                      >
+                        <span className="user-menu-client-name">{client.clientName}</span>
+                        {current && <ChatGlyph name="check" size={14} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                {working.supportMode && (
+                  <button
+                    type="button"
+                    className="user-menu-client-item user-menu-client-leave"
+                    disabled={switching}
+                    onClick={() => { void switchClient(null); }}
+                  >
+                    Leave support mode
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="user-menu-client-note">{working.label}</div>
+            )}
+            {switchError && <div className="user-menu-client-error" role="alert">{switchError}</div>}
           </div>
           <Link href="/profile" onClick={() => setOpen(false)} style={itemStyle}>
             Manage profile

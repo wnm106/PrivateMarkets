@@ -29,7 +29,7 @@
 --
 -- The deal record (surface DEAL_PIPELINE) gets two tabs that appear only on a deal with
 -- collateral, each with a variant per collateral type: Collateral (panel collateral) and
--- Borrowing base (panel borrowingBase).
+-- Borrowing base (panel borrowingBase). Its Financials tab is off on an asset-based finance deal.
 
 DO $$
 DECLARE
@@ -1253,27 +1253,27 @@ BEGIN
       AND r.system_from > TIMESTAMPTZ '2026-10-31 00:00:00+00';
 
     -- ---------- borrowing base rules ----------
-    -- Composite rules (logic composite_ratio) add up terms over the deal's collateral: a path
-    -- from the deal to its pool, a filter, and a sign. A term with sign 0 is shown, not counted.
+    -- Composite rules add up amounts over the deal's collateral. Each amount is a measure line
+    -- (below): a path from the deal to its pool, filters, and a sign.
     CREATE TEMP TABLE t_rule (
         rule_code text, rule_name text, category text, collateral text, description text,
         base_attr text, group_attr text, unit text, direction text, soft numeric, hard numeric,
         soft_factor numeric, rule_meta jsonb, version_meta jsonb) ON COMMIT DROP;
     INSERT INTO t_rule VALUES
-        ('EQL_BORROWING_BASE', 'Equipment Borrowing Base', 'COVERAGE', 'COLLATERAL_EQUIPMENT_LEASE', 'Loans outstanding over net eligible leases, at most the deal''s advance rate. Eligible leases are no more than 60 days past due, have at least 6 months left and are not to a CCC or unrated lessee. Technology equipment over 8% and equipment 10 or more years old over 5% of eligible leases are excess and not advanced against. The borrowing base is net eligible leases times the advance rate. Watch within 5% of the rate.', 'EQL_DISCOUNTED_BALANCE', NULL, 'PERCENTAGE', 'MAX', NULL, NULL, 0.95, '{"family":"BORROWING_BASE","borrowing_base":"ADVANCE_RATE","group_label":"Borrowing base"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Loans outstanding","kind":"VALUE","attribute":"DEAL_LOANS_OUTSTANDING","required":true}],"denominator_terms":[{"label":"Lease pool, every lease","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"sign":0,"memo":true},{"label":"Eligible leases","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"}]},{"label":"Technology equipment over 8% of eligible","kind":"EXCESS_OVER_PCT","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"},{"attribute":"EQL_EQUIPMENT_TYPE","op":"equals","value":"Technology"}],"total_where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"}],"pct":8,"sign":-1},{"label":"Equipment 10 or more years old over 5% of eligible","kind":"EXCESS_OVER_PCT","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"},{"attribute":"EQL_EQUIPMENT_AGE","op":"gte","value":"10"}],"total_where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"}],"pct":5,"sign":-1}],"limit_term":{"label":"Advance rate","kind":"VALUE","attribute":"DEAL_ADVANCE_RATE"}}'::jsonb),
-        ('EQL_ADVANCE_OVER_OLV', 'Advances over Liquidation Value', 'COVERAGE', 'COLLATERAL_EQUIPMENT_LEASE', 'Loans outstanding over the orderly liquidation value of the eligible leases'' equipment. At most 100%; watch above 95%.', 'EQL_OLV', NULL, 'PERCENTAGE', 'MAX', 95, 100, NULL, '{"family":"BORROWING_BASE","group_label":"Coverage"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Loans outstanding","kind":"VALUE","attribute":"DEAL_LOANS_OUTSTANDING","required":true}],"denominator_terms":[{"label":"Liquidation value of eligible leases","kind":"SUM","attribute":"EQL_OLV","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"lte","value":"60"},{"attribute":"EQL_REMAINING_TERM","op":"gte","value":"6"},{"attribute":"EQL_LESSEE_RATING","op":"not_equals","value":"CCC / Unrated"}]}]}'::jsonb),
+        ('EQL_BORROWING_BASE', 'Equipment Borrowing Base', 'COVERAGE', 'COLLATERAL_EQUIPMENT_LEASE', 'Loans outstanding over net eligible leases, at most the deal''s advance rate. Eligible leases are no more than 60 days past due, have at least 6 months left and are not to a CCC or unrated lessee. Technology equipment over 8% and equipment 10 or more years old over 5% of eligible leases are excess and not advanced against. The borrowing base is net eligible leases times the advance rate. Watch within 5% of the rate.', 'DEAL_LOANS_OUTSTANDING', NULL, 'PERCENTAGE', 'MAX', NULL, NULL, 0.95, '{"family":"BORROWING_BASE","borrowing_base":"ADVANCE_RATE","group_label":"Borrowing base"}'::jsonb, '{}'::jsonb),
+        ('EQL_ADVANCE_OVER_OLV', 'Advances over Liquidation Value', 'COVERAGE', 'COLLATERAL_EQUIPMENT_LEASE', 'Loans outstanding over the orderly liquidation value of the eligible leases'' equipment. At most 100%; watch above 95%.', 'DEAL_LOANS_OUTSTANDING', NULL, 'PERCENTAGE', 'MAX', 95, 100, NULL, '{"family":"BORROWING_BASE","group_label":"Coverage"}'::jsonb, '{}'::jsonb),
         ('EQL_SINGLE_LESSEE', 'Single Lessee Concentration', 'CONCENTRATION', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of each lessee''s leases over the whole lease pool. At most 15%; watch above 12%.', 'EQL_DISCOUNTED_BALANCE', 'EQL_LESSEE', 'PERCENTAGE', 'MAX', 12, 15, NULL, '{"family":"BORROWING_BASE","group_label":"Lessee"}'::jsonb, '{"path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]}'::jsonb),
         ('EQL_EQUIPMENT_TYPE', 'Equipment Type Concentration', 'CONCENTRATION', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of each equipment type over the whole lease pool. At most 30%; watch above 25%.', 'EQL_DISCOUNTED_BALANCE', 'EQL_EQUIPMENT_TYPE', 'PERCENTAGE', 'MAX', 25, 30, NULL, '{"family":"BORROWING_BASE","group_label":"Equipment type"}'::jsonb, '{"path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]}'::jsonb),
-        ('EQL_DELINQUENT', 'Delinquent Leases', 'COLLATERAL_QUALITY', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of leases more than 30 days past due over the whole lease pool. At most 12%; watch above 10%.', 'EQL_DISCOUNTED_BALANCE', NULL, 'PERCENTAGE', 'MAX', 10, 12, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Leases more than 30 days past due","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_DAYS_PAST_DUE","op":"gt","value":"30"}]}],"denominator_terms":[{"label":"Lease pool","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('EQL_LOW_RATED', 'Lessees Rated B or Below', 'CONCENTRATION', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of leases to lessees rated B, CCC or unrated over the whole lease pool. At most 40%; watch above 35%.', 'EQL_DISCOUNTED_BALANCE', NULL, 'PERCENTAGE', 'MAX', 35, 40, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Leases to lessees rated B or below","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"EQL_LESSEE_RATING","op":"in","value":["B","CCC / Unrated"]}]}],"denominator_terms":[{"label":"Lease pool","kind":"SUM","attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('EQL_WA_REMAINING_TERM', 'Weighted Average Remaining Term', 'COLLATERAL_QUALITY', 'COLLATERAL_EQUIPMENT_LEASE', 'Months of lease payments left, weighted by discounted balance. At least 24 months; watch under 30.', 'EQL_DISCOUNTED_BALANCE', NULL, 'RATIO', 'MIN', 30, 24, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality","value_format":"MONTHS"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Weighted average remaining term","kind":"WAVG","attribute":"EQL_REMAINING_TERM","weight_attribute":"EQL_DISCOUNTED_BALANCE","path":[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('RCV_BORROWING_BASE', 'Receivables Borrowing Base', 'COVERAGE', 'COLLATERAL_RECEIVABLE_POOL', 'Loans outstanding over net eligible receivables, at most the deal''s advance rate. Eligible pools have a weighted average FICO of 620 or more; loans 30 or more days past due are taken out, and point-of-sale loans over 25% of eligible principal are excess. The borrowing base is net eligible receivables times the advance rate. Watch within 5% of the rate.', 'RCV_PRINCIPAL_BALANCE', NULL, 'PERCENTAGE', 'MAX', NULL, NULL, 0.95, '{"family":"BORROWING_BASE","borrowing_base":"ADVANCE_RATE","group_label":"Borrowing base"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Loans outstanding","kind":"VALUE","attribute":"DEAL_LOANS_OUTSTANDING","required":true}],"denominator_terms":[{"label":"Receivable pools, every pool","kind":"SUM","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}],"sign":0,"memo":true},{"label":"Eligible pools","kind":"SUM","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"RCV_WA_FICO","op":"gte","value":"620"}]},{"label":"Less loans 30+ days past due","kind":"SUM","attribute":"RCV_DPD30_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"RCV_WA_FICO","op":"gte","value":"620"}],"sign":-1},{"label":"Point of sale over 25% of eligible","kind":"EXCESS_OVER_PCT","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}],"where":[{"attribute":"RCV_WA_FICO","op":"gte","value":"620"},{"attribute":"RCV_PRODUCT","op":"equals","value":"Point of sale"}],"total_where":[{"attribute":"RCV_WA_FICO","op":"gte","value":"620"}],"pct":25,"sign":-1}],"limit_term":{"label":"Advance rate","kind":"VALUE","attribute":"DEAL_ADVANCE_RATE"}}'::jsonb),
+        ('EQL_DELINQUENT', 'Delinquent Leases', 'COLLATERAL_QUALITY', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of leases more than 30 days past due over the whole lease pool. At most 12%; watch above 10%.', 'EQL_DISCOUNTED_BALANCE', NULL, 'PERCENTAGE', 'MAX', 10, 12, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb),
+        ('EQL_LOW_RATED', 'Lessees Rated B or Below', 'CONCENTRATION', 'COLLATERAL_EQUIPMENT_LEASE', 'Discounted balance of leases to lessees rated B, CCC or unrated over the whole lease pool. At most 40%; watch above 35%.', 'EQL_DISCOUNTED_BALANCE', NULL, 'PERCENTAGE', 'MAX', 35, 40, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb),
+        ('EQL_WA_REMAINING_TERM', 'Weighted Average Remaining Term', 'COLLATERAL_QUALITY', 'COLLATERAL_EQUIPMENT_LEASE', 'Months of lease payments left, weighted by discounted balance. At least 24 months; watch under 30.', 'EQL_REMAINING_TERM', NULL, 'RATIO', 'MIN', 30, 24, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality","value_format":"MONTHS"}'::jsonb, '{}'::jsonb),
+        ('RCV_BORROWING_BASE', 'Receivables Borrowing Base', 'COVERAGE', 'COLLATERAL_RECEIVABLE_POOL', 'Loans outstanding over net eligible receivables, at most the deal''s advance rate. Eligible pools have a weighted average FICO of 620 or more; loans 30 or more days past due are taken out, and point-of-sale loans over 25% of eligible principal are excess. The borrowing base is net eligible receivables times the advance rate. Watch within 5% of the rate.', 'DEAL_LOANS_OUTSTANDING', NULL, 'PERCENTAGE', 'MAX', NULL, NULL, 0.95, '{"family":"BORROWING_BASE","borrowing_base":"ADVANCE_RATE","group_label":"Borrowing base"}'::jsonb, '{}'::jsonb),
         ('RCV_PRODUCT_CONCENTRATION', 'Product Concentration', 'CONCENTRATION', 'COLLATERAL_RECEIVABLE_POOL', 'Principal of each loan product over all pools. At most 40%; watch above 36%.', 'RCV_PRINCIPAL_BALANCE', 'RCV_PRODUCT', 'PERCENTAGE', 'MAX', 36, 40, NULL, '{"family":"BORROWING_BASE","group_label":"Product"}'::jsonb, '{"path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}'::jsonb),
-        ('RCV_DELINQUENCY_30', '30+ Day Delinquency', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Principal 30 or more days past due over all principal. At most 6%; watch above 5%.', 'RCV_PRINCIPAL_BALANCE', NULL, 'PERCENTAGE', 'MAX', 5, 6, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"30+ days past due","kind":"SUM","attribute":"RCV_DPD30_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}],"denominator_terms":[{"label":"Outstanding principal","kind":"SUM","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('RCV_DELINQUENCY_60', '60+ Day Delinquency', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Principal 60 or more days past due over all principal. At most 3%; watch above 2.6%.', 'RCV_PRINCIPAL_BALANCE', NULL, 'PERCENTAGE', 'MAX', 2.6, 3, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"60+ days past due","kind":"SUM","attribute":"RCV_DPD60_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}],"denominator_terms":[{"label":"Outstanding principal","kind":"SUM","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('RCV_SUBPRIME', 'Subprime Concentration', 'CONCENTRATION', 'COLLATERAL_RECEIVABLE_POOL', 'Principal to borrowers with a FICO score under 620 over all principal. At most 15%; watch above 12%.', 'RCV_PRINCIPAL_BALANCE', NULL, 'PERCENTAGE', 'MAX', 12, 15, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Subprime principal","kind":"SUM","attribute":"RCV_SUBPRIME_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}],"denominator_terms":[{"label":"Outstanding principal","kind":"SUM","attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('RCV_WA_FICO', 'Weighted Average FICO', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'FICO score at origination, weighted by principal. At least 660; watch under 670.', 'RCV_PRINCIPAL_BALANCE', NULL, 'RATIO', 'MIN', 670, 660, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality","value_format":"SCORE"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Weighted average FICO","kind":"WAVG","attribute":"RCV_WA_FICO","weight_attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}]}'::jsonb),
-        ('RCV_WA_LOSS_RATE', 'Annualized Net Loss Rate', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Net loss rate weighted by principal, in percent points. At most 8%; watch above 7%.', 'RCV_PRINCIPAL_BALANCE', NULL, 'PERCENTAGE', 'MAX', 7, 8, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{"logic":"composite_ratio","numerator_terms":[{"label":"Weighted average net loss rate","kind":"WAVG","attribute":"RCV_LOSS_RATE","weight_attribute":"RCV_PRINCIPAL_BALANCE","path":[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]}]}'::jsonb);
+        ('RCV_DELINQUENCY_30', '30+ Day Delinquency', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Principal 30 or more days past due over all principal. At most 6%; watch above 5%.', 'RCV_DPD30_BALANCE', NULL, 'PERCENTAGE', 'MAX', 5, 6, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb),
+        ('RCV_DELINQUENCY_60', '60+ Day Delinquency', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Principal 60 or more days past due over all principal. At most 3%; watch above 2.6%.', 'RCV_DPD60_BALANCE', NULL, 'PERCENTAGE', 'MAX', 2.6, 3, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb),
+        ('RCV_SUBPRIME', 'Subprime Concentration', 'CONCENTRATION', 'COLLATERAL_RECEIVABLE_POOL', 'Principal to borrowers with a FICO score under 620 over all principal. At most 15%; watch above 12%.', 'RCV_SUBPRIME_BALANCE', NULL, 'PERCENTAGE', 'MAX', 12, 15, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb),
+        ('RCV_WA_FICO', 'Weighted Average FICO', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'FICO score at origination, weighted by principal. At least 660; watch under 670.', 'RCV_WA_FICO', NULL, 'RATIO', 'MIN', 670, 660, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality","value_format":"SCORE"}'::jsonb, '{}'::jsonb),
+        ('RCV_WA_LOSS_RATE', 'Annualized Net Loss Rate', 'COLLATERAL_QUALITY', 'COLLATERAL_RECEIVABLE_POOL', 'Net loss rate weighted by principal, in percent points. At most 8%; watch above 7%.', 'RCV_LOSS_RATE', NULL, 'PERCENTAGE', 'MAX', 7, 8, NULL, '{"family":"BORROWING_BASE","group_label":"Pool quality"}'::jsonb, '{}'::jsonb);
     INSERT INTO compliance.rules (rule_code, rule_name, rule_category, anchor_domain_code, applies_to_all, is_active, description, client_id, metadata)
     SELECT rule_code, rule_name, category, 'DEAL', TRUE, TRUE, description, v_client, rule_meta
     FROM t_rule t
@@ -1321,6 +1321,86 @@ BEGIN
            TIMESTAMPTZ '2020-01-01 00:00:00+00'
     FROM t_rule t JOIN compliance.rules r ON r.rule_code = t.rule_code AND r.client_id = v_client
     WHERE NOT EXISTS (SELECT 1 FROM compliance.rule_versions v WHERE v.rule_id = r.id);
+
+    -- The formula of a composite rule, one measure line per amount. evaluate_rule rebuilds the
+    -- composite terms from these lines, and the rule editor shows and edits them.
+    CREATE TEMP TABLE t_line (
+        rule_code text, side text, line_order int, label text, kind text, sign int, attribute_code text,
+        path jsonb, weight_attribute_code text, pct numeric, required boolean) ON COMMIT DROP;
+    INSERT INTO t_line VALUES
+        ('EQL_BORROWING_BASE', 'NUMERATOR', 1, 'Loans outstanding', 'VALUE', 1, 'DEAL_LOANS_OUTSTANDING', '[]'::jsonb, NULL, NULL, True),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 1, 'Eligible leases', 'SUM', 1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'Technology equipment over 8% of eligible', 'EXCESS_OVER_PCT', -1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, 8, False),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'Equipment 10 or more years old over 5% of eligible', 'EXCESS_OVER_PCT', -1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, 5, False),
+        ('EQL_BORROWING_BASE', 'LIMIT', 1, 'Advance rate', 'VALUE', 1, 'DEAL_ADVANCE_RATE', '[]'::jsonb, NULL, NULL, False),
+        ('EQL_ADVANCE_OVER_OLV', 'NUMERATOR', 1, 'Loans outstanding', 'VALUE', 1, 'DEAL_LOANS_OUTSTANDING', '[]'::jsonb, NULL, NULL, True),
+        ('EQL_ADVANCE_OVER_OLV', 'DENOMINATOR', 1, 'Liquidation value of eligible leases', 'SUM', 1, 'EQL_OLV', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_DELINQUENT', 'NUMERATOR', 1, 'Leases more than 30 days past due', 'SUM', 1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_DELINQUENT', 'DENOMINATOR', 1, 'Lease pool', 'SUM', 1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_LOW_RATED', 'NUMERATOR', 1, 'Leases to lessees rated B or below', 'SUM', 1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_LOW_RATED', 'DENOMINATOR', 1, 'Lease pool', 'SUM', 1, 'EQL_DISCOUNTED_BALANCE', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('EQL_WA_REMAINING_TERM', 'NUMERATOR', 1, 'Weighted average remaining term', 'WAVG', 1, 'EQL_REMAINING_TERM', '[{"relationship_code":"EQUIPMENT_LEASE_DEAL","direction":"UP","recursive":false}]'::jsonb, 'EQL_DISCOUNTED_BALANCE', NULL, False),
+        ('RCV_BORROWING_BASE', 'NUMERATOR', 1, 'Loans outstanding', 'VALUE', 1, 'DEAL_LOANS_OUTSTANDING', '[]'::jsonb, NULL, NULL, True),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 1, 'Eligible pools', 'SUM', 1, 'RCV_PRINCIPAL_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 2, 'Less loans 30+ days past due', 'SUM', -1, 'RCV_DPD30_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 3, 'Point of sale over 25% of eligible', 'EXCESS_OVER_PCT', -1, 'RCV_PRINCIPAL_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, 25, False),
+        ('RCV_BORROWING_BASE', 'LIMIT', 1, 'Advance rate', 'VALUE', 1, 'DEAL_ADVANCE_RATE', '[]'::jsonb, NULL, NULL, False),
+        ('RCV_DELINQUENCY_30', 'NUMERATOR', 1, '30+ days past due', 'SUM', 1, 'RCV_DPD30_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_DELINQUENCY_30', 'DENOMINATOR', 1, 'Outstanding principal', 'SUM', 1, 'RCV_PRINCIPAL_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_DELINQUENCY_60', 'NUMERATOR', 1, '60+ days past due', 'SUM', 1, 'RCV_DPD60_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_DELINQUENCY_60', 'DENOMINATOR', 1, 'Outstanding principal', 'SUM', 1, 'RCV_PRINCIPAL_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_SUBPRIME', 'NUMERATOR', 1, 'Subprime principal', 'SUM', 1, 'RCV_SUBPRIME_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_SUBPRIME', 'DENOMINATOR', 1, 'Outstanding principal', 'SUM', 1, 'RCV_PRINCIPAL_BALANCE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, NULL, NULL, False),
+        ('RCV_WA_FICO', 'NUMERATOR', 1, 'Weighted average FICO', 'WAVG', 1, 'RCV_WA_FICO', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, 'RCV_PRINCIPAL_BALANCE', NULL, False),
+        ('RCV_WA_LOSS_RATE', 'NUMERATOR', 1, 'Weighted average net loss rate', 'WAVG', 1, 'RCV_LOSS_RATE', '[{"relationship_code":"RECEIVABLE_POOL_DEAL","direction":"UP","recursive":false}]'::jsonb, 'RCV_PRINCIPAL_BALANCE', NULL, False);
+    CREATE TEMP TABLE t_line_cond (
+        rule_code text, side text, line_order int, filter_role text, condition_order int,
+        attribute_code text, operator text, value text) ON COMMIT DROP;
+    INSERT INTO t_line_cond VALUES
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 1, 'WHERE', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 1, 'WHERE', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 1, 'WHERE', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'WHERE', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'WHERE', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'WHERE', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'WHERE', 4, 'EQL_EQUIPMENT_TYPE', 'equals', 'Technology'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'TOTAL', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'TOTAL', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 2, 'TOTAL', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 4, 'EQL_EQUIPMENT_AGE', 'gte', '10'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'TOTAL', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'TOTAL', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_BORROWING_BASE', 'DENOMINATOR', 3, 'TOTAL', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_ADVANCE_OVER_OLV', 'DENOMINATOR', 1, 'WHERE', 1, 'EQL_DAYS_PAST_DUE', 'lte', '60'),
+        ('EQL_ADVANCE_OVER_OLV', 'DENOMINATOR', 1, 'WHERE', 2, 'EQL_REMAINING_TERM', 'gte', '6'),
+        ('EQL_ADVANCE_OVER_OLV', 'DENOMINATOR', 1, 'WHERE', 3, 'EQL_LESSEE_RATING', 'not_equals', 'CCC / Unrated'),
+        ('EQL_DELINQUENT', 'NUMERATOR', 1, 'WHERE', 1, 'EQL_DAYS_PAST_DUE', 'gt', '30'),
+        ('EQL_LOW_RATED', 'NUMERATOR', 1, 'WHERE', 1, 'EQL_LESSEE_RATING', 'in', '["B", "CCC / Unrated"]'),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 1, 'WHERE', 1, 'RCV_WA_FICO', 'gte', '620'),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 2, 'WHERE', 1, 'RCV_WA_FICO', 'gte', '620'),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 1, 'RCV_WA_FICO', 'gte', '620'),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 3, 'WHERE', 2, 'RCV_PRODUCT', 'equals', 'Point of sale'),
+        ('RCV_BORROWING_BASE', 'DENOMINATOR', 3, 'TOTAL', 1, 'RCV_WA_FICO', 'gte', '620');
+    DELETE FROM compliance.rule_measure_lines l
+    USING compliance.rule_versions v, compliance.rules r, t_rule t
+    WHERE l.rule_version_id = v.id AND v.rule_id = r.id AND v.version_number = 1 AND v.change_reason = 'Collateral sample seed'
+      AND r.rule_code = t.rule_code AND r.client_id = v_client;
+    INSERT INTO compliance.rule_measure_lines (
+        rule_version_id, side, line_order, label, kind, sign, attribute_code, path, weight_attribute_code, pct, required)
+    SELECT v.id, l.side, l.line_order, l.label, l.kind, l.sign, l.attribute_code, l.path, l.weight_attribute_code, l.pct, l.required
+    FROM t_line l
+    JOIN compliance.rules r ON r.rule_code = l.rule_code AND r.client_id = v_client
+    JOIN compliance.rule_versions v ON v.rule_id = r.id AND v.version_number = 1 AND v.change_reason = 'Collateral sample seed';
+    INSERT INTO compliance.rule_conditions (
+        rule_version_id, applies_to, condition_group, condition_order, attribute_code, operator, value, logic_operator, measure_line_id, filter_role)
+    SELECT v.id, 'LINE', 1, c.condition_order, c.attribute_code, c.operator, c.value, 'AND', ml.id, c.filter_role
+    FROM t_line_cond c
+    JOIN compliance.rules r ON r.rule_code = c.rule_code AND r.client_id = v_client
+    JOIN compliance.rule_versions v ON v.rule_id = r.id AND v.version_number = 1 AND v.change_reason = 'Collateral sample seed'
+    JOIN compliance.rule_measure_lines ml ON ml.rule_version_id = v.id AND ml.side = c.side AND ml.line_order = c.line_order;
 
     -- Each rule scores the deals that lend against its collateral type.
     INSERT INTO compliance.rule_conditions (rule_version_id, applies_to, condition_group, condition_order, attribute_code, operator, value, logic_operator)
@@ -1383,4 +1463,25 @@ BEGIN
         slot_id = EXCLUDED.slot_id, variant_id = EXCLUDED.variant_id, experience_id = EXCLUDED.experience_id,
         component_name = EXCLUDED.component_name, description = EXCLUDED.description, panel_key = EXCLUDED.panel_key,
         is_active = TRUE, updated_at = now();
+
+    -- An asset-based facility is underwritten on its collateral, not on the borrower's own
+    -- statements, so the Financials tab is left off it. The tab's variant needs this experience
+    -- and the tab is shown only when it qualifies, so an ABF deal does not render it at all.
+    INSERT INTO public.surface_experiences (surface_id, experience_code, experience_name, description, is_baseline, qualification_priority, display_order, applicability_rules)
+    VALUES (v_surface, 'NOT_ASSET_BASED_FINANCE', 'Not asset-based finance',
+            'A deal whose strategy is not asset-based finance. Borrower financials apply to it.', FALSE, 50, 22,
+            '{"logic":"AND","conditions":[{"attributeCode":"DEAL_STRATEGY","operator":"not_equals","value":"ASSET_BASED_FINANCE"}]}'::jsonb)
+    ON CONFLICT (surface_id, experience_code) DO UPDATE SET
+        experience_name = EXCLUDED.experience_name, description = EXCLUDED.description,
+        applicability_rules = EXCLUDED.applicability_rules, is_active = TRUE, updated_at = now();
+    INSERT INTO public.surface_variant_requirements (variant_id, experience_id)
+    SELECT v.id, e.id
+    FROM public.surface_page_slots sl
+    JOIN public.surface_page_variants v ON v.slot_id = sl.id
+    JOIN public.surface_experiences e ON e.surface_id = v_surface AND e.experience_code = 'NOT_ASSET_BASED_FINANCE'
+    WHERE sl.surface_id = v_surface AND sl.slot_code = 'FINANCIALS'
+      AND NOT EXISTS (SELECT 1 FROM public.surface_variant_requirements x WHERE x.variant_id = v.id AND x.experience_id = e.id);
+    UPDATE public.surface_page_slots SET description = 'Borrower statements. Not on an asset-based finance deal, which is underwritten on its collateral.',
+        optionality = 'when_qualified', updated_at = now()
+    WHERE surface_id = v_surface AND slot_code = 'FINANCIALS';
 END $$;

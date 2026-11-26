@@ -21,8 +21,17 @@ describe('checkSurfaceAccess', () => {
   it('rejects a surface built for a different SDK version', () => {
     assert.deepEqual(checkSurfaceAccess({ ...base, sdkVersion: 99 }, user), { allowed: false, reason: 'sdk' });
   });
-  it('lets tenant admins in regardless of client', () => {
-    const m = { ...base, clients: ['OTHER'] };
+  it('holds a tenant admin to the client list', () => {
+    const admin = { ...user, isTenantAdmin: true };
+    assert.deepEqual(checkSurfaceAccess({ ...base, clients: ['OTHER'] }, admin), { allowed: false, reason: 'client' });
+    assert.deepEqual(
+      checkSurfaceAccess({ ...base, clients: ['OTHER'] }, { ...admin, clientCode: null }),
+      { allowed: false, reason: 'client' },
+    );
+    assert.equal(checkSurfaceAccess({ ...base, clients: ['ACME'] }, admin).allowed, true);
+  });
+  it('lets a tenant admin in without the listed permissions', () => {
+    const m = { ...base, requiredPermissions: ['fund.write'] };
     assert.equal(checkSurfaceAccess(m, { ...user, isTenantAdmin: true }).allowed, true);
   });
 });

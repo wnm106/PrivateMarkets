@@ -543,6 +543,12 @@ type ConsensusConflict {
   sourceCode: String!
   sourceName: String!
   value: String
+  # Set when the field had an accepted variance that no longer holds.
+  resolvedAt: DateTime
+  resolvedValue: String
+  resolutionNote: String
+  # This source's value differs from the one accepted, so it reopened the field.
+  newSinceResolved: Boolean
 }
 
 type DataQualityDashboard {
@@ -737,6 +743,36 @@ input RecordDQDispositionInput {
 type RecordDQDispositionResult {
   success: Boolean!
   exceptionId: ID
+  errors: [MutationError!]!
+}
+
+# Accept a consensus variance: the golden value stands and the disagreeing
+# source values are acknowledged until one of them, or the golden value, changes.
+input ResolveConsensusInput {
+  entityId: ID!
+  attributeCode: String!
+  asOf: Date
+  keptValue: String!
+  reason: String
+  note: String!
+}
+
+type ResolveConsensusResult {
+  success: Boolean!
+  resolutionId: ID
+  acceptedCount: Int!
+  errors: [MutationError!]!
+}
+
+input ReopenConsensusInput {
+  entityId: ID!
+  attributeCode: String!
+  asOf: Date
+}
+
+type ReopenConsensusResult {
+  success: Boolean!
+  reopenedCount: Int!
   errors: [MutationError!]!
 }
 
@@ -2533,6 +2569,14 @@ type ImpersonationSession {
   startedAt: DateTime!
 }
 
+type ResumeClientResult {
+  success: Boolean!
+  # True when a new support session was started for the last client.
+  resumed: Boolean!
+  clientId: ID
+  errors: [MutationError!]!
+}
+
 type Me {
   id: ID!
   email: String
@@ -3340,6 +3384,10 @@ type FundInvestorRow {
   nav: Float!
   status: String!
   pastDue: Float!
+  """STATEMENT: called, unfunded, distributions and nav are from the investor's latest capital account statement. ESTIMATE: its commitment share of the fund."""
+  source: String!
+  statementDate: String
+  statementId: ID
 }
 
 type FundShare {
@@ -3458,6 +3506,261 @@ type FundSurface {
   largestInvestor: FundNamedAmount
   pastDue: FundNamedAmount
   investorCount: Int!
+  errors: [MutationError!]!
+}
+
+# The investor surface: one investor read across every fund it is in.
+
+type InvestorProfile {
+  id: ID!
+  code: String!
+  name: String!
+  typeCode: String
+  typeLabel: String
+  domicileCode: String
+  domicileLabel: String
+  taxStatusCode: String
+  taxStatusLabel: String
+  aum: Float
+  pmTargetPct: Float
+  since: String
+  kycStatusCode: String
+  kycStatusLabel: String
+  consultant: String
+  """Commitment as a percent of the investor's assets."""
+  commitmentPctOfAum: Float
+  """Profile fields with nothing recorded."""
+  gaps: [String!]!
+}
+
+type InvestorTotals {
+  investments: Int!
+  funds: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  gain: Float!
+  dpi: Float
+  rvpi: Float
+  tvpi: Float
+  netIrr: Float
+  """Why there is no IRR, when there is none."""
+  irrNote: String
+  calledPct: Float
+  """Commitment whose figures are an estimate, as a percent of all commitment."""
+  estimatedPct: Float
+  estimatedInvestments: Int!
+  pastDue: Float!
+  lastStatementDate: String
+  missingStatements: Int!
+  coInvestCommitment: Float!
+}
+
+type InvestorGroup {
+  code: String!
+  label: String!
+  investments: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  sharePct: Float
+  dpi: Float
+  tvpi: Float
+}
+
+"""One commitment of the investor to one fund vehicle."""
+type InvestorHolding {
+  commitmentId: ID!
+  commitmentName: String!
+  fundId: ID!
+  fundCode: String
+  fundName: String!
+  programId: ID
+  programName: String
+  roleCode: String
+  roleLabel: String
+  strategyCode: String
+  strategyLabel: String
+  vintage: String
+  commitmentDate: String
+  status: String
+  statusLabel: String
+  pastDue: Float
+  commitment: Float
+  called: Float
+  distributed: Float
+  nav: Float
+  unfunded: Float
+  gain: Float
+  dpi: Float
+  rvpi: Float
+  tvpi: Float
+  netIrr: Float
+  irrNote: String
+  """STATEMENT: from the capital account statement. ESTIMATE: the commitment share of the fund. NONE: no figures."""
+  source: String!
+  statementDate: String
+  statementId: ID
+  statementCount: Int!
+  missingPeriods: [String!]!
+  fundCommitments: Float
+  """Commitment over the fund's total commitments, in percent. Look-through uses it."""
+  sharePct: Float
+  ownershipPct: Float
+  fundCalled: Float
+  fundDistributed: Float
+  fundNav: Float
+  gaps: [String!]!
+}
+
+"""One capital account statement (PCAP): one investor, one fund, one period."""
+type InvestorStatement {
+  id: ID!
+  name: String!
+  fundId: ID!
+  fundName: String!
+  periodEnd: String!
+  periodLabel: String!
+  opening: Float
+  contributions: Float
+  distributions: Float
+  pnl: Float
+  mgmtFee: Float
+  carry: Float
+  other: Float
+  closing: Float
+  commitment: Float
+  contributedItd: Float
+  distributedItd: Float
+  unfunded: Float
+  ownershipPct: Float
+  rolls: Boolean
+  difference: Float
+}
+
+type InvestorQuarter {
+  periodEnd: String!
+  label: String!
+  contributions: Float!
+  distributions: Float!
+  net: Float!
+  cumulativeCalled: Float!
+  cumulativeDistributed: Float!
+  statementNav: Float
+  statements: Int!
+  estimated: Boolean!
+}
+
+type InvestorLookthroughRow {
+  positionId: ID!
+  positionName: String!
+  fundId: ID!
+  fundName: String!
+  issuerId: ID
+  issuerName: String!
+  sector: String!
+  instrument: String!
+  sharePct: Float!
+  fundFairValue: Float!
+  amount: Float!
+  pctOfTotal: Float
+}
+
+type InvestorLookthroughBar {
+  key: String!
+  label: String!
+  entityId: ID
+  amount: Float!
+  pctOfTotal: Float
+  holdings: Int!
+  funds: Int!
+}
+
+type InvestorLookthroughFund {
+  fundId: ID!
+  fundName: String!
+  roleLabel: String
+  commitment: Float
+  fundCommitments: Float
+  sharePct: Float
+  positions: Int!
+  fundFairValue: Float!
+  amount: Float!
+  fundNav: Float
+  """Holdings on file as a percent of the fund's NAV."""
+  coveragePct: Float
+  note: String
+}
+
+type InvestorLookthrough {
+  total: Float!
+  positions: Int!
+  issuers: Int!
+  funds: [InvestorLookthroughFund!]!
+  byIssuer: [InvestorLookthroughBar!]!
+  bySector: [InvestorLookthroughBar!]!
+  byInstrument: [InvestorLookthroughBar!]!
+  rows: [InvestorLookthroughRow!]!
+  """Rows left off the list because it is capped. They are in the totals."""
+  more: Int!
+}
+
+type InvestorSurface {
+  asOf: String!
+  profile: InvestorProfile!
+  totals: InvestorTotals!
+  holdings: [InvestorHolding!]!
+  byStrategy: [InvestorGroup!]!
+  byRole: [InvestorGroup!]!
+  statements: [InvestorStatement!]!
+  quarters: [InvestorQuarter!]!
+  lookthrough: InvestorLookthrough!
+}
+
+type InvestorSurfaceResult {
+  investor: InvestorSurface
+  errors: [MutationError!]!
+}
+
+type InvestorPipelineRow {
+  profile: InvestorProfile!
+  totals: InvestorTotals!
+  strategies: [InvestorGroup!]!
+  roles: [InvestorGroup!]!
+  gaps: [String!]!
+}
+
+type InvestorStrategyOption {
+  code: String!
+  label: String!
+}
+
+type InvestorPipelineTotals {
+  investors: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  tvpi: Float
+  dpi: Float
+  estimatedPct: Float
+  missingStatements: Int!
+}
+
+type InvestorPipeline {
+  asOf: String!
+  investors: [InvestorPipelineRow!]!
+  strategies: [InvestorStrategyOption!]!
+  totals: InvestorPipelineTotals!
+}
+
+type InvestorPipelineResult {
+  pipeline: InvestorPipeline
   errors: [MutationError!]!
 }
 
@@ -3681,6 +3984,10 @@ type Query {
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
   fundSurface(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): FundSurface!
+  """Every investor with its headline capital, the strategies it is in and what is missing on it."""
+  investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
+  """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
+  investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
   """Close board: every fund with a close calendar, its current close, status, breaks, and what is still open."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
@@ -4020,6 +4327,8 @@ type Mutation {
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
   recordDQDisposition(input: RecordDQDispositionInput!): RecordDQDispositionResult!
+  resolveConsensus(input: ResolveConsensusInput!): ResolveConsensusResult!
+  reopenConsensus(input: ReopenConsensusInput!): ReopenConsensusResult!
   confirmAttributeReceipt(entityId: ID!, attributeCode: String!): ConfirmAttributeReceiptResult!
   
   # Intersection mutations
@@ -4093,6 +4402,8 @@ type Mutation {
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
   startImpersonation(clientId: ID!, reason: String): MutationResult!
   stopImpersonation: MutationResult!
+  # Called once per sign-in: returns platform staff to the client whose support session ran out.
+  resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!

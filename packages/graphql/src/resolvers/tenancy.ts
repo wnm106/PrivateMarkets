@@ -10,6 +10,7 @@ import {
 } from '../lib/enterprise-sso';
 import { requireUuid } from '../lib/input-guards';
 import { ok } from '../lib/db-result';
+import { clientToResume, type SupportSessionRow } from '../lib/resume-client';
 
 // Always the caller's JWT. The service role bypasses row level security, so
 // tenancy reads and writes go through `supabase` and Postgres policies.
@@ -518,6 +519,41 @@ export const tenancyResolvers = {
         return { success: true, errors: [] };
       } catch (error: any) {
         return { success: false, errors: [{ field: 'general', message: error.message, code: 'IMPERSONATION_FAILED' }] };
+      }
+    },
+
+    /**
+     * Called once per sign-in. Puts platform staff back in the client whose
+     * support session ran out, as a new session with its own audit row.
+     * Does nothing for anyone else, or when there is nothing to go back to.
+     */
+    resumeLastClient: async (_: any, __: any, context: Context) => {
+      const nothing = { success: true, resumed: false, clientId: null, errors: [] };
+      try {
+        if (!context.user) {
+          return { ...nothing, success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
+        }
+        // False until the session has passed its second factor, so nothing resumes before then.
+        const { data: staff, error: staffError } = await tn(context).rpc('is_tenant_admin');
+        if (staffError) throw staffError;
+        if (!staff) return nothing;
+
+        const { data: sessions, error: sessionsError } = await tn(context)
+          .from('impersonation_sessions')
+          .select('client_id, started_at, ended_at, expires_at')
+          .eq('admin_user_id', context.user.id)
+          .order('started_at', { ascending: false })
+          .limit(1);
+        if (sessionsError) throw sessionsError;
+
+        const clientId = clientToResume((sessions || []) as SupportSessionRow[], new Date());
+        if (!clientId) return nothing;
+
+        const { error } = await context.supabase.rpc('start_impersonation', { p_client_id: clientId, p_reason: 'Resumed at sign-in' });
+        if (error) throw error;
+        return { success: true, resumed: true, clientId, errors: [] };
+      } catch (error: any) {
+        return { ...nothing, success: false, errors: [{ field: 'general', message: error.message, code: 'RESUME_FAILED' }] };
       }
     },
 

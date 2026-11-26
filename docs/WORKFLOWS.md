@@ -36,6 +36,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Templates | `packages/graphql/src/lib/workflow-templates.ts` | Starting points offered by New workflow |
 | Engine | `packages/worker/src/workflow/engine.ts` | Walks a run through its graph, one recorded step at a time |
 | Agent step | `packages/worker/src/workflow/agent.ts`, `claude.ts`, `gemini.ts` | The model loop and the two providers |
+| Models | `packages/graphql/src/lib/workflow-models.ts`, `packages/mcp-server/src/agent/pricing.ts` | The models an agent step can choose, how a step says which, and what each costs |
 | Tools | `packages/worker/src/workflow/tools.ts` | The chat assistant's tools, run as a person |
 | Borrower tools | `packages/mcp-server/src/tools/borrower-tools.ts`, `packages/graphql/src/lib/borrower-financials.ts`, `borrower-financials-store.ts` | Reading a borrower's statements, trends, covenants and certificate values, and recording a certificate value and the quarter's review notes |
 | Reconciliation tools | `packages/mcp-server/src/tools/rec-tools.ts`, `packages/graphql/src/lib/rec-digest.ts`, `rec-actions.ts` | Reading a fund's NAV, position, and cash reconciliation, and recording decisions, cash pairs, adjustments, and notes |
@@ -57,8 +58,9 @@ Workflows run on the job worker. See [JOBS.md](JOBS.md) for running it. On top o
 | `VOYAGE_API_KEY` | Searching a file's words by meaning | Without it `search_documents` finds by words only. See [DOCUMENTS.md](DOCUMENTS.md) |
 | `GEMINI_API_KEY` | Agent steps set to Gemini | |
 | `IMPORT_POOR_FIT_SHARE` | Optional | The share of a file's columns that must find a home before the file counts as fitting. Default `0.5`. Set on the web app. See [A file that does not fit](#a-file-that-does-not-fit) |
-| `WORKFLOW_AGENT_MODEL` | Optional | Default `claude-opus-5-5` |
-| `WORKFLOW_AGENT_EFFORT` | Optional | `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `WORKFLOW_AGENT_MODEL` | Optional | The model for a Claude agent step that names none. Default `claude-opus-5-5`. See [Which model a step runs on](#which-model-a-step-runs-on) |
+| `WORKFLOW_AGENT_EFFORT` | Optional | The thinking effort for a Claude agent step that sets none: `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `AGENT_MODEL_PRICES` | Optional | A JSON object of rates by model name, replacing the built-in ones a call is costed with. See `packages/mcp-server/src/agent/pricing.ts` |
 
 A worker with no model key still runs workflows that have no agent step.
 
@@ -188,6 +190,42 @@ The step can limit which changes may be proposed ("Changes it can propose").
 Fund reconciliation's reconciling step may show the two reconciliation views, and Borrower financials' reviewing step the borrower view. A reconciliation view's component is in `apps/web/components/workflows/review-sections/RecSections.tsx`, and the borrower view's in `FinSections.tsx`.
 
 **Required fields are checked by the engine, not left to the agent.** When a change creates a record, the engine reads what that record's template requires. Each required attribute the agent did not supply becomes a question on the change, marked "required for this type of record".
+
+### Which model a step runs on
+
+Each agent step chooses its own model and how hard it thinks, under **Model** and **Thinking effort** in the step's settings. A workflow can put a cheap model on the steps that sort and look up, and a stronger one on the steps a person signs off on.
+
+| Model | `model` | Use it for | Per million tokens, in / out |
+|---|---|---|---|
+| Claude Haiku 5.5 | `claude-haiku-5-5` | Sorting, matching and short lookups with a few tools | $0.10 / $0.50, and $0.50 / $2.50 once a prompt passes 100,000 tokens |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | Everyday agent work: reading records across several tools and proposing routine changes | $2 / $10 |
+| Claude Opus 5.5 | `claude-opus-5-5` | Work that takes judgement: explaining breaks, testing covenants | $4 / $20 |
+| Claude Fable 5.2 | `claude-fable-5-2` | The steps the others get wrong | $8 / $40 |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Briefs and reports that propose nothing | $0.15 / $0.60 |
+
+The rates are Anthropic's and Google's list rates as built in to `pricing.ts`; `AGENT_MODEL_PRICES` replaces them.
+
+In a step's settings:
+
+| Setting | Values | Left blank |
+|---|---|---|
+| `provider` | `claude`, `gemini` | `claude` |
+| `model` | An id from the table | The worker's default for the provider: `WORKFLOW_AGENT_MODEL` (or `claude-opus-5-5`) for Claude, `GEMINI_MODEL` (or `gemini-3.8-flash`) for Gemini |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max`. Claude models only | `WORKFLOW_AGENT_EFFORT`, or `high` |
+
+- A step that names a model runs on that model's provider, whatever `provider` says.
+- A workflow saved before steps could name a model has neither setting, and runs as it always did.
+- A model or an effort that is not on these lists stops the workflow being published, so a misspelt model is caught in the editor and not halfway through a run.
+- The templates name no model. Set one on a step after you make a workflow from a template.
+
+Things to know before moving a step to another model:
+
+- **Effort is the first thing to try.** A lower effort on the same model reads and checks less and costs less. Try that before a smaller model.
+- **Haiku has no fallback.** When Opus, Sonnet or Fable declines a request, the API runs it again on another model and the step goes on. A step on Haiku that is declined fails, and says why.
+- **Fable 5.2 needs 30-day data retention.** An Anthropic organization set to keep no data cannot call it, and the step fails with the API's message.
+- **A run keeps its version**, so changing a step's model changes new runs only, once the version is published.
+
+What a step cost is on the run's page: open the step, and "As it happened" gives its model calls, the model, and the cost. A step on a cheap model often costs less than a cent, and is shown to a hundredth of a cent. Admin, Agent usage adds the same calls up under Models, Agents and Subjects, where each workflow run is a subject.
 
 ### Data quality checks
 

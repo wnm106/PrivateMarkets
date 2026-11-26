@@ -1,22 +1,28 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { invokeAgent } from '@tapestrai/mcp-server/src/agent/harness';
+import { EFFORTS, refusalFallback, type Effort } from '@tapestrai/graphql/src/lib/workflow-models';
 import type { AgentModel, ModelToolCall, ModelTurn } from './agent';
 
 /**
  * Claude as the model behind an agent step.
  *
- * The model is WORKFLOW_AGENT_MODEL, or claude-opus-5-5. Thinking is adaptive,
- * and WORKFLOW_AGENT_EFFORT sets its depth (default high: these steps decide
- * what a person is asked to approve).
+ * A step names its own model and how hard it thinks. A step that names neither
+ * runs on WORKFLOW_AGENT_MODEL, or claude-opus-5-5, at WORKFLOW_AGENT_EFFORT
+ * (default high: these steps decide what a person is asked to approve).
+ * Thinking is adaptive on every model.
  *
  * When the model declines a request, the API re-runs it on a fallback model
- * (fallbacks: "default") rather than failing the step.
+ * (fallbacks: "default") rather than failing the step. Haiku has no fallback,
+ * so a step on Haiku that is declined fails and says why.
  */
 
-type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** What a step chose. Anything left out falls back to the worker's settings. */
+export interface ClaudeChoice {
+  model?: string | null;
+  effort?: Effort | null;
+}
 
-function effort(): Effort {
+function defaultEffort(): Effort {
   const value = (process.env.WORKFLOW_AGENT_EFFORT || 'high').toLowerCase() as Effort;
   return EFFORTS.includes(value) ? value : 'high';
 }
@@ -36,11 +42,15 @@ export function explain(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export function claudeModel(client: Anthropic = new Anthropic()): AgentModel {
-  const model = process.env.WORKFLOW_AGENT_MODEL || 'claude-opus-5-5';
+export function claudeModel(client: Anthropic = new Anthropic(), choice: ClaudeChoice = {}): AgentModel {
+  const model = choice.model || process.env.WORKFLOW_AGENT_MODEL || 'claude-opus-5-5';
+  const effort = choice.effort || defaultEffort();
+  const fallback = refusalFallback(model);
   return {
     provider: 'claude',
     model,
+    // A thinking block is bound to the tools it was written with: change them and the next request is refused.
+    fixedTools: true,
     userMessage: (text): Anthropic.Beta.BetaMessageParam => ({ role: 'user', content: text }),
     // Every result of one turn goes back in a single message.
     resultMessage: (results): Anthropic.Beta.BetaMessageParam => ({
@@ -65,10 +75,9 @@ export function claudeModel(client: Anthropic = new Anthropic()): AgentModel {
             return await client.beta.messages.create({
               model,
               max_tokens: 16000,
-              betas: ['server-side-fallback-2026-07-01'],
-              fallbacks: 'default',
+              ...(fallback ? { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const } : {}),
               thinking: { type: 'adaptive' },
-              output_config: { effort: effort() },
+              output_config: { effort },
               // Caches the prompt up to the newest message, so each round only pays for what is new.
               cache_control: { type: 'ephemeral' },
               system,
