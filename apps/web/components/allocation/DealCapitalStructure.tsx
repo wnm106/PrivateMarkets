@@ -292,6 +292,12 @@ export function DealCapitalStructure({
           ltmEbitda: item.ltmEbitda,
           enterpriseValue: item.enterpriseValue,
           totalDebt: item.totalDebt,
+          totalEquity: item.totalEquity,
+          totalCapitalization: item.totalDebt + item.totalEquity,
+          cash: item.cash,
+          netDebt: item.netDebt,
+          evMultiple: item.evMultiple == null ? null : Number(item.evMultiple.toFixed(2)),
+          equityCushionPct: (() => { const last = [...item.levels].reverse().find((level) => !level.isEquity); return last?.cushionShare == null ? null : Number((last.cushionShare * 100).toFixed(1)); })(),
           totalLeverage: item.totalLeverage == null ? null : Number(item.totalLeverage.toFixed(2)),
           netLeverage: item.netLeverage == null ? null : Number(item.netLeverage.toFixed(2)),
           thisDealsTranches: ourKeys.map((row) => {
@@ -388,6 +394,34 @@ export function DealCapitalStructure({
     rows: ebitdaRows(item),
   });
 
+  const firstProjected = series.findIndex((item) => projected(item.end));
+  const cellClass = (item: StackView, index: number) => `num${projected(item.end) ? '' : ' actual'}${index === firstProjected && index > 0 ? ' cut' : ''}`;
+  const trancheCell = (row: (typeof history)[number], item: StackView) => {
+    const found = findTranche(item, row.key);
+    if (!found) return <span className="cb-nil">—</span>;
+    if (basis === 'drawn' || found.isEquity) {
+      return <Bound bind={trancheBind(found, 'CAPSTACK_OUTSTANDING', 'Outstanding')} value={String(found.outstanding ?? '')}>{money(found.amount)}</Bound>;
+    }
+    return (
+      <Derived name={`${row.name} fully drawn`} how={() => ({
+        title: `${row.name}, fully drawn`,
+        value: money(found.amount),
+        formula: 'The larger of the commitment and what is outstanding.',
+        rows: [
+          { label: 'Commitment', value: money(found.commitment), bind: trancheBind(found, 'CAPSTACK_COMMITMENT', 'Commitment') },
+          { label: 'Outstanding', value: money(found.outstanding), bind: trancheBind(found, 'CAPSTACK_OUTSTANDING', 'Outstanding') },
+        ],
+      })}>{money(found.amount)}</Derived>
+    );
+  };
+  const leverageCell = (item: StackView, index: number, label: string) => {
+    const row = item.leverage.find((entry) => entry.label === label);
+    return (
+      <td key={item.end} className={cellClass(item, index)}>{row
+        ? <Derived name={`${label} leverage`} how={() => leverageHow(item, label, row.debt, row.turns)}>{multiple(row.turns)}</Derived>
+        : <span className="cb-nil">—</span>}</td>
+    );
+  };
   const lastDebt = [...view.levels].reverse().find((level) => !level.isEquity) || null;
   const breaks = debtBreaks(view);
 
@@ -575,84 +609,139 @@ export function DealCapitalStructure({
             <p>Each statement period&apos;s stack, {basis === 'drawn' ? 'outstanding' : 'fully drawn'}. Select a period to open its stack. Projected periods are shaded.</p>
           </div>
           <StackChart series={series} history={history} colorOf={colorOf} selected={view.end} projected={projected} onPick={setPicked} />
-          <div className="cb-frame cs-time">
-            <table className="cb-tape">
+          <div className="da-gridwrap cs-statement">
+            <table className="da-grid da-roll">
               <thead>
                 <tr>
-                  <th className="cs-rowhead">Figure</th>
-                  {series.map((item) => (
-                    <th key={item.end} className={`num ${projected(item.end) ? 'cs-proj' : ''} ${item.end === view.end ? 'cs-on' : ''}`}>
+                  <th>$ millions</th>
+                  {series.map((item, index) => (
+                    <th key={item.end} className={`${cellClass(item, index)} ${item.end === view.end ? 'cs-on' : ''}`}>
                       <button type="button" className="cb-toggle" onClick={() => setPicked(item.end)}>{periodLabel(item.end)}</button>
-                      <small>{projected(item.end) ? 'Projected' : 'Actual'}</small>
+                      <span>{projected(item.end) ? 'Projected' : 'Actual'}</span>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                <tr className="cb-group"><td colSpan={series.length + 1}>Value and leverage</td></tr>
+                <tr className="band"><td colSpan={series.length + 1}>Capitalization</td></tr>
+                {history.filter((row) => !row.isEquity).map((row) => (
+                  <tr key={row.key} className="indent">
+                    <td><i className="cs-key" style={{ background: colorOf.get(row.key) }} />{row.name}</td>
+                    {series.map((item, index) => <td key={item.end} className={cellClass(item, index)}>{trancheCell(row, item)}</td>)}
+                  </tr>
+                ))}
+                <tr className="total">
+                  <td>Total debt</td>
+                  {series.map((item, index) => <td key={item.end} className={cellClass(item, index)}><Derived name="Total debt" how={() => totalHow(item, false)}>{money(item.totalDebt)}</Derived></td>)}
+                </tr>
+                {history.filter((row) => row.isEquity).map((row) => (
+                  <tr key={row.key} className="indent">
+                    <td><i className="cs-key" style={{ background: colorOf.get(row.key) }} />{row.name}</td>
+                    {series.map((item, index) => <td key={item.end} className={cellClass(item, index)}>{trancheCell(row, item)}</td>)}
+                  </tr>
+                ))}
+                <tr className="sub">
+                  <td>Total equity</td>
+                  {series.map((item, index) => <td key={item.end} className={cellClass(item, index)}><Derived name="Total equity" how={() => totalHow(item, true)}>{money(item.totalEquity)}</Derived></td>)}
+                </tr>
+                <tr className="net">
+                  <td>Total capitalization</td>
+                  {series.map((item, index) => (
+                    <td key={item.end} className={cellClass(item, index)}>
+                      <Derived name="Total capitalization" how={() => ({
+                        title: `Total capitalization, ${periodLabel(item.end)}`,
+                        value: money(item.totalDebt + item.totalEquity),
+                        formula: `Total debt plus total equity, ${basisWord}.`,
+                        rows: [{ label: 'Total debt', value: money(item.totalDebt) }, { label: 'Total equity', value: money(item.totalEquity) }],
+                      })}>{money(item.totalDebt + item.totalEquity)}</Derived>
+                    </td>
+                  ))}
+                </tr>
+                <tr className="indent">
+                  <td>Less cash</td>
+                  {series.map((item, index) => (
+                    <td key={item.end} className={cellClass(item, index)}>{item.cash == null
+                      ? <span className="cb-nil">—</span>
+                      : <Bound bind={statementBind(item, CASH, 'Cash')} value={String(item.cash)}>{money(-item.cash)}</Bound>}</td>
+                  ))}
+                </tr>
+                <tr className="sub">
+                  <td>Net debt</td>
+                  {series.map((item, index) => (
+                    <td key={item.end} className={cellClass(item, index)}>{item.netDebt == null
+                      ? <span className="cb-nil">—</span>
+                      : <Derived name="Net debt" how={() => ({
+                        title: `Net debt, ${periodLabel(item.end)}`,
+                        value: money(item.netDebt),
+                        formula: 'Total debt less the period\'s cash.',
+                        rows: [{ label: 'Total debt', value: money(item.totalDebt) }, { label: 'Cash', value: money(item.cash), bind: statementBind(item, CASH, 'Cash') }],
+                      })}>{money(item.netDebt)}</Derived>}</td>
+                  ))}
+                </tr>
+
+                <tr className="band"><td colSpan={series.length + 1}>Valuation and credit metrics</td></tr>
                 <tr>
-                  <td className="cs-rowhead">LTM EBITDA</td>
-                  {series.map((item) => <td key={item.end} className="num"><Derived name="LTM EBITDA" how={() => ltmHow(item)}>{money(item.ltmEbitda)}</Derived></td>)}
+                  <td>LTM EBITDA</td>
+                  {series.map((item, index) => <td key={item.end} className={cellClass(item, index)}><Derived name="LTM EBITDA" how={() => ltmHow(item)}>{money(item.ltmEbitda)}</Derived></td>)}
                 </tr>
                 <tr>
-                  <td className="cs-rowhead">Enterprise value</td>
-                  {series.map((item) => (
-                    <td key={item.end} className="num">{item.enterpriseValue != null
+                  <td>Enterprise value</td>
+                  {series.map((item, index) => (
+                    <td key={item.end} className={cellClass(item, index)}>{item.enterpriseValue != null
                       ? <Bound bind={attrBind(item.structureId, 'CAPITAL_STRUCTURE', 'CAPSTRUCT_ENTERPRISE_VALUE', 'Enterprise Value', item.structureName)} value={String(item.enterpriseValue)}>{money(item.enterpriseValue)}</Bound>
                       : <span className="cb-nil">—</span>}</td>
                   ))}
                 </tr>
-                <tr>
-                  <td className="cs-rowhead">Total debt</td>
-                  {series.map((item) => <td key={item.end} className="num"><Derived name="Total debt" how={() => totalHow(item, false)}>{money(item.totalDebt)}</Derived></td>)}
+                <tr className="ratio">
+                  <td>EV / LTM EBITDA</td>
+                  {series.map((item, index) => (
+                    <td key={item.end} className={cellClass(item, index)}><Derived name="EV multiple" how={() => ({
+                      title: `EV / LTM EBITDA, ${periodLabel(item.end)}`,
+                      value: multiple(item.evMultiple),
+                      formula: `Enterprise value of ${money(item.enterpriseValue)} over LTM EBITDA of ${money(item.ltmEbitda)}.`,
+                      rows: ebitdaRows(item),
+                    })}>{multiple(item.evMultiple)}</Derived></td>
+                  ))}
                 </tr>
-                {leverageLabels.map((label) => (
-                  <tr key={label}>
-                    <td className="cs-rowhead">{label === 'Total debt' ? 'Total leverage' : label === 'Net of cash' ? 'Net leverage' : `Leverage ${label.charAt(0).toLowerCase()}${label.slice(1)}`}</td>
-                    {series.map((item) => {
-                      const row = item.leverage.find((entry) => entry.label === label);
-                      return <td key={item.end} className="num">{row ? <Derived name={`${label} leverage`} how={() => leverageHow(item, label, row.debt, row.turns)}>{multiple(row.turns)}</Derived> : <span className="cb-nil">—</span>}</td>;
-                    })}
+                {leverageLabels.filter((label) => label !== 'Total debt' && label !== 'Net of cash').map((label) => (
+                  <tr key={label} className="ratio indent">
+                    <td>{`Leverage ${label.charAt(0).toLowerCase()}${label.slice(1)}`}</td>
+                    {series.map((item, index) => leverageCell(item, index, label))}
                   </tr>
                 ))}
-                {ourKeys.length > 0 && <tr className="cb-group"><td colSpan={series.length + 1}>Where {dealName}&apos;s tranches attach and detach, in turns</td></tr>}
+                <tr className="total">
+                  <td>Total leverage</td>
+                  {series.map((item, index) => leverageCell(item, index, 'Total debt'))}
+                </tr>
+                <tr className="ratio">
+                  <td>Net leverage</td>
+                  {series.map((item, index) => leverageCell(item, index, 'Net of cash'))}
+                </tr>
+                <tr className="ratio">
+                  <td>Equity cushion, share of {view.valueBaseLabel}</td>
+                  {series.map((item, index) => {
+                    const last = [...item.levels].reverse().find((level) => !level.isEquity);
+                    return (
+                      <td key={item.end} className={cellClass(item, index)}>{last && last.cushionShare != null
+                        ? <Derived name="Equity cushion" how={() => pointHow(item, last, 'cushion', `${money(last.cushion)} (${percent(last.cushionShare)})`)}>{percent(last.cushionShare)}</Derived>
+                        : <span className="cb-nil">—</span>}</td>
+                    );
+                  })}
+                </tr>
+
+                {ourKeys.length > 0 && <tr className="band"><td colSpan={series.length + 1}>Where {dealName}&apos;s tranches attach and detach, in turns</td></tr>}
                 {ourKeys.map((row) => (
-                  <tr key={row.key}>
-                    <td className="cs-rowhead"><i className="cs-key" style={{ background: colorOf.get(row.key) }} />{row.name}</td>
-                    {series.map((item) => {
+                  <tr key={row.key} className="indent">
+                    <td><i className="cs-key" style={{ background: colorOf.get(row.key) }} />{row.name}</td>
+                    {series.map((item, index) => {
                       const found = findTranche(item, row.key);
                       const level = found ? item.levels.find((entry) => entry.level === found.level) : null;
-                      if (!found || !level) return <td key={item.end} className="num"><span className="cb-nil">Not in the stack</span></td>;
+                      if (!found || !level) return <td key={item.end} className={cellClass(item, index)}><span className="cb-nil">Not yet</span></td>;
                       return (
-                        <td key={item.end} className="num">
+                        <td key={item.end} className={cellClass(item, index)}>
                           <Derived name={`${row.name} attachment`} how={() => pointHow(item, level, 'attachTurns', multiple(found.attachTurns))}>{multiple(found.attachTurns)}</Derived>
                           {' to '}
                           <Derived name={`${row.name} detachment`} how={() => pointHow(item, level, 'detachTurns', multiple(found.detachTurns))}>{multiple(found.detachTurns)}</Derived>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-                <tr className="cb-group"><td colSpan={series.length + 1}>Tranches, {basis === 'drawn' ? 'outstanding' : 'fully drawn'}</td></tr>
-                {history.map((row) => (
-                  <tr key={row.key}>
-                    <td className="cs-rowhead"><i className="cs-key" style={{ background: colorOf.get(row.key) }} />{row.name}</td>
-                    {series.map((item) => {
-                      const found = findTranche(item, row.key);
-                      if (!found) return <td key={item.end} className="num"><span className="cb-nil">—</span></td>;
-                      return (
-                        <td key={item.end} className="num">
-                          {basis === 'drawn' || found.isEquity
-                            ? <Bound bind={trancheBind(found, 'CAPSTACK_OUTSTANDING', 'Outstanding')} value={String(found.outstanding ?? '')}>{money(found.amount)}</Bound>
-                            : <Derived name={`${row.name} fully drawn`} how={() => ({
-                              title: `${row.name}, fully drawn`,
-                              value: money(found.amount),
-                              formula: 'The larger of the commitment and what is outstanding.',
-                              rows: [
-                                { label: 'Commitment', value: money(found.commitment), bind: trancheBind(found, 'CAPSTACK_COMMITMENT', 'Commitment') },
-                                { label: 'Outstanding', value: money(found.outstanding), bind: trancheBind(found, 'CAPSTACK_OUTSTANDING', 'Outstanding') },
-                              ],
-                            })}>{money(found.amount)}</Derived>}
                         </td>
                       );
                     })}

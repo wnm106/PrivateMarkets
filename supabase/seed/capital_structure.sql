@@ -13,7 +13,7 @@
 --     senior to it when the deal's debt is junior. Delayed draw and revolving tranches are
 --     committed and undrawn.
 --   * Enterprise value is LTM EBITDA (the trailing four quarters, annualised while fewer
---     are reported) times a multiple between 9.5x and 12.4x that is fixed for each borrower.
+--     are reported; a quarter missing a revenue or cost line is left out) times a multiple between 9.5x and 12.4x that is fixed for each borrower.
 --     Common equity is what is left of it after the debt, preferred equity and warrants.
 -- Ranking follows the security's instrument type: loans, delayed draw and revolving credit are
 -- 1st lien (level 1), second lien loans level 2, mezzanine subordinated (level 3), preferred
@@ -99,7 +99,10 @@ BEGIN
         SELECT d.issuer_id, sp.id AS statement_id, sp.entity_code AS statement_code,
                (SELECT c.val FROM t_cur c WHERE c.entity_id = sp.id AND c.code = 'STATEMENT_END')::date AS period_end,
                COALESCE((SELECT c.num FROM t_cur c WHERE c.entity_id = sp.id AND c.code = 'STATEMENT_DEBT'), 0) AS debt,
-               (SELECT COALESCE(sum(CASE WHEN c.code = 'STATEMENT_REVENUE' THEN c.num ELSE -c.num END), 0) FROM t_cur c
+               -- A quarter missing any of the five lines has no EBITDA, so a blanked value does not skew the trailing average.
+               (SELECT CASE WHEN count(c.num) = 5
+                            THEN sum(CASE WHEN c.code = 'STATEMENT_REVENUE' THEN c.num ELSE -c.num END) END
+                FROM t_cur c
                 WHERE c.entity_id = sp.id AND c.code IN ('STATEMENT_REVENUE', 'STATEMENT_COGS', 'STATEMENT_SM', 'STATEMENT_RD', 'STATEMENT_GA')) AS ebitda
         FROM t_deal d
         JOIN t_link l ON l.code = 'STATEMENT_ISSUER' AND l.child_id = d.issuer_id
