@@ -320,12 +320,13 @@ BEGIN
     JOIN metadata_register.domain_templates dt ON dt.template_code = 'OCIO_TARGET_STANDARD'
     ON CONFLICT (template_id, attribute_id) DO UPDATE SET is_required = EXCLUDED.is_required, display_order = EXCLUDED.display_order;
     INSERT INTO metadata_register.relationship_types (
-        relationship_code, relationship_name, parent_domain_code, child_domain_code, description, cardinality, is_required, client_id)
-    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client)
+        relationship_code, relationship_name, parent_domain_code, child_domain_code, description, cardinality, is_required, client_id, coverage_from_side)
+    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client, 'CHILD')
     ON CONFLICT (relationship_code) DO UPDATE SET
         relationship_name = EXCLUDED.relationship_name, parent_domain_code = EXCLUDED.parent_domain_code,
         child_domain_code = EXCLUDED.child_domain_code, description = EXCLUDED.description,
-        cardinality = EXCLUDED.cardinality, is_required = EXCLUDED.is_required, client_id = EXCLUDED.client_id;
+        cardinality = EXCLUDED.cardinality, is_required = EXCLUDED.is_required, client_id = EXCLUDED.client_id,
+        coverage_from_side = EXCLUDED.coverage_from_side;
 
     -- ---------- records ----------
     CREATE TEMP TABLE t_ent (entity_code text, domain_code text, template_code text, entity_name text, description text) ON COMMIT DROP;

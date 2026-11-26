@@ -576,6 +576,7 @@ export const entityResolvers = {
         isActive: row.is_active,
         isRequired: row.is_required || false,
         templateFromSide: row.template_from_side ?? null,
+        coverageFromSide: row.coverage_from_side ?? null,
         clientId: row.client_id ?? null,
       }));
       return withClientNames(context, rows);
@@ -1727,6 +1728,7 @@ export const entityResolvers = {
             composite_key: input.compositeKey || [],
             description: input.description,
             ...(templateSide(input.templateFromSide) ? { template_from_side: templateSide(input.templateFromSide) } : {}),
+            ...(templateSide(input.coverageFromSide) ? { coverage_from_side: templateSide(input.coverageFromSide) } : {}),
             client_id: await resolveSchemaClientId(context, input.clientId, { required: false }),
           })
           .select()
@@ -1747,6 +1749,7 @@ export const entityResolvers = {
             isActive: data.is_active,
             isRequired: data.is_required || false,
             templateFromSide: data.template_from_side ?? null,
+            coverageFromSide: data.coverage_from_side ?? null,
             clientId: data.client_id ?? null,
           },
           errors: [],
@@ -1772,6 +1775,7 @@ export const entityResolvers = {
         if (input.compositeKey !== undefined) updateData.composite_key = input.compositeKey;
         if (input.isActive !== undefined) updateData.is_active = input.isActive;
         if (input.templateFromSide !== undefined) updateData.template_from_side = templateSide(input.templateFromSide);
+        if (input.coverageFromSide !== undefined) updateData.coverage_from_side = templateSide(input.coverageFromSide);
 
         const { data, error } = await context.supabase
           .from('relationship_types')
@@ -1795,6 +1799,7 @@ export const entityResolvers = {
             isActive: data.is_active,
             isRequired: data.is_required || false,
             templateFromSide: data.template_from_side ?? null,
+            coverageFromSide: data.coverage_from_side ?? null,
             clientId: data.client_id ?? null,
           },
           errors: [],

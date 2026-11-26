@@ -1850,6 +1850,9 @@ type RelationshipType {
   compositeKey: [String!]!
   # Stored side (PARENT or CHILD) whose record chooses the template for the other side.
   templateFromSide: String
+  # Side (PARENT or CHILD) whose record's responsibility or follow reaches the record on the other side.
+  # When the two entity types differ it names the entity type, whichever way a link is stored. Null: coverage stops here.
+  coverageFromSide: String
   clientId: ID
   clientName: String
 }
@@ -5141,6 +5144,7 @@ input CreateRelationshipTypeInput {
   cardinality: String
   compositeKey: [String!]
   templateFromSide: String
+  coverageFromSide: String
   clientId: ID
 }
 
@@ -5155,6 +5159,7 @@ input UpdateRelationshipTypeInput {
   cardinality: String
   compositeKey: [String!]
   templateFromSide: String
+  coverageFromSide: String
 }
 
 
