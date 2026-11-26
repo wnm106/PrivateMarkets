@@ -8,6 +8,7 @@ import { conditionValueKey, type RelationshipHopRef } from '../lib/compliance-po
 import { parseFundBoardResultPayload, selectLatestFundResults } from '../lib/fund-board-results';
 import { knowledgeInstant } from '../lib/fund-surface';
 import { ok } from '../lib/db-result';
+import { fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity, type SecurityRow } from '../lib/security-capacity';
 import { groupBy, loaderFor } from '../lib/request-loaders';
 
 // `compliance` lives in a non-public Postgres schema; every call must go
@@ -108,6 +109,14 @@ export const complianceResolvers = {
 
     complianceResultContributors: async (_: any, args: { resultId: string }, context: Context) => {
       return loadResultContributors(context, args.resultId);
+    },
+
+    complianceResultExplanation: async (_: any, args: { resultId: string }, context: Context) => {
+      return loadResultExplanation(context, args.resultId);
+    },
+
+    complianceResultLineRecords: async (_: any, args: { resultId: string; side: string; lineOrder: number }, context: Context) => {
+      return loadResultLineRecords(context, args.resultId, args.side, args.lineOrder);
     },
 
     compliancePopulationPreview: async (_: any, args: { input: any }, context: Context) => {
@@ -214,6 +223,15 @@ export const complianceResolvers = {
           errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }],
         };
       }
+    },
+
+    securityCapacity: async (_: any, args: {
+      security: string;
+      asOfDate: string;
+      knowledgeDate?: string | null;
+      limitKind?: string | null;
+    }, context: Context) => {
+      return loadSecurityCapacity(context, args);
     },
   },
 
@@ -1061,15 +1079,166 @@ function mapThreshold(row: any, rule?: { rule_code?: string; rule_name?: string 
   };
 }
 
+/** Active funds the caller can see, without benchmark records. */
+async function activeFunds(context: Context): Promise<Array<{ id: string; entity_code: string; entity_name: string }>> {
+  const { data, error } = await context.supabase
+    .schema('entity_instances')
+    .from('master_entities')
+    .select('id, entity_code, entity_name, metadata')
+    .eq('domain_code', 'FUND')
+    .eq('is_active', true)
+    .order('entity_code');
+  if (error) throw new Error(error.message);
+  // Benchmark records carry metadata.bench (supabase/seed/bench_compliance.sql). Decided from that flag, not the code.
+  return (data || []).filter((row) => (row.metadata as { bench?: unknown } | null)?.bench !== true);
+}
+
+/** Each fund's parent fund, by FUND_PARENT link. */
+async function fundParents(context: Context, fundIds: string[]): Promise<Map<string, string>> {
+  if (!fundIds.length) return new Map();
+  const { data, error } = await context.supabase
+    .schema('entity_instances')
+    .from('entity_relationships')
+    .select('parent_entity_id, child_entity_id')
+    .eq('relationship_code', 'FUND_PARENT')
+    .in('child_entity_id', fundIds);
+  if (error) throw new Error(error.message);
+  return new Map((data || []).map((row: { parent_entity_id: string; child_entity_id: string }) => [row.child_entity_id, row.parent_entity_id]));
+}
+
+/** Securities whose id, code or name matches what was typed, closest first. */
+async function findSecurities(context: Context, query: string): Promise<SecurityRow[]> {
+  const text = query.trim();
+  if (!text) return [];
+  let read = context.supabase
+    .schema('entity_instances')
+    .from('master_entities')
+    .select('id, entity_code, entity_name, domain_code')
+    .eq('domain_code', 'SECURITY')
+    .eq('is_active', true)
+    .limit(25);
+  if (looksLikeId(text)) {
+    read = read.eq('id', text);
+  } else {
+    // Commas, brackets and wildcards would change the filter itself.
+    const term = text.replace(/[,()*%\\]/g, ' ').trim();
+    read = read.or(`entity_code.ilike.%${term}%,entity_name.ilike.%${term}%`);
+  }
+  const { data, error } = await read;
+  if (error) throw new Error(error.message);
+  return (data || []).map((row: any) => ({ id: row.id, entityCode: row.entity_code, entityName: row.entity_name, domainCode: row.domain_code }));
+}
+
+/**
+ * One security's capacity in every fund. The funds each rule is scored for
+ * come from compliance.deal_score_plans, and each fund's quote is
+ * ComplianceEngine.investmentCapacity on exactly those rules. A fund no rule
+ * is scored for is listed and not run.
+ */
+async function loadSecurityCapacity(context: Context, args: {
+  security: string;
+  asOfDate: string;
+  knowledgeDate?: string | null;
+  limitKind?: string | null;
+}) {
+  const started = Date.now();
+  const limitKind = args.limitKind ? args.limitKind.toUpperCase() : 'HARD';
+  const knowledgeDate = knowledgeInstant(args.knowledgeDate);
+  const empty = (message: string, code: string, found: SecurityRow | null = null, others: SecurityRow[] = []) => ({
+    query: args.security,
+    security: found,
+    otherMatches: others,
+    asOfDate: args.asOfDate,
+    knowledgeDate,
+    limitKind,
+    funds: [],
+    elapsedMs: Date.now() - started,
+    errors: [{ field: 'security', message, code }],
+  });
+  if (limitKind !== 'HARD' && limitKind !== 'SOFT') return empty('limitKind is HARD or SOFT', 'BAD_INPUT');
+  try {
+    const { found, others } = pickSecurity(args.security, await findSecurities(context, args.security));
+    if (!found) return empty(`No security matches "${args.security}"`, 'NOT_FOUND');
+
+    const funds = await activeFunds(context);
+    const fundIds = funds.map((row) => row.id);
+    const [parentOf, plans] = await Promise.all([
+      fundParents(context, fundIds),
+      loadDealScorePlans(cx(context), fundIds, args.asOfDate),
+    ]);
+    const rulesByFund = new Map<string, string[]>();
+    for (const plan of plans) {
+      for (const fundId of plan.anchorIds) {
+        const list = rulesByFund.get(fundId) || [];
+        list.push(plan.rule.rule_code);
+        rulesByFund.set(fundId, list);
+      }
+    }
+    const ordered = fundsInTreeOrder(funds.map((row) => ({
+      id: row.id,
+      entityCode: row.entity_code,
+      entityName: row.entity_name,
+      parentFundId: parentOf.get(row.id) || null,
+    })));
+
+    const engine = new ComplianceEngine(context.supabase);
+    const rows = await mapWithLimit(ordered, 3, async (fund) => {
+      const ruleCodes = (rulesByFund.get(fund.id) || []).sort();
+      const base = {
+        fundId: fund.id,
+        fundCode: fund.entityCode,
+        fundName: fund.entityName,
+        parentFundId: fund.parentFundId,
+        scored: ruleCodes.length > 0,
+        ruleCodes,
+      };
+      if (!ruleCodes.length) {
+        return { ...base, capacityPar: null, bindingRuleCode: null, bindingGroup: null, lines: [], elapsedMs: 0, errors: [] };
+      }
+      const fundStarted = Date.now();
+      try {
+        const quote = await engine.investmentCapacity({
+          anchorEntityId: fund.id,
+          securityId: found.id,
+          asOfDate: args.asOfDate,
+          knowledgeDate,
+          ruleCodes,
+          limitKind: limitKind as 'HARD' | 'SOFT',
+        });
+        return { ...base, ...quote, elapsedMs: Date.now() - fundStarted, errors: [] };
+      } catch (error: any) {
+        return {
+          ...base,
+          capacityPar: null,
+          bindingRuleCode: null,
+          bindingGroup: null,
+          lines: [],
+          elapsedMs: Date.now() - fundStarted,
+          errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }],
+        };
+      }
+    });
+
+    return {
+      query: args.security,
+      security: found,
+      otherMatches: others,
+      asOfDate: args.asOfDate,
+      knowledgeDate,
+      limitKind,
+      funds: rows,
+      elapsedMs: Date.now() - started,
+      errors: [],
+    };
+  } catch (error: any) {
+    console.error('Error calculating security capacity:', error);
+    return empty(error.message, 'EVALUATE_FAILED');
+  }
+}
+
 async function loadFundBoard(context: Context) {
-  const [fundResult, ruleResult] = await Promise.all([
-    context.supabase
-      .schema('entity_instances')
-      .from('master_entities')
-      .select('id, entity_code, entity_name, metadata')
-      .eq('domain_code', 'FUND')
-      .eq('is_active', true)
-      .order('entity_code'),
+  const [funds, ruleResult] = await Promise.all([
+    activeFunds(context),
     cx(context)
       .from('rules')
       .select('id, rule_code, rule_name, rule_category, is_active')
@@ -1077,25 +1246,15 @@ async function loadFundBoard(context: Context) {
       .eq('is_active', true)
       .order('rule_name'),
   ]);
-  if (fundResult.error) throw new Error(fundResult.error.message);
   if (ruleResult.error) throw new Error(ruleResult.error.message);
-  // Benchmark records carry metadata.bench (supabase/seed/bench_compliance.sql). Decided from that flag, not the code.
-  const funds = (fundResult.data || []).filter((row) => (row.metadata as { bench?: unknown } | null)?.bench !== true);
   const fundIds = funds.map((row) => row.id);
   const rules = ruleResult.data || [];
   const ruleIds = rules.map((row) => row.id);
 
   // Which funds each rule is scored for is decided once, by compliance.deal_score_plans.
   const today = new Date().toISOString().slice(0, 10);
-  const [parentResult, versionResult, thresholdResult, latestResult, planResult] = await Promise.all([
-    fundIds.length
-      ? context.supabase
-        .schema('entity_instances')
-        .from('entity_relationships')
-        .select('parent_entity_id, child_entity_id')
-        .eq('relationship_code', 'FUND_PARENT')
-        .in('child_entity_id', fundIds)
-      : Promise.resolve({ data: [] as Array<{ parent_entity_id: string; child_entity_id: string }>, error: null }),
+  const [parentOf, versionResult, thresholdResult, latestResult, planResult] = await Promise.all([
+    fundParents(context, fundIds),
     ruleIds.length
       ? cx(context)
         .from('rule_versions')
@@ -1118,12 +1277,10 @@ async function loadFundBoard(context: Context) {
       : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
   if (planResult.error) throw new Error(planResult.error.message);
-  if (parentResult.error) throw new Error(parentResult.error.message);
   if (versionResult.error) throw new Error(versionResult.error.message);
   if (thresholdResult.error) throw new Error(thresholdResult.error.message);
   if (latestResult.error) throw new Error(latestResult.error.message);
 
-  const parentOf = new Map((parentResult.data || []).map((row) => [row.child_entity_id, row.parent_entity_id]));
   const versionByRule = new Map<string, any>();
   for (const version of versionResult.data || []) {
     const current = versionByRule.get(version.rule_id);
@@ -1417,6 +1574,66 @@ async function withParentRecords<T extends { entityId: string }>(context: Contex
 
 
 
+
+async function entityHeaders(context: Context, ids: string[]) {
+  const info = new Map<string, { code: string; name: string | null; domain: string | null }>();
+  const unique = [...new Set(ids.filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 200) {
+    const { data } = ok(await context.supabase.schema('entity_instances').from('master_entities').select('id, entity_code, entity_name, domain_code').in('id', unique.slice(i, i + 200)));
+    for (const row of data || []) info.set(row.id, { code: row.entity_code, name: row.entity_name, domain: row.domain_code });
+  }
+  return info;
+}
+
+/** What a stored result is made of (compliance.explain_result), with the anchor named. */
+async function loadResultExplanation(context: Context, resultId: string) {
+  const { data, error } = await cx(context).rpc('explain_result', { p_result_id: resultId });
+  if (error || !data) throw new Error(error?.message || 'Result not found');
+  const explanation = data as Record<string, any>;
+  const anchor = (await entityHeaders(context, [explanation.anchor_entity_id])).get(explanation.anchor_entity_id);
+  return {
+    ...explanation,
+    anchor: { entity_id: explanation.anchor_entity_id, entity_code: anchor?.code ?? null, entity_name: anchor?.name ?? null, domain_code: anchor?.domain ?? explanation.anchor_domain_code ?? null },
+  };
+}
+
+/** The records behind one amount of a result (compliance.result_line_records), largest first. */
+async function loadResultLineRecords(context: Context, resultId: string, side: string, lineOrder: number) {
+  const { data, error } = await cx(context).rpc('result_line_records', { p_result_id: resultId, p_side: side, p_line_order: lineOrder });
+  if (error) throw new Error(`Could not load the records: ${error.message}`);
+  const rowsIn: any[] = data || [];
+  const info = await entityHeaders(context, rowsIn.flatMap((row) => [row.entity_id, row.subject_id]));
+  const num = (value: unknown) => (value == null ? null : Number(value));
+  const withContribution = rowsIn.filter((row) => row.contribution != null);
+  const contributionTotal = withContribution.length ? withContribution.reduce((sum, row) => sum + Number(row.contribution), 0) : null;
+  const valueTotal = rowsIn.reduce((sum, row) => sum + (row.value == null ? 0 : Number(row.value)), 0);
+  const rows = rowsIn.map((row) => {
+    const own = info.get(row.entity_id);
+    const subject = row.subject_id && row.subject_id !== row.entity_id ? info.get(row.subject_id) : undefined;
+    const contribution = num(row.contribution);
+    // A share is of what the records add up to; for a bucket with no per-record contribution, of its value.
+    const share = contribution != null
+      ? (contributionTotal ? (contribution / contributionTotal) * 100 : null)
+      : (valueTotal && row.value != null ? (Number(row.value) / valueTotal) * 100 : null);
+    return {
+      entityId: row.entity_id,
+      entityCode: own?.code || row.entity_id,
+      entityName: own?.name ?? null,
+      domainCode: own?.domain ?? null,
+      subjectId: subject ? row.subject_id : null,
+      subjectCode: subject?.code ?? null,
+      subjectName: subject?.name ?? null,
+      subjectDomainCode: subject?.domain ?? null,
+      attributeCode: row.attribute_code ?? null,
+      value: num(row.value),
+      weight: num(row.weight),
+      contribution,
+      sharePercent: share,
+    };
+  });
+  rows.sort((a, b) => Math.abs(b.contribution ?? b.value ?? 0) - Math.abs(a.contribution ?? a.value ?? 0));
+  return { resultId, side, lineOrder, total: rows.length, contributionTotal, rows };
+}
 
 async function loadResultContributors(context: Context, resultId: string) {
   const { data: result, error } = await cx(context).from('rule_evaluation_results').select('*').eq('id', resultId).maybeSingle();

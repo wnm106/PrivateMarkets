@@ -58,6 +58,7 @@ const ADMIN = [
   { href: '/admin/feeds', label: 'Feeds', icon: 'download' },
   { href: '/admin/document-templates', label: 'Document templates', icon: 'layers' },
   { href: '/admin/jobs', label: 'Jobs', icon: 'list' },
+  { href: '/admin/api-tester', label: 'API tester', icon: 'nodes' },
   { href: '/admin/agent-usage', label: 'Agent usage', icon: 'chart' },
   { href: '/admin/agents', label: 'Agents', icon: 'nodes' },
   { href: '/admin/responsibilities', label: 'Responsibilities', icon: 'users' },

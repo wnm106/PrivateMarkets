@@ -1302,6 +1302,39 @@ type ComplianceContributor {
   values: JSON!
 }
 
+# The records behind one amount of a compliance result (compliance.result_line_records).
+type ComplianceLineRecord {
+  entityId: ID!
+  entityCode: String!
+  entityName: String
+  domainCode: String
+  # The record the value is read from, when it is not the record itself
+  # (a weighted average reads a position's security). Null when the same.
+  subjectId: ID
+  subjectCode: String
+  subjectName: String
+  subjectDomainCode: String
+  attributeCode: String
+  value: Float
+  # The weight of a weighted average.
+  weight: Float
+  # What the record adds to the amount, signed. Null for a highest, lowest or
+  # an excess over a cap, which no one record makes up.
+  contribution: Float
+  # Share of the amount, 0 to 100.
+  sharePercent: Float
+}
+
+type ComplianceLineRecords {
+  resultId: ID!
+  side: String!
+  lineOrder: Int!
+  total: Int!
+  # Sum of the records' contributions.
+  contributionTotal: Float
+  rows: [ComplianceLineRecord!]!
+}
+
 type ComplianceResultContributors {
   resultId: ID!
   baseDomainCode: String
@@ -1380,6 +1413,44 @@ type ComplianceCapacity {
   bindingRuleCode: String
   bindingGroup: String
   lines: [ComplianceCapacityLine!]!
+  errors: [MutationError!]!
+}
+
+# A security an API caller named, as found.
+type SecurityCapacitySecurity {
+  id: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+}
+
+# One fund's capacity for the security. scored is false when no rule is
+# scored for the fund (compliance.deal_score_plans); such a fund is not run.
+# capacityPar null on a scored fund means no rule caps the buy.
+type SecurityCapacityFund {
+  fundId: ID!
+  fundCode: String!
+  fundName: String!
+  parentFundId: ID
+  scored: Boolean!
+  ruleCodes: [String!]!
+  capacityPar: Float
+  bindingRuleCode: String
+  bindingGroup: String
+  lines: [ComplianceCapacityLine!]!
+  elapsedMs: Int!
+  errors: [MutationError!]!
+}
+
+type SecurityCapacityReport {
+  query: String!
+  security: SecurityCapacitySecurity
+  otherMatches: [SecurityCapacitySecurity!]!
+  asOfDate: Date!
+  knowledgeDate: DateTime!
+  limitKind: String!
+  funds: [SecurityCapacityFund!]!
+  elapsedMs: Int!
   errors: [MutationError!]!
 }
 
@@ -1526,6 +1597,8 @@ input EvaluateComplianceRuleInput {
   entityId: ID
   # Proforma: add this deal's proposed positions to the booked book.
   scenarioCode: String
+  # Score every fund, whether or not it has a threshold yet (the rule page's test).
+  allFunds: Boolean
 }
 
 # Draft filter drill-down: which records of a domain qualify before the rule is saved.
@@ -4176,6 +4249,11 @@ type Query {
   complianceEvaluationRun(id: ID!): ComplianceEvaluationRun
   complianceResults(filter: ComplianceResultFilter, pagination: PaginationInput): ComplianceEvaluationResultConnection!
   complianceResultContributors(resultId: ID!): ComplianceResultContributors!
+  # What a stored result is made of: each amount as scored, the limit, the
+  # cushion and how to lay the drill out (compliance.explain_result).
+  complianceResultExplanation(resultId: ID!): JSON!
+  # The records behind one amount of a result. side is NUMERATOR, DENOMINATOR or LIMIT.
+  complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
   complianceFundBoard: ComplianceFundBoard!
   complianceDashboard(asOfDate: Date, knowledgeDate: DateTime): ComplianceDashboard!
@@ -4212,6 +4290,14 @@ type Query {
     probeAttributes: JSON
     probeParAttributes: [String!]
   ): ComplianceCapacity!
+  # One security's capacity in every fund: the security found, each fund's
+  # capacity and the rules the buy would worsen. security is an id, code or name.
+  securityCapacity(
+    security: String!
+    asOfDate: Date!
+    knowledgeDate: DateTime
+    limitKind: String
+  ): SecurityCapacityReport!
 
   # Reference List queries
   referenceLists(domainCode: String, isActive: Boolean): [ReferenceListSummary!]!

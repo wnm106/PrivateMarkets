@@ -2532,6 +2532,26 @@ export const COMPLIANCE_RESULT_CONTRIBUTORS_QUERY = `
   }
 `;
 
+export const COMPLIANCE_RESULT_EXPLANATION_QUERY = `
+  query ComplianceResultExplanation($resultId: ID!) {
+    complianceResultExplanation(resultId: $resultId)
+  }
+`;
+
+export const COMPLIANCE_RESULT_LINE_RECORDS_QUERY = `
+  query ComplianceResultLineRecords($resultId: ID!, $side: String!, $lineOrder: Int!) {
+    complianceResultLineRecords(resultId: $resultId, side: $side, lineOrder: $lineOrder) {
+      total
+      contributionTotal
+      rows {
+        entityId entityCode entityName domainCode
+        subjectId subjectCode subjectName subjectDomainCode
+        attributeCode value weight contribution sharePercent
+      }
+    }
+  }
+`;
+
 export const COMPLIANCE_EVALUATION_RUNS_QUERY = `
   query ComplianceEvaluationRuns($ruleId: ID, $first: Int) {
     complianceEvaluationRuns(ruleId: $ruleId, first: $first) {

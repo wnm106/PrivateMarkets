@@ -1,7 +1,7 @@
 'use client';
 
 import type { ICellRendererParams } from 'ag-grid-community';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePublishViewContext } from '@/lib/view-context';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -15,12 +15,12 @@ import {
   DELETE_COMPLIANCE_SCOPE_ASSIGNMENT_MUTATION,
   EVALUATE_COMPLIANCE_RULE_MUTATION,
   COMPLIANCE_EVALUATION_RUN_QUERY,
-  COMPLIANCE_RESULT_CONTRIBUTORS_QUERY,
   ENTITIES_QUERY,
 } from '@/lib/graphql';
 import { printExpression, type OperandContext } from '@/lib/condition-expression';
 import { ComplianceRuleForm, ComplianceRuleFormData, MeasureLineForm, OPERATOR_LABELS, buildComplianceVersionInput, dimensionFromDto, describeDimension, emptyDimension } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { ResultDrill } from '@/components/compliance/ResultDrill';
 
 interface RollupHopDto {
   relationshipCode: string;
@@ -477,7 +477,7 @@ export default function ComplianceRuleDetailPage() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                   <div>
                     <div className="section-kicker">Test results · {rule.ruleName}</div>
-                    <div className="field-hint" style={{ marginTop: 4 }}>Run as of today for every fund, whether or not it has a threshold yet. Click a fund to see the records behind its number.</div>
+                    <div className="field-hint" style={{ marginTop: 4 }}>Run as of today for every fund, whether or not it has a threshold yet. Click a fund to see what makes up its number.</div>
                   </div>
                   <button type="button" className="btn btn-sm" aria-label="Close test results" onClick={() => { setActiveRun(null); setDrillResult(null); }}>Close</button>
                 </div>
@@ -496,7 +496,7 @@ export default function ComplianceRuleDetailPage() {
                     <div className="field-hint">No funds were scored.</div>
                   )}
                   {drillResult && results.some((r) => r.id === drillResult.id) && (
-                    <ContributorsPanel result={drillResult} resultUnit={v?.resultUnit} onClose={() => setDrillResult(null)} />
+                    <ResultDrill resultId={drillResult.id} onClose={() => setDrillResult(null)} />
                   )}
                 </div>
               </div>
@@ -607,112 +607,6 @@ function ResultsTable({ results, resultUnit, onOpen }: { results: ResultDto[]; r
       emptyMessage="No results."
       onRowClicked={onOpen}
     />
-  );
-}
-
-interface ContributorRow {
-  entityId: string;
-  entityCode: string;
-  entityName?: string | null;
-  numeratorValue?: number | null;
-  sharePercent?: number | null;
-  values: Record<string, string | null>;
-  amountLabel?: string | null;
-  amountSide?: string | null;
-}
-
-interface ContributorsDto {
-  baseDomainCode?: string | null;
-  numeratorAggregation?: string | null;
-  total: number;
-  columns: Array<{ code: string; label: string; role: string }>;
-  rows: ContributorRow[];
-}
-
-function ContributorsPanel({ result, resultUnit, onClose }: { result: ResultDto; resultUnit?: string; onClose: () => void }) {
-  const [data, setData] = useState<ContributorsDto | null>(null);
-  const [error, setError] = useState('');
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // The fund list can be long, so bring the records into view when a fund is picked.
-  useEffect(() => {
-    panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [result.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setError('');
-    graphqlQuery<{ complianceResultContributors: ContributorsDto }, { resultId: string }>(
-      COMPLIANCE_RESULT_CONTRIBUTORS_QUERY,
-      { resultId: result.id },
-      'network-only',
-    ).then((res) => {
-      if (cancelled) return;
-      if (res.error || !res.data?.complianceResultContributors) setError(res.error?.message || 'Could not load the records.');
-      else setData(res.data.complianceResultContributors);
-    });
-    return () => { cancelled = true; };
-  }, [result.id]);
-
-  const columns = useMemo<ColDef<ContributorRow>[]>(() => {
-    const cols: ColDef<ContributorRow>[] = [
-      ...(data?.rows.some((row) => row.amountLabel) ? [{ colId: 'amount', headerName: 'Amount', minWidth: 170, flex: 1, valueGetter: (p: any) => p.data?.amountLabel || '' }] : []),
-      { colId: 'record', headerName: 'Record', minWidth: 200, flex: 1.4, valueGetter: (p) => (p.data ? `${p.data.entityName || p.data.entityCode}` : '') },
-      { colId: 'code', headerName: 'Code', minWidth: 140, cellClass: 'mono', valueGetter: (p) => p.data?.entityCode || '' },
-    ];
-    for (const col of data?.columns || []) {
-      cols.push({ colId: `v-${col.code}`, headerName: `${col.label} (${col.role.toLowerCase()})`, minWidth: 150, flex: 1, valueGetter: (p) => p.data?.values?.[col.code] ?? '—' });
-    }
-    cols.push(
-      { colId: 'contribution', headerName: data?.numeratorAggregation?.startsWith('COUNT') ? 'Count' : 'Contribution', minWidth: 130, valueGetter: (p) => p.data?.numeratorValue, valueFormatter: (p) => formatNum(p.value) },
-      { colId: 'share', headerName: 'Share', minWidth: 100, valueGetter: (p) => p.data?.sharePercent, valueFormatter: (p) => (p.value == null ? '—' : `${Number(p.value).toFixed(1)}%`) },
-    );
-    return cols;
-  }, [data]);
-
-  return (
-    <div ref={panelRef} style={{ marginTop: '18px', border: '2px solid var(--accent)', borderRadius: 6, padding: '14px 16px', background: 'var(--bg)', scrollMarginTop: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
-        <div>
-          <strong>{result.anchorEntityName || result.anchorEntityCode || 'Fund'}</strong>
-          {result.groupByValue && <span style={{ color: 'var(--ink-3)' }}> · {result.groupByValue}</span>}
-          <span style={{ color: 'var(--ink-3)', fontSize: 12 }}> · result {formatNum(result.computedValue, resultUnit)} = {formatNum(result.numeratorValue)} ÷ {result.denominatorValue == null ? '—' : formatNum(result.denominatorValue)}</span>
-        </div>
-        <button className="btn" type="button" onClick={onClose}>Close</button>
-      </div>
-      {error && <div style={{ color: 'var(--red)', fontSize: 12 }}>{error}</div>}
-      {!data && !error && <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>Loading records…</div>}
-      {data && (
-        <>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 8 }}>
-            {data.total} {data.baseDomainCode ? `${data.baseDomainCode.toLowerCase()} ` : ''}record{data.total === 1 ? '' : 's'} contributed to this result.
-          </div>
-          {data.rows.some((row) => row.amountSide) ? (
-            (['NUMERATOR', 'DENOMINATOR'] as const).map((side) => {
-              const sideRows = data.rows.filter((row) => row.amountSide === side);
-              if (!sideRows.length) return null;
-              const total = sideRows.reduce((sum, row) => sum + (row.numeratorValue ?? 0), 0);
-              return (
-                <div key={side} style={{ marginTop: 14 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
-                    <strong>{side === 'NUMERATOR' ? 'Numerator' : 'Denominator'}</strong>
-                    <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{sideRows.length} record{sideRows.length === 1 ? '' : 's'} · total {formatNum(total)}</span>
-                  </div>
-                  <div style={{ maxHeight: '40vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 6 }}>
-                    <AppGrid rows={sideRows} columns={columns} getRowId={(row) => `${row.amountSide || ''}:${row.amountLabel || ''}:${row.entityId}`} autoHeight emptyMessage="No records contributed." />
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <div style={{ maxHeight: '40vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 6 }}>
-              <AppGrid rows={data.rows} columns={columns} getRowId={(row) => row.entityId} autoHeight emptyMessage="No records contributed." />
-            </div>
-          )}
-        </>
-      )}
-    </div>
   );
 }
 
