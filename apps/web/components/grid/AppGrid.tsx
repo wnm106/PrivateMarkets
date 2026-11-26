@@ -127,6 +127,8 @@ export interface AppGridProps<T> {
   onRowClicked?: (row: T) => void;
   onRowDoubleClicked?: (row: T) => void;
   onCellContextMenu?: (event: CellContextMenuEvent<T>) => void;
+  /** Turns off the grid's own right-click menu, for cells that answer right-click themselves. */
+  suppressContextMenu?: boolean;
   onCellValueChanged?: (event: CellValueChangedEvent<T>) => void;
   /** A click in an editable cell opens the editor instead of the row action. */
   singleClickEdit?: boolean;
@@ -169,6 +171,7 @@ export function AppGrid<T>({
   onRowClicked,
   onRowDoubleClicked,
   onCellContextMenu,
+  suppressContextMenu,
   onCellValueChanged,
   singleClickEdit = false,
   getRowClass,
@@ -281,6 +284,7 @@ export function AppGrid<T>({
         onRowClicked={onRowClicked ? handleRowClicked : undefined}
         onRowDoubleClicked={onRowDoubleClicked ? handleRowDoubleClicked : undefined}
         onCellContextMenu={onCellContextMenu}
+        suppressContextMenu={suppressContextMenu}
         onCellValueChanged={onCellValueChanged}
         singleClickEdit={singleClickEdit}
         getRowClass={getRowClass}

@@ -10,6 +10,8 @@ export interface AttrBind {
   domainCode: string;
   code: string;
   name: string;
+  /** Valid date to open, when the value was read at a date other than the page as-of. */
+  asOfDate?: string;
 }
 
 export function attrBind(entityId: string | null | undefined, domainCode: string, code: string, name: string, entityName?: string | null): AttrBind | null {
@@ -31,6 +33,7 @@ export function useInspectBind(onChanged?: () => void) {
       attributeName: bind.name,
       domainCode: bind.domainCode,
       value,
+      asOfDate: bind.asOfDate,
       onChanged,
     });
   };

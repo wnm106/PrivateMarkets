@@ -10,9 +10,21 @@ export interface Derivation {
   value?: string;
   /** One or two sentences: what is added up, divided or tested. */
   formula: string;
-  rows?: Array<{ label: string; sub?: string; value: string; bind?: AttrBind | null }>;
+  rows?: DerivationRow[];
   /** How many more records count beyond the rows listed. */
   more?: number;
+  /** Reads the records behind the figure when they were not loaded with it. */
+  load?: () => Promise<{ rows: DerivationRow[]; more?: number }>;
+}
+
+export interface DerivationRow {
+  label: string;
+  sub?: string;
+  value: string;
+  /** The attribute the row's value comes from. */
+  bind?: AttrBind | null;
+  /** How the row's value is worked out, when it is itself derived. */
+  how?: () => Derivation;
 }
 
 type Show = (how: Derivation, x: number, y: number) => void;
@@ -24,6 +36,23 @@ export function DerivationLayer({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<{ how: Derivation; x: number; y: number } | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
   const show = useCallback<Show>((how, x, y) => setOpen({ how, x, y }), []);
+  const [loaded, setLoaded] = useState<{ how: Derivation; rows: DerivationRow[]; more?: number; error?: string } | null>(null);
+  const how = open?.how;
+
+  useEffect(() => {
+    if (!how?.load) return undefined;
+    let cancelled = false;
+    how.load().then((result) => {
+      if (!cancelled) setLoaded({ how, ...result });
+    }).catch((error: unknown) => {
+      if (!cancelled) setLoaded({ how, rows: [], error: error instanceof Error ? error.message : 'Could not read the records.' });
+    });
+    return () => { cancelled = true; };
+  }, [how]);
+
+  const read = loaded && loaded.how === how ? loaded : null;
+  const rows = how?.load ? read?.rows : how?.rows;
+  const more = how?.load ? read?.more : how?.more;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -56,20 +85,28 @@ export function DerivationLayer({ children }: { children: ReactNode }) {
             <button type="button" className="btn btn-sm" aria-label="Close" onClick={() => setOpen(null)}>Close</button>
           </div>
           <p>{open.how.formula}</p>
-          {open.how.rows && open.how.rows.length > 0 && (
+          {open.how.load && !read && <p className="cb-popmore">Reading the records…</p>}
+          {read?.error && <p className="cb-popmore">{read.error}</p>}
+          {rows && rows.length > 0 && (
             <table className="cb-poprows">
               <tbody>
-                {open.how.rows.map((row, index) => (
+                {rows.map((row, index) => (
                   <tr key={`${row.label}-${index}`}>
                     <td>{row.label}{row.sub ? <small>{row.sub}</small> : null}</td>
-                    <td>{row.bind ? <InspectValue bind={row.bind} value={row.value}>{row.value}</InspectValue> : row.value}</td>
+                    {/* The source panel opens beside the page, so this one gets out of its way. */}
+                    <td onContextMenuCapture={row.bind ? () => setOpen(null) : undefined}>
+                      {row.bind
+                        ? <InspectValue bind={row.bind} value={row.value}>{row.value}</InspectValue>
+                        : row.how ? <Derived name={row.label} how={row.how}>{row.value}</Derived> : row.value}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {open.how.more ? <p className="cb-popmore">and {open.how.more} more</p> : null}
-          {open.how.rows?.some((row) => row.bind) && <p className="cb-popmore">Right-click a figure above for its sources.</p>}
+          {more ? <p className="cb-popmore">and {more.toLocaleString()} more</p> : null}
+          {rows?.some((row) => row.bind) && <p className="cb-popmore">Right-click a value above for its sources.</p>}
+          {rows?.some((row) => !row.bind && row.how) && <p className="cb-popmore">Right-click a figure above for how it is worked out.</p>}
         </div>
       )}
     </DerivationContext.Provider>

@@ -3296,7 +3296,7 @@
   }
 
   .pillar-lbl {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -3311,7 +3311,7 @@
     flex: none;
     padding: 3px 8px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.2px;
     line-height: 1.2;
@@ -3345,6 +3345,7 @@
   .pillar-val {
     display: flex;
     align-items: center;
+    gap: 10px;
     height: 36px;
     font-family: var(--font-ibm-plex-sans);
     font-size: 28px;
@@ -3356,7 +3357,7 @@
   }
 
   .pillar-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); margin-bottom: 0; }
-  .pillar-det { font-size: 11px; line-height: 1.45; color: var(--ink-3); }
+  .pillar-det { font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 
   .quality-matrix {
     background: var(--surface);
@@ -5872,7 +5873,7 @@
 }
 
 .dq-field label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -6010,7 +6011,7 @@ button.pillar.active {
   gap: 12px;
   padding: 10px 15px;
   background: var(--bg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -6052,7 +6053,7 @@ button.pillar.active {
   display: block;
   margin-top: 3px;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -6063,6 +6064,21 @@ button.pillar.active {
   font-size: 12px;
   color: var(--ink);
 }
+
+.dq-bad { color: var(--red); }
+.dq-good { color: var(--green); }
+
+/* A type's column heads stay in view while its rows scroll. */
+.dq-type > .dq-grid { position: sticky; top: 0; z-index: 2; }
+
+/* Right-click bindings: an input's wrapper, and a grid cell that answers anywhere in it. */
+.dq-input { display: block; min-width: 0; }
+.dq-input:hover input, .dq-input:hover select { border-style: dotted; border-color: var(--ink-3); }
+.dq-dash .ag-cell .attr-inspectable, .dq-dash .ag-cell .cb-derived { display: block; }
+.dq-dash .app-grid .ag-header, .dq-dash .app-grid .ag-header-cell, .dq-dash .app-grid .ag-header-group-cell { font-size: 12px; }
+/* The resize grip hangs past a head cell's edge. The words inside are still cut by their own box. */
+.dq-dash .app-grid .ag-header-cell { overflow: visible; }
+.dq-source-table .sa-drill-thead, .dq-source-table .sa-status-badge { font-size: 12px; }
 
 .dq-detail {
   padding: 0 22px 16px 46px;
@@ -6076,7 +6092,7 @@ button.pillar.active {
 
 .dq-detail th {
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
@@ -6204,7 +6220,7 @@ a.row-id:hover,
 .ex-grid-head {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
@@ -6308,7 +6324,7 @@ a.ex-rule:hover { text-decoration: underline; }
 
 .dq-fix-head {
   padding: 6px 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
 }
@@ -6319,9 +6335,7 @@ a.ex-rule:hover { text-decoration: underline; }
 }
 
 .dq-fix-name a {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dq-fix-row .dq-resolve {
@@ -6356,7 +6370,7 @@ a.ex-rule:hover { text-decoration: underline; }
   display: grid;
   gap: 4px;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -6390,7 +6404,7 @@ a.ex-rule:hover { text-decoration: underline; }
 .dq-sections { display: grid; gap: 10px; }
 
 .dq-section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -6411,9 +6425,7 @@ a.ex-rule:hover { text-decoration: underline; }
 .dq-hand > * { min-width: 0; }
 .dq-hand-all { grid-template-columns: 28px 96px minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr) 148px; }
 .dq-hand .dq-num {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .dq-status-ready { color: var(--green); font-weight: 600; }
 .dq-status-differs { color: var(--amber); font-weight: 600; }
@@ -6440,7 +6452,6 @@ a.ex-rule:hover { text-decoration: underline; }
 }
 .dq-qual { grid-template-columns: 28px 1.6fr 100px 90px 90px 52px; }
 .dq-traj { grid-template-columns: 28px 1.6fr 140px 52px; }
-.pillar-val { gap: 10px; }
 .dq-arrow {
   display: inline-flex;
   align-items: center;
@@ -13273,8 +13284,8 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .cb-tile strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .cb-tile.big strong { font-size: 20px; }
 .cb-tile strong.dn { color: #b3261e; }
-.cb-derived, .cb [data-attr] .attr-inspectable { cursor: context-menu; text-decoration: underline dotted transparent; text-underline-offset: 3px; }
-.cb-derived:hover, .cb [data-attr] .attr-inspectable:hover { text-decoration-color: var(--ink-3); }
+.cb-derived, .cb [data-attr] .attr-inspectable, .dq-dash .attr-inspectable, .cb-pop .attr-inspectable { cursor: context-menu; text-decoration: underline dotted transparent; text-underline-offset: 3px; }
+.cb-derived:hover, .cb [data-attr] .attr-inspectable:hover, .dq-dash .attr-inspectable:hover, .cb-pop .attr-inspectable:hover { text-decoration-color: var(--ink-3); }
 .cb-st { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; white-space: nowrap; }
 .cb-st.ok { background: #e1f2e8; color: #1b6f46; }
 .cb-st.near { background: #faefdb; color: var(--amber); }
@@ -13318,7 +13329,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .cb-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.45; }
 .cb-poprows { width: 100%; border-collapse: collapse; }
 .cb-poprows td { padding: 4px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.cb-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 10px; font-variant-numeric: tabular-nums; }
+.cb-poprows td:last-child { text-align: right; overflow-wrap: break-word; padding-left: 10px; font-variant-numeric: tabular-nums; }
 .cb-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
 .cb-popmore { font-size: 12px; color: var(--ink-3); }
 @media (max-width: 760px) {
