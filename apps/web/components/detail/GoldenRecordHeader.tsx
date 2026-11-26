@@ -7,6 +7,8 @@ import { DQ_RECORD_SCORE_QUERY, MERGE_CANDIDATE_PAIRS_QUERY, graphqlQuery } from
 import { knowledgeArgument, scoreFromWeights, type QualityScore, type ScoreWeights } from '@/lib/dq-scores';
 import { useTemporalStore } from '@/lib/store';
 import { openPairCount, readDismissed } from '@/lib/merge-dismissed';
+import { FollowButton } from '@/components/entities/FollowButton';
+import { useFollowStore } from '@/lib/follow-store';
 
 interface GoldenRecordHeaderProps {
   id: string;
@@ -110,6 +112,12 @@ export function GoldenRecordHeader({
     return () => { cancelled = true; };
   }, [mergeHref, entityId]);
 
+  const followError = useFollowStore((state) => state.error);
+  const loadFollows = useFollowStore((state) => state.load);
+  useEffect(() => {
+    if (entityId) void loadFollows();
+  }, [entityId, loadFollows]);
+
   const cancelRename = () => {
     setDraft(name);
     setRenameError(null);
@@ -190,9 +198,13 @@ export function GoldenRecordHeader({
                 </button>
               </form>
             ) : (
-              <div className="gr-name">{name}</div>
+              <div className="gr-name-row">
+                <div className="gr-name">{name}</div>
+                {entityId && <FollowButton entityId={entityId} name={name} />}
+              </div>
             )}
             {renameError && <div className="gr-name-error">{renameError}</div>}
+            {entityId && followError && <div className="gr-name-error" role="alert">{followError}</div>}
             <div className="gr-type">{type}</div>
           </div>
         </div>

@@ -115,6 +115,87 @@ export const TREE_SEARCH_QUERY = `
   }
 `;
 
+/** One entity for the panel: who is responsible now, what is named on it, and what is named on its type. */
+export const ENTITY_DETAIL_QUERY = `
+  query ResponsibilityEntityDetail($entityId: ID!, $domainCode: String!) {
+    responsibleForEntity(entityId: $entityId) { userId name isBackup }
+    here: responsibilities(entityId: $entityId) { ${RESPONSIBILITY_FIELDS} }
+    onType: responsibilities(domainCode: $domainCode) { ${RESPONSIBILITY_FIELDS} }
+  }
+`;
+
+export const TYPE_DETAIL_QUERY = `
+  query ResponsibilityTypeDetail($domainCode: String!) {
+    here: responsibilities(domainCode: $domainCode) { ${RESPONSIBILITY_FIELDS} }
+  }
+`;
+
+/** The row chosen in the tree: an entity type (id is its code) or an entity. */
+export interface TreeTarget {
+  subjectType: 'ENTITY' | 'DOMAIN';
+  id: string;
+  name: string;
+  domainCode: string;
+  typeName: string;
+}
+
+/** Where an assignment sits in the tree. */
+export function rowTarget(row: Responsibility, typeName?: string): TreeTarget {
+  const code = (row.domainCode || '').toUpperCase();
+  const type = typeName || code;
+  return row.subjectType === 'DOMAIN'
+    ? { subjectType: 'DOMAIN', id: code, name: type, domainCode: code, typeName: type }
+    : { subjectType: 'ENTITY', id: row.entityId || '', name: row.entityName || 'An entity', domainCode: code, typeName: type };
+}
+
+/** A new assignment on the chosen row. */
+export function assignmentDraft(target: TreeTarget, userId = ''): ResponsibilityDraft {
+  const entity = target.subjectType === 'ENTITY';
+  return {
+    ...emptyDraft(),
+    subjectType: target.subjectType,
+    entityId: entity ? target.id : '',
+    entityName: entity ? target.name : '',
+    domainCode: entity ? '' : target.domainCode,
+    userId,
+  };
+}
+
+/** An assignment opened for change. Saving the same holder and activity updates it. */
+export function editDraft(target: TreeTarget, row: Responsibility): ResponsibilityDraft {
+  return {
+    ...assignmentDraft(target, row.userId || ''),
+    holderKind: row.userId ? 'PERSON' : 'ROLE',
+    roleCode: row.roleCode || '',
+    activityCode: row.activityCode || '',
+    isBackup: row.isBackup,
+    includeChildren: row.includeChildren,
+    note: row.note || '',
+  };
+}
+
+/** Where the signed-in person stands on the chosen row. Null until they are known. */
+export function standing(options: {
+  subjectType: 'ENTITY' | 'DOMAIN';
+  userId: string | null;
+  people: readonly ResponsiblePerson[];
+  here: readonly Responsibility[];
+}): { responsible: boolean; text: string } | null {
+  const { subjectType, userId, people, here } = options;
+  const named = here.filter((row) => row.isMine);
+  if (subjectType === 'DOMAIN') {
+    if (named.length === 0) return { responsible: false, text: 'You are not assigned to this entity type.' };
+    return { responsible: true, text: named.every((row) => row.isBackup) ? 'You are a backup for this entity type.' : 'You are assigned to this entity type.' };
+  }
+  if (!userId) return null;
+  const me = people.find((person) => person.userId === userId);
+  if (!me) {
+    return { responsible: false, text: named.length > 0 ? 'You are named here, but you are not among those responsible now.' : 'You are not responsible for this entity.' };
+  }
+  const role = me.isBackup ? 'You are a backup for this entity' : 'You are responsible for this entity';
+  return { responsible: true, text: `${role}, ${named.length > 0 ? 'named on it' : 'from above it or from its type'}.` };
+}
+
 /** An entity as the tree lists it, with what is assigned on it. */
 export interface TreeRecord {
   entityId: string;

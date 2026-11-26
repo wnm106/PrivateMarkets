@@ -1,32 +1,16 @@
 'use client';
 
-import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { domainHref } from '@/lib/domain-routes';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
-import {
-  coverageLabel,
-  holderLabel,
-  TREE_RECORDS_QUERY,
-  type Responsibility,
-  type TreeRecord,
-  type TreeType,
-} from '@/lib/responsibilities';
+import { TREE_RECORDS_QUERY, type TreeRecord, type TreeTarget, type TreeType } from '@/lib/responsibilities';
 
 /**
- * Entity types and their entities, with who is assigned to each. A type opens to
- * its entities, read a page at a time. Assigning happens on the row itself.
+ * Entity types and their entities, to drill into. A type opens to its entities,
+ * read a page at a time. Choosing a row highlights it; the panel beside the tree
+ * shows what is assigned there.
  */
 
 const PAGE = 25;
-
-/** What an assignment form is open on. */
-export interface TreeTarget {
-  subjectType: 'ENTITY' | 'DOMAIN';
-  /** The domain code of a type, or the id of an entity. */
-  id: string;
-  name: string;
-}
 
 interface Page {
   records: Array<{ entityId: string; entityName: string }>;
@@ -45,15 +29,11 @@ interface ResponsibilityTreeProps {
   assignedOnly: boolean;
   /** A search lists its matches instead of paging through each type. */
   searching: boolean;
-  canManage: boolean;
-  target: TreeTarget | null;
-  onAssign: (target: TreeTarget) => void;
-  onRemove: (row: Responsibility) => void;
-  /** The assignment form, drawn under the row it is for. */
-  form: ReactNode;
+  selected: TreeTarget | null;
+  onSelect: (target: TreeTarget) => void;
 }
 
-export function ResponsibilityTree({ types, assignedOnly, searching, canManage, target, onAssign, onRemove, form }: ResponsibilityTreeProps) {
+export function ResponsibilityTree({ types, assignedOnly, searching, selected, onSelect }: ResponsibilityTreeProps) {
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [pages, setPages] = useState<Record<string, Page>>({});
   const pagesRef = useRef(pages);
@@ -95,52 +75,39 @@ export function ResponsibilityTree({ types, assignedOnly, searching, canManage, 
   const openByDefault = assignedOnly || searching;
   useEffect(() => setOpened({}), [openByDefault]);
 
-  function toggle(code: string, open: boolean) {
-    setOpened((all) => ({ ...all, [code]: !open }));
-    if (!open && !openByDefault && !pagesRef.current[code]) void loadPage(code);
+  function setOpen(code: string, open: boolean) {
+    setOpened((all) => ({ ...all, [code]: open }));
+    if (open && !openByDefault && !pagesRef.current[code]) void loadPage(code);
   }
 
-  function chips(rows: Responsibility[]) {
-    return rows.map((row) => (
-      <span key={row.id} className="resp-chip">
-        <span className="resp-chip-text">
-          <span className="resp-chip-who">
-            {holderLabel(row)}
-            {row.isMine && ' (you)'}
-            {row.isBackup && <span className="resp-tag">Backup</span>}
-          </span>
-          <span className="resp-scope">{coverageLabel(row)}</span>
-          {row.note && <span className="resp-scope">{row.note}</span>}
-        </span>
-        {row.canManage && (
-          <button type="button" className="resp-chip-remove" onClick={() => onRemove(row)} aria-label={`Remove ${holderLabel(row)}`} title="Remove">
-            ×
+  // Choosing an entity elsewhere on the page opens the type it sits in.
+  const selectedEntityType = selected?.subjectType === 'ENTITY' ? selected.domainCode : null;
+  const selectedEntityId = selected?.subjectType === 'ENTITY' ? selected.id : null;
+  useEffect(() => {
+    if (selectedEntityType) setOpen(selectedEntityType, true);
+    // Only a new choice opens a type, so it can still be closed afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEntityType, selectedEntityId]);
+
+  const isSelected = (subjectType: TreeTarget['subjectType'], id: string) => selected?.subjectType === subjectType && selected.id === id;
+
+  function recordRow(code: string, typeName: string, record: TreeRecord, depth: number) {
+    const active = isSelected('ENTITY', record.entityId);
+    const mine = record.rows.some((row) => row.isMine);
+    return (
+      <li key={record.entityId} role="treeitem" aria-selected={active}>
+        <div className={`resp-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 32 + depth * 18 }}>
+          <button
+            type="button"
+            className="resp-pick"
+            aria-current={active ? 'true' : undefined}
+            onClick={() => onSelect({ subjectType: 'ENTITY', id: record.entityId, name: record.entityName, domainCode: code, typeName })}
+          >
+            <span className="resp-node-name">{record.entityName}</span>
+            {record.rows.length > 0 && <span className="resp-tag">{record.rows.length} assigned</span>}
+            {mine && <span className="resp-tag resp-tag-mine">You</span>}
           </button>
-        )}
-      </span>
-    ));
-  }
-
-  function assignButton(next: TreeTarget) {
-    if (!canManage) return null;
-    return (
-      <button type="button" className="btn btn-sm" onClick={() => onAssign(next)} aria-label={`Assign someone to ${next.name}`}>
-        Assign
-      </button>
-    );
-  }
-
-  const isTarget = (subjectType: TreeTarget['subjectType'], id: string) => target?.subjectType === subjectType && target.id === id;
-
-  function recordRow(code: string, record: TreeRecord, depth: number) {
-    return (
-      <li key={record.entityId} role="treeitem" aria-selected={false}>
-        <div className="resp-node resp-node-record" style={{ paddingLeft: 36 + depth * 20 }}>
-          <Link href={`${domainHref(code)}/${record.entityId}`} className="resp-node-name">{record.entityName}</Link>
-          <span className="resp-chips">{chips(record.rows)}</span>
-          {assignButton({ subjectType: 'ENTITY', id: record.entityId, name: record.entityName })}
         </div>
-        {isTarget('ENTITY', record.entityId) && <div style={{ paddingLeft: 36 + depth * 20 }}>{form}</div>}
       </li>
     );
   }
@@ -151,40 +118,51 @@ export function ResponsibilityTree({ types, assignedOnly, searching, canManage, 
         const code = domain.code.toUpperCase();
         const open = opened[code] ?? openByDefault;
         const page = pages[code];
-        const assigned = new Set(records.map((record) => record.entityId));
-        const others = openByDefault || !page ? [] : page.records.filter((record) => !assigned.has(record.entityId));
-        const assignedCount = records.filter((record) => record.rows.length > 0).length;
+        const listed = new Set(records.map((record) => record.entityId));
+        const others = openByDefault || !page ? [] : page.records.filter((record) => !listed.has(record.entityId));
+        const below = records.filter((record) => record.rows.length > 0).length;
+        const active = isSelected('DOMAIN', code);
+        const indent = { paddingLeft: 32 + depth * 18 };
         return (
-          <li key={code} role="treeitem" aria-expanded={open} aria-selected={false}>
+          <li key={code} role="treeitem" aria-expanded={open} aria-selected={active}>
             {showGroup && domain.groupName && <div className="resp-group">{domain.groupName}</div>}
-            <div className="resp-node resp-node-type" style={{ paddingLeft: depth * 20 }}>
-              <button type="button" className="resp-toggle" onClick={() => toggle(code, open)}>
+            <div className={`resp-node resp-node-type${active ? ' is-selected' : ''}`} style={{ paddingLeft: depth * 18 }}>
+              <button type="button" className="resp-caret" onClick={() => setOpen(code, !open)} aria-label={`${open ? 'Close' : 'Open'} ${domain.name}`}>
                 <span aria-hidden>{open ? '▾' : '▸'}</span>
-                <span className="resp-node-name">{domain.name}</span>
-                {page?.total != null && <span className="resp-scope">{page.total.toLocaleString()} {page.total === 1 ? 'entity' : 'entities'}</span>}
-                {assignedCount > 0 && <span className="resp-scope">{assignedCount.toLocaleString()} assigned individually</span>}
               </button>
-              <span className="resp-chips">{chips(typeRows)}</span>
-              {assignButton({ subjectType: 'DOMAIN', id: code, name: `every ${domain.name}` })}
+              <button
+                type="button"
+                className="resp-pick"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => {
+                  onSelect({ subjectType: 'DOMAIN', id: code, name: domain.name, domainCode: code, typeName: domain.name });
+                  setOpen(code, true);
+                }}
+              >
+                <span className="resp-node-name">{domain.name}</span>
+                {page?.total != null && <span className="resp-scope">{page.total.toLocaleString()}</span>}
+                {typeRows.length > 0 && <span className="resp-tag">{typeRows.length} assigned</span>}
+                {typeRows.some((row) => row.isMine) && <span className="resp-tag resp-tag-mine">You</span>}
+                {below > 0 && <span className="resp-scope">{below.toLocaleString()} assigned below</span>}
+              </button>
             </div>
-            {isTarget('DOMAIN', code) && <div style={{ paddingLeft: depth * 20 }}>{form}</div>}
             {open && (
               <ul role="group">
-                {records.map((record) => recordRow(code, record, depth))}
-                {others.map((record) => recordRow(code, { ...record, rows: [] }, depth))}
+                {records.map((record) => recordRow(code, domain.name, record, depth))}
+                {others.map((record) => recordRow(code, domain.name, { ...record, rows: [] }, depth))}
                 {!openByDefault && page?.error && (
-                  <li className="resp-tree-note resp-error" role="alert" style={{ paddingLeft: 36 + depth * 20 }}>
+                  <li className="resp-tree-note resp-error" role="alert" style={indent}>
                     {page.error} <button type="button" className="btn btn-sm" onClick={() => void loadPage(code)}>Try again</button>
                   </li>
                 )}
-                {!openByDefault && page?.loading && <li className="resp-tree-note" style={{ paddingLeft: 36 + depth * 20 }}>Loading…</li>}
+                {!openByDefault && page?.loading && <li className="resp-tree-note" style={indent}>Loading…</li>}
                 {!openByDefault && page && !page.loading && page.more && (
-                  <li className="resp-tree-note" style={{ paddingLeft: 36 + depth * 20 }}>
+                  <li className="resp-tree-note" style={indent}>
                     <button type="button" className="btn btn-sm" onClick={() => void loadPage(code)}>Show more</button>
                   </li>
                 )}
                 {!openByDefault && page && !page.loading && !page.error && page.total === 0 && records.length === 0 && (
-                  <li className="resp-tree-note" style={{ paddingLeft: 36 + depth * 20 }}>No entities of this type yet.</li>
+                  <li className="resp-tree-note" style={indent}>No entities of this type yet.</li>
                 )}
               </ul>
             )}

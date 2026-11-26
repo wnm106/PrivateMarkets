@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   assignmentCounts,
+  assignmentDraft,
   buildResponsibilityTree,
   coverageLabel,
   draftInput,
   draftProblem,
+  editDraft,
   emptyDraft,
   holderLabel,
   recordDraft,
   responsibleSource,
+  rowTarget,
+  standing,
   type Responsibility,
 } from './responsibilities';
 
@@ -135,5 +139,36 @@ describe('the tree of entity types and entities', () => {
 
   it('counts the types and entities assigned', () => {
     assert.deepEqual(assignmentCounts(rows), { types: 1, entities: 2 });
+  });
+});
+
+describe('the row chosen in the tree', () => {
+  it('finds where an assignment sits', () => {
+    assert.deepEqual(rowTarget(row({}), 'Fund'), { subjectType: 'ENTITY', id: 'e-1', name: 'Halyard II', domainCode: 'FUND', typeName: 'Fund' });
+    const onType = rowTarget(row({ subjectType: 'DOMAIN', entityId: null, entityName: null, domainCode: 'ISSUER' }), 'Issuer');
+    assert.deepEqual([onType.subjectType, onType.id, onType.name], ['DOMAIN', 'ISSUER', 'Issuer']);
+  });
+
+  it('starts a new assignment on it, or opens one for change', () => {
+    const entity = rowTarget(row({}), 'Fund');
+    assert.equal(assignmentDraft(entity).entityId, 'e-1');
+    assert.equal(draftProblem(assignmentDraft(entity, 'u-2')), null);
+    const onType = rowTarget(row({ subjectType: 'DOMAIN', entityId: null, domainCode: 'ISSUER' }));
+    assert.equal(assignmentDraft(onType, 'u-2').domainCode, 'ISSUER');
+    const change = editDraft(entity, row({ userId: null, roleCode: 'OPS_LEAD', activityCode: 'REPORTING', isBackup: true, includeChildren: false, note: 'cover' }));
+    assert.deepEqual(
+      [change.holderKind, change.roleCode, change.activityCode, change.isBackup, change.includeChildren, change.note],
+      ['ROLE', 'OPS_LEAD', 'REPORTING', true, false, 'cover'],
+    );
+  });
+
+  it('says where the signed-in person stands', () => {
+    const me = { userId: 'u-1', name: 'Ana', isBackup: false };
+    assert.equal(standing({ subjectType: 'ENTITY', userId: null, people: [me], here: [] }), null);
+    assert.match(standing({ subjectType: 'ENTITY', userId: 'u-1', people: [me], here: [] })!.text, /from above it or from its type/);
+    assert.match(standing({ subjectType: 'ENTITY', userId: 'u-1', people: [{ ...me, isBackup: true }], here: [row({ isMine: true })] })!.text, /backup for this entity, named on it/);
+    assert.equal(standing({ subjectType: 'ENTITY', userId: 'u-9', people: [me], here: [] })!.responsible, false);
+    assert.equal(standing({ subjectType: 'DOMAIN', userId: null, people: [], here: [row({ subjectType: 'DOMAIN', isMine: true })] })!.responsible, true);
+    assert.equal(standing({ subjectType: 'DOMAIN', userId: null, people: [], here: [] })!.responsible, false);
   });
 });

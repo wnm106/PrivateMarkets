@@ -2,39 +2,33 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ResponsibilityTree, type TreeTarget } from '@/components/responsibilities/ResponsibilityTree';
+import { ResponsibilityDetail } from '@/components/responsibilities/ResponsibilityDetail';
+import { ResponsibilityTree } from '@/components/responsibilities/ResponsibilityTree';
 import type { DomainNavItem } from '@/lib/domain-nav';
 import { usePublishViewContext } from '@/lib/view-context';
-import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import { graphqlQuery } from '@/lib/graphql';
+import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import {
   assignmentCounts,
   buildResponsibilityTree,
-  DELETE_RESPONSIBILITY,
-  draftInput,
-  draftProblem,
-  emptyDraft,
+  coverageLabel,
   holderLabel,
   PERSON_RESPONSIBILITIES_QUERY,
-  SAVE_RESPONSIBILITY,
+  rowTarget,
   TREE_SEARCH_QUERY,
   RESPONSIBILITIES_QUERY,
   type Responsibility,
   type ResponsibilityChoices,
-  type ResponsibilityDraft,
   type SearchedRecord,
+  type TreeTarget,
 } from '@/lib/responsibilities';
 
 /**
- * Who must act on an entity type or an entity. A responsibility grants no
- * access. It decides who a workflow review goes to when its step names nobody,
- * and what "My records" shows on data quality.
+ * Who must act on an entity type or an entity: a tree to drill into, and beside
+ * it the assignment details and options for the row chosen. A responsibility
+ * grants no access. It decides who a workflow review goes to when its step names
+ * nobody, and what "My records" shows on data quality.
  */
-
-interface MutationError {
-  field: string | null;
-  message: string;
-  code: string;
-}
 
 const DOMAINS_QUERY = `query ResponsibilityDomains { domainTypes { domainCode domainName isActive displayOrder parentDomainCode group { groupName displayOrder } } }`;
 
@@ -51,9 +45,8 @@ export default function ResponsibilitiesPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [person, setPerson] = useState(EVERYONE);
-  const [target, setTarget] = useState<TreeTarget | null>(null);
-  const [draft, setDraft] = useState<ResponsibilityDraft | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState<TreeTarget | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [matches, setMatches] = useState<SearchedRecord[]>([]);
   const latestLoad = useRef(0);
@@ -85,10 +78,12 @@ export default function ResponsibilitiesPage() {
     setRows([]);
     setLoading(true);
     setMessage('');
-    setTarget(null);
-    setDraft(null);
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void supabaseBrowserClient().auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
+  }, []);
 
   useEffect(() => {
     void graphqlQuery<{
@@ -145,6 +140,13 @@ export default function ResponsibilitiesPage() {
     () => buildResponsibilityTree({ domains, rows, assignedOnly, query: searching ? search : '', matches }),
     [domains, rows, assignedOnly, searching, search, matches],
   );
+  // Every assigned entity of the chosen type, whatever the search box says.
+  const below = useMemo(() => {
+    if (selected?.subjectType !== 'DOMAIN') return [];
+    const all = buildResponsibilityTree({ domains, rows });
+    return all.find((node) => node.domain.code.toUpperCase() === selected.domainCode)?.records || [];
+  }, [domains, rows, selected]);
+  const typeNames = useMemo(() => new Map(domains.map((domain) => [domain.code.toUpperCase(), domain.name])), [domains]);
   const counts = useMemo(() => assignmentCounts(rows), [rows]);
   const countText = `${counts.types} entity ${counts.types === 1 ? 'type' : 'types'} and ${counts.entities} ${counts.entities === 1 ? 'entity' : 'entities'}`;
 
@@ -161,6 +163,7 @@ export default function ResponsibilitiesPage() {
       ? undefined
       : {
           showing: assignedOnly ? personName : 'everyone',
+          chosen: selected ? { on: selected.name, entityType: selected.typeName, kind: selected.subjectType === 'DOMAIN' ? 'entity type' : 'entity' } : null,
           assignments: rows.slice(0, 80).map((row) => ({
             on: row.subjectType === 'DOMAIN' ? `every ${row.domainCode}` : row.entityName,
             entityType: row.domainCode,
@@ -171,127 +174,6 @@ export default function ResponsibilitiesPage() {
           })),
         },
   });
-
-  function assign(next: TreeTarget) {
-    setMessage('');
-    setTarget(next);
-    setDraft({
-      ...emptyDraft(),
-      subjectType: next.subjectType,
-      entityId: next.subjectType === 'ENTITY' ? next.id : '',
-      entityName: next.subjectType === 'ENTITY' ? next.name : '',
-      domainCode: next.subjectType === 'DOMAIN' ? next.id : '',
-      // In one person's view the form starts on that person.
-      userId: person !== EVERYONE && person !== ME ? person : '',
-    });
-  }
-
-  function closeForm() {
-    setTarget(null);
-    setDraft(null);
-  }
-
-  function patchDraft(patch: Partial<ResponsibilityDraft>) {
-    setDraft((current) => (current ? { ...current, ...patch } : current));
-  }
-
-  async function save() {
-    if (!draft || draftProblem(draft)) return;
-    setSaving(true);
-    setMessage('');
-    const result = await graphqlMutation<{ saveResponsibility: { responsibility: Responsibility | null; errors: MutationError[] } }>(SAVE_RESPONSIBILITY, {
-      input: draftInput(draft, choices.clientId),
-    });
-    setSaving(false);
-    const errors = result.data?.saveResponsibility.errors || [];
-    if (result.error || errors.length > 0) {
-      setMessage(errors[0]?.message || result.error?.message || 'The responsibility could not be saved.');
-      return;
-    }
-    closeForm();
-    await load();
-  }
-
-  async function remove(row: Responsibility) {
-    const subject = row.subjectType === 'DOMAIN' ? `every ${row.domainCode}` : row.entityName || 'this entity';
-    if (!window.confirm(`Remove ${holderLabel(row)} from ${subject}? Reviews already assigned stay as they are.`)) return;
-    setMessage('');
-    const result = await graphqlMutation<{ deleteResponsibility: { success: boolean; errors: MutationError[] } }>(DELETE_RESPONSIBILITY, { id: row.id });
-    const errors = result.data?.deleteResponsibility.errors || [];
-    if (result.error || errors.length > 0) setMessage(errors[0]?.message || result.error?.message || 'The responsibility could not be removed.');
-    await load();
-  }
-
-  const problem = draft ? draftProblem(draft) : null;
-  const form = draft && target && (
-    <form
-      className="resp-form resp-tree-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <div className="resp-holder"><strong>Assign someone to {target.name}</strong></div>
-      <div className="resp-form-row">
-        <label className="resp-field">
-          <span className="resp-label">Who</span>
-          <select className="text-input" value={draft.holderKind} onChange={(event) => patchDraft({ holderKind: event.target.value === 'ROLE' ? 'ROLE' : 'PERSON' })}>
-            <option value="PERSON">A person</option>
-            <option value="ROLE">Anyone holding a role</option>
-          </select>
-        </label>
-        {draft.holderKind === 'PERSON' ? (
-          <label className="resp-field">
-            <span className="resp-label">Person</span>
-            <select className="text-input" value={draft.userId} onChange={(event) => patchDraft({ userId: event.target.value })}>
-              <option value="">Choose a person</option>
-              {choices.people.map((entry) => (
-                <option key={entry.id} value={entry.id}>{entry.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <label className="resp-field">
-            <span className="resp-label">Role</span>
-            <select className="text-input" value={draft.roleCode} onChange={(event) => patchDraft({ roleCode: event.target.value })}>
-              <option value="">Choose a role</option>
-              {choices.roles.map((role) => (
-                <option key={role.code} value={role.code}>{role.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="resp-field">
-          <span className="resp-label">For</span>
-          <select className="text-input" value={draft.activityCode} onChange={(event) => patchDraft({ activityCode: event.target.value })}>
-            <option value="">Every activity</option>
-            {choices.activities.map((activity) => (
-              <option key={activity.code} value={activity.code}>{activity.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="resp-field">
-          <span className="resp-label">Note</span>
-          <input className="text-input" value={draft.note} onChange={(event) => patchDraft({ note: event.target.value })} />
-        </label>
-      </div>
-      {draft.subjectType === 'ENTITY' && (
-        <label className="resp-check">
-          <input type="checkbox" checked={draft.includeChildren} onChange={(event) => patchDraft({ includeChildren: event.target.checked })} />
-          <span>Also the entities under it, such as a fund&rsquo;s positions or an issuer&rsquo;s securities.</span>
-        </label>
-      )}
-      <label className="resp-check">
-        <input type="checkbox" checked={draft.isBackup} onChange={(event) => patchDraft({ isBackup: event.target.checked })} />
-        <span>A backup. Asked only when nobody else named here can act.</span>
-      </label>
-      {(message || problem) && <div className={message ? 'resp-note resp-error' : 'resp-note'} role={message ? 'alert' : undefined}>{message || problem}</div>}
-      <div className="resp-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving || Boolean(problem)}>{saving ? 'Saving…' : 'Save'}</button>
-        <button type="button" className="btn" onClick={closeForm} disabled={saving}>Cancel</button>
-      </div>
-    </form>
-  );
 
   return (
     <div className="view-fade">
@@ -337,33 +219,68 @@ export default function ResponsibilitiesPage() {
         </label>
       </div>
 
-      {message && !draft && <div role="alert" className="resp-note resp-error">{message}</div>}
+      {message && <div role="alert" className="resp-note resp-error">{message}</div>}
 
-      {assignedOnly && !loading && !message && (
-        <div className="resp-note">
-          {rows.length === 0
-            ? `Nothing is assigned to ${personName || 'this person'}.`
-            : `Assigned to ${personName}, by name or through a role: ${countText}. An assignment that includes the entities under it reaches them too.`}
+      <div className="resp-split">
+        <div className="resp-pane">
+          {loading ? (
+            <div className="resp-tree-note resp-pane-note">Loading responsibilities…</div>
+          ) : (
+            <>
+              <ResponsibilityTree types={types} assignedOnly={assignedOnly} searching={searching} selected={selected} onSelect={setSelected} />
+              {searching && types.length === 0 && <div className="resp-tree-note resp-pane-note">No entity type or entity matches.</div>}
+              {!searching && assignedOnly && types.length === 0 && (
+                <div className="resp-tree-note resp-pane-note">Nothing is assigned to {personName || 'this person'}.</div>
+              )}
+            </>
+          )}
         </div>
-      )}
 
-      {loading ? (
-        <div className="resp-note">Loading responsibilities…</div>
-      ) : (
-        <>
-          <ResponsibilityTree
-            types={types}
-            assignedOnly={assignedOnly}
-            searching={searching}
-            canManage={choices.canManage}
-            target={target}
-            onAssign={assign}
-            onRemove={(row) => void remove(row)}
-            form={form}
-          />
-          {searching && types.length === 0 && <div className="resp-note">No entity type or entity matches.</div>}
-        </>
-      )}
+        <div className="resp-pane resp-detail" aria-live="polite">
+          {selected ? (
+            <ResponsibilityDetail
+              key={`${selected.subjectType}:${selected.id}:${person}`}
+              target={selected}
+              choices={choices}
+              currentUserId={currentUserId}
+              personId={person === EVERYONE || person === ME ? '' : person}
+              below={below}
+              onSelect={setSelected}
+              onChanged={() => void load()}
+            />
+          ) : (
+            <>
+              <h2 className="resp-detail-title">
+                {!assignedOnly ? 'All assignments' : person === ME ? 'Your assignments' : `Assignments for ${personName || 'this person'}`}
+              </h2>
+              <div className="resp-note">
+                {loading
+                  ? 'Loading…'
+                  : rows.length === 0
+                    ? 'Nothing is assigned yet. Choose an entity type or an entity in the tree to assign someone.'
+                    : `${countText}. Choose one here or in the tree to see its details and options.`}
+              </div>
+              <ul className="resp-list">
+                {rows.map((row) => (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      className="resp-jump"
+                      onClick={() => setSelected(rowTarget(row, typeNames.get((row.domainCode || '').toUpperCase())))}
+                    >
+                      <span className="resp-holder">
+                        {row.subjectType === 'DOMAIN' ? `Every ${typeNames.get((row.domainCode || '').toUpperCase()) || row.domainCode}` : row.entityName || 'An entity'}
+                        {row.isBackup && <span className="resp-tag">Backup</span>}
+                      </span>
+                      <span className="resp-scope">{holderLabel(row)} · {coverageLabel(row)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
