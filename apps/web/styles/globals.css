@@ -2535,6 +2535,144 @@
     color: var(--ink-2);
   }
 
+  /* Responsibilities page: entity types and entities, with who is assigned */
+  .resp-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 16px 0 8px;
+  }
+
+  .resp-toolbar .resp-field {
+    min-width: 220px;
+  }
+
+  .resp-toolbar .resp-search {
+    flex: 1;
+    max-width: 420px;
+  }
+
+  .resp-tree,
+  .resp-tree ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .resp-group {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin: 18px 0 4px;
+  }
+
+  .resp-node {
+    display: grid;
+    grid-template-columns: minmax(220px, 2fr) minmax(0, 3fr) auto;
+    align-items: start;
+    gap: 12px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink);
+  }
+
+  .resp-node-type {
+    font-weight: 600;
+  }
+
+  .resp-node-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+
+  .resp-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    border: none;
+    background: none;
+    padding: 4px 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .resp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 400;
+  }
+
+  .resp-chip {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    background: var(--bg-alt);
+  }
+
+  .resp-chip-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .resp-chip-who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .resp-chip-remove {
+    border: none;
+    background: none;
+    padding: 0 2px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+
+  .resp-chip-remove:hover {
+    color: var(--red);
+  }
+
+  .resp-tree .btn {
+    font-size: 12px;
+  }
+
+  .resp-tree-note {
+    font-size: 12px;
+    color: var(--ink-3);
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .resp-tree-form {
+    max-width: 820px;
+    margin: 8px 0 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+  }
+
+  .resp-form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+  }
+
   .activity-list {
     max-height: 420px;
     overflow-y: auto;
@@ -5739,6 +5877,42 @@
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
+}
+
+.dq-empty a {
+  text-decoration: underline;
+}
+
+/* All records or My records. A fieldset, so the two radios are announced together. */
+.dq-records {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.dq-records legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.dq-radios {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 30px;
+}
+
+.dq-radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+  cursor: pointer;
 }
 
 .dq-seg {

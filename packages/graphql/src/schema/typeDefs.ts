@@ -4026,8 +4026,8 @@ type Query {
   workflowReview(id: ID!): WorkflowReview
   """Who a review step can be assigned to: people holding workflow.review in the client, and the roles that grant it. Leave out clientId for a shared workflow."""
   workflowReviewerChoices(clientId: ID): WorkflowReviewerChoices!
-  """Who is responsible for a record or a domain. Filter by record, by domain, or to the caller's own."""
-  responsibilities(entityId: ID, domainCode: String, mine: Boolean): [Responsibility!]!
+  """Who is responsible for a record or a domain. Filter by record, by domain, to the caller's own, or to what one person holds by name or through a role."""
+  responsibilities(entityId: ID, domainCode: String, mine: Boolean, userId: ID): [Responsibility!]!
   """Who is responsible for one record right now, after the nearest assignment wins."""
   responsibleForEntity(entityId: ID!, activity: String): [ResponsiblePerson!]!
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
@@ -4116,9 +4116,10 @@ type Query {
   dqRulePreview(input: DQRulePreviewInput!): DQRulePreview!
   dqRules(filter: DQRuleFilter, pagination: PaginationInput): [DQRule!]!
   dqExceptions(filter: DQExceptionFilter, pagination: PaginationInput): DQExceptionConnection!
-  dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID): DataQualityDashboard!
-  dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID): AvailabilityDetail!
-  staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID): StaleAttributeReport!
+  """With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them."""
+  dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!
+  dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!
+  staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!
   
   # Source queries
   dataSources(type: String, isActive: Boolean): [DataSource!]!

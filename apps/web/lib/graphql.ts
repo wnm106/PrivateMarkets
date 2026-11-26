@@ -1749,8 +1749,8 @@ export const TRIGGER_DATA_LOADER_MUTATION = `
 `;
 
 export const STALE_ATTRIBUTES_QUERY = `
-  query StaleAttributes($domainCode: String, $olderThanDays: Int, $asOfDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    staleAttributes(domainCode: $domainCode, olderThanDays: $olderThanDays, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query StaleAttributes($domainCode: String, $olderThanDays: Int, $asOfDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    staleAttributes(domainCode: $domainCode, olderThanDays: $olderThanDays, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       olderThanDays
       asOfDate
       count
@@ -1793,8 +1793,8 @@ export const DQ_RECORD_SCORE_QUERY = `
 // Counts and failing records load first. The per-record list is added only when the Entity view asks for it,
 // and the records behind a required attribute are fetched when its row is opened.
 const dataQualityDashboardQuery = (entityRows: string) => `
-  query DataQualityDashboard($domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    dataQualityDashboard(domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query DataQualityDashboard($domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    dataQualityDashboard(domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       fromDate
       toDate
       domains
@@ -1959,8 +1959,8 @@ export const DATA_QUALITY_DASHBOARD_QUERY = dataQualityDashboardQuery('');
 export const DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY = dataQualityDashboardQuery(DATA_QUALITY_ENTITY_ROWS);
 
 export const DQ_AVAILABILITY_DETAIL_QUERY = `
-  query DQAvailabilityDetail($attributeCode: String!, $domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    dqAvailabilityDetail(attributeCode: $attributeCode, domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query DQAvailabilityDetail($attributeCode: String!, $domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    dqAvailabilityDetail(attributeCode: $attributeCode, domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       missingEntities { id entityCode entityName domainCode }
       resolvedEntities { id entityCode entityName domainCode previousValue currentValue }
       introducedEntities { id entityCode entityName domainCode previousValue currentValue }
