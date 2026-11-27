@@ -12,6 +12,7 @@ const ICONS: Record<string, string> = {
   'deal-pipeline': 'layers',
   'fund-index': 'chart',
   investors: 'users',
+  performance: 'chart',
 };
 
 export type SurfaceNavUser = {
