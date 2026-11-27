@@ -627,13 +627,16 @@ export async function loadFundSurface(
   if (!fund || fund.domain_code !== 'FUND') throw new Error('Fund not found');
 
   const tie = [asOf, knowledge] as const;
-  const commitmentRels = await links(supabase, 'COMMITMENT_FUND', 'child_entity_id', [fund.id], ...tie);
-  const activityRels = await links(supabase, 'ACTIVITY_FUND', 'child_entity_id', [fund.id], ...tie);
-  const statementRels = await links(supabase, 'STATEMENT_FUND', 'child_entity_id', [fund.id], ...tie);
-  const planRels = await links(supabase, 'PLAN_FUND', 'child_entity_id', [fund.id], ...tie);
-  const facilityRels = await links(supabase, 'FACILITY_FUND', 'child_entity_id', [fund.id], ...tie);
-  const forecastRels = await links(supabase, 'FORECAST_FUND', 'child_entity_id', [fund.id], ...tie);
-  const positionRels = await links(supabase, 'POSITION_FUND', 'child_entity_id', [fund.id], ...tie);
+  // Independent reads: ask for them together. Each is filtered by the same dates.
+  const [commitmentRels, activityRels, statementRels, planRels, facilityRels, forecastRels, positionRels] = await Promise.all([
+    links(supabase, 'COMMITMENT_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'ACTIVITY_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'STATEMENT_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'PLAN_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'FACILITY_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'FORECAST_FUND', 'child_entity_id', [fund.id], ...tie),
+    links(supabase, 'POSITION_FUND', 'child_entity_id', [fund.id], ...tie),
+  ]);
 
   const commitmentIds = commitmentRels.map((row) => row.parent_entity_id);
   const activityIds = activityRels.map((row) => row.parent_entity_id);
@@ -644,15 +647,20 @@ export async function loadFundSurface(
   const positionIds = positionRels.map((row) => row.parent_entity_id);
 
   // Capital account statements (PCAPs) on file for the fund, each for one investor and one period.
-  const accountRels = await links(supabase, 'CAPACCT_FUND', 'child_entity_id', [fund.id], ...tie);
-  const accountIds = accountRels.map((row) => row.parent_entity_id);
-  const accountInvestorRels = await links(supabase, 'CAPACCT_INVESTOR', 'parent_entity_id', accountIds, asOf, knowledge);
-
-  const investorRels = await links(supabase, 'COMMITMENT_INVESTOR', 'parent_entity_id', commitmentIds, asOf, knowledge);
+  // The account chain, the commitment investors and the position securities do not depend on each other.
+  const accountChain = (async () => {
+    const accountRels = await links(supabase, 'CAPACCT_FUND', 'child_entity_id', [fund.id], ...tie);
+    const ids = accountRels.map((row) => row.parent_entity_id);
+    return { accountIds: ids, accountInvestorRels: await links(supabase, 'CAPACCT_INVESTOR', 'parent_entity_id', ids, asOf, knowledge) };
+  })();
+  const [{ accountIds, accountInvestorRels }, investorRels, securityRels] = await Promise.all([
+    accountChain,
+    links(supabase, 'COMMITMENT_INVESTOR', 'parent_entity_id', commitmentIds, asOf, knowledge),
+    links(supabase, 'POSITION_SECURITY', 'parent_entity_id', positionIds, asOf, knowledge),
+  ]);
   const investorOf = new Map(investorRels.map((row) => [row.parent_entity_id, row.child_entity_id]));
   const investorIds = [...new Set(investorRels.map((row) => row.child_entity_id))];
 
-  const securityRels = await links(supabase, 'POSITION_SECURITY', 'parent_entity_id', positionIds, asOf, knowledge);
   const securityOf = new Map(securityRels.map((row) => [row.parent_entity_id, row.child_entity_id]));
   const securityIds = [...new Set(securityRels.map((row) => row.child_entity_id))];
   const issuerRels = await links(supabase, 'SECURITY_ISSUER', 'parent_entity_id', securityIds, asOf, knowledge);

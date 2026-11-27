@@ -332,7 +332,11 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   const stages = useMemo(() => (rec ? recStages(rec, cash ? cash.summary : null) : []), [rec, cash]);
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
-  usePublishTabs(rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened, stages) : pendingRecTabs());
+  const publishedTabs = useMemo(
+    () => (rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened, stages) : pendingRecTabs()),
+    [rec, breaks, scope.ready, cash, insights, certification, scope.view, reopened, stages],
+  );
+  usePublishTabs(publishedTabs);
 
   if (!rec) return error ? <div className="xp-error">{error}</div> : <div className="xp-empty">Loading close…</div>;
 
