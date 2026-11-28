@@ -34,7 +34,7 @@ export interface RollupHop {
 export type ConditionScope = 'BASE' | 'ANCHOR' | 'LINE';
 
 export { dimensionFromDto, dimensionToInput, emptyDimension, type DimensionState } from '@/lib/condition-dimension';
-import { dimensionFromDto, type DimensionState } from '@/lib/condition-dimension';
+import { dimensionFromDto, dimensionToInput, type DimensionState } from '@/lib/condition-dimension';
 import { emptyDimension } from '@/lib/condition-dimension';
 
 export function describeDimension(d: any): string {
