@@ -7,10 +7,6 @@ import { countHow, kpiHow, noteHow, stepHow, testHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtDollars, fmtPct, fmtUsd, words } from '../lib/format';
 import { Bound, BoundOr, Derived, RecordLink, StatusPill } from './common';
 
-export const LIABILITIES_TAB = {
-  label: 'Liabilities & waterfall',
-  purpose: 'The open CLO’s capital structure (every note class with its terms, ratings and coverage tests), its trustee accounts, and how the next payment date’s interest and principal flow down the waterfall.',
-};
 
 const SEG_COLOR = ['#0b3c49', '#0b5d73', '#2a7f93', '#5a9fae', '#8bbcc6', '#c58a1d', '#7a868f'];
 const KIND_CLASS: Record<string, string> = { EXPENSE: 'expense', FEE: 'fee', INTEREST: 'interest', CURE: 'cure', RESIDUAL: 'residual', REINVEST: 'interest', PAYDOWN: 'interest' };

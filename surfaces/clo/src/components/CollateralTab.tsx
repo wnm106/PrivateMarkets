@@ -9,10 +9,6 @@ import { fmtBps, fmtDay, fmtNum, fmtPct, fmtUsd, fmtYears, words } from '../lib/
 import { byIndustry, byMaturityYear, byObligor, byRating, type Bucket } from '../lib/view';
 import { Bound, BoundOr, Derived, Empty, RecordLink } from './common';
 
-export const COLLATERAL_TAB = {
-  label: 'Collateral',
-  purpose: 'What the open CLO holds: every loan with its rating, spread, price and flags, and how the book splits by industry, rating, maturity and obligor.',
-};
 
 const SHOWN = 200;
 

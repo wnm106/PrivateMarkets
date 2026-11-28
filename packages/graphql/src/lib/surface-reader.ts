@@ -18,28 +18,46 @@ interface ReadDates {
   knowledgeDate?: string | null;
 }
 
-/** Builds every tab of one surface for one record. `open` is the panel keys the surface rules render. */
-type SurfaceTabReader = (supabase: SupabaseClient, entityId: string, open: ReadonlySet<string>, dates: ReadDates) => Promise<Record<string, SurfaceTab>>;
+export interface SurfaceReadRequest extends ReadDates {
+  /** The panel keys the surface rules render for the record. */
+  open: ReadonlySet<string>;
+  /** The tab keys asked for, or null for every tab's headline. A tab whose load is heavy is read only when asked for. */
+  requested: ReadonlySet<string> | null;
+}
 
-interface ReadableSurface {
+/** Builds every tab of one surface for one record. */
+export type SurfaceTabReader = (supabase: SupabaseClient, entityId: string, request: SurfaceReadRequest) => Promise<Record<string, SurfaceTab>>;
+
+export interface ReadableSurface {
+  /** What the surface is, as the assistant should call it. */
+  name: string;
   /** Every tab the surface can have, for the tool's description. */
   tabs: Record<string, Omit<SurfaceTab, 'data'>>;
   read: SurfaceTabReader;
 }
 
-/** The surfaces whose tabs can be built on the server, by surface code. */
+/**
+ * The surfaces whose tabs can be built on the server, by surface code: the code in
+ * surface_definitions, or a mounted surface's manifest code. A mounted surface lives outside
+ * this package and registers itself with registerReadableSurface.
+ */
 const READABLE: Record<string, ReadableSurface> = {
   FUND_SURFACE: {
+    name: 'Fund surface',
     tabs: FUND_TAB_INFO,
-    read: async (supabase, entityId, open, dates) =>
-      fundTabs(await loadFundSurface(supabase, entityId, dates.asOfDate, dates.knowledgeDate), open),
+    read: async (supabase, entityId, { open, asOfDate, knowledgeDate }) =>
+      fundTabs(await loadFundSurface(supabase, entityId, asOfDate, knowledgeDate), open),
   },
 };
+
+export function registerReadableSurface(code: string, surface: ReadableSurface): void {
+  READABLE[code] = surface;
+}
 
 /** One line per readable surface and its tabs, for the tool description. */
 export function readableSurfaceIndex(): string {
   return Object.values(READABLE)
-    .map((surface) => Object.entries(surface.tabs).map(([key, tab]) => `${key} (${tab.label}): ${tab.purpose}`).join(' '))
+    .map((surface) => `${surface.name}: ${Object.entries(surface.tabs).map(([key, tab]) => `${key} (${tab.label}): ${tab.purpose}`).join(' ')}`)
     .join('\n');
 }
 
@@ -87,6 +105,55 @@ function wanted(requested: string[] | undefined, tabs: Record<string, SurfaceTab
   return { keys, unknown };
 }
 
+/** What a caller can take in one result. The chat cuts a tool result at 24,000 characters. */
+const RESULT_BUDGET = 22_000;
+
+/** A tab's headline figures: every value, with each list replaced by its row count. */
+export function headline(value: unknown): unknown {
+  if (Array.isArray(value)) return { rows: value.length };
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, headline(item)]));
+  }
+  return value;
+}
+
+/** The value with every list cut to `limit` rows. Lists keep their order, so totals and the largest rows stay. */
+function capLists(value: unknown, limit: number): unknown {
+  if (Array.isArray(value)) return value.slice(0, limit).map((item) => capLists(item, limit));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, capLists(item, limit)]));
+  }
+  return value;
+}
+
+/** The tabs cut to fit the budget by shortening their lists, and the row limit used (null when nothing was cut). */
+export function fitTabs(tabs: Record<string, SurfaceTab>, budget = RESULT_BUDGET): { tabs: Record<string, SurfaceTab>; rowLimit: number | null } {
+  if (JSON.stringify(tabs).length <= budget) return { tabs, rowLimit: null };
+  for (const limit of [60, 40, 25, 15, 10, 5, 3]) {
+    const cut = capLists(tabs, limit) as Record<string, SurfaceTab>;
+    if (JSON.stringify(cut).length <= budget) return { tabs: cut, rowLimit: limit };
+  }
+  return { tabs: capLists(tabs, 1) as Record<string, SurfaceTab>, rowLimit: 1 };
+}
+
+/**
+ * Every tab, cut only as far as the budget needs: the largest tabs are reduced to their
+ * headline figures, one at a time, until the whole surface fits. A small tab keeps its rows,
+ * so a flag inside a short list (a failing test, say) is not hidden behind a row count.
+ * Returns the keys reduced to headlines.
+ */
+export function fitHeadlines(tabs: Record<string, SurfaceTab>, budget = RESULT_BUDGET): { tabs: Record<string, SurfaceTab>; headlined: string[] } {
+  const out = { ...tabs };
+  const headlined: string[] = [];
+  const bySize = Object.keys(tabs).sort((a, b) => JSON.stringify(tabs[b]).length - JSON.stringify(tabs[a]).length);
+  for (const key of bySize) {
+    if (JSON.stringify(out).length <= budget) break;
+    out[key] = { ...tabs[key], data: headline(tabs[key].data) as Record<string, unknown> | null };
+    headlined.push(key);
+  }
+  return { tabs: out, headlined };
+}
+
 export async function readEntitySurface(
   supabase: SupabaseClient,
   input: { entityId: string; tabs?: string[] } & ReadDates,
@@ -100,7 +167,11 @@ export async function readEntitySurface(
     return { found: false, note: 'No surface is set up for this kind of record. Answer from its attributes and related records instead.' };
   }
 
-  const readable = READABLE[resolution.surfaceCode];
+  // The surface the record opens on: a mounted surface the rules hand it to, when that one can be
+  // read here, else the surface the rules were read for.
+  const mounted = resolution.mountSurfaceCode ? READABLE[resolution.mountSurfaceCode] : undefined;
+  const readable = mounted ?? READABLE[resolution.surfaceCode];
+  const surfaceName = mounted?.name ?? resolution.surfaceName;
   if (!readable) {
     return {
       found: false,
@@ -115,22 +186,34 @@ export async function readEntitySurface(
       .filter((page: { status: string; panelKey?: string | null }) => page.status === 'RENDERED' && page.panelKey)
       .map((page: { panelKey?: string | null }) => page.panelKey as string),
   );
-  const all = await readable.read(supabase, entityId, open, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate });
+  const requested = input.tabs?.length ? new Set(wanted(input.tabs, Object.fromEntries(Object.entries(readable.tabs).map(([key, tab]) => [key, { ...tab, data: null }]))).keys) : null;
+  const all = await readable.read(supabase, entityId, { open, requested, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate });
   const { keys, unknown } = wanted(input.tabs, all);
 
+  // Without named tabs, every tab, with the largest reduced to headline figures until the surface
+  // fits, so one read covers it all. Named tabs come with their rows, cut to fit when they would not.
+  const named = Boolean(input.tabs?.length) && keys.length > 0;
+  const chosen = Object.fromEntries(keys.map((key) => [key, all[key]]));
+  const whole = named ? null : fitHeadlines(chosen);
+  const fitted = whole ? { tabs: whole.tabs, rowLimit: null } : fitTabs(chosen);
+
   const notes = [
-    resolution.mountSurfaceCode
+    resolution.mountSurfaceCode && !mounted
       ? `In the app this record opens on another surface (${resolution.mountSurfaceCode}), which cannot be read here yet. These are the ${resolution.surfaceName}'s tabs for the same record.`
       : null,
     unknown.length ? `No tab named ${unknown.join(', ')}. The available tabs are listed.` : null,
+    whole?.headlined.length
+      ? `To fit, ${whole.headlined.join(', ')} ${whole.headlined.length === 1 ? 'shows' : 'show'} headline figures only: a list shows as its row count ({ rows: n }). Read ${whole.headlined.length === 1 ? 'it' : 'them'} by key, with \`tabs\`, for the rows. The other tabs are whole.`
+      : null,
+    fitted.rowLimit ? `Lists are cut to their first ${fitted.rowLimit} rows to fit. Read fewer tabs at once for more rows.` : null,
   ].filter((note): note is string => Boolean(note));
 
   return {
     found: true,
-    surface: resolution.surfaceName,
+    surface: surfaceName,
     subject: resolution.subjectName,
     ...(notes.length ? { note: notes.join(' ') } : {}),
     available: Object.entries(all).map(([key, tab]) => ({ key, label: tab.label, purpose: tab.purpose })),
-    tabs: Object.fromEntries(keys.map((key) => [key, all[key]])),
+    tabs: fitted.tabs,
   };
 }

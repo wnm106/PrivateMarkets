@@ -8,16 +8,14 @@ import type { Holding, Kpi, Note, Test, Vehicle, WaterfallStep } from './data';
 import { ATTR } from './data';
 import { limitBind, onNote, onPosition, onSecurity, onTxn } from './binds';
 import { fmtBps, fmtDay, fmtDollars, fmtMeasure, fmtNum, fmtPct, fmtTest, fmtUsd, fmtYears } from './format';
+import { holdingsInGroup } from './view';
 
 const LISTED = 12;
 
 /** The holdings a test reads, with the value it reads off each, largest first. Listed only; the engine applies the test's own filters. */
 function holdingsFor(v: Vehicle, t: Pick<Test, 'metric' | 'group' | 'category' | 'ruleName'>): Pick<Derivation, 'rows' | 'more'> {
-  let list: Holding[] = v.holdings.filter((h) => !h.defaulted);
+  let list: Holding[] = t.group ? holdingsInGroup(v, t.group) : v.holdings.filter((h) => !h.defaulted);
   let rows: NonNullable<Derivation['rows']>;
-  if (t.group) {
-    list = list.filter((h) => h.industry === t.group || h.obligorGroup === t.group);
-  }
   switch (t.metric) {
     case 'WARF':
       list = [...list].sort((a, b) => b.par * (b.factor ?? 0) - a.par * (a.factor ?? 0));

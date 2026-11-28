@@ -1,0 +1,34 @@
+/**
+ * Each tab's name and the question it answers. Server-safe: no React, so the assistant's
+ * surface reader can describe the tabs without loading the surface UI.
+ */
+
+export const INDENTURE_TAB = {
+  label: 'Indenture',
+  purpose: 'The open CLO’s indenture terms, and every test the indenture sets, as the compliance engine scores it today, with a drill-down into what drives each one.',
+};
+
+export const COLLATERAL_TAB = {
+  label: 'Collateral',
+  purpose: 'What the open CLO holds: every loan with its rating, spread, price and flags, and how the book splits by industry, rating, maturity and obligor.',
+};
+
+export const KPI_TAB = {
+  label: 'KPIs',
+  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO.',
+};
+
+export const DRIFT_TAB = {
+  label: 'Drift',
+  purpose: 'How the open CLO’s headline measures have moved quarter by quarter to the As Of date, each against its limit, and which way each is drifting.',
+};
+
+export const LIABILITIES_TAB = {
+  label: 'Liabilities & waterfall',
+  purpose: 'The open CLO’s capital structure (every note class with its terms, ratings and coverage tests), its trustee accounts, and how the next payment date’s interest and principal flow down the waterfall.',
+};
+
+export const OPPORTUNITIES_TAB = {
+  label: 'Opportunities',
+  purpose: 'Loans offered in the market that the open CLO does not hold, each scored as a buy by the compliance engine, ranked by how much it would improve the CLO’s tests and composition.',
+};

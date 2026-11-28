@@ -3,16 +3,10 @@
  * built from the same book, groupings and series the tab draws, with the user's dates applied.
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
-import type { Book, Drift, Opportunities, Vehicle } from './data';
-import { byIndustry, byMaturityYear, byObligor, byRating, termSections, testGroups } from './view';
-import { driftSeries, improvement } from '../components/DriftTab';
-import { opportunityColumns } from '../components/OpportunitiesTab';
-import { INDENTURE_TAB } from '../components/IndentureTab';
-import { COLLATERAL_TAB } from '../components/CollateralTab';
-import { KPI_TAB } from '../components/KpiTab';
-import { DRIFT_TAB } from '../components/DriftTab';
-import { LIABILITIES_TAB } from '../components/LiabilitiesTab';
-import { OPPORTUNITIES_TAB } from '../components/OpportunitiesTab';
+import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
+import { byIndustry, byMaturityYear, byObligor, byRating, holdingsInGroup, termSections, testGroups } from './view';
+import { driftSeries, improvement, opportunityColumns } from './series';
+import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, OPPORTUNITIES_TAB } from './tab-info';
 
 export const TABS = ['indenture', 'collateral', 'kpis', 'drift', 'liabilities', 'opportunities'] as const;
 export type TabKey = (typeof TABS)[number];
@@ -27,6 +21,17 @@ const STATUS = 'Status is the compliance engine’s: PASS, HARD_BREACH (past its
 
 const r1 = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d);
 const kpiRow = (k: { label: string; value: number | null; limit: number | null; cushion: number | null; status: string }) => ({ measure: k.label, value: r1(k.value), limit: r1(k.limit), cushion: r1(k.cushion), status: k.status });
+
+/** Breaches, then warnings, then tests with no data, then passes, each kept in the tab's order, so a cut list keeps the flags. */
+const SEVERITY: Record<string, number> = { HARD_BREACH: 0, SOFT_BREACH: 1, NO_DATA: 2 };
+const failingFirst = (tests: Test[]) => tests.map((t, i) => ({ t, i })).sort((a, b) => (SEVERITY[a.t.status] ?? 3) - (SEVERITY[b.t.status] ?? 3) || a.i - b.i).map((x) => x.t);
+
+/** For a failing grouped test, the holdings in its group, as the test's drill-down lists them. */
+function groupHoldings(v: Vehicle, t: Pick<Test, 'group' | 'status'>) {
+  if (!t.group || t.status === 'PASS') return {};
+  const list = [...holdingsInGroup(v, t.group)].sort((a, b) => b.par - a.par);
+  return { holdings: list.slice(0, 12).map((h) => ({ loan: h.name, obligor: h.issuer, par: Math.round(h.par) })), holdingsTotal: list.length };
+}
 
 export function buildTabs(input: {
   book: Book | null; vehicle: Vehicle | null;
@@ -44,8 +49,8 @@ export function buildTabs(input: {
       ...openClo,
       terms: termSections(v!).map((s) => ({ section: s.section, terms: s.terms.filter((t) => t.value != null && t.value !== '').map((t) => ({ term: t.name, value: t.dataType === 'JSON' ? 'set' : t.value })) })),
       testCounts: v!.summary,
-      tests: testGroups(v!).map((g) => ({ category: g.label, tests: g.tests.slice(0, 30).map((t) => ({ test: t.ruleName, group: t.group, value: r1(t.value), limit: r1(t.limit), cushion: r1(t.cushion), direction: t.direction, status: t.status })) })),
-    }, `${STATUS} A grouped test (industry, single obligor) lists its failing groups and its tightest passing one. Limits come from the CLO’s own indenture terms or note triggers.`),
+      tests: testGroups(v!).map((g) => ({ category: g.label, tests: failingFirst(g.tests).slice(0, 30).map((t) => ({ test: t.ruleName, group: t.group, value: r1(t.value), limit: r1(t.limit), cushion: r1(t.cushion), direction: t.direction, status: t.status, ...groupHoldings(v!, t) })) })),
+    }, `${STATUS} A grouped test (industry, single obligor) lists its failing groups and its tightest passing one. A failing group lists the holdings in it, largest par first (holdingsTotal is how many there are). Limits come from the CLO’s own indenture terms or note triggers.`),
 
     collateral: base('collateral', !ready ? null : {
       ...openClo,
@@ -54,7 +59,7 @@ export function buildTabs(input: {
       byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
       byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
       largestObligors: byObligor(v!).slice(0, 15).map((b) => ({ obligor: b.label, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
-      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
+      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
       holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
     }, 'Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par. The holdings list is the largest 60 by par.'),
 

@@ -7,27 +7,10 @@ import { ATTR, loadCapacity } from '../lib/data';
 import { onIssuer, onOffer, recordPath } from '../lib/binds';
 import { countHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtMeasure, fmtMeasureChange, fmtNum, fmtUsd, fmtYears } from '../lib/format';
-import { juniorOc } from '../lib/view';
+import { opportunityColumns } from '../lib/series';
 import { BoundOr, Derived, Empty, ErrorPanel, Loading, RecordLink, StatusPill } from './common';
 
-export const OPPORTUNITIES_TAB = {
-  label: 'Opportunities',
-  purpose: 'Loans offered in the market that the open CLO does not hold, each scored as a buy by the compliance engine, ranked by how much it would improve the CLO’s tests and composition.',
-};
 
-/** The measures shown as columns, by what the engine tags them. The junior OC is picked per CLO. */
-export function opportunityColumns(v: Vehicle): Array<{ key: string; label: string; pick: (o: Opportunity) => MetricChange | undefined }> {
-  const junior = juniorOc(v);
-  const by = (metric: string, rank: number | null = null) => (o: Opportunity) => o.score?.changes.find((c) => c.metric === metric && (rank == null || c.rank === rank));
-  return [
-    { key: 'WARF', label: 'WARF', pick: by('WARF') },
-    { key: 'WAS', label: 'WAS', pick: by('WAS') },
-    { key: 'WAL', label: 'WAL', pick: by('WAL') },
-    { key: 'CCC', label: 'CCC', pick: by('CCC') },
-    { key: 'DIVERSITY', label: 'Diversity', pick: by('DIVERSITY') },
-    ...(junior ? [{ key: 'OC', label: junior.label, pick: by('OC', junior.rank) }] : []),
-  ];
-}
 
 /** What a buy does to one measure, signed so that a gain is an improvement. */
 function ChangeCell({ o, c }: { o: Opportunity; c: MetricChange | undefined }) {

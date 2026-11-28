@@ -8,10 +8,6 @@ import { fmtDay, fmtNum, fmtPct, fmtTest, words } from '../lib/format';
 import { groupCounts, termSections, testGroups } from '../lib/view';
 import { Bound, BoundOr, Derived, Gauge, RecordLink, StatusPill } from './common';
 
-export const INDENTURE_TAB = {
-  label: 'Indenture',
-  purpose: 'The open CLO’s indenture terms, and every test the indenture sets, as the compliance engine scores it today, with a drill-down into what drives each one.',
-};
 
 function termShown(t: Term): string {
   if (t.value == null || t.value === '') return '';

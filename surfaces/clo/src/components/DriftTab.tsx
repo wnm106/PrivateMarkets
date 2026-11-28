@@ -3,33 +3,12 @@
 import type { Drift, DriftPoint, Kpi, Vehicle } from '../lib/data';
 import { countHow } from '../lib/how';
 import { fmtDay, fmtMeasure, fmtMeasureChange, fmtPct, fmtQuarter, fmtUsd } from '../lib/format';
-import { kpiKey } from '../lib/view';
+import { driftSeries, improvement } from '../lib/series';
 import { Derived, Empty, ErrorPanel, Loading, StatusPill, Trend } from './common';
 
-export const DRIFT_TAB = {
-  label: 'Drift',
-  purpose: 'How the open CLO’s headline measures have moved quarter by quarter to the As Of date, each against its limit, and which way each is drifting.',
-};
 
-export interface Series { key: string; label: string; metric: Kpi['metric']; direction: 'MAX' | 'MIN'; values: Array<Kpi | null> }
 
-/** One line per measure across the points, in the order of the latest point. */
-export function driftSeries(drift: Drift): Series[] {
-  const last = drift.points[drift.points.length - 1];
-  if (!last) return [];
-  return last.kpis.map((k) => ({
-    key: kpiKey(k), label: k.label, metric: k.metric, direction: k.direction,
-    values: drift.points.map((p) => p.kpis.find((x) => kpiKey(x) === kpiKey(k)) ?? null),
-  }));
-}
 
-/** The change from the first point to the last, signed so that positive is better. */
-export function improvement(s: Series): number | null {
-  const first = s.values.find((v) => v?.value != null)?.value;
-  const last = [...s.values].reverse().find((v) => v?.value != null)?.value;
-  if (first == null || last == null) return null;
-  return s.direction === 'MIN' ? last - first : first - last;
-}
 
 const pointHow = (v: Vehicle, p: DriftPoint, k: Kpi) => () => countHow(
   `${v.name} · ${k.label} · ${fmtQuarter(p.date)}`,

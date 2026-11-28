@@ -6,10 +6,6 @@ import { fmtMeasure, fmtPct } from '../lib/format';
 import { kpiKey } from '../lib/view';
 import { Derived, ErrorPanel, Gauge, Loading, StatusPill } from './common';
 
-export const KPI_TAB = {
-  label: 'KPIs',
-  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO.',
-};
 
 /** One measure for one CLO, from the engine, coloured when it is past its limit. */
 function KpiCell({ v, asOf, k }: { v: Vehicle; asOf: string; k: Kpi | null }) {

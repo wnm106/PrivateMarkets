@@ -17,6 +17,14 @@ function bucket(holdings: Holding[], keyOf: (h: Holding) => string, labelOf: (ke
 }
 
 export const byIndustry = (v: Vehicle) => bucket(v.holdings, (h) => h.industry || 'No Moody’s industry');
+/**
+ * The performing holdings a grouped test (industry, single obligor) reads for one group. The test's
+ * drill-down lists them, and the Indenture tab publishes them for a failing group.
+ */
+export function holdingsInGroup(v: Vehicle, group: string): Holding[] {
+  return v.holdings.filter((h) => !h.defaulted && (h.industry === group || h.obligorGroup === group));
+}
+
 export const byObligor = (v: Vehicle) => bucket(v.holdings.filter((h) => !h.defaulted), (h) => h.obligorGroup || h.issuer || h.positionId, undefined, v.collateral.performingPar);
 
 const RATING_ORDER = ['Aaa', 'Aa1', 'Aa2', 'Aa3', 'A1', 'A2', 'A3', 'Baa1', 'Baa2', 'Baa3', 'Ba1', 'Ba2', 'Ba3', 'B1', 'B2', 'B3', 'Caa1', 'Caa2', 'Caa3', 'Ca', 'C'];
