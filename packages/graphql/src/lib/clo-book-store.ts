@@ -49,6 +49,33 @@ export const ATTR = {
 
 const CLO_DOMAINS = ['CLO_TRANSACTION', 'CLO_NOTE_CLASS', 'CLO_ACCOUNT'] as const;
 
+/** A CLO's cash to invest: the balance of its principal collection accounts. */
+export function principalAccountCash(accounts: ReadonlyArray<{ type: string | null; balance: number }>): number {
+  return accounts.filter((a) => a.type === 'PRINCIPAL').reduce((total, a) => total + a.balance, 0);
+}
+
+/**
+ * Principal cash of each CLO among the given funds, as of one date, without scoring its tests.
+ * A fund with no CLO transaction record is left out. The fund list reads CLO cash through this.
+ */
+export async function loadCloPrincipalCash(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string): Promise<Map<string, number>> {
+  const tie = [asOf, knowledge] as const;
+  const ids = [...new Set(fundIds)].filter(Boolean);
+  const cloIds = [...first(await neighbours(supabase, REL.transaction, ids, ...tie)).keys()];
+  const accountPairs = await neighbours(supabase, REL.account, cloIds, ...tie);
+  const defs = await defsFor(supabase, ['CLO_ACCT_TYPE', 'CLO_ACCT_BALANCE']);
+  const rows = await values(supabase, accountPairs.map((p) => p.to), defs, ...tie);
+  const out = new Map<string, number>();
+  for (const [fundId, accountIds] of group(accountPairs)) {
+    out.set(fundId, principalAccountCash(accountIds.map((id) => ({
+      type: read(rows, id, defs.get('CLO_ACCT_TYPE'))?.golden_value?.trim() || null,
+      balance: numeric(read(rows, id, defs.get('CLO_ACCT_BALANCE'))) ?? 0,
+    }))));
+  }
+  for (const id of cloIds) if (!out.has(id)) out.set(id, 0);
+  return out;
+}
+
 export interface Term { code: string; name: string; section: string; order: number; dataType: string; value: string | null; numeric: number | null }
 
 export interface Note {
@@ -396,7 +423,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   const obligorPar = new Map<string, number>();
   for (const h of performing) obligorPar.set(h.obligorGroup || h.issuerId || h.positionId, (obligorPar.get(h.obligorGroup || h.issuerId || h.positionId) || 0) + h.par);
   const mv = sum(holdings.map((h) => h.marketValue ?? 0));
-  const principalCash = sum(accounts.filter((a) => a.type === 'PRINCIPAL').map((a) => a.balance));
+  const principalCash = principalAccountCash(accounts);
   const interestProceeds = sum(performing.map((h) => h.expectedInterest ?? 0));
   const equityPar = sum(notes.filter((n) => n.residual).map((n) => n.par));
 

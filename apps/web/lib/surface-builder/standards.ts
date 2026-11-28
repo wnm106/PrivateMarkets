@@ -48,7 +48,7 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     title: 'Right-click opens the value\u2019s sources',
     rule: 'Every value on every tab answers right-click. A value that comes from an attribute opens the source panel (sources, history, golden value, override) for its entity and attribute. A figure worked out from other values opens how it is worked out and the records behind it. This holds everywhere a value is drawn: ribbons, grid cells, editable inputs, rails, side lists, cards, totals and footers. A grid whose cells all come from one attribute binds each cell, not the table or a footnote under it.',
     howTo: 'Wrap the value in InspectValue with attrBind(entityId, domainCode, attributeCode, name), or call useInspectBind() from a context provider as FundSurface does. A derived figure gets a right-click panel that states the formula and lists the records it adds up, each bound in turn. Keep data-attr on bound values and data-derived on derived ones so the acceptance script can count them. Show a hover affordance (a dotted underline) so a person can tell a value is inspectable.',
-    howToSdk: 'Call host.inspectAttribute({ entityId, entityName, domainCode, attributeCode, attributeName, value }) from onContextMenu, through one shared component, and render data-attr on the element. An editable input opens its sources on right-click unless it is already being typed in. A derived figure gets a right-click panel that states the formula and lists the records it adds up, each bound in turn; render data-derived on it. Show a hover affordance (a dotted underline). Do not import InspectValue: a surface may not import the app.',
+    howToSdk: 'Call host.inspectAttribute({ entityId, entityName, domainCode, attributeCode, attributeName, value }) from onContextMenu, through one shared component, and render data-attr on the element. An editable input opens its sources on right-click unless it is already being typed in. A derived figure opens host.inspectDerived({ title, value, formula, rows }) on right-click: the platform sources panel states the formula and lists the records it adds up, each row with a source opening that attribute over the summary (closing it returns to the summary); render data-derived on it. Do not draw a pop-up of your own. Show a hover affordance (a dotted underline). Do not import InspectValue: a surface may not import the app.',
     accept: [
       'On every tab, the acceptance script reports 0 figures that do not answer right-click.',
       'Each tab shows at least as many bound values as its file in views/ has data-attr.',
@@ -108,6 +108,20 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     howTo: 'Reuse the matched attribute codes. Add new ones with the Field skill (add-field) or a seed file; add derived figures as calculated attributes or a data query. Use the attribute codes the blueprint names, exactly. If a code has to differ, say so and list the mapping; do not rename quietly.',
     accept: ['Every attribute code in the build is one the blueprint names, or is in a mapping table in the hand-back.'],
     references: ['docs/ARCHITECTURE.md', 'packages/mcp-server/src/lib/chat-skills.ts'],
+  },
+  {
+    id: 'fetch-what-you-show',
+    area: 'data',
+    title: 'Fetch only what the tab shows',
+    rule: 'A tab asks the server for the records it shows and no others: one borrower\u2019s statements, one fund\u2019s positions, one deal\u2019s tranches. It never loads every record of an entity type and filters them in the browser. It loads when it is first opened or warmed, and again only when something it shows has changed (its dates, its record, a save it reads), not on every edit elsewhere on the page.',
+    howTo: 'Filter in the query. Link to the open record with hasChild or hasParent on entities (entityId or entityIds, plus the relationshipCode), and follow links a level at a time: the statements of a borrower, then the structures of those statements, then their tranches, each with entityIds from the level before. Never fetch pagination: { first: 800 } and then .filter() on childRelationships. Key each load on what it reads (record id, As Of and Knowledge dates), not on the page\u2019s editing state. Measure before and after: the duration and decodedBodySize of each /api/graphql call (performance.getEntriesByType(\u2018resource\u2019)), and records returned against records shown. DealCapitalStructure.tsx and DealFinancials.tsx are the worked example: 13 of 156 statement periods, 1.3 MB down to a few KB.',
+    howToSdk: 'Filter in host.query: link to the open record with hasChild or hasParent on entities (entityId or entityIds, plus the relationshipCode), a level at a time, and pass host.asOfDate and the Knowledge date. Never fetch a whole entity type and filter in the browser. Load a tab when it is opened or warmed and again only when its record or dates change.',
+    accept: [
+      'The acceptance script reports no data response over 500 KB and no data call over 3 seconds on every tab.',
+      'Each query that lists records filters by the open record (hasChild, hasParent or an id list); none lists a whole entity type and filters it in the browser.',
+      'Editing a value on one tab does not reload another tab whose records did not change (checked in the network panel).',
+    ],
+    references: ['packages/graphql/src/resolvers/entity.ts (linkedEntityIds)', 'apps/web/components/allocation/DealCapitalStructure.tsx', 'apps/web/components/allocation/DealFinancials.tsx'],
   },
   {
     id: 'no-codes-in-code',

@@ -108,13 +108,13 @@ export async function loadBorrowerFinancials(
   const testAt = asked || [...periods.map((period) => period.end)].filter((end) => end <= asOf).sort().pop() || asOf;
   const covenants: CovenantTest[] = [];
   for (const dealId of dealIds) {
-    const { data, error } = await supabase.rpc('deal_covenant_tests', { p_deal_id: dealId, p_as_of: testAt });
+    const { data, error } = await supabase.rpc('deal_covenant_tests', { p_deal_id: dealId, p_as_of: asOf, p_quarter: testAt });
     if (error) throw new Error(error.message || "The deal's covenants could not be read.");
     for (const row of Array.isArray(data) ? data : []) {
       if (!row) continue;
       const listed = mapCovenantTest(row as Record<string, unknown>);
       // The deal's list has each covenant as it stands. Its own test adds the quarters before, to see how it has moved.
-      const { data: own, error: ownError } = await supabase.rpc('covenant_test', { p_covenant_id: listed.covenantId, p_as_of: testAt, p_history: 6 });
+      const { data: own, error: ownError } = await supabase.rpc('covenant_test', { p_covenant_id: listed.covenantId, p_as_of: asOf, p_quarter: testAt, p_history: 6 });
       covenants.push(!ownError && own ? mapCovenantTest(own as Record<string, unknown>) : listed);
     }
   }
@@ -163,7 +163,8 @@ export async function recordCovenantCertificate(supabase: SupabaseClient, input:
   if (sourceError || !source?.id) throw new Error(sourceError?.message || 'The Borrower Compliance Certificate source is not registered.');
 
   const read = async () => {
-    const { data, error } = await supabase.rpc('covenant_test', { p_covenant_id: input.covenantId, p_as_of: testDate, p_history: 1 });
+    // The quarter certified, with the statement figures on file today.
+    const { data, error } = await supabase.rpc('covenant_test', { p_covenant_id: input.covenantId, p_quarter: testDate, p_history: 1 });
     if (error) throw new Error(error.message || 'The covenant could not be read.');
     return data ? mapCovenantTest(data as Record<string, unknown>) : null;
   };

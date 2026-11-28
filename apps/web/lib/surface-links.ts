@@ -26,9 +26,17 @@ export function eligibleManifests(manifests: readonly SurfaceManifest[], user: S
   return manifests.filter((manifest) => checkSurfaceAccess(manifest, user).allowed);
 }
 
+/**
+ * Manifests the caller may open that are offered in the sidebar and on the home page. A surface
+ * with `listed: false` is left out: it is reached from a record the platform mounts it for.
+ */
+export function listedManifests(manifests: readonly SurfaceManifest[], user: SurfaceNavUser): SurfaceManifest[] {
+  return eligibleManifests(manifests, user).filter((manifest) => manifest.listed !== false);
+}
+
 /** Sidebar entries for those surfaces. The route is always /s/<code>. */
 export function surfaceNavLinks(manifests: readonly SurfaceManifest[], user: SurfaceNavUser): SurfaceNavLink[] {
-  return eligibleManifests(manifests, user).map((manifest) => ({
+  return listedManifests(manifests, user).map((manifest) => ({
     code: manifest.code,
     href: `/s/${manifest.code}`,
     label: manifest.title,

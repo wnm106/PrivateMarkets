@@ -19,6 +19,8 @@ import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reportin
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
 import { registerExternalIdTools } from '@tapestrai/mcp-server/src/tools/external-id-tools';
+import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
 
 export const toolRegistry = new ToolRegistry();
 registerDomainTools(toolRegistry);
@@ -36,3 +38,5 @@ registerReportingTools(toolRegistry);
 registerQueryTools(toolRegistry);
 registerNarrativeTools(toolRegistry);
 registerExternalIdTools(toolRegistry);
+registerCovenantTools(toolRegistry);
+registerSurfaceTools(toolRegistry);

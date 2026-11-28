@@ -80,6 +80,7 @@ export const resolvers = {
     performanceBook: allocationResolvers.Query.performanceBook,
     icMemo: icMemoResolvers.Query.icMemo,
     fundSurface: fundSurfaceResolvers.Query.fundSurface,
+    fundSummaries: fundSurfaceResolvers.Query.fundSummaries,
     ...investorSurfaceResolvers.Query,
     ...fundRecResolvers.Query,
     ...cloResolvers.Query,

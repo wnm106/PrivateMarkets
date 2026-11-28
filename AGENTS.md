@@ -28,6 +28,14 @@ This is required for every surface, existing and new. Read "What every value and
 - When you build from a Surface Builder brief, ask the questions it lists before you build, use its attribute codes, and keep a "Left out or changed" list. Do not drop a control or a binding quietly.
 - Do not report a surface as done from reading your code. Open it in the browser, run the acceptance script on every tab at 1440x900 and 1920x1080, and hand back the results. If a line fails, say which and why.
 
+## Performance: measure before you push database changes
+
+Read `docs/PERFORMANCE_TESTS.md` before changing a migration, a database function, or a store or resolver that calls one.
+
+- Run `npm run perf -- --pending` before you finish. It measures buffers touched (not time) on the hosted database, signed in, in a rolled-back transaction, before and after this branch's unapplied migrations.
+- Do not finish a change that makes a case fail. If the rise is intended, or comes from data growth on a path the branch does not touch, re-record with `npm run perf -- --update`, commit the baseline, and say why.
+- A new slow call, or a fix for one, gets a case in `scripts/perf/cases.ts`.
+
 ## Guardrails: one engine for every client
 
 Read `docs/GUARDRAILS.md` before changing a database function, a migration, compliance or capacity code, or a surface.

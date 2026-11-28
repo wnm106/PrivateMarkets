@@ -44,6 +44,8 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 `supabase/seed/clo_book.sql` was then run, after a rolled-back dry run that scored Harborview CLO 2021-2 through the engine. The first dry run failed and wrote nothing: `CLO_CONC_CCC` has four active versions here, and the enrollment insert made one row per version. The seed now enrolls each rule from its version in force. The run created 457 `CLOB-*` records with their values and links, and 140 enrollment rows: the five CLO funds of the client that owns `CLOS-FUND`, in every CLO rule, plus each fund's rank-2 industry row. It also added `clo` and the three CLO record types to the Funds module. Afterwards every one of the five CLOs scored on every CLO rule, with no NO_DATA lines.
 
+`20261127230000_surface_handoffs` was applied with `db query --linked -f`, after a rolled-back dry run, and recorded with `migration repair` once the table and its two row-security policies were confirmed. It only adds `public.surface_handoffs`, so no existing result changes. `supabase/seed/clo_handoff.sql` was then run: one handoff, `CLO` → `clo`, on the platform `FUND_SURFACE` (no client has its own copy). From then on a fund with a `FUND_CLO_TRANSACTION` link opens on the CLO surface.
+
 Note: the hosted history holds 35 migrations from `20261124140000_client_catalog_tree` to `20261127100000_score_rules_once_over_funds` that are not in this repository's master or in any branch on GitHub. Bring them into the repository before the next `db push`.
 
 ## Applied on 2026-11-25
@@ -267,3 +269,7 @@ A dry run on the hosted project, in a transaction that rolled back, showed the 4
 ## Applied on 2026-11-26
 
 `20261126130000_my_records_and_person_filter` was applied with `db query --linked` and recorded. It adds `p_mine` to `data_quality_dashboard`, `stale_attributes` and `dq_availability_detail`, adds `p_user_id` to `responsibilities_list`, and moves the nearest-assignment rule into `ops.responsibility_nearest`.
+
+## Seed applied on 2026-11-27: security_bond_template
+
+`supabase/seed/security_bond_template.sql` was applied with `db query --linked`. It writes rows for every client, none for one client: the value `Bond` on the global `ASSET_CLASS` list, and the security template `SECURITY_BOND` ("Bond"), based on `SECURITY_STANDARD`, which a security qualifies for when its Asset Class is Bond (qualification priority 60). It has five sections (Identification, Coupon and maturity, Call and put, Pricing, Yield and risk) and 37 fields. Price has the template sequence Bloomberg, then WSO; every other field keeps the attribute or data-source sequence. A rerun moves any Standard security whose Asset Class is Bond to the template and resolves its Price again. No hosted security had Asset Class Bond, so none moved. `scripts/db-tests/bond-price-sequence.ts` (in `npm run test:db`) checked the waterfall before and after the apply.

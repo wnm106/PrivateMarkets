@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { ToolDefinition, ToolEffect, ToolExecutionResult } from './types';
+import { ChangeSummary, ToolDefinition, ToolEffect, ToolExecutionResult } from './types';
 import { ToolContext, getContextProfile, isCategoryAllowed } from './context-profiles';
 
 /**
@@ -113,6 +113,16 @@ export class ToolRegistry {
       throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
     }
     return tool.execute(args, supabase);
+  }
+
+  /** The tool's own wording of a change before it is held, or null when it has none. */
+  async reviewChange(name: string, args: Record<string, any>, supabase: SupabaseClient): Promise<ChangeSummary | null> {
+    const tool = this.tools.get(name);
+    if (!tool?.review) return null;
+    if (!supabase) {
+      throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
+    }
+    return tool.review(args, supabase);
   }
 
   hasTool(name: string): boolean {

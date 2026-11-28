@@ -47,6 +47,12 @@ describe('surface nav links', () => {
     assert.deepEqual(noClient.map((link) => link.code), ['deal-pipeline']);
   });
 
+  it('leaves out a surface that is not listed', () => {
+    const unlisted: SurfaceManifest = { ...deal, code: 'clo', title: 'CLO Manager', listed: false };
+    const links = surfaceNavLinks([deal, unlisted], { clientCode: 'ACME', permissions: [] });
+    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
+  });
+
   it('takes replaced pages out of tools', () => {
     const links = surfaceNavLinks([deal, fund], { clientCode: 'ACME', permissions: [] });
     assert.deepEqual(omitSurfacesFromTools(tools, links).map((tool) => tool.href), ['/workflows']);

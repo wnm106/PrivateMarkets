@@ -32,7 +32,33 @@ export interface SurfaceAttributeTarget {
   value?: string;
 }
 
+/** A figure worked out from other values: how, and the records behind it. */
+export interface SurfaceDerivation {
+  /** What the figure is, e.g. "Firm gross IRR". */
+  title: string;
+  /** The figure as shown. */
+  value?: string;
+  /** One or two sentences: what is pooled or divided, at which dates. */
+  formula: string;
+  /** The records it is worked out from. A row with a source opens that attribute's sources. */
+  rows?: Array<{ label: string; sub?: string; value: string; source?: SurfaceAttributeTarget }>;
+  /** Rows left out of the list. */
+  more?: number;
+}
+
+/** The record the host mounted the surface for. */
+export interface SurfaceSubject {
+  entityId: string;
+  domainCode: string;
+}
+
 export interface SurfaceHost {
+  /**
+   * The record the platform opened this surface for, when it mounted the surface in place of a
+   * record's own page (for example a fund whose surface rules hand it to this surface). Null when
+   * the surface is opened at /s/<code>.
+   */
+  subject?: SurfaceSubject | null;
   /** Client (tenant) code the signed-in user works in, when known. */
   clientCode: string | null;
   /** Permission codes held by the user. */
@@ -62,6 +88,11 @@ export interface SurfaceHost {
   useCrumbs(crumbs: SurfaceCrumb[]): void;
   /** Open the platform's source drawer for a displayed value. */
   inspectAttribute(target: SurfaceAttributeTarget): void;
+  /**
+   * Open the same drawer for a figure worked out from others. Its rows open their sources
+   * in the drawer, and closing those returns to this summary.
+   */
+  inspectDerived(derivation: SurfaceDerivation): void;
   /**
    * Tell the assistant what every tab of the surface shows, open or not. A hook: call it
    * unconditionally. A surface with tabs must call it. See docs/SURFACE_TABS.md.
@@ -113,6 +144,12 @@ export interface SurfaceManifest {
   requiredPermissions?: readonly string[];
   /** Client codes allowed to open it, tenant admins included. Omit for every client. */
   clients?: readonly string[];
+  /**
+   * False keeps the surface out of the sidebar and the home page. It still opens at
+   * /s/<code>, and the platform can mount it for a record (see `SurfaceHost.subject`).
+   * Omit to list it.
+   */
+  listed?: boolean;
 }
 
 export interface SurfaceModule {

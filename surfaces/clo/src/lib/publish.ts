@@ -4,10 +4,9 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Vehicle } from './data';
-import { byIndustry, byMaturityYear, byObligor, byRating, headline, juniorOc, termSections, testGroups } from './view';
+import { byIndustry, byMaturityYear, byObligor, byRating, termSections, testGroups } from './view';
 import { driftSeries, improvement } from '../components/DriftTab';
 import { opportunityColumns } from '../components/OpportunitiesTab';
-import { VEHICLES_TAB } from '../components/VehiclesTab';
 import { INDENTURE_TAB } from '../components/IndentureTab';
 import { COLLATERAL_TAB } from '../components/CollateralTab';
 import { KPI_TAB } from '../components/KpiTab';
@@ -15,11 +14,11 @@ import { DRIFT_TAB } from '../components/DriftTab';
 import { LIABILITIES_TAB } from '../components/LiabilitiesTab';
 import { OPPORTUNITIES_TAB } from '../components/OpportunitiesTab';
 
-export const TABS = ['vehicles', 'indenture', 'collateral', 'kpis', 'drift', 'liabilities', 'opportunities'] as const;
+export const TABS = ['indenture', 'collateral', 'kpis', 'drift', 'liabilities', 'opportunities'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
-  vehicles: VEHICLES_TAB, indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB,
+  indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB,
   drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB,
 };
 
@@ -29,34 +28,18 @@ const STATUS = 'Status is the compliance engine’s: PASS, HARD_BREACH (past its
 const r1 = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d);
 const kpiRow = (k: { label: string; value: number | null; limit: number | null; cushion: number | null; status: string }) => ({ measure: k.label, value: r1(k.value), limit: r1(k.limit), cushion: r1(k.cushion), status: k.status });
 
-function vehicleRow(v: Vehicle) {
-  const junior = juniorOc(v);
-  return {
-    clo: v.name, phase: v.phase, manager: v.manager, collateralPar: Math.round(v.collateral.par), notesPar: Math.round(v.collateral.notesPar),
-    warf: r1(headline(v, 'WARF')?.value, 0), was: r1(headline(v, 'WAS')?.value, 0), wal: r1(headline(v, 'WAL')?.value), warr: r1(headline(v, 'WARR')?.value),
-    diversity: r1(v.diversity.score, 1), cccPct: r1(headline(v, 'CCC')?.value),
-    juniorOc: junior ? { test: junior.label, value: r1(junior.value), trigger: r1(junior.limit), cushion: r1(junior.cushion) } : null,
-    breaches: v.summary.breaches, tightest: v.summary.tightest, reinvestmentEnd: v.reinvestmentEnd, nextPayment: v.nextPayment,
-  };
-}
-
 export function buildTabs(input: {
   book: Book | null; vehicle: Vehicle | null;
+  /** Every CLO, for the KPIs comparison. Null until that tab is first opened. */
+  peers: Vehicle[] | null;
   drift: Drift | null; opportunities: Opportunities | null; opportunitiesOpened: boolean;
 }): Record<TabKey, SurfaceTabPayload> {
-  const { book, vehicle: v, drift, opportunities, opportunitiesOpened } = input;
+  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened } = input;
   const ready = Boolean(book && v);
   const base = (key: TabKey, data: Record<string, unknown> | null, howToRead?: string): SurfaceTabPayload => ({ ...TAB_INFO[key], howToRead, data });
   const openClo = v ? { clo: v.name, asOf: book!.asOfDate } : {};
 
   return {
-    vehicles: base('vehicles', !book ? null : {
-      asOf: book.asOfDate,
-      totals: book.totals,
-      vehicles: book.vehicles.map(vehicleRow),
-      inBreach: book.vehicles.filter((x) => x.summary.breaches).map((x) => ({ clo: x.name, breaches: x.tests.filter((t) => t.status === 'HARD_BREACH').slice(0, 10).map((t) => `${t.ruleName}${t.group ? ` (${t.group})` : ''}`) })),
-    }, `One row per CLO. ${UNITS} Junior OC is the most junior class’s overcollateralization test, the first to divert cash when it fails. The figures are as of the As Of date.`),
-
     indenture: base('indenture', !ready ? null : {
       ...openClo,
       terms: termSections(v!).map((s) => ({ section: s.section, terms: s.terms.filter((t) => t.value != null && t.value !== '').map((t) => ({ term: t.name, value: t.dataType === 'JSON' ? 'set' : t.value })) })),
@@ -78,7 +61,8 @@ export function buildTabs(input: {
     kpis: base('kpis', !ready ? null : {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
-      acrossClos: book!.vehicles.map((x) => ({ clo: x.name, measures: x.kpis.map(kpiRow) })),
+      acrossClos: peers ? peers.map((x) => ({ clo: x.name, measures: x.kpis.map(kpiRow) })) : null,
+      ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
     }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum).`),
 
     drift: base('drift', !ready || !drift ? null : {

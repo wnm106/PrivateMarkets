@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InspectValue, type AttrBind } from './InspectValue';
+import { useAttributeInspect, type DerivedInspectTarget } from './AttributeInspect';
 
 /** How a figure with no attribute of its own is worked out, and the records behind it. */
 export interface Derivation {
@@ -19,7 +20,10 @@ type Show = (how: Derivation, x: number, y: number) => void;
 const DerivationContext = createContext<Show | null>(null);
 const POP_WIDTH = 380;
 
-/** Holds the one "how this is worked out" panel for a tab. */
+/**
+ * Shows "how this is worked out" in a pop-up by the figure instead of the assistant's sources panel.
+ * Only for a modal dialog, which the panel would sit behind. Everywhere else, leave it out.
+ */
 export function DerivationLayer({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<{ how: Derivation; x: number; y: number } | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -76,7 +80,33 @@ export function DerivationLayer({ children }: { children: ReactNode }) {
   );
 }
 
-/** A figure worked out from other values. Right-click shows how, and the records behind it. */
+/** The derivation as the sources panel takes it: each bound row opens its attribute's sources. */
+function toPanel(how: Derivation): DerivedInspectTarget {
+  return {
+    title: how.title,
+    value: how.value,
+    formula: how.formula,
+    more: how.more,
+    rows: how.rows?.map((row) => ({
+      label: row.label,
+      sub: row.sub,
+      value: row.value,
+      source: row.bind ? {
+        entityId: row.bind.entityId,
+        entityName: row.bind.entityName,
+        domainCode: row.bind.domainCode,
+        attributeCode: row.bind.code,
+        attributeName: row.bind.name,
+        value: row.value,
+      } : undefined,
+    })),
+  };
+}
+
+/**
+ * A figure worked out from other values. Right-click opens how, and the records behind it, in the
+ * assistant's sources panel; inside a DerivationLayer it opens in a pop-up instead.
+ */
 export function Derived({ name, how, children, className }: {
   name: string;
   /** Built when asked for, so a grid does not work out every cell's records up front. */
@@ -85,16 +115,17 @@ export function Derived({ name, how, children, className }: {
   className?: string;
 }) {
   const show = useContext(DerivationContext);
+  const { openDerived } = useAttributeInspect();
   return (
     <span
       className={`cb-derived${className ? ` ${className}` : ''}`}
       title={`${name}: right-click to see how it is worked out`}
       data-derived={name}
       onContextMenu={(event) => {
-        if (!show) return;
         event.preventDefault();
         event.stopPropagation();
-        show(how(), event.clientX, event.clientY);
+        if (show) show(how(), event.clientX, event.clientY);
+        else openDerived(toPanel(how()));
       }}
     >
       {children}

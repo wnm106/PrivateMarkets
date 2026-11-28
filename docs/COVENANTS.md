@@ -33,12 +33,30 @@ Library definitions are `DEAL_COVENANT` records with `COVENANT_IS_LIBRARY` and n
 
 One library definition per metric is also `COVENANT_IS_HOUSE`. It is computed for every deal with that metric next to the deal's own value, so deals can be compared and a large gap (a generous EBITDA definition) stands out.
 
+## Which dates a quarter is read at
+
+Two dates answer every test, and the Test tab, the stored value, `deal_covenant_tests`, the statement Covenant section and compliance all use them.
+
+| Read on | What |
+|---|---|
+| The quarter end (the test date) | The definition's lines, caps and effective dates, the level, and the first test |
+| The As Of date | The statement figures, and which statements are on file |
+
+So a figure dated after the quarter end counts from its date: a restatement or correction, or a statement loaded after the quarter. An earlier As Of date shows the quarter as the figures stood then. A definition change or a level dated after the quarter end does not touch that quarter.
+
+The quarter end is the latest calendar quarter end on or before the As Of date, or the borrower's own period end when that falls in the same month or later. `golden_master.covenant_test_date` is the one place this is decided.
+
+`covenant_test` and `deal_covenant_tests` also take a quarter (`p_quarter`), to test an earlier quarter with the figures on file on `p_as_of`. The borrower financials view reads that way.
+
+The Test tab does not apply the Knowledge date: it reads what is on file now. Stored values keep their earlier rows, so an earlier Knowledge date still reads them as they were known.
+
 ## Values
 
-- `COVENANT_CURRENT` on the covenant is the calculated value, stored for every quarter end. The borrower's compliance certificate is another source on the same attribute (`BORROWER_CERTIFICATE`). The calculation stays the golden value; a manual entry overrides it.
+- `COVENANT_CURRENT` on the covenant is the calculated value. The borrower's compliance certificate is another source on the same attribute (`BORROWER_CERTIFICATE`). The calculation stays the golden value; a manual entry overrides it.
 - Each statement's Covenant section holds, per metric, the value under the deal's definition for that quarter and the limit in force on that quarter end. The limit is blank before the first test.
+- Both are stored with a new period on each date the answer can change (a quarter end, a period end, a statement figure starting or ending), so the value stored for a date is the value the Test tab shows for it (`golden_master.calc_output_dates`). A statement linked or unlinked on a date no figure shares starts a period on the day of the recalculation, so an As Of date between the two can still differ.
 
-Editing a component or a statement line queues the covenant and the borrower's statements for recalculation. The covenant's Test tab shows when the stored value is behind and can recalculate it at once (`recalculate_covenant`), which also rewrites the borrower's statements.
+Editing a component or a statement line queues the covenant and the borrower's statements for recalculation. The covenant's Test tab warns when Recalculate would change the stored value, and can recalculate it at once (`recalculate_covenant`), which also rewrites the borrower's statements.
 
 ## Compliance
 
@@ -52,14 +70,18 @@ The rule editor shows the anchor filters and the limit attribute as fixed parts 
 
 The covenant Test tab publishes the test as it shows it (value, level, status, certificate, house standard, each line and the quarter-end history) through `covenantTabPayload` in `apps/web/lib/covenant-tab.ts`. The record page keeps that tab mounted while it is closed, so the assistant can answer about it from any tab. The deal's Servicing tab publishes each covenant's calculated, certificate and house values.
 
+The assistant sets covenants up with one tool, `set_up_covenants` (`packages/graphql/src/lib/covenant-setup-store.ts`), and reads what it needs first with `get_covenant_options`. One call carries every covenant asked for, and each must have its calculation: the lines of the deal's definition, or a library definition the person chose. The tool links the covenant to the deal, dates the link, level and lines from the start of its history, stores the calculation, and reads back what each covenant gives now. A certificate figure goes to the certificate's source; the tool never writes the calculated value. `create_entity` refuses covenant records in the chat.
+
+Before anything is written the person sees the setup in words (the tool's `review`): the test, later levels, first test, each side of the calculation, and where it came from.
+
 ## The workflow
 
 The Borrower financials workflow ([WORKFLOWS.md](WORKFLOWS.md#borrower-financials)) takes a borrower's quarterly statements through the standard file import, stores the covenants again, and sets each test beside the certificate. Its tools read `deal_covenant_tests` and `covenant_test` and calculate nothing themselves. `record_borrower_covenant_value` writes a certificate reading on `COVENANT_CURRENT` under the `BORROWER_CERTIFICATE` source, the same place the Test tab reads it from.
 
 ## Functions
 
-- `public.covenant_test(covenant, as_of, history)`: one covenant, line by line, with quarter-end history.
-- `public.deal_covenant_tests(deal, as_of)`: every covenant on a deal.
+- `public.covenant_test(covenant, as_of, history, quarter)`: one covenant, line by line, with quarter-end history.
+- `public.deal_covenant_tests(deal, as_of, quarter)`: every covenant on a deal.
 - `public.covenant_library(as_of)`: definitions to copy from.
 - `public.copy_covenant_definition(covenant, from, effective_from)`: copy a definition from a date.
 - `public.recalculate_covenant(covenant)`: store the covenant and its borrower's statements again.

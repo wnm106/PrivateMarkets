@@ -105,20 +105,24 @@ export const allocationResolvers = {
         if (await activeCertification(context.supabase, ALLOCATION_PROCESS, args.dealId)) {
           return emptyPreview(args.dealId, 'This allocation is certified. Reopen it before changing it.');
         }
+        // The capacity the page read for this user is reused: it leaves out this
+        // deal's own proposals, so the book being replaced does not change it.
         const draft = await loadAllocationDraft(
           context.supabase,
           args.dealId,
           args.asOfDate,
           holds(args.holds),
           adjustments(args.adjustments) ?? [],
+          null,
+          context.user?.id ?? null,
         );
         const committed = await commitAllocation(context.supabase, draft, context.user?.id ?? null);
-        // The stored performance figures follow the committed allocation. A failure here does not undo the commit.
-        try {
-          await storeDealPerformance(context.supabase, args.dealId, args.asOfDate, context.user?.id ?? null);
-        } catch (error) {
-          console.error('Deal performance was not refreshed after commit', error);
-        }
+        // The stored performance figures follow the committed allocation, refreshed after the
+        // save has answered: nothing on the page waits for them. A failure does not undo the commit.
+        const refresh = () => storeDealPerformance(context.supabase, args.dealId, args.asOfDate, context.user?.id ?? null)
+          .catch((error) => { console.error('Deal performance was not refreshed after commit', error); });
+        if (context.runAfter) context.runAfter(refresh);
+        else await refresh();
         return { ...committed, errors: [] };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Could not commit the allocation';

@@ -1,0 +1,230 @@
+/**
+ * What the performance check measures, and the inputs it measures them with.
+ *
+ * Each case is a call the app makes often or one that was slow before (see
+ * docs/PERFORMANCE_AUDIT.md and docs/PERFORMANCE_TESTS.md). Inputs are picked
+ * from the data, never named in code: the client with the most records, one of
+ * its members who can read records, its largest domain, and so on. The picks
+ * are saved in baseline.json so later runs measure the same records.
+ */
+import type { Client } from 'pg';
+
+export interface Leg {
+  security_id: string;
+  tranche_id: string;
+  par: number;
+  unfunded: boolean;
+}
+
+export interface Fixtures {
+  clientId: string;
+  userId: string;
+  asOf: string;
+  knowledge: string;
+  domainCode: string;
+  entityId: string;
+  pageIds: string[];
+  pageAttributeIds: string[];
+  fundIds: string[];
+  anchorFundId: string | null;
+  dealCode: string | null;
+  dealIds: string[];
+  legs: Leg[];
+}
+
+export interface PerfCase {
+  name: string;
+  /** Why it is here: the screen that makes the call, or the past slowdown it guards. */
+  why: string;
+  /** Run as the signed-in member (row security on), or as the backend. */
+  signedIn: boolean;
+  sql: string;
+  params: (f: Fixtures) => unknown[];
+  /** Skip when the data has nothing to measure. */
+  needs?: (f: Fixtures) => boolean;
+}
+
+const RETURN_CODES = ['DEAL_IRR_ITD', 'DEAL_MOIC_ITD', 'TRANCHE_IRR_ITD', 'TRANCHE_MOIC_ITD'];
+
+export const CASES: PerfCase[] = [
+  {
+    name: 'readable_entity_ids',
+    why: 'Row security on every record read builds this id set (~11k ids)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM tenancy.readable_entity_ids()`,
+    params: () => [],
+  },
+  {
+    name: 'entity_master_page',
+    why: 'Record list page, the costliest app call (5.2s before 20261127210000)',
+    signedIn: true,
+    sql: `SELECT * FROM public.entity_master WHERE domain_code = $1 AND is_active ORDER BY entity_name LIMIT 20`,
+    params: (f) => [f.domainCode],
+  },
+  {
+    name: 'entity_master_count',
+    why: 'count=exact on the record list (1.45s before 20261127210000)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.entity_master WHERE domain_code = $1 AND is_active`,
+    params: (f) => [f.domainCode],
+  },
+  {
+    name: 'entity_master_links',
+    why: 'One record with its relationship arrays (~90ms per array under row security)',
+    signedIn: true,
+    sql: `SELECT entity_id, parent_relationships, child_relationships FROM public.entity_master WHERE entity_id = $1::uuid`,
+    params: (f) => [f.entityId],
+  },
+  {
+    name: 'domain_types',
+    why: 'Schema-table read policies decided once per statement (20261127200000)',
+    signedIn: true,
+    sql: `SELECT * FROM public.domain_types WHERE is_active`,
+    params: () => [],
+  },
+  {
+    name: 'domain_record_counts',
+    why: 'Sidebar counts on every navigation',
+    signedIn: true,
+    sql: `SELECT * FROM public.domain_record_counts()`,
+    params: () => [],
+  },
+  {
+    name: 'relationship_link_counts',
+    why: 'Relationship counts on the schema screens',
+    signedIn: true,
+    sql: `SELECT * FROM public.relationship_link_counts()`,
+    params: () => [],
+  },
+  {
+    name: 'winning_attribute_values',
+    why: 'Attribute values for a page of records, the most frequent value read',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.winning_attribute_values($1::uuid[], $2::uuid[], $3::date, $4::timestamptz, false)`,
+    params: (f) => [f.pageIds, f.pageAttributeIds, f.asOf, f.knowledge],
+    needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
+  },
+  {
+    name: 'walk_positions_of_funds',
+    why: 'Relationship walk behind the fund and performance surfaces',
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.walk_relationship($1::uuid[], 'POSITION_FUND', 'UP', false, $2::date, $3::timestamptz)`,
+    params: (f) => [f.fundIds, f.asOf, f.knowledge],
+    needs: (f) => f.fundIds.length > 0,
+  },
+  {
+    name: 'deal_capacity_observations',
+    why: 'Deal capacity across eligible funds, the second costliest app call',
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.deal_capacity_observations($1::uuid[], $2::jsonb, $3::date, $4::timestamptz, $5, NULL, false)`,
+    params: (f) => [f.fundIds, JSON.stringify(f.legs), f.asOf, f.knowledge, f.dealCode],
+    needs: (f) => f.fundIds.length > 0 && f.legs.length > 0,
+  },
+  {
+    name: 'proforma_snapshot',
+    why: 'Pro forma for a hypothetical trade (5.6s signed in before 20261123190000)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.proforma_snapshot($1::uuid, $2::jsonb, $3::date, $4::timestamptz, NULL, NULL)`,
+    params: (f) => [f.anchorFundId, JSON.stringify(f.legs), f.asOf, f.knowledge],
+    needs: (f) => !!f.anchorFundId && f.legs.length > 0,
+  },
+  {
+    name: 'period_returns',
+    why: 'Deal actual returns tab (4.8s mean in live stats)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM golden_master.period_returns($1::uuid[], $2::text[], ($3::date - 365), $3::date)`,
+    params: (f) => [f.dealIds, RETURN_CODES, f.asOf],
+    needs: (f) => f.dealIds.length > 0,
+  },
+  {
+    name: 'data_quality_dashboard',
+    why: 'Data quality dashboard for the largest domain (6.8s mean in live stats)',
+    signedIn: true,
+    sql: `SELECT public.data_quality_dashboard($1, NULL, NULL, $2::timestamptz, NULL, NULL, false) IS NOT NULL`,
+    params: (f) => [f.domainCode, f.knowledge],
+  },
+];
+
+async function one<T = Record<string, unknown>>(db: Client, sql: string, params: unknown[] = []): Promise<T | undefined> {
+  const { rows } = await db.query(sql, params);
+  return rows[0] as T | undefined;
+}
+
+/** Do the saved picks still exist? A pick that was deleted is chosen again. */
+export async function fixturesStillValid(db: Client, f: Fixtures): Promise<boolean> {
+  const ids = [f.clientId, f.userId, f.entityId];
+  const row = await one<{ ok: boolean }>(db, `
+    SELECT EXISTS (SELECT 1 FROM tenancy.clients WHERE id = $1::uuid)
+       AND EXISTS (SELECT 1 FROM tenancy.client_users WHERE client_id = $1::uuid AND user_id = $2::uuid AND is_active)
+       AND EXISTS (SELECT 1 FROM entity_instances.master_entities WHERE id = $3::uuid) AS ok`, ids);
+  return !!row?.ok;
+}
+
+/** Pick the inputs from the data. */
+export async function pickFixtures(db: Client): Promise<Fixtures> {
+  const asOf = new Date().toISOString().slice(0, 10);
+  const knowledge = `${asOf}T23:59:59Z`;
+  // The client with the most records that has a member who can read them: a
+  // client nobody signs in to (a load test, say) measures no screen.
+  const pick = await one<{ client_id: string; user_id: string }>(db, `
+    SELECT cu.client_id, cu.user_id FROM tenancy.client_users cu
+    WHERE cu.is_active
+      AND EXISTS (SELECT 1 FROM tenancy.user_roles ur
+                  JOIN tenancy.role_permissions rp ON rp.role_id = ur.role_id
+                  JOIN tenancy.permissions pm ON pm.id = rp.permission_id
+                  WHERE ur.user_id = cu.user_id AND ur.client_id = cu.client_id AND pm.permission_code = 'entity.read')
+    ORDER BY (SELECT count(*) FROM entity_instances.master_entities me WHERE me.client_id = cu.client_id) DESC,
+             cu.created_at, cu.user_id
+    LIMIT 1`);
+  if (!pick) throw new Error('No client has a member who can read records: nothing to measure signed in.');
+  const client = { id: pick.client_id };
+  const user = { id: pick.user_id };
+  const domain = await one<{ code: string }>(db, `
+    SELECT domain_code AS code FROM entity_instances.master_entities
+    WHERE client_id = $1::uuid AND is_active GROUP BY domain_code ORDER BY count(*) DESC, domain_code LIMIT 1`, [client.id]);
+  const entity = await one<{ id: string }>(db, `
+    SELECT me.id FROM entity_instances.master_entities me
+    JOIN entity_instances.entity_relationships r ON me.id IN (r.parent_entity_id, r.child_entity_id)
+    WHERE me.client_id = $1::uuid AND me.is_active
+    GROUP BY me.id ORDER BY count(*) DESC, me.id LIMIT 1`, [client.id]);
+  const page = await db.query(`
+    SELECT id FROM entity_instances.master_entities
+    WHERE client_id = $1::uuid AND domain_code = $2 AND is_active ORDER BY entity_name, id LIMIT 20`, [client.id, domain!.code]);
+  const attributes = await db.query(`
+    SELECT DISTINCT attribute_id AS id FROM golden_master.entity_attribute_values
+    WHERE entity_id = ANY ($1::uuid[]) ORDER BY attribute_id LIMIT 40`, [page.rows.map((row) => row.id)]);
+  const funds = await db.query(`
+    SELECT f.id FROM entity_instances.master_entities f
+    WHERE f.client_id = $1::uuid AND f.domain_code = 'FUND' AND f.is_active
+      AND lower(COALESCE(compliance.get_text_value(f.id, 'FUND_IS_ALLOCATION_ELIGIBLE', CURRENT_DATE, now(), 'GOLDEN'), '')) = 'true'
+    ORDER BY f.entity_code`, [client.id]);
+  const deal = await one<{ code: string; id: string; tranche_ids: string[]; legs: Leg[] }>(db, `
+    SELECT d.entity_code AS code, d.id,
+           array_agg(DISTINCT t.id) AS tranche_ids,
+           jsonb_agg(jsonb_build_object('security_id', ts.child_entity_id, 'tranche_id', t.id, 'par', 1000000,
+             'unfunded', lower(COALESCE(compliance.get_text_value(t.id, 'TRANCHE_IS_UNFUNDED', $2::date, now(), 'GOLDEN'), '')) IN ('true', 't', '1'))
+             ORDER BY t.entity_code) AS legs
+    FROM entity_instances.master_entities d
+    JOIN entity_instances.entity_relationships td ON td.child_entity_id = d.id AND td.relationship_code = 'TRANCHE_DEAL' AND td.system_to >= TIMESTAMP '9999-01-01'
+    JOIN entity_instances.master_entities t ON t.id = td.parent_entity_id
+    JOIN entity_instances.entity_relationships ts ON ts.parent_entity_id = t.id AND ts.relationship_code = 'TRANCHE_SECURITY' AND ts.system_to >= TIMESTAMP '9999-01-01'
+    WHERE d.domain_code = 'DEAL' AND d.client_id = $1::uuid
+    GROUP BY d.entity_code, d.id
+    ORDER BY count(*) DESC, d.entity_code LIMIT 1`, [client.id, asOf]);
+  const fundIds = funds.rows.map((row) => row.id as string);
+  return {
+    clientId: client.id,
+    userId: user.id,
+    asOf,
+    knowledge,
+    domainCode: domain!.code,
+    entityId: entity?.id ?? page.rows[0]?.id,
+    pageIds: page.rows.map((row) => row.id as string),
+    pageAttributeIds: attributes.rows.map((row) => row.id as string),
+    fundIds,
+    anchorFundId: fundIds[0] ?? null,
+    dealCode: deal?.code ?? null,
+    dealIds: deal ? [deal.id, ...deal.tranche_ids] : [],
+    legs: deal?.legs ?? [],
+  };
+}

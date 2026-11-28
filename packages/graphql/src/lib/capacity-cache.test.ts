@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CAPACITY_CACHE_TTL_MS, cachedCapacity, capacityCacheKey, clearCapacityCache, forgetDealCapacity } from './capacity-cache';
+import { CAPACITY_CACHE_TTL_MS, cachedCapacity, capacityCacheKey, clearCapacityCache, forgetOtherDealsCapacity } from './capacity-cache';
 
 const parts = {
   scope: 'user-1',
@@ -20,6 +20,10 @@ describe('capacity cache', () => {
     expect(capacityCacheKey({ ...parts, scope: 'user-2' })).not.toBe(key);
     expect(capacityCacheKey({ ...parts, knowledgeInput: '2026-11-01' })).not.toBe(key);
     expect(capacityCacheKey({ ...parts, knowledgeInput: '  ' })).toBe(key);
+    // Today, or a later day, is read as now, so the page's date and a commit's none share an entry.
+    const today = new Date().toISOString().slice(0, 10);
+    expect(capacityCacheKey({ ...parts, knowledgeInput: today })).toBe(capacityCacheKey({ ...parts, knowledgeInput: null }));
+    expect(capacityCacheKey({ ...parts, knowledgeInput: '2999-01-01' })).toBe(capacityCacheKey({ ...parts, knowledgeInput: null }));
     expect(capacityCacheKey({ ...parts, legs: [{ securityId: 's1', unfunded: true }, parts.legs[0]] })).not.toBe(key);
   });
 
@@ -36,14 +40,15 @@ describe('capacity cache', () => {
     expect(await cachedCapacity('k', 'deal-1', async () => 'ok', 1)).toBe('ok');
   });
 
-  it('forgets a committed deal for every user', async () => {
+  it('keeps a committed deal and forgets every other deal, for every user', async () => {
     let reads = 0;
     const read = async () => ++reads;
     await cachedCapacity('user-1|deal-1', 'deal-1', read, 0);
-    await cachedCapacity('user-2|deal-1', 'deal-1', read, 0);
+    await cachedCapacity('user-2|deal-2', 'deal-2', read, 0);
     await cachedCapacity('user-1|deal-2', 'deal-2', read, 0);
-    forgetDealCapacity('deal-1');
-    expect(await cachedCapacity('user-1|deal-1', 'deal-1', read, 1)).toBe(4);
-    expect(await cachedCapacity('user-1|deal-2', 'deal-2', read, 1)).toBe(3);
+    forgetOtherDealsCapacity('deal-1');
+    expect(await cachedCapacity('user-1|deal-1', 'deal-1', read, 1)).toBe(1);
+    expect(await cachedCapacity('user-2|deal-2', 'deal-2', read, 1)).toBe(4);
+    expect(await cachedCapacity('user-1|deal-2', 'deal-2', read, 1)).toBe(5);
   });
 });

@@ -97,7 +97,7 @@ export type ValueRow = {
   valid_to?: string | null;
 };
 export type Def = { id: string; code: string };
-export type EntityRow = { id: string; entity_code: string; entity_name: string };
+export type EntityRow = { id: string; entity_code: string; entity_name: string; domain_code?: string; client_id?: string; description?: string | null };
 export type Rel = {
   parent_entity_id: string;
   child_entity_id: string;
@@ -458,14 +458,23 @@ async function attributeDefs(supabase: SupabaseClient): Promise<Map<string, Def>
   return defs;
 }
 
-export async function valuesFor(supabase: SupabaseClient, entityIds: string[], defs: Map<string, Def>, asOf: string, knowledge: string) {
+export async function valuesFor(
+  supabase: SupabaseClient,
+  entityIds: string[],
+  defs: Map<string, Def>,
+  asOf: string,
+  knowledge: string,
+  options: { concurrency?: number } = {},
+) {
   const out = new Map<string, ValueRow>();
   const attributeIds = [...defs.values()].map((def) => def.id);
   if (!entityIds.length || !attributeIds.length) return out;
-  // PostgREST caps a single response at 1,000 rows. A fund surface reads every
-  // related entity at once, so the batches stay small enough to come back whole.
-  for (let index = 0; index < entityIds.length; index += 40) {
-    const slice = entityIds.slice(index, index + 40);
+  // PostgREST caps a single response at 1,000 rows. A batch holds as many records as fit under it
+  // with every attribute asked for (40 with the fund surface's full list, more with fewer).
+  const size = Math.max(40, Math.min(400, Math.floor(900 / attributeIds.length)));
+  const slices: string[][] = [];
+  for (let index = 0; index < entityIds.length; index += size) slices.push(entityIds.slice(index, index + size));
+  const runOne = async (slice: string[]) => {
     const { data, error } = await supabase.schema('golden_master').rpc('winning_attribute_values', {
       p_entity_ids: slice,
       p_attribute_ids: attributeIds,
@@ -475,7 +484,12 @@ export async function valuesFor(supabase: SupabaseClient, entityIds: string[], d
     });
     if (error) throw new Error(error.message);
     for (const row of (data || []) as ValueRow[]) out.set(`${row.entity_id}|${row.attribute_id}`, row);
-  }
+  };
+  const lanes = Math.max(1, Math.min(options.concurrency ?? 1, slices.length));
+  let next = 0;
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    while (next < slices.length) await runOne(slices[next++]);
+  }));
   return out;
 }
 
@@ -565,7 +579,7 @@ export async function loadEntities(supabase: SupabaseClient, ids: string[]): Pro
   if (!ids.length) return [];
   return readInBatches<EntityRow>(ids, (batch, from, to) => supabase
     .from('master_entities')
-    .select('id, entity_code, entity_name')
+    .select('id, entity_code, entity_name, domain_code, client_id')
     .in('id', batch)
     .order('id')
     .range(from, to));
@@ -577,7 +591,7 @@ export async function loadEntitiesOfDomain(supabase: SupabaseClient, domainCode:
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from('master_entities')
-      .select('id, entity_code, entity_name')
+      .select('id, entity_code, entity_name, description')
       .eq('domain_code', domainCode)
       .eq('is_active', true)
       .order('id')
@@ -587,6 +601,28 @@ export async function loadEntitiesOfDomain(supabase: SupabaseClient, domainCode:
     if ((data || []).length < 1000) break;
   }
   return out;
+}
+
+/**
+ * The live book: positions with a market value above zero that are not pre-trade scenarios.
+ * The fund page and the fund list both count positions and sum market value through this.
+ */
+export function liveBook<T extends { fairValue: number; hypothetical: boolean }>(positions: readonly T[]): { live: T[]; count: number; fairValue: number } {
+  const live = positions.filter((item) => !item.hypothetical && item.fairValue > 0);
+  return { live, count: live.length, fairValue: live.reduce((sum, item) => sum + item.fairValue, 0) };
+}
+
+/** What a credit facility can still lend: the commitment, capped by the borrowing base, less what is drawn. */
+export function facilityAvailable(commitment: number, borrowingBase: number, drawn: number): number {
+  return Math.min(commitment, borrowingBase) - drawn;
+}
+
+/**
+ * Dry powder: what the fund can put to work. Cash, plus commitments not yet called, plus what its
+ * credit facility can still lend. A negative uncalled amount or availability counts as none.
+ */
+export function dryPowder(parts: { cash: number | null; uncalled: number | null; facilityAvailability: number | null }): number {
+  return Math.max(0, parts.cash ?? 0) + Math.max(0, parts.uncalled ?? 0) + Math.max(0, parts.facilityAvailability ?? 0);
 }
 
 /**
@@ -805,7 +841,7 @@ export async function loadFundSurface(
   const facilityCommitment = facilityId ? num(n(facilityId, 'FACILITY_COMMITMENT')) : 0;
   const facilityDrawn = facilityId ? num(n(facilityId, 'FACILITY_DRAWN')) : 0;
   const borrowingBase = facilityId ? num(n(facilityId, 'FACILITY_BORROWING_BASE')) : 0;
-  const facilityAvailability = facilityId ? Math.min(facilityCommitment, borrowingBase) - facilityDrawn : 0;
+  const facilityAvailability = facilityId ? facilityAvailable(facilityCommitment, borrowingBase, facilityDrawn) : 0;
   const facility = facilityId ? {
     id: facilityId,
     name: named.get(facilityId)?.entity_name || 'Credit facility',
@@ -856,8 +892,7 @@ export async function loadFundSurface(
     .filter((item) => !item.hypothetical)
     .sort((a, b) => a.code.localeCompare(b.code));
 
-  const live = positions.filter((item) => item.active);
-  const investmentsFairValue = live.reduce((sum, item) => sum + item.fairValue, 0);
+  const { live, fairValue: investmentsFairValue } = liveBook(positions);
   const floatingValue = live.filter((item) => item.floating).reduce((sum, item) => sum + item.fairValue, 0);
   const weightedLeverage = investmentsFairValue
     ? live.reduce((sum, item) => sum + item.fairValue * num(item.leverage), 0) / investmentsFairValue

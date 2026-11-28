@@ -6,7 +6,7 @@ import { graphqlQuery } from '@/lib/graphql';
 import { attributeText } from '@/lib/experience';
 import { domainHref } from '@/lib/domain-routes';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
@@ -37,12 +37,18 @@ const IS_SECURITY = 'CAPSTACK_TRANCHE_SECURITY';
 const PAGE = 1000;
 const MAX_PAGES = 10;
 
-/** The house categorical palette, in fixed order. A tranche keeps its color in every period. */
-const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+/**
+ * Tranche colors from the logo's navy and azure. Debt alternates navy and azure shades, most senior darkest;
+ * equity takes pale blue-greys so the residual reads apart from the debt. A tranche keeps its color in every period.
+ */
+const DEBT_SERIES = ['#0b1f4f', '#1a90f0', '#3d5d99', '#6db6f6', '#22407c', '#a3d1f9'];
+const EQUITY_SERIES = ['#c5d6ea', '#94a9c4', '#e1eaf5'];
+const SERIES = DEBT_SERIES;
 
+// Only the borrower's statements: the periods linked to it as their issuer.
 const STATEMENTS = `
-  query CapStatements($asOfDate: Date, $knowledgeDate: DateTime) {
-    periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+  query CapStatements($borrowerId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+    periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_ISSUER" } }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
     }
     attributeRegister(domainCode: "STATEMENT_PERIOD") {
@@ -52,8 +58,8 @@ const STATEMENTS = `
 `;
 
 const RECORDS = `
-  query CapRecords($domainCode: String!, $first: Int!, $after: String, $asOfDate: Date, $knowledgeDate: DateTime) {
-    entities(filter: { domainCode: $domainCode, isActive: true }, pagination: { first: $first, after: $after }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+  query CapRecords($domainCode: String!, $linkedTo: EntityRelationshipFilter, $first: Int!, $after: String, $asOfDate: Date, $knowledgeDate: DateTime) {
+    entities(filter: { domainCode: $domainCode, isActive: true, hasChild: $linkedTo }, pagination: { first: $first, after: $after }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
       pageInfo { hasNextPage endCursor }
     }
@@ -102,12 +108,15 @@ interface RecordPage {
   entities: { edges: Array<{ node: Node }>; pageInfo: { hasNextPage: boolean; endCursor?: string | null } };
 }
 
-async function allRecords(domainCode: string, dates: Record<string, string | undefined>, signal: AbortSignal | undefined, current: (result: { aborted?: boolean }) => boolean): Promise<Node[] | string | null> {
+/** Every record of a type linked to one of `linkedIds` by `relationshipCode`, a page at a time. */
+async function allRecords(domainCode: string, relationshipCode: string, linkedIds: string[], dates: Record<string, string | undefined>, signal: AbortSignal | undefined, current: (result: { aborted?: boolean }) => boolean): Promise<Node[] | string | null> {
   const nodes: Node[] = [];
+  if (!linkedIds.length) return nodes;
+  const linkedTo = { entityIds: linkedIds, relationshipCode };
   let after: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result: Awaited<ReturnType<typeof graphqlQuery<RecordPage>>> = await graphqlQuery<RecordPage>(
-      RECORDS, { domainCode, first: PAGE, after, ...dates }, 'network-only', signal,
+      RECORDS, { domainCode, linkedTo, first: PAGE, after, ...dates }, 'network-only', signal,
     );
     if (!current(result)) return null;
     if (result.error?.message) return result.error.message;
@@ -149,7 +158,7 @@ export function DealCapitalStructure({
     if (!borrowerId) { setLoaded(null); setLoading(false); return; }
     const dates = { asOfDate: asOfDate || undefined, knowledgeDate: knowledgeDate || undefined };
     const book = await graphqlQuery<{ periods: { edges: Array<{ node: Node }> }; attributeRegister: RegisterAttribute[] }>(
-      STATEMENTS, dates, 'network-only', request.signal,
+      STATEMENTS, { borrowerId, ...dates }, 'network-only', request.signal,
     );
     if (!request.current(book)) return;
     if (book.error?.message) { setError(book.error.message); setLoading(false); return; }
@@ -166,7 +175,8 @@ export function DealCapitalStructure({
     const columns = projectStatementBook(statements, catalog, asOfDate, 'quarter').columns;
     const byStatement = new Map(columns.filter((column) => column.entityId).map((column) => [column.entityId as string, column]));
 
-    const structureNodes = await allRecords('CAPITAL_STRUCTURE', dates, request.signal, request.current);
+    // Only the structures of these statements, then only those structures' tranches.
+    const structureNodes = await allRecords('CAPITAL_STRUCTURE', OF_STATEMENT, [...byStatement.keys()], dates, request.signal, request.current);
     if (structureNodes == null) return;
     if (typeof structureNodes === 'string') { setError(structureNodes); setLoading(false); return; }
     const structures = structureNodes
@@ -174,7 +184,7 @@ export function DealCapitalStructure({
       .filter((item) => item.statementId && byStatement.has(item.statementId));
     const structureIds = new Set(structures.map((item) => item.node.id));
 
-    const trancheNodes = structures.length ? await allRecords('CAPITAL_STACK_TRANCHE', dates, request.signal, request.current) : [];
+    const trancheNodes = structures.length ? await allRecords('CAPITAL_STACK_TRANCHE', OF_STRUCTURE, [...structureIds], dates, request.signal, request.current) : [];
     if (trancheNodes == null) return;
     if (typeof trancheNodes === 'string') { setError(trancheNodes); setLoading(false); return; }
     const byStructure = new Map<string, StackTrancheInput[]>();
@@ -227,7 +237,11 @@ export function DealCapitalStructure({
     return series.find((item) => item.end === picked) || defaultPeriod(series, asOfDate);
   }, [asOfDate, picked, series]);
   const history = useMemo(() => trancheHistory(series), [series]);
-  const colorOf = useMemo(() => new Map(history.map((row, index) => [row.key, SERIES[index % SERIES.length]])), [history]);
+  const colorOf = useMemo(() => {
+    let debt = 0;
+    let equity = 0;
+    return new Map(history.map((row) => [row.key, row.isEquity ? EQUITY_SERIES[equity++ % EQUITY_SERIES.length] : DEBT_SERIES[debt++ % DEBT_SERIES.length]]));
+  }, [history]);
   const dealBySecurity = useMemo(() => new Map(tranches.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche])), [tranches]);
   const projected = (end: string) => Boolean(loaded && end.slice(0, 10) > loaded.projectedAfter);
   const leverageLabels = useMemo(() => {
@@ -426,7 +440,7 @@ export function DealCapitalStructure({
   const breaks = debtBreaks(view);
 
   return (
-    <DerivationLayer>
+    <>
       <div className="da cb cs">
         <section className="da-sec">
           <div className="da-sechead">
@@ -752,7 +766,7 @@ export function DealCapitalStructure({
           </div>
         </section>
       </div>
-    </DerivationLayer>
+    </>
   );
 }
 

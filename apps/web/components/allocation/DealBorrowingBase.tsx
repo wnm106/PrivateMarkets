@@ -3,10 +3,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { attrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { ResultDrill } from '@/components/compliance/ResultDrill';
 import {
   formatMeasure, headline, headroomOf, isHeadline, latestRun, limitText, money, orderTests, percent, STATUS_LABEL, testLine, toneOf,
   type BbResult, type BbRule, type Headline, type TestLine,
@@ -123,6 +124,8 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
   const [error, setError] = useState<string | null>(null);
   const [scoredAt, setScoredAt] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // The result whose working is open (components/compliance/ResultDrill).
+  const [drillId, setDrillId] = useState<string | null>(null);
   const latest = useLatestRequest();
 
   const evaluate = useCallback(async (list: BbRule[]) => {
@@ -270,9 +273,12 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
       {running ? 'Scoring…' : 'Score again'}
     </button>
   );
+  const openWorking = (resultId: string, name: string) => (
+    <button type="button" className="btn btn-sm cb-open" aria-label={`Open the working of ${name}`} onClick={() => setDrillId(resultId)}>Open</button>
+  );
 
   return (
-    <DerivationLayer>
+    <>
       <div className="da cb">
         {error && <div className="xp-error">{error}</div>}
         {rules.length > 0 && results.size === 0 && (
@@ -286,7 +292,10 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
                 <h2>{view.lead.name} <Pill status={bb.status} /></h2>
                 <p>As of {asOfDate}{scoredAt ? ', scored just now' : `, scored ${view.leadResult.evaluatedAt.slice(0, 16).replace('T', ' ')}`}.</p>
               </div>
-              {runAgain}
+              <div className="cb-actions">
+                <button type="button" className="btn btn-sm" onClick={() => setDrillId(view.leadResult!.id)}>Open the working</button>
+                {runAgain}
+              </div>
             </div>
             <div className="cb-tiles">
               <div className="cb-tile big">
@@ -426,6 +435,7 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
                     <th className="num">Limit</th>
                     <th className="num">Headroom</th>
                     <th>Status</th>
+                    <th>Working</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -457,6 +467,7 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
                             ) : '—'}
                           </td>
                           <td><Pill status={line.status} /></td>
+                          <td>{line.lead ? openWorking(line.lead.id, line.rule.name) : null}</td>
                         </tr>
                         {expanded && line.groups.map((group) => (
                           <tr key={group.id} className="cb-group">
@@ -478,6 +489,7 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
                               })}>{formatMeasure(line.rule, headroomOf(group, line.rule.direction))}</Derived>
                             </td>
                             <td><Pill status={group.status} /></td>
+                            <td>{openWorking(group.id, `${line.rule.name}: ${group.group}`)}</td>
                           </tr>
                         ))}
                       </Fragment>
@@ -489,6 +501,7 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
           </section>
         )}
       </div>
-    </DerivationLayer>
+      {drillId && <ResultDrill resultId={drillId} onClose={() => setDrillId(null)} />}
+    </>
   );
 }

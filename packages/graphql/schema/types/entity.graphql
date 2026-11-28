@@ -127,8 +127,14 @@ input EntityFilter {
 }
 
 input EntityRelationshipFilter {
+  # The related record: one id, several ids, or a code.
+  entityId: ID
+  entityIds: [ID!]
   entityCode: String
+  # The related record's entity type.
   domainCode: String
+  # The link's code, such as STATEMENT_ISSUER.
+  relationshipCode: String
   relationshipType: String
 }
 

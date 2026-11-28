@@ -64,9 +64,12 @@ export interface ChatResponse {
   heldActions?: HeldActionView[];
 }
 
-/** An outside change the assistant asked for. It runs only if the person presses Confirm. */
+/** A change the assistant asked for. It runs only if the person presses Confirm. */
 export interface HeldActionView {
   id: string;
+  kind?: 'external' | 'internal';
+  /** The change in the person's words, when the tool words its own. */
+  summary?: import('@tapestrai/mcp-server/src/lib/types').ChangeSummary;
   name: string;
   tool: string;
   serverName: string;

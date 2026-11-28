@@ -7,7 +7,8 @@ import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
 import { FUND_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
-import { usePublishTabs, type TabPayload } from '@/lib/view-context';
+import { usePublishTabs } from '@/lib/view-context';
+import { accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
 import { attrBind, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { useLatestRequest } from '@/lib/use-latest-request';
 
@@ -357,212 +358,18 @@ function Tiles({ items }: { items: Tile[] }) {
   );
 }
 
-const cap = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
-
 /**
- * What each tab tells the assistant, built from the one load that feeds every tab.
- * The assistant sees all of them at once, whichever tab is open. Amounts are in dollars.
+ * The fund page. `rules` is the fund's surface resolution when the route has already read it
+ * (to decide whether the fund is handed to another surface), so it is not read twice.
  */
-function exposureStory(bar: Bar) {
-  return {
-    label: bar.label,
-    amount: bar.amount,
-    sharePct: bar.sharePct,
-    limitPct: bar.limitPct,
-    status: bar.status,
-    ruleCode: bar.ruleCode,
-  };
-}
-
-/** The name, purpose and reading notes of each tab, published whether or not the fund has loaded. */
-const FUND_TAB_INFO = {
-  nav: {
-    label: 'NAV',
-    purpose: 'What the fund is worth at the reporting date: NAV, how it rolls forward and what it is made of.',
-    howToRead: 'Amounts are in dollars from the administrator. navChart is quarter-end NAV. rollforward is the administrator\'s NAV roll-forward. composition lists the lines behind the NAV.',
-  },
-  pacing: {
-    label: 'Capital pacing',
-    purpose: 'Whether capital is being called on plan: called to date against the deployment plan, and the call needed to reach the target by the end of the investment period.',
-    howToRead: 'behindPts above zero means behind plan. requiredCallPerQuarter is what must be called each quarter to hit the target; compare it with the trailing four-quarter average.',
-  },
-  activity: {
-    label: 'Capital activity',
-    purpose: 'Capital calls and distributions: totals to date, the next projected call and each call or distribution.',
-    howToRead: 'status is funded, paid, scheduled or projected. outstanding is what is still to be received on a call.',
-  },
-  review: {
-    label: 'NAV statement review',
-    purpose: 'Whether the administrator\'s NAV statements agree with our own calculation, line by line, and what must be resolved before the NAV is certified.',
-    howToRead: 'variance is the difference between the administrator\'s figure and our own calculation (shadow). A line outside the tolerance is flagged. reviewOpen counts the flagged lines not yet resolved. certified means the NAV is signed off.',
-  },
-  returns: {
-    label: 'Returns',
-    purpose: 'How the fund has performed: gross to net IRR, TVPI, DPI and RVPI, and the return on each position against cost.',
-    howToRead: 'IRRs are since inception. netIrr is after fees, expenses and the carry accrual. TVPI = (NAV + distributions) / paid-in; DPI = distributions / paid-in; RVPI = NAV / paid-in.',
-  },
-  liquidity: {
-    label: 'Liquidity',
-    purpose: 'Whether the fund can meet its obligations: cash, facility availability, unfunded commitments both ways and a four-quarter cash forecast.',
-    howToRead: 'liquidityCoverage = (cash + facility availability) / unfunded borrower commitments, to be compared with liquidityMin. forecast rows are by quarter.',
-  },
-  investors: {
-    label: 'Investors',
-    purpose: 'Who has invested in the fund: each investor\'s commitment, called and unfunded capital, distributions and NAV share.',
-    howToRead: 'Called, unfunded, distributions and NAV come from each investor\'s latest capital account statement (source STATEMENT, dated statementDate). An investor with no statement on file shows its commitment share of the fund\'s calls, distributions and NAV (source ESTIMATE). pastDue is called capital not yet received.',
-  },
-  exposure: {
-    label: 'Exposure',
-    purpose: 'How concentrated the investments are by strategy, sector and issuer, against their limits, and the active positions behind them.',
-    howToRead: 'sharePct is the share of investments at fair value. limitPct is the hard limit from the compliance rule for that strategy, sector, or issuer (ruleCode). status is OVER above the hard limit and NEAR above the warning.',
-  },
-  accounts: {
-    label: 'Capital accounts',
-    purpose: 'Each investor\'s capital account in a closed-end fund: commitment, called, unfunded, distributions and NAV.',
-    howToRead: 'An account with source STATEMENT is read from the investor\'s latest capital account statement (PCAP), dated statementDate. An account with source ESTIMATE has no statement on file and is the investor\'s commitment share of the fund\'s own calls, distributions and NAV. called, unfunded and distributions are the totals of the accounts; fundActivityCalled and fundActivityDistributions are what the fund\'s own capital activity records, which can differ when statements are on file and the activity is not.',
-  },
-  filings: {
-    label: 'Shareholder filings',
-    purpose: 'The statements that go into a public BDC\'s shareholder report, and whether the NAV behind them is certified.',
-  },
-} satisfies Record<string, Omit<TabPayload, 'data'>>;
-
-/**
- * The capital accounts added up. With statements on file this is what the investors' statements
- * say, which the fund's own capital activity may not have caught up with.
- */
-function accountTotals(fund: Surface) {
-  const sum = (pick: (item: Surface['investors'][number]) => number) => fund.investors.reduce((total, item) => total + pick(item), 0);
-  const statements = fund.investors.filter((item) => item.source === 'STATEMENT');
-  return {
-    called: sum((item) => item.called),
-    unfunded: sum((item) => item.unfunded),
-    distributions: sum((item) => item.distributions),
-    nav: sum((item) => item.nav),
-    accountsFromStatements: statements.length,
-    accountsEstimated: fund.investors.length - statements.length,
-    latestStatementDate: statements.map((item) => item.statementDate || '').sort().pop() || null,
-  };
-}
-
-/** Tabs the surface rules open for some funds only. */
-const CONDITIONAL_TABS = new Set(['accounts', 'filings']);
-
-/**
- * Every tab with data: null, for while the fund is still loading. A conditional tab
- * is listed only when the surface rules are already known to open it.
- */
-function pendingFundTabs(open: ReadonlySet<string>): Record<string, TabPayload> {
-  return Object.fromEntries(Object.entries(FUND_TAB_INFO)
-    .filter(([key]) => !CONDITIONAL_TABS.has(key) || open.has(key))
-    .map(([key, tab]) => [key, { ...tab, data: null }]));
-}
-
-function fundTabs(fund: Surface, open: ReadonlySet<string>): Record<string, TabPayload> {
-  const navPer100 = fund.commitments ? (fund.nav / fund.commitments) * 100 : null;
-  const line = (row: Line) => ({ label: row.label, administrator: row.administrator, shadow: row.shadow, variance: row.variance, variancePct: row.variancePct, status: row.status });
-  return {
-    nav: {
-      ...FUND_TAB_INFO.nav,
-      data: {
-        fund: fund.fundName, reportingDate: fund.reportingDate, nav: fund.nav, navPer100Committed: navPer100,
-        investmentsFairValue: fund.investmentsFairValue, activePositions: fund.activePositions,
-        facilityDrawn: fund.facility?.drawn ?? 0,
-        navChart: fund.navChart,
-        rollforward: fund.rollforward.map((row) => ({ label: row.label, role: row.role, amount: row.administrator })),
-        composition: fund.composition.map((row) => ({ label: row.label, amount: row.administrator })),
-      },
-    },
-    pacing: {
-      ...FUND_TAB_INFO.pacing,
-      data: {
-        pacing: fund.pacing, called: fund.called, commitments: fund.commitments, targetCalledPct: fund.targetCalledPct,
-        investmentPeriodEnd: fund.investmentPeriodEnd, monthsRemaining: fund.monthsRemaining,
-        chart: fund.pacingChart,
-        plans: fund.plans,
-      },
-    },
-    activity: {
-      ...FUND_TAB_INFO.activity,
-      data: {
-        called: fund.called, distributed: fund.distributed, netPaidIn: fund.netPaidIn, nextCall: fund.nextCall,
-        chart: fund.activityChart,
-        activities: cap(fund.activities, 60).map((item) => ({ date: item.date, label: item.label, kind: item.kind, amount: item.amount, status: item.statusLabel, outstanding: item.outstanding, pctOfCommitments: item.pctOfCommitments })),
-      },
-    },
-    review: {
-      ...FUND_TAB_INFO.review,
-      data: {
-        period: fund.periodLabel, certified: fund.certified, tolerancePct: fund.tolerancePct,
-        flagged: fund.reviewFlagged, open: fund.reviewOpen,
-        statements: fund.statements.map((statement) => ({ title: statement.title, period: statement.period, comparable: statement.comparable, lines: cap(statement.rows, 80).map(line) })),
-        marks: cap(fund.marks, 60),
-      },
-    },
-    returns: {
-      ...FUND_TAB_INFO.returns,
-      data: {
-        grossIrr: fund.grossIrr, netIrr: fund.netIrr, feeDrag: fund.feeDrag, expenseDrag: fund.expenseDrag, carryDrag: fund.carryDrag,
-        tvpi: fund.tvpi, dpi: fund.dpi, rvpi: fund.rvpi,
-        positions: cap(fund.positions, 80).map((position) => ({ name: position.name, strategy: position.strategy, sector: position.sector, cost: position.cost, fairValue: position.fairValue, income: position.income, realized: position.realized, gain: position.gain, moic: position.moic, grossIrr: position.grossIrr, active: position.active })),
-      },
-    },
-    liquidity: {
-      ...FUND_TAB_INFO.liquidity,
-      data: {
-        cash: fund.cash, facilityAvailability: fund.facilityAvailability, availableLiquidity: fund.availableLiquidity,
-        callableInvestorCommitments: fund.unfunded, unfundedBorrowerCommitments: fund.unfundedBorrower,
-        liquidityCoverage: fund.liquidityCoverage, liquidityMin: fund.liquidityMin,
-        facility: fund.facility,
-        forecast: { quarters: fund.forecastLabels, rows: fund.forecastRows.map((row) => ({ label: row.label, amounts: row.cells.map((cell) => cell.amount) })) },
-      },
-    },
-    investors: {
-      ...FUND_TAB_INFO.investors,
-      data: {
-        investorCount: fund.investorCount, commitments: fund.commitments, commitmentsClosed: fund.commitmentsClosed,
-        largestInvestor: fund.largestInvestor, pastDue: fund.pastDue,
-        byType: fund.investorTypes,
-        investors: cap(fund.investors, 120).map((item) => ({ name: item.name, type: item.typeLabel, commitment: item.commitment, sharePct: item.sharePct, called: item.called, unfunded: item.unfunded, distributions: item.distributions, nav: item.nav, status: item.status, pastDue: item.pastDue, source: item.source, statementDate: item.statementDate })),
-      },
-    },
-    exposure: {
-      ...FUND_TAB_INFO.exposure,
-      data: {
-        activePositions: fund.activePositions, sectors: fund.sectorCount, floatingRatePct: fund.floatingRatePct,
-        weightedLeverage: fund.weightedLeverage, weightedMark: fund.weightedMark, marksBelow97: fund.marksBelow,
-        byStrategy: fund.exposure.strategy.map(exposureStory), bySector: fund.exposure.sector.map(exposureStory), byIssuer: fund.exposure.issuer.map(exposureStory),
-        positions: cap(fund.positions.filter((position) => position.active), 80).map((position) => ({ name: position.name, sector: position.sector, issuer: position.issuer, fairValue: position.fairValue, coupon: position.coupon, leverage: position.leverage, floating: position.floating, mark: position.mark })),
-      },
-    },
-    ...(open.has('accounts') ? {
-      accounts: {
-        ...FUND_TAB_INFO.accounts,
-        data: {
-          commitments: fund.commitments, ...accountTotals(fund),
-          fundActivityCalled: fund.called, fundActivityDistributions: fund.distributed,
-          accounts: cap(fund.investors, 120).map((item) => ({ name: item.name, commitment: item.commitment, called: item.called, unfunded: item.unfunded, distributions: item.distributions, nav: item.nav, source: item.source, statementDate: item.statementDate })),
-        },
-      },
-    } : {}),
-    ...(open.has('filings') ? {
-      filings: {
-        ...FUND_TAB_INFO.filings,
-        data: {
-          nav: fund.nav, navPer100Committed: navPer100, period: fund.periodLabel, certified: fund.certified,
-          filings: fund.statements.map((statement) => ({ title: statement.title, period: statement.period, status: fund.certified ? 'Certified' : 'Open' })),
-        },
-      },
-    } : {}),
-  };
-}
-
-export function FundSurface({ fundId }: { fundId: string }) {
+export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rules?: ReturnType<typeof useLiveSurface> }) {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [surface, setSurface] = useState<Surface | null>(null);
   const [tab, setTab] = useState<TabKey>('nav');
-  const rules = useLiveSurface('FUND_SURFACE', fundId);
+  // An empty surface code reads nothing: the route's resolution is used instead.
+  const ownRules = useLiveSurface(routeRules ? '' : 'FUND_SURFACE', fundId);
+  const rules = routeRules ?? ownRules;
   const structure = rules.resolution?.facts.find((fact) => fact.key === 'FUND_STRUCTURE')?.value || '';
   const livePages = rules.pages;
   const [loading, setLoading] = useState(true);

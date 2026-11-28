@@ -30,8 +30,6 @@ export const CLO_CSS = `
 
 /* ---- header, vehicle picker, ribbon, tabs ---- */
 .clo .x-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
-.clo .x-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
-.clo .x-pick select { font: inherit; font-size: 13px; padding: 5px 8px; min-width: 240px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .clo .x-ribbon { margin-top: 10px; border-radius: 8px; }
 .clo .x-ribbon .da-fact { flex: 1 1 104px; min-width: 104px; padding: 9px 12px; }
 .clo .x-ribbon .da-fact strong { font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }

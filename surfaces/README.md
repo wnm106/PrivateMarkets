@@ -20,7 +20,7 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 **Every value answers right-click.**
 
 - A value that comes from an attribute opens its sources: call `host.inspectAttribute` from `onContextMenu`, through one shared component, and render `data-attr="<CODE>"` on the element.
-- A figure worked out from other values (a total, a share, a ratio, a count, a status) opens a panel that says how it is worked out and lists the records behind it, each bound in turn. Render `data-derived` on it.
+- A figure worked out from other values (a total, a share, a ratio, a count, a status) opens how it is worked out in the platform's sources panel through `host.inspectDerived`, listing the records behind it. Selecting a record's value opens its sources over that summary, and closing them returns to it. Render `data-derived` on it, and do not draw a pop-up of your own.
 - This holds everywhere a value is drawn: ribbons, each cell of a grid, editable inputs, rails, side lists, cards, totals and footers. A grid whose cells all come from one attribute binds each cell. One link under the table is not a binding.
 - An editable input opens its sources on right-click unless it is already being typed in.
 - A bound or derived value shows it on hover (a dotted underline).
@@ -36,18 +36,33 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 
 **Pick a thing in a tree, pick a view of it in tabs.** Items that nest, or more than about eight peers, are chosen from a tree beside the panel; one item's facets are tabs; a panel shows one subject, with no more than four headed sections. New content goes where `docs/NAVIGATION.md` says, never appended at the bottom or nested under an unrelated heading. Keep the open tab and the selected item in the URL with `host.useQueryParam`.
 
+**Fetch only what the tab shows.** A tab asks the server for the records it shows and no others.
+
+- Filter in the query, not in the browser. Link to the open record with `hasChild` or `hasParent` on `entities` (`entityId` or `entityIds`, plus the `relationshipCode`), and follow links a level at a time: a borrower's statements, then those statements' structures, then their tranches. Never fetch `pagination: { first: 800 }` of an entity type and `.filter()` it on `childRelationships`.
+- Load a tab when it is first opened or warmed, and again only when something it shows changed (its record, its dates, a save it reads), not on every edit elsewhere on the page.
+- Measure it: the duration and `decodedBodySize` of each `/api/graphql` call, and records returned against records shown. The acceptance script fails a response over 500 KB or a call over 3 seconds. `DealCapitalStructure.tsx` and `DealFinancials.tsx` are the worked example (13 of 156 statement periods; 1.3 MB down to a few KB).
+
 **One stylesheet.** What the house kit lacks goes in one scoped block of `x-` classes, each defined once and meaning one thing on every tab. Never paste together style blocks that were written for separate views.
 
 **Nothing dropped quietly.** If a brief or a view shows a control, a column or a value, it is in the build, or it is in a "Left out or changed" list handed back with the work. A question a brief lists as open is put to the person; the builder does not answer it.
 
 **Done is measured.** Before a surface is reported as done, open it in the browser with real records and run the acceptance script on every tab at 1440x900 and 1920x1080. The Surface Builder ships it as `acceptance.js` in each handoff folder (source: `apps/web/lib/surface-builder/acceptance.ts`; `surfaces/ocio/acceptance.js` is a copy to start from). It counts figures that do not answer right-click, clipped inputs, cut-off text, small text, rows of empty boxes, tables that lose their header, classes defined twice and sideways scroll. Hand back its tables. A failing line means not done.
 
+## Mounting a surface for a record
+
+A surface can open for one record in place of that record's own page. Its manifest sets `listed: false`, so the sidebar and the home page leave it out. A **handoff** on the record's composed surface names it: a row in `public.surface_handoffs` with the same applicability rules as an experience and a `target_surface_code`. When the record's facts meet the rules, its page mounts that surface for it. The surface reads the record from `host.subject` (`{ entityId, domainCode }`), and `host.basePath` is the record's page. At `/s/<code>`, `host.subject` is null.
+
+- The host mounts the target only when the caller could open it at `/s/<code>` (the manifest's clients and permissions, and the client's modules). Otherwise the record's own page is shown.
+- `?view=fund` on a fund's page keeps the fund page. Link to the fund record that way from a surface the fund is handed to, or the link opens the same surface again.
+- The lowest `qualification_priority` that qualifies wins. A rule with no conditions never qualifies. Handoffs are separate from experiences because the surface editor rewrites experiences on every save.
+- Today the fund page (`/funds/<id>/overview`, `apps/web/components/funds/FundRoute.tsx`) reads handoffs. `surfaces/clo` is the worked example (`supabase/seed/clo_handoff.sql`).
+
 ## Layout
 
 ```
 surfaces/<code>/
   package.json
-  src/manifest.ts   server-safe metadata: code, title, version, sdkVersion, clients, requiredPermissions
+  src/manifest.ts   server-safe metadata: code, title, version, sdkVersion, clients, requiredPermissions, listed
   src/index.tsx     default export defineSurface({ manifest, Component })
 ```
 

@@ -27,17 +27,6 @@ export const OCIO_CSS = `
 .ocio .x-editable:hover { border-bottom-color: var(--accent-2); color: var(--accent-2); }
 .ocio .x-inedit { font: inherit; width: 7em; padding: 0 4px; border: 1px solid var(--accent-2); border-radius: 4px; background: var(--surface); color: inherit; }
 .ocio [aria-invalid="true"] { border-color: var(--red); }
-.ocio .x-pop { position: fixed; z-index: 60; width: 360px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 8px; font-size: 13px; color: var(--ink); text-align: left; }
-.ocio .x-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.4; }
-.ocio .x-pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.ocio .x-pophead small { display: block; font-size: 12px; color: var(--ink-3); }
-.ocio .x-pophead b { font-weight: 600; }
-.ocio .x-pophead b span { font-weight: 400; color: var(--ink-2); }
-.ocio .x-poprows { width: 100%; border-collapse: collapse; }
-.ocio .x-poprows td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.ocio .x-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-.ocio .x-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
-.ocio .x-pop .x-popmore { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* ---- shell: rail, main, assigned targets ---- */
 .ocio .x-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr) 232px; gap: 14px; align-items: start; margin-top: 10px; }

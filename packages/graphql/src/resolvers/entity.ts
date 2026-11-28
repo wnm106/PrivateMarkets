@@ -1,8 +1,10 @@
+import type { GraphQLResolveInfo } from 'graphql';
 import { Context } from '../context';
 import { loadAttributeSequences, pickPersistedWinner, sequenceLabel, sequencePosition, storedRuleLabel } from '../lib/attribute-sequence';
 import { fetchEntitySearchHits } from '../lib/entity-search';
 import { fillBlankOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
 import { needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
+import { entityListColumns, entityListSelection, entitySelection } from '../lib/entity-list-selection';
 import { templateSide } from '../lib/template-inheritance';
 import { dirtyAttributeCodes } from './calculation';
 import { ensureAttributeSection } from './metadata';
@@ -260,70 +262,168 @@ export async function replaceLinks(context: Context, entityId: string, side: 'pa
   }
 }
 
+interface RelationshipFilter {
+  entityId?: string | null;
+  entityIds?: string[] | null;
+  entityCode?: string | null;
+  domainCode?: string | null;
+  relationshipCode?: string | null;
+  relationshipType?: string | null;
+}
+
+const NO_MATCH = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The ids of records linked to the ones a relationship filter names, for the
+ * entities query's hasChild and hasParent. `listed` is the side of the link
+ * the records being listed sit on: hasChild lists parents, hasParent lists
+ * children. A link counts when it is in force at the As Of date and known at
+ * the Knowledge date (now when none is given).
+ */
+async function linkedEntityIds(
+  supabase: Context['supabase'],
+  filter: RelationshipFilter,
+  listed: 'parent' | 'child',
+  asOfDate?: string | null,
+  knowledgeDate?: string | null,
+): Promise<string[]> {
+  const related = listed === 'parent' ? 'child_entity_id' : 'parent_entity_id';
+  const own = listed === 'parent' ? 'parent_entity_id' : 'child_entity_id';
+  let relatedIds = [...(filter.entityIds || []), ...(filter.entityId ? [filter.entityId] : [])];
+  if (filter.entityCode) {
+    let lookup = supabase.from('master_entities').select('id').eq('entity_code', filter.entityCode);
+    if (filter.domainCode) lookup = lookup.eq('domain_code', filter.domainCode);
+    const { data } = ok(await lookup);
+    relatedIds.push(...(data || []).map((row: { id: string }) => row.id));
+    if (!relatedIds.length) return [];
+  }
+  const asOf = String(asOfDate || new Date().toISOString()).slice(0, 10);
+  const ids = new Set<string>();
+  const read = async (chunk: string[] | null) => {
+    let query = supabase.from('entity_relationships').select(`${own}, ${related}`)
+      .lte('valid_from', asOf)
+      .or(`valid_to.is.null,valid_to.gte.${asOf}`);
+    query = knowledgeDate
+      ? query.lte('system_from', knowledgeDate).gt('system_to', knowledgeDate)
+      : query.eq('system_to', OPEN_SYSTEM_TO);
+    if (filter.relationshipCode) query = query.eq('relationship_code', filter.relationshipCode);
+    if (filter.relationshipType) query = query.eq('relationship_type', filter.relationshipType);
+    if (chunk) query = query.in(related, chunk);
+    const { data } = ok(await query);
+    return (data || []) as Array<Record<string, string>>;
+  };
+  const rows: Array<Record<string, string>> = [];
+  if (relatedIds.length) {
+    relatedIds = [...new Set(relatedIds)];
+    for (let index = 0; index < relatedIds.length; index += 150) rows.push(...await read(relatedIds.slice(index, index + 150)));
+  } else {
+    rows.push(...await read(null));
+  }
+  // The related side's entity type, when only a type was named.
+  let allowed: Set<string> | null = null;
+  if (filter.domainCode && !filter.entityCode) {
+    allowed = new Set();
+    const candidates = [...new Set(rows.map((row) => row[related]))];
+    for (let index = 0; index < candidates.length; index += 150) {
+      const { data } = ok(await supabase.from('master_entities').select('id').eq('domain_code', filter.domainCode).in('id', candidates.slice(index, index + 150)));
+      for (const row of data || []) allowed.add((row as { id: string }).id);
+    }
+  }
+  for (const row of rows) if (!allowed || allowed.has(row[related])) ids.add(row[own]);
+  return [...ids];
+}
+
 export const entityResolvers = {
   Query: {
     entities: async (
       _: any,
       args: { filter?: any; pagination?: any; asOfDate?: string; knowledgeDate?: string },
-      context: Context
+      context: Context,
+      info?: GraphQLResolveInfo,
     ) => {
       const { filter, pagination, asOfDate, knowledgeDate } = args;
       
       try {
-        // Query from generic entity_master view
-        let query = context.supabase
-          .from('entity_master')
-          .select('*', { count: 'exact' });
-        
-        // Apply filters
+        // Read from the entity_master view only the costly parts the query
+        // asks for: each relationship array and an exact count cost about as
+        // much as the rest of the read (lib/entity-list-selection.ts).
+        const selection = entityListSelection(info);
+        const linkedIds: string[][] = [];
         if (filter) {
-          if (filter.domainCode) {
-            query = query.eq('domain_code', filter.domainCode);
-          }
-          if (filter.templateCode) {
-            query = query.eq('template_code', filter.templateCode);
-          }
-          if (filter.entityCode) {
-            query = query.eq('entity_code', filter.entityCode);
-          }
-          if (filter.entityName) {
-            query = query.ilike('entity_name', `%${filter.entityName}%`);
-          }
-          if (filter.isActive !== undefined) {
-            query = query.eq('is_active', filter.isActive);
-          }
-          // Attribute-based filtering using JSONB operators
-          if (filter.attributes) {
-            for (const [key, value] of Object.entries(filter.attributes)) {
-              query = query.contains('attributes', { [key]: { value } });
-            }
-          }
-          // Relationship filters
-          if (filter.hasParent) {
-            // This would require a more complex query with entity_relationships
-            // For now, we'll handle this in post-processing
-          }
-          if (filter.hasChild) {
-            // Similar to hasParent
+          // Relationship filters: only records linked to the ones named, so a
+          // screen reads one borrower's statements, not every borrower's.
+          for (const [key, listed] of [['hasChild', 'parent'], ['hasParent', 'child']] as const) {
+            if (!filter[key]) continue;
+            linkedIds.push(await linkedEntityIds(context.supabase, filter[key], listed, asOfDate, knowledgeDate));
           }
         }
+        const filtered = (columns: string, options?: { count: 'exact'; head?: boolean }) => {
+          let query = context.supabase
+            .from('entity_master')
+            .select(columns, options);
+        
+          // Apply filters
+          if (filter) {
+            if (filter.domainCode) {
+              query = query.eq('domain_code', filter.domainCode);
+            }
+            if (filter.templateCode) {
+              query = query.eq('template_code', filter.templateCode);
+            }
+            if (filter.entityCode) {
+              query = query.eq('entity_code', filter.entityCode);
+            }
+            if (filter.entityName) {
+              query = query.ilike('entity_name', `%${filter.entityName}%`);
+            }
+            if (filter.isActive !== undefined) {
+              query = query.eq('is_active', filter.isActive);
+            }
+            // Attribute-based filtering using JSONB operators
+            if (filter.attributes) {
+              for (const [key, value] of Object.entries(filter.attributes)) {
+                query = query.contains('attributes', { [key]: { value } });
+              }
+            }
+          }
+          for (const ids of linkedIds) query = query.in('entity_id', ids.length ? ids : [NO_MATCH]);
+          return query;
+        };
         
         // Apply pagination
         const limit = pagination?.first || 20;
         // A cursor is the index of the last row returned, so the next page starts after it.
         const offset = pagination?.after ? parseInt(atob(pagination.after), 10) + 1 : 0;
         
-        query = query.range(offset, offset + limit - 1);
-        query = query.order('entity_name');
-        
-        const { data, error, count } = await query;
+        // Without totalCount, one extra row says whether there is a next page.
+        const wanted = selection.totalCount ? limit : limit + 1;
+        const { data: fetched, error, count: exactCount } = await filtered(
+          entityListColumns(selection),
+          selection.totalCount ? { count: 'exact' } : undefined,
+        ).range(offset, offset + wanted - 1).order('entity_name');
         
         if (error) {
           console.error('Error fetching entities:', error);
           throw error;
         }
+        const rows = (fetched || []) as any[];
+        let hasNextPage: boolean;
+        const count = exactCount || 0;
+        if (selection.totalCount) {
+          hasNextPage = (offset + limit) < count;
+        } else if (rows.length > limit) {
+          hasNextPage = true;
+        } else if (rows.length === limit) {
+          // The server's row cap may have cut the extra row off; count to be sure.
+          const { count: total, error: countError } = await filtered('entity_id', { count: 'exact', head: true });
+          if (countError) throw countError;
+          hasNextPage = (offset + limit) < (total || 0);
+        } else {
+          hasNextPage = false;
+        }
+        const data = rows.slice(0, limit);
         
-        const edges = (data || []).map((row: any, index: number) => ({
+        const edges = data.map((row: any, index: number) => ({
           node: mapEntityRow(row),
           cursor: btoa(String(offset + index)),
         }));
@@ -341,12 +441,12 @@ export const entityResolvers = {
         return {
           edges,
           pageInfo: {
-            hasNextPage: (offset + limit) < (count || 0),
+            hasNextPage,
             hasPreviousPage: offset > 0,
             startCursor: edges[0]?.cursor,
             endCursor: edges[edges.length - 1]?.cursor,
           },
-          totalCount: count || 0,
+          totalCount: count,
         };
       } catch (error: any) {
         console.error('Exception in entities resolver:', error);
@@ -357,9 +457,14 @@ export const entityResolvers = {
     entity: async (
       _: any,
       args: { id?: string; entityCode?: string; asOfDate?: string; knowledgeDate?: string },
-      context: Context
+      context: Context,
+      info?: GraphQLResolveInfo,
     ) => {
-      let query = context.supabase.from('entity_master').select('*');
+      // Relationship arrays and their composite members only when asked for:
+      // a query for attributes alone skipped half its time on them.
+      const selection = entitySelection(info);
+      const withLinks = selection.parentRelationships || selection.childRelationships;
+      let query = context.supabase.from('entity_master').select(entityListColumns(selection));
       
       if (args.id) {
         query = query.eq('entity_id', args.id);
@@ -376,18 +481,23 @@ export const entityResolvers = {
         throw error;
       }
       
-      const entity = await attachCompositeMembers(mapEntityRow(data), context);
+      const entity = mapEntityRow(data);
       // The master projection keeps every still-open value. Replace it with the
       // values in force at this as-of and knowledge time, so a later value cannot
       // fill an attribute that was blank then. The entity itself stays.
-      await overlayTemporalAttributes(
-        context.supabase,
-        [entity],
-        args.asOfDate,
-        args.knowledgeDate,
-        entity.domainCode,
-      );
-      await fillBlankOnReadAttributes(context.supabase, entity, args.asOfDate, args.knowledgeDate);
+      // The three reads are independent; on-read values fill blanks after the overlay.
+      const [, reads] = await Promise.all([
+        withLinks ? attachCompositeMembers(entity, context) : null,
+        loadOnReadValues(context.supabase, entity.id, args.asOfDate, args.knowledgeDate),
+        overlayTemporalAttributes(
+          context.supabase,
+          [entity],
+          args.asOfDate,
+          args.knowledgeDate,
+          entity.domainCode,
+        ),
+      ]);
+      fillBlankOnReadAttributes(entity, reads);
       return entity;
     },
 
@@ -412,9 +522,9 @@ export const entityResolvers = {
 
     searchEntities: async (
       _: any,
-      args: { query: string; limit?: number },
+      args: { query: string; limit?: number; domainCode?: string | null },
       context: Context,
-    ) => fetchEntitySearchHits(context.supabase, args.query, args.limit),
+    ) => fetchEntitySearchHits(context.supabase, args.query, args.limit, args.domainCode),
     
     // Queries for entity management
     entityIdentifierDefinitions: async (_: any, args: { domainCode?: string }, context: Context) => {
@@ -513,46 +623,46 @@ export const entityResolvers = {
     },
     
     // Domain-specific convenience queries - delegate to entities with domainCode filter
-    funds: async (_: any, args: any, context: Context) => {
+    funds: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'FUND' } 
-      }, context);
+      }, context, info);
     },
     
-    issuers: async (_: any, args: any, context: Context) => {
+    issuers: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'ISSUER' } 
-      }, context);
+      }, context, info);
     },
     
-    securities: async (_: any, args: any, context: Context) => {
+    securities: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'SECURITY' } 
-      }, context);
+      }, context, info);
     },
     
-    deals: async (_: any, args: any, context: Context) => {
+    deals: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'DEAL' } 
-      }, context);
+      }, context, info);
     },
     
-    investors: async (_: any, args: any, context: Context) => {
+    investors: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'INVESTOR' } 
-      }, context);
+      }, context, info);
     },
     
-    positions: async (_: any, args: any, context: Context) => {
+    positions: async (_: any, args: any, context: Context, info?: GraphQLResolveInfo) => {
       return entityResolvers.Query.entities(_, { 
         ...args, 
         filter: { ...args.filter, domainCode: 'POSITION' } 
-      }, context);
+      }, context, info);
     },
     
     relationshipTypes: async (_: any, __: any, context: Context) => {

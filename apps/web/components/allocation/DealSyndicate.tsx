@@ -117,7 +117,7 @@ interface Order {
 
 const BOOK = `
   query SyndicateBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    seats: entities(filter: { domainCode: "SYNDICATE_SEAT", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    seats: entities(filter: { domainCode: "SYNDICATE_SEAT", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "SEAT_DEAL" } }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
     orders: entities(filter: { domainCode: "SYNDICATE_ORDER", isActive: true }, pagination: { first: 1000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {

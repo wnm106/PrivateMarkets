@@ -1,6 +1,6 @@
 import { createYoga } from 'graphql-yoga';
 import { createRequestContext, GRAPHQL_CORS, maskGraphqlError, schema, useQueryLimits } from '@tapestrai/graphql';
-import { NextRequest } from 'next/server';
+import { after, NextRequest } from 'next/server';
 import { accessTokenFromCookieHeader, supabaseProjectRef } from '@/lib/auth-token';
 // GraphQL route.
 
@@ -63,6 +63,8 @@ const yoga = createYoga({
       supabaseUrl,
       supabaseAnonKey,
       supabaseServiceRoleKey,
+      // Work a resolver hands off runs once the response is sent (next/server after).
+      runAfter: (task) => after(task),
     }),
 });
 

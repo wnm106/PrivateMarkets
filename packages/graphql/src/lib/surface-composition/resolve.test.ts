@@ -4,7 +4,9 @@ import {
   evaluateRules,
   mergeFacts,
   normalizeFacts,
+  resolveHandoffs,
   resolveSurfaceComposition,
+  type CatalogHandoff,
   type SurfaceCatalogInput,
 } from './resolve';
 
@@ -412,5 +414,38 @@ describe('resolveSurfaceComposition', () => {
     const resolved = resolveSurfaceComposition(catalog, {});
     expect(resolved.pages[0].variantCode).toBe('ALPHA');
     expect(resolved.pages[0].decision).toContain('Beta at priority 10 is superseded');
+  });
+});
+
+describe('resolveHandoffs', () => {
+  const clo: CatalogHandoff = {
+    id: 'h1', code: 'CLO', name: 'CLO fund', targetSurfaceCode: 'clo', priority: 10,
+    rules: { logic: 'AND', conditions: [{ attributeCode: 'FUND_CLO_TRANSACTION', operator: 'relationship_present' }] },
+  };
+
+  it('hands a record with the relationship to the target surface', () => {
+    const facts = normalizeFacts({ attributes: {}, relationships: ['FUND_CLO_TRANSACTION'] }).map;
+    const result = resolveHandoffs([clo], facts);
+    expect(result.winner?.targetSurfaceCode).toBe('clo');
+    expect(result.handoffs[0].status).toBe('QUALIFIED');
+  });
+
+  it('keeps a record without it on its own page', () => {
+    const result = resolveHandoffs([clo], normalizeFacts({ attributes: {}, relationships: [] }).map);
+    expect(result.winner).toBeNull();
+    expect(result.handoffs[0].status).toBe('NOT_QUALIFIED');
+  });
+
+  it('never qualifies a handoff with no conditions', () => {
+    const open = { ...clo, code: 'OPEN', rules: { conditions: [] } };
+    expect(resolveHandoffs([open], {}).winner).toBeNull();
+  });
+
+  it('picks the lowest priority and supersedes the rest', () => {
+    const other = { ...clo, id: 'h2', code: 'OTHER', name: 'Other', targetSurfaceCode: 'other', priority: 5 };
+    const facts = normalizeFacts({ attributes: {}, relationships: ['FUND_CLO_TRANSACTION'] }).map;
+    const result = resolveHandoffs([clo, other], facts);
+    expect(result.winner?.targetSurfaceCode).toBe('other');
+    expect(result.handoffs.find((h) => h.code === 'CLO')?.status).toBe('SUPERSEDED');
   });
 });

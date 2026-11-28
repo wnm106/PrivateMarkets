@@ -8,8 +8,10 @@
  * evaluations of every scored rule on every fund, several seconds on a deal
  * with a dozen funds, so an edit reuses the lines solved on open.
  *
- * Committing the deal clears its entries, since the book the next preview
- * reads may differ. A failed read is not kept.
+ * A deal's capacity leaves out that deal's own saved proposals, so committing
+ * it keeps its entries and its next preview reuses them. Committing does put
+ * its proposals in every other deal's books on the same funds, so their
+ * entries are dropped. A failed read is not kept.
  */
 
 export const CAPACITY_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -38,7 +40,10 @@ export interface CapacityCacheKeyParts {
 export function capacityCacheKey(parts: CapacityCacheKeyParts): string {
   const funds = [...parts.fundIds].sort().join(',');
   const legs = parts.legs.map((leg) => `${leg.securityId}:${leg.unfunded ? 'u' : 'f'}`).sort().join(',');
-  const knowledge = String(parts.knowledgeInput ?? '').trim() || 'now';
+  // A Knowledge date of today or later reads as now (knowledgeInstant), so it shares now's entry.
+  const given = String(parts.knowledgeInput ?? '').trim();
+  const today = new Date().toISOString().slice(0, 10);
+  const knowledge = !given || (/^\d{4}-\d{2}-\d{2}$/.test(given) && given >= today) ? 'now' : given;
   return [parts.scope, parts.dealId, parts.dealCode, parts.asOf, knowledge, funds, legs].join('|');
 }
 
@@ -61,9 +66,14 @@ export function cachedCapacity<T>(key: string, dealId: string, read: () => Promi
   return value;
 }
 
-/** Drop every entry for a deal, for every user. */
-export function forgetDealCapacity(dealId: string): void {
-  for (const [key, entry] of entries) if (entry.dealId === dealId) entries.delete(key);
+/**
+ * Drop every other deal's entries, for every user: a committed deal's proposals
+ * are in their books. The committed deal's own entries stay, because its
+ * capacity is read without its own proposals (compliance.include_in_scenario:
+ * a variant of a deal leaves out that deal's saved proposals).
+ */
+export function forgetOtherDealsCapacity(dealId: string): void {
+  for (const [key, entry] of entries) if (entry.dealId !== dealId) entries.delete(key);
 }
 
 /** For tests. */

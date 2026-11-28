@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
@@ -21,7 +22,7 @@ import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure'
 import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, isOmitted, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
@@ -330,6 +331,9 @@ function EditableValue({
   );
 }
 
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase'] as const;
+type DealTabKey = typeof DEAL_TAB_KEYS[number];
+
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
   const userKnowledge = useTemporalStore((state) => state.knowledgeDate);
   // A certified allocation reads at its certification: the As Of date and the
@@ -342,6 +346,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [holds, setHolds] = useState<Record<string, number>>({});
   const [baselineHolds, setBaselineHolds] = useState<Record<string, number>>({});
   const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
+  // The saved book's amounts, overrides and exclusions, as last read, so Restore saved can put them back.
+  const [baselineAdjustments, setBaselineAdjustments] = useState<Adjustment[]>([]);
   const [seeded, setSeeded] = useState(false);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -351,27 +357,35 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ fundId: string; trancheId: string; amount: string; reason: string; note: string; type: 'override' | 'exclude' } | null>(null);
-  const [tab, setTab] = useState<'capital' | 'capStructure' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance' | 'collateral' | 'borrowingBase'>('capital');
+  // The open tab is in the URL (?tab=compliance), so a reload or a shared link opens it.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const askedTab = searchParams.get('tab');
+  const [tab, setOpenTab] = useState<DealTabKey>(askedTab && (DEAL_TAB_KEYS as readonly string[]).includes(askedTab) ? (askedTab as DealTabKey) : 'capital');
+  const setTab = useCallback((next: DealTabKey) => {
+    setOpenTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'capital') params.delete('tab'); else params.set('tab', next);
+    const text = params.toString();
+    // History API, not router.replace: Next keeps useSearchParams in sync without re-rendering the page on the server.
+    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+  }, [pathname]);
   // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
-  const [scoreBaseline, setScoreBaseline] = useState<string | null>(null);
-  const scoreNow = `${JSON.stringify(holds)}|${JSON.stringify(adjustments)}`;
-  const liveScore = scoreBaseline != null && scoreNow !== scoreBaseline;
-  useEffect(() => {
-    if (!seeded || scoreBaseline != null) return;
-    setScoreBaseline(scoreNow);
-  }, [seeded, scoreBaseline, scoreNow]);
+  // Raised after each commit, so the saved allocation is scored again in the background.
+  const [scoreVersion, setScoreVersion] = useState(0);
   const complianceScore = useDealComplianceScore({
     dealId,
     asOfDate,
     knowledgeDate: scope.pinned ? knowledgeDate : null,
     holds,
     adjustments,
-    enabled: scope.ready,
-    live: liveScore,
+    // The saved allocation is scored once the grid is up, and never holds it or the other tabs.
+    // Edits are not scored: a Hypo run tests them, and a commit scores what was saved.
+    enabled: scope.ready && seeded,
+    version: scoreVersion,
   });
-  // Which tabs the deal has is decided at once: it is a small read and does not compete with the
-  // score. Warming those tabs' panels waits for the score (releaseTabs).
-  const releaseTabs = seeded && (Boolean(complianceScore.board) || !complianceScore.loading);
+  // Which tabs the deal has is decided at once. Their panels warm once the grid is up.
+  const releaseTabs = seeded;
   const live = useLiveSurface('DEAL_PIPELINE', dealId);
   // The surface has answered, or failed and the fallback tabs stand in.
   const surfaceSettled = live.pages.length > 0 || Boolean(live.error);
@@ -413,6 +427,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     }
   }, [live.pages, tab]);
 
+  const skipSeededPreview = useRef(true);
   const load = useCallback(async (local: { holds: Record<string, number>; adjustments: Adjustment[] } | null) => {
     const id = ++requestId.current;
     setLoading(true);
@@ -446,8 +461,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       setHolds(nextHolds);
       setBaselineHolds(nextHolds);
       setAdjustments(data.adjustments || []);
+      setBaselineAdjustments(data.adjustments || []);
       setExpanded(new Set(data.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => row.fundId)));
       setSelected(data.rows[0]?.fundId || null);
+      // Reading the saved book previewed it, so it needs no second preview.
+      skipSeededPreview.current = true;
       setSeeded(true);
     }
     setLoading(false);
@@ -459,18 +477,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     if (previewGate.current === key) return;
     // Read the certification first, so the first preview reads at the right dates.
     if (!scope.ready) return;
-    // Score first. The preview reads the same positions, and together they
-    // push the score past the database statement cap.
-    if (complianceScore.loading && !complianceScore.board) return;
     previewGate.current = key;
     void load(null);
-  }, [load, dealId, asOfDate, knowledgeDate, scope.ready, complianceScore.loading, complianceScore.board]);
+  }, [load, dealId, asOfDate, knowledgeDate, scope.ready]);
 
-  const skipSeededPreview = useRef(true);
   useEffect(() => {
     if (!seeded) return;
-    // The first preview already loaded the saved book. Scoring it again, and
-    // previewing it again, was a second full pass over the same funds.
+    // Reading the saved book already previewed it: on open, after a commit, or at new dates.
+    // Previewing it again was a second full pass over the same funds.
     if (skipSeededPreview.current) {
       skipSeededPreview.current = false;
       return;
@@ -504,6 +518,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       return;
     }
     setBaselineHolds({ ...holds });
+    setScoreVersion((version) => version + 1);
     setNotice('Allocation saved.');
     // Read the saved book back, so what is on screen is what can be certified.
     void load(null);
@@ -524,6 +539,16 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     setEdit(null);
     setError(null);
     setNotice('Allocation re-run. Overrides and exclusions were kept; every other amount was reallocated. Commit allocation to replace the saved one.');
+  };
+
+  // Restore puts the saved allocation back: its holds, amounts, overrides and exclusions.
+  const restoreSaved = () => {
+    if (locked) { setError(LOCKED); return; }
+    setHolds({ ...baselineHolds });
+    setAdjustments(baselineAdjustments);
+    setEdit(null);
+    setError(null);
+    setNotice('Saved allocation restored. Nothing changed on screen is kept.');
   };
 
   // Clear wipes the slate: no saved amount, override or exclusion is kept.
@@ -553,6 +578,17 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   ));
   // Only the saved book can be certified: no hold or amount changed on screen.
   const matchesSaved = holdsMatchBaseline && adjustments.every((item) => item.saved);
+  const adjustmentKey = (list: Adjustment[]) => list
+    .map((item) => `${item.fundId}|${item.trancheId}|${item.type}|${item.amount ?? ''}|${item.saved ? 1 : 0}`)
+    .sort()
+    .join(';');
+  // What is on screen differs from the saved allocation.
+  const differsFromSaved = !holdsMatchBaseline || adjustmentKey(adjustments) !== adjustmentKey(baselineAdjustments);
+  // A deal never committed comes back with no saved amounts: the engine's proposal can be committed as it is.
+  const hasSavedAllocation = baselineAdjustments.some((item) => item.saved);
+  const canCommit = differsFromSaved || !hasSavedAllocation;
+  // The score covers the saved allocation; say so while the grid has edits it does not include.
+  const scoreView = { ...complianceScore, edited: differsFromSaved };
   const certifyAllocation = async () => {
     if (!preview) return;
     const blocked = certifyBlockedBy(userKnowledge);
@@ -818,7 +854,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
 
   return (
     <SurfaceDatesProvider value={scope.dates}>
-    <DerivationLayer>
+    <>
     <div className="da">
       <header className="da-ribbon">
         <div className="da-title">
@@ -995,7 +1031,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             holds={holds}
             adjustments={adjustments}
             funds={complianceFunds}
-            score={complianceScore}
+            score={scoreView}
             hypoRun={hypoTabData(hypo, complianceFunds)}
             hypoHowToRead={HYPO_HOW_TO_READ}
           />
@@ -1080,13 +1116,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
               <div className="page-actions">
                 <button type="button" className="btn" onClick={() => setExpanded(new Set(preview.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => row.fundId)))}>Expand all</button>
                 <button type="button" className="btn" onClick={() => setExpanded(new Set())}>Collapse all</button>
+                <button type="button" className="btn" disabled={locked || !differsFromSaved} title="Put back the saved allocation: its holds, amounts, overrides and exclusions" onClick={restoreSaved}>Restore saved</button>
                 <button type="button" className="btn" disabled={locked || loading} title="Run the engine again, keeping every override and exclusion" onClick={rerunAllocation}>Re-run allocation</button>
                 <button type="button" className="btn" disabled={locked || !adjustments.length} title="Remove every override and exclusion and allocate from scratch" onClick={clearAllocation}>Clear allocation</button>
                 {locked ? (
                   <ReopenButton label="Reopen allocation" disabled={saving || !scope.ready} onReopen={reopenAllocation} />
                 ) : (
                   <>
-                    <button type="button" className="btn btn-primary" disabled={saving || !scope.ready} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
+                    <button type="button" className="btn btn-primary" disabled={saving || !scope.ready || !canCommit} title={canCommit ? undefined : 'Nothing to commit: the grid shows the saved allocation'} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
                     <button
                       type="button"
                       className="btn"
@@ -1216,7 +1253,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                     onChange={setEdit}
                     onCancel={() => setEdit(null)}
                     readings={preview.capacities || []}
-                    compliance={complianceScore}
+                    compliance={scoreView}
                     funds={preview.rows}
                     onOpenHypo={() => { setTab('compliance'); if (!hypo.running) hypo.start(); }}
                     onApply={() => {
@@ -1242,7 +1279,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </>
       )}
     </div>
-    </DerivationLayer>
+    </>
     </SurfaceDatesProvider>
   );
 }

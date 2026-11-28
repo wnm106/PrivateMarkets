@@ -9,7 +9,7 @@ import { loadBook, loadFundIds, type Book } from './lib/data';
 import { contextFor, dealRows, familyRows, investorRows, positionRows } from './lib/view';
 import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { fmtDay } from './lib/format';
-import { DerivationLayer, ErrorPanel, Loading } from './components/common';
+import { BusyBar, ErrorPanel, Loading, Spinner } from './components/common';
 import { Ribbon } from './components/Ribbon';
 import { FundsTab } from './components/FundsTab';
 import { PositionsTab } from './components/PositionsTab';
@@ -44,13 +44,19 @@ function Performance() {
   const [adhocError, setAdhocError] = useState<string | null>(null);
   const run = useRef(0);
 
+  const bookRun = useRef(0);
+
+  /** Only the latest load lands: an earlier date that answers late neither shows nor ends the wait. */
   const load = useCallback(async () => {
+    const ticket = ++bookRun.current;
     setError(null);
     setLoading(true);
     const funds = await loadFundIds(host);
+    if (ticket !== bookRun.current) return;
     if (funds.error) { setError(funds.error); setLoading(false); return; }
     setFundIds(funds.ids);
     const r = await loadBook(host, funds.ids);
+    if (ticket !== bookRun.current) return;
     setLoading(false);
     if (r.error || !r.book) { setError(r.error || 'Nothing came back.'); return; }
     setBook(r.book);
@@ -99,7 +105,7 @@ function Performance() {
   else {
     body = (
       <>
-        <Ribbon ctx={ctx} />
+        <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}><Ribbon ctx={ctx} /></div>
         <div className="da-tabs x-tabs" role="tablist">
           {TABS.map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === 'funds' ? null : t)}>
@@ -109,10 +115,12 @@ function Performance() {
           ))}
         </div>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
-        {tab === 'funds' && <FundsTab ctx={ctx} />}
-        {tab === 'positions' && <PositionsTab ctx={ctx} />}
-        {tab === 'deals' && <DealsTab ctx={ctx} />}
-        {tab === 'investors' && <InvestorsTab ctx={ctx} />}
+        <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}>
+          {tab === 'funds' && <FundsTab ctx={ctx} />}
+          {tab === 'positions' && <PositionsTab ctx={ctx} />}
+          {tab === 'deals' && <DealsTab ctx={ctx} />}
+          {tab === 'investors' && <InvestorsTab ctx={ctx} />}
+        </div>
         {tab === 'adhoc' && (
           <AdhocTab base={book} result={adhocResult} loading={adhocLoading} error={adhocError} spec={spec} applied={applied}
             onChange={setSpec} onRun={() => void measure(spec)} onReset={() => { setSpec(DEFAULT_SPEC); void measure(DEFAULT_SPEC); }} />
@@ -124,23 +132,22 @@ function Performance() {
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>
-      <DerivationLayer>
-        <header className="page-header x-head">
-          <div className="page-title-block">
-            <span className="page-title">Performance</span>{' '}
-            <span className="page-meta">· Firm-wide{book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}</span>
+      <header className="page-header x-head">
+        <div className="page-title-block">
+          <span className="page-title">Performance</span>{' '}
+          <span className="page-meta">· Firm-wide{book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}</span>
+        </div>
+        {tab !== 'adhoc' && (
+          <div className="x-period-seg" role="group" aria-label="Period">
+            {STANDARD_PERIODS.map((p) => (
+              <button key={p.key} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{p.label}</button>
+            ))}
           </div>
-          {tab !== 'adhoc' && (
-            <div className="x-period-seg" role="group" aria-label="Period">
-              {STANDARD_PERIODS.map((p) => (
-                <button key={p.key} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{p.label}</button>
-              ))}
-            </div>
-          )}
-          {loading && book && <span className="x-note" role="status">Refreshing…</span>}
-        </header>
-        {body}
-      </DerivationLayer>
+        )}
+        {loading && book && <span className="x-refreshing" role="status"><Spinner />Measuring again{host.asOfDate ? ` as of ${fmtDay(host.asOfDate)}` : ''}…</span>}
+      </header>
+      <BusyBar on={loading || adhocLoading} />
+      {body}
     </div>
   );
 }

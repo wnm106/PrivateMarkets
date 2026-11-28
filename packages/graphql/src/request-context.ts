@@ -20,6 +20,8 @@ export interface RequestContextConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
   supabaseServiceRoleKey?: string;
+  /** The platform's way to keep work running after the response (Context.runAfter). */
+  runAfter?: (task: () => Promise<unknown>) => void;
 }
 
 const ROLES: ReadonlyArray<User['role']> = ['admin', 'steward', 'ops', 'governance', 'readonly'];
@@ -67,6 +69,7 @@ export async function createRequestContext(request: Request, config: RequestCont
     requestId: crypto.randomUUID(),
     loaders: {} as Context['loaders'],
     config: { supabaseUrl: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey || '' },
+    runAfter: config.runAfter,
   };
 }
 

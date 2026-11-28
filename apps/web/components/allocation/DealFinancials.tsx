@@ -43,9 +43,10 @@ interface Node {
   childRelationships: Rel[];
 }
 
+// Only the borrower's statements: the periods linked to it as their issuer.
 const BOOK = `
-  query StatementBook($asOfDate: Date, $knowledgeDate: DateTime) {
-    periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+  query StatementBook($borrowerId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+    periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_ISSUER" } }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
     }
     attributeRegister(domainCode: "STATEMENT_PERIOD") {
@@ -224,9 +225,15 @@ export function DealFinancials({
       attributeSections: RegisterSection[];
       domainTemplates: TemplateNode[];
     }, {
+      borrowerId: string;
       asOfDate?: string | null;
       knowledgeDate?: string | null;
-    }>(BOOK, { asOfDate, knowledgeDate }, 'network-only', request.signal);
+    }>(BOOK, {
+      // A deal with no borrower shows no statements; an id that links to nothing reads none.
+      borrowerId: borrowerId || '00000000-0000-0000-0000-000000000000',
+      asOfDate,
+      knowledgeDate,
+    }, 'network-only', request.signal);
     if (!request.current(result)) return;
     if (result.error?.message) {
       setError(result.error.message);

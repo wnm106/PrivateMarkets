@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { Book, Dimension, Filter, Group, WindowInput } from '../lib/data';
 import { fmtDay } from '../lib/format';
 import { contextFor, type Ctx } from '../lib/view';
-import { Empty, ErrorPanel, Loading, RecordLink } from './common';
+import { Empty, ErrorPanel, Loading, RecordLink, Spinner } from './common';
 import { Metric } from './cells';
 
 export const ADHOC_TAB = {
@@ -200,7 +200,7 @@ export function AdhocTab({ base, result, loading, error, spec, applied, onChange
             {GROUP_BY.map((g) => <option key={g.key} value={g.key}>By {g.label.toLowerCase()}</option>)}
           </select>
           <div className="x-acts">
-            <button type="button" className="btn btn-sm btn-primary" disabled={!ready || loading || !stale} onClick={onRun}>{loading ? 'Measuring…' : 'Measure'}</button>
+            <button type="button" className="btn btn-sm btn-primary" disabled={!ready || loading || !stale} onClick={onRun}>{loading ? <><Spinner />Measuring…</> : 'Measure'}</button>
             <button type="button" className="btn btn-sm" disabled={loading || isDefaultSpec(spec)} onClick={onReset}>Reset</button>
           </div>
           {stale && <p className="x-note" role="status">Changed. Select Measure to see the new figures.</p>}
@@ -210,7 +210,7 @@ export function AdhocTab({ base, result, loading, error, spec, applied, onChange
       {error && <ErrorPanel message={error} onRetry={onRun} />}
       {loading && !result && <Loading text="Measuring the selection…" />}
       {view && (!view.rows.length ? <Empty>Nothing in the selection has a cash flow or a capital account statement in these periods. Widen a filter or a period.</Empty> : (
-        <div className="x-frame">
+        <div className={`x-frame${loading ? ' x-stale' : ''}`} aria-busy={loading || undefined}>
           <table className="da-grid x-table">
             <thead>
               <tr>

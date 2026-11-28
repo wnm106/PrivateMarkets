@@ -20,7 +20,7 @@ import { CommitmentsTab } from './components/CommitmentsTab';
 import { ComplianceTab } from './components/ComplianceTab';
 import { OverviewView } from './components/OverviewView';
 import { PipelineView } from './components/PipelineView';
-import { DerivationLayer, ErrorPanel, Loading } from './components/common';
+import { ErrorPanel, Loading } from './components/common';
 
 type View = 'targets' | 'overview' | 'pipeline';
 type Tab = Lens | 'pacing' | 'commitments' | 'compliance';
@@ -431,11 +431,11 @@ function Ocio() {
   return (
     <div className="view-fade da ocio">
       <style>{OCIO_CSS}</style>
-      <DerivationLayer>
+      <>
         {header}
         {!editable && data && <p className="da-note">You can view these targets. Changing them needs permission to edit records.</p>}
         {body}
-      </DerivationLayer>
+      </>
     </div>
   );
 }

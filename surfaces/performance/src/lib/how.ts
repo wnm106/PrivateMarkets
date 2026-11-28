@@ -13,7 +13,10 @@ import { latestStatement } from './view';
 export type MetricKey = 'irr' | 'moic' | 'dpi' | 'rvpi' | 'paidIn' | 'distributed' | 'closing' | 'gain' | 'legs';
 export type Basis = 'gross' | 'net';
 
-const LISTED = 12;
+/** One position's cash flows, or one account's statements: every input to its XIRR. The cap only guards against a runaway list. */
+const LISTED_FLOWS = 2000;
+/** Positions or accounts listed under a pooled figure. The sources panel scrolls. */
+const LISTED = 500;
 
 export const METRIC_NAME: Record<Basis, Record<MetricKey, string>> = {
   gross: { irr: 'Gross IRR', moic: 'Gross MOIC', dpi: 'Gross DPI', rvpi: 'Gross RVPI', paidIn: 'Paid in', distributed: 'Distributed', closing: 'Value', gain: 'Gain', legs: 'Positions measured' },
@@ -88,10 +91,10 @@ function grossRows(ctx: Ctx, group: Group): Pick<Derivation, 'rows' | 'more'> {
     const open = markOn(ctx, p.id, w.startDate);
     if (w.startDate && open) rows.push({ label: 'Opening market value', sub: fmtDay(w.startDate), value: fmtUsd(open), bind: onPosition(p.id, p.name, ATTR.marketValue, 'Market value') });
     const flows = p.flows.filter((f) => f.date <= w.endDate && (!w.startDate || f.date > w.startDate));
-    for (const f of flows.slice(0, LISTED)) rows.push({ label: f.type || 'Cash flow', sub: fmtDay(f.date), value: fmtUsd(f.amount), bind: onFlow(f.id, `${p.name} · ${f.type || 'cash flow'}`) });
+    for (const f of flows.slice(0, LISTED_FLOWS)) rows.push({ label: f.type || 'Cash flow', sub: fmtDay(f.date), value: fmtUsd(f.amount), bind: onFlow(f.id, `${p.name} · ${f.type || 'cash flow'}`) });
     const close = markOn(ctx, p.id, w.endDate);
     rows.push({ label: 'Closing market value', sub: fmtDay(w.endDate), value: close != null ? fmtUsd(close) : 'none recorded', bind: close != null ? onPosition(p.id, p.name, ATTR.marketValue, 'Market value') : undefined });
-    return { rows, more: flows.length > LISTED ? flows.length - LISTED : undefined };
+    return { rows, more: flows.length > LISTED_FLOWS ? flows.length - LISTED_FLOWS : undefined };
   }
   const legs = group.positionIds
     .map((id) => ({ id, p: ctx.position.get(id), m: ctx.group('POSITION', id)?.gross ?? null }))
@@ -121,14 +124,14 @@ function netRows(ctx: Ctx, group: Group, key: MetricKey): Pick<Derivation, 'rows
     if (!a) return {};
     const inside = a.statements.filter((s) => s.periodEnd <= w.endDate && (!w.startDate || s.periodEnd > w.startDate));
     const rows: NonNullable<Derivation['rows']> = [];
-    for (const s of inside.slice(-LISTED)) {
+    for (const s of inside.slice(-LISTED_FLOWS)) {
       if (key === 'closing') continue;
       rows.push({ label: s.recordName, sub: 'Contributions', value: fmtUsd(s.contributions), bind: onStatement(s, ATTR.contributions, 'Contributions') });
       if (s.distributions) rows.push({ label: s.recordName, sub: 'Distributions', value: fmtUsd(s.distributions), bind: onStatement(s, ATTR.distributions, 'Distributions') });
     }
     const last = latestStatement(a, w.endDate);
     if (last) rows.push({ label: last.recordName, sub: 'Closing balance (NAV)', value: fmtUsd(last.closing), bind: onStatement(last, ATTR.closing, 'Closing balance') });
-    return { rows, more: inside.length > LISTED ? inside.length - LISTED : undefined };
+    return { rows, more: inside.length > LISTED_FLOWS ? inside.length - LISTED_FLOWS : undefined };
   }
   const accounts = group.accountIds
     .map((id) => ({ a: ctx.account.get(id), m: ctx.group('INVESTOR_FUND', id)?.net ?? null }))

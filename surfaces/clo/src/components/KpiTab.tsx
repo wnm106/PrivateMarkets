@@ -1,16 +1,22 @@
 'use client';
 
-import type { Book, Kpi, Vehicle } from '../lib/data';
+import type { Kpi, Vehicle } from '../lib/data';
 import { kpiHow } from '../lib/how';
 import { fmtMeasure, fmtPct } from '../lib/format';
 import { kpiKey } from '../lib/view';
-import { Derived, Gauge, StatusPill } from './common';
-import { KpiCell } from './VehiclesTab';
+import { Derived, ErrorPanel, Gauge, Loading, StatusPill } from './common';
 
 export const KPI_TAB = {
   label: 'KPIs',
   purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO.',
 };
+
+/** One measure for one CLO, from the engine, coloured when it is past its limit. */
+function KpiCell({ v, asOf, k }: { v: Vehicle; asOf: string; k: Kpi | null }) {
+  if (!k || k.value == null) return <span className="x-nil">—</span>;
+  const tone = k.status === 'HARD_BREACH' ? 'x-dn' : undefined;
+  return <Derived className={tone} name={`${v.name} ${k.label}`} how={() => kpiHow(v, asOf, k)}>{fmtMeasure(k.metric, k.value)}</Derived>;
+}
 
 const TONE: Record<string, string> = { PASS: 'ok', HARD_BREACH: 'breach', SOFT_BREACH: 'near' };
 
@@ -34,13 +40,19 @@ function KpiCard({ v, asOf, k }: { v: Vehicle; asOf: string; k: Kpi }) {
   );
 }
 
-export function KpiTab({ book, v }: { book: Book; v: Vehicle }) {
-  const asOf = book.asOfDate;
+/**
+ * `peers` is every CLO, the open one included, for the comparison. It is read when this tab is
+ * first opened, so the open CLO's own measures do not wait for it.
+ */
+export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
+  asOf: string; v: Vehicle; peers: Vehicle[] | null; peersLoading: boolean; peersError: string | null; onRetry: () => void;
+}) {
+  const vehicles = peers ?? [];
   const quality = v.kpis.filter((k) => k.rank == null);
   const coverage = v.kpis.filter((k) => k.rank != null);
   // Rows of the cross-CLO matrix: every measure any CLO has, quality first, then coverage by rank.
   const rows: Array<{ key: string; label: string; metric: Kpi['metric']; rank: number | null }> = [];
-  for (const veh of book.vehicles) for (const k of veh.kpis) if (!rows.some((r) => r.key === kpiKey(k))) rows.push({ key: kpiKey(k), label: k.rank == null ? k.label : `${k.metric} rank ${k.rank}`, metric: k.metric, rank: k.rank });
+  for (const veh of vehicles) for (const k of veh.kpis) if (!rows.some((r) => r.key === kpiKey(k))) rows.push({ key: kpiKey(k), label: k.rank == null ? k.label : `${k.metric} rank ${k.rank}`, metric: k.metric, rank: k.rank });
   rows.sort((a, b) => (a.rank ?? -1) - (b.rank ?? -1) || (a.metric === 'OC' ? -1 : 1));
   return (
     <>
@@ -57,19 +69,22 @@ export function KpiTab({ book, v }: { book: Book; v: Vehicle }) {
       <div className="x-section">
         <h2>Across every CLO</h2>
         <p>The same measures for each CLO. Red is past its limit. Coverage tests are listed by the seniority rank they cover, since class letters differ between deals.</p>
+        {peersError && !peers ? <ErrorPanel message={`Could not read the other CLOs: ${peersError}`} onRetry={onRetry} /> : null}
+        {!peers && !peersError ? <Loading text={peersLoading ? 'Reading every CLO…' : 'The other CLOs are read when this tab is opened.'} /> : null}
+        {peers ? (
         <div className="x-frame">
           <table className="da-grid x-table">
             <thead>
               <tr>
                 <th className="x-name">Measure</th>
-                {book.vehicles.map((veh) => <th key={veh.id} className="num">{veh.name}</th>)}
+                {vehicles.map((veh) => <th key={veh.id} className="num">{veh.name}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.key}>
                   <td className="x-name">{r.label}</td>
-                  {book.vehicles.map((veh) => {
+                  {vehicles.map((veh) => {
                     const k = veh.kpis.find((x) => kpiKey(x) === r.key) ?? null;
                     return <td key={veh.id} className="num"><KpiCell v={veh} asOf={asOf} k={k} /></td>;
                   })}
@@ -78,6 +93,7 @@ export function KpiTab({ book, v }: { book: Book; v: Vehicle }) {
             </tbody>
           </table>
         </div>
+        ) : null}
       </div>
     </>
   );

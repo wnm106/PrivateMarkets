@@ -9,7 +9,6 @@ import { AppSidebar } from './AppSidebar';
 import { ChatPanel } from './ChatPanel';
 import { TaskWatcher } from './TaskCenter';
 import { LivePage } from './LivePage';
-import { ImpersonationBanner } from './ImpersonationBanner';
 import { ResumeLastClient } from './ResumeLastClient';
 import { AttributeInspectProvider } from '@/components/detail/AttributeInspect';
 import type { SurfaceNavLink } from '@/lib/surface-links';
@@ -35,7 +34,6 @@ export function AppChrome({
 
   const shell = (
     <div className="app-frame">
-      <ImpersonationBanner />
       <ResumeLastClient />
       {/* The assistant is a flex sibling of the page content, so opening it
           compresses the page rather than overlaying it. */}

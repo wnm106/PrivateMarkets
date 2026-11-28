@@ -1901,8 +1901,14 @@ input EntityFilter {
 }
 
 input EntityRelationshipFilter {
+  # The related record: one id, several ids, or a code.
+  entityId: ID
+  entityIds: [ID!]
   entityCode: String
+  # The related record's entity type.
   domainCode: String
+  # The link's code, such as STATEMENT_ISSUER.
+  relationshipCode: String
   relationshipType: String
 }
 
@@ -3664,6 +3670,98 @@ type FundNamedAmount {
   amount: Float
 }
 
+"""Headline figures shared by every fund type: one fund, a group of funds, or the firm."""
+type FundSummaryFigures {
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  """Cash, plus commitments not yet called, plus what the credit facility can still lend."""
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+}
+
+type FundSummaryPosition {
+  id: ID!
+  name: String!
+  marketValue: Float!
+}
+
+type FundSummaryBreach {
+  ruleCode: String!
+  ruleName: String!
+  status: String!
+  group: String
+  evaluatedAt: String
+}
+
+type FundSummaryRow {
+  fundId: ID!
+  fundCode: String!
+  fundName: String!
+  description: String
+  groupKey: String!
+  groupLabel: String!
+  """STRUCTURE, HANDOFF or NONE."""
+  groupSource: String!
+  """FUND, CLO_ACCOUNTS or NONE."""
+  cashSource: String!
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+  livePositions: [FundSummaryPosition!]!
+  breachTests: [FundSummaryBreach!]!
+}
+
+type FundSummaryGroup {
+  key: String!
+  label: String!
+  source: String!
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+}
+
+type FundSummaryBook {
+  asOfDate: String!
+  knowledgeDate: String!
+  funds: [FundSummaryRow!]!
+  groups: [FundSummaryGroup!]!
+  totals: FundSummaryFigures!
+  resultsAsOf: String
+  errors: [String!]!
+}
+
 type FundSurface {
   fundId: ID!
   fundCode: String!
@@ -4009,17 +4107,19 @@ type CovenantTest {
   """The test date is before the covenant's first test. The value is shown for monitoring."""
   beforeFirstTest: Boolean!
   asOf: Date!
-  """End of the latest borrower quarter on or before the as-of date."""
+  """End of the borrower quarter tested: the latest on or before the as-of date."""
   testDate: Date
-  """What this deal's definition gives now."""
+  """This deal's definition on the quarter, with the statement figures on file on the as-of date."""
   value: Float
   numerator: Float
   denominator: Float
-  """The golden value stored for the covenant."""
+  """The calculated value stored for the as-of date."""
   stored: Float
+  """What Recalculate would store for the as-of date."""
+  recalculated: Float
   """A manual entry is overriding the calculation."""
   manualOverride: Boolean!
-  """The stored value no longer matches the definition and needs recalculating."""
+  """Recalculate would change the stored value."""
   stale: Boolean!
   """PASS, WATCH, BREACH, or NO_DATA."""
   status: String!
@@ -4152,7 +4252,7 @@ type Query {
   entityIdentity(entityId: ID!): EntityIdentity
 
   """Match a record by its name, another stored name, a related name, or a parent name. ALIAS means the other name matched. Parent domains rank before child domains."""
-  searchEntities(query: String!, limit: Int): [EntitySearchHit!]!
+  searchEntities(query: String!, limit: Int, domainCode: String): [EntitySearchHit!]!
 
   """Find a field from the words a person used: code, name, description, or a stored alias (Ending NAV is NAV). Chat's search_attributes reads the same search."""
   searchAttributes(query: String!, limit: Int): AttributeSearchResult!
@@ -4210,6 +4310,8 @@ type Query {
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
   fundSurface(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): FundSurface!
+  """Every fund the caller may see with the same headline figures, grouped by fund type, with group and firm totals."""
+  fundSummaries(asOfDate: Date, knowledgeDate: DateTime): FundSummaryBook!
   """Every investor with its headline capital, the strategies it is in and what is missing on it."""
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
@@ -6220,9 +6322,22 @@ type SurfaceResolution {
   templateCode: String
   note: String
   facts: [SurfaceFact!]!
+  """Mounted surface (surfaces/<code>) the record opens on instead of this page, from the first handoff that qualified. Null when none did."""
+  mountSurfaceCode: String
+  """Every handoff on the surface, with why it did or did not qualify."""
+  handoffs: [HandoffQualification!]!
   experiences: [ExperienceQualification!]!
   pages: [PageResolution!]!
   components: [ComponentResolution!]!
+}
+
+type HandoffQualification {
+  code: String!
+  name: String!
+  targetSurfaceCode: String!
+  """QUALIFIED, SUPERSEDED or NOT_QUALIFIED."""
+  status: String!
+  ruleTrace: String!
 }
 type ReconciliationCell {
   key: String!

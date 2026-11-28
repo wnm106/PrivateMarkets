@@ -39,17 +39,6 @@ export const INVESTOR_CSS = `
 .inv .x-in-text { width: 100%; min-width: 180px; }
 .inv .x-insel { max-width: 100%; }
 .inv [aria-invalid="true"] { border-color: var(--red); }
-.inv .x-pop { position: fixed; z-index: 60; width: 380px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 8px; font-size: 13px; font-style: normal; font-weight: 400; color: var(--ink); text-align: left; white-space: normal; }
-.inv .x-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.4; }
-.inv .x-pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.inv .x-pophead small { display: block; font-size: 12px; color: var(--ink-3); }
-.inv .x-pophead b { font-weight: 600; }
-.inv .x-pophead b span { font-weight: 400; color: var(--ink-2); }
-.inv .x-poprows { width: 100%; border-collapse: collapse; }
-.inv .x-poprows td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.inv .x-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-.inv .x-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
-.inv .x-pop .x-popmore { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* ---- chips and tags ---- */
 .inv .x-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

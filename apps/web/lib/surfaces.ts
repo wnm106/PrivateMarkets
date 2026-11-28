@@ -117,6 +117,14 @@ export interface ComponentResolution {
   panelKey?: string | null;
 }
 
+export interface HandoffQualification {
+  code: string;
+  name: string;
+  targetSurfaceCode: string;
+  status: string;
+  ruleTrace: string;
+}
+
 export interface SurfaceResolution {
   surfaceCode: string;
   surfaceName: string;
@@ -126,6 +134,9 @@ export interface SurfaceResolution {
   templateCode?: string | null;
   note?: string | null;
   facts: SurfaceFact[];
+  /** Mounted surface the record opens on instead of this page. Null when no handoff qualified. */
+  mountSurfaceCode?: string | null;
+  handoffs?: HandoffQualification[];
   experiences: ExperienceQualification[];
   pages: PageResolution[];
   components: ComponentResolution[];
@@ -163,6 +174,8 @@ export const SURFACE_CATALOG_QUERY = `
 const RESOLUTION_FIELDS = `
   surfaceCode surfaceName domainCode subjectName subjectKind templateCode note
   facts { key value source }
+  mountSurfaceCode
+  handoffs { code name targetSurfaceCode status ruleTrace }
   experiences { experienceCode experienceName status ruleTrace }
   pages { slotCode slotName optionality status variantCode variantName decision panelKey }
   components { componentCode componentName pageName experienceName status ruleTrace clientId panelKey }

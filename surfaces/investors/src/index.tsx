@@ -10,7 +10,7 @@ import { money, multiple, pct } from './lib/format';
 import { PROFILE_ATTR } from './lib/how';
 import { buildTabs, TAB_INFO } from './lib/publish';
 import { TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
-import { DerivationLayer, ErrorPanel, Loading } from './components/common';
+import { ErrorPanel, Loading } from './components/common';
 import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, tabCount, type ProfileEdit } from './components/Detail';
 import { PipelineView } from './components/Pipeline';
 
@@ -222,7 +222,7 @@ function InvestorSurface() {
   return (
     <div className="view-fade da inv">
       <style>{INVESTOR_CSS}</style>
-      <DerivationLayer>
+      <>
         {investorParam && (
           <header className="page-header">
             <div className="page-title-block">
@@ -237,7 +237,7 @@ function InvestorSurface() {
           </header>
         )}
         {body}
-      </DerivationLayer>
+      </>
     </div>
   );
 }

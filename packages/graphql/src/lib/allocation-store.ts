@@ -8,7 +8,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { endGoldenValue, OPEN_SYSTEM_TO, writeGoldenValue } from './golden-write';
+import { OPEN_SYSTEM_TO, writeGoldenValues, type GoldenListItem } from './golden-write';
 import {
   allocate,
   type AllocationAdjustment,
@@ -20,7 +20,7 @@ import {
   type AllocationTranche,
 } from './allocation-engine';
 import { solveDealObservations, walkRankedCapacity, type DealCapacityLine, type DealObservationRow } from './compliance-capacity';
-import { cachedCapacity, capacityCacheKey, forgetDealCapacity } from './capacity-cache';
+import { cachedCapacity, capacityCacheKey, forgetOtherDealsCapacity } from './capacity-cache';
 import { knowledgeInstant } from './fund-surface';
 import { knownAt } from './known-at';
 
@@ -574,8 +574,14 @@ const RANK_WALK_CONCURRENCY = 3;
 /** One dollar of each security: small enough that ranks are read as the buy starts. */
 const PROBE_PAR = 1;
 
-/** Funds per deal_capacity_observations call, and how many calls run at once. */
-const CAPACITY_FUNDS_PER_CALL = 5;
+/**
+ * How deal_capacity_observations calls are split. Each call scores each rule
+ * once over all its funds; the funds are split evenly across a few calls that
+ * run at once, which on the hosted database finishes sooner than one call
+ * doing all of them in turn. No call takes more than CAPACITY_FUNDS_PER_CALL,
+ * so a signed-in call stays inside the statement limit.
+ */
+const CAPACITY_FUNDS_PER_CALL = 20;
 const CAPACITY_CALLS_IN_FLIGHT = 3;
 
 /** One security bought in one fund, as compliance.deal_capacity_observations reads it. */
@@ -604,13 +610,12 @@ export async function solveCapacityLines(supabase: SupabaseClient, args: {
 }): Promise<DealCapacityLine[]> {
   const { fundIds, securityIds, legFor, asOf, knowledge, dealCode } = args;
   if (!fundIds.length || !securityIds.length) return [];
-  // The funds are read a few at a time. Each call evaluates every rule on each
-  // fund twice, and a signed-in call has the database's 8 second statement
-  // limit, which a deal with many funds passes in one call. Funds are
+  // The funds split evenly across CAPACITY_CALLS_IN_FLIGHT calls. Funds are
   // independent, so the batches' rows are joined in fund order.
   const observe = async (funds: string[], legs: CapacityLeg[], ruleCodes: string[] | null, allGroups: boolean) => {
     const batches: string[][] = [];
-    for (let index = 0; index < funds.length; index += CAPACITY_FUNDS_PER_CALL) batches.push(funds.slice(index, index + CAPACITY_FUNDS_PER_CALL));
+    const size = Math.max(1, Math.min(CAPACITY_FUNDS_PER_CALL, Math.ceil(funds.length / CAPACITY_CALLS_IN_FLIGHT)));
+    for (let index = 0; index < funds.length; index += size) batches.push(funds.slice(index, index + size));
     const rowsByBatch: DealObservationRow[][] = [];
     await inParallel(batches.map((batch, index) => ({ batch, index })), CAPACITY_CALLS_IN_FLIGHT, async ({ batch, index }) => {
       const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
@@ -878,15 +883,34 @@ function sameNumber(left: number | string | null | undefined, right: number | nu
 }
 
 /**
- * The open values of the allocation positions, read once. A write that would
- * store the value already there is skipped, and a close with nothing open is
- * not sent. Scoring an unchanged allocation then writes nothing.
+ * Values per bulk call. A record's writes are never split across calls, so they stay in order.
+ * A signed-in call may run 8 seconds; at the slowest measured write (about 650 ms
+ * with others saving at once) 12 values still fit.
+ */
+const WRITE_CHUNK = 12;
+/** Bulk calls in flight at once. */
+const WRITE_CALLS_IN_FLIGHT = 4;
+
+/**
+ * The allocation positions' values on the as-of date, read once, and the
+ * writes the save decides on, sent together.
+ *
+ * A write that would store the value already there is skipped, and a close
+ * with nothing to close is not sent, so scoring an unchanged allocation writes
+ * nothing. Only rows that hold on the as-of date are compared: a row's earlier
+ * part, kept by a past save, is history and does not make the value look
+ * changed.
+ *
+ * Writes and closes are queued, then flush sends them through
+ * golden_master.write_values, a few calls for the whole save instead of one
+ * request per value.
  */
 class PositionLedger {
   private open = new Map<string, OpenValue[]>();
   private known = new Set<string>();
+  private pending: GoldenListItem[] = [];
 
-  constructor(private supabase: SupabaseClient) {}
+  constructor(private supabase: SupabaseClient, private asOf: string) {}
 
   async preload(entityIds: string[], sourceIds: string[]) {
     const ids = [...new Set(entityIds)];
@@ -901,6 +925,7 @@ class PositionLedger {
       if (error) throw new Error(error.message);
       for (const id of slice) this.known.add(id);
       for (const row of (data || []) as OpenValue[]) {
+        if (!this.holdsOnAsOf(row)) continue;
         const key = ledgerKey(row.entity_id, row.attribute_id, row.source_id);
         const list = this.open.get(key) || [];
         list.push(row);
@@ -909,25 +934,42 @@ class PositionLedger {
     }
   }
 
+  private holdsOnAsOf(row: OpenValue): boolean {
+    const from = (row.valid_from || '').slice(0, 10);
+    const to = (row.valid_to || '').slice(0, 10);
+    return Boolean(from) && from <= this.asOf && (!to || to >= this.asOf);
+  }
+
   private unchanged(input: WriteInput): boolean {
     if (!this.known.has(input.entityId)) return false;
     const rows = this.open.get(ledgerKey(input.entityId, input.attributeId, input.sourceId)) || [];
     if (rows.length !== 1) return false;
     const row = rows[0];
-    const from = (row.valid_from || '').slice(0, 10);
     const to = (row.valid_to || '').slice(0, 10);
     return (row.golden_value ?? '') === input.text
       && sameNumber(row.golden_value_numeric, input.numeric)
       && (row.golden_value_boolean ?? null) === input.boolean
       && Boolean(row.is_manual_override) === input.manual
       && (row.override_reason || null) === (input.reason || null)
-      && Boolean(from) && from <= input.asOf
       && (!to || to > input.asOf);
   }
 
-  async write(input: WriteInput) {
+  write(input: WriteInput) {
     if (this.unchanged(input)) return;
-    await writeValue(this.supabase, input);
+    this.pending.push({
+      entityId: input.entityId,
+      attributeId: input.attributeId,
+      sourceId: input.sourceId,
+      validFrom: input.asOf,
+      value: {
+        golden_value: input.text,
+        golden_value_numeric: input.numeric,
+        golden_value_boolean: input.boolean,
+        precedence_rank: input.precedence,
+        is_manual_override: input.manual,
+        override_reason: input.reason,
+      },
+    });
     if (this.known.has(input.entityId)) {
       this.open.set(ledgerKey(input.entityId, input.attributeId, input.sourceId), [{
         entity_id: input.entityId,
@@ -944,15 +986,45 @@ class PositionLedger {
     }
   }
 
-  async close(entityId: string, attributeId: string, sourceId: string, asOf: string) {
+  /** This source has no value from the as-of date on. Its value before that date stays. */
+  close(entityId: string, attributeId: string, sourceId: string) {
     const key = ledgerKey(entityId, attributeId, sourceId);
     if (this.known.has(entityId) && !(this.open.get(key) || []).length) return;
-    await closeValue(this.supabase, entityId, attributeId, sourceId, asOf);
+    this.pending.push({ entityId, attributeId, sourceId, validFrom: this.asOf, value: null });
     if (this.known.has(entityId)) this.open.delete(key);
   }
 
   knows(entityId: string): boolean {
     return this.known.has(entityId);
+  }
+
+  /** How many values are waiting to be sent. */
+  get size(): number {
+    return this.pending.length;
+  }
+
+  /** Sends the queued writes: each record's in order, in one call with the rest of its chunk. */
+  async flush() {
+    const byEntity = new Map<string, GoldenListItem[]>();
+    for (const item of this.pending) {
+      const list = byEntity.get(item.entityId) || [];
+      list.push(item);
+      byEntity.set(item.entityId, list);
+    }
+    this.pending = [];
+    const chunks: GoldenListItem[][] = [];
+    let chunk: GoldenListItem[] = [];
+    for (const items of byEntity.values()) {
+      if (chunk.length && chunk.length + items.length > WRITE_CHUNK) {
+        chunks.push(chunk);
+        chunk = [];
+      }
+      chunk.push(...items);
+    }
+    if (chunk.length) chunks.push(chunk);
+    await inParallel(chunks, WRITE_CALLS_IN_FLIGHT, async (items) => {
+      await writeGoldenValues(this.supabase, items);
+    });
   }
 }
 
@@ -967,39 +1039,6 @@ async function inParallel<T>(items: T[], limit: number, task: (item: T) => Promi
     }
   });
   await Promise.all(workers);
-}
-
-/**
- * One source's value from the as-of date until that source's next later value,
- * through golden_master.write_value: earlier dates and earlier knowledge dates
- * keep their values. Who wrote it comes from the session.
- */
-async function writeValue(supabase: SupabaseClient, input: WriteInput) {
-  await writeGoldenValue(supabase, {
-    entityId: input.entityId,
-    attributeId: input.attributeId,
-    sourceId: input.sourceId,
-    validFrom: input.asOf,
-    value: {
-      golden_value: input.text,
-      golden_value_numeric: input.numeric,
-      golden_value_boolean: input.boolean,
-      precedence_rank: input.precedence,
-      is_manual_override: input.manual,
-      override_reason: input.reason,
-    },
-  });
-}
-
-/** This source has no value from the as-of date on. Its value before that date stays. */
-async function closeValue(
-  supabase: SupabaseClient,
-  entityId: string,
-  attributeId: string,
-  sourceId: string,
-  asOf: string,
-) {
-  await endGoldenValue(supabase, { entityId, attributeId, sourceId, from: asOf });
 }
 
 interface PositionScaffold {
@@ -1123,8 +1162,9 @@ export async function commitAllocation(
     for (const position of draft.positions) existing.set(`${position.fundId}|${position.trancheId}|${position.role}`, position.id);
   }
 
-  const ledger = new PositionLedger(supabase);
-  await ledger.preload([...existing.values()], [engine, manual]);
+  const ledger = new PositionLedger(supabase, draft.asOf);
+  // The tranches too, so an unchanged hold is not written again.
+  await ledger.preload([...existing.values(), ...(hypo ? [] : preview.tranches.map((tranche) => tranche.id))], [engine, manual]);
 
   const requireDef = (code: string) => {
     const found = defs.get(code);
@@ -1132,7 +1172,7 @@ export async function commitAllocation(
     return found;
   };
 
-  const maybePut = async (
+  const maybePut = (
     entityId: string,
     code: string,
     value: string,
@@ -1143,10 +1183,10 @@ export async function commitAllocation(
     reason: string | null,
   ) => {
     if (!defs.has(code)) return;
-    await put(entityId, code, value, numericValue, booleanValue, source, isManual, reason);
+    put(entityId, code, value, numericValue, booleanValue, source, isManual, reason);
   };
 
-  const put = async (
+  const put = (
     entityId: string,
     code: string,
     value: string,
@@ -1157,7 +1197,7 @@ export async function commitAllocation(
     reason: string | null,
   ) => {
     const def = requireDef(code);
-    await ledger.write({
+    ledger.write({
       entityId,
       attributeId: def.id,
       sourceId: source,
@@ -1174,7 +1214,7 @@ export async function commitAllocation(
 
   if (!hypo) {
     for (const tranche of preview.tranches) {
-      await put(tranche.id, 'TRANCHE_HOLD_PCT', String(tranche.holdPct), tranche.holdPct, null, manual, true, 'Allocation hold');
+      put(tranche.id, 'TRANCHE_HOLD_PCT', String(tranche.holdPct), tranche.holdPct, null, manual, true, 'Allocation hold');
     }
   }
 
@@ -1204,8 +1244,8 @@ export async function commitAllocation(
   );
 
   const cells = preview.rows.flatMap((row) => row.cells.map((cell) => ({ row, cell })));
-  // Each cell writes its own position, so cells run side by side. Writes inside one
-  // position stay in order, because the manual value must follow the engine value.
+  // Cells run side by side only to create missing positions. Their writes are queued
+  // per position, in order, because the manual value must follow the engine value.
   await inParallel(cells, 8, async ({ row, cell }) => {
     const adjustment = adjustmentFor(row.fundId, cell.trancheId);
     let role: 'PROPOSAL' | 'LOCK';
@@ -1223,8 +1263,8 @@ export async function commitAllocation(
         // A parent override that was cleared must not come back as an override on the next read.
         const lockId = existing.get(`${row.fundId}|${cell.trancheId}|LOCK`);
         if (lockId) {
-          await ledger.close(lockId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual, draft.asOf);
-          await ledger.close(lockId, requireDef('MARKET_VALUE').id, manual, draft.asOf);
+          ledger.close(lockId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual);
+          ledger.close(lockId, requireDef('MARKET_VALUE').id, manual);
         }
         return;
       }
@@ -1232,36 +1272,38 @@ export async function commitAllocation(
     }
     const positionId = await ensurePosition(row.fundId, row.fundName, cell.trancheId, role);
     const amount = cell.amount;
-    await maybePut(positionId, 'POSITION_IS_HYPOTHETICAL', 'true', null, true, engine, false, null);
-    await maybePut(positionId, 'POSITION_SCENARIO_CODE', hypo || draft.dealCode, null, null, engine, false, null);
-    await maybePut(positionId, 'POSITION_ALLOCATION_ROLE', role, null, null, engine, false, null);
-    await maybePut(positionId, 'POSITION_ALLOCATION_SYSTEM_AMOUNT', String(cell.systemAmount), cell.systemAmount, null, engine, false, null);
-    await put(positionId, 'MARKET_VALUE', String(amount), amount, null, engine, false, null);
+    maybePut(positionId, 'POSITION_IS_HYPOTHETICAL', 'true', null, true, engine, false, null);
+    maybePut(positionId, 'POSITION_SCENARIO_CODE', hypo || draft.dealCode, null, null, engine, false, null);
+    maybePut(positionId, 'POSITION_ALLOCATION_ROLE', role, null, null, engine, false, null);
+    maybePut(positionId, 'POSITION_ALLOCATION_SYSTEM_AMOUNT', String(cell.systemAmount), cell.systemAmount, null, engine, false, null);
+    put(positionId, 'MARKET_VALUE', String(amount), amount, null, engine, false, null);
     const tranche = preview.tranches.find((item) => item.id === cell.trancheId);
-    if (tranche?.unfunded) await maybePut(positionId, 'UNFUNDED_COMMITMENT_AMOUNT', String(amount), amount, null, engine, false, null);
-    else await maybePut(positionId, 'FUNDED_PAR_AMOUNT', String(amount), amount, null, engine, false, null);
-    if (cell.capReason) await maybePut(positionId, 'POSITION_ALLOCATION_CAP', cell.capReason, null, null, engine, false, null);
+    if (tranche?.unfunded) maybePut(positionId, 'UNFUNDED_COMMITMENT_AMOUNT', String(amount), amount, null, engine, false, null);
+    else maybePut(positionId, 'FUNDED_PAR_AMOUNT', String(amount), amount, null, engine, false, null);
+    if (cell.capReason) maybePut(positionId, 'POSITION_ALLOCATION_CAP', cell.capReason, null, null, engine, false, null);
 
     if (adjustment) {
       const reason = adjustment.reason || '';
-      await put(positionId, 'MARKET_VALUE', String(amount), amount, null, manual, true, reason || 'Allocation adjustment');
-      await put(positionId, 'POSITION_ALLOCATION_ADJUSTMENT', adjustment.type === 'exclude' ? 'EXCLUDE' : 'OVERRIDE', null, null, manual, true, reason || null);
-      if (reason) await put(positionId, 'POSITION_ALLOCATION_REASON', reason, null, null, manual, true, reason);
-      if (adjustment.note) await put(positionId, 'POSITION_ALLOCATION_NOTE', adjustment.note, null, null, manual, true, reason || null);
+      put(positionId, 'MARKET_VALUE', String(amount), amount, null, manual, true, reason || 'Allocation adjustment');
+      put(positionId, 'POSITION_ALLOCATION_ADJUSTMENT', adjustment.type === 'exclude' ? 'EXCLUDE' : 'OVERRIDE', null, null, manual, true, reason || null);
+      if (reason) put(positionId, 'POSITION_ALLOCATION_REASON', reason, null, null, manual, true, reason);
+      if (adjustment.note) put(positionId, 'POSITION_ALLOCATION_NOTE', adjustment.note, null, null, manual, true, reason || null);
     } else {
-      await ledger.close(positionId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual, draft.asOf);
-      await ledger.close(positionId, requireDef('MARKET_VALUE').id, manual, draft.asOf);
+      ledger.close(positionId, requireDef('POSITION_ALLOCATION_ADJUSTMENT').id, manual);
+      ledger.close(positionId, requireDef('MARKET_VALUE').id, manual);
     }
   });
 
   // A saved position this allocation no longer fills drops to zero. A Hypo run leaves them be.
   const stale = hypo ? [] : draft.positions.filter((position) => !written.has(position.id));
-  await inParallel(stale, 8, async (position) => {
-    await put(position.id, 'MARKET_VALUE', '0', 0, null, engine, false, null);
-  });
+  for (const position of stale) put(position.id, 'MARKET_VALUE', '0', 0, null, engine, false, null);
 
-  // The book changed, so the next preview reads capacity again.
-  if (!hypo) forgetDealCapacity(draft.dealId);
+  // Everything the save decided on, sent together.
+  await ledger.flush();
+
+  // Other deals' books now hold these proposals, so their capacity is read again.
+  // This deal's capacity leaves out its own proposals, so its next preview reuses it.
+  if (!hypo) forgetOtherDealsCapacity(draft.dealId);
   return preview;
 }
 
@@ -1445,22 +1487,17 @@ export async function stageAllocationWhatIf(
           ['POSITION_SCENARIO_CODE', draft.dealCode, null],
           ['POSITION_ALLOCATION_ROLE', 'PROPOSAL', null],
         ];
-        for (const [code, value, flagValue] of identity) {
+        const newId = positionId;
+        await writeGoldenValues(supabase, identity.flatMap(([code, value, flagValue]) => {
           const def = defs.get(code);
-          if (!def) continue;
-          await writeValue(supabase, {
-            entityId: positionId,
+          return def ? [{
+            entityId: newId,
             attributeId: def.id,
             sourceId: engine,
-            text: value,
-            numeric: null,
-            boolean: flagValue,
-            asOf: draft.asOf,
-            precedence: def.precedence,
-            manual: false,
-            reason: null,
-          });
-        }
+            validFrom: draft.asOf,
+            value: { golden_value: value, golden_value_numeric: null, golden_value_boolean: flagValue, precedence_rank: def.precedence, is_manual_override: false, override_reason: null },
+          }] : [];
+        }));
         created.push(positionId);
       }
       wanted.set(positionId, { amount: cell.amount, trancheId: cell.trancheId });

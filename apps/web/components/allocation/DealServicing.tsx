@@ -128,10 +128,10 @@ const BOOK = `
     draws: entities(filter: { domainCode: "AMORTIZATION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes parentRelationships { parentEntityId relationshipCode } } }
     }
-    covenants: entities(filter: { domainCode: "DEAL_COVENANT", isActive: true }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    covenants: entities(filter: { domainCode: "DEAL_COVENANT", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "COVENANT_DEAL" } }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
-    reports: entities(filter: { domainCode: "REPORTING_OBLIGATION", isActive: true }, pagination: { first: 400 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    reports: entities(filter: { domainCode: "REPORTING_OBLIGATION", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "REPORT_DEAL" } }, pagination: { first: 400 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
     deal: entity(id: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { attributes }
@@ -228,7 +228,7 @@ export function DealServicing({
 }) {
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
-  const [draws, setDraws] = useState<DrawRow[]>([]);
+  const [drawNodes, setDrawNodes] = useState<Node[]>([]);
   const [covenants, setCovenants] = useState<Covenant[]>([]);
   const [readings, setReadings] = useState<Record<string, CovenantReading>>({});
   const [reports, setReports] = useState<Report[]>([]);
@@ -264,28 +264,8 @@ export function DealServicing({
       mark: amountOf(attributes.SERVICING_MARK),
       markDate: text(attributes.SERVICING_MARK_DATE).slice(0, 10),
     });
-    const trancheBySecurity = new Map(tranches.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-    setDraws((result.data?.draws.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => DRAW_TYPES.has(text(node.attributes.AMORT_TYPE)))
-      .map((node): DrawRow | null => {
-        const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId;
-        const tranche = securityId ? trancheBySecurity.get(securityId) : undefined;
-        if (!tranche) return null;
-        const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
-        return {
-          id: node.id,
-          date: text(node.attributes.AMORT_DATE).slice(0, 10),
-          purpose: node.entityName,
-          amount: facility,
-          share: heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)),
-          status: text(node.attributes.AMORT_STATUS) || 'PROJECTED',
-          trancheId: tranche.id,
-          trancheName: tranche.name,
-        };
-      })
-      .filter((row): row is DrawRow => Boolean(row))
-      .sort((a, b) => a.date.localeCompare(b.date)));
+    setDrawNodes((result.data?.draws.edges || []).map((edge) => edge.node));
+    // Only this deal's covenants and reports: the query reads the ones linked to it.
     setCovenants((result.data?.covenants.edges || [])
       .map((edge) => edge.node)
       .filter((node) => child(node, 'COVENANT_DEAL')?.childEntityId === dealId)
@@ -308,9 +288,35 @@ export function DealServicing({
       }))
       .sort((a, b) => a.due.localeCompare(b.due)));
     setLoading(false);
-  }, [latest, asOfDate, dealId, knowledgeDate, rows, tranches]);
+  }, [latest, asOfDate, dealId, knowledgeDate]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Our share of each draw comes from the grid, so an allocation edit reworks
+  // it here without reading the records again.
+  const draws = useMemo(() => {
+    const trancheBySecurity = new Map(tranches.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
+    return drawNodes
+      .filter((node) => DRAW_TYPES.has(text(node.attributes.AMORT_TYPE)))
+      .map((node): DrawRow | null => {
+        const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId;
+        const tranche = securityId ? trancheBySecurity.get(securityId) : undefined;
+        if (!tranche) return null;
+        const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
+        return {
+          id: node.id,
+          date: text(node.attributes.AMORT_DATE).slice(0, 10),
+          purpose: node.entityName,
+          amount: facility,
+          share: heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)),
+          status: text(node.attributes.AMORT_STATUS) || 'PROJECTED',
+          trancheId: tranche.id,
+          trancheName: tranche.name,
+        };
+      })
+      .filter((row): row is DrawRow => Boolean(row))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [drawNodes, rows, tranches]);
 
   useEffect(() => {
     let live = true;

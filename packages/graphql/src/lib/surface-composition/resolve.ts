@@ -664,3 +664,56 @@ function decideComponent(
   }
   return { status: 'QUALIFIED', ruleTrace: `Surface baseline. Shown on ${page.slotName}.` };
 }
+
+/** A rule that hands the record to a mounted surface instead of the composed page. */
+export interface CatalogHandoff {
+  id: string;
+  code: string;
+  name: string;
+  targetSurfaceCode: string;
+  priority: number;
+  rules: ApplicabilityRules;
+}
+
+export interface ResolvedHandoff {
+  code: string;
+  name: string;
+  targetSurfaceCode: string;
+  status: 'QUALIFIED' | 'SUPERSEDED' | 'NOT_QUALIFIED';
+  ruleTrace: string;
+}
+
+/**
+ * Which mounted surface, if any, the record opens on. Each handoff qualifies by the same rules as
+ * an experience (a rule with no conditions never qualifies); the lowest priority that qualifies
+ * wins and the others that qualified are superseded. Returns every handoff with its trace, and
+ * the winner, or null when none qualified.
+ */
+export function resolveHandoffs(
+  handoffs: readonly CatalogHandoff[],
+  facts: Record<string, FactValue>,
+): { handoffs: ResolvedHandoff[]; winner: ResolvedHandoff | null } {
+  const traced = [...handoffs].sort(comparePriority).map((handoff) => {
+    const qualified = qualifyExperience({
+      id: handoff.id,
+      code: handoff.code,
+      name: handoff.name,
+      isBaseline: false,
+      priority: handoff.priority,
+      displayOrder: 0,
+      rules: handoff.rules,
+    }, facts);
+    return { handoff, qualified: qualified.status === 'QUALIFIED', trace: qualified.ruleTrace };
+  });
+  const winner = traced.find((entry) => entry.qualified) ?? null;
+  const resolved = traced.map((entry): ResolvedHandoff => ({
+    code: entry.handoff.code,
+    name: entry.handoff.name,
+    targetSurfaceCode: entry.handoff.targetSurfaceCode,
+    status: !entry.qualified ? 'NOT_QUALIFIED' : entry === winner ? 'QUALIFIED' : 'SUPERSEDED',
+    ruleTrace: entry.qualified && entry !== winner
+      ? `${entry.trace} ${winner!.handoff.name} at priority ${winner!.handoff.priority} wins over it.`
+      : entry.trace,
+  }));
+  return { handoffs: resolved, winner: winner ? resolved[traced.indexOf(winner)] : null };
+}

@@ -6,7 +6,7 @@ import { graphqlQuery } from '@/lib/graphql';
 import { attributeText } from '@/lib/experience';
 import { domainHref } from '@/lib/domain-routes';
 import { attrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
@@ -175,7 +175,7 @@ export function DealCollateral({ dealId, dealName }: { dealId: string; dealName:
   const averages = view.figures.filter((f) => f.kind === 'WEIGHTED_AVG');
 
   return (
-    <DerivationLayer>
+    <>
       <div className="da cb">
         <section className="da-sec">
           <div className="da-sechead">
@@ -300,6 +300,6 @@ export function DealCollateral({ dealId, dealName }: { dealId: string; dealName:
           )}
         </section>
       </div>
-    </DerivationLayer>
+    </>
   );
 }

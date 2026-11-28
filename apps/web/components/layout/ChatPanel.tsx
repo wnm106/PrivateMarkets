@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { followInternalLink, markdownToHtml } from '@/lib/markdown';
+import { changeSummary } from '@/lib/change-summary';
 import { useTemporalStore } from '@/lib/store';
 import {
   ChatConversation,
@@ -967,13 +968,28 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
               ))}
               {msg.heldActions?.map((held) => {
                 const state = heldStates[held.id];
+                const change = changeSummary(held);
                 return (
-                  <div key={held.id} className="chat-proposal">
-                    <div className="chat-proposal-head">
-                      Change in {held.serverName}: {held.tool}
-                    </div>
-                    <details open>
-                      <summary>Exactly what will be sent</summary>
+                  <div key={held.id} className="chat-proposal chat-change">
+                    <div className="chat-change-title">{change.title}</div>
+                    {change.items.map((item, itemIndex) => (
+                      <section key={itemIndex} className="chat-change-item">
+                        {item.heading && <div className="chat-change-heading">{item.heading}</div>}
+                        <dl>
+                          {item.facts.map((fact, factIndex) => (
+                            <div key={factIndex}>
+                              <dt>{fact.label}</dt>
+                              <dd>{fact.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    ))}
+                    {change.warnings?.map((warning, warningIndex) => (
+                      <div key={warningIndex} className="chat-change-warning">{warning}</div>
+                    ))}
+                    <details>
+                      <summary>Technical details</summary>
                       <pre>{JSON.stringify(held.args, null, 2)}</pre>
                     </details>
                     {!state && (
@@ -992,13 +1008,14 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                     {state?.status === 'running' && <div className="chat-proposal-hint">Running…</div>}
                     {state?.status === 'declined' && <div className="chat-proposal-hint">Declined. Nothing was sent.</div>}
                     {(state?.status === 'done' || state?.status === 'failed') && (
-                      <div className="chat-proposal-hint" style={state.status === 'failed' ? { color: 'var(--badge-bad-fg)' } : undefined}>
-                        {state.text}
-                      </div>
+                      <div
+                        className={`chat-change-result markdown-content${state.status === 'failed' ? ' failed' : ''}`}
+                        dangerouslySetInnerHTML={{ __html: markdownToHtml(state.text || '') }}
+                      />
                     )}
                     {!state && (
                       <div className="chat-proposal-hint">
-                        The assistant cannot run this itself. It runs only if you press Confirm, before{' '}
+                        Nothing changes unless you press Confirm, before{' '}
                         {new Date(held.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
                       </div>
                     )}

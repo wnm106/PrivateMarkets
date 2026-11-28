@@ -4792,6 +4792,35 @@
     opacity: 0.9;
   }
 
+  .chat-inspect-back {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.9;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-inspect-back:hover { opacity: 1; text-decoration: underline; }
+
+  .derived-inspect { padding: 12px 14px; font-size: 13px; color: var(--ink); }
+  .derived-inspect-formula { margin: 0 0 10px; color: var(--ink-2); line-height: 1.45; }
+  .derived-inspect-rows { width: 100%; border-collapse: collapse; }
+  .derived-inspect-rows td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .derived-inspect-rows td:last-child { padding-left: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .derived-inspect-rows small { display: block; font-size: 12px; color: var(--ink-3); }
+  .derived-inspect-link { padding: 0; border: 0; border-bottom: 1px dotted var(--ink-3); background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .derived-inspect-link:hover { border-bottom-style: solid; }
+  .derived-inspect-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-3); }
+
   .chat-inspect-title {
     font-size: 14px;
     font-weight: 600;
@@ -5760,6 +5789,73 @@
     margin-top: 6px;
     font-size: 11px;
     color: var(--ink-3);
+  }
+
+  /* A change held for confirmation: read as sentences, not as a request. */
+  .chat-change {
+    font-size: 12px;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+
+  .chat-proposal.chat-change details summary,
+  .chat-proposal.chat-change pre,
+  .chat-change .btn,
+  .chat-change .chat-proposal-hint {
+    font-size: 12px;
+  }
+
+  .chat-change-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+
+  .chat-change-item {
+    border-top: 1px solid var(--line);
+    padding: 8px 0;
+  }
+
+  .chat-change-heading {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .chat-change-item dl {
+    margin: 0;
+  }
+
+  .chat-change-item dl > div {
+    display: grid;
+    grid-template-columns: minmax(84px, 30%) 1fr;
+    gap: 8px;
+    padding: 2px 0;
+  }
+
+  .chat-change-item dt {
+    color: var(--ink-3);
+  }
+
+  .chat-change-item dd {
+    margin: 0;
+    white-space: pre-line;
+  }
+
+  .chat-change-warning {
+    margin: 0 0 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--badge-warn-fg);
+    border-radius: var(--radius-sm);
+  }
+
+  .chat-change-result {
+    margin-top: 8px;
+    font-size: 12px;
+  }
+
+  .chat-change-result.failed {
+    color: var(--badge-bad-fg);
   }
 
   @keyframes chatSlideIn {
@@ -6868,6 +6964,11 @@ button.sidebar-logo:hover {
   padding: 6px;
 }
 
+/* Collapsed, the client line is hidden, so a ring on the avatar marks support mode. */
+.sidebar.collapsed .user-chip-sidebar.is-support .avatar {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #9a3412;
+}
+
 .user-chip-sidebar:hover {
   background: var(--bg);
 }
@@ -6902,7 +7003,7 @@ button.sidebar-logo:hover {
   color: var(--ink-3);
 }
 
-/* The client the person is working in. Brown while platform staff view as a client, like the banner. */
+/* The client the person is working in. Brown while platform staff view as a client. */
 .user-chip-client {
   display: block;
   min-width: 0;
@@ -13364,6 +13465,8 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 /* ---------- Deal collateral and borrowing base tabs (cb-) ---------- */
 .cb .cb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .cb .cb-head h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cb .cb-actions { display: flex; gap: 8px; flex: none; }
+.cb .cb-actions .btn, .cb .cb-open { font-size: 12px; }
 .cb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 12px; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; overflow: hidden; }
 .cb-tile { padding: 10px 14px; border-right: 1px solid var(--da-line); border-bottom: 1px solid var(--da-line); margin: 0 -1px -1px 0; display: flex; flex-direction: column; gap: 2px; }
 .cb-tile span { font-size: 12px; color: var(--da-muted); }
@@ -13507,7 +13610,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .rd-frame { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .rd-frame > .rd-toggle { font-weight: 600; margin-bottom: 6px; }
 .rd-recwrap { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
-.rd-recs thead th { position: sticky; top: 0; background: var(--surface); }
+.rd-recs thead th, .rd-stmt thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .rd-rec { min-width: 180px; }
 .rd-recfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
 @media (max-width: 640px) {

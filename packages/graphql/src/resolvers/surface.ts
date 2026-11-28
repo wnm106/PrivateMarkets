@@ -15,6 +15,8 @@ import {
   mergeFacts,
   normalizeFacts,
   resolveSurfaceComposition,
+  resolveHandoffs,
+  type CatalogHandoff,
   describeRules,
   SurfaceFact,
 } from '../lib/surface-composition/resolve';
@@ -88,8 +90,18 @@ interface ProfileRow {
   display_order: number;
 }
 
+interface HandoffRow {
+  id: string;
+  handoff_code: string;
+  handoff_name: string;
+  target_surface_code: string;
+  qualification_priority: number;
+  applicability_rules: ApplicabilityRules | null;
+}
+
 interface LoadedCatalog {
   surface: SurfaceRow;
+  handoffs: HandoffRow[];
   experiences: ExperienceRow[];
   slots: SlotRow[];
   variants: VariantRow[];
@@ -129,7 +141,7 @@ async function loadCatalog(context: Context, surfaceCode: string): Promise<Loade
   const surface = scopedSurface((surfaces || []) as SurfaceRow[], clientId);
   if (!surface) return null;
 
-  const [experiences, slots, components, profiles] = await Promise.all([
+  const [experiences, slots, components, profiles, handoffs] = await Promise.all([
     context.supabase
       .from('surface_experiences')
       .select('*')
@@ -152,7 +164,14 @@ async function loadCatalog(context: Context, surfaceCode: string): Promise<Loade
       .select('*')
       .eq('surface_id', surface.id)
       .order('display_order'),
+    context.supabase
+      .from('surface_handoffs')
+      .select('id, handoff_code, handoff_name, target_surface_code, qualification_priority, applicability_rules')
+      .eq('surface_id', surface.id)
+      .eq('is_active', true),
   ]);
+  // A database without the handoffs table (migration 20261127230000 not applied) hands nothing off.
+  const handoffRows = handoffs.error ? [] : (handoffs.data || []) as HandoffRow[];
 
   for (const result of [experiences, slots, components, profiles]) {
     if (result.error) throw new Error(`Failed to load surface catalog: ${result.error.message}`);
@@ -191,6 +210,7 @@ async function loadCatalog(context: Context, surfaceCode: string): Promise<Loade
 
   return {
     surface,
+    handoffs: handoffRows,
     experiences: experiences.data || [],
     slots: slots.data || [],
     variants,
@@ -198,6 +218,26 @@ async function loadCatalog(context: Context, surfaceCode: string): Promise<Loade
     components: componentRows,
     profiles: profiles.data || [],
   };
+}
+
+function toEngineHandoffs(catalog: LoadedCatalog): CatalogHandoff[] {
+  return catalog.handoffs.map((row) => ({
+    id: row.id,
+    code: row.handoff_code,
+    name: row.handoff_name,
+    targetSurfaceCode: row.target_surface_code,
+    priority: row.qualification_priority,
+    rules: row.applicability_rules ?? {},
+  }));
+}
+
+/**
+ * The handoffs of a composed surface as the caller's client sees it (its own copy of the surface
+ * when it has one). Empty when the surface or the handoffs table is missing.
+ */
+export async function surfaceHandoffs(context: Context, surfaceCode: string): Promise<CatalogHandoff[]> {
+  const catalog = await loadCatalog(context, surfaceCode);
+  return catalog ? toEngineHandoffs(catalog) : [];
 }
 
 function toEngineCatalog(catalog: LoadedCatalog) {
@@ -294,8 +334,10 @@ async function loadEntityFacts(
   for (const relationship of [...parents, ...children]) {
     if (!relationship || typeof relationship !== 'object') continue;
     const record = relationship as { relationship_type?: string; relationship_code?: string };
-    const code = record.relationship_type || record.relationship_code;
-    if (code) relationships.add(code);
+    // Rules name a relationship by its code (FUND_CLO_TRANSACTION). Older rows carry only a
+    // type, which is kept so a rule written against it still matches.
+    if (record.relationship_code) relationships.add(record.relationship_code);
+    if (record.relationship_type) relationships.add(record.relationship_type);
   }
 
   const facts = normalizeFacts({ attributes, relationships: [...relationships] }, templateCode);
@@ -323,6 +365,7 @@ function presentResolution(
   note: string | null,
 ) {
   const resolved = resolveSurfaceComposition(toEngineCatalog(catalog), map);
+  const handoff = resolveHandoffs(toEngineHandoffs(catalog), map);
   const componentById = new Map(catalog.components.map((row) => [row.id, row]));
   const slotCodeById = new Map(catalog.slots.map((slot) => [slot.id, slot.slot_code]));
   const components = resolved.components.map((component) => {
@@ -349,6 +392,8 @@ function presentResolution(
     templateCode,
     note,
     facts: labeled,
+    mountSurfaceCode: handoff.winner?.targetSurfaceCode ?? null,
+    handoffs: handoff.handoffs,
     experiences: resolved.experiences.map((experience) => ({
       experienceCode: experience.code,
       experienceName: experience.name,

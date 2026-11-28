@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { fmtMeasure, type Measure } from '../lib/format';
 import type { BandCell, BandState } from '../lib/tree';
@@ -50,17 +50,17 @@ export function Bound({ entityId, entityName, domainCode, code, name, value, chi
  */
 export function useInputInspect(bind: BindTarget | null, value?: string, implied?: () => Derivation) {
   const inspect = useInspect();
-  const show = useContext(DerivationContext);
+  const show = useShowDerivation();
   const typing = useRef(false);
   return {
     onMouseDown: (event: MouseEvent<HTMLInputElement>) => { if (event.button === 2) typing.current = document.activeElement === event.currentTarget; },
     onContextMenu: (event: MouseEvent<HTMLInputElement>) => {
       if (typing.current) { typing.current = false; return; }
       // A box showing an implied figure (≈) holds no value of its own: say how it is implied.
-      if (implied && show && (!value || !bind)) {
+      if (implied && (!value || !bind)) {
         event.preventDefault();
         event.stopPropagation();
-        show(implied(), event.clientX, event.clientY);
+        show(implied());
       } else if (bind) inspect(bind, value)(event);
       else return;
       event.currentTarget.blur();
@@ -87,69 +87,33 @@ export interface Derivation {
   more?: number;
 }
 
-interface OpenDerivation { how: Derivation; x: number; y: number }
-const DerivationContext = createContext<((how: Derivation, x: number, y: number) => void) | null>(null);
-
-const POP_WIDTH = 360;
-
-/** Holds the one "how this is worked out" panel for the surface. */
-export function DerivationLayer({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState<OpenDerivation | null>(null);
-  const ref = useRef<HTMLDivElement | null>(null);
-  const show = useCallback((how: Derivation, x: number, y: number) => setOpen({ how, x, y }), []);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setOpen(null); };
-    const onDown = (event: globalThis.MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(null); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown); };
-  }, [open]);
-
-  const place = useMemo(() => {
-    if (!open || typeof window === 'undefined') return undefined;
-    const left = Math.max(8, Math.min(open.x, window.innerWidth - POP_WIDTH - 12));
-    const below = open.y < window.innerHeight * 0.55;
-    return below
-      ? { left, top: open.y + 6, maxHeight: window.innerHeight - open.y - 18 }
-      : { left, bottom: window.innerHeight - open.y + 6, maxHeight: open.y - 18 };
-  }, [open]);
-
-  return (
-    <DerivationContext.Provider value={show}>
-      {children}
-      {open && (
-        <div className="x-pop" role="dialog" aria-label={`How ${open.how.title} is worked out`} ref={ref} style={place}>
-          <div className="x-pophead">
-            <div>
-              <small>How this is worked out</small>
-              <b>{open.how.title}{open.how.value ? <span> {open.how.value}</span> : null}</b>
-            </div>
-            <button className="btn btn-sm" aria-label="Close" onClick={() => setOpen(null)}>Close</button>
-          </div>
-          <p>{open.how.formula}</p>
-          {open.how.rows && open.how.rows.length > 0 && (
-            <table className="x-poprows">
-              <tbody>
-                {open.how.rows.map((row, i) => (
-                  <tr key={`${row.label}-${i}`}>
-                    <td>{row.label}{row.sub ? <small>{row.sub}</small> : null}</td>
-                    <td>{row.bind ? <Bound {...row.bind} value={row.value}>{row.value}</Bound> : row.value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {open.how.more ? <p className="x-popmore">and {open.how.more} more</p> : null}
-          {open.how.rows?.some((row) => row.bind) && <p className="x-popmore">Right-click a figure above for its sources.</p>}
-        </div>
-      )}
-    </DerivationContext.Provider>
-  );
+/** Open how a figure is worked out in the platform's sources panel. Each bound row opens its own sources there. */
+export function useShowDerivation() {
+  const host = useSurfaceHost();
+  return useCallback((how: Derivation) => {
+    host.inspectDerived({
+      title: how.title,
+      value: how.value,
+      formula: how.formula,
+      more: how.more,
+      rows: how.rows?.map((row) => ({
+        label: row.label,
+        sub: row.sub,
+        value: row.value,
+        source: row.bind ? {
+          entityId: row.bind.entityId,
+          entityName: row.bind.entityName,
+          domainCode: row.bind.domainCode,
+          attributeCode: row.bind.code,
+          attributeName: row.bind.name,
+          value: row.value,
+        } : undefined,
+      })),
+    });
+  }, [host]);
 }
 
-/** A figure worked out from other values. Right-click shows how, and the records behind it. */
+/** A figure worked out from other values. Right-click opens how, and the records behind it, in the sources panel. */
 export function Derived({ name, how, children, className }: {
   /** What the figure is, for the tooltip and the page's own checks. */
   name: string;
@@ -158,17 +122,16 @@ export function Derived({ name, how, children, className }: {
   children: ReactNode;
   className?: string;
 }) {
-  const show = useContext(DerivationContext);
+  const show = useShowDerivation();
   return (
     <span
       className={`x-derived${className ? ` ${className}` : ''}`}
       title={`${name}: right-click to see how it is worked out`}
       data-derived={name}
       onContextMenu={(event) => {
-        if (!show) return;
         event.preventDefault();
         event.stopPropagation();
-        show(how(), event.clientX, event.clientY);
+        show(how());
       }}
     >
       {children}

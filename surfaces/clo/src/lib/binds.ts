@@ -36,7 +36,8 @@ export function limitBind(v: Vehicle, t: Test): BindTarget | null {
 
 /** Record pages in the app. */
 export const recordPath = {
-  fund: (id: string) => `/funds/${id}/overview`,
+  // A CLO fund's page opens on this surface; view=fund opens the fund page itself.
+  fund: (id: string) => `/funds/${id}/overview?view=fund`,
   position: (id: string) => `/positions/${id}`,
   security: (id: string) => `/securities/${id}`,
   issuer: (id: string) => `/issuers/${id}`,

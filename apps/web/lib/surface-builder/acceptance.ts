@@ -105,10 +105,17 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
   var sideways = document.documentElement.scrollWidth > window.innerWidth + 1;
 
   // 9. One subject per panel: no long stack of headed sections in the open tab (docs/NAVIGATION.md).
-  // Headings inside a tree, a side rail, a dialog or a table frame are not sections of the panel.
-  var sections = Array.prototype.filter.call(root.querySelectorAll('h2, h3'), function (heading) {
-    return visible(heading) && !heading.closest('aside, nav, [role=tree], [role=dialog], [role=tablist], table');
+  // A section heading is an h2-h4 or a *-section-head / *-panel-title style class, which is how most screens mark them.
+  // Headings inside a tree, a side rail (the right third), a dialog or a table frame are not sections of the panel.
+  var HEADING = /(^|[\s-])(section|panel|card|group|block)-(head|header|title|name)(\s|$)/;
+  var box = root.getBoundingClientRect();
+  var sections = Array.prototype.filter.call(root.querySelectorAll('h2, h3, h4, [class]'), function (heading) {
+    var named = /^H[234]$/.test(heading.tagName) || (typeof heading.className === 'string' && HEADING.test(heading.className));
+    return named && visible(heading)
+      && !heading.closest('aside, nav, [role=tree], [role=dialog], [role=tablist], table')
+      && heading.getBoundingClientRect().left < box.left + box.width * 0.62;
   });
+  sections = sections.filter(function (heading) { return !sections.some(function (other) { return other !== heading && other.contains(heading); }); });
 
   // 10. The page fits in about three screens; a taller table scrolls in its own frame instead.
   // The app shell scrolls inside its main column, not the document, so measure whichever scrolls the surface.
@@ -116,6 +123,11 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
   while (scroller && scroller !== document.documentElement && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
   var pageHeight = Math.max(document.documentElement.scrollHeight, scroller ? scroller.scrollHeight : 0);
   var tall = pageHeight > window.innerHeight * 3;
+
+  // 11. The data calls since the page loaded: none returns a whole entity type, none is slow.
+  var calls = (performance.getEntriesByType ? performance.getEntriesByType('resource') : []).filter(function (entry) { return /\/graphql/.test(entry.name); });
+  var biggest = calls.reduce(function (max, entry) { return Math.max(max, entry.decodedBodySize || 0); }, 0);
+  var slowest = calls.reduce(function (max, entry) { return Math.max(max, entry.duration || 0); }, 0);
 
   var tab = (root.querySelector('[role=tab][aria-selected=true]') || {}).innerText || '';
   var key = Object.keys(expect.minBound).filter(function (name) { return tab.toLowerCase().indexOf(name.toLowerCase()) === 0; })[0];
@@ -135,6 +147,8 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
     line('No sideways page scroll', !sideways, sideways ? 'scrolls' : 'fits'),
     line('One subject per panel (at most 4 headed sections)', sections.length <= 4, sections.length + ' sections', sample(sections)),
     line('Page fits in three screens', !tall, Math.round(pageHeight / window.innerHeight * 10) / 10 + ' screens'),
+    line('No data response over 500 KB (fetch only what the tab shows)', biggest <= 500 * 1024, Math.round(biggest / 1024) + ' KB largest of ' + calls.length + ' calls'),
+    line('No data call over 3 seconds', slowest <= 3000, Math.round(slowest) + ' ms slowest'),
   ];
   return { tab: tab.replace(/\s+/g, ' ').trim(), viewport: window.innerWidth + 'x' + window.innerHeight, passed: lines.every(function (l) { return l.pass; }), lines: lines };
 })`;

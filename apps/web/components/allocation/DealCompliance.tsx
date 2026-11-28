@@ -254,7 +254,12 @@ export interface DealComplianceScore {
   board: Board | null;
   loading: boolean;
   error: string;
+  /** The grid has edits the score does not include: it scores the saved allocation. */
+  edited?: boolean;
 }
+
+/** What the score covers while the grid has unsaved edits. */
+export const SAVED_SCORE_NOTE = 'These scores are for the saved allocation. Your unsaved edits are not scored; run Hypo to test them, or commit to score them.';
 
 export function useDealComplianceScore({
   dealId,
@@ -264,6 +269,7 @@ export function useDealComplianceScore({
   adjustments,
   enabled = true,
   live = false,
+  version = 0,
 }: {
   dealId: string;
   asOfDate?: string | null;
@@ -272,8 +278,10 @@ export function useDealComplianceScore({
   holds: Record<string, number>;
   adjustments: ScoreAdjustment[];
   enabled?: boolean;
-  /** False scores the saved book immediately. True rescores after the user edits the grid. */
+  /** False scores the saved book. True rescores after the user edits the grid. */
   live?: boolean;
+  /** Raised after a commit, so the saved book is scored again. */
+  version?: number;
 }): DealComplianceScore {
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(enabled);
@@ -284,7 +292,7 @@ export function useDealComplianceScore({
   const knowledgeDate = knowledgeAt || userKnowledge;
   const holdKey = JSON.stringify(holds);
   const adjustmentKey = JSON.stringify(adjustments);
-  const requestKey = live ? `${holdKey}|${adjustmentKey}` : 'saved';
+  const requestKey = live ? `${holdKey}|${adjustmentKey}` : `saved|${version}`;
 
   useEffect(() => {
     if (!enabled) return;
@@ -303,7 +311,7 @@ export function useDealComplianceScore({
         // A saved amount is not a what-if override. Scoring never changes the saved allocation.
         saved: item.saved === true ? true : undefined,
       }));
-      const savedKey = `${dealId}|${asOfDate || ''}|${knowledgeDate || ''}|saved`;
+      const savedKey = `${dealId}|${asOfDate || ''}|${knowledgeDate || ''}|saved|${version}`;
       const request = live
         ? graphqlMutation<{ scoreDealCompliance: Board & { errors: Array<{ message: string }> } }>(SCORE, {
           dealId,
@@ -527,6 +535,7 @@ export function ComplianceGaugeList({
   if (!score.board) return <p className="da-note">{score.error || 'The pro forma has not been scored.'}</p>;
   return (
     <>
+      {score.edited && <p className="da-note">{SAVED_SCORE_NOTE}</p>}
       <p className="da-note">The fund breaches these on its own book. Buying this deal does not move them.</p>
       {split.outside.length ? split.outside.map(row) : <p className="da-note">None: no other rule on this fund is outside its limit.</p>}
       {split.otherWithin > 0 && (
@@ -553,6 +562,7 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
   const board = score?.board ?? own.board;
   const loading = score?.loading ?? own.loading;
   const error = score?.error ?? own.error;
+  const edited = Boolean(score?.edited);
   const [selectedId, setSelectedId] = useState<string | null>(funds.find((fund) => fund.level === 'PORTFOLIO')?.fundId || funds[0]?.fundId || null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('ALL');
@@ -683,6 +693,7 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
         <span className="dc-signed">Not signed</span>
       </div>
       {error && <div className="xp-error">{error}</div>}
+      {edited && <p className="da-note">{SAVED_SCORE_NOTE}</p>}
       <div className="dc-kpis">
         <div>
           <span>Checks run</span>

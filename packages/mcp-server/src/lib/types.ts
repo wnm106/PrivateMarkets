@@ -29,12 +29,29 @@ export type ToolCategory =
  */
 export type ToolEffect = 'read' | 'stage' | 'write';
 
+/**
+ * A change in the words of the person asked to confirm it: names rather than
+ * codes or ids, one block for each record or action.
+ */
+export interface ChangeSummary {
+  title: string;
+  items: Array<{ heading: string; facts: Array<{ label: string; value: string }> }>;
+  /** Things to check before confirming. */
+  warnings?: string[];
+}
+
 export interface ToolDefinition {
   name: string;
   description: string;
   category: ToolCategory;
   effect?: ToolEffect;
   inputSchema: JSONSchema7;
+  /**
+   * For a write: checks the call and words it before it is held for the person.
+   * It writes nothing. Throwing means the call cannot be made as asked, so it is
+   * not shown for confirmation and the reason goes back to the assistant.
+   */
+  review?: (args: Record<string, any>, supabase: SupabaseClient) => Promise<ChangeSummary>;
   execute: (args: Record<string, any>, supabase: SupabaseClient) => Promise<ToolExecutionResult>;
 }
 

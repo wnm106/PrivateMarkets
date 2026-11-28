@@ -556,7 +556,11 @@ export const complianceResolvers = {
           // An edit is staged as a what-if the rules read at one knowledge instant.
           // The draft is read as the caller, so it holds only the tranches and funds
           // they can see, and the saved allocation is never changed.
-          const draft = await loadAllocationDraft(context.supabase, args.dealId, args.asOfDate, holds, adjustments, args.knowledgeDate);
+          // Capacity does not depend on the edited amounts, so the lines the grid's
+          // preview read for this user are reused rather than read again.
+          const draft = await loadAllocationDraft(
+            context.supabase, args.dealId, args.asOfDate, holds, adjustments, args.knowledgeDate, context.user?.id ?? null,
+          );
           assertWhatIfKnowledge(draft.knowledge);
           assertAllocationInputsOnDeal(draft, holds, adjustments);
           const staged = await stageAllocationWhatIf(writer, draft, userId);

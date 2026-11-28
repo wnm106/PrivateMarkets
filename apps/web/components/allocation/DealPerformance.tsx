@@ -166,18 +166,18 @@ export function DealPerformance({
 }) {
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
-  const [model, setModel] = useState<PerformanceCase | null>(null);
-  const [fees, setFees] = useState<PerformanceFees>({ management: 0, expenses: 0, carry: 0, hurdle: 0 });
-  const [rating, setRating] = useState('');
-  const [mark, setMark] = useState<number | null>(null);
-  const [loss, setLoss] = useState(0);
-  const [nonAccrual, setNonAccrual] = useState(false);
-  const [senior, setSenior] = useState<number | null>(null);
+  const [book, setBook] = useState<{
+    draws: Node[];
+    fundFees: Map<string, Record<string, unknown>>;
+    attributes: Record<string, unknown>;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const debt = useMemo(() => tranches.filter((tranche) => !tranche.equityLinked), [tranches]);
 
+  // The records load once per deal and dates. Holds come from the grid, so an
+  // allocation edit reworks the figures below without reading again.
   const latest = useLatestRequest();
   const load = useCallback(async () => {
     const request = latest.begin();
@@ -194,8 +194,21 @@ export function DealPerformance({
       setLoading(false);
       return;
     }
-    const attributes = result.data?.deal?.attributes || {};
-    const fundFees = new Map((result.data?.funds.edges || []).map((edge) => [edge.node.id, edge.node.attributes]));
+    setBook({
+      draws: (result.data?.draws.edges || []).map((edge) => edge.node),
+      fundFees: new Map((result.data?.funds.edges || []).map((edge) => [edge.node.id, edge.node.attributes])),
+      attributes: result.data?.deal?.attributes || {},
+    });
+    setLoading(false);
+  }, [latest, asOfDate, dealId, knowledgeDate]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const { model, fees, rating, mark, loss, nonAccrual, senior } = useMemo(() => {
+    if (!book) {
+      return { model: null, fees: { management: 0, expenses: 0, carry: 0, hurdle: 0 } as PerformanceFees, rating: '', mark: null, loss: 0, nonAccrual: false, senior: null };
+    }
+    const { attributes, fundFees } = book;
     const portfolios = rows.filter((row) => row.level === 'PORTFOLIO');
     let weight = 0;
     const blended = { management: 0, expenses: 0, carry: 0, hurdle: 0 };
@@ -217,19 +230,12 @@ export function DealPerformance({
           hurdle: blended.hurdle / weight / 100,
         }
       : { management: 0, expenses: 0, carry: 0, hurdle: 0 };
-    setFees(nextFees);
     const ratingCode = text(attributes.SERVICING_RATING);
-    setRating(RATING[ratingCode] || ratingCode);
     const markValue = amountOf(attributes.SERVICING_MARK);
-    setMark(markValue || null);
-    setLoss(amountOf(attributes.SERVICING_REALIZED_LOSS));
-    setNonAccrual(text(attributes.SERVICING_NON_ACCRUAL).toLowerCase() === 'true');
     const seniorValue = amountOf(attributes.DEAL_LEVERAGE_SENIOR);
     const totalValue = amountOf(attributes.DEAL_LEVERAGE_TOTAL);
-    setSenior(seniorValue || null);
     const trancheBySecurity = new Map(debt.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-    const draws = (result.data?.draws.edges || [])
-      .map((edge) => edge.node)
+    const draws = book.draws
       .filter((node) => text(node.attributes.AMORT_TYPE) === 'DELAYED_DRAW' || text(node.attributes.AMORT_TYPE) === 'REVOLVER_DRAW')
       .map((node) => {
         const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId || '';
@@ -268,11 +274,16 @@ export function DealPerformance({
           .map((draw) => ({ date: draw.date, amount: draw.amount, trancheId: tranche.id })),
       })),
     }) : null;
-    setModel(projected);
-    setLoading(false);
-  }, [latest, asOfDate, closeDate, dealId, debt, knowledgeDate, oid, rows, stage]);
-
-  useEffect(() => { void load(); }, [load]);
+    return {
+      model: projected as PerformanceCase | null,
+      fees: nextFees,
+      rating: RATING[ratingCode] || ratingCode,
+      mark: markValue || null,
+      loss: amountOf(attributes.SERVICING_REALIZED_LOSS),
+      nonAccrual: text(attributes.SERVICING_NON_ACCRUAL).toLowerCase() === 'true',
+      senior: seniorValue || null,
+    };
+  }, [book, asOfDate, closeDate, debt, oid, rows, stage]);
 
   const spreadBps = model?.grossIrr != null && model.netIrr != null ? Math.round((model.grossIrr - model.netIrr) * 10000) : null;
   const fundedLeverage = senior;

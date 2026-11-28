@@ -1,18 +1,17 @@
 # CLO Manager
 
-Every CLO vehicle in one place. Mounted at `/s/clo` for every client. A fund is a CLO when it has a CLO transaction record (`FUND_CLO_TRANSACTION`), the same test the CLO rule library scopes its rules by.
+One CLO at a time, opened from its fund. A fund is a CLO when it has a CLO transaction record (`FUND_CLO_TRANSACTION`), the same test the CLO rule library scopes its rules by. The fund surface's handoff (`supabase/seed/clo_handoff.sql`) sends such a fund's page, `/funds/<id>/overview`, to this surface for that fund. The surface is not listed in the sidebar or on the home page (`listed: false`). Opened at `/s/clo`, with no fund, it says to open a CLO fund from the fund list. **Open fund page** in the header goes to the fund page itself (`?view=fund`).
 
 | Tab | What it answers |
 |---|---|
-| Vehicles | Every CLO side by side: size, phase, WARF, WAS, WAL, WARR, diversity, CCC, the most junior OC cushion, breaches, next payment. Select a row to open that CLO. |
 | Indenture | The open CLO's indenture terms (every `CLO_TRANSACTION` attribute, grouped by its register section), and every test the engine scores, breaches first. Select a test for its drill-down: the engine's numerator, denominator, limit and its source, the note classes it covers, and the holdings it reads. |
 | Collateral | Every holding with rating, factor, spread, price, maturity, lien and flags, with filters; and splits by Moody's industry (with each industry's diversity score), rating, maturity year and obligor. |
-| KPIs | WARF, WAS, WAL, WARR, CCC, diversity, and OC and IC for each class, each against its limit with its cushion; and the same measures across every CLO. |
+| KPIs | WARF, WAS, WAL, WARR, CCC, diversity, and OC and IC for each class, each against its limit with its cushion; and the same measures across every CLO, read when the tab is first opened. |
 | Drift | The open CLO scored at each of the last eight quarter ends and at the As Of date: a trend per measure with its limit line, the change (signed so positive is better), the dates in breach, and a by-date table with collateral, notes, CCC and waterfall figures. |
 | Liabilities & waterfall | The capital structure (par, share, attachment, spread, coupon, ratings, OC and IC triggers and results per class), the trustee accounts, and the next payment date's interest and principal waterfall. |
 | Opportunities | Every loan offered in the market that the open CLO does not hold, scored as a buy by the engine's pro forma and ranked by how much it improves the CLO; each can be sized with the capacity solver. |
 
-Every tab is published to the assistant, open or not (`src/lib/publish.ts`). Drift loads after the book for the open CLO. Opportunities is costly (one pro forma per offered loan, about 30 seconds for 30 loans), so it is scored when its tab is first opened. Until then it publishes a note saying so.
+Every tab is published to the assistant, open or not (`src/lib/publish.ts`). The book is read for the open fund only. Drift loads after it. The other CLOs, for the KPIs comparison, are read when that tab is first opened; until then the tab publishes its own measures with a note saying so. Opportunities is costly (one pro forma per offered loan, about 30 seconds for 30 loans), so it is scored when its tab is first opened. Until then it publishes a note saying so.
 
 ## Where the figures are worked out
 
@@ -44,6 +43,9 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 
 ## Left out or changed
 
+- **2026-11-27: opened per fund.** The Vehicles tab (every CLO side by side) is gone, and so is the CLO picker; a CLO is chosen from the fund list. The only cross-CLO view left is the comparison on the KPIs tab. Platform changes: `listed` on the manifest, `host.subject`, and handoffs (`supabase/migrations/20261127230000_surface_handoffs.sql`). Surface rules now match a relationship by its code as well as its type, so `relationship_present FUND_CLO_TRANSACTION` matches. Before this they matched only the relationship type, a display name, and no live rule tested a relationship.
+- **Handoffs are not in the surface editor or the qualification studio yet.** They are read and resolved (`resolveSurface` returns `mountSurfaceCode` and `handoffs` with their traces), but written by seed only.
+
 - **No Surface Builder handoff folder.** The surface was built from the request, with the Surface Builder's standards and process as the guide: the questions were asked first, the tabs are published, every value is bound and acceptance was measured. With no `views/`, there are no view counts to check bindings against, so `acceptance.js` runs with no minimum bound count.
 - **Waterfall is simplified.** It does not model the reinvestment OC test, the incentive fee and its hurdle, caps on senior expenses, or interest reserve and smoothing accounts. An IC cure is sized as the share of covered par whose interest must go. Interest collections are each holding's expected interest for the period (`CLO_EXPECTED_INTEREST`), not the trustee's collection account. The tab says all of this.
 - **Diversity score uses the classic Moody's table**, 0 to 10 units by industry, interpolated, and held at 4.0 above 10. Replace the `MOODYS_DIVERSITY_TABLE` rows with the indenture's own table where it differs. The test itself is in the compliance engine (`CLO_DIVERSITY`), so it has a status, history, pre-trade maintain-or-improve and capacity like the other CLO tests.
@@ -54,6 +56,19 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **No write-back.** Indenture terms and note figures are read-only by decision 4.
 - **Sample data only.** The CLOs are seeded samples (`cloBookSample`). The migration and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27 (see `docs/MIGRATIONS.md`).
 
-## Acceptance (2026-11-27, local stack with the seed applied)
+## Acceptance (2026-11-27, hosted, signed in, after the per-fund change)
 
-`acceptance.js` passed on every tab at 1440x900 and 1920x1080: every figure answers right-click, nothing is clipped or cut off, no text is below 12px, there are no rows of empty boxes, tall tables keep their header, each class is defined once, and the page never scrolls sideways. Right-click on a bound value opened the host's Sources panel for that record and attribute; right-click on a derived figure opened its "how this is worked out" panel.
+Opened as Granite Peak CLO 2023-1's page (`/funds/<id>/overview`, handed off by the fund surface). `acceptance.js` passed on all six tabs at 1440x900 and 1920x1080: every figure answers right-click, nothing is cut off, no text is below 12px, tall tables keep their header, each class is defined once, and the page never scrolls sideways.
+
+| Tab | Figures | Bound | Derived |
+|---|---|---|---|
+| Indenture | 109 | 55 | 71 |
+| Collateral | 398 | 517 | 255 |
+| KPIs | 64 | 1 | 69 |
+| Drift | 96 | 1 | 109 |
+| Liabilities & waterfall | 154 | 81 | 116 |
+| Opportunities | 98 | 121 | 69 |
+
+The KPIs comparison read all five CLOs once the tab was opened. **Open fund page** goes to `?view=fund`, which shows the fund page itself. The CLO surface is no longer in the sidebar.
+
+The earlier run (local stack, with the Vehicles tab) also passed on every tab.

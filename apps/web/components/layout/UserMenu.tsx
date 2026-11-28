@@ -202,7 +202,7 @@ export function UserMenu({
   return (
     <div ref={ref} className={`user-menu ${variant === 'sidebar' ? 'user-menu-sidebar' : ''}`}>
       <button
-        className={`user-chip ${variant === 'sidebar' ? 'user-chip-sidebar' : ''}`}
+        className={`user-chip ${variant === 'sidebar' ? 'user-chip-sidebar' : ''}${working.supportMode ? ' is-support' : ''}`}
         onClick={() => setOpen(!open)}
         type="button"
         aria-haspopup="menu"

@@ -171,10 +171,14 @@ export function knowledgeArg(knowledgeDate: string | null | undefined): string |
 
 const dates = (host: SurfaceHost) => ({ asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate) });
 
-export async function loadBook(host: SurfaceHost): Promise<{ book: Book | null; error: string | null }> {
-  const funds = await host.query<{ funds: { edges: Array<{ node: { id: string } }> } }>(FUNDS, dates(host), 'network-only');
-  if (funds.error) return { book: null, error: funds.error.message };
-  const fundIds = (funds.data?.funds.edges || []).map((e) => e.node.id);
+/** The CLO book for the given funds, or for every fund when none are given. */
+export async function loadBook(host: SurfaceHost, only?: string[]): Promise<{ book: Book | null; error: string | null }> {
+  let fundIds = only;
+  if (!fundIds) {
+    const funds = await host.query<{ funds: { edges: Array<{ node: { id: string } }> } }>(FUNDS, dates(host), 'network-only');
+    if (funds.error) return { book: null, error: funds.error.message };
+    fundIds = (funds.data?.funds.edges || []).map((e) => e.node.id);
+  }
   const r = await host.query<{ cloBook: Book }>(BOOK, { fundIds, ...dates(host) }, 'network-only');
   if (r.error) return { book: null, error: r.error.message };
   return r.data?.cloBook ? { book: r.data.cloBook, error: null } : { book: null, error: 'Nothing came back.' };

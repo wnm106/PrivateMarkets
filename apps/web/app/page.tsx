@@ -3,7 +3,7 @@ import { HomeView } from '@/components/home/HomeView';
 import type { HomePlace } from '@/lib/home';
 import { filterByTools, moduleAllowsSurface } from '@/lib/client-modules';
 import { loadModuleScope, loadSurfaceUser } from '@/lib/surface-access-server';
-import { eligibleManifests } from '@/lib/surface-links';
+import { listedManifests } from '@/lib/surface-links';
 import { SURFACES } from '@/lib/surface-registry';
 
 /** Built-in pages a person can pin. The first group is pinned until they choose. */
@@ -22,8 +22,9 @@ export default async function HomePage() {
   const [user, scope] = await Promise.all([loadSurfaceUser(), loadModuleScope()]);
   if (!user) redirect('/login?redirectedFrom=%2F');
 
-  // A surface the person may not open is never offered, the same as /s/<code>.
-  const surfaces: HomePlace[] = eligibleManifests(
+  // A surface the person may not open is never offered, the same as /s/<code>. One that is not
+  // listed is reached from the record it is mounted for.
+  const surfaces: HomePlace[] = listedManifests(
     SURFACES.map((entry) => entry.manifest).filter((manifest) => moduleAllowsSurface(scope, manifest.code)),
     user,
   ).map((manifest) => ({

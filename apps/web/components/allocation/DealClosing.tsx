@@ -106,14 +106,14 @@ interface FlowRow {
 }
 
 const BOOK = `
-  query ClosingBook($asOfDate: Date, $knowledgeDate: DateTime) {
-    conditions: entities(filter: { domainCode: "CLOSING_CONDITION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+  query ClosingBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+    conditions: entities(filter: { domainCode: "CLOSING_CONDITION", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "CONDITION_DEAL" } }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
-    documents: entities(filter: { domainCode: "DEAL_DOCUMENT", isActive: true }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    documents: entities(filter: { domainCode: "DEAL_DOCUMENT", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "DOC_DEAL" } }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
-    plans: entities(filter: { domainCode: "DEAL_FUNDING_PLAN", isActive: true }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    plans: entities(filter: { domainCode: "DEAL_FUNDING_PLAN", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "FUNDING_DEAL" } }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
   }
@@ -196,7 +196,7 @@ export function DealClosing({
       conditions: { edges: Array<{ node: Node }> };
       documents: { edges: Array<{ node: Node }> };
       plans: { edges: Array<{ node: Node }> };
-    }>(BOOK, { asOfDate, knowledgeDate }, 'network-only', request.signal);
+    }>(BOOK, { dealId, asOfDate, knowledgeDate }, 'network-only', request.signal);
     if (!request.current(result)) return;
     if (result.error?.message) {
       setError(result.error.message);

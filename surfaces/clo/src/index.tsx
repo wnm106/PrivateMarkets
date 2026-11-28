@@ -5,14 +5,13 @@ import { defineSurface } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { CLO_CSS } from './styles';
-import { loadBook, loadDrift, loadOpportunities, type Book, type Drift, type Opportunities } from './lib/data';
+import { loadBook, loadDrift, loadOpportunities, type Book, type Drift, type Opportunities, type Vehicle } from './lib/data';
 import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
 import { headline } from './lib/view';
-import { DerivationLayer, ErrorPanel, Loading, RecordLink } from './components/common';
+import { DerivationLayer, Empty, ErrorPanel, Loading } from './components/common';
 import { Ribbon } from './components/Ribbon';
-import { VehiclesTab } from './components/VehiclesTab';
 import { IndentureTab } from './components/IndentureTab';
 import { CollateralTab } from './components/CollateralTab';
 import { KpiTab } from './components/KpiTab';
@@ -35,56 +34,72 @@ const empty = <T,>(): Slot<T> => ({ key: null, data: null, loading: false, error
 function CloManager() {
   const host = useSurfaceHost();
   const [tabParam, setTabParam] = useUrlState('tab');
-  const [cloParam, setCloParam] = useUrlState('clo');
-  const tab: TabKey = (TABS as readonly string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'vehicles';
+  const tab: TabKey = (TABS as readonly string[]).includes(tabParam || '') ? (tabParam as TabKey) : TABS[0];
+  // The fund this surface is mounted for: a CLO fund's page hands the fund to it.
+  const fundId = host.subject?.domainCode === 'FUND' ? host.subject.entityId : null;
 
   const [book, setBook] = useState<Book | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(fundId));
   const [error, setError] = useState<string | null>(null);
   const [drift, setDrift] = useState<Slot<Drift>>(empty);
   const [opps, setOpps] = useState<Slot<Opportunities>>(empty);
+  const [peers, setPeers] = useState<Slot<Vehicle[]>>(empty);
   const [oppsOpened, setOppsOpened] = useState(false);
+  const [kpisOpened, setKpisOpened] = useState(false);
   const run = useRef(0);
 
   const load = useCallback(async () => {
+    if (!fundId) return;
     const ticket = ++run.current;
     setError(null);
     setLoading(true);
-    const r = await loadBook(host);
+    const r = await loadBook(host, [fundId]);
     if (ticket !== run.current) return;
     setLoading(false);
     if (r.error || !r.book) { setError(r.error || 'Nothing came back.'); return; }
     setBook(r.book);
     setDrift(empty());
     setOpps(empty());
+    setPeers(empty());
+  }, [host, fundId]);
+
+  useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, fundId]);
+
+  const vehicle = useMemo(() => book?.vehicles.find((x) => x.id === fundId) ?? null, [book, fundId]);
+
+  // Drift warms after the book. Offered loans are scored, and the other CLOs read for the KPIs
+  // comparison, only once their tab is opened.
+  const fetchDrift = useCallback(async (id: string) => {
+    setDrift({ key: id, data: null, loading: true, error: null });
+    const r = await loadDrift(host, id);
+    setDrift((s) => (s.key === id ? { key: id, data: r.drift, loading: false, error: r.error } : s));
   }, [host]);
-
-  useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate]);
-
-  const vehicle = useMemo(() => {
-    if (!book?.vehicles.length) return null;
-    return book.vehicles.find((x) => x.id === cloParam) ?? book.vehicles[0];
-  }, [book, cloParam]);
-
-  // Drift warms after the book, for the open CLO. Offered loans are scored only once their tab is opened.
-  const fetchDrift = useCallback(async (fundId: string) => {
-    setDrift({ key: fundId, data: null, loading: true, error: null });
-    const r = await loadDrift(host, fundId);
-    setDrift((s) => (s.key === fundId ? { key: fundId, data: r.drift, loading: false, error: r.error } : s));
+  const fetchOpps = useCallback(async (id: string) => {
+    setOpps({ key: id, data: null, loading: true, error: null });
+    const r = await loadOpportunities(host, id);
+    setOpps((s) => (s.key === id ? { key: id, data: r.opportunities, loading: false, error: r.error } : s));
   }, [host]);
-  const fetchOpps = useCallback(async (fundId: string) => {
-    setOpps({ key: fundId, data: null, loading: true, error: null });
-    const r = await loadOpportunities(host, fundId);
-    setOpps((s) => (s.key === fundId ? { key: fundId, data: r.opportunities, loading: false, error: r.error } : s));
+  const fetchPeers = useCallback(async (id: string) => {
+    setPeers({ key: id, data: null, loading: true, error: null });
+    const r = await loadBook(host);
+    setPeers((s) => (s.key === id ? { key: id, data: r.book?.vehicles ?? null, loading: false, error: r.error } : s));
   }, [host]);
   useEffect(() => { if (vehicle && drift.key !== vehicle.id) void fetchDrift(vehicle.id); }, [vehicle, drift.key, fetchDrift]);
-  useEffect(() => { if (tab === 'opportunities') setOppsOpened(true); }, [tab]);
+  useEffect(() => {
+    if (tab === 'opportunities') setOppsOpened(true);
+    if (tab === 'kpis') setKpisOpened(true);
+  }, [tab]);
   useEffect(() => { if (vehicle && oppsOpened && opps.key !== vehicle.id) void fetchOpps(vehicle.id); }, [vehicle, oppsOpened, opps.key, fetchOpps]);
+  useEffect(() => { if (vehicle && kpisOpened && peers.key !== vehicle.id) void fetchPeers(vehicle.id); }, [vehicle, kpisOpened, peers.key, fetchPeers]);
 
   const driftData = vehicle && drift.key === vehicle.id ? drift.data : null;
   const oppsData = vehicle && opps.key === vehicle.id ? opps.data : null;
+  const peersData = vehicle && peers.key === vehicle.id ? peers.data : null;
 
-  host.useCrumbs([{ label: 'CLO Manager', href: host.basePath }, ...(vehicle && tab !== 'vehicles' ? [{ label: vehicle.name }] : []), ...(tab !== 'vehicles' ? [{ label: TAB_INFO[tab].label }] : [])]);
+  host.useCrumbs([
+    { label: 'Fund surface', href: host.href('/fund-surface') },
+    ...(vehicle ? [{ label: vehicle.name, href: host.basePath }, { label: TAB_INFO[tab].label }] : []),
+  ]);
   host.usePublishFocus(vehicle ? {
     entityId: vehicle.id, entityName: vehicle.name, entityCode: vehicle.code, domainCode: 'FUND',
     summary: `CLO${vehicle.manager ? ` managed by ${vehicle.manager}` : ''}${vehicle.phase ? `, in its ${vehicle.phase.toLowerCase()} period` : ''}`,
@@ -94,29 +109,40 @@ function CloManager() {
       diversity: vehicle.diversity.score, breaches: vehicle.summary.breaches,
     },
   } : null);
-  const tabs = useMemo(() => buildTabs({ book, vehicle, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened }), [book, vehicle, driftData, oppsData, oppsOpened]);
+  const tabs = useMemo(
+    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened }),
+    [book, vehicle, peersData, driftData, oppsData, oppsOpened],
+  );
   host.usePublishTabs(tabs);
 
-  const counts: Partial<Record<TabKey, string>> = book && vehicle ? {
-    vehicles: String(book.vehicles.length),
+  const counts: Partial<Record<TabKey, string>> = vehicle ? {
     indenture: vehicle.summary.breaches ? `${vehicle.summary.breaches} breach${vehicle.summary.breaches === 1 ? '' : 'es'}` : undefined,
     collateral: String(vehicle.collateral.count),
     opportunities: oppsData ? String(oppsData.opportunities.length) : undefined,
   } : {};
 
   let body;
-  if (loading && !book) body = <Loading text="Reading every CLO and scoring its tests…" />;
-  else if (error && !book) body = <ErrorPanel message={`Could not load the CLO book: ${error}`} onRetry={() => void load()} />;
-  else if (!book) body = <ErrorPanel message="Nothing came back." onRetry={() => void load()} />;
-  else if (!vehicle) body = <VehiclesTab book={book} selected={null} onSelect={() => undefined} />;
-  else {
-    const select = (id: string) => setCloParam(id === book.vehicles[0]?.id ? null : id);
+  if (!fundId) {
+    body = (
+      <Empty>
+        This surface opens for one CLO. Open a CLO fund from the <a className="x-rec" href={host.href('/fund-surface')}>fund list</a>: a fund with a CLO transaction record opens here.
+      </Empty>
+    );
+  } else if (loading && !book) body = <Loading text="Reading the CLO and scoring its tests…" />;
+  else if (error && !book) body = <ErrorPanel message={`Could not load the CLO: ${error}`} onRetry={() => void load()} />;
+  else if (!book || !vehicle) {
+    body = (
+      <Empty>
+        This fund has no CLO transaction record, so there is nothing to show here. <a className="x-rec" href={host.href(recordPath.fund(fundId))}>Open the fund page</a>.
+      </Empty>
+    );
+  } else {
     body = (
       <>
         <Ribbon v={vehicle} asOf={book.asOfDate} />
         <div className="da-tabs x-tabs" role="tablist">
           {TABS.map((t) => (
-            <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === 'vehicles' ? null : t)}>
+            <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === TABS[0] ? null : t)}>
               {TAB_INFO[t].label}
               {counts[t] && <span className="x-count">{counts[t]}</span>}
             </button>
@@ -124,10 +150,9 @@ function CloManager() {
         </div>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
         {book.errors.length > 0 && <p className="x-note">{book.errors.slice(0, 3).join('; ')}</p>}
-        {tab === 'vehicles' && <VehiclesTab book={book} selected={vehicle.id} onSelect={select} />}
         {tab === 'indenture' && <IndentureTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} />}
         {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} />}
-        {tab === 'kpis' && <KpiTab book={book} v={vehicle} />}
+        {tab === 'kpis' && <KpiTab asOf={book.asOfDate} v={vehicle} peers={peersData} peersLoading={peers.loading} peersError={peers.error} onRetry={() => void fetchPeers(vehicle.id)} />}
         {tab === 'drift' && <DriftTab v={vehicle} drift={driftData} loading={drift.loading} error={drift.error} onRetry={() => void fetchDrift(vehicle.id)} />}
         {tab === 'liabilities' && <LiabilitiesTab v={vehicle} asOf={book.asOfDate} />}
         {tab === 'opportunities' && <OpportunitiesTab v={vehicle} asOf={book.asOfDate} data={oppsData} loading={opps.loading} error={opps.error} onRetry={() => void fetchOpps(vehicle.id)} />}
@@ -141,19 +166,13 @@ function CloManager() {
       <DerivationLayer>
         <header className="page-header x-head">
           <div className="page-title-block">
-            <span className="page-title">CLO Manager</span>{' '}
-            <span className="page-meta">
-              {vehicle ? <>· <RecordLink path={recordPath.fund(vehicle.id)}>{vehicle.name}</RecordLink></> : null}
-              {book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}
-            </span>
+            <span className="page-title">{vehicle ? vehicle.name : 'CLO'}</span>{' '}
+            <span className="page-meta">{vehicle ? `· CLO${book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}` : ''}</span>
           </div>
-          {book && book.vehicles.length > 0 && (
-            <label className="x-pick">
-              CLO
-              <select value={vehicle?.id ?? ''} onChange={(e) => setCloParam(e.target.value === book.vehicles[0]?.id ? null : e.target.value)}>
-                {book.vehicles.map((x) => <option key={x.id} value={x.id}>{x.name}{x.summary.breaches ? ` (${x.summary.breaches} in breach)` : ''}</option>)}
-              </select>
-            </label>
+          {fundId && (
+            <a className="btn btn-sm" href={host.href(recordPath.fund(fundId))} title="The fund page: NAV, investors, capital activity and certification">
+              Open fund page
+            </a>
           )}
           {loading && book && <span className="x-note" role="status">Refreshing…</span>}
         </header>
