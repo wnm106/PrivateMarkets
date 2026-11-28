@@ -6003,7 +6003,13 @@ a.ex-rule:hover { text-decoration: underline; }
 .app-frame {
   height: 100vh;
   max-height: 100vh;
+  /* The visible height on phones, where 100vh runs under the browser's toolbar. */
+  height: 100dvh;
+  max-height: 100dvh;
   min-height: 0;
+  box-sizing: border-box;
+  /* Zero on a desktop; the notch and home bar on an iPhone (viewportFit: 'cover' in app/layout.tsx). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -9,12 +9,16 @@
  * public: it would otherwise fall through to the record pages and show a
  * signed-out visitor a database error.
  *
- * /.well-known/ holds the document an MCP client reads before it has signed
+ * /auth/native returns a sign-in the iOS app started to the app
+ * (lib/native-shell.ts).
+ *
+ * /.well-known/ also holds apple-app-site-association, which iOS reads to tie
+ * the app to this domain, and the document an MCP client reads before it has signed
  * anyone in (lib/mcp-remote.ts). The page where a person approves that client,
  * /oauth/consent, is not public: they sign in first.
  */
 
-const EXACT = new Set(['/welcome', '/login', '/no-access', '/auth/callback', '/excel/connect']);
+const EXACT = new Set(['/welcome', '/login', '/no-access', '/auth/callback', '/auth/native', '/excel/connect']);
 const PREFIXES = ['/portal/', '/excel/addin/', '/.well-known/'];
 
 export function isPublicPath(pathname: string): boolean {
