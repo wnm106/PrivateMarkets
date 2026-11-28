@@ -105,18 +105,7 @@
     font-feature-settings: 'tnum';
   }
 
-  /* TopBar */
-  .topbar {
-    position: relative;
-    background: var(--surface);
-    color: var(--ink);
-    padding: 8px 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--line);
-    box-shadow: var(--shadow-sm);
-  }
+  /* TopBar: see .topbar further down. */
 
   /* signature brand gradient hairline */
   .topbar::after {
@@ -191,13 +180,6 @@
     background: var(--surface);
   }
 
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-size: 11px;
-  }
-
   .as-of-date-picker {
     display: flex;
     align-items: center;
@@ -219,7 +201,7 @@
   }
 
   .as-of-date-picker label {
-    font-size: 0.875rem;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -231,7 +213,7 @@
     border: none;
     background: transparent;
     color: var(--text);
-    font-size: 0.875rem;
+    font-size: 12px;
     font-family: inherit;
     cursor: pointer;
   }
@@ -256,7 +238,7 @@
     color: var(--bg);
     border: none;
     border-radius: 0.25rem;
-    font-size: 0.75rem;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.15s ease;
@@ -277,7 +259,7 @@
     color: var(--ink-3);
     text-transform: none;
     letter-spacing: 0;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .status-dot {
@@ -303,7 +285,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0;
   }
@@ -671,7 +653,7 @@
   }
 
   .section-title .hint {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-3);
     font-style: italic;
   }
@@ -890,7 +872,7 @@
 
   .btn {
     padding: 9px 11px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -938,7 +920,7 @@
 
   .btn-sm {
     padding: 5px 11px;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0;
   }
 
@@ -979,7 +961,7 @@
   }
 
   .filter-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -989,7 +971,7 @@
   .filter-pill {
     padding: 5px 11px;
     background: var(--bg);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-2);
     font-weight: 500;
     display: flex;
@@ -1012,7 +994,7 @@
 
   .filter-count {
     margin-left: auto;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-3);
   }
 
@@ -2941,7 +2923,7 @@
   }
 
   .pillar-lbl {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -3001,7 +2983,7 @@
   }
 
   .pillar-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); margin-bottom: 0; }
-  .pillar-det { font-size: 11px; line-height: 1.45; color: var(--ink-3); }
+  .pillar-det { font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 
   .quality-matrix {
     background: var(--surface);
@@ -4214,7 +4196,7 @@
   }
 
   .chat-launcher-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -4234,6 +4216,8 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    /* The top bar lays itself out by this width, which shrinks when the chat docks. */
+    container: shell-main / inline-size;
   }
 
   /* Assistant — docks to the right edge at a fixed width. A right-click
@@ -5467,7 +5451,7 @@
 }
 
 .dq-field label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -6370,19 +6354,33 @@ button.sidebar-logo:hover {
   color: var(--ink-3);
 }
 
+/* One row when the page area is wide: crumbs, search, then the controls. Every
+   part is in the flow, so nothing can sit on top of another (the search used
+   to be centred over the bar and covered Tasks and the dates). Narrower, the
+   bar takes two rows; see the @container rule below. */
 .topbar {
+  position: relative;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  row-gap: 8px;
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
   min-height: 64px;
   gap: 11px;
   z-index: 30;
 }
 
 .topbar-search {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: min(420px, calc(100% - 680px));
-  min-width: 220px;
-  transform: translate(-50%, -50%);
+  position: relative;
+  flex: 1 1 320px;
+  max-width: 420px;
+  min-width: 0;
+  margin: 0 auto;
   z-index: 35;
 }
 
@@ -6426,8 +6424,13 @@ button.sidebar-logo:hover {
   border-radius: 6px;
   background: var(--surface);
   color: var(--ink-4);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
+}
+
+/* A touch screen has no keyboard shortcut to show. */
+@media (hover: none) {
+  .topbar-search-kbd { display: none; }
 }
 
 .topbar-search-panel {
@@ -6573,11 +6576,52 @@ button.sidebar-logo:hover {
 }
 
 .topbar-right {
-  margin-left: auto;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  font-size: 12px;
   position: relative;
   z-index: 30;
+}
+
+/* Too narrow for one row (a tablet, or the chat docked beside a laptop page):
+   crumbs with Tasks, Live and Chat on the first row; search and the dates on
+   the second, each taking its own row when both do not fit. */
+@container shell-main (max-width: 1119px) {
+  .topbar-right {
+    display: contents;
+  }
+
+  .topbar-crumbs {
+    order: 1;
+    flex: 1 1 0;
+  }
+
+  .topbar-right > .tasks-anchor { order: 2; }
+  .topbar-right > .status-pill { order: 3; }
+  .topbar-right > .chat-launcher { order: 4; }
+
+  /* Ends the first row, so the search never squeezes the crumbs. */
+  .topbar::before {
+    content: '';
+    order: 5;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .topbar-search {
+    order: 6;
+    flex: 1 1 260px;
+    max-width: none;
+    margin: 0;
+  }
+
+  .topbar-right > .as-of-date-picker {
+    order: 7;
+    flex: 0 1 auto;
+  }
 }
 
 .persona-btn {
@@ -10474,7 +10518,7 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-title { padding: 16px 22px; min-width: 260px; border-right: 1px solid var(--da-line); }
 .da-title h1 { margin: 4px 0; font-family: var(--font-ibm-plex-sans); font-weight: 600; font-size: 22px; line-height: 1.2; letter-spacing: -0.2px; }
 .da-title p { margin: 0; color: var(--da-muted); font-size: 12px; }
-.da-chip { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #e0eff3; color: #0b5d73; }
+.da-chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #e0eff3; color: #0b5d73; }
 .da-track { display: flex; gap: 3px; margin-top: 10px; }
 .da-track i { width: 22px; height: 5px; border-radius: 2px; background: var(--line); }
 .da-track i.on { background: #0b5d73; }
@@ -11576,7 +11620,7 @@ details.rb-step[open] { overflow: visible; }
 
 .hx-eyebrow {
   margin: 0 0 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -11641,7 +11685,7 @@ details.rb-step[open] { overflow: visible; }
 .hx-glance-tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
 .hx-glance-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
 .hx-glance-value { font-size: 28px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink-4); }
-.hx-glance-sub { font-size: 11.5px; color: var(--ink-4); }
+.hx-glance-sub { font-size: 12px; color: var(--ink-4); }
 
 .hx-glance-tile.is-active .hx-glance-value { color: var(--ink); }
 .hx-glance-tile.is-active.tone-decide { border-color: rgba(14, 116, 144, 0.35); background: var(--hx-decide-bg); }
@@ -11666,7 +11710,7 @@ details.rb-step[open] { overflow: visible; }
 .hx .home-composer-chips { align-items: center; gap: 8px; margin-top: 12px; }
 .hx .home-chip { padding: 5px 12px; font-size: 12.5px; background: var(--bg); }
 .hx .home-chip:hover { background: var(--hx-decide-bg); border-color: rgba(14, 116, 144, 0.4); }
-.hx-chips-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-4); margin-right: 2px; }
+.hx-chips-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-4); margin-right: 2px; }
 
 /* --- Jump back in ---------------------------------------------------------- */
 
@@ -11675,7 +11719,7 @@ details.rb-step[open] { overflow: visible; }
 .hx-section-label { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 10px; }
 .hx-section-label h2 {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -11904,7 +11948,7 @@ details.rb-step[open] { overflow: visible; }
 .hx-roster-chip.state-waiting { border-color: rgba(180, 83, 9, 0.35); background: var(--hx-fix-bg); }
 
 .hx-agents-block { display: flex; flex-direction: column; gap: 10px; }
-.hx-block-title { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-4); }
+.hx-block-title { font-size: 12px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-4); }
 
 .hx-work { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .hx-work-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }

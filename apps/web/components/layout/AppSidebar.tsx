@@ -12,6 +12,7 @@ import { filterByTools } from '@/lib/client-modules';
 import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@/lib/surface-links';
 import { BrandLogo } from './BrandLogo';
 import { UserMenu } from './UserMenu';
+import { startsCollapsed } from '@/lib/sidebar-collapse';
 
 interface DomainLink {
   code: string;
@@ -238,7 +239,7 @@ export function AppSidebar({
 
   useEffect(() => {
     try {
-      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === '1');
+      setCollapsed(startsCollapsed(localStorage.getItem(COLLAPSED_KEY), window.innerWidth));
       setOpenSection(readOpenSection());
     } catch {
       /* Storage can be unavailable in private modes. */

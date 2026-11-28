@@ -92,6 +92,19 @@ Install from TestFlight on the iPhone. For a quicker loop without TestFlight,
 `npx eas-cli@latest build -p ios --profile preview` makes a build you install
 from a link. The iOS Simulator needs a Mac, so there is no simulator profile.
 
+## iPad layout
+
+The full web app on an iPad (834px upright, 1194px sideways) uses the same
+pages as a desktop, with these differences:
+
+- **Top bar.** One row when the page area is at least 1120px wide; otherwise
+  two rows: the crumbs with Tasks, Live and Chat, then the search and the
+  dates. It is a container query on the page area, so a laptop with the chat
+  docked gets the two rows too. The keyboard hint (Ctrl K) is hidden on touch
+  screens.
+- **Sidebar.** Starts collapsed below 1024px wide unless the person has chosen
+  (`lib/sidebar-collapse.ts`).
+
 ## Checks
 
 | | Where | Command |
@@ -118,5 +131,4 @@ the web app's, and the root `test:ci` does not run it yet.
 - Share sheet and Files import into Documents.
 - Client control as data: whether a client allows the app, requires the lock,
   and its lock timeout, read with the client's other sign-in rules.
-- A tablet size in the surface acceptance script. At iPad landscape width
-  (1194px) the top bar's Tasks button is cut off under the search box.
+- A tablet size in the surface acceptance script.
