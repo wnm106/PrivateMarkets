@@ -19,6 +19,12 @@ One panel, no tabs. The grid is published to the assistant as one tab (`funds`).
 
 Group and firm rows, and the ribbon, total the funds below them. Each opens how it is worked out with every fund's part. Called and commitments are totalled only over funds that record commitments.
 
+## The grid
+
+The list is the host's grid (`host.Grid`, AG Grid; `apps/web/components/surfaces/SurfaceGrid.tsx`). Each column header sorts (kept in the URL as `?sort=`, funds sort within their group and groups keep their order), and the row under the headers filters each column: contains for the fund name, a number condition for each figure. The search box above matches fund names, descriptions and fund types.
+
+Group rows are tinted bands with an accent bar and stay at the top while their funds scroll; the firm total is pinned under the grid. When a search or filter hides funds, the group and firm rows total only the funds shown ("4 of 13 funds") and the ribbon keeps the firm-wide figures. Those totals are worked out in the browser by `totalOf` (`src/data.ts`), the same rule as the server's `totalFigures`; `apps/web/lib/fund-index-totals.test.ts` holds the two equal. The assistant is told which funds are shown (`shownOnScreen`).
+
 ## Where the figures are worked out
 
 One GraphQL query, `fundSummaries(asOfDate, knowledgeDate)` (`packages/graphql/src/lib/fund-summaries.ts`), batched across all funds. It reuses the fund page's own helpers so the list and the page agree: `liveBook`, `capitalToDate`, `facilityAvailable` and `dryPowder` (`fund-surface.ts`), the CLO book's `loadCloPrincipalCash`, and the compliance board's `compliance.latest_fund_board_results` with enrolment from `compliance.deal_score_plans`. Reads go through the shared readers (`links`, `valuesFor`, `loadEntitiesOfDomain`).
@@ -38,8 +44,13 @@ One GraphQL query, `fundSummaries(asOfDate, knowledgeDate)` (`packages/graphql/s
 - **NAV is the fund's NAV attribute.** The fund page shows the plan NAV for the As Of quarter when the fund's reporting date is after the As Of date. The list does not.
 - **Bench and load-test funds are listed.** The compliance board leaves out funds flagged `metadata.bench`; this list shows every active fund, as before.
 - **The fund page reads positions linked one way only** (the fund as the link's child). The bench funds link the other way, so the fund page shows them with no positions while this list counts them. This list reads both directions, as the performance book does. The fund page is unchanged.
-- **No filter or search.** Sorting is by column header (kept in the URL as `?sort=`), within each group.
+- **The search and column filters are not kept in the URL.** Only the sort is.
+- **The grid's own right-click menu is off.** Right-click opens a value's sources or how it is worked out instead.
 
-## Acceptance (2026-11-27, hosted data, signed in)
+## Acceptance (2026-11-28, grid)
+
+`acceptance.js` passed every line at 1440x900 and 1920x1080, with the grid scrolled to the top and to the bottom: at 1920, 121 figures all answering right-click (29 bound, 92 derived). `fundSummaries` hit the hosted database's statement timeout on every try that day, so the run used the 18 funds and figures from the user's screenshot answered in the page for that one query; the rest of the page ran live. Rerun it on hosted data once the query loads again.
+
+## Acceptance (2026-11-27, table, hosted data, signed in)
 
 `acceptance.js` passed at 1440x900 and 1920x1080: 202 figures, all answering right-click (52 bound, 150 derived), nothing cut off, no text below 12px, the header stays in view, each class defined once, no sideways scroll. `fundSummaries` returned 93 KB in 2.6 s for 45 funds and 6,731 positions.

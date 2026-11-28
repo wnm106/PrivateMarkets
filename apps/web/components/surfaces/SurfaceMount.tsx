@@ -10,6 +10,7 @@ import { useSurfaceNav } from '@/lib/surface-nav';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { SurfaceGrid } from '@/components/surfaces/SurfaceGrid';
 
 interface SurfaceMountProps {
   code: string;
@@ -104,6 +105,7 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       usePublishFocus: useHostFocus,
       inspectAttribute: (target) => openInspect(target),
       inspectDerived: (derivation) => openDerived(derivation),
+      Grid: SurfaceGrid as SurfaceHost['Grid'],
     }),
     [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, router, openInspect, openDerived],
   );

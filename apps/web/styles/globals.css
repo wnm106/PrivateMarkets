@@ -10896,6 +10896,99 @@ details > summary.run-card-told-title {
   opacity: 0.5;
 }
 
+/* host.Grid: the grid surfaces get from the surface SDK (components/surfaces/SurfaceGrid.tsx). */
+.sg-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 8px;
+}
+.sg-search {
+  flex: 0 1 380px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong, #cbd5e1);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: var(--surface, #fff);
+  color: var(--ink, #0f172a);
+  font: inherit;
+  font-size: 13px;
+}
+.sg-search:focus {
+  outline: none;
+  border-color: var(--accent, #0e7490);
+  box-shadow: 0 0 0 3px rgba(14, 116, 144, 0.12);
+}
+.sg-count {
+  font-size: 13px;
+  color: var(--ink-2, #64748b);
+}
+.sg-grid {
+  --ag-header-font-size: 12px;
+}
+/* The resize handle hangs past the header cell's edge; keep it inside so the header does not overflow. */
+.sg-grid .ag-header-cell-resize {
+  right: 0;
+}
+.sg-grid .ag-cell {
+  display: flex;
+  align-items: center;
+}
+.sg-grid .ag-cell.sg-num {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.sg-grid .ag-cell.sg-first {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  line-height: 1.35;
+}
+.sg-grid .ag-cell.sg-first > .ag-cell-wrapper,
+.sg-grid .ag-cell.sg-first .ag-cell-value {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.sg-grid .ag-row:not(.sg-group):not(.sg-total) .ag-cell.sg-first {
+  padding-left: 28px;
+}
+.sg-grid .ag-row.sg-group {
+  background: #e6f1f4;
+  border-top: 1px solid #9ccbd8;
+}
+.sg-grid .ag-row.sg-group .ag-cell {
+  font-weight: 700;
+  color: var(--ink, #0f172a);
+}
+.sg-grid .ag-row.sg-group .ag-cell.sg-first {
+  box-shadow: inset 4px 0 0 var(--accent, #0e7490);
+}
+.sg-grid .ag-row.sg-group.ag-row-hover::before {
+  background: transparent;
+}
+.sg-grid .ag-row.sg-total {
+  background: #e2e8f0;
+  border-top: 2px solid #94a3b8;
+}
+.sg-grid .ag-row.sg-total .ag-cell {
+  font-weight: 700;
+}
+.sg-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.sg-toggle {
+  width: 18px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent, #0e7490);
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .attr-grid-header,
 .report-grid-header {
   display: flex;

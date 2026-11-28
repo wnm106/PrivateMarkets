@@ -74,28 +74,32 @@ export async function loadBook(host: SurfaceHost): Promise<{ book: Book | null; 
   return r.data?.fundSummaries ? { book: r.data.fundSummaries, error: null } : { book: null, error: 'Nothing came back.' };
 }
 
-/** Columns a person can sort the grid by, with how each reads its figure. */
-export const SORTS = {
-  name: { label: 'Fund', pick: (f: FundRow) => f.fundName },
-  nav: { label: 'NAV', pick: (f: FundRow) => f.nav ?? -Infinity },
-  marketValue: { label: 'Market value', pick: (f: FundRow) => f.marketValue },
-  positions: { label: 'Positions', pick: (f: FundRow) => f.positions },
-  cash: { label: 'Cash', pick: (f: FundRow) => f.cash ?? -Infinity },
-  commitments: { label: 'Commitments', pick: (f: FundRow) => f.commitments ?? -Infinity },
-  calledPct: { label: 'Called', pick: (f: FundRow) => f.calledPct ?? -Infinity },
-  dryPowder: { label: 'Dry powder', pick: (f: FundRow) => f.dryPowder },
-  breaches: { label: 'Breaches', pick: (f: FundRow) => f.breaches },
-} as const;
-export type SortKey = keyof typeof SORTS;
+const sumOrNull = (items: Array<number | null>) => (items.some((x) => x != null) ? items.reduce<number>((t, x) => t + (x ?? 0), 0) : null);
 
-export function sortFunds(rows: readonly FundRow[], key: SortKey, desc: boolean): FundRow[] {
-  const pick = SORTS[key].pick as (f: FundRow) => string | number;
-  return [...rows].sort((a, b) => {
-    const x = pick(a);
-    const y = pick(b);
-    const c = typeof x === 'string' ? x.localeCompare(String(y)) : (x as number) - (y as number);
-    return (desc ? -c : c) || a.fundName.localeCompare(b.fundName);
-  });
+/**
+ * Totals over the funds shown, for group rows and the total row when a search or filter hides some.
+ * The same rule as the server's totalFigures (packages/graphql/src/lib/fund-summaries.ts); a test
+ * there holds the two equal. Commitments and called are added only over funds that hold commitments.
+ */
+export function totalOf(rows: readonly Figures[]): Figures {
+  const commitments = sumOrNull(rows.map((r) => r.commitments));
+  const called = rows.filter((r) => r.commitments != null).reduce((t, r) => t + r.called, 0);
+  return {
+    funds: rows.reduce((t, r) => t + r.funds, 0),
+    nav: sumOrNull(rows.map((r) => r.nav)),
+    marketValue: rows.reduce((t, r) => t + r.marketValue, 0),
+    positions: rows.reduce((t, r) => t + r.positions, 0),
+    cash: sumOrNull(rows.map((r) => r.cash)),
+    commitments,
+    called,
+    uncalled: sumOrNull(rows.map((r) => r.uncalled)),
+    calledPct: commitments ? (called / commitments) * 100 : null,
+    facilityAvailability: sumOrNull(rows.map((r) => r.facilityAvailability)),
+    dryPowder: rows.reduce((t, r) => t + r.dryPowder, 0),
+    breaches: rows.reduce((t, r) => t + r.breaches, 0),
+    warnings: rows.reduce((t, r) => t + r.warnings, 0),
+    testsScored: rows.reduce((t, r) => t + r.testsScored, 0),
+  };
 }
 
 export function fmtMoney(value: number | null | undefined): string {

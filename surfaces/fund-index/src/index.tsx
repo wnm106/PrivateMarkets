@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { defineSurface, type SurfaceDerivation } from '@tapestrai/surface-sdk';
+import { defineSurface, type SurfaceDerivation, type SurfaceGridColumn } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { FUND_INDEX_CSS } from './styles';
-import { fmtCount, fmtDay, fmtMoney, fmtPct, loadBook, sortFunds, SORTS, type Book, type Figures, type FundRow, type SortKey } from './data';
+import { fmtCount, fmtDay, fmtMoney, fmtPct, loadBook, totalOf, type Book, type Figures, type FundRow } from './data';
 
 const LIVE = 'live positions (a market value above zero, not a pre-trade scenario)';
 const DRY = 'Cash, plus commitments not yet called, plus what the credit facility can still lend (its commitment capped by the borrowing base, less what is drawn).';
@@ -130,55 +130,58 @@ function cashHow(f: FundRow): SurfaceDerivation {
 
 // ---------- cells ----------
 
-function FundCells({ f, book }: { f: FundRow; book: Book }) {
+type ColumnKey = Exclude<FigureKey, 'funds'>;
+const COLUMNS: ColumnKey[] = ['nav', 'marketValue', 'positions', 'cash', 'commitments', 'calledPct', 'dryPowder', 'breaches'];
+
+/** One fund's figure in one column, bound to its attribute or to how it is worked out. */
+function fundCell(key: ColumnKey, f: FundRow, book: Book): ReactNode {
   const asOf = book.asOfDate;
-  return (
-    <>
-      <td className="num">{f.nav == null ? <Nil /> : <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="NAV" name="NAV" shown={fmtMoney(f.nav)} />}</td>
-      <td className="num">{f.positions ? <Derived name={`${f.fundName} market value`} how={() => positionsHow(f, 'Market value', fmtMoney(f.marketValue), asOf)}>{fmtMoney(f.marketValue)}</Derived> : <Nil />}</td>
-      <td className="num">{f.positions ? <Derived name={`${f.fundName} positions`} how={() => positionsHow(f, 'Positions', fmtCount(f.positions), asOf)}>{fmtCount(f.positions)}</Derived> : <Nil />}</td>
-      <td className="num">
-        {f.cashSource === 'FUND' ? <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="FUND_CASH_BALANCE" name="Cash balance" shown={fmtMoney(f.cash)} />
-          : f.cashSource === 'CLO_ACCOUNTS' ? <Derived name={`${f.fundName} cash`} how={() => cashHow(f)}>{fmtMoney(f.cash)}</Derived> : <Nil />}
-      </td>
-      <td className="num">{f.commitments == null ? <Nil /> : <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="FUND_TOTAL_COMMITMENTS" name="Total commitments" shown={fmtMoney(f.commitments)} />}</td>
-      <td className="num">{f.calledPct == null ? <Nil /> : <Derived name={`${f.fundName} called`} how={() => calledHow(f, asOf)}>{fmtPct(f.calledPct)}</Derived>}</td>
-      <td className="num">{f.dryPowder ? <Derived name={`${f.fundName} dry powder`} how={() => dryHow(f)}>{fmtMoney(f.dryPowder)}</Derived> : <Nil />}</td>
-      <td className="num">
-        {f.testsScored ? <Derived name={`${f.fundName} breaches`} className={f.breaches ? 'x-dn' : undefined} how={() => breachHow(f, book.resultsAsOf)}>{fmtCount(f.breaches)}</Derived> : <span className="x-nil" title="No test is scored for this fund">—</span>}
-      </td>
-    </>
-  );
+  switch (key) {
+    case 'nav': return f.nav == null ? <Nil /> : <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="NAV" name="NAV" shown={fmtMoney(f.nav)} />;
+    case 'marketValue': return f.positions ? <Derived name={`${f.fundName} market value`} how={() => positionsHow(f, 'Market value', fmtMoney(f.marketValue), asOf)}>{fmtMoney(f.marketValue)}</Derived> : <Nil />;
+    case 'positions': return f.positions ? <Derived name={`${f.fundName} positions`} how={() => positionsHow(f, 'Positions', fmtCount(f.positions), asOf)}>{fmtCount(f.positions)}</Derived> : <Nil />;
+    case 'cash': return f.cashSource === 'FUND' ? <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="FUND_CASH_BALANCE" name="Cash balance" shown={fmtMoney(f.cash)} />
+      : f.cashSource === 'CLO_ACCOUNTS' ? <Derived name={`${f.fundName} cash`} how={() => cashHow(f)}>{fmtMoney(f.cash)}</Derived> : <Nil />;
+    case 'commitments': return f.commitments == null ? <Nil /> : <Bound entityId={f.fundId} entityName={f.fundName} domainCode="FUND" code="FUND_TOTAL_COMMITMENTS" name="Total commitments" shown={fmtMoney(f.commitments)} />;
+    case 'calledPct': return f.calledPct == null ? <Nil /> : <Derived name={`${f.fundName} called`} how={() => calledHow(f, asOf)}>{fmtPct(f.calledPct)}</Derived>;
+    case 'dryPowder': return f.dryPowder ? <Derived name={`${f.fundName} dry powder`} how={() => dryHow(f)}>{fmtMoney(f.dryPowder)}</Derived> : <Nil />;
+    case 'breaches': return f.testsScored
+      ? <Derived name={`${f.fundName} breaches`} className={f.breaches ? 'x-dn' : undefined} how={() => breachHow(f, book.resultsAsOf)}>{fmtCount(f.breaches)}</Derived>
+      : <span className="x-nil" title="No test is scored for this fund">—</span>;
+  }
 }
 
-const TOTAL_KEYS: FigureKey[] = ['nav', 'marketValue', 'positions', 'cash', 'commitments', 'calledPct', 'dryPowder', 'breaches'];
-
-function TotalCells({ title, figures, funds }: { title: string; figures: Figures; funds: readonly FundRow[] }) {
-  return (
-    <>
-      {TOTAL_KEYS.map((key) => {
-        const shown = FIGURE_INFO[key].show(figures);
-        return (
-          <td key={key} className="num">
-            {shown === '—' ? <Nil /> : <Derived name={`${title} ${FIGURE_INFO[key].label}`} className={key === 'breaches' && figures.breaches ? 'x-dn' : undefined} how={() => acrossHow(title, key, figures, funds)}>{shown}</Derived>}
-          </td>
-        );
-      })}
-    </>
-  );
+/** The value a column sorts and filters on. A figure the fund does not record is blank. */
+function columnValue(key: ColumnKey, f: FundRow): number | null {
+  if (key === 'marketValue' || key === 'positions') return f.positions ? f[key] : null;
+  if (key === 'dryPowder') return f.dryPowder || null;
+  if (key === 'breaches') return f.testsScored ? f.breaches : null;
+  if (key === 'cash') return f.cashSource === 'NONE' ? null : f.cash;
+  return f[key];
 }
+
+/** A group's or the firm's figure: a total over the funds shown, opening each fund's part. */
+function totalCell(key: ColumnKey, title: string, figures: Figures, funds: readonly FundRow[]): ReactNode {
+  const shown = FIGURE_INFO[key].show(figures);
+  if (shown === '—') return <Nil />;
+  return <Derived name={`${title} ${FIGURE_INFO[key].label}`} className={key === 'breaches' && figures.breaches ? 'x-dn' : undefined} how={() => acrossHow(title, key, figures, funds)}>{shown}</Derived>;
+}
+
+const plural = (n: number) => `${fmtCount(n)} fund${n === 1 ? '' : 's'}`;
+/** "13 funds", or "2 of 13 funds" when a search or filter hides some. */
+const countLabel = (shown: number, of: number) => (shown === of ? plural(of) : `${fmtCount(shown)} of ${plural(of)}`);
 
 // ---------- the page ----------
 
-const COLUMNS: SortKey[] = ['nav', 'marketValue', 'positions', 'cash', 'commitments', 'calledPct', 'dryPowder', 'breaches'];
 const RIBBON: FigureKey[] = ['funds', 'nav', 'marketValue', 'positions', 'cash', 'dryPowder', 'breaches'];
+
+interface Shown { funds: readonly FundRow[]; search: string; active: boolean }
 
 function FundIndex() {
   const host = useSurfaceHost();
-  const [sortParam, setSortParam] = host.useQueryParam('sort');
-  const sort: SortKey = sortParam && sortParam.replace(/^-/, '') in SORTS ? (sortParam.replace(/^-/, '') as SortKey) : 'name';
-  const desc = Boolean(sortParam?.startsWith('-'));
+  const sort = host.useQueryParam('sort');
   const [book, setBook] = useState<Book | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0);
@@ -201,23 +204,57 @@ function FundIndex() {
     funds: {
       label: 'Funds',
       purpose: 'Every fund with the same headline figures for every fund type, grouped by fund type, with group and firm totals.',
-      howToRead: `Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record.`,
+      howToRead: `Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record. When the user has searched or filtered, shownOnScreen lists the funds they can see, and the group and firm rows on screen total only those.`,
       data: !book ? null : {
         asOf: book.asOfDate,
         breachesLastScored: book.resultsAsOf,
         totals: book.totals,
         groups: book.groups.map((g) => ({ group: g.label, funds: g.funds, nav: g.nav, marketValue: g.marketValue, positions: g.positions, cash: g.cash, commitments: g.commitments, calledPct: g.calledPct, dryPowder: g.dryPowder, breaches: g.breaches })),
         funds: book.funds.map((f) => ({ fund: f.fundName, group: f.groupLabel, nav: f.nav, marketValue: Math.round(f.marketValue), positions: f.positions, cash: f.cash, commitments: f.commitments, calledPct: f.calledPct == null ? null : Math.round(f.calledPct * 10) / 10, dryPowder: Math.round(f.dryPowder), breaches: f.breaches })),
+        shownOnScreen: shown?.active ? { search: shown.search || null, funds: shown.funds.map((f) => f.fundName), totals: totalOf(shown.funds) } : null,
       },
     },
-  }), [book]);
+  }), [book, shown]);
   host.usePublishTabs(published);
 
-  const chooseSort = (key: SortKey) => {
-    const nextDesc = sort === key ? !desc : key !== 'name';
-    const value = `${nextDesc ? '-' : ''}${key}`;
-    setSortParam(value === 'name' ? null : value);
-  };
+  const groupInfo = useMemo(() => new Map((book?.groups ?? []).map((g) => [g.key, g])), [book]);
+  const columns = useMemo<SurfaceGridColumn<FundRow, Figures>[]>(() => !book ? [] : [
+    {
+      id: 'name',
+      header: 'Fund',
+      value: (f) => f.fundName,
+      searchText: (f) => `${f.description ?? ''} ${f.groupLabel}`,
+      cell: (f) => (
+        <span className="x-name">
+          <a className="x-rec" href={host.href(`/funds/${f.fundId}/overview`)}>{f.fundName}</a>
+          {f.description && <small>{f.description}</small>}
+        </span>
+      ),
+      minWidth: 300,
+      flex: 2.4,
+    },
+    ...COLUMNS.map((key): SurfaceGridColumn<FundRow, Figures> => ({
+      id: key,
+      header: FIGURE_INFO[key].label,
+      kind: 'number',
+      value: (f) => columnValue(key, f),
+      cell: (f) => fundCell(key, f, book),
+      total: (figures, funds, label) => totalCell(key, label === 'Total' ? 'All funds' : groupInfo.get(label)?.label ?? label, figures, funds),
+    })),
+  ], [book, groupInfo, host]);
+
+  const groupBy = useMemo(() => ({
+    key: (f: FundRow) => f.groupKey,
+    order: (book?.groups ?? []).map((g) => g.key),
+    label: (key: string, funds: readonly FundRow[]) => {
+      const g = groupInfo.get(key);
+      return <><b className="x-group-name">{g?.label ?? key}</b> <span className="x-mut">{countLabel(funds.length, g?.funds ?? funds.length)}</span></>;
+    },
+  }), [book, groupInfo]);
+  const totalLabel = useCallback((funds: readonly FundRow[]) => (
+    <><b>All funds</b> <span className="x-mut">{countLabel(funds.length, book?.totals.funds ?? funds.length)}</span></>
+  ), [book]);
+  const onShownChange = useCallback((funds: readonly FundRow[], state: { search: string; active: boolean }) => setShown({ funds, ...state }), []);
 
   return (
     <div className="view-fade da fx">
@@ -251,47 +288,20 @@ function FundIndex() {
       {book && book.funds.length === 0 && <div className="xp-empty">No funds yet.</div>}
 
       {book && book.funds.length > 0 && (
-        <div className="x-frame">
-          <table className="da-grid x-table">
-            <thead>
-              <tr>
-                {(['name', ...COLUMNS] as SortKey[]).map((key) => (
-                  <th key={key} className={key === 'name' ? 'x-name' : 'num'} aria-sort={sort === key ? (desc ? 'descending' : 'ascending') : 'none'}>
-                    <button type="button" className="x-sort" onClick={() => chooseSort(key)} title={`Sort by ${SORTS[key].label.toLowerCase()}`}>
-                      {SORTS[key].label}{sort === key ? (desc ? ' ↓' : ' ↑') : ''}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            {book.groups.map((g) => {
-              const members = sortFunds(book.funds.filter((f) => f.groupKey === g.key), sort, desc);
-              return (
-                <tbody key={g.key}>
-                  <tr className="x-group">
-                    <td className="x-name"><b>{g.label}</b> <span className="x-mut">{fmtCount(g.funds)} fund{g.funds === 1 ? '' : 's'}</span></td>
-                    <TotalCells title={g.label} figures={g} funds={members} />
-                  </tr>
-                  {members.map((f) => (
-                    <tr key={f.fundId}>
-                      <td className="x-name">
-                        <a className="x-rec" href={host.href(`/funds/${f.fundId}/overview`)}>{f.fundName}</a>
-                        {f.description && <small>{f.description}</small>}
-                      </td>
-                      <FundCells f={f} book={book} />
-                    </tr>
-                  ))}
-                </tbody>
-              );
-            })}
-            <tbody>
-              <tr className="x-total">
-                <td className="x-name"><b>All funds</b> <span className="x-mut">{fmtCount(book.totals.funds)} fund{book.totals.funds === 1 ? '' : 's'}</span></td>
-                <TotalCells title="All funds" figures={book.totals} funds={book.funds} />
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <host.Grid<FundRow, Figures>
+          rows={book.funds}
+          columns={columns}
+          rowId={(f) => f.fundId}
+          totals={totalOf}
+          groupBy={groupBy}
+          totalLabel={totalLabel}
+          search={{ placeholder: 'Search funds, descriptions and fund types', noun: ['fund', 'funds'] }}
+          sort={sort}
+          onShownChange={onShownChange}
+          rowHeight={54}
+          height="calc(100vh - 330px)"
+          emptyMessage="No fund matches the search and filters."
+        />
       )}
     </div>
   );

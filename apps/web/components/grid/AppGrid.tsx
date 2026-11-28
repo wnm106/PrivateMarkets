@@ -12,6 +12,7 @@ import {
   type GetRowIdParams,
   type GridApi,
   type FilterChangedEvent,
+  type GetGroupRowAggParams,
   type GridReadyEvent,
   type IAggFuncs,
   type IsFullWidthRow,
@@ -155,6 +156,19 @@ export interface AppGridProps<T> {
   getRowHeight?: (params: RowHeightParams<T>) => number | undefined | null;
   /** Changing this asks the grid to remeasure row heights. */
   layoutKey?: string | number;
+  /** Search across every row (the grid's quick filter). */
+  quickFilterText?: string;
+  includeHiddenColumnsInQuickFilter?: boolean;
+  /** Totals for a group row from its rows, as one object, instead of a function per column. */
+  getGroupRowAgg?: (params: GetGroupRowAggParams<T>) => any;
+  /** Groups keep their order when the rows are sorted by a value column. */
+  groupMaintainOrder?: boolean;
+  /** -1 opens every group. */
+  groupDefaultExpanded?: number;
+  /** No grid menu on right-click, so cells can open sources instead. */
+  suppressContextMenu?: boolean;
+  /** After sort, filter or new rows. */
+  onModelUpdated?: (api: GridApi<T>) => void;
 }
 
 export function AppGrid<T>({
@@ -191,6 +205,13 @@ export function AppGrid<T>({
   embedFullWidthRows,
   getRowHeight,
   layoutKey,
+  quickFilterText,
+  includeHiddenColumnsInQuickFilter,
+  getGroupRowAgg,
+  groupMaintainOrder,
+  groupDefaultExpanded,
+  suppressContextMenu,
+  onModelUpdated,
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
   const [api, setApi] = useState<GridApi<T> | null>(null);
@@ -289,6 +310,13 @@ export function AppGrid<T>({
         fullWidthCellRenderer={fullWidthCellRenderer}
         embedFullWidthRows={embedFullWidthRows}
         getRowHeight={getRowHeight}
+        quickFilterText={quickFilterText}
+        includeHiddenColumnsInQuickFilter={includeHiddenColumnsInQuickFilter}
+        getGroupRowAgg={getGroupRowAgg}
+        groupMaintainOrder={groupMaintainOrder}
+        groupDefaultExpanded={groupDefaultExpanded}
+        suppressContextMenu={suppressContextMenu}
+        onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
         popupParent={popupParent}
         enableCellTextSelection
         ensureDomOrder

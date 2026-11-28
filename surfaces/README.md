@@ -7,6 +7,7 @@ A surface is a custom screen built on the platform. Each lives in `surfaces/<cod
 - Import only React, `@tapestrai/surface-sdk`, `@tapestrai/ui`, and your own files. `npm run lint` in `surfaces/` fails on anything else (`@/…`, `apps/…`, other surfaces).
 - Talk to the platform through `useSurfaceHost()`: `query`, `mutate`, `href`, `useCrumbs`, `usePublishTabs`, `usePublishFocus`, `inspectAttribute`, `asOfDate`, `permissions`, `clientCode`. Keep GraphQL documents inside the surface.
 - Use `host.navigate`, `host.basePath`, `host.useQueryParam` and `SurfaceLink` for navigation and URL state; do not import `next/navigation` or `next/link`.
+- For a list of records, render `<host.Grid>`: the platform's AG Grid with sort, a filter under each header, a search box, and group rows whose totals cover only the rows the search and filters leave. Each column gives a `value` (sorted, filtered, searched) and a `cell` that draws the bound or derived value, so right-click still opens sources or how. `surfaces/fund-index` is the worked example. Do not hand-build a `<table>` for a list a person will want to search.
 - Styling comes from the host's global stylesheet and `@tapestrai/ui` (for example the `pipe-*` and `da-*` classes). A surface does not ship its own global CSS yet.
 - A surface with tabs must tell the assistant what every tab shows, open or not, with `host.usePublishTabs`. Follow `docs/SURFACE_TABS.md`.
 - Tell the assistant which record is open with `host.usePublishFocus`, and pass null when none is.

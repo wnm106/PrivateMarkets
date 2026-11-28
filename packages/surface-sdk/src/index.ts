@@ -6,7 +6,7 @@
  * context (see `@tapestrai/surface-sdk/react`). This entry is server-safe: no React runtime.
  * Surfaces must not import from `apps/web` (enforced by lint).
  */
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 export const SURFACE_SDK_VERSION = 1;
 
@@ -103,6 +103,54 @@ export interface SurfaceHost {
    * screen. A hook: call it unconditionally, with null when no record is open.
    */
   usePublishFocus(focus: SurfaceFocus | null): void;
+  /**
+   * The platform's data grid: sort, a filter under each header, a search box, and group rows
+   * with totals over the rows the search and filters leave. Render it as <host.Grid ... />.
+   */
+  Grid: <T, TTotal = never>(props: SurfaceGridProps<T, TTotal>) => ReactNode;
+}
+
+/** One column of a host grid. */
+export interface SurfaceGridColumn<T, TTotal = never> {
+  /** Stable id, used for the sort kept in the URL. */
+  id: string;
+  header: string;
+  /** The value the column sorts and filters on. Null sorts first and filters as blank. */
+  value: (row: T) => string | number | null;
+  /** What a row's cell draws. Bind values here: right-click must open sources or how. Defaults to the value. */
+  cell?: (row: T) => ReactNode;
+  /** What a group row and the total row draw in this column, from the totals over their rows. */
+  total?: (total: TTotal, rows: readonly T[], label: string) => ReactNode;
+  /** Numbers align right and filter by number; text filters by "contains". */
+  kind?: 'text' | 'number';
+  /** Text the search box also matches for a row, such as a description. */
+  searchText?: (row: T) => string;
+  minWidth?: number;
+  flex?: number;
+}
+
+export interface SurfaceGridProps<T, TTotal = never> {
+  rows: readonly T[];
+  /** The first column holds the group label in group rows and the total label in the total row. */
+  columns: readonly SurfaceGridColumn<T, TTotal>[];
+  rowId: (row: T) => string;
+  /** Totals over a set of rows, for group rows and the total row. Given only the rows left after search and filters. */
+  totals?: (rows: readonly T[]) => TTotal;
+  /** Group rows under a header row that draws each column's `total`. Groups keep `order`, whatever the sort. */
+  groupBy?: { key: (row: T) => string; label: (key: string, rows: readonly T[]) => ReactNode; order?: readonly string[] };
+  /** A total row pinned under the grid; this is its first-column label. */
+  totalLabel?: (rows: readonly T[]) => ReactNode;
+  /** A search box above the grid. */
+  search?: { placeholder: string; noun: [string, string] };
+  /** The sort, as a column id with a leading "-" when descending, and its setter (e.g. host.useQueryParam('sort')). */
+  sort?: [string | null, (value: string | null) => void];
+  /** Called with the rows shown (after search and filters, in order) whenever they change. */
+  onShownChange?: (rows: readonly T[], filtered: { search: string; active: boolean }) => void;
+  /** Least height of a row; it grows to fit the first column, which wraps. Group and total rows are shorter. */
+  rowHeight?: number;
+  /** Height of the grid. Rows scroll under a fixed header; defaults to the window less the page chrome. */
+  height?: string;
+  emptyMessage?: string;
 }
 
 /** The record a surface has open. */
