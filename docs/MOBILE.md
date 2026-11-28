@@ -5,17 +5,21 @@ Expo, and Expo's cloud service (EAS) builds and signs it, so no Mac is needed.
 
 ## What it does
 
-- **The assistant, and nothing else.** A web view opens `/chat` on
-  `EXPO_PUBLIC_APP_URL`: the chat panel, filling the screen. The rest of the
-  web app is not in the app:
-  - A signed-in request from the app for any other page is sent to `/chat`
-    (`middleware.ts`), after the sign-in and authenticator checks have run.
+- **iPhone: the assistant, and nothing else.** A web view opens `/chat` on
+  `EXPO_PUBLIC_APP_URL`: the chat panel, filling the screen.
+  - A signed-in request from the iPhone app for any other page is sent to
+    `/chat` (`middleware.ts`), after the sign-in and authenticator checks.
   - A link in an answer to a record or report opens in Safari, where the whole
     web app is. Long-press on a value in an answer still opens its sources
     inside the chat.
-  - Which pages the app shows is `shellShowsPath` in
-    `apps/web/lib/native-shell.ts`: the chat, sign-in and `/no-access`.
   - `/chat` is an ordinary page, so it works the same in a phone's browser.
+- **iPad: the whole web app.** The web view opens the site's home page and
+  every page stays in the app. Other sites open in Safari.
+- **How the two know which.** The app ends its user agent with
+  `TapestrAIMobile/<version> (chat)` on an iPhone or `(full)` on an iPad
+  (`Platform.isPad`). `nativeShellMode` and `shellShowsPath` in
+  `apps/web/lib/native-shell.ts` read it for both the server and the app. An
+  app that does not say is treated as the iPhone.
 - **Face ID lock.** The app opens locked, and locks again when it has been in
   the background for `LOCK_AFTER_MINUTES` (5 by default). The device passcode
   is the fallback. With neither Face ID nor a passcode set up, the app stays
@@ -59,8 +63,8 @@ Supabase sends sign-ins started in the app to the site root.
 
 `/.well-known/apple-app-site-association` is served from `APPLE_APP_IDS`
 (`<Team ID>.<bundle id>`, comma-separated). It lets links to `/chat` open in
-the app (links to anything else open in Safari), and it is what passkeys will
-need. Unset, it answers 404. Set it on
+the app, and it is what passkeys will need. The file cannot tell an iPhone
+from an iPad, so a link to a record from Mail opens in Safari on both. Unset, it answers 404. Set it on
 the web app's Cloudflare deployment once the Team ID is known.
 
 ## Building from Windows
@@ -114,4 +118,5 @@ the web app's, and the root `test:ci` does not run it yet.
 - Share sheet and Files import into Documents.
 - Client control as data: whether a client allows the app, requires the lock,
   and its lock timeout, read with the client's other sign-in rules.
-- A tablet size in the surface acceptance script.
+- A tablet size in the surface acceptance script. At iPad landscape width
+  (1194px) the top bar's Tasks button is cut off under the search box.

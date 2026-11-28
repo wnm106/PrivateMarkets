@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { NATIVE_HOME, NATIVE_RETURN_URL, NATIVE_SHELL_TOKEN, readNativeShellMessage } from '../apps/web/lib/native-shell';
+import { NATIVE_HOME, NATIVE_RETURN_URL, nativeUserAgentSuffix, readNativeShellMessage, type ShellMode } from '../apps/web/lib/native-shell';
 import { nextLockState, OPENING, unlocked, unlockProblem, type AppPhase, type LockState } from './src/lock';
 import { afterSignIn, opensInApp, opensInAppFromOutside } from './src/navigation';
 
 const extra = (Constants.expoConfig?.extra || {}) as { appUrl?: string; lockAfterMinutes?: number };
 const APP_URL = extra.appUrl || 'http://localhost:3000';
 const APP_ORIGIN = new URL(APP_URL).origin;
-// The app is the assistant only (apps/web/lib/native-shell.ts).
-const HOME_URL = `${APP_ORIGIN}${NATIVE_HOME}`;
+// On an iPhone the app is the assistant only; on an iPad, the whole web app (apps/web/lib/native-shell.ts).
+const MODE: ShellMode = Platform.OS === 'ios' && Platform.isPad ? 'full' : 'chat';
+const HOME_URL = MODE === 'full' ? APP_URL : `${APP_ORIGIN}${NATIVE_HOME}`;
 const LOCK_AFTER_MS = Math.max(0, extra.lockAfterMinutes ?? 5) * 60_000;
-const USER_AGENT_SUFFIX = `${NATIVE_SHELL_TOKEN}/${Constants.expoConfig?.version || '0'}`;
+const USER_AGENT_SUFFIX = nativeUserAgentSuffix(Constants.expoConfig?.version || '0', MODE);
 
 export default function App() {
   // WebView's default type argument (undefined) collapses its props to never, so it is given one.
@@ -79,7 +80,7 @@ export default function App() {
   // A link to the site opened from Mail, Messages or Safari opens here.
   useEffect(() => {
     const go = (url: string | null | undefined) => {
-      if (url && opensInAppFromOutside(url, APP_ORIGIN)) open(url);
+      if (url && opensInAppFromOutside(url, APP_ORIGIN, MODE)) open(url);
     };
     void Linking.getInitialURL().then(go);
     const subscription = Linking.addEventListener('url', ({ url }) => go(url));
@@ -106,12 +107,12 @@ export default function App() {
           applicationNameForUserAgent={USER_AGENT_SUFFIX}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={(request) => {
-            if (opensInApp(request, APP_ORIGIN)) return true;
+            if (opensInApp(request, APP_ORIGIN, MODE)) return true;
             if (/^https?:/.test(request.url)) void Linking.openURL(request.url);
             return false;
           }}
           onOpenWindow={({ nativeEvent }) => {
-            if (opensInAppFromOutside(nativeEvent.targetUrl, APP_ORIGIN)) open(nativeEvent.targetUrl);
+            if (opensInAppFromOutside(nativeEvent.targetUrl, APP_ORIGIN, MODE)) open(nativeEvent.targetUrl);
             else void Linking.openURL(nativeEvent.targetUrl);
           }}
           // A link's preview would take the long-press, which opens a value's sources.

@@ -25,6 +25,23 @@ export function isNativeShell(userAgent: string | null | undefined): boolean {
   return Boolean(userAgent && userAgent.includes(`${NATIVE_SHELL_TOKEN}/`));
 }
 
+/**
+ * What the app shows on this device: on an iPhone, the assistant only
+ * ('chat'); on an iPad, the whole web app ('full'). The app says which in its
+ * user agent, after its version: "TapestrAIMobile/0.1.0 (full)".
+ */
+export type ShellMode = 'chat' | 'full';
+
+export function nativeUserAgentSuffix(version: string, mode: ShellMode): string {
+  return `${NATIVE_SHELL_TOKEN}/${version} (${mode})`;
+}
+
+/** Null outside the app. An app that does not say is treated as the narrower one, the chat. */
+export function nativeShellMode(userAgent: string | null | undefined): ShellMode | null {
+  if (!userAgent || !isNativeShell(userAgent)) return null;
+  return new RegExp(`${NATIVE_SHELL_TOKEN}/\\S+ \\(full\\)`).test(userAgent) ? 'full' : 'chat';
+}
+
 /** The address the identity provider returns to: the app's own callback, or the shell's. */
 export function signInRedirectTo(origin: string, userAgent: string | null | undefined): string {
   return `${origin}${isNativeShell(userAgent) ? NATIVE_CALLBACK_PATH : '/auth/callback'}`;
@@ -83,8 +100,8 @@ export function appleAppSiteAssociation(appIds: string | null | undefined) {
     applinks: {
       details: [{
         appIDs: ids,
-        // Only the chat opens in the app. A link to anything else opens in Safari,
-        // where the whole web app is.
+        // Only the chat opens in the app, on every device: the file cannot tell an
+        // iPhone from an iPad. A link to anything else opens in Safari.
         components: [{ '/': NATIVE_HOME }, { '/': `${NATIVE_HOME}/*` }],
       }],
     },
@@ -93,26 +110,29 @@ export function appleAppSiteAssociation(appIds: string | null | undefined) {
 }
 
 /**
- * The iOS app is the assistant only. NATIVE_HOME is where it opens, and the
- * pages below are the only ones it shows: the chat, and what signing in needs.
- * A signed-in request from the app for any other page is sent to NATIVE_HOME
- * (middleware.ts). A link the person taps to one opens in Safari instead.
+ * On an iPhone the app is the assistant only. NATIVE_HOME is where it opens,
+ * and the pages below are the only ones it shows: the chat, and what signing in
+ * needs. A signed-in request from it for any other page is sent to NATIVE_HOME
+ * (middleware.ts), and a link the person taps to one opens in Safari. On an
+ * iPad ('full') every page is shown.
  */
 export const NATIVE_HOME = '/chat';
 const SHELL_PAGES = [NATIVE_HOME, '/login', '/no-access'];
 const SHELL_PREFIXES = [`${NATIVE_HOME}/`, '/login/', '/auth/'];
 
-export function shellShowsPath(pathname: string): boolean {
+export function shellShowsPath(pathname: string, mode: ShellMode): boolean {
+  if (mode === 'full') return true;
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   return SHELL_PAGES.includes(path) || SHELL_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
 /**
- * Opens a link from the chat. In the app, the rest of the web app opens in
- * Safari (the shell sends a new window there). Elsewhere it opens in place.
+ * Opens a link from the chat. In the iPhone app, the rest of the web app opens
+ * in Safari (the shell sends a new window there). Elsewhere it opens in place.
  */
 export function openChatLink(href: string, push: (href: string) => void, win: Window | undefined = typeof window === 'undefined' ? undefined : window): void {
-  if (win && isNativeShell(win.navigator.userAgent) && !shellShowsPath(new URL(href, win.location.origin).pathname)) {
+  const mode = win ? nativeShellMode(win.navigator.userAgent) : null;
+  if (win && mode && !shellShowsPath(new URL(href, win.location.origin).pathname, mode)) {
     win.open(new URL(href, win.location.origin).toString(), '_blank');
     return;
   }

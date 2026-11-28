@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { CLIENT_ADMIN_PERMISSIONS, isPlatformAdminPath } from '@/lib/admin-access';
 import { loginPath, NEXT_PATH_COOKIE, nextPathFromCookie, safeNextPath } from '@/lib/safe-next-path';
 import { isPublicPath } from '@/lib/public-paths';
-import { isNativeShell, NATIVE_HOME, shellShowsPath } from '@/lib/native-shell';
+import { NATIVE_HOME, nativeShellMode, shellShowsPath } from '@/lib/native-shell';
 import { readSignInDecision, REFUSED_SIGN_IN, signInStanding, UNCHECKED_SIGN_IN, uncheckedSignInAction, type SignInDecision } from '@/lib/sign-in-gate';
 
 // Which pages a signed-out visitor may open is in lib/public-paths.ts, shared with the signed-out gate.
@@ -168,9 +168,11 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // The iOS app shows the assistant only (lib/native-shell.ts). Any other page it
-  // asks for, such as home after signing in, is the chat. The checks above run first.
-  if (user && !isApiOrAsset && !isPublic && !shellShowsPath(pathname) && isNativeShell(request.headers.get('user-agent'))) {
+  // On an iPhone the iOS app shows the assistant only; on an iPad, everything
+  // (lib/native-shell.ts). Any other page the iPhone app asks for, such as home
+  // after signing in, is the chat. The checks above run first.
+  const shellMode = nativeShellMode(request.headers.get('user-agent'));
+  if (user && shellMode && !isApiOrAsset && !isPublic && !shellShowsPath(pathname, shellMode)) {
     return redirectTo(NATIVE_HOME);
   }
 

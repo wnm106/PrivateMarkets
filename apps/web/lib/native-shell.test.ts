@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isPublicPath } from './public-paths';
-import { appleAppSiteAssociation, handSignInToShell, isNativeShell, openChatLink, shellShowsPath, nativeReturnUrl, readNativeShellMessage, signInRedirectTo } from './native-shell';
+import { appleAppSiteAssociation, handSignInToShell, isNativeShell, nativeShellMode, nativeUserAgentSuffix, openChatLink, shellShowsPath, nativeReturnUrl, readNativeShellMessage, signInRedirectTo } from './native-shell';
 
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-const SHELL = `${SAFARI} TapestrAIMobile/1`;
+const SHELL = `${SAFARI} TapestrAIMobile/1 (chat)`;
+const IPAD = `Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 ${nativeUserAgentSuffix('0.1.0', 'full')}`;
 
 describe('native shell', () => {
   it('knows the app from its user agent', () => {
@@ -61,17 +62,29 @@ describe('apple-app-site-association', () => {
   });
 });
 
-describe('the app shows the assistant only', () => {
-  it('shows the chat and what signing in needs', () => {
+describe('what the app shows', () => {
+  it('knows an iPhone from an iPad, and treats an app that does not say as the iPhone', () => {
+    assert.equal(nativeShellMode(SHELL), 'chat');
+    assert.equal(nativeShellMode(IPAD), 'full');
+    assert.equal(nativeShellMode(`${SAFARI} TapestrAIMobile/0.1.0`), 'chat');
+    assert.equal(nativeShellMode(`${SAFARI} (full)`), null);
+    assert.equal(nativeShellMode(SAFARI), null);
+  });
+
+  it('shows the chat and what signing in needs on an iPhone', () => {
     for (const path of ['/chat', '/chat/', '/login', '/login/mfa', '/auth/callback', '/auth/native', '/no-access']) {
-      assert.equal(shellShowsPath(path), true, path);
+      assert.equal(shellShowsPath(path, 'chat'), true, path);
     }
     for (const path of ['/', '/funds/abc', '/admin/tenancy', '/s/fund-rec', '/chatter', '/loginx']) {
-      assert.equal(shellShowsPath(path), false, path);
+      assert.equal(shellShowsPath(path, 'chat'), false, path);
     }
   });
 
-  it('opens other pages from a chat answer in Safari when in the app', () => {
+  it('shows every page on an iPad', () => {
+    for (const path of ['/', '/funds/abc', '/admin/tenancy', '/s/fund-rec']) assert.equal(shellShowsPath(path, 'full'), true, path);
+  });
+
+  it('opens other pages from a chat answer in Safari in the iPhone app only', () => {
     const opened: string[] = [];
     const pushed: string[] = [];
     const win = (ua: string) => ({
@@ -82,7 +95,8 @@ describe('the app shows the assistant only', () => {
     openChatLink('/funds/abc', (to) => pushed.push(to), win(SHELL));
     openChatLink('/chat', (to) => pushed.push(to), win(SHELL));
     openChatLink('/funds/abc', (to) => pushed.push(to), win(SAFARI));
+    openChatLink('/funds/xyz', (to) => pushed.push(to), win(IPAD));
     assert.deepEqual(opened, ['https://app.example/funds/abc']);
-    assert.deepEqual(pushed, ['/chat', '/funds/abc']);
+    assert.deepEqual(pushed, ['/chat', '/funds/abc', '/funds/xyz']);
   });
 });
