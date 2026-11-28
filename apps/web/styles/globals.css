@@ -4329,7 +4329,7 @@
   }
 
   .chat-inspect-kicker {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0;
     color: rgba(255, 255, 255, 0.78);
@@ -4447,7 +4447,7 @@
   }
 
   .chat-header-sub {
-    font-size: 11px;
+    font-size: 12px;
     opacity: 0.8;
     font-weight: 400;
     max-width: 280px;
@@ -5267,6 +5267,26 @@
     .chat-popout.open .chat-pane {
       min-width: 0;
     }
+  }
+
+  /* The /chat page and the iOS app: the assistant is the whole screen. Last, so it
+     wins over the narrow-screen takeover above. */
+  .chat-popout.chat-full {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    border-left-width: 0;
+    box-shadow: none;
+    transition: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* iOS zooms the page into a text box under 16px when it is tapped. */
+  .chat-popout.chat-full .chat-textarea {
+    font-size: 16px;
   }
 
   /* Slim branded scrollbars */
@@ -8392,7 +8412,7 @@ button.sidebar-logo:hover {
 }
 
 .chat-voice-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: none;
@@ -8455,7 +8475,7 @@ button.sidebar-logo:hover {
 
 .chat-voice-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--ink-3);
 }

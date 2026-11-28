@@ -71,6 +71,10 @@ interface ChatPanelProps {
    * designer promotes this surface into report-designer mode automatically.
    */
   toolContext?: ChatContext['toolContext'];
+  /** The whole screen, always open, with no close button: the /chat page and the iOS app. */
+  fullScreen?: boolean;
+  /** Opens a link in an answer. Defaults to going there in this tab. */
+  onInternalLink?: (href: string) => void;
 }
 
 /** Pulls fenced json blocks that look like designer proposals out of assistant text. */
@@ -95,8 +99,9 @@ function extractProposals(text: string): Array<{ raw: string; value: Record<stri
  * screenshots or reference documents to design against. A right-click on a
  * value slides that attribute's sources over the conversation, inside this panel.
  */
-export function ChatPanel({ context, toolContext }: ChatPanelProps) {
-  const isOpen = useTemporalStore((state) => state.chatOpen);
+export function ChatPanel({ context, toolContext, fullScreen = false, onInternalLink }: ChatPanelProps) {
+  const dockOpen = useTemporalStore((state) => state.chatOpen);
+  const isOpen = fullScreen || dockOpen;
   const setChatOpen = useTemporalStore((state) => state.setChatOpen);
   const chatDraft = useTemporalStore((state) => state.chatDraft);
   const clearChatDraft = useTemporalStore((state) => state.clearChatDraft);
@@ -285,13 +290,13 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   }, [messages, isLoading]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || fullScreen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setChatOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, setChatOpen]);
+  }, [isOpen, fullScreen, setChatOpen]);
 
   // Put the caret in the box as soon as the conversation is on screen, so typing
   // starts immediately. Skip when sources cover the conversation.
@@ -649,7 +654,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
 
   return (
     <aside
-      className={`chat-popout ${isOpen ? 'open' : ''}${inspectOpen ? ' has-inspect' : ''}`}
+      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${inspectOpen ? ' has-inspect' : ''}`}
       aria-hidden={!isOpen}
       inert={!isOpen}
       aria-label="tapestr.ai assistant"
@@ -689,14 +694,16 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           <button className="chat-icon-btn" onClick={clearChat} title="Clear view" aria-label="Clear view">
             🗑️
           </button>
-          <button
-            className="chat-icon-btn"
-            onClick={() => setChatOpen(false)}
-            title="Close"
-            aria-label="Close chat"
-          >
-            ✕
-          </button>
+          {!fullScreen && (
+            <button
+              className="chat-icon-btn"
+              onClick={() => setChatOpen(false)}
+              title="Close"
+              aria-label="Close chat"
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
@@ -830,7 +837,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
         ref={messagesBoxRef}
         className={`chat-messages ${dragActive ? 'drag-active' : ''}`}
         // A citation or record link in an answer opens in the app; the chat stays open.
-        onClick={(e) => followInternalLink(e, (href) => router.push(href))}
+        onClick={(e) => followInternalLink(e, onInternalLink || ((href) => router.push(href)))}
         onDragOver={(e) => {
           e.preventDefault();
           setDragActive(true);

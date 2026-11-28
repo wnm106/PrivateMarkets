@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isPublicPath } from './public-paths';
-import { appleAppSiteAssociation, handSignInToShell, isNativeShell, nativeReturnUrl, readNativeShellMessage, signInRedirectTo } from './native-shell';
+import { appleAppSiteAssociation, handSignInToShell, isNativeShell, openChatLink, shellShowsPath, nativeReturnUrl, readNativeShellMessage, signInRedirectTo } from './native-shell';
 
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const SHELL = `${SAFARI} TapestrAIMobile/1`;
@@ -43,12 +43,10 @@ describe('native shell', () => {
 });
 
 describe('apple-app-site-association', () => {
-  it('lists the app for links and passkeys, keeping sign-in in the browser', () => {
+  it('lists the app for passkeys, and opens only chat links in it', () => {
     const doc = appleAppSiteAssociation('ABCDE12345.ai.tapestr.mobile');
     assert.deepEqual(doc?.webcredentials, { apps: ['ABCDE12345.ai.tapestr.mobile'] });
-    const components = doc!.applinks.details[0].components;
-    assert.deepEqual(components[0], { '/': '/auth/*', exclude: true });
-    assert.deepEqual(components.at(-1), { '/': '/*' });
+    assert.deepEqual(doc!.applinks.details[0].components, [{ '/': '/chat' }, { '/': '/chat/*' }]);
   });
 
   it('is absent until a well-formed app id is set', () => {
@@ -60,5 +58,31 @@ describe('apple-app-site-association', () => {
   it('serves /auth/native to a signed-out visitor', () => {
     assert.equal(isPublicPath('/auth/native'), true);
     assert.equal(isPublicPath('/.well-known/apple-app-site-association'), true);
+  });
+});
+
+describe('the app shows the assistant only', () => {
+  it('shows the chat and what signing in needs', () => {
+    for (const path of ['/chat', '/chat/', '/login', '/login/mfa', '/auth/callback', '/auth/native', '/no-access']) {
+      assert.equal(shellShowsPath(path), true, path);
+    }
+    for (const path of ['/', '/funds/abc', '/admin/tenancy', '/s/fund-rec', '/chatter', '/loginx']) {
+      assert.equal(shellShowsPath(path), false, path);
+    }
+  });
+
+  it('opens other pages from a chat answer in Safari when in the app', () => {
+    const opened: string[] = [];
+    const pushed: string[] = [];
+    const win = (ua: string) => ({
+      navigator: { userAgent: ua },
+      location: { origin: 'https://app.example' },
+      open: (url: string) => { opened.push(url); return null; },
+    }) as unknown as Window;
+    openChatLink('/funds/abc', (to) => pushed.push(to), win(SHELL));
+    openChatLink('/chat', (to) => pushed.push(to), win(SHELL));
+    openChatLink('/funds/abc', (to) => pushed.push(to), win(SAFARI));
+    assert.deepEqual(opened, ['https://app.example/funds/abc']);
+    assert.deepEqual(pushed, ['/chat', '/funds/abc']);
   });
 });

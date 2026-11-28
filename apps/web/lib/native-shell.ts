@@ -72,9 +72,6 @@ export function handSignInToShell(url: string, win: unknown = typeof window === 
   return true;
 }
 
-/** Paths a link may open in the app instead of Safari: all of them except the sign-in hand-offs. */
-const APP_LINK_EXCLUDED = ['/auth/*', '/api/*', '/.well-known/*'];
-
 /**
  * The apple-app-site-association document for "<Team ID>.<bundle id>" values,
  * comma-separated. Null when none are set or one is not in that form.
@@ -86,9 +83,38 @@ export function appleAppSiteAssociation(appIds: string | null | undefined) {
     applinks: {
       details: [{
         appIDs: ids,
-        components: [...APP_LINK_EXCLUDED.map((path) => ({ '/': path, exclude: true })), { '/': '/*' }],
+        // Only the chat opens in the app. A link to anything else opens in Safari,
+        // where the whole web app is.
+        components: [{ '/': NATIVE_HOME }, { '/': `${NATIVE_HOME}/*` }],
       }],
     },
     webcredentials: { apps: ids },
   };
+}
+
+/**
+ * The iOS app is the assistant only. NATIVE_HOME is where it opens, and the
+ * pages below are the only ones it shows: the chat, and what signing in needs.
+ * A signed-in request from the app for any other page is sent to NATIVE_HOME
+ * (middleware.ts). A link the person taps to one opens in Safari instead.
+ */
+export const NATIVE_HOME = '/chat';
+const SHELL_PAGES = [NATIVE_HOME, '/login', '/no-access'];
+const SHELL_PREFIXES = [`${NATIVE_HOME}/`, '/login/', '/auth/'];
+
+export function shellShowsPath(pathname: string): boolean {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return SHELL_PAGES.includes(path) || SHELL_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+/**
+ * Opens a link from the chat. In the app, the rest of the web app opens in
+ * Safari (the shell sends a new window there). Elsewhere it opens in place.
+ */
+export function openChatLink(href: string, push: (href: string) => void, win: Window | undefined = typeof window === 'undefined' ? undefined : window): void {
+  if (win && isNativeShell(win.navigator.userAgent) && !shellShowsPath(new URL(href, win.location.origin).pathname)) {
+    win.open(new URL(href, win.location.origin).toString(), '_blank');
+    return;
+  }
+  push(href);
 }

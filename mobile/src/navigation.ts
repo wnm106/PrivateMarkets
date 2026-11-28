@@ -1,20 +1,36 @@
+import { shellShowsPath } from '../../apps/web/lib/native-shell';
+
 /**
- * Which addresses the web view opens itself. Everything on the app's own
- * origin stays in the app; another site opens in Safari, and a frame inside
- * a page (a dashboard, a document preview) is left to the page.
+ * Which addresses the web view opens itself. The app is the assistant only
+ * (shellShowsPath). The rest of the web app, and other sites, open in Safari
+ * when the person taps a link to them. A redirect the server makes (home after
+ * signing in) stays in the app, and the server sends it to the chat. A frame
+ * inside a page is left to the page.
  */
-export type Navigation = { url: string; isTopFrame: boolean };
+export type Navigation = { url: string; isTopFrame: boolean; navigationType?: string };
 
 export function opensInApp(request: Navigation, appOrigin: string): boolean {
   if (!request.isTopFrame) return true;
   if (request.url === 'about:blank') return true;
+  let url: URL;
   try {
-    return new URL(request.url).origin === appOrigin;
+    url = new URL(request.url);
+  } catch {
+    return false;
+  }
+  if (url.origin !== appOrigin) return false;
+  return shellShowsPath(url.pathname) || request.navigationType !== 'click';
+}
+
+/** A link opened in a new window, or from Mail or Messages: only the chat and sign-in stay in the app. */
+export function opensInAppFromOutside(url: string, appOrigin: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === appOrigin && shellShowsPath(parsed.pathname);
   } catch {
     return false;
   }
 }
-
 /** The address to open in the web view for what the sign-in sheet returned. */
 export function afterSignIn(returned: string, appOrigin: string): string {
   const params = new URL(returned).searchParams;

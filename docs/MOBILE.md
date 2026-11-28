@@ -5,8 +5,17 @@ Expo, and Expo's cloud service (EAS) builds and signs it, so no Mac is needed.
 
 ## What it does
 
-- **One screen, the web app.** A web view opens `EXPO_PUBLIC_APP_URL`. Pages
-  on that origin stay in the app. Other sites open in Safari.
+- **The assistant, and nothing else.** A web view opens `/chat` on
+  `EXPO_PUBLIC_APP_URL`: the chat panel, filling the screen. The rest of the
+  web app is not in the app:
+  - A signed-in request from the app for any other page is sent to `/chat`
+    (`middleware.ts`), after the sign-in and authenticator checks have run.
+  - A link in an answer to a record or report opens in Safari, where the whole
+    web app is. Long-press on a value in an answer still opens its sources
+    inside the chat.
+  - Which pages the app shows is `shellShowsPath` in
+    `apps/web/lib/native-shell.ts`: the chat, sign-in and `/no-access`.
+  - `/chat` is an ordinary page, so it works the same in a phone's browser.
 - **Face ID lock.** The app opens locked, and locks again when it has been in
   the background for `LOCK_AFTER_MINUTES` (5 by default). The device passcode
   is the fallback. With neither Face ID nor a passcode set up, the app stays
@@ -49,8 +58,9 @@ Supabase sends sign-ins started in the app to the site root.
 ## Linking the app to the domain
 
 `/.well-known/apple-app-site-association` is served from `APPLE_APP_IDS`
-(`<Team ID>.<bundle id>`, comma-separated). It lets links to the site open in
-the app, and it is what passkeys will need. Unset, it answers 404. Set it on
+(`<Team ID>.<bundle id>`, comma-separated). It lets links to `/chat` open in
+the app (links to anything else open in Safari), and it is what passkeys will
+need. Unset, it answers 404. Set it on
 the web app's Cloudflare deployment once the Team ID is known.
 
 ## Building from Windows
@@ -91,9 +101,8 @@ the web app's, and the root `test:ci` does not run it yet.
 
 ## Before the App Store
 
-- **Icons.** `mobile/assets/` still holds Expo's template icon and splash. The
-  App Store needs a 1024x1024 icon; the brand files in `apps/web/public` are
-  too small.
+- **Icon.** `mobile/assets/icon.png` is the brand mark at 1024x1024 on white,
+  with no transparency; iOS rounds the corners. The lock screen shows it too.
 - **Guideline 4.2.** Apple rejects apps that only show a website. Face ID,
   system sign-in, and the items under "Next" are what this app adds.
 
