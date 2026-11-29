@@ -10,10 +10,6 @@ import { Caret, GROSS_COLUMNS, Metric, Spread } from './cells';
 
 const onFund = (f: Fund, code: string, name: string): BindTarget => ({ entityId: f.id, entityName: f.name, domainCode: 'FUND', code, name });
 
-export const FUNDS_TAB = {
-  label: 'Funds',
-  purpose: 'How each fund family and each of its vehicles has performed, gross from its positions and net to its investors, over the chosen period.',
-};
 
 function FundCells({ ctx, group, fund }: { ctx: Ctx; group: Group; fund: Fund | undefined }) {
   return (

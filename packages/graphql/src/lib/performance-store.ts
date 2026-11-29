@@ -175,6 +175,17 @@ const firstOf = (pairs: Array<{ from: string; to: string }>) => {
   return map;
 };
 
+/**
+ * The funds a fund's own performance is measured over: its family (its parent fund, or itself
+ * when it has none) and every vehicle under that family, as loadPerformanceBook groups them.
+ */
+export async function fundFamilyIds(supabase: SupabaseClient, fundId: string, asOfInput?: string | null, knowledgeInput?: string | null): Promise<string[]> {
+  const tie = [asOfDate(asOfInput), knowledgeInstant(knowledgeInput)] as const;
+  const parent = (await links(supabase, REL.fundParent, 'child_entity_id', [fundId], ...tie))[0]?.parent_entity_id ?? fundId;
+  const vehicles = await links(supabase, REL.fundParent, 'parent_entity_id', [parent], ...tie);
+  return [...new Set([parent, fundId, ...vehicles.map((row) => row.child_entity_id)])];
+}
+
 export async function loadPerformanceBook(
   supabase: SupabaseClient,
   args: { fundIds: string[]; windows?: WindowInput[] | null; filter?: BookFilter | null; asOfDate?: string | null; knowledgeDate?: string | null },

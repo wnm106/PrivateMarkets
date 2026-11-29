@@ -3,7 +3,12 @@
 import '../../../../apps/web/lib/deal-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
-import { loadEntitiesOfDomain } from '@tapestrai/graphql/src/lib/fund-surface';
+import { loadEntities, loadEntitiesOfDomain } from '@tapestrai/graphql/src/lib/fund-surface';
+import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
+import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } from '../../../../surfaces/performance/src/lib/publish';
+import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
+import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
+import { manifest as performanceManifest } from '../../../../surfaces/performance/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -50,6 +55,34 @@ registerReadableSurface(cloManifest.code, {
       drift: drift as unknown as Drift | null,
       opportunities: opportunities as unknown as Opportunities | null,
       opportunitiesOpened: wants('opportunities'),
+    });
+  },
+});
+
+/**
+ * The Performance surface, read on the server for one fund. No surface rule opens a record on it
+ * (the page is firm-wide), so read_surface lists it under alsoOn for a fund and reads it when
+ * asked for by `surface`. The book is the one the surface's performanceBook query returns,
+ * measured over the fund's family (its parent, or itself, and every vehicle under it), so the
+ * family's row pools the same records as the page's. Its tabs are built by the surface's own
+ * builder for the page's default period (inception to date) and the default ad hoc selection.
+ */
+registerReadableSurface(performanceManifest.code, {
+  name: performanceManifest.title,
+  tabs: PERFORMANCE_TAB_INFO,
+  covers: async (supabase, entityId) => (await loadEntities(supabase, [entityId]))[0]?.domain_code === 'FUND',
+  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
+    const fundIds = await fundFamilyIds(supabase, fundId, asOfDate, knowledgeDate);
+    const result = await loadPerformanceBook(supabase, { fundIds, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+    // The book is the JSON the surface's performanceBook query returns.
+    const book = result as unknown as PerformanceBook;
+    const fund = book.funds.find((item) => item.id === fundId);
+    const family = book.funds.find((item) => item.id === (fund?.familyId ?? fundId));
+    return buildPerformanceTabs({
+      book,
+      windowKey: 'ITD',
+      adhoc: { book, spec: PERFORMANCE_DEFAULT_SPEC, stale: false },
+      scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
     });
   },
 });
@@ -119,7 +152,7 @@ registerReadableSurface(ocioManifest.code, {
 const readSurface: ToolDefinition = {
   name: 'read_surface',
   description:
-    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A result with alsoOn names other surfaces that show the record (a client program on the Mandate Target Manager, say): read one with `surface` when the question is about what it shows. A result with found: false says what to do instead.\nTabs that can be read:\n" +
+    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A record can also show on surfaces no rule opens it on (Performance for a fund, the Mandate Target Manager for a client program); the result lists them under alsoOn: read one with `surface` when the question is about what it shows. A result with found: false says what to do instead.\nTabs that can be read:\n" +
     readableSurfaceIndex(),
   category: 'domain-read',
   effect: 'read',
@@ -129,7 +162,7 @@ const readSurface: ToolDefinition = {
       entityId: { type: 'string', description: 'The record id, from search_entities.' },
       surface: {
         type: 'string',
-        description: 'A surface that also shows the record, as an earlier read listed it under alsoOn (such as "ocio"). Leave out to read the surface the record opens on.',
+        description: 'A surface that also shows the record, as an earlier read listed it under alsoOn (such as "ocio" or "performance"). Leave out to read the surface the record opens on.',
       },
       tabs: {
         type: 'array',
