@@ -38,7 +38,7 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **Attributes (seed):** `CLO_COLLATERAL_MANAGER`, `CLO_TRUSTEE`, `CLO_SENIOR_MGMT_FEE_BPS`, `CLO_SUB_MGMT_FEE_BPS`, `CLO_BENCHMARK_RATE_PCT` on CLO_TRANSACTION. `CLO_MARKET_STATUS`, `CLO_OFFER_PRICE`, `CLO_OFFER_SIZE` on SECURITY. Reference lists `CLO_MARKET_STATUS` and `MOODYS_DIVERSITY_TABLE`.
 - **Enrollment (seed):** every CLO fund of the sample client is enrolled in every CLO rule, the rule-library sample (`CLOS-FUND`) included. The rows are blank where the indenture holds the limit, and carry the rule's own number for the eligibility counts.
 - **Module (seed):** the `clo` surface and the three CLO record types join the Funds module, so a curated client with Funds can open the surface once its modules are saved again (the same pattern as `supabase/seed/performance_surface.sql`).
-- **Diversity test (migration `20261127130000_clo_diversity_term` and seed `supabase/seed/clo_diversity_rule.sql`):** the engine gains a DIVERSITY measure-line kind, read by one interpreter, `compliance.clo_diversity_rows`: par by obligor group, units of min(1, par / average obligor par), each industry's units through `MOODYS_DIVERSITY_TABLE`. `eval_clo_term` is patched in place, so whichever definition is live keeps every other branch. The rule `CLO_DIVERSITY` (collateral quality, minimum from `CLO_MIN_DIVERSITY_SCORE`) is seeded, and enrolled wherever the CLO WARF test is. The surface's own diversity calculation is gone; it reads the engine.
+- **Diversity test (migration `20261129140000_clo_diversity_term` and seed `supabase/seed/clo_diversity_rule.sql`):** the engine gains a DIVERSITY measure-line kind, read by one interpreter, `compliance.clo_diversity_rows`: par by obligor group, units of min(1, par / average obligor par), each industry's units through `MOODYS_DIVERSITY_TABLE`. `eval_clo_term` is patched in place, so whichever definition is live keeps every other branch. The rule `CLO_DIVERSITY` (collateral quality, minimum from `CLO_MIN_DIVERSITY_SCORE`) is seeded, and enrolled wherever the CLO WARF test is. The surface's own diversity calculation is gone; it reads the engine.
 - `performance-store.ts` now exports its shared read helpers (`walk`, `neighbours`, `values`, `defsFor`, `inChunks`), so the CLO store reuses them rather than copying them.
 
 ## Left out or changed
@@ -54,7 +54,7 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **The drift tab shows the open CLO only**, not every CLO at once: each CLO costs nine engine snapshots, about eight seconds. Switching CLO loads its history.
 - **Opportunities are capped at 40 offered loans per CLO** (60 at most through the query), because each is a pro forma.
 - **No write-back.** Indenture terms and note figures are read-only by decision 4.
-- **Sample data only.** The CLOs are seeded samples (`cloBookSample`). The migration and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27 (see `docs/MIGRATIONS.md`).
+- **Sample data only.** The CLOs are seeded samples (`cloBookSample`). `20261127120000` and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27, and `20261129140000` with `supabase/seed/clo_diversity_rule.sql` on 2026-11-29 (see `docs/MIGRATIONS.md`).
 
 ## Acceptance (2026-11-27, hosted, signed in, after the per-fund change)
 
