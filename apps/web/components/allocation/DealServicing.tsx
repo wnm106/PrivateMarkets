@@ -2,216 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { graphqlQuery } from '@/lib/graphql';
-import { attributeText } from '@/lib/experience';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { domainHref } from '@/lib/domain-routes';
 import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
-import { addMonths, heldShare, monthKey, projectSchedule, spreadFromPricing, type ScheduleDraw, type ScheduleMonth } from '@/lib/servicing-schedule';
+import { type ScheduleMonth } from '@/lib/servicing-schedule';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { loadCovenantReadings, loadServicing, servicingTab, servicingView, DRAW_STATUS, RATING, SERVICING_TAB, covenantStatus, cushion, formatDay, millions, multiple, percent, plainMillions, thousands, type BookRow, type Covenant, type CovenantReading, type Node, type Report, type Terms, type Tranche } from '@/lib/deal-tabs/servicing';
 
-/** What the Servicing tab is, for the assistant. The deal page publishes it before the tab has loaded. */
-export const SERVICING_TAB = {
-  label: 'Servicing',
-  purpose: 'How the facility runs after close: terms and coupon, draws on the unfunded commitments, covenants and reporting due.',
-};
-
-const COVENANT_TESTS = `
-  query DealCovenantTests($dealId: ID!, $asOfDate: Date) {
-    dealCovenantTests(dealId: $dealId, asOfDate: $asOfDate) {
-      covenantId value house houseName stale manualOverride
-      reported { sourceCode value }
-    }
-  }
-`;
-
-interface CovenantReading {
-  covenantId: string;
-  value: number | null;
-  house: number | null;
-  houseName: string | null;
-  stale: boolean;
-  manualOverride: boolean;
-  reported: Array<{ sourceCode: string; value: number | null }>;
-}
-
-const RATING: Record<string, string> = {
-  R1: '1 Exceptional',
-  R2: '2 Performing',
-  R3: '3 Watch',
-  R4: '4 Special mention',
-  R5: '5 Default',
-};
-
-const DRAW_TYPES = new Set(['DELAYED_DRAW', 'REVOLVER_DRAW']);
-
-const DRAW_STATUS: Record<string, string> = {
-  PROJECTED: 'Projected',
-  SCHEDULED: 'Scheduled',
-  PAID: 'Actual',
-};
-
-interface Rel {
-  parentEntityId?: string | null;
-  childEntityId?: string | null;
-  childEntityName?: string | null;
-  relationshipCode: string;
-}
-
-interface Node {
-  id: string;
-  entityName: string;
-  attributes: Record<string, unknown>;
-  parentRelationships?: Rel[];
-  childRelationships: Rel[];
-}
-
-interface Tranche {
-  id: string;
-  name: string;
-  size: number;
-  holdPct: number;
-  securityId?: string | null;
-  pricing?: string | null;
-  unfunded: boolean;
-  equityLinked?: boolean | null;
-}
-
-interface BookRow {
-  fundId: string;
-  fundName: string;
-  level: string;
-  cells: Array<{ trancheId: string; amount: number }>;
-}
-
-interface DrawRow {
-  id: string;
-  date: string;
-  purpose: string;
-  amount: number;
-  share: number;
-  status: string;
-  trancheId?: string;
-  trancheName: string;
-}
-
-interface Covenant {
-  id: string;
-  name: string;
-  direction: string;
-  level: number;
-  current: number;
-  unit: string;
-  firstTest: string;
-}
-
-interface Report {
-  id: string;
-  name: string;
-  due: string;
-}
-
-interface Terms {
-  indexRate: number;
-  undrawnFeeRate: number;
-  pikRate: number;
-  amortizationRate: number;
-  rating: string;
-  mark: number;
-  markDate: string;
-}
-
-const BOOK = `
-  query ServicingBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    draws: entities(filter: { domainCode: "AMORTIZATION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes parentRelationships { parentEntityId relationshipCode } } }
-    }
-    covenants: entities(filter: { domainCode: "DEAL_COVENANT", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "COVENANT_DEAL" } }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    reports: entities(filter: { domainCode: "REPORTING_OBLIGATION", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "REPORT_DEAL" } }, pagination: { first: 400 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    deal: entity(id: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { attributes }
-  }
-`;
-
-function text(raw: unknown): string {
-  return attributeText(raw).trim();
-}
-
-function amountOf(raw: unknown): number {
-  const value = Number(text(raw).replace(/[$,]/g, ''));
-  return Number.isFinite(value) ? value : 0;
-}
-
-function rateOf(raw: unknown): number {
-  return amountOf(raw) / 100;
-}
-
-function child(node: Node, code: string): Rel | undefined {
-  return node.childRelationships.find((rel) => rel.relationshipCode === code);
-}
-
-function dayStamp(iso: string): number {
-  const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
-  return Date.UTC(year || 1970, (month || 1) - 1, day || 1);
-}
-
-function formatDay(iso: string, withYear = false): string {
-  const stamp = dayStamp(iso);
-  return new Date(stamp).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: withYear ? 'numeric' : undefined,
-    timeZone: 'UTC',
-  });
-}
-
-function millions(amount: number, digits = 1): string {
-  const value = amount / 1_000_000;
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}M`;
-}
-
-function plainMillions(amount: number): string {
-  return (amount / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function thousands(amount: number | null, blankZero = false): string {
-  if (amount == null) return '—';
-  const rounded = Math.round(amount / 1000);
-  if (blankZero && rounded === 0) return '—';
-  const body = Math.abs(rounded).toLocaleString('en-US');
-  return rounded < 0 ? `(${body})` : body;
-}
-
-function percent(rate: number): string {
-  return `${(rate * 100).toFixed(2)}%`;
-}
-
-function multiple(value: number): string {
-  const textValue = value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-  return `${textValue}x`;
-}
-
-function cushion(direction: string, level: number, current: number): number {
-  if (direction === 'MAX') return level ? (level - current) / level : 0;
-  return current ? (current - level) / current : 0;
-}
-
-function covenantStatus(direction: string, level: number, current: number): 'Pass' | 'Watch' | 'Breach' {
-  const breached = direction === 'MAX' ? current > level : current < level;
-  if (breached) return 'Breach';
-  return cushion(direction, level, current) < 0.1 ? 'Watch' : 'Pass';
-}
-
-function held(rows: BookRow[], trancheId: string): number {
-  return rows
-    .filter((row) => row.level === 'PORTFOLIO')
-    .reduce((sum, row) => sum + (row.cells.find((cell) => cell.trancheId === trancheId)?.amount || 0), 0);
-}
+export { SERVICING_TAB };
 
 export function DealServicing({
   dealId,
@@ -242,189 +43,39 @@ export function DealServicing({
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const result = await graphqlQuery<{
-      draws: { edges: Array<{ node: Node }> };
-      covenants: { edges: Array<{ node: Node }> };
-      reports: { edges: Array<{ node: Node }> };
-      deal: { attributes: Record<string, unknown> } | null;
-    }>(BOOK, { dealId, asOfDate, knowledgeDate }, 'network-only', request.signal);
-    if (!request.current(result)) return;
-    if (result.error?.message) {
-      setError(result.error.message);
+    const result = await loadServicing(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    if (!request.current(result) || 'aborted' in result) return;
+    if ('error' in result) {
+      setError(result.error);
       setLoading(false);
       return;
     }
-    const attributes = result.data?.deal?.attributes || {};
-    setTerms({
-      indexRate: rateOf(attributes.SERVICING_INDEX_RATE),
-      undrawnFeeRate: rateOf(attributes.SERVICING_UNDRAWN_FEE_PCT),
-      pikRate: rateOf(attributes.SERVICING_PIK_RATE),
-      amortizationRate: rateOf(attributes.SERVICING_AMORTIZATION_PCT),
-      rating: text(attributes.SERVICING_RATING),
-      mark: amountOf(attributes.SERVICING_MARK),
-      markDate: text(attributes.SERVICING_MARK_DATE).slice(0, 10),
-    });
-    setDrawNodes((result.data?.draws.edges || []).map((edge) => edge.node));
-    // Only this deal's covenants and reports: the query reads the ones linked to it.
-    setCovenants((result.data?.covenants.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => child(node, 'COVENANT_DEAL')?.childEntityId === dealId)
-      .map((node): Covenant => ({
-        id: node.id,
-        name: node.entityName,
-        direction: text(node.attributes.COVENANT_DIRECTION),
-        level: amountOf(node.attributes.COVENANT_LEVEL),
-        current: amountOf(node.attributes.COVENANT_CURRENT),
-        unit: text(node.attributes.COVENANT_UNIT),
-        firstTest: text(node.attributes.COVENANT_FIRST_TEST).slice(0, 10),
-      })));
-    setReports((result.data?.reports.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => child(node, 'REPORT_DEAL')?.childEntityId === dealId)
-      .map((node): Report => ({
-        id: node.id,
-        name: node.entityName,
-        due: text(node.attributes.REPORT_DUE_DATE).slice(0, 10),
-      }))
-      .sort((a, b) => a.due.localeCompare(b.due)));
+    setTerms(result.value.terms);
+    setDrawNodes(result.value.drawNodes);
+    setCovenants(result.value.covenants);
+    setReports(result.value.reports);
     setLoading(false);
   }, [latest, asOfDate, dealId, knowledgeDate]);
 
   useEffect(() => { void load(); }, [load]);
 
-  // Our share of each draw comes from the grid, so an allocation edit reworks
-  // it here without reading the records again.
-  const draws = useMemo(() => {
-    const trancheBySecurity = new Map(tranches.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-    return drawNodes
-      .filter((node) => DRAW_TYPES.has(text(node.attributes.AMORT_TYPE)))
-      .map((node): DrawRow | null => {
-        const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId;
-        const tranche = securityId ? trancheBySecurity.get(securityId) : undefined;
-        if (!tranche) return null;
-        const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
-        return {
-          id: node.id,
-          date: text(node.attributes.AMORT_DATE).slice(0, 10),
-          purpose: node.entityName,
-          amount: facility,
-          share: heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)),
-          status: text(node.attributes.AMORT_STATUS) || 'PROJECTED',
-          trancheId: tranche.id,
-          trancheName: tranche.name,
-        };
-      })
-      .filter((row): row is DrawRow => Boolean(row))
-      .sort((a, b) => a.date.localeCompare(b.date));
-  }, [drawNodes, rows, tranches]);
-
   useEffect(() => {
     let live = true;
-    void graphqlQuery<{ dealCovenantTests: CovenantReading[] }, { dealId: string; asOfDate?: string }>(
-      COVENANT_TESTS,
-      { dealId, asOfDate: asOfDate || undefined },
-      'network-only',
-    ).then((result) => {
-      if (!live) return;
-      const next: Record<string, CovenantReading> = {};
-      for (const reading of result.data?.dealCovenantTests || []) next[reading.covenantId] = reading;
-      setReadings(next);
+    void loadCovenantReadings(pageRun(), { dealId, asOfDate }).then((next) => {
+      if (live) setReadings(next);
     });
     return () => { live = false; };
   }, [asOfDate, dealId]);
-
-  const debt = useMemo(
-    () => tranches.filter((tranche) => !tranche.equityLinked),
-    [tranches],
+  const view = useMemo(
+    () => servicingView({ drawNodes, terms, tranches, rows, closeDate, asOfDate, stage, trancheId }),
+    [drawNodes, terms, tranches, rows, closeDate, asOfDate, stage, trancheId],
   );
-  const selected = trancheId === 'ALL' ? debt : debt.filter((tranche) => tranche.id === trancheId);
-  const fundedTranches = selected.filter((tranche) => !tranche.unfunded);
-  const unfundedTranches = selected.filter((tranche) => tranche.unfunded);
-  const initialFunded = fundedTranches.reduce((sum, tranche) => sum + held(rows, tranche.id), 0);
-  const initialUnfunded = unfundedTranches.reduce((sum, tranche) => sum + held(rows, tranche.id), 0);
-  const spread = spreadFromPricing((fundedTranches[0] || selected[0])?.pricing);
-  const sizedDraws = draws.map((draw) => ({
-    ...draw,
-    our: draw.share,
-  }));
-  const viewDraws: ScheduleDraw[] = sizedDraws
-    .filter((draw) => !draw.trancheId || selected.some((tranche) => tranche.id === draw.trancheId))
-    .map((draw) => ({ date: draw.date, amount: draw.our, trancheId: draw.trancheId || '' }));
+  const { debt, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, sizedDraws, schedule, live, fundCount, drawnToDate, nextPayment, coupon, usage } = view;
 
-  const schedule = useMemo(() => {
-    if (!closeDate || !terms) return null;
-    return projectSchedule({
-      closeDate,
-      asOfDate,
-      funded: stage === 'CLOSED',
-      indexRate: terms.indexRate,
-      spread,
-      undrawnFeeRate: terms.undrawnFeeRate,
-      pikRate: terms.pikRate,
-      amortizationRate: terms.amortizationRate,
-      initialFunded,
-      initialUnfunded,
-      amortizeDraws: fundedTranches.length === 0 && unfundedTranches.length > 0,
-      draws: viewDraws,
-    });
-  }, [asOfDate, closeDate, fundedTranches.length, initialFunded, initialUnfunded, spread, stage, terms, unfundedTranches.length, viewDraws]);
-
-  const live = stage === 'CLOSED';
-  const fundCount = rows.filter((row) => row.level === 'PORTFOLIO' && debt.some((tranche) => !tranche.unfunded && (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0) > 0)).length;
-  const drawnToDate = sizedDraws.filter((draw) => draw.date && draw.date <= asOfDate).reduce((sum, draw) => sum + draw.our, 0);
-  const nextPayment = schedule?.payments.find((payment) => payment.date >= asOfDate) || schedule?.payments[0];
-  const coupon = (terms?.indexRate || 0) + spread;
-  const horizon = closeDate ? addMonths(closeDate, 12) : '';
-  const drawsInView = sizedDraws.filter((draw) => draw.date && horizon && draw.date <= horizon);
-  const usage = rows
-    .filter((row) => row.level === 'PORTFOLIO')
-    .map((row) => {
-      const funded = debt.filter((tranche) => !tranche.unfunded).reduce((sum, tranche) => sum + (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0), 0);
-      const unfunded = debt.filter((tranche) => tranche.unfunded).reduce((sum, tranche) => sum + (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0), 0);
-      const share = initialUnfunded > 0 ? unfunded / initialUnfunded : 0;
-      const upcoming = drawsInView.reduce((sum, draw) => sum + draw.our, 0) * share;
-      return { id: row.fundId, name: row.fundName, funded, unfunded, upcoming, remaining: Math.max(0, unfunded - upcoming) };
-    })
-    .filter((row) => row.funded > 0 || row.unfunded > 0);
-
-  usePublishTab('servicing', {
-    ...SERVICING_TAB,
-    howToRead: "Pro forma until the deal funds. funds shows funded and unfunded commitments per fund. draws are scheduled or actual, by status. covenants: calculated is the value under the deal's own definition, certificate is the borrower's reported figure, house is the same borrower under the house standard; status is Pass, Watch (inside a 10% cushion) or Breach.",
-    data: {
-      terms,
-      coupon,
-      drawnToDate,
-      nextPayment: nextPayment ? { date: nextPayment.date, total: nextPayment.total, interest: nextPayment.interest } : null,
-      funds: usage,
-      draws: sizedDraws.slice(0, 24).map((draw) => ({
-        date: draw.date,
-        purpose: draw.purpose,
-        amount: draw.amount,
-        status: draw.status,
-        tranche: draw.trancheName,
-      })),
-      covenants: covenants.map((row) => {
-        const reading = readings[row.id];
-        const certificate = reading?.reported.find((item) => item.sourceCode !== 'MANUAL');
-        return {
-          name: row.name,
-          direction: row.direction,
-          level: row.level,
-          calculated: row.current,
-          unit: row.unit,
-          firstTest: row.firstTest || null,
-          status: covenantStatus(row.direction, row.level, row.current),
-          cushion: Math.round(cushion(row.direction, row.level, row.current) * 100) / 100,
-          certificate: certificate?.value ?? null,
-          house: reading?.house ?? null,
-          houseDefinition: reading?.houseName ?? null,
-          needsRecalculating: Boolean(reading?.stale),
-          manualOverride: Boolean(reading?.manualOverride),
-        };
-      }),
-      reports: reports.map((row) => ({ name: row.name, due: row.due })),
-    },
-  });
+  usePublishTab('servicing', useMemo(
+    () => servicingTab({ view, terms, covenants, readings, reports }),
+    [view, terms, covenants, readings, reports],
+  ));
 
   const trancheRows = (list: typeof debt) => list.map((tranche) => ({
     label: tranche.name,

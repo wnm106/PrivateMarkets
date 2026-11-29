@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Context, DataLoaders } from '../context';
 import { surfaceResolvers } from '../resolvers/surface';
 import { loadFundSurface } from './fund-surface';
+import { callerContext, queryRunnerFor, type RunQuery } from './run-as-caller';
 import { FUND_TAB_INFO, fundTabs, type SurfaceTab } from './fund-surface-tabs';
 
 /**
@@ -23,6 +23,8 @@ export interface SurfaceReadRequest extends ReadDates {
   open: ReadonlySet<string>;
   /** The tab keys asked for, or null for every tab's headline. A tab whose load is heavy is read only when asked for. */
   requested: ReadonlySet<string> | null;
+  /** Runs a GraphQL query in-process as the caller, for a reader that loads what its page's queries load. */
+  run: RunQuery;
 }
 
 /** Builds every tab of one surface for one record. */
@@ -34,6 +36,12 @@ export interface ReadableSurface {
   /** Every tab the surface can have, for the tool's description. */
   tabs: Record<string, Omit<SurfaceTab, 'data'>>;
   read: SurfaceTabReader;
+  /**
+   * For a surface no surface rule opens a record on (a standalone surface such as /s/ocio): whether
+   * it shows this record. read_surface lists such a surface under alsoOn and reads it when asked
+   * for by `surface`. Keep it cheap: it runs for every read.
+   */
+  covers?: (supabase: SupabaseClient, entityId: string, run: RunQuery) => Promise<boolean>;
 }
 
 /**
@@ -70,19 +78,8 @@ export interface SurfaceRead {
   available?: Array<{ key: string; label: string; purpose: string }>;
   /** The tabs read, with their data. */
   tabs?: Record<string, SurfaceTab>;
-}
-
-/** The resolver context for a call made as `supabase`'s user. Surface resolution reads only the client and the user. */
-async function contextFor(supabase: SupabaseClient): Promise<Context> {
-  const { data } = await supabase.auth.getUser();
-  const user = data.user ? { id: data.user.id, email: data.user.email ?? '' } : null;
-  return {
-    supabase,
-    supabaseAdmin: null,
-    user,
-    requestId: 'read_surface',
-    loaders: {} as DataLoaders,
-  } as unknown as Context;
+  /** Standalone surfaces that also show this record, readable with `surface`. */
+  alsoOn?: Array<{ surface: string; name: string }>;
 }
 
 function wanted(requested: string[] | undefined, tabs: Record<string, SurfaceTab>): { keys: string[]; unknown: string[] } {
@@ -154,40 +151,71 @@ export function fitHeadlines(tabs: Record<string, SurfaceTab>, budget = RESULT_B
   return { tabs: out, headlined };
 }
 
+/** The readable surface a `surface` argument names, by code or by name. */
+function surfaceNamed(name: string): [string, ReadableSurface] | null {
+  const wantedName = name.trim().toLowerCase();
+  return Object.entries(READABLE).find(([code, surface]) => code.toLowerCase() === wantedName || surface.name.toLowerCase() === wantedName) ?? null;
+}
+
+/** The standalone surfaces that show this record, other than `except`. */
+async function surfacesCovering(supabase: SupabaseClient, entityId: string, run: RunQuery, except: string | null) {
+  const hits = await Promise.all(Object.entries(READABLE)
+    .filter(([code, surface]) => surface.covers && code !== except)
+    .map(async ([code, surface]) => ((await surface.covers!(supabase, entityId, run).catch(() => false)) ? { surface: code, name: surface.name } : null)));
+  return hits.filter((hit): hit is { surface: string; name: string } => hit != null);
+}
+
 export async function readEntitySurface(
   supabase: SupabaseClient,
-  input: { entityId: string; tabs?: string[] } & ReadDates,
+  input: { entityId: string; tabs?: string[]; surface?: string } & ReadDates,
 ): Promise<SurfaceRead> {
   const entityId = String(input.entityId || '').trim();
   if (!entityId) return { found: false, note: 'Give the record id (entityId). Find it with search_entities.' };
+  const run = queryRunnerFor(supabase);
 
-  const context = await contextFor(supabase);
+  const context = await callerContext(supabase);
   const resolution = await surfaceResolvers.Query.entitySurface(null, { entityId }, context);
-  if (!resolution) {
-    return { found: false, note: 'No surface is set up for this kind of record. Answer from its attributes and related records instead.' };
+
+  // A surface asked for by name: a standalone surface that shows this record.
+  let picked: [string, ReadableSurface] | null = null;
+  if (input.surface) {
+    picked = surfaceNamed(input.surface);
+    if (!picked || !picked[1].covers || !(await picked[1].covers(supabase, entityId, run).catch(() => false))) {
+      return { found: false, note: `${input.surface} does not show this record. Leave out surface to read the surface it opens on.` };
+    }
+  }
+  if (!picked && !resolution) {
+    const alsoOn = await surfacesCovering(supabase, entityId, run, null);
+    return alsoOn.length
+      ? { found: false, alsoOn, note: `No surface opens this record, but ${alsoOn.map((hit) => hit.name).join(' and ')} ${alsoOn.length === 1 ? 'shows' : 'show'} it. Read it with surface.` }
+      : { found: false, note: 'No surface is set up for this kind of record. Answer from its attributes and related records instead.' };
   }
 
-  // The surface the record opens on: a mounted surface the rules hand it to, when that one can be
-  // read here, else the surface the rules were read for.
-  const mounted = resolution.mountSurfaceCode ? READABLE[resolution.mountSurfaceCode] : undefined;
-  const readable = mounted ?? READABLE[resolution.surfaceCode];
-  const surfaceName = mounted?.name ?? resolution.surfaceName;
+  // The surface read: the one asked for; else a mounted surface the rules hand the record to,
+  // when that one can be read here; else the surface the rules were read for.
+  const mounted = !picked && resolution?.mountSurfaceCode ? READABLE[resolution.mountSurfaceCode] : undefined;
+  const readable = picked?.[1] ?? mounted ?? READABLE[resolution!.surfaceCode];
+  const readCode = picked?.[0] ?? (mounted ? resolution!.mountSurfaceCode : resolution!.surfaceCode);
+  const surfaceName = picked?.[1].name ?? mounted?.name ?? resolution!.surfaceName;
   if (!readable) {
     return {
       found: false,
-      surface: resolution.surfaceName,
-      subject: resolution.subjectName,
-      note: `The ${resolution.surfaceName} cannot be read here yet. Answer from the record's attributes and related records, and say the answer is not from the surface.`,
+      surface: resolution!.surfaceName,
+      subject: resolution!.subjectName,
+      note: `The ${resolution!.surfaceName} cannot be read here yet. Answer from the record's attributes and related records, and say the answer is not from the surface.`,
     };
   }
 
   const open = new Set(
-    resolution.pages
+    (picked ? [] : resolution!.pages)
       .filter((page: { status: string; panelKey?: string | null }) => page.status === 'RENDERED' && page.panelKey)
       .map((page: { panelKey?: string | null }) => page.panelKey as string),
   );
   const requested = input.tabs?.length ? new Set(wanted(input.tabs, Object.fromEntries(Object.entries(readable.tabs).map(([key, tab]) => [key, { ...tab, data: null }]))).keys) : null;
-  const all = await readable.read(supabase, entityId, { open, requested, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate });
+  const [all, alsoOn] = await Promise.all([
+    readable.read(supabase, entityId, { open, requested, run, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+    surfacesCovering(supabase, entityId, run, readCode),
+  ]);
   const { keys, unknown } = wanted(input.tabs, all);
 
   // Without named tabs, every tab, with the largest reduced to headline figures until the surface
@@ -198,8 +226,11 @@ export async function readEntitySurface(
   const fitted = whole ? { tabs: whole.tabs, rowLimit: null } : fitTabs(chosen);
 
   const notes = [
-    resolution.mountSurfaceCode && !mounted
+    !picked && resolution?.mountSurfaceCode && !mounted
       ? `In the app this record opens on another surface (${resolution.mountSurfaceCode}), which cannot be read here yet. These are the ${resolution.surfaceName}'s tabs for the same record.`
+      : null,
+    alsoOn.length
+      ? `The record is also shown on ${alsoOn.map((hit) => `${hit.name} (surface: "${hit.surface}")`).join(' and ')}. Read that with surface when the question is about what it shows.`
       : null,
     unknown.length ? `No tab named ${unknown.join(', ')}. The available tabs are listed.` : null,
     whole?.headlined.length
@@ -211,8 +242,9 @@ export async function readEntitySurface(
   return {
     found: true,
     surface: surfaceName,
-    subject: resolution.subjectName,
+    subject: resolution?.subjectName,
     ...(notes.length ? { note: notes.join(' ') } : {}),
+    ...(alsoOn.length ? { alsoOn } : {}),
     available: Object.entries(all).map(([key, tab]) => ({ key, label: tab.label, purpose: tab.purpose })),
     tabs: fitted.tabs,
   };

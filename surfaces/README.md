@@ -10,6 +10,7 @@ A surface is a custom screen built on the platform. Each lives in `surfaces/<cod
 - For a list of records, render `<host.Grid>`: the platform's AG Grid with sort, a filter under each header, a search box, and group rows whose totals cover only the rows the search and filters leave. Each column gives a `value` (sorted, filtered, searched) and a `cell` that draws the bound or derived value, so right-click still opens sources or how. `surfaces/fund-index` is the worked example. Do not hand-build a `<table>` for a list a person will want to search.
 - Styling comes from the host's global stylesheet and `@tapestrai/ui` (for example the `pipe-*` and `da-*` classes). A surface does not ship its own global CSS yet.
 - A surface with tabs must tell the assistant what every tab shows, open or not, with `host.usePublishTabs`. Follow `docs/SURFACE_TABS.md`.
+- The assistant must also be able to read the surface when its page is not open: register it as readable (step 5 of "Add a surface"). This applies to every new surface, new tab and change to a tab.
 - Tell the assistant which record is open with `host.usePublishFocus`, and pass null when none is.
 - Do not define routes, middleware, or auth. The host owns them.
 - Row-level security and tenancy enforce data isolation. Surface gating (`clients`, `requiredPermissions`) only controls who sees the screen.
@@ -74,6 +75,9 @@ surfaces/<code>/
 3. Write its `guide` in the manifest: what it is for, the steps for its common tasks with controls named as the surface labels them, and its terms. The Guide panel shows it and the assistant answers from it (`docs/APP_GUIDE.md`). The SDK type requires it.
 4. Restrict it with `clients: ['ACME']` in the manifest when it is client specific. The list holds for tenant admins too: they see the surface only while simulating one of those clients.
 5. Open `/s/<code>` locally against the seeded Supabase stack.
+6. Make it readable off its page. Keep `lib/publish.ts` and the loaders it uses free of React (loaders take the host and use `host.query`), then register it in `packages/mcp-server/src/tools/surface-tools.ts` with `registerReadableSurface`, reading through `serverHost`. If no surface rule opens a record on it, give it `covers()`. Add a case to `apps/web/lib/chat-evals/surface-routing-cases.ts` and run `npm run eval:surfaces`. See `docs/SURFACE_TABS.md`.
+
+Every later change to what a tab shows goes through the same `lib/publish.ts`, so the page and the assistant's reader change together. Never write a second copy of a tab's story for the reader.
 
 ## Working with a forward deployed engineer
 

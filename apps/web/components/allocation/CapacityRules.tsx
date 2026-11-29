@@ -3,22 +3,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { fundBans, isProhibition, standingsForFund, tightestRoom, type CapacityReading, type CapacityStanding } from '@/lib/capacity-view';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { formatReading, money } from '@/lib/deal-tabs/allocation';
+
+export { formatReading, money };
 
 function words(code: string): string {
   return code.toLowerCase().replace(/_/g, ' ');
 }
 
-export function formatReading(value: number | null | undefined, unit?: string | null): string {
-  if (value == null || Number.isNaN(value)) return '—';
-  if (unit === 'PERCENTAGE') return `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  if (unit === 'CURRENCY') return money(value);
-  if (unit === 'COUNT') return value.toLocaleString('en-US', { maximumFractionDigits: 0 });
-  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
-export function money(value: number): string {
-  return `$${(value / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
-}
 
 /** How a rule's reading for this fund is worked out: the evaluator's figure now, with this allocation, and the room. */
 function ruleHow(item: CapacityStanding, fundName: string, shown: string): Derivation {

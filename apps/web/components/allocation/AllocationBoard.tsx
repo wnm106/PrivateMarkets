@@ -7,10 +7,11 @@ import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/gra
 import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
 import { IcMemo, MEMO_TAB } from './IcMemo';
-import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, proFormaStory, resultKey, useDealComplianceScore } from './DealCompliance';
+import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, useDealComplianceScore } from './DealCompliance';
 import { DealHypoPanel, HYPO_HOW_TO_READ, hypoTabData, useDealHypo } from './DealHypo';
-import { CapacityRules, formatReading } from './CapacityRules';
-import { fundBans, standingsForFund, tightestRoom, type CapacityReading } from '@/lib/capacity-view';
+import { CapacityRules } from './CapacityRules';
+import { type CapacityReading } from '@/lib/capacity-view';
+import { allocationTab, headroomRulesOf, heldByHeadroom, PREVIEW, sizedKeys, type Adjustment, type Cell, type Preview, type Row, type Tranche } from '@/lib/deal-tabs/allocation';
 import { DealSyndicate, SYNDICATE_TAB } from './DealSyndicate';
 import { CLOSING_TAB, DealClosing } from './DealClosing';
 import { DealServicing, SERVICING_TAB } from './DealServicing';
@@ -51,10 +52,6 @@ export function allocationFigures(preview: { allocated: number; unallocated: num
 }
 import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
 
-/** Keys of the rules a fund's capacity list shows, so the pro forma does not list them twice. */
-function sizedKeys(fundId: string, readings: CapacityReading[], rows: Parameters<typeof standingsForFund>[2]): Set<string> {
-  return new Set(standingsForFund(fundId, readings, rows).map((item) => resultKey(item.reading.fundId, item.reading.ruleCode, item.reading.groupValue)));
-}
 
 /** Each deal tab the page can show, as the assistant is told of it before it loads. */
 const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
@@ -126,110 +123,6 @@ const COLOR: Record<string, string> = {
   WARRANT: '#7452A6',
   PREFERRED_EQUITY: '#9A5B2E',
 };
-
-interface Cell {
-  trancheId: string;
-  eligible: boolean;
-  amount: number;
-  systemAmount: number;
-  capReason?: string | null;
-  imbalance?: boolean;
-  exclusionKind?: string | null;
-  exclusionText?: string | null;
-  overridden: boolean;
-  reasonCode?: string | null;
-}
-
-interface Row {
-  fundId: string;
-  fundName: string;
-  parentFundId?: string | null;
-  level: string;
-  availableCapital: number;
-  nav: number;
-  total: number;
-  cash?: number;
-  undrawn?: number;
-  line?: number;
-  reserve?: number;
-  issuerLimit?: number | null;
-  sponsorLimit?: number | null;
-  unfundedLimit?: number | null;
-  cells: Cell[];
-}
-
-interface Tranche {
-  id: string;
-  name: string;
-  label?: string | null;
-  size: number;
-  holdPct: number;
-  targetAmount: number;
-  allocated: number;
-  unfunded: boolean;
-  instrumentType: string;
-  rank?: number | null;
-  pricing?: string | null;
-  callProtection?: string | null;
-  equityLinked?: boolean | null;
-  coverage?: string | null;
-  tickingFee?: string | null;
-  status?: string | null;
-  securityId?: string | null;
-}
-
-interface Adjustment {
-  fundId: string;
-  trancheId: string;
-  type: string;
-  amount?: number | null;
-  reason?: string | null;
-  note?: string | null;
-  /** A saved position shown as it was saved. It is not an override: re-running or any edit releases it. */
-  saved?: boolean;
-}
-
-interface Preview {
-  dealName: string;
-  description?: string | null;
-  stage?: string | null;
-  strategy?: string | null;
-  borrower?: string | null;
-  borrowerId?: string | null;
-  sponsor?: string | null;
-  sponsorId?: string | null;
-  pricing?: string | null;
-  oid?: string | null;
-  leverage?: string | null;
-  maturity?: string | null;
-  closeDate?: string | null;
-  facilitySize: number;
-  targetHold: number;
-  allocated: number;
-  unallocated: number;
-  tranches: Tranche[];
-  rows: Row[];
-  adjustments: Adjustment[];
-  capacities: CapacityReading[];
-  errors: Array<{ message: string }>;
-}
-
-const PREVIEW = `
-  query PreviewAllocation($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
-    previewAllocation(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
-      dealName description stage strategy borrower borrowerId sponsor sponsorId pricing oid leverage maturity closeDate
-      facilitySize targetHold allocated unallocated
-      tranches { id name label size holdPct targetAmount allocated unfunded instrumentType rank pricing callProtection equityLinked coverage tickingFee status securityId }
-      rows {
-        fundId fundName parentFundId level availableCapital nav total cash undrawn line reserve issuerLimit sponsorLimit unfundedLimit
-        cells { trancheId eligible amount systemAmount capReason imbalance exclusionKind exclusionText overridden reasonCode }
-      }
-      adjustments { fundId trancheId type amount reason note saved }
-      capacities { fundId ruleCode ruleName groupValue groupLabel limitDirection trancheIds room numerator denominator hardLimit softLimit resultUnit denominatorGrows }
-      errors { message }
-    }
-  }
-`;
 
 const COMMIT = `
   mutation CommitAllocation($dealId: ID!, $asOfDate: Date, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
@@ -409,8 +302,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const hypo = useDealHypo({ dealId, asOfDate, holds, adjustments });
   // A cell the engine stopped at a compliance limit names that rule in capReason.
   // Any other cap (available capital) is not compliance headroom.
-  const headroomRules = useMemo(() => new Set((preview?.capacities || []).map((reading) => reading.ruleName)), [preview]);
-  const heldBy = (cell: Cell) => (!cell.overridden && cell.capReason && headroomRules.has(cell.capReason) ? cell.capReason : null);
+  const headroomRules = useMemo(() => headroomRulesOf(preview), [preview]);
+  const heldBy = (cell: Cell) => heldByHeadroom(headroomRules, cell);
   const complianceFunds = useMemo(() => (preview?.rows || []).map((row) => ({
     fundId: row.fundId,
     fundName: row.fundName,
@@ -691,90 +584,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       unallocated: preview?.unallocated ?? null,
     },
   });
-  usePublishTab('capital', {
-    label: 'Allocation',
-    purpose: 'How the deal\'s hold is allocated across our funds, by tranche: the allocation grid, liquidity and the portfolio detail.',
-    howToRead: 'This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A tranche cell with heldByHeadroom is shown highlighted: the engine stopped that amount at the room left under the named compliance rule; capReason without heldByHeadroom is another cap, such as available capital. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run.',
-    data: preview ? {
-    certification: scope.certification
-      ? {
-        certifiedBy: scope.certification.certifiedBy, certifiedAt: scope.certification.certifiedAt,
-        asOfDate: scope.certification.asOfDate, knowledgeAt: scope.certification.knowledgeAt, version: scope.certification.version,
-        showing: scope.pinned ? 'the certified allocation, as known at knowledgeAt' : 'current data, not the certified allocation',
-      }
-      : null,
-    tranches: tranches.map((tranche) => ({
-      name: tranche.name,
-      size: tranche.size,
-      holdPct: holds[tranche.id] ?? tranche.holdPct,
-      targetAmount: tranche.targetAmount,
-      allocated: tranche.allocated,
-      unfunded: tranche.unfunded,
-      pricing: tranche.pricing || null,
-    })),
-    portfolios: preview.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => {
-      const cells = (item: typeof row) => item.cells.map((cell) => ({
-        trancheId: cell.trancheId,
-        eligible: cell.eligible,
-        amount: cell.amount,
-        capReason: cell.capReason || null,
-        heldByHeadroom: heldBy(cell),
-        exclusion: cell.eligible ? null : cell.exclusionText || cell.exclusionKind || null,
-      }));
-      const rules = (fundId: string) => standingsForFund(fundId, preview.capacities || [], preview.rows).slice(0, 12).map((item) => ({
-        rule: item.reading.ruleName,
-        group: item.reading.groupValue || null,
-        heldBy: item.ownerId ? preview.rows.find((other) => other.fundId === item.ownerId)?.fundName || null : null,
-        now: formatReading(item.current, item.reading.resultUnit),
-        withDeal: formatReading(item.proForma, item.reading.resultUnit),
-        limit: formatReading(item.reading.hardLimit, item.reading.resultUnit),
-        room: item.reading.room,
-        allocatedHere: item.used,
-        status: item.label,
-        subPortfolioOnly: item.sleeveOnly,
-      }));
-      const tightest = (fundId: string) => {
-        const standings = standingsForFund(fundId, preview.capacities || [], preview.rows);
-        const top = tightestRoom(standings, tranches.map((tranche) => tranche.id));
-        return {
-          roomBeforeAllocation: top ? top.room : null,
-          allocatedHere: top ? top.used : null,
-          leftAfterAllocation: top ? top.left : null,
-          rule: top?.standing.reading.ruleName || null,
-          group: top?.standing.reading.groupValue || null,
-          heldBy: top?.standing.ownerId ? preview.rows.find((other) => other.fundId === top.standing.ownerId)?.fundName || null : null,
-          countsOnly: top?.partialTrancheIds ? top.partialTrancheIds.map((id) => tranches.find((tranche) => tranche.id === id)?.name || id) : null,
-          trancheCaps: (top?.trancheCaps || []).map((cap) => ({
-            tranches: (cap.partialTrancheIds || []).map((id) => tranches.find((tranche) => tranche.id === id)?.name || id),
-            atMost: cap.room,
-            allocatedHere: cap.used,
-            left: cap.left,
-            rule: cap.standing.reading.ruleName,
-          })),
-          notPermitted: fundBans(standings).map((item) => item.reading.groupValue || item.reading.ruleName),
-        };
-      };
-      return {
-        portfolio: row.fundName,
-        availableCapital: row.availableCapital,
-        total: row.total,
-        tightestHeadroom: tightest(row.fundId),
-        complianceRules: rules(row.fundId),
-        proForma: proFormaStory(row.fundId, complianceFunds, complianceScore.board, sizedKeys(row.fundId, preview.capacities || [], preview.rows)),
-        tranches: cells(row),
-        subPortfolios: preview.rows.filter((item) => item.parentFundId === row.fundId).map((item) => ({
-          subPortfolio: item.fundName,
-          availableCapital: item.availableCapital,
-          total: item.total,
-          tightestHeadroom: tightest(item.fundId),
-          complianceRules: rules(item.fundId),
-          proForma: proFormaStory(item.fundId, complianceFunds, complianceScore.board, sizedKeys(item.fundId, preview.capacities || [], preview.rows)),
-          tranches: cells(item),
-        })),
-      };
-    }),
-    } : null,
-  });
+  usePublishTab('capital', useMemo(
+    () => allocationTab({ preview, holds, board: complianceScore.board, funds: complianceFunds, certification: scope.certification, pinned: scope.pinned }),
+    [preview, holds, complianceScore.board, complianceFunds, scope.certification, scope.pinned],
+  ));
   const dealBind = (code: string, name: string) => attrBind(dealId, 'DEAL', code, name, title);
   const trancheBind = (tranche: Tranche, code: string, name: string) => attrBind(tranche.id, 'DEAL_TRANCHE', code, name, tranche.name);
   const holdOf = (tranche: Tranche) => holds[tranche.id] ?? tranche.holdPct;

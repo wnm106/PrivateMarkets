@@ -1,9 +1,21 @@
+// The deal page's tabs, registered before read_surface's description lists what can be read.
+// Its tab modules live with the page (apps/web/lib/deal-tabs) and have no React, so they load here too.
+import '../../../../apps/web/lib/deal-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
 import { loadEntitiesOfDomain } from '@tapestrai/graphql/src/lib/fund-surface';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
+import type { SurfaceHost } from '@tapestrai/surface-sdk';
+import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
+import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
+import { ATTR as OCIO_ATTR, loadOcio, text as ocioText } from '../../../../surfaces/ocio/src/lib/data';
+import { loadRuleMeta, loadSnapshots, rulesFromSnapshot } from '../../../../surfaces/ocio/src/lib/compliance';
+import { buildTrees } from '../../../../surfaces/ocio/src/lib/tree';
+import { summarize } from '../../../../surfaces/ocio/src/lib/summary';
+import { parseDay } from '../../../../surfaces/ocio/src/lib/format';
+import { buildTabs as buildOcioTabs, TAB_INFO as OCIO_TAB_INFO } from '../../../../surfaces/ocio/src/lib/publish';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -48,10 +60,66 @@ registerReadableSurface(cloManifest.code, {
  * tabs show. Questions about one record start here, not from its raw attributes.
  */
 
+/**
+ * A surface host on the server, for a surface's own loaders: its queries run in-process as the
+ * caller, at the user's dates. It cannot write: mutate refuses, so a loader that would write fails
+ * instead of changing anything. It has no page, so the page-only members are inert.
+ */
+function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeDate?: string | null }): SurfaceHost {
+  return {
+    subject: null,
+    clientCode: null,
+    permissions: [],
+    asOfDate: dates.asOfDate || new Date().toISOString().slice(0, 10),
+    knowledgeDate: dates.knowledgeDate || '',
+    basePath: '',
+    navigate: () => undefined,
+    useQueryParam: () => [null, () => undefined],
+    query: (document: string, variables?: Record<string, unknown>) => run(document, variables),
+    mutate: async () => ({ error: { message: 'The surface reader does not write.' } }),
+    href: (path: string) => path,
+    useCrumbs: () => undefined,
+    inspectAttribute: () => undefined,
+    inspectDerived: () => undefined,
+  } as unknown as SurfaceHost;
+}
+
+/**
+ * The Mandate Target Manager (/s/ocio), read on the server. No surface rule opens a fund on it: it
+ * shows a client program or mandate sleeve, a fund with a target percent basis. Its tabs are built
+ * by the surface's own builder from its own loaders, run through a server host: the OCIO book, then
+ * the compliance engine's snapshot of every sleeve, as the page loads them.
+ */
+registerReadableSurface(ocioManifest.code, {
+  name: ocioManifest.title,
+  tabs: OCIO_TAB_INFO,
+  covers: async (_supabase, entityId, run) => {
+    const result = await run<{ entity: { attributes: Record<string, unknown> } | null }>(
+      'query OcioCovers($id: ID!) { entity(id: $id) { attributes } }', { id: entityId },
+    );
+    return ocioText(result.data?.entity?.attributes || {}, OCIO_ATTR.basis) != null;
+  },
+  read: async (_supabase, fundId, { run, asOfDate, knowledgeDate }) => {
+    const host = serverHost(run, { asOfDate, knowledgeDate });
+    const loaded = await loadOcio(host);
+    if (loaded.error || !loaded.data) throw new Error(loaded.error || 'The OCIO book came back empty.');
+    const data = loaded.data;
+    const trees = buildTrees(data.taxonomy);
+    const sleeves = data.funds.filter((fund) => fund.kind === 'sleeve').map((fund) => fund.id);
+    const [meta, snaps] = await Promise.all([loadRuleMeta(host), loadSnapshots(host, sleeves)]);
+    // Only sleeves that were scored get a result; the rest are not scored, as on the page.
+    const rules = Object.fromEntries(sleeves.filter((id) => !snaps.errors[id]).map((id) => [id, rulesFromSnapshot(snaps.lines[id] || [], meta)]));
+    const asOf = parseDay(host.asOfDate) ?? new Date();
+    const summaries = data.funds.map((fund) => summarize(fund, data, trees, asOf, rules));
+    const open = summaries.find((summary) => summary.fund.id === fundId) || null;
+    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true });
+  },
+});
+
 const readSurface: ToolDefinition = {
   name: 'read_surface',
   description:
-    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A result with found: false says what to do instead.\nTabs that can be read:\n" +
+    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A result with alsoOn names other surfaces that show the record (a client program on the Mandate Target Manager, say): read one with `surface` when the question is about what it shows. A result with found: false says what to do instead.\nTabs that can be read:\n" +
     readableSurfaceIndex(),
   category: 'domain-read',
   effect: 'read',
@@ -59,6 +127,10 @@ const readSurface: ToolDefinition = {
     type: 'object',
     properties: {
       entityId: { type: 'string', description: 'The record id, from search_entities.' },
+      surface: {
+        type: 'string',
+        description: 'A surface that also shows the record, as an earlier read listed it under alsoOn (such as "ocio"). Leave out to read the surface the record opens on.',
+      },
       tabs: {
         type: 'array',
         items: { type: 'string' },
@@ -73,6 +145,7 @@ const readSurface: ToolDefinition = {
     readEntitySurface(supabase, {
       entityId: String(args.entityId || ''),
       tabs: Array.isArray(args.tabs) ? args.tabs.map(String) : undefined,
+      surface: args.surface ? String(args.surface) : undefined,
       asOfDate: args.asOfDate ? String(args.asOfDate) : null,
       knowledgeDate: args.knowledgeDate ? String(args.knowledgeDate) : null,
     }),
