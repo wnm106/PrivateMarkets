@@ -3784,6 +3784,8 @@ type Query {
   responsibleForEntity(entityId: ID!, activity: String): [ResponsiblePerson!]!
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
   agents(clientId: ID): [Agent!]!
+  """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
+  agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -4270,6 +4272,10 @@ type Mutation {
   """Creates or changes a named agent. A shared agent (no client) needs a tenant admin; a client's needs agent.manage."""
   saveAgent(input: SaveAgentInput!): SaveAgentResult!
   deleteAgent(id: ID!): MutationResult!
+  """Lets an agent's changes skip review in one client when it has earned them. Approvals are made in the caller's name."""
+  grantAgentAutonomy(input: GrantAgentAutonomyInput!): AgentAutonomyResult!
+  """Ends an agent's autonomy in one client. Any reviewer can."""
+  revokeAgentAutonomy(clientId: ID!, agentCode: String!, reason: String): AgentAutonomyResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
@@ -6216,6 +6222,103 @@ input SaveAgentInput {
 
 type SaveAgentResult {
   agent: Agent
+  errors: [MutationError!]!
+}
+
+"""How people decided one agent's changes made with one tool."""
+type AgentToolRecord {
+  tool: String!
+  """Changes people decided. Changes a grant approved are not counted."""
+  decided: Int!
+  """Approved as the agent proposed them."""
+  approved: Int!
+  """Approved after the reviewer changed what they set."""
+  edited: Int!
+  rejected: Int!
+  """Approved by the agent's autonomy grant, without a person."""
+  byGrant: Int!
+  """approved / decided, from 0 to 1. Null when nothing was decided."""
+  approvalRate: Float
+  lastRejectedAt: DateTime
+  """Whether a confident change with this tool meets the grant's thresholds (or the defaults: 20 decided, 95% approved as proposed, 90 days)."""
+  earned: Boolean!
+  """Why it is or is not earned, in a sentence."""
+  earnedReason: String
+}
+
+type AgentTrackTotals {
+  decided: Int!
+  approved: Int!
+  edited: Int!
+  rejected: Int!
+  byGrant: Int!
+  reviews: Int!
+}
+
+"""A change people rejected or corrected. The agent is told about these before its next run."""
+type AgentCorrection {
+  reviewId: ID!
+  runId: ID!
+  decidedAt: DateTime
+  tool: String!
+  target: String!
+  summary: String!
+  """EDITED or REJECTED."""
+  outcome: String!
+  note: String
+  decidedByName: String
+}
+
+type AgentAutonomyGrant {
+  id: ID!
+  clientId: ID!
+  agentCode: String!
+  """The kinds of change the agent may make without a person, by tool."""
+  toolNames: [String!]!
+  minDecisions: Int!
+  minApprovalRate: Float!
+  windowDays: Int!
+  """The most changes one review may hold and still be approved by the grant."""
+  maxChanges: Int!
+  note: String
+  grantedBy: ID!
+  grantedByName: String
+  grantedAt: DateTime!
+  revokedAt: DateTime
+  revokeReason: String
+  """Why the grant approves nothing right now, such as its maker losing a permission. Null when it can."""
+  blocker: String
+}
+
+type AgentTrackRecord {
+  clientId: ID!
+  agentCode: String!
+  days: Int!
+  tools: [AgentToolRecord!]!
+  totals: AgentTrackTotals!
+  recentCorrections: [AgentCorrection!]!
+  grant: AgentAutonomyGrant
+  """Whether the caller may grant autonomy here: they manage agents, review, and change records."""
+  canGrant: Boolean!
+}
+
+input GrantAgentAutonomyInput {
+  clientId: ID!
+  agentCode: String!
+  toolNames: [String!]!
+  """Default 20."""
+  minDecisions: Int
+  """From 0.5 to 1. Default 0.95."""
+  minApprovalRate: Float
+  """Default 90."""
+  windowDays: Int
+  """Default 25."""
+  maxChanges: Int
+  note: String
+}
+
+type AgentAutonomyResult {
+  grant: AgentAutonomyGrant
   errors: [MutationError!]!
 }
 

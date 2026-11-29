@@ -12549,3 +12549,36 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   .cd-watch li { grid-template-columns: 1fr; }
   .cd-watch-fig { text-align: left; }
 }
+
+/* Agent track record and autonomy (components/agents/AgentTrackRecordPanel.tsx). Nothing here is below 12px. */
+.atr-panel { display: grid; gap: 14px; padding: 14px 16px; margin: 4px 0 12px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.atr-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.atr-title { font-weight: 600; color: var(--ink); }
+.atr-subtitle { font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
+.atr-line { color: var(--ink-2); margin-top: 2px; }
+.atr-window { display: flex; gap: 8px; align-items: center; }
+.atr-hint { color: var(--ink-3); font-size: 12px; }
+.atr-error { color: var(--red); font-size: 13px; }
+.atr-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.atr-table th { text-align: left; color: var(--ink-3); font-size: 12px; font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.atr-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+.atr-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.atr-panel .mono { font-family: var(--font-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.atr-earned, .atr-granted, .atr-rejected, .atr-edited { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; margin-right: 4px; }
+.atr-earned { background: var(--badge-ok-bg); color: var(--badge-ok-fg); }
+.atr-granted { background: var(--badge-info-bg); color: var(--badge-info-fg); }
+.atr-rejected { background: var(--badge-bad-bg); color: var(--badge-bad-fg); }
+.atr-edited { background: var(--badge-warn-bg); color: var(--badge-warn-fg); }
+.atr-section { display: grid; gap: 6px; }
+.atr-corrections { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.atr-note { color: var(--ink-2); margin: 2px 0 0 4px; font-style: italic; }
+.atr-grant { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.atr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.atr-form { display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; }
+.atr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.atr-field { display: grid; gap: 4px; }
+.atr-label { font-size: 12px; color: var(--ink-2); }
+.atr-chips { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.atr-check { display: flex; gap: 6px; align-items: center; }
+.atr-panel .btn { font-size: 12px; }
+.atr-table td.mono { white-space: nowrap; overflow-wrap: normal; }

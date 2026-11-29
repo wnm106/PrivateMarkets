@@ -51,6 +51,13 @@ export interface Proposal {
   items: ProposalItem[];
   /** What the agent asked the reviewer to look at beside the changes. See workflow-views.ts. */
   views?: ProposalView[];
+  /** The named agent the proposal came from. */
+  agent?: { code: string; name: string };
+  /**
+   * When the agent holds an autonomy grant: by change id, whether the grant
+   * covers the change and why. Decided by workflow_worker_review_autonomy.
+   */
+  autonomy?: Record<string, { eligible: boolean; reason: string }>;
 }
 
 function text(value: unknown, fallback = ''): string {

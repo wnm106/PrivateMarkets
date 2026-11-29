@@ -10,7 +10,7 @@ Three kinds of step, drawn in three colours everywhere a workflow is shown:
 | Agent | Agent | A model reads with the tools the step lists and proposes changes. It has no tool that changes data |
 | Human | Human review, Ask for information, Stage | The run stops until a person approves what was proposed, answers a form, or works through a screen |
 
-The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
+The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** A person can let an agent's proven kinds of change stand in for their own approval; the review is then approved in that person's name, and they remain answerable for it. See [Autonomy](#autonomy). The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
 
 ## Parts
 
@@ -28,6 +28,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
+| Track record and autonomy | `supabase/migrations/20261129120000_agent_track_record_and_autonomy.sql`, `apps/web/components/agents/AgentTrackRecordPanel.tsx` | How people decided each agent's changes, what reviewers corrected (told to the agent), and the autonomy an agent earns. See [What an agent learns, and the autonomy it earns](#what-an-agent-learns-and-the-autonomy-it-earns) |
 | Tables and functions | `supabase/migrations/20261116120000_workflows.sql` | `ops.workflows`, `workflow_versions`, `workflow_runs`, `workflow_steps`, `workflow_events`, `workflow_reviews`, reached only through the `workflow_*` functions |
 | Record filters | `packages/graphql/src/lib/workflow-filters.ts`, `packages/mcp-server/src/tools/selection-tools.ts` | The filters a run is started with, and the step that turns them into the records it works on |
 | Blocks | `packages/graphql/src/lib/workflow-blocks.ts` | Steps that belong together, added to a workflow as one: the file import |
@@ -229,6 +230,60 @@ They are applied in that order. If the first fails, the second is not attempted.
 - The agent is told to add sparingly, and never to fit one odd record.
 
 The agent needs `get_attribute_list_values` among its tools to read a list, and `add_attribute_list_value` among the changes it can propose to add to one. The check itself runs either way.
+
+## What an agent learns, and the autonomy it earns
+
+A named agent's work is judged by the people who review it, and that judgement is kept. Three things are read from the reviews themselves; nothing new is recorded to build them.
+
+### Track record
+
+For one agent in one client, every change it proposed and how a person decided it, counted by tool:
+
+| Outcome | Means |
+|---|---|
+| Approved as proposed | Approved with the settings the agent gave. Answers to its questions do not count as an edit |
+| Edited | Approved after the reviewer changed what the change sets |
+| Rejected | Rejected, or in a review that was rejected |
+
+The approval rate is approved as proposed over decided. An edit counts against it: the agent was not right. Changes approved by an autonomy grant are counted apart and never count toward the rate, so autonomy is earned from people only.
+
+It is on **Admin → Agents → Track record**, over 30, 90 or 365 days, with the latest changes people rejected or edited and their notes. The assistant reads the same with `get_agent_track_record`. The counting is `ops.agent_decided_changes` and `ops.agent_tool_record`; `public.agent_track_record` returns it.
+
+### What reviewers corrected, told to the agent
+
+Before a named agent starts, the worker reads up to 12 changes reviewers rejected or edited for it in the last 180 days, those on the run's own records first (`workflow_worker_agent_precedents`). They go into the agent's first message under "What reviewers decided before", with the reviewer's note, as records of past decisions and not instructions. The agent is told not to propose the same change on the same grounds again, and to lower its confidence and say what is different if it still believes one is right. The run's history records `agent.precedents` with how many it was told.
+
+This is how a note such as "Maturity comes from the agent bank notice, not the credit agreement" reaches the next run without anyone editing the charter. If a correction keeps coming up, put it in the charter.
+
+### Autonomy
+
+A person can grant an agent autonomy in their client: its changes of the kinds the grant names go ahead without waiting for a review, once it has earned them. Set it on the agent's track record.
+
+A review is approved by the grant only when every change in it qualifies, and the review allows it. A change qualifies when:
+
+- its tool is one the grant names, and it does not delete (a grant cannot name a `delete_` tool);
+- the agent rated it HIGH, did not flag it for a closer look, and left no question for the reviewer;
+- over the grant's window (default 90 days) the agent has at least the grant's number of decided changes with that tool (default 20), and at least the grant's share of them approved as proposed (default 95%).
+
+And the review allows it when:
+
+- the review step needs one approval;
+- the review step has not unticked "Let an agent's earned autonomy approve this review" (`allowAutonomy: false`);
+- it holds no more changes than the grant allows in one review (default 25);
+- the person who made the grant still holds `workflow.review` and `entity.write`, and, when the step keeps the starter apart, did not start the run.
+
+Then the review is recorded as approved in the grantor's name, with `decision.autonomy` naming the grant and each change's verdict, and the run logs `review.autonomous`. The apply step checks the grantor again before each change, as for any approver, and signs it "Approved by … in workflow run …". The review page says it was approved without waiting.
+
+When a grant exists and the proposal does not qualify, the review opens for people as usual. Each change carries its verdict and the reason (for example "The agent was not confident" or "Only 12 decided create_entity changes in 90 days; the grant needs 20"), shown under **Autonomy** when the change is opened, and the run logs `review.autonomy_declined` with the reason.
+
+Which changes qualify is decided in one place, `ops.agent_autonomy_verdict`, called by `workflow_worker_review_autonomy`. The page shows what the database says; it does not work it out again.
+
+| Who | May |
+|---|---|
+| Someone with `agent.manage`, `workflow.review` and `entity.write` in the client | Grant or change autonomy. The grant's approvals are made in their name |
+| Anyone with `workflow.review` or `agent.manage` there | Revoke it. Stopping never needs more trust than starting |
+
+A change to a grant revokes the old one and makes a new one, so the history of who allowed what, and when, is kept in `ops.agent_autonomy_grants`.
 
 ## Reading a whole file
 
@@ -771,6 +826,9 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - Checking the notes against the reconciliation after a reviewer rejects a change. The stored outcome line is the check.
 - Choosing an escalation role that does not grant `workflow.review`. The editor offers only roles that do, though the database accepts any.
 - Approvals in a set order (first a preparer, then a checker). Approvals are counted, in any order.
+- Autonomy for part of a review. A grant approves a whole review or none of it; the changes it would have covered are marked, and a person still decides them.
+- Suspending a grant on its own when an agent's rate drops. The rate is read afresh at every review, so a falling rate stops approvals, but the grant stays and nobody is told.
+- A track record for agent steps that name no agent. Only a named agent's proposals say whose they are.
 - A form field that is a file upload.
 - Promoting a workflow between environments in one step. Export and Import move it as a file.
 - The demo briefs (morning quality, Halyard single-name, Brightwater close, Harbor NAV, CLO coverage, Halyard cash) only report. They are published for one client by `scripts/publish-bill-demo-workflows.mts`.

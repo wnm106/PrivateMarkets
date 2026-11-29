@@ -496,6 +496,13 @@ export function NodeInspector({ graph, node, tools, problems, readOnly, clientId
             <input type="checkbox" style={{ marginTop: 2 }} checked={config.separateReviewer !== false} onChange={(event) => set({ separateReviewer: event.target.checked })} />
             <span>The person who started the run cannot review it. For a scheduled run, that is whoever created the schedule.</span>
           </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12 }}>
+            <input type="checkbox" style={{ marginTop: 2 }} checked={config.allowAutonomy !== false} onChange={(event) => set({ allowAutonomy: event.target.checked })} />
+            <span>
+              Let an agent&rsquo;s earned autonomy approve this review. When the agent holds a grant (Admin, Agents) and every change is one it has earned, the review is
+              approved in the grantor&rsquo;s name without waiting. Untick to keep every change with a person.
+            </span>
+          </label>
           <Field name="Hours to review" help="Shown as due, then overdue. When it passes, the reviewers are told once. Nothing is decided. Leave blank for no due date.">
             <input
               className="text-input"
