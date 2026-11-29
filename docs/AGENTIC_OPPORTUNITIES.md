@@ -63,4 +63,70 @@ Each item names what exists to build on. The first three would most change what 
 
 ## 4. UX critique
 
-See section 5. It was reviewed from the code, since the running stack (Supabase, the GraphQL worker) is not available in this session.
+Reviewed from the code; the running stack (Supabase, the GraphQL worker) was not available in this session. Paths are under `apps/web`. Claims were checked against the code.
+
+### What works
+
+- **The run's step pane is honest.** It shows what each step read, proposed and changed, and who did what (`components/workflows/StepPane.tsx`).
+- **Held writes are safe.** Nothing outside the platform changes without a press of Confirm.
+- **The home page closes the loop.** "You asked: …" shows work the person handed off (`components/home/AgentsAtWork.tsx`).
+- **One store feeds every task count**, and "Waiting on someone else" is its own section (`lib/tasks.ts`).
+
+### Top five problems, by impact
+
+1. **Nothing an agent changed can be undone.** Cancelling a run warns that "changes already applied stay" (`app/workflows/runs/[id]/page.tsx`). The step pane lists the changes made, with no way back. Approved reviews, inbox approvals and confirmed chat actions have no revert either.
+   - *Fix:* add "Reverse this change" for each applied change, writing a correction through the same bi-temporal path and logging it in the run. Add a short Undo after an approval. This matters more now that autonomy approves without waiting.
+2. **"Approve all" signs off changes the person never sees.** A home decision card shows three lines, then "and N more", and its button is "Approve all N" (`lib/home-decisions.ts`, `components/home/DecisionCards.tsx`). The inbox's Approve explains itself only in a tooltip (`components/layout/TaskCenter.tsx`).
+   - *Fix:* above three changes, open the full list inline or confirm with the count and the records affected.
+3. **Held actions in chat are hard to judge and are forgotten.**
+   - The card's header is the raw server and tool name, and its body is raw JSON (`components/layout/ChatPanel.tsx`).
+   - Its safety note is 11px (`styles/globals.css`, `.chat-proposal-hint`).
+   - Whether an action was confirmed or declined lives only in component state, so it is gone after a reload. A decline is never sent to the server.
+   - The chat never says which tools it called.
+   - *Fix:* show a plain before-and-after sentence, with the JSON under Details. Store the outcome with the message. Add a collapsed "What I looked at".
+4. **A long review is fragile.**
+   - Decisions live only in React state until Apply, so a reload loses them (`components/workflows/ReviewPanel.tsx`).
+   - Change rows open by mouse only, as a `<tr onClick>` with no key handling.
+   - "Approve the N confident" counts changes already decided. The action skips them, but the label does not.
+   - There is no filter by flagged, undecided or record.
+   - *Fix:* save a draft as the person decides, make rows keyboard buttons, count only undecided changes, and add filters.
+5. **Raw codes and mixed words.**
+   - Tool codes appear on the canvas, in the pickers, in the step pane, and in the new track record table.
+   - Confidence is "Confident / Fairly sure / Unsure" in one place and "High / Medium / Low confidence" in another.
+   - A failed run is "Stopped" but a failed step is "Failed".
+   - The chat's empty state talks about "entities" and "lineage".
+   - *Fix:* give each tool a plain label in its definition (for example "Set a value by hand" for `submit_manual_override`), show codes only under a Technical disclosure, and pick one word set for confidence and failure.
+
+### By area
+
+- **Chat panel.** Guided skills are not offered in the empty state, and once one starts there is no way to leave it. There is no stop button while it answers.
+- **Assistant settings** (`app/assistant/page.tsx`). The step numbers disagree between the page and what it publishes to the assistant. A failed load has no retry. Labels are 11px.
+- **Workflows.**
+  - Canvas chips are 10px, checklist chips 10.5px, and inspector labels 11px.
+  - About 470 inline style blocks break the one-stylesheet rule, and their hard-coded light colours will not follow a dark theme.
+  - No value answers right-click.
+  - The start-run dialog has no focus trap.
+- **Task center.**
+  - A first load that fails shows "Reading…" forever, because failures are dropped silently (`lib/tasks.ts`).
+  - Opening the inbox marks everything seen before it has loaded.
+  - Text is 9 to 10.5px.
+  - Why a person cannot act (`blocker`, `canAct`) is fetched but never shown.
+- **Home.**
+  - "Needs review" links to the run, not to the decision. `taskHref` already builds that link.
+  - Failed runs show no reason or retry.
+  - Every waiting agent reads "waiting on you", even when it waits on someone else.
+- **Admin, Agents.**
+  - The track record panel's revoke used `window.prompt`; it is now an inline form.
+  - A charter has no history, which matters now that a correction can be added to it.
+  - A failed tool list shows as an empty list.
+- **Admin, Agent usage.** Raw feature, activity and model ids are shown, and a call cannot open the chat or run it came from.
+- **Platform-wide.** The global `.btn` is 11px. The new panel overrides it to 12px; the class itself should change.
+
+### Suggested order
+
+1. Undo for applied changes. It is the safety net autonomy needs.
+2. Draft-saving and filters in reviews.
+3. Plain labels for tools.
+4. Held actions that are remembered and readable.
+5. Clear failure states in the task center and on the home page.
+6. The 12px floor and the stylesheet consolidation, done screen by screen.

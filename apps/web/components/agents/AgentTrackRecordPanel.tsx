@@ -50,6 +50,8 @@ export function AgentTrackRecordPanel({ clientId, agentCode, agentName, onAddToC
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<AutonomyDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The reason being typed while a revoke is asked for, or null when it is not. */
+  const [revoking, setRevoking] = useState<string | null>(null);
   /** Corrections added to the charter in this visit, by review and summary. */
   const [kept, setKept] = useState<Set<string>>(() => new Set());
 
@@ -81,8 +83,8 @@ export function AgentTrackRecordPanel({ clientId, agentCode, agentName, onAddToC
   }
 
   async function revoke() {
-    const reason = window.prompt(`Stop ${agentName} making changes without a person? Its next proposals all wait for review. Reason (optional):`, '');
-    if (reason === null) return;
+    const reason = (revoking || '').trim();
+    setRevoking(null);
     const result = await graphqlMutation<{ revokeAgentAutonomy: { errors: MutationError[] } }>(REVOKE_AGENT_AUTONOMY, { clientId, agentCode, reason: reason || null });
     const errors = result.data?.revokeAgentAutonomy.errors || [];
     if (result.error || errors.length > 0) setError(errors[0]?.message || result.error?.message || 'Autonomy could not be revoked.');
@@ -210,8 +212,27 @@ export function AgentTrackRecordPanel({ clientId, agentCode, agentName, onAddToC
             {standing.blocker && <div role="alert" className="atr-error">Approving nothing right now: {standing.blocker}.</div>}
             <div className="atr-actions">
               {record.canGrant && !draft && <button type="button" className="btn" onClick={() => setDraft(autonomyDraftFrom(record))}>Change</button>}
-              <button type="button" className="btn" onClick={() => void revoke()}>Revoke</button>
+              {revoking === null && <button type="button" className="btn" onClick={() => setRevoking('')}>Revoke</button>}
             </div>
+            {revoking !== null && (
+              <form
+                className="atr-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void revoke();
+                }}
+              >
+                <label className="atr-field">
+                  <span className="atr-label">Why (optional)</span>
+                  <input className="text-input" autoFocus value={revoking} onChange={(event) => setRevoking(event.target.value)} />
+                </label>
+                <div className="atr-hint">{agentName}&rsquo;s next proposals all wait for a person. A grant can be made again later.</div>
+                <div className="atr-actions">
+                  <button type="submit" className="btn btn-primary">Revoke autonomy</button>
+                  <button type="button" className="btn" onClick={() => setRevoking(null)}>Keep it</button>
+                </div>
+              </form>
+            )}
           </div>
         ) : (
           <div className="atr-grant">
