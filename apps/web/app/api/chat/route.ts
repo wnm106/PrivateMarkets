@@ -376,6 +376,14 @@ export async function POST(request: NextRequest) {
         systemInstruction += `\n\n## Current draft (what the user sees in the designer)\n${serialized.length > 30000 ? serialized.slice(0, 30000) + '…[truncated]' : serialized}`;
       }
     }
+    // Experience designer: the open draft, so the assistant refines it instead of starting over.
+    if (profile.name === 'experience-designer') {
+      const draft = designerDraft ?? context?.draft;
+      if (draft) {
+        const serialized = JSON.stringify(draft);
+        systemInstruction += `\n\n## Current draft (what the user sees in the experience designer)\n${serialized.length > 30000 ? serialized.slice(0, 30000) + '…[truncated]' : serialized}`;
+      }
+    }
     if (skill && skillState) systemInstruction += skillSystemAddendum(skill, skillState);
 
     const contents: any[] = (history.length ? history : incoming).map((msg) => ({

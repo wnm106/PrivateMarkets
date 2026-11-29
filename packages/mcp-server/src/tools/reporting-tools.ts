@@ -6,6 +6,7 @@ import {
   summarizeResultsForLLM,
   DATA_QUERY_SPEC_DOC,
 } from '@tapestrai/graphql/src/lib/data-query-engine';
+import { SECTION_KINDS, SECTION_KIND_INFO, checkExperience } from '@tapestrai/graphql/src/lib/experience-spec';
 
 const getDataQuerySpecDoc: ToolDefinition = {
   name: 'get_data_query_spec',
@@ -108,7 +109,81 @@ const listReportTemplates: ToolDefinition = {
   },
 };
 
+const listRecordExperiences: ToolDefinition = {
+  name: 'list_record_experiences',
+  description:
+    'The record experiences (working screens) the caller can see, with their entity type, sections and whether each is shared or belongs to their client. Also lists the section kinds an experience may use and what each needs. Call this before designing an experience, to reuse or extend one rather than duplicate it.',
+  category: 'reporting',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      anchorDomainCode: { type: 'string', description: 'Only experiences that open on this entity type' },
+    },
+  },
+  execute: async (args, supabase) => {
+    let query = supabase
+      .from('record_experiences')
+      .select('experience_code, experience_name, description, anchor_domain_code, sections, pipeline, is_default, is_active, client_id')
+      .order('experience_name');
+    if (args.anchorDomainCode) query = query.eq('anchor_domain_code', String(args.anchorDomainCode).toUpperCase());
+    const { data, error } = await query;
+    if (error) throw error;
+    return {
+      sectionKinds: SECTION_KINDS.map((kind) => ({ kind, ...SECTION_KIND_INFO[kind] })),
+      experiences: (data || []).map((row: any) => ({
+        experienceCode: row.experience_code,
+        experienceName: row.experience_name,
+        description: row.description,
+        anchorDomainCode: row.anchor_domain_code,
+        shared: row.client_id == null,
+        isDefault: row.is_default,
+        isActive: row.is_active,
+        sections: (row.sections || []).map((section: any) => ({
+          title: section.title,
+          kind: section.kind,
+          placement: section.placement,
+          domainCode: section.domainCode ?? null,
+          relationshipCode: section.relationshipCode ?? null,
+          direction: section.direction ?? null,
+          columns: section.columns ?? [],
+          dashboardCode: section.dashboardCode ?? null,
+        })),
+        pipeline: row.pipeline ?? null,
+      })),
+    };
+  },
+};
+
+const validateExperience: ToolDefinition = {
+  name: 'validate_experience',
+  description:
+    'Check a draft record experience against the data model without saving it: entity types, relationships and the direction each section walks them, attributes, templates and dashboards. Returns the problems, each with the part it is about. Call it before proposing a design, and fix every problem it returns.',
+  category: 'reporting',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      experience: {
+        type: 'string',
+        description: 'JSON string: { "experienceName", "description"?, "anchorDomainCode", "sections": [{ "title", "kind", "placement"?, "domainCode"?, "relationshipCode"?, "direction"?, "columns"?, "dashboardCode"?, "templateCode"? }], "pipeline"?, "isDefault"? }',
+      },
+    },
+    required: ['experience'],
+  },
+  execute: async (args, supabase) => {
+    let draft: unknown;
+    try {
+      draft = typeof args.experience === 'string' ? JSON.parse(args.experience) : args.experience;
+    } catch (error: any) {
+      return { valid: false, problems: [{ field: 'experience', message: `Could not parse JSON: ${error.message}` }] };
+    }
+    const { spec, problems } = await checkExperience(supabase, draft);
+    return { valid: problems.length === 0, problems, normalized: spec };
+  },
+};
+
 export function registerReportingTools(registry: ToolRegistry): void {
+  registry.registerTool(listRecordExperiences);
+  registry.registerTool(validateExperience);
   registry.registerTool(getDataQuerySpecDoc);
   registry.registerTool(previewDataQueries);
   registry.registerTool(findSampleEntities);

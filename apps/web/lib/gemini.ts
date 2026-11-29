@@ -34,7 +34,7 @@ export interface ChatContext {
     id?: string;
     snapshot?: Record<string, unknown>;
   };
-  toolContext?: 'entity-explorer' | 'entity-admin' | 'compliance' | 'data-quality' | 'workflow' | 'import' | 'lineage' | 'report-designer' | 'general';
+  toolContext?: 'entity-explorer' | 'entity-admin' | 'compliance' | 'data-quality' | 'workflow' | 'import' | 'lineage' | 'report-designer' | 'experience-designer' | 'general';
   /** Existing thread to append to; omit to let the server start a new one. */
   conversationId?: string;
   /** Stored attachment ids to send with this turn. */

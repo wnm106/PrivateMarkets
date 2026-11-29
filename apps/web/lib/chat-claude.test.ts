@@ -4,9 +4,9 @@ import { SKILLS } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { claudeFor, toClaudeMessages } from './chat-claude';
 
 describe('chat on Claude', () => {
-  it('runs dashboard and narrative design on Opus 5.5 and every other skill on the default model', () => {
+  it('runs dashboard, narrative and experience design on Opus 5.5 and every other skill on the default model', () => {
     const named = SKILLS.filter((skill) => skill.model).map((skill) => skill.id).sort();
-    assert.deepEqual(named, ['design-dashboard', 'design-narrative']);
+    assert.deepEqual(named, ['design-dashboard', 'design-experience', 'design-narrative']);
     for (const id of named) {
       const skill = SKILLS.find((item) => item.id === id)!;
       assert.equal(skill.model?.provider, 'claude');

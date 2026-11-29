@@ -3972,6 +3972,10 @@ type Query {
   # Record experiences: editable multi-entity working screens
   recordExperiences(anchorDomainCode: String, isActive: Boolean): [RecordExperience!]!
   recordExperience(experienceCode: String!): RecordExperience
+  # What a section of each kind shows and needs, for the experience designer.
+  experienceSectionKinds: [ExperienceSectionKind!]!
+  # Checks a draft experience against the caller's data model without saving it.
+  checkRecordExperience(input: JSON!): ExperienceCheck!
 
   # Reporting (dashboards & narratives)
   dashboards(domainCode: String, isActive: Boolean): [Dashboard!]!
@@ -4182,6 +4186,10 @@ type Mutation {
   createDashboard(input: CreateDashboardInput!): CreateDashboardResult!
   updateDashboard(id: ID!, input: UpdateDashboardInput!): UpdateDashboardResult!
   deleteDashboard(id: ID!): DeleteDashboardResult!
+  # Record experiences: working screens designed in the app, saved for the caller's client.
+  createRecordExperience(input: RecordExperienceInput!): RecordExperienceResult!
+  updateRecordExperience(id: ID!, input: RecordExperienceInput!): RecordExperienceResult!
+  deleteRecordExperience(id: ID!): DeleteRecordExperienceResult!
   saveEntityView(id: ID, input: EntityViewInput!): SaveEntityViewResult!
   deleteEntityView(id: ID!): DeleteEntityViewResult!
   createNarrative(input: CreateNarrativeInput!): CreateNarrativeResult!
@@ -5252,6 +5260,45 @@ type RecordExperience {
   pipeline: ExperiencePipeline
   isDefault: Boolean!
   isActive: Boolean!
+  # The client the experience belongs to. Null for a shared experience.
+  clientId: ID
+  clientName: String
+  updatedAt: DateTime
+}
+
+type ExperienceSectionKind {
+  kind: String!
+  label: String!
+  purpose: String!
+  needs: String!
+}
+
+type ExperienceCheck {
+  valid: Boolean!
+  problems: [MutationError!]!
+}
+
+input RecordExperienceInput {
+  experienceName: String!
+  description: String
+  anchorDomainCode: String!
+  # Ordered sections: key, title, kind, placement, domainCode, relationshipCode, direction, columns, dashboardCode, templateCode.
+  sections: JSON!
+  pipeline: JSON
+  isDefault: Boolean
+  isActive: Boolean
+  # Set on create only. Defaults to the client the caller is working in.
+  clientId: ID
+}
+
+type RecordExperienceResult {
+  experience: RecordExperience
+  errors: [MutationError!]!
+}
+
+type DeleteRecordExperienceResult {
+  success: Boolean!
+  errors: [MutationError!]!
 }
 
 # Reporting: Custom Dashboards & Narratives

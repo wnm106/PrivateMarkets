@@ -12549,3 +12549,32 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   .cd-watch li { grid-template-columns: 1fr; }
   .cd-watch-fig { text-align: left; }
 }
+
+/* Experience designer (components/experiences/ExperienceDesigner.tsx). One block, each class once. */
+.xd-layout { display: grid; grid-template-columns: minmax(380px, 0.9fr) minmax(0, 1.4fr); gap: 16px; align-items: start; }
+.xd-editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.xd-panel { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 12px 14px; }
+.xd-h { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.xd-label { display: block; margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.xd-muted { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.xd-hint { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.xd-note { margin-bottom: 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--badge-ok-bg); color: var(--badge-ok-fg); font-size: 13px; }
+.xd-checks { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+.xd-checks label, .xd-fields label { display: flex; gap: 8px; align-items: flex-start; }
+.xd-section { border-top: 1px solid var(--line); padding: 12px 0; }
+.xd-section:first-of-type { border-top: 0; padding-top: 0; }
+.xd-section-head { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; align-items: center; }
+.xd-title { font-weight: 600; }
+.xd-kind { min-width: 0; }
+.xd-order { display: flex; gap: 4px; }
+.xd-grid2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; }
+.xd-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 220px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; color: var(--ink-2); }
+.xd-add, .xd-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
+.xd-add { justify-content: flex-start; }
+.xd-problems { margin: 8px 0 0; padding: 8px 10px 8px 26px; border-radius: var(--radius); background: var(--badge-bad-bg); color: var(--badge-bad-fg); font-size: 13px; }
+.xd-problems li { margin: 2px 0; }
+.xd-preview { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 12px 14px; }
+.xd-preview-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.xd-preview-head .xd-h { margin: 0; }
+.xd-sample { max-width: 320px; }
+@media (max-width: 1280px) { .xd-layout { grid-template-columns: minmax(0, 1fr); } }

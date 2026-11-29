@@ -7,11 +7,12 @@
  * restarting the interview. Reference artifacts are injected on the phases that
  * produce output, so each run follows the same structure.
  */
-import { DASHBOARD_SHELL, ENTITY_SPEC, NARRATIVE_BLOCKS, type SkillArtifact } from './skill-artifacts';
+import { DASHBOARD_SHELL, ENTITY_SPEC, EXPERIENCE_SPEC, NARRATIVE_BLOCKS, type SkillArtifact } from './skill-artifacts';
 
 export type SkillId =
   | 'design-dashboard'
   | 'design-narrative'
+  | 'design-experience'
   | 'create-entity'
   | 'add-field'
   | 'create-compliance-rule'
@@ -44,7 +45,7 @@ export interface SkillDef {
   id: SkillId;
   name: string;
   /** Tool profile to use while the skill is active. */
-  toolContext: 'report-designer' | 'entity-admin' | 'compliance' | 'data-quality' | 'workflow' | 'lineage';
+  toolContext: 'report-designer' | 'experience-designer' | 'entity-admin' | 'compliance' | 'data-quality' | 'workflow' | 'lineage';
   intro: string;
   placeholder: string;
   /** Shown in Admin → Skills. How a person starts this skill. */
@@ -268,6 +269,68 @@ const DASHBOARD_SLOTS: SlotDef[] = [
     id: 'specAccepted',
     label: 'Spec',
     prompt: 'I have enough to build this. Should I go ahead?',
+    clarity: 'The user explicitly accepts the brief.',
+    required: true,
+    identity: true,
+  },
+];
+
+const EXPERIENCE_SLOTS: SlotDef[] = [
+  {
+    id: 'anchor',
+    label: 'Opens on',
+    prompt: 'Which kind of record does this working screen open on?',
+    clarity: 'A real entity type code from list_domain_types, not a loose noun.',
+    required: true,
+    identity: true,
+    dependents: ['sections', 'sample', 'specAccepted'],
+  },
+  {
+    id: 'audience',
+    label: 'Who uses it',
+    prompt: 'Who works in this screen, and what are they doing when they open it?',
+    clarity: 'A role and a task. "Deal team closing a loan" passes. "Everyone" does not.',
+    required: true,
+    dependents: ['specAccepted'],
+  },
+  {
+    id: 'firstView',
+    label: 'First view',
+    prompt: 'What must they see or change the moment the record opens?',
+    clarity: 'The fields or related records on the main tab, named in business terms.',
+    required: true,
+    dependents: ['sections', 'specAccepted'],
+  },
+  {
+    id: 'sections',
+    label: 'Sections',
+    prompt: 'Which related records, dashboards or boards belong on their own tabs?',
+    clarity: 'Each section tied to a kind and to relationship, attribute and dashboard codes the tools returned, or an explicit "the main tab is the whole job".',
+    required: true,
+    identity: true,
+    dependents: ['specAccepted'],
+  },
+  {
+    id: 'pipeline',
+    label: 'Pipeline board',
+    prompt: 'Should these records also have a board by stage? If so, which field holds the stage?',
+    clarity: 'A stage attribute code and its stages, or an explicit "no board".',
+    required: false,
+    dependents: ['specAccepted'],
+  },
+  {
+    id: 'sample',
+    label: 'Sample record',
+    prompt: 'Which real record should I check the design against?',
+    clarity: 'One record from find_sample_entities, or one the user names.',
+    required: true,
+    identity: true,
+    dependents: ['specAccepted'],
+  },
+  {
+    id: 'specAccepted',
+    label: 'Spec',
+    prompt: 'I have enough to lay this out. Should I go ahead?',
     clarity: 'The user explicitly accepts the brief.',
     required: true,
     identity: true,
@@ -875,6 +938,45 @@ When phase is apply, end the visible reply with one fenced json block: { "narrat
     model: DESIGN_MODEL,
   },
   {
+    id: 'design-experience',
+    name: 'Experience',
+    toolContext: 'experience-designer',
+    intro: 'I will pin down who works in this screen and what they need before I lay out any sections.',
+    placeholder: 'Which records does it open on, and who works in it?',
+    startsWhen: 'The experience designer is open, or you ask to design a working screen or record experience.',
+    discovery: [
+      ['list_record_experiences'],
+      ['list_domain_types'],
+      ['get_relationship_types'],
+      ['get_template_metadata', 'search_attributes'],
+      ['list_report_templates'],
+    ],
+    previewTools: ['validate_experience'],
+    writeTools: [],
+    denyTools: [],
+    slots: EXPERIENCE_SLOTS,
+    prefix: `${DESIGN_SYSTEM}
+
+<experience>
+A record experience is a working screen saved as data for the user's client. It opens on one record (the anchor) and is made of sections, in order. The section kinds are built once in code and already meet the standards above: every value answers right-click, edits write through the golden record, and every tab is published to the assistant. You choose and arrange sections. You never write HTML, CSS or code for an experience.
+Section kinds (list_record_experiences returns them with what each needs):
+- FORM: the fields of one record, edited in place. With no relationship it is the anchor; with a relationship walked UP it is the one parent record (a fund's manager); DOWN only when the relationship is one-to-one.
+- GRID: the records a one-to-many relationship reaches DOWN (a fund's positions), one row each, with chosen columns. Its own tab.
+- DASHBOARD: a saved dashboard on the anchor's entity type. Its own tab. If the dashboard the user needs does not exist, say so and suggest designing it with the Dashboard skill first.
+- ALLOCATION and COVENANT_TEST: built boards for a deal and a covenant. Use them only on those records.
+Placement: CANVAS (the main tab, side by side), BELOW (the main tab, full width under the canvas), TAB (its own tab). Grids, dashboards and boards are always their own tab.
+Direction: a relationship links a parent entity type to a child one (get_relationship_types). From the anchor, DOWN walks to its children, UP to its parent.
+</experience>
+
+<task>
+Design one experience. The main tab answers what the audience needs the moment the record opens; tabs hold the next layer. Prefer few, well-named sections over many: a person should find any field in two clicks. Name sections in business terms. Columns are attribute codes of the section's entity type, in the order a person reads them; a form with no columns shows every field of the record's template.
+Check the whole design with validate_experience against the data model and fix every problem it returns before you propose it.
+When phase is apply, end the visible reply with one fenced json block and nothing else inside it: { "experienceName"?, "description"?, "anchorDomainCode"?, "sections"?, "pipeline"?, "isDefault"? }. sections is the complete ordered array when present; each is { "title", "kind", "placement", "domainCode"?, "relationshipCode"?, "direction"?, "columns"?, "dashboardCode"?, "templateCode"? }. pipeline is { "stageAttribute", "stages": [{ "code", "label" }], "cardAttributes" } or null. Before the block, list anything the user asked for that the section kinds cannot show yet ("Left out or changed"), so it can be built as a new section kind rather than dropped.
+</task>`,
+    artifacts: [EXPERIENCE_SPEC],
+    model: DESIGN_MODEL,
+  },
+  {
     id: 'create-entity',
     name: 'Entity',
     toolContext: 'entity-admin',
@@ -1101,17 +1203,7 @@ When phase is apply call submit_manual_override once with entityId, attributeCod
   },
 ];
 
-const SKILL_BY_ID: Record<SkillId, SkillDef> = {
-  'design-dashboard': SKILLS[0],
-  'design-narrative': SKILLS[1],
-  'create-entity': SKILLS[2],
-  'add-field': SKILLS[3],
-  'create-compliance-rule': SKILLS[4],
-  'start-workflow': SKILLS[5],
-  'create-relationship-type': SKILLS[6],
-  'create-dq-rule': SKILLS[7],
-  'manual-override': SKILLS[8],
-};
+const SKILL_BY_ID = Object.fromEntries(SKILLS.map((skill) => [skill.id, skill])) as Record<SkillId, SkillDef>;
 
 export function skillById(id: unknown): SkillDef | null {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(SKILL_BY_ID, id) ? SKILL_BY_ID[id as SkillId] : null;
@@ -1131,6 +1223,7 @@ export function skillFromUserText(text: string): SkillDef | null {
   const create = /\b(create|design|build|add|draft|make|define|set up|write)\b/i.test(text);
   if (!create) return null;
   if (/\bnarrative\b/i.test(text)) return SKILL_BY_ID['design-narrative'];
+  if (/\b(record experience|working (view|screen)|workspace)s?\b/i.test(text)) return SKILL_BY_ID['design-experience'];
   if (/\bdashboard\b/i.test(text)) return SKILL_BY_ID['design-dashboard'];
   if (/\b(data quality|dq|validation)\b[^.?!]{0,30}\b(rule|check|test)\b/i.test(text)) return SKILL_BY_ID['create-dq-rule'];
   if (/\bcompliance\b[^.?!]{0,30}\b(rule|limit|test)\b|\b(concentration|exposure|leverage|diversification|liquidity)\s+(rule|limit|test)\b/i.test(text)) {

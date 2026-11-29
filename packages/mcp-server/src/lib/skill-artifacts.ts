@@ -129,6 +129,27 @@ export const NARRATIVE_BLOCKS: SkillArtifact = {
 }`,
 };
 
+export const EXPERIENCE_SPEC: SkillArtifact = {
+  id: 'experience-spec',
+  title: 'Experience spec',
+  phases: ['build', 'apply'],
+  instruction:
+    'Match this shape: the anchor record first on the main tab, its one parent beside it, then the related lists and the dashboard on their own tabs. Replace every code with one the tools returned and the sections with the ledger. Do not keep the sample sections.',
+  body: `{
+  "experienceName": "Fund desk",
+  "description": "Where the portfolio team keeps a fund's terms, manager and positions current.",
+  "anchorDomainCode": "FUND",
+  "isDefault": false,
+  "sections": [
+    { "title": "Fund", "kind": "FORM", "placement": "CANVAS", "domainCode": "FUND", "columns": ["FUND_STATUS", "VINTAGE_YEAR", "COMMITMENT_AMOUNT"] },
+    { "title": "Manager", "kind": "FORM", "placement": "CANVAS", "domainCode": "MANAGER", "relationshipCode": "MANAGER_FUND", "direction": "UP", "columns": ["MANAGER_NAME", "HEADQUARTERS"] },
+    { "title": "Positions", "kind": "GRID", "placement": "TAB", "domainCode": "POSITION", "relationshipCode": "FUND_POSITION", "direction": "DOWN", "columns": ["MARKET_VALUE", "COST_BASIS", "INTERNAL_RATING"] },
+    { "title": "Exposure", "kind": "DASHBOARD", "placement": "TAB", "dashboardCode": "FUND_EXPOSURE" }
+  ],
+  "pipeline": null
+}`,
+};
+
 export const ENTITY_SPEC: SkillArtifact = {
   id: 'entity-spec',
   title: 'Entity spec',

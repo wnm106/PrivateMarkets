@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { graphqlQuery } from '@/lib/graphql';
 import { RECORD_EXPERIENCES_QUERY, type RecordExperience } from '@/lib/experience';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { useRouter } from 'next/navigation';
 
 export default function ExperiencesAdminPage() {
   const [rows, setRows] = useState<RecordExperience[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
 
   useEffect(() => {
     graphqlQuery<{ recordExperiences: RecordExperience[] }, { isActive: boolean }>(
@@ -25,7 +27,22 @@ export default function ExperiencesAdminPage() {
   }, []);
 
   const columns = useMemo<ColDef<RecordExperience>[]>(() => [
-    { field: 'experienceName', headerName: 'Experience', minWidth: 200, flex: 1.2 },
+    {
+      field: 'experienceName',
+      headerName: 'Experience',
+      minWidth: 200,
+      flex: 1.2,
+      cellRenderer: (params: { data?: RecordExperience }) => params.data
+        ? <Link href={`/admin/experiences/${encodeURIComponent(params.data.experienceCode)}`} className="crumb-link">{params.data.experienceName}</Link>
+        : null,
+    },
+    {
+      colId: 'owner',
+      headerName: 'Belongs to',
+      minWidth: 150,
+      flex: 0.8,
+      valueGetter: (params) => params.data ? (params.data.clientName || 'Shared') : '',
+    },
     {
       colId: 'code',
       headerName: 'Code',
@@ -56,11 +73,12 @@ export default function ExperiencesAdminPage() {
         <div className="page-title-block">
           <div>
             <div className="page-title">Record Experiences</div>
-            <div className="page-meta">Working screens composed from entities, relationships, and dashboards</div>
+            <div className="page-meta">Working screens composed from records, their related records and dashboards, designed here and saved for your client</div>
           </div>
         </div>
         <div className="page-actions">
-          <Link href="/s/deal-pipeline" className="btn btn-primary">Deal Pipeline</Link>
+          <Link href="/s/deal-pipeline" className="btn">Deal Pipeline</Link>
+          <button type="button" className="btn btn-primary" onClick={() => router.push('/admin/experiences/new')}>New experience</button>
         </div>
       </div>
       {error && <div className="xp-error">{error}</div>}
@@ -72,7 +90,7 @@ export default function ExperiencesAdminPage() {
           autoHeight={false}
           height="100%"
           autoRowHeight
-          emptyMessage={error || 'No experiences yet.'}
+          emptyMessage={error || 'No experiences yet. Create one with New experience.'}
         />
       </div>
     </div>
