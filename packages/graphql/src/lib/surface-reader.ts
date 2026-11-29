@@ -173,9 +173,6 @@ export async function readEntitySurface(
   if (!entityId) return { found: false, note: 'Give the record id (entityId). Find it with search_entities.' };
   const run = queryRunnerFor(supabase);
 
-  const context = await callerContext(supabase);
-  const resolution = await surfaceResolvers.Query.entitySurface(null, { entityId }, context);
-
   // A surface asked for by name: a standalone surface that shows this record.
   let picked: [string, ReadableSurface] | null = null;
   if (input.surface) {
@@ -184,6 +181,8 @@ export async function readEntitySurface(
       return { found: false, note: `${input.surface} does not show this record. Leave out surface to read the surface it opens on.` };
     }
   }
+  // The surface rules are read only when no surface was asked for by name.
+  const resolution = picked ? null : await surfaceResolvers.Query.entitySurface(null, { entityId }, await callerContext(supabase));
   if (!picked && !resolution) {
     const alsoOn = await surfacesCovering(supabase, entityId, run, null);
     return alsoOn.length

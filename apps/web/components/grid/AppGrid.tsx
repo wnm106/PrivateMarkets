@@ -167,8 +167,6 @@ export interface AppGridProps<T> {
   groupMaintainOrder?: boolean;
   /** -1 opens every group. */
   groupDefaultExpanded?: number;
-  /** No grid menu on right-click, so cells can open sources instead. */
-  suppressContextMenu?: boolean;
   /** After sort, filter or new rows. */
   onModelUpdated?: (api: GridApi<T>) => void;
 }
@@ -213,7 +211,6 @@ export function AppGrid<T>({
   getGroupRowAgg,
   groupMaintainOrder,
   groupDefaultExpanded,
-  suppressContextMenu,
   onModelUpdated,
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
@@ -319,7 +316,6 @@ export function AppGrid<T>({
         getGroupRowAgg={getGroupRowAgg}
         groupMaintainOrder={groupMaintainOrder}
         groupDefaultExpanded={groupDefaultExpanded}
-        suppressContextMenu={suppressContextMenu}
         onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
         popupParent={popupParent}
         enableCellTextSelection

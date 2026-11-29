@@ -20,6 +20,7 @@ import { loadRuleMeta, loadSnapshots, rulesFromSnapshot } from '../../../../surf
 import { buildTrees } from '../../../../surfaces/ocio/src/lib/tree';
 import { summarize } from '../../../../surfaces/ocio/src/lib/summary';
 import { parseDay } from '../../../../surfaces/ocio/src/lib/format';
+import { pendingLines } from '../../../../surfaces/ocio/src/lib/pipeline';
 import { buildTabs as buildOcioTabs, TAB_INFO as OCIO_TAB_INFO } from '../../../../surfaces/ocio/src/lib/publish';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
@@ -145,7 +146,10 @@ registerReadableSurface(ocioManifest.code, {
     const asOf = parseDay(host.asOfDate) ?? new Date();
     const summaries = data.funds.map((fund) => summarize(fund, data, trees, asOf, rules));
     const open = summaries.find((summary) => summary.fund.id === fundId) || null;
-    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true });
+    // Funding plans not yet funded, for the client's sleeves or the sleeve, as the page lists them.
+    // No deal drawer is open off the page.
+    const ids = open?.fund.kind === 'client' ? data.funds.filter((fund) => fund.parentId === fundId).map((fund) => fund.id) : [fundId];
+    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true, openDeal: null, pending: pendingLines(data, new Set(open ? ids : [])) });
   },
 });
 
