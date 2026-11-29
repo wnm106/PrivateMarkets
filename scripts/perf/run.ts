@@ -169,6 +169,9 @@ async function main() {
     if (!fixtures || !fixtures.pageAttributeIds || !(await fixturesStillValid(db, fixtures)) || (UPDATE && flag('repick'))) {
       if (fixtures) console.log('Saved inputs no longer exist; picking new ones.');
       fixtures = await pickFixtures(db);
+    } else if (fixtures.cloFundId === undefined) {
+      // Saved before the CLO case existed: pick only that input.
+      fixtures = { ...fixtures, cloFundId: (await pickFixtures(db)).cloFundId ?? null };
     }
     const size = (await db.query(`SELECT
         (SELECT count(*) FROM entity_instances.master_entities WHERE client_id = $1::uuid)::int AS records,

@@ -847,6 +847,7 @@ export const entityResolvers = {
               
               await context.supabase.from('entity_attribute_values').insert({
                 entity_id: entity.id,
+                client_id: entity.client_id,
                 attribute_id: attr.id,
                 source_id: source?.id,
                 golden_value: typeof value === 'string' ? value : null,

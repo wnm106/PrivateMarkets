@@ -76,7 +76,8 @@ export function claudeModel(client: Anthropic = new Anthropic(), choice: ClaudeC
               model,
               max_tokens: 16000,
               ...(fallback ? { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const } : {}),
-              thinking: { type: 'adaptive' },
+              // Summarized so the audit log keeps the thinking. Omitted is the default and sends empty blocks.
+              thinking: { type: 'adaptive', display: 'summarized' },
               output_config: { effort },
               // Caches the prompt up to the newest message, so each round only pays for what is new.
               cache_control: { type: 'ephemeral' },

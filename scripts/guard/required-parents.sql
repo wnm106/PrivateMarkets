@@ -5,8 +5,10 @@
 -- for those: npm run guard:db fails when it returns a row.
 --
 -- The rule, the same one the application applies: a relationship type marked is_required
--- means a record of its parent_domain_code must be linked, today, to a record of its
--- child_domain_code. Any link between the two counts. A type may name a boolean attribute
+-- means a record of its parent_domain_code must be linked to a record of its
+-- child_domain_code. Any link between the two counts, on any valid date the system now
+-- knows: a link that ended is history, not a missing parent. A position sold in March was
+-- held by its fund until March, and keeps that link with its end date; it never lost its fund. A type may name a boolean attribute
 -- (required_unless_attribute_code) that lifts the requirement when it is true.
 SELECT me.domain_code,
        me.entity_code,
@@ -27,7 +29,7 @@ WHERE rt.is_required
         ON other.id = CASE WHEN r.parent_entity_id = me.id THEN r.child_entity_id ELSE r.parent_entity_id END
       WHERE me.id IN (r.parent_entity_id, r.child_entity_id)
         AND other.domain_code = rt.child_domain_code
-        AND r.valid_to >= CURRENT_DATE
+        AND r.system_to > NOW()
   )
   AND NOT (
       rt.required_unless_attribute_code IS NOT NULL

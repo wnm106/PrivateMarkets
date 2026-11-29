@@ -37,6 +37,7 @@ db entity_instances.entity_id_for_code master_entities
 db entity_instances.get_intersection_full master_entities
 db entity_instances.guard_entity_delete entity_attribute_values
 db entity_instances.guard_entity_delete entity_relationships
+db entity_instances.record_client_id master_entities
 db entity_instances.revise_relationship entity_relationships
 db entity_instances.sync_intersection_client_id master_entities
 db golden_master.aggregate_batch_slices entity_attribute_values

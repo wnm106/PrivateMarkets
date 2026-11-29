@@ -92,6 +92,7 @@ async function createRecord(supabase: SupabaseClient, input: NewRecord): Promise
     const def = defs.get(code)!;
     const { error } = await supabase.from('entity_attribute_values').insert({
       entity_id: id,
+      client_id: input.clientId,
       attribute_id: def.id,
       source_id: sourceId,
       golden_value: value,

@@ -24,6 +24,7 @@ import { valuesFor } from './fund-surface';
 import { loadCloPrincipalCash } from './clo-book-store';
 import { normalizeFacts, resolveHandoffs, type CatalogHandoff, type FactValue } from './surface-composition/resolve';
 import { selectLatestFundResults, type FundBoardResultRow } from './fund-board-results';
+import { attributeListLabels } from './industry';
 
 /** Records linked to the fund, read through the shared link reader. Both link directions are in use (the performance book reads both). */
 const REL = { position: 'POSITION_FUND', activity: 'ACTIVITY_FUND', facility: 'FACILITY_FUND' } as const;
@@ -116,18 +117,7 @@ const groupOf = (pairs: Array<{ from: string; to: string }>) => {
   return out;
 };
 
-async function structureLabels(supabase: SupabaseClient): Promise<Map<string, { label: string; order: number }>> {
-  const out = new Map<string, { label: string; order: number }>();
-  const reg = await supabase.from('attribute_register').select('reference_list_code').eq('attribute_code', 'FUND_STRUCTURE').maybeSingle();
-  const listCode = (reg.data as { reference_list_code?: string } | null)?.reference_list_code;
-  if (reg.error || !listCode) return out;
-  const list = await supabase.schema('metadata_register').from('reference_lists').select('id').eq('list_code', listCode).limit(1);
-  const listId = list.data?.[0]?.id;
-  if (list.error || !listId) return out;
-  const rows = await supabase.schema('metadata_register').from('reference_list_values').select('value_code, value_label, display_order').eq('list_id', listId);
-  for (const row of rows.data || []) out.set(row.value_code as string, { label: row.value_label as string, order: Number(row.display_order) || 0 });
-  return out;
-}
+const structureLabels = (supabase: SupabaseClient) => attributeListLabels(supabase, 'FUND_STRUCTURE');
 
 /**
  * The facts each handoff rule tests, for many funds at once: the attributes and relationships its

@@ -58,7 +58,8 @@ for (const path of (tryGit('ls-files', '--others', '--exclude-standard') || '').
 
 /** Lines added since base for one file (all lines for a new file). */
 function addedLines(path, status) {
-  if (status === 'A' || !tryGit('cat-file', '-e', `${base}:${path}`)) {
+  // cat-file -e prints nothing when the file exists, so test for null, not falsy.
+  if (status === 'A' || tryGit('cat-file', '-e', `${base}:${path}`) === null) {
     return readFileSync(path, 'utf8').split('\n').map((text, index) => ({ line: index + 1, text }));
   }
   const diff = tryGit('diff', '-U0', base, '--', path) || '';
@@ -156,9 +157,14 @@ if (existsSync(DIRECT_READS)) {
     const [kind, path, table] = text.trim().split(/\s+/);
     if (kind === 'ts') listedTs.set(`${path} ${table}`, index + 1);
   });
+  // The one read that is not a shared reader by design: a value writer needs its
+  // record's client before it inserts, because the value table is partitioned by
+  // client and Postgres picks the partition before any trigger runs
+  // (supabase/migrations/20261128100000_value_writers_pass_client.sql).
+  const SANCTIONED_READS = new Set(['db entity_instances.record_client_id master_entities']);
   if (changed.has(DIRECT_READS) && tryGit('cat-file', '-e', `${base}:${DIRECT_READS}`) !== null) {
     for (const { line, text } of addedLines(DIRECT_READS, changed.get(DIRECT_READS))) {
-      if (isListLine(text)) report(DIRECT_READS, line, 'A direct read was added to the list. The list only shrinks: read through the shared readers instead.');
+      if (isListLine(text) && !SANCTIONED_READS.has(text.trim().split(/\s+/).join(' '))) report(DIRECT_READS, line, 'A direct read was added to the list. The list only shrinks: read through the shared readers instead.');
     }
   }
   const readsIn = (path) => {
@@ -177,6 +183,25 @@ if (existsSync(DIRECT_READS)) {
       report(DIRECT_READS, line, `"ts ${key}" no longer matches a direct read; remove the line.`);
     }
   }
+}
+
+// 6. Every page carries its training guide (docs/APP_GUIDE.md). A page added to the
+//    app is named in a guide's paths, so the Guide panel and the assistant can explain
+//    it. packages/graphql/src/lib/app-guide.test.ts checks every page, not only new ones.
+const GUIDE_FILE = 'packages/graphql/src/lib/app-guide.ts';
+const OUTSIDE_THE_APP = /^apps\/web\/app\/(login|welcome|no-access|portal|excel|oauth|api)(\/|$)/;
+if (existsSync(GUIDE_FILE)) {
+  const shape = (pattern) => pattern.replace(/:[^/]+/g, ':');
+  const guided = new Set([...readFileSync(GUIDE_FILE, 'utf8').matchAll(/'(\/[^']*)'/g)].map((found) => shape(found[1])));
+  for (const [path, status] of changed) {
+    if (status !== 'A' || !/^apps\/web\/app\/(.+\/)?page\.tsx$/.test(path) || OUTSIDE_THE_APP.test(path) || !existsSync(path)) continue;
+    if (/^\s*redirect\(/m.test(readFileSync(path, 'utf8'))) continue;
+    const route = `/${path.replace(/^apps\/web\/app\/?/, '').replace(/\/?page\.tsx$/, '').split('/').filter((part) => part && !/^\(.*\)$/.test(part)).map((part) => part.replace(/^\[(.+)\]$/, ':$1')).join('/')}`;
+    if (!guided.has(shape(route === '/' ? '/' : route.replace(/\/$/, '')))) {
+      report(path, 1, `The page ${route} has no training guide. Add it to a guide's paths in ${GUIDE_FILE}, or write a guide for it (docs/APP_GUIDE.md).`);
+    }
+  }
+  // A mounted surface's guide is required by the SDK type (SurfaceManifest.guide), so tsc catches a surface without one.
 }
 
 if (problems.length) {

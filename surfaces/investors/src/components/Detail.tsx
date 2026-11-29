@@ -6,7 +6,7 @@ import type { ProfileLists } from '../lib/data';
 import { count, day, exact, money, multiple, parseDate, parseMoney, parsePercent, pct } from '../lib/format';
 import {
   capitalBind, capitalHow, commitmentBind, countHow, fundBind, irrHow, lookBarHow, lookFundHow, lookRowHow, lookTotalHow, pctOfAumHow,
-  pooledIrrHow, positionBind, profileBind, quarterHow, ratioHow, rollHow, shareHow, sourceHow, statementBind, sumHow, totalRatioHow,
+  industryBind, pooledIrrHow, positionBind, profileBind, quarterHow, ratioHow, rollHow, shareHow, sourceHow, statementBind, sumHow, totalRatioHow,
   PROFILE_ATTR, type CapitalField,
 } from '../lib/how';
 import type { DocumentRow, Group, Holding, Investor, LookBar, Statement, TabKey } from '../lib/types';
@@ -390,7 +390,7 @@ export function LookthroughTab({ investor }: { investor: Investor }) {
       {look.positions === 0 ? <Empty>None of these funds has holdings on file at the As Of date, or none has total commitments to take a share of.</Empty> : (
         <>
           <div className="x-two">
-            <Bars title="By sector" about="The investor's share, grouped by the issuer's sector." bars={look.bySector} by="sector" investor={investor} />
+            <Bars title="By industry" about="The investor's share, grouped by the issuer's Moody's industry." bars={look.bySector} by="sector" investor={investor} />
             <Bars title="By instrument" about="Grouped by the security's instrument type." bars={look.byInstrument} by="instrument" investor={investor} />
           </div>
           <Bars title="Largest issuers" about={`The ${Math.min(look.byIssuer.length, 40)} issuers the investor has most in, across funds.`} bars={look.byIssuer.slice(0, 15)} by="issuer" investor={investor} />
@@ -404,7 +404,7 @@ export function LookthroughTab({ investor }: { investor: Investor }) {
           <div className="da-gridwrap x-gridwrap">
             <table className="da-grid x-look">
               <thead>
-                <tr><th>Issuer</th><th>Holding</th><th>Fund</th><th>Sector</th><th>Instrument</th><th className="num">Fund fair value</th><th className="num">Share</th><th className="num">Investor's share</th><th className="num">Of total</th></tr>
+                <tr><th>Issuer</th><th>Holding</th><th>Fund</th><th>Industry</th><th>Instrument</th><th className="num">Fund fair value</th><th className="num">Share</th><th className="num">Investor's share</th><th className="num">Of total</th></tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
@@ -412,7 +412,7 @@ export function LookthroughTab({ investor }: { investor: Investor }) {
                     <td className="x-namecell"><b>{row.issuerId ? <a href={host.href(`/issuers/${row.issuerId}`)}>{row.issuerName}</a> : row.issuerName}</b></td>
                     <td><a href={host.href(`/positions/${row.positionId}`)}>{row.positionName}</a></td>
                     <td>{row.fundName}</td>
-                    <td>{row.sector}</td>
+                    <td>{industryBind(row) ? <Bound {...industryBind(row)!} value={row.sector}>{row.sector}</Bound> : row.sector}</td>
                     <td>{row.instrument}</td>
                     <td className="num"><Bound {...positionBind(row)} value={money(row.fundFairValue)}>{money(row.fundFairValue)}</Bound></td>
                     <td className="num"><Derived name="Share of the fund" how={() => shareHow(investor.holdings.find((h) => h.fundId === row.fundId)!)}>{pct(row.sharePct, 2)}</Derived></td>

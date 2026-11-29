@@ -1,17 +1,15 @@
 /**
- * Registry of mounted surfaces. Adding a client surface = one entry here.
+ * Registry of mounted surfaces. Adding a client surface = its manifest in
+ * surface-manifests.ts and one entry here.
  *
  * Server-safe: it holds manifests (plain data) and lazy loaders. The loader is
  * only called from the client mount, so the host can gate access on the
  * server without importing any surface UI.
  */
 import type { SurfaceManifest, SurfaceModule } from '@tapestrai/surface-sdk';
-import { manifest as clo } from '@surfaces/clo/src/manifest';
-import { manifest as dealPipeline } from '@surfaces/deal-pipeline/src/manifest';
-import { manifest as fundIndex } from '@surfaces/fund-index/src/manifest';
-import { manifest as investors } from '@surfaces/investors/src/manifest';
-import { manifest as ocio } from '@surfaces/ocio/src/manifest';
-import { manifest as performance } from '@surfaces/performance/src/manifest';
+import { SURFACE_MANIFESTS } from './surface-manifests';
+
+const { clo, dealPipeline, fundIndex, investors, ocio, performance } = SURFACE_MANIFESTS;
 
 export interface SurfaceRegistration {
   manifest: SurfaceManifest;

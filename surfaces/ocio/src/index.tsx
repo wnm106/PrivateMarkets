@@ -7,7 +7,8 @@ import { manifest } from './manifest';
 import { OCIO_CSS } from './styles';
 import type { Fund, Lens, OcioData, TargetMatrix, TargetScope } from './lib/types';
 import { LENSES } from './lib/types';
-import { ATTR, createSleeve, loadOcio, saveTargets, targetChanges, writeAttribute, type NewSleeve } from './lib/data';
+import { ATTEST, ATTR, createSleeve, loadOcio, saveAttestation, saveTargets, targetChanges, writeAttribute, type AttestKey, type NewSleeve } from './lib/data';
+import { pendingLines, type CommitmentLine } from './lib/pipeline';
 import { buildTrees, LENS_INFO, nodeLabel, walk, hasTarget } from './lib/tree';
 import { loadRuleMeta, loadSnapshots, rulesFromSnapshot, type RuleResult } from './lib/compliance';
 import { summarize, type FundSummary } from './lib/summary';
@@ -18,11 +19,10 @@ import { AssignedTargets, TargetGrid, type TargetEdit } from './components/Targe
 import { PacingTab } from './components/PacingTab';
 import { CommitmentsTab } from './components/CommitmentsTab';
 import { ComplianceTab } from './components/ComplianceTab';
-import { OverviewView } from './components/OverviewView';
-import { PipelineView } from './components/PipelineView';
+import { PipelineView, type OpenDealSummary } from './components/PipelineView';
 import { ErrorPanel, Loading } from './components/common';
 
-type View = 'targets' | 'overview' | 'pipeline';
+type View = 'targets' | 'pipeline';
 type Tab = Lens | 'pacing' | 'commitments' | 'compliance';
 const TABS: Tab[] = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance'];
 
@@ -151,7 +151,7 @@ function Ocio() {
   const [fundParam, setFundParam] = useUrlState('fund');
   const [tabParam, setTabParam] = useUrlState('tab');
   const [dealParam, setDealParam] = useUrlState('deal');
-  const view: View = viewParam === 'overview' || viewParam === 'pipeline' ? viewParam : 'targets';
+  const view: View = viewParam === 'pipeline' ? 'pipeline' : 'targets';
   const tab: Tab = (TABS as string[]).includes(tabParam || '') ? (tabParam as Tab) : 'strategy';
 
   const [data, setData] = useState<OcioData | null>(null);
@@ -168,6 +168,8 @@ function Ocio() {
   // The comparison columns (how the next level adds up, the client's target) are asked for, and stay on across tabs.
   const [rollUps, setRollUps] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // What the open deal's drawer shows, published with the Pipeline tab.
+  const [openDeal, setOpenDeal] = useState<OpenDealSummary | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   /** Saves run in order; and the target records they made, by fund, until the next load brings them back. */
   const saves = useRef<Promise<void>>(Promise.resolve());
@@ -204,6 +206,12 @@ function Ocio() {
   const selectedId = data?.funds.some((f) => f.id === fundParam) ? fundParam : data?.funds.find((f) => f.kind === 'sleeve')?.id ?? data?.funds[0]?.id ?? null;
   const open = summaries.find((s) => s.fund.id === selectedId) || null;
   const client = open?.fund.kind === 'sleeve' ? data?.funds.find((f) => f.id === open.fund.parentId) : null;
+  // Funding plans not yet funded, for the open client's sleeves or the open sleeve.
+  const pending: CommitmentLine[] = useMemo(() => {
+    if (!open || !data) return [];
+    const ids = open.fund.kind === 'client' ? data.funds.filter((f) => f.parentId === open.fund.id).map((f) => f.id) : [open.fund.id];
+    return pendingLines(data, new Set(ids));
+  }, [open, data]);
 
   host.useCrumbs([
     { label: 'Mandate Target Manager', href: host.basePath },
@@ -229,7 +237,7 @@ function Ocio() {
     },
   } : null);
 
-  const tabs = useMemo(() => buildTabs({ open, summaries, data, trees, asOf, complianceLoaded: rules != null }), [open, summaries, data, trees, asOf, rules]);
+  const tabs = useMemo(() => buildTabs({ open, summaries, data, trees, asOf, complianceLoaded: rules != null, openDeal, pending }), [open, summaries, data, trees, asOf, rules, openDeal, pending]);
   host.usePublishTabs(tabs);
 
   const patchFund = (id: string, next: Partial<Fund>) => setData((d) => (d ? { ...d, funds: d.funds.map((f) => (f.id === id ? { ...f, ...next } : f)) } : d));
@@ -319,6 +327,33 @@ function Ocio() {
     else if (edit.matrix) void change(open.fund, { matrix: edit.matrix }, edit.reason);
   };
 
+  /**
+   * An attestation on a booked commitment saves to its position; on a pending one, to its
+   * funding plan. It shows at once; if the store refuses it, the screen reloads.
+   */
+  const onAttest = async (line: CommitmentLine, key: AttestKey, value: string) => {
+    const def = ATTEST.find((a) => a.key === key)!;
+    const next = value || null;
+    // A pending or traded line's attestations are on its plan; the position's own line, on the position.
+    const plan = line.pending?.plan ?? line.trade;
+    setData((d) => {
+      if (!d) return d;
+      const deals = plan ? d.deals.map((x) => (x.plans.some((p) => p.id === plan.id) ? { ...x, plans: x.plans.map((p) => (p.id === plan.id ? { ...p, [key]: next } : p)) } : x)) : d.deals;
+      const touched = (id: string) => (plan ? id === plan.id : id === line.holdingId);
+      return {
+        ...d,
+        deals,
+        commitments: d.commitments.map((c) => (touched(c.id) ? { ...c, [key]: next } : c)),
+        holdings: plan ? d.holdings : d.holdings.map((h) => (h.id === line.holdingId ? { ...h, [key]: next } : h)),
+      };
+    });
+    setSaveError(null);
+    setSaving((n) => n + 1);
+    const failed = await saveAttestation(host, plan ? plan.id : line.holdingId, plan ? def.plan : def.position, value, `OCIO: ${def.label} for ${line.name} set to ${value || 'not taken'}`);
+    setSaving((n) => n - 1);
+    if (failed) { setSaveError(`Not saved: ${failed}`); void load(); }
+  };
+
   const copyCsv = async () => {
     if (!data || !trees) return;
     try { await navigator.clipboard.writeText(targetsCsv(data, trees)); setCopied('Targets copied as CSV.'); } catch { setCopied('The browser did not allow copying.'); }
@@ -336,15 +371,14 @@ function Ocio() {
   };
 
   const go = (v: View) => setViewParam(v === 'targets' ? null : v);
-  const openFund = (id: string, lens?: Lens) => { setFundParam(id); setViewParam(null); if (lens) setTabParam(lens); };
 
   const header = (
     <header className="page-header">
       <div className="page-title-block">
         <div><span className="page-title">Mandate Target Manager</span> <span className="page-meta">· Fund-of-Funds &amp; Directs</span></div>
         <div className="cr-seg" role="group" aria-label="View">
-          {(['targets', 'overview', 'pipeline'] as View[]).map((v) => (
-            <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => go(v)}>{v === 'targets' ? 'Assign targets' : v === 'overview' ? 'Overview' : 'Pipeline'}</button>
+          {(['targets', 'pipeline'] as View[]).map((v) => (
+            <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => go(v)}>{v === 'targets' ? 'Assign targets' : 'Pipeline'}</button>
           ))}
         </div>
       </div>
@@ -374,8 +408,7 @@ function Ocio() {
       </div>
     ) : <div className="xp-empty">No client programs yet. A fund appears here once it has a target percent basis.</div>;
   }
-  else if (view === 'overview') body = <OverviewView summaries={summaries} data={data} trees={trees} asOf={asOf} onOpen={openFund} />;
-  else if (view === 'pipeline') body = <PipelineView data={data} trees={trees} asOf={asOf} editable={editable} selected={dealParam} onSelect={setDealParam} onReload={() => void load()} />;
+  else if (view === 'pipeline') body = <PipelineView data={data} trees={trees} asOf={asOf} editable={editable} selected={dealParam} onSelect={setDealParam} onReload={load} onSummary={setOpenDeal} />;
   else if (open) {
     const f = open.fund;
     const counts = open.counts;
@@ -383,7 +416,7 @@ function Ocio() {
     // Scoring finished, but this fund (or one of its sleeves) could not be scored.
     const scoreErrors = rules ? Object.entries(ruleErrors).filter(([id]) => id === f.id || data.funds.find((s) => s.id === id)?.parentId === f.id).map(([, m]) => m) : [];
     body = (
-      <div className={`x-shell${sideOpen ? '' : ' x-noside'}`}>
+      <div className="x-shell">
         <Rail summaries={summaries} selected={f.id} asOf={asOf} editable={editable} onSelect={(id) => setFundParam(id)} onAdd={() => setAdding(true)} />
         <main className="x-mainc">
           <div className="crumbs">
@@ -412,6 +445,8 @@ function Ocio() {
             </div>
             {!sideOpen && <button className="btn btn-sm" onClick={() => setSideOpen(true)}>Assigned targets ({open.targetCount})</button>}
           </div>
+          <div className={`x-work${sideOpen ? '' : ' x-noside'}`}>
+          <div className="x-workc">
           {(tab === 'strategy' || tab === 'region' || tab === 'structure') && (
             <TargetGrid key={`${f.id}-${tab}`} fund={f} lens={tab} data={data} trees={trees} list={open.list} editable={editable} rollUps={rollUps} onRollUps={setRollUps} onEdit={onTargetEdit} />
           )}
@@ -420,10 +455,12 @@ function Ocio() {
               onAnnual={(v) => void change(f, { annual: v }, `OCIO: annual deployment target set to ${fmtUsd(v)}`)}
               onOverride={(year, v) => { const overrides = { ...f.overrides }; if (v == null) delete overrides[String(year)]; else overrides[String(year)] = v; void change(f, { overrides }, `OCIO: ${year} deployment target ${v == null ? 'reset to the annual target' : `set to ${fmtUsd(v)}`}`); }} />
           )}
-          {tab === 'commitments' && <CommitmentsTab fund={f} list={open.list} data={data} rules={open.rules} onJump={(lens) => setTabParam(lens === 'strategy' ? null : lens)} />}
+          {tab === 'commitments' && <CommitmentsTab fund={f} list={open.list} pending={pending} data={data} rules={open.rules} editable={editable} onJump={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onAttest={(line, key, value) => void onAttest(line, key, value)} onOpenDeal={(id) => { setDealParam(id); setViewParam('pipeline'); }} />}
           {tab === 'compliance' && <ComplianceTab fund={f} rules={open.rules} counts={open.counts} errors={scoreErrors} bandIssues={open.bandIssues} onRetry={() => void loadCompliance(data)} />}
+          </div>
+          {sideOpen && <AssignedTargets fund={f} trees={trees} list={open.list} onOpen={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onHide={() => setSideOpen(false)} />}
+          </div>
         </main>
-        {sideOpen && <AssignedTargets fund={f} trees={trees} list={open.list} onOpen={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onHide={() => setSideOpen(false)} />}
       </div>
     );
   }

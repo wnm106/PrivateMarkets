@@ -165,6 +165,8 @@ const FIT_REJECT = 0.5;
 const FIT_CONFIRM = 0.9;
 /** The most a suggestion can claim when it needs a person to look at it. Under the confirmation threshold. */
 const NEEDS_LOOK = 0.7;
+/** A match above this is mapped without asking. The person reviews it with the rest of the mapping. */
+export const CERTAIN = 0.95;
 
 function samplesFor(rows: Record<string, string>[], column: string): string[] {
   const seen = new Set<string>();
@@ -304,9 +306,18 @@ function base(
   };
 }
 
+function sameWords(a: string[], b: string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((word) => right.has(word));
+}
+
 function scoreAttribute(header: string, attribute: AttributeChoice, domainCode: string, ignoreTokens: ReadonlySet<string> = new Set()): number {
   if ((attribute.aliasLabels || []).some((label) => phrasesEqual(header, label))) return 0.96;
   const rawTokens = tokens(header);
+  // The field's own name, word for word, is a full match even where it repeats the record type's words:
+  // "Period end" is the Period End of a statement period.
+  if (rawTokens.length > 0 && sameWords(rawTokens, tokens(attribute.attributeName))) return 0.99;
   const stripped = rawTokens.filter((token) => !ignoreTokens.has(token));
   const headerTokens = new Set(stripped.length > 0 ? stripped : rawTokens);
   const nameTokens = new Set(tokens(attribute.attributeName));
@@ -384,16 +395,17 @@ function detectHeaderIdentities(
     }
     // A header that shares a word with a record type is only a hint. The rest of the file has to agree. "Statement"
     // names a NAV statement, but a file whose other columns are revenue, cost and profit describes a statement
-    // period, so the record type the other columns fit wins.
-    const known = [...domainCodes].map((code) => ({ code, support: supportFor(code, column) }));
-    const strongest = known.reduce((best, item) => (item.support > best.support ? item : best), { code: '', support: 0 });
-    if (strongest.support >= 2 && (!domain || supportFor(domain, column) === 0)) {
-      const partial = known.filter((item) => {
-        const parts = tokens(item.code.replace(/_/g, ' '));
-        return item.support >= 2 && words.every((word) => parts.includes(word));
-      }).sort((a, b) => b.support - a.support);
-      // Only a record type that shares the header's word and has the file's support replaces the first match.
-      if (partial.length > 0 && (partial.length === 1 || partial[0].support > partial[1].support)) domain = partial[0].code;
+    // period, so the record type the other columns fit wins. One shared column, such as a period end date that
+    // both have, does not hold the first match against a record type with more than twice the columns.
+    const first = domain ? supportFor(domain, column) : 0;
+    const partial = [...domainCodes].map((code) => ({ code, support: supportFor(code, column) })).filter((item) => {
+      const parts = tokens(item.code.replace(/_/g, ' '));
+      return item.support >= 2 && words.every((word) => parts.includes(word));
+    }).sort((a, b) => b.support - a.support);
+    // Only a record type that shares the header's word and has the file's support replaces the first match.
+    // A header that is a record type's whole name keeps it unless no other column fits that type at all.
+    if (partial.length > 0 && (partial.length === 1 || partial[0].support > partial[1].support)) {
+      if (!domain || first === 0 || (exact.length !== 1 && partial[0].support > first * 2)) domain = partial[0].code;
     }
     if (!domain || taken.has(domain)) continue;
     taken.add(domain);
@@ -565,6 +577,7 @@ export function suggestAssignments(
   );
   const identified = new Set<string>([...headerIdentities.values(), ...hints.filter((hint) => hint.role === 'identity' && hint.domainCode).map((hint) => hint.domainCode as string)]);
   const namedDomains = new Set<string>();
+  const support = domainSupport(headers, rows, attributes);
   const ignoreFor = (domainCode: string) => new Set([
     ...tokens(domainCode.replace(/_/g, ' ')),
     ...aliases.domains.filter((alias) => alias.domainCode === domainCode).flatMap((alias) => tokens(alias.aliasLabel)),
@@ -614,7 +627,9 @@ export function suggestAssignments(
 
     const samples = samplesFor(rows, column);
     const values = valuesFor(rows, column);
-    let best: { score: number; ranked: number; domainCode: string; attribute: AttributeChoice; fit: number } | null = null;
+    let best: { score: number; ranked: number; support: number; domainCode: string; attribute: AttributeChoice; fit: number } | null = null;
+    /** Record types with a field this column matches surely. */
+    const surely = new Set<string>();
     for (const attribute of attributes) {
       const fit = sampleFit(values, attribute.dataType);
       if (fit < FIT_REJECT) continue;
@@ -626,7 +641,10 @@ export function suggestAssignments(
         if (score < 0.45) continue;
         // A field on a record this file identifies wins over a slightly better name match on one it does not.
         const ranked = score + (identified.has(domainCode) ? 0.12 : 0);
-        if (!best || ranked > best.ranked) best = { score, ranked, domainCode, attribute, fit };
+        if (score > CERTAIN) surely.add(domainCode);
+        // Between equal matches, the record type more of the file's columns fit wins.
+        const supported = support.get(domainCode)?.size || 0;
+        if (!best || ranked > best.ranked || (ranked === best.ranked && supported > best.support)) best = { score, ranked, support: supported, domainCode, attribute, fit };
       }
     }
 
@@ -639,7 +657,12 @@ export function suggestAssignments(
         confidence = Math.min(confidence, NEEDS_LOOK);
         notes.push(`Only ${Math.round(best.fit * 100)}% of the values look like ${best.attribute.dataType === 'DATE' ? 'dates' : 'numbers'}.`);
       }
-      if (homeless) {
+      // A sure match stays sure when the file has nothing to identify its record. That is one question about the
+      // file (orphanColumns), not one about each column. It is in doubt when another record type matches as surely
+      // and as many of the file's columns fit it.
+      const chosen = best;
+      const rivalled = [...surely].some((code) => code !== chosen.domainCode && (support.get(code)?.size || 0) >= chosen.support);
+      if (homeless && (confidence <= CERTAIN || rivalled)) {
         confidence = Math.min(confidence, NEEDS_LOOK);
         notes.push(`This file has no identity column for the ${domainLabel(best.domainCode).toLowerCase()}, so check where it belongs.`);
       }

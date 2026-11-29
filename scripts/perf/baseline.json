@@ -1,45 +1,40 @@
 {
-  "recordedAt": "2026-11-28T01:44:07.388Z",
+  "recordedAt": "2026-11-28T14:46:36.530Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
     "asOf": "2026-11-28",
     "knowledge": "2026-11-28T23:59:59Z",
-    "domainCode": "POSITION",
-    "entityId": "b21c4f42-c89e-4d20-bbf2-a39d688fcd61",
+    "domainCode": "CASH_FLOW",
+    "entityId": "3b8ddc9b-ebb8-46e1-9cfe-e76cffb23ff9",
     "pageIds": [
-      "c5572cff-92c5-4c01-91fc-12669856189a",
-      "059d0dc8-4ae6-4bc6-82c5-22e0bd1ea073",
-      "730b969f-bd03-4a96-aeac-121168cab614",
-      "88f6f001-7afe-44c2-9a0f-0741854b041e",
-      "fed4def9-2a2a-4934-8919-1934215f8259",
-      "c74aac52-09d7-409f-a0e8-3e08f47b60e3",
-      "73cdf86f-05b1-45c1-b006-43f4c9d45fdd",
-      "2ddf0a43-e336-457a-b2db-34e1e9b3979b",
-      "4ecaae62-d14e-4414-bad1-0ee8fe91d2f9",
-      "a1811c0a-40c3-4dd7-9272-ad2df4f1edc6",
-      "3e5a9a68-03d3-49f8-8b9d-738487b78c4c",
-      "08d458e8-d31f-4b63-8a46-3764a03afa35",
-      "90eb949a-0ff5-4f17-ba0e-846b600e1494",
-      "22c9585e-e7f3-4a78-9b75-8e4c35a7b4c2",
-      "f62c3769-ca9d-4e4b-8e9c-dcbc1c66a720",
-      "f0e67e71-9efb-47ad-bccf-6320dbc41fbd",
-      "314ac740-2d7c-4016-a4fd-1696d6158aef",
-      "fc301dc9-e0da-4ca5-84ee-e59c89937cbe",
-      "fe373457-4897-425f-a365-eff03b13a816",
-      "5f4528bb-2dbc-44e1-9dfc-342eaeabcb5f"
+      "d157188c-3cf1-4c6a-8884-6cc93a146bd6",
+      "fbd84705-d33b-4eb2-a7a2-e8eea0e80429",
+      "7a51dafe-1b15-4ff1-ba1d-daa33ff00ddc",
+      "2a6300fc-b5ef-4413-8872-3de33f2552e7",
+      "c02c53fb-50cc-4a6f-b421-6bb6cc4cf710",
+      "f2debee8-4fcc-4614-bcb3-22b6cd9155ef",
+      "47a51e7c-012b-4b16-beff-5d2502586d02",
+      "dc26c373-c2aa-488d-aac0-ffea1c8dc29b",
+      "33efcadd-3ba6-470c-b1c3-a69746883fd2",
+      "4854e1d3-9457-4086-8597-d329a3e855a2",
+      "6476dc16-3eb9-465a-b9d2-e3541c9d656d",
+      "18701835-4a66-4dd7-8e7f-3aced94cecb5",
+      "05503e0f-1929-4a9e-aee1-4e418c3920a2",
+      "5baf10e2-d079-43cf-833c-fb3074ea4bf4",
+      "0e47b3da-9f3c-4413-8874-c51e7f1d5698",
+      "1ec7ee49-bf87-49bd-899b-648a7684c06d",
+      "97191f9c-2c01-4479-89cb-6c326cec4119",
+      "4f850e89-2e1d-4753-8420-ede6f4df98e5",
+      "5c1acdf3-028c-4258-ab81-9f45449e8755",
+      "530d4d1e-bf0e-4707-8c37-23a83e0d7dff"
     ],
     "pageAttributeIds": [
-      "0ffc35a6-2fb7-4237-a7b8-ef4a1aa57fd2",
-      "14e8e7fe-0581-48c1-aaff-b57f33e3f5dc",
-      "1c3f50fb-bfda-444a-bc71-ecff84acd393",
-      "64713589-7e67-44a6-aefc-0872e451fe9d",
-      "6a2f5474-5601-40d5-a342-8529d9953b65",
-      "859386dc-6e2a-477b-a6ed-56c67221c034",
-      "bcfe61fc-c481-47a5-bac0-c3688e3c5db9",
-      "da66218c-3a5b-42fd-aa2c-66879dd37f17",
-      "e493c51e-258b-42f3-97ca-8326d74db319",
-      "ef340694-216c-4375-bc78-2c963c05afa9"
+      "0d925d01-b0c3-4cdc-a291-04ea9ee4a9ad",
+      "1685012d-076e-460a-919e-9e758e22ece8",
+      "36d1cde3-9e24-4178-9019-7f5fcf60dd6f",
+      "47339248-f9f7-4d2e-a25d-81825615d7a7",
+      "f3b34949-90c0-4152-bf4f-a1cfd871c8a1"
     ],
     "fundIds": [
       "9dd3f4aa-d607-4d97-bd84-2db72f1860fc",
@@ -86,88 +81,100 @@
     ]
   },
   "dataSize": {
-    "records": 11405,
-    "values": 477453,
-    "links": 69617
+    "records": 4432,
+    "values": 64334,
+    "links": 5881
   },
   "cases": {
     "readable_entity_ids": {
-      "blocks": 3324,
+      "blocks": 3126,
+      "temp": 0,
+      "rows": 1,
+      "ms": 9
+    },
+    "entity_master_page": {
+      "blocks": 7014,
+      "temp": 0,
+      "rows": 20,
+      "ms": 66
+    },
+    "entity_master_count": {
+      "blocks": 183,
+      "temp": 0,
+      "rows": 1,
+      "ms": 11
+    },
+    "entity_master_links": {
+      "blocks": 7942,
+      "temp": 0,
+      "rows": 1,
+      "ms": 52
+    },
+    "domain_types": {
+      "blocks": 37,
+      "temp": 0,
+      "rows": 64,
+      "ms": 9
+    },
+    "domain_record_counts": {
+      "blocks": 467,
+      "temp": 0,
+      "rows": 53,
+      "ms": 21
+    },
+    "relationship_link_counts": {
+      "blocks": 16824,
+      "temp": 0,
+      "rows": 66,
+      "ms": 116
+    },
+    "winning_attribute_values": {
+      "blocks": 260,
       "temp": 0,
       "rows": 1,
       "ms": 25
     },
-    "entity_master_page": {
-      "blocks": 224360,
-      "temp": 0,
-      "rows": 20,
-      "ms": 1023
-    },
-    "entity_master_count": {
-      "blocks": 93987,
-      "temp": 0,
-      "rows": 1,
-      "ms": 216
-    },
-    "entity_master_links": {
-      "blocks": 15864,
-      "temp": 0,
-      "rows": 1,
-      "ms": 151
-    },
-    "domain_types": {
-      "blocks": 949,
-      "temp": 0,
-      "rows": 64,
-      "ms": 148
-    },
-    "domain_record_counts": {
-      "blocks": 3384,
-      "temp": 0,
-      "rows": 53,
-      "ms": 44
-    },
-    "relationship_link_counts": {
-      "blocks": 18202,
-      "temp": 0,
-      "rows": 70,
-      "ms": 365
-    },
-    "winning_attribute_values": {
-      "blocks": 176,
-      "temp": 0,
-      "rows": 1,
-      "ms": 6
-    },
     "walk_positions_of_funds": {
-      "blocks": 6712,
+      "blocks": 6377,
       "temp": 0,
       "rows": 1,
-      "ms": 56
+      "ms": 29
     },
     "deal_capacity_observations": {
-      "blocks": 323035,
+      "blocks": 337931,
       "temp": 0,
       "rows": 1,
-      "ms": 3373
+      "ms": 4873
     },
     "proforma_snapshot": {
-      "blocks": 69024,
+      "blocks": 36920,
       "temp": 0,
       "rows": 1,
-      "ms": 651
+      "ms": 776
     },
     "period_returns": {
-      "blocks": 362696,
+      "blocks": 357592,
       "temp": 0,
       "rows": 1,
-      "ms": 12331
+      "ms": 22702
     },
     "data_quality_dashboard": {
-      "blocks": 118006,
+      "blocks": 13656,
       "temp": 0,
       "rows": 1,
-      "ms": 4816
+      "ms": 855
+    },
+    "golden_values_of_source_value": {
+      "blocks": 4,
+      "temp": 0,
+      "rows": 1,
+      "ms": 0
+    },
+    "signed_in_value_rows": {
+      "blocks": 136,
+      "temp": 0,
+      "rows": 1,
+      "ms": 11
     }
   }
 }

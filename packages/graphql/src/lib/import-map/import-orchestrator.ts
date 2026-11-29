@@ -423,7 +423,7 @@ async function importDomainRecords(
           if (entityError) throw entityError;
 
           // Insert attributes
-          await insertEntityAttributes(entity.id, identity.attributes, supabase, userId);
+          await insertEntityAttributes(entity.id, entity.client_id, identity.attributes, supabase, userId);
           await saveEntityAliases(supabase, entity.id, identity.aliases);
 
           // Insert relationships if defined
@@ -485,6 +485,7 @@ function generateEntityCode(
  */
 async function insertEntityAttributes(
   entityId: string,
+  clientId: string,
   attributes: Record<string, any>,
   supabase: SupabaseClient,
   userId?: string
@@ -540,6 +541,7 @@ async function insertEntityAttributes(
     // A refused write must fail the record, not count it as created.
     const { error: insertError } = await supabase.from('entity_attribute_values').insert({
       entity_id: entityId,
+      client_id: clientId,
       attribute_id: attr.id,
       source_id: source.id,
       golden_value: typeof value === 'string' ? value : null,

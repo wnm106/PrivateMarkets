@@ -27,10 +27,10 @@ BEGIN
     RETURNING id INTO v_entity;
 
     -- One value from January on, and a later one from next year, received again since it was written.
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'one', DATE '2026-01-01', DATE '2026-12-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_first;
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'next year', DATE '2027-01-01', DATE '9999-12-31', 50, TIMESTAMPTZ '2026-01-01Z');
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'one', DATE '2026-01-01', DATE '2026-12-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_first;
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'next year', DATE '2027-01-01', DATE '9999-12-31', 50, TIMESTAMPTZ '2026-01-01Z');
     INSERT INTO golden_master.value_receipts (value_id, received_at) VALUES (v_first, TIMESTAMPTZ '2026-11-20Z');
 
     -- 1. No value ends the source's value from the date: the earlier part stays, with its receipt, and next year's value is kept.

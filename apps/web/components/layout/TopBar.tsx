@@ -9,6 +9,7 @@ import { AsOfDatePicker } from './AsOfDatePicker';
 import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
+import { GuideButton } from './GuidePanel';
 
 const CRUMB_LABELS: Record<string, string> = {
   funds: 'Funds',
@@ -91,6 +92,7 @@ export function TopBar() {
       </nav>
       <GlobalSearch />
       <div className="topbar-right">
+        <GuideButton />
         <TasksButton />
         <AsOfDatePicker />
         <div className={`status-pill ${live ? '' : 'is-historical'}`}>

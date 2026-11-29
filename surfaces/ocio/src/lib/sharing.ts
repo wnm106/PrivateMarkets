@@ -179,8 +179,12 @@ export function fillProRata(amount: number, weights: number[], caps: number[]): 
  * sleeve or client is ignored completely, as if it had no capacity, and its override with it.
  * Capacity is one figure per sleeve for the whole deal, so each tranche uses what the
  * tranches before it left.
+ *
+ * `fixed` names sleeves whose override is kept even though they take no share by pace: a
+ * sleeve already committed to the deal (its committed amount), or one selling what it holds
+ * (a negative amount).
  */
-export function runAllocation(d: Deal, inputs: AllocInput[], overrides: Record<string, Record<number, number>>): Allocation {
+export function runAllocation(d: Deal, inputs: AllocInput[], overrides: Record<string, Record<number, number>>, fixed: Set<string> = new Set()): Allocation {
   const rows: AllocRow[] = inputs.map((x) => {
     const caps = [x.engineCap ?? Infinity, x.headroom ? Math.max(0, x.headroom.cap) : Infinity];
     const capacity = Math.max(0, Math.min(...caps));
@@ -223,7 +227,7 @@ export function runAllocation(d: Deal, inputs: AllocInput[], overrides: Record<s
     // 1. Sleeve overrides are kept as typed. An excluded or ineligible sleeve's is ignored.
     rows.forEach((r) => {
       const o = overrides[r.fund.id]?.[ti];
-      if (o != null && r.ratio > 0) {
+      if (o != null && (r.ratio > 0 || fixed.has(r.fund.id))) {
         r.overridden[ti] = true;
         r.alloc[ti] = 0;
         take(r, ti, o);

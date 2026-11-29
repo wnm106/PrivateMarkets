@@ -11,6 +11,10 @@ export interface ChatMessage {
 
 export interface ChatContext {
   page?: string;
+  /** The address of the page on screen, so the assistant reads that page's training guide. */
+  path?: string;
+  /** The tab open on that page (its ?tab=), so the assistant knows which view "this" means. */
+  openTab?: string;
   entityCode?: string;
   domainCode?: string;
   entityId?: string;

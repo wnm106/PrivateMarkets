@@ -26,6 +26,7 @@ import { registerNarrativeTools } from './tools/narrative-tools';
 import { registerExternalIdTools } from './tools/external-id-tools';
 import { registerCovenantTools } from './tools/covenant-tools';
 import { registerSurfaceTools } from './tools/surface-tools';
+import { registerGuideTools } from './tools/guide-tools';
 import { SERVER_INSTRUCTIONS } from './lib/narrative-guide';
 import { ToolRegistry } from './lib/tool-registry';
 import type { ToolEffect } from './lib/types';
@@ -58,6 +59,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerExternalIdTools(registry);
   registerCovenantTools(registry);
   registerSurfaceTools(registry);
+  registerGuideTools(registry);
   return registry;
 }
 

@@ -146,13 +146,14 @@ BEGIN
         FROM generate_series(1, 100) AS s
     )
     SELECT b.*,
-           (ARRAY['Healthcare & Pharmaceuticals', 'High Tech Industries', 'Services: Business', 'Chemicals, Plastics & Rubber',
-                  'Banking, Finance, Insurance & Real Estate', 'Telecommunications', 'Capital Equipment', 'Aerospace & Defense',
-                  'Retail', 'Media: Broadcasting & Subscription', 'Hotel, Gaming & Leisure', 'Construction & Building',
-                  'Containers, Packaging & Glass', 'Automotive', 'Services: Consumer', 'Consumer Goods: Durable',
-                  'Beverage, Food & Tobacco', 'Transportation: Cargo', 'Media: Advertising, Printing & Publishing', 'Energy: Oil & Gas',
-                  'Utilities: Electric', 'Environmental Industries', 'Forest Products & Paper', 'Metals & Mining', 'Wholesale',
-                  'Consumer Goods: Non-Durable'])[
+           -- Codes on the Moody's industry list (MOODYS_INDUSTRY), the platform's registered classification.
+           (ARRAY['HEALTHCARE_PHARMACEUTICALS', 'HIGH_TECH', 'SERVICES_BUSINESS', 'CHEMICALS_PLASTICS_RUBBER',
+                  'FIRE_FINANCE', 'TELECOMMUNICATIONS', 'CAPITAL_EQUIPMENT', 'AEROSPACE_DEFENSE',
+                  'RETAIL', 'MEDIA_BROADCASTING', 'HOTEL_GAMING_LEISURE', 'CONSTRUCTION_BUILDING',
+                  'CONTAINERS_PACKAGING_GLASS', 'AUTOMOTIVE', 'SERVICES_CONSUMER', 'CONSUMER_GOODS_DURABLE',
+                  'BEVERAGE_FOOD_TOBACCO', 'TRANSPORTATION_CARGO', 'MEDIA_ADVERTISING', 'ENERGY_OIL_GAS',
+                  'UTILITIES_ELECTRIC', 'ENVIRONMENTAL', 'FOREST_PRODUCTS_PAPER', 'METALS_MINING', 'WHOLESALE',
+                  'CONSUMER_GOODS_NON_DURABLE'])[
                CASE WHEN NOT b.offered THEN
                         CASE WHEN b.s % 20 = 0 THEN 1 ELSE ((b.s * 7) % 20) + 1 END
                     WHEN b.s % 3 = 0 THEN 21 + (b.s % 6)
@@ -314,7 +315,8 @@ BEGIN
     -- obligors
     INSERT INTO t_val SELECT 'CLOB-ISS-' || s.k, a.attr, NULL, a.val
     FROM t_sec s CROSS JOIN LATERAL (VALUES
-        ('ISSUER_LEGAL_NAME', s.obligor || ' LLC'), ('MOODYS_INDUSTRY_CODE', s.industry), ('SECTOR', s.industry),
+        -- Industry is the Moody's industry only. SECTOR is the GICS sector, a different list: not a copy of it.
+        ('ISSUER_LEGAL_NAME', s.obligor || ' LLC'), ('MOODYS_INDUSTRY_CODE', s.industry),
         ('OBLIGOR_GROUP_ID', s.obligor_group), ('COUNTRY_OF_DOMICILE', s.country), ('COUNTRY_OF_RISK', s.country)
     ) AS a(attr, val);
     INSERT INTO t_val SELECT 'CLOB-ISS-' || sq.sk, 'MOODYS_ISSUER_RATING', sq.k, sq.moodys FROM t_secq sq;
@@ -446,7 +448,7 @@ BEGIN
     WHERE eav.entity_id = me.id AND me.client_id = v_client AND me.entity_code LIKE 'CLOB-%' AND eav.source_id = v_src;
 
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value,
+        entity_id, client_id, attribute_id, source_id, golden_value,
         golden_value_numeric, golden_value_date, golden_value_boolean,
         valid_from, valid_to, precedence_rank, metadata
     )
@@ -462,7 +464,7 @@ BEGIN
         UNION ALL
         SELECT t.entity_code, t.attribute_code, t.val, NULL, NULL FROM t_val t WHERE t.k IS NULL
     )
-    SELECT me.id, ar.id, v_src, sp.val,
+    SELECT me.id, me.client_id, ar.id, v_src, sp.val,
            CASE WHEN ar.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') AND sp.val ~ '^-?[0-9]+(\.[0-9]+)?$' THEN sp.val::numeric END,
            CASE WHEN ar.data_type = 'DATE' AND sp.val ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN sp.val::date END,
            CASE WHEN ar.data_type = 'BOOLEAN' THEN sp.val::boolean END,

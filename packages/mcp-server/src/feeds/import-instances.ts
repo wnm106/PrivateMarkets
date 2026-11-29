@@ -194,10 +194,18 @@ export interface ReferenceListCatalog {
 
 export async function listReferenceLists(client: SupabaseClient = useClient()): Promise<ReferenceListCatalog[]> {
   assertLocalSupabase(client);
-  const rows = await client.schema('metadata_register').from('reference_list_values').select('value_code, value_label, synonyms, display_order, list:reference_lists!inner(list_code)').order('display_order');
-  if (rows.error) throw new Error(rows.error.message);
+  // Paged: there are more list values than one page returns, and a list cut off here offers no choices.
+  const data: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const page = await client.schema('metadata_register').from('reference_list_values')
+      .select('value_code, value_label, synonyms, display_order, list:reference_lists!inner(list_code)')
+      .order('display_order').order('id').range(from, from + 999);
+    if (page.error) throw new Error(page.error.message);
+    data.push(...(page.data || []));
+    if ((page.data || []).length < 1000) break;
+  }
   const grouped = new Map<string, ListChoice[]>();
-  for (const row of rows.data || []) {
+  for (const row of data) {
     const listCode = (row as any).list?.list_code as string | undefined;
     if (!listCode) continue;
     const values = grouped.get(listCode) || [];

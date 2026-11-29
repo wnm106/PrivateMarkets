@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
 import { drillStory, lineWords, limitText, measure, measureGap, reconciles, signed, type DrillExplanation, type DrillLine } from './result-drill';
 
 const oc: DrillExplanation = {
@@ -26,33 +28,34 @@ const oc: DrillExplanation = {
 
 describe('result drill', () => {
   it('formats the result, limit and headroom in the rule unit', () => {
-    expect(measure(oc, oc.computed)).toBe('149.02%');
-    expect(limitText(oc)).toBe('At least 118%');
-    expect(measureGap(oc, oc.cushion!.value)).toBe('31.02 pts');
-    expect(signed(710400, -1)).toBe('− 710,400');
+    assert.equal(measure(oc, oc.computed), '149.02%');
+    assert.equal(limitText(oc), 'At least 118%');
+    assert.equal(measureGap(oc, oc.cushion!.value), '31.02 pts');
+    assert.equal(signed(710400, -1), '− 710,400');
   });
 
   it('says whether the records add up to the scored amount', () => {
     const line = oc.lines[0];
-    expect(reconciles(line, { total: 60, contributionTotal: 368000000, rows: [] })).toBe(true);
-    expect(reconciles(line, { total: 60, contributionTotal: 363000000, rows: [] })).toBe(false);
+    assert.equal(reconciles(line, { total: 60, contributionTotal: 368000000, rows: [] }), true);
+    assert.equal(reconciles(line, { total: 60, contributionTotal: 363000000, rows: [] }), false);
     // An excess over a cap is no one record's, so it is not reconciled.
-    expect(reconciles(oc.lines[1], { total: 5, contributionTotal: null, rows: [] })).toBeNull();
+    assert.equal(reconciles(oc.lines[1], { total: 5, contributionTotal: null, rows: [] }), null);
     const wavg: DrillLine = { side: 'NUMERATOR', label: 'WARF', kind: 'WAVG', sign: 1, counted: true, value: 2836.78, contribution: 2836.78, has_records: true };
-    expect(reconciles(wavg, { total: 3, contributionTotal: 2836.78, rows: [] })).toBe(true);
+    assert.equal(reconciles(wavg, { total: 3, contributionTotal: 2836.78, rows: [] }), true);
   });
 
   it('explains an excess over a cap at market value', () => {
-    expect(lineWords(oc, oc.lines[1])).toContain('reduced to market value');
-    expect(lineWords(oc, oc.lines[1])).toContain('taken away');
+    assert.ok(lineWords(oc, oc.lines[1]).includes('reduced to market value'));
+    assert.ok(lineWords(oc, oc.lines[1]).includes('taken away'));
   });
 
   it('publishes the figures the drill draws', () => {
     const story = drillStory(oc, { 'NUMERATOR:1': { total: 1, contributionTotal: 368000000, rows: [{ entityId: 'p', entityCode: 'P1', entityName: 'Loan A', value: 368000000, contribution: 368000000, sharePercent: 100 }] } });
-    expect(story.value).toBe('149.02%');
-    expect(story.numeratorCushion).toBe(77549600);
-    expect(story.amounts[0]).toMatchObject({ line: 'Performing par', records: 1, recordsAddUp: true });
-    expect(story.amounts[1].excess).toMatchObject({ capPct: 7.5, haircut: 710400 });
-    expect(story.amounts[2].records).toBeUndefined();
+    assert.equal(story.value, '149.02%');
+    assert.equal(story.numeratorCushion, 77549600);
+    const [performing, haircut, notes] = story.amounts;
+    assert.deepEqual([performing.line, performing.records, performing.recordsAddUp], ['Performing par', 1, true]);
+    assert.deepEqual([haircut.excess?.capPct, haircut.excess?.haircut], [7.5, 710400]);
+    assert.equal(notes.records, undefined);
   });
 });

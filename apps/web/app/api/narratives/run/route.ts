@@ -330,7 +330,15 @@ export async function POST(request: NextRequest) {
         agent: 'reviewer',
         subject: { type: 'narrative-run', id: run.id, label: template ? narrativeSpecFromRow(template).narrativeName ?? null : null },
         metadata: { runId: run.id },
-      }, () => reviewRun({ model: template?.model, sections: inputs }));
+      }, () => reviewRun({
+        model: template?.model,
+        sections: inputs,
+        spec: template ? narrativeSpecFromRow(template) : undefined,
+        // An agentic review checks figures against the data as the caller, at the run's record and date.
+        asOfDate: run.as_of_date ? String(run.as_of_date).slice(0, 10) : null,
+        entityCode: (done.map((r: Row) => r.evidence?.entity?.entityCode).find((c: unknown) => typeof c === 'string' && c) as string | undefined) ?? null,
+        toolSupabase: supabase,
+      }));
       const review = reviewed.result;
 
       // Stored with the run so every reader sees it. Only the run's creator may change the run, so a

@@ -618,6 +618,7 @@ export const lineageResolvers = {
             if (ended >= started) {
               const { error: insertError } = await context.supabase.from('entity_attribute_values').insert({
                 entity_id: current.entity_id,
+                client_id: current.client_id,
                 attribute_id: current.attribute_id,
                 source_id: current.source_id,
                 golden_value: current.golden_value,

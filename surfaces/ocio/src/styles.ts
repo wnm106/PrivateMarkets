@@ -29,9 +29,11 @@ export const OCIO_CSS = `
 .ocio [aria-invalid="true"] { border-color: var(--red); }
 
 /* ---- shell: rail, main, assigned targets ---- */
-.ocio .x-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr) 232px; gap: 14px; align-items: start; margin-top: 10px; }
-.ocio .x-shell.x-noside { grid-template-columns: 216px minmax(0, 1fr); }
+.ocio .x-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 10px; }
 .ocio .x-mainc { min-width: 0; }
+.ocio .x-work { display: grid; grid-template-columns: minmax(0, 1fr) 388px; gap: 14px; align-items: start; }
+.ocio .x-work.x-noside { grid-template-columns: minmax(0, 1fr); }
+.ocio .x-workc { min-width: 0; }
 .ocio .x-rail { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 16px); overflow: auto; padding: 8px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .ocio .x-rail h2 { margin: 2px 8px 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
 .ocio .x-ent { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -44,17 +46,20 @@ export const OCIO_CSS = `
 .ocio .x-entsub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-3); }
 .ocio .x-add { justify-content: center; margin-top: 8px; }
 .ocio .x-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
-.ocio .x-side section { padding: 8px 0 4px; border-top: 1px solid var(--line); }
+.ocio .x-side section { margin-top: 10px; padding: 8px 10px 6px; border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: 6px; }
+.ocio .x-side section:first-of-type { margin-top: 0; }
 .ocio .x-side .da-note { margin: 2px 0 4px; }
 .ocio .x-sidehead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ocio .x-sidehead h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .ocio .x-gh { display: flex; justify-content: space-between; align-items: baseline; width: 100%; padding: 0 0 2px; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; }
 .ocio .x-gh span { font-size: 13px; font-weight: 600; }
 .ocio .x-gh small { font-size: 12px; color: var(--ink-3); }
-.ocio .x-srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
-.ocio .x-sname { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.ocio .x-vals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 7px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.ocio .x-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0 0; font-size: 12px; color: var(--ink-3); }
+.ocio .x-stable { display: grid; grid-template-columns: minmax(0, 1fr) 82px 58px 50px; margin-top: 4px; }
+.ocio .x-shead { padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: right; }
+.ocio .x-shead + .x-shead { border-left: 1px solid var(--line); }
+.ocio .x-srow { display: contents; font-size: 13px; }
+.ocio .x-sname { padding: 5px 8px 5px 0; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ocio .x-sval { padding: 5px 6px; border-left: 1px solid var(--line); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; white-space: nowrap; }.ocio .x-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0 0; font-size: 12px; color: var(--ink-3); }
 .ocio .x-keys { margin-left: auto; }
 
 /* ---- status: green in range or at target, blue building toward a target, amber below a minimum, red above a maximum or over target ---- */
@@ -209,29 +214,44 @@ export const OCIO_CSS = `
 .ocio .da-st.soft, .ocio .da-st.x-soft { background: var(--surface); color: var(--amber); border: 1px solid var(--amber); }
 .ocio .da-st.pend, .ocio .da-st.x-st-info { background: var(--badge-info-bg, var(--bg-alt)); color: var(--badge-info-fg, var(--accent-2)); }
 
-/* ---- overview ---- */
-.ocio .x-intro .da-note { max-width: 86ch; margin-top: 4px; }
-.ocio .x-over th, .ocio .x-over td { padding: 6px 10px; white-space: nowrap; }
-.ocio .x-pills .da-st + .da-st { margin-left: 4px; }
-.ocio .x-fig.ok { color: var(--green); }
-.ocio .x-fig.warn { color: var(--amber); }
-.ocio .x-fig.bad { color: var(--red); }
-.ocio .x-cov { display: inline-flex; align-items: center; gap: 6px; }
-.ocio .x-cov i { width: 14px; height: 6px; border-radius: 2px; background: var(--accent-2); }
-.ocio .x-cov.nil { color: var(--ink-4); }
-.ocio .x-cov.nil i { background: var(--line); }
-.ocio .x-mx td.num { min-width: 128px; }
-.ocio .x-mx td.nil { color: var(--ink-4); }
-
-/* ---- pipeline ---- */
-.ocio .pipe-mx thead th, .ocio .pipe-mx tbody th { padding: 9px 11px; }
+/* ---- pipeline: the matrix is the host's pipe-mx, shaded by --t like the Deal Pipeline ---- */
 .ocio .pipe-mx thead th:first-child { width: 190px; }
-.ocio .pipe-mx th .sx { display: block; font-weight: 400; font-size: 12px; color: var(--ink-3); }
 .ocio .pipe-mx .cb .at { font-size: 12px; }
+.ocio .pipe-mx th:not(:has(.hb)) { padding: 9px 11px; }
 .ocio .x-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
 
+/* ---- deal drawer ---- */
+.ocio .x-scrim { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+.ocio .x-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(1280px, calc(100vw - 40px)); overflow: auto; padding: 0 20px 24px; background: var(--bg, var(--surface)); border-left: 1px solid var(--line); box-shadow: -12px 0 32px color-mix(in srgb, var(--ink) 18%, transparent); }
+.ocio .x-dhead { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 20px; align-items: start; margin: 0 -20px; padding: 14px 20px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.ocio .x-dhead h2 { margin: 4px 0 0; font-size: 18px; }
+.ocio .x-dfacts { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 18px; font-size: 12px; color: var(--ink-3); }
+.ocio .x-dfacts b { display: block; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ocio .x-dacts { display: flex; gap: 6px; }
+.ocio .x-dsec { margin-top: 14px; }
+.ocio .x-stiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.ocio .x-stile { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 0; border-right: 1px solid var(--line); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ocio .x-stile:last-child { border-right: 0; }
+.ocio .x-stile.static { cursor: default; }
+.ocio .x-stile span { font-size: 12px; color: var(--ink-3); }
+.ocio .x-stile b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.ocio .x-stile b.warn { color: var(--amber); }
+.ocio .x-stile.on { box-shadow: inset 0 -3px 0 var(--accent-2); }
+.ocio .x-alloc th, .ocio .x-alloc td { white-space: nowrap; }
+.ocio .x-alloc td small { display: block; }
+.ocio .x-alloc .x-stcell { white-space: normal; min-width: 150px; }
+.ocio .x-alloc tr.x-st-out td { color: var(--ink-3); }
+.ocio .x-att { min-width: 96px; padding: 3px 6px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.ocio .x-att.ok { border-color: var(--green); color: var(--green); }
+.ocio .x-att.pending { border-color: var(--amber); color: var(--amber); }
+.ocio .x-att.fail { border-color: var(--red); color: var(--red); }
+.ocio .x-att.missing { color: var(--ink-3); }
+.ocio .x-picker { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ocio .x-picker .pipe-search { min-width: 280px; }
+.ocio .x-agree td:first-child { white-space: nowrap; }
+
 @media (max-width: 1100px) {
-  .ocio .x-shell, .ocio .x-shell.x-noside { grid-template-columns: minmax(0, 1fr); }
+  .ocio .x-shell, .ocio .x-work, .ocio .x-work.x-noside { grid-template-columns: minmax(0, 1fr); }
   .ocio .x-rail, .ocio .x-side { position: static; max-height: none; }
   .ocio .x-charts { grid-template-columns: minmax(0, 1fr); }
   .ocio .x-facts .x-wide { grid-column: auto; }

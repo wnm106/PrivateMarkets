@@ -416,7 +416,7 @@ const createComplianceRuleVersion: ToolDefinition = {
       baseDomainCode: { type: 'string', description: 'Domain code of base entities to aggregate' },
       baseRollupPath: { type: 'array', items: { type: 'object', properties: { relationshipCode: { type: 'string' }, direction: { type: 'string', enum: ['UP', 'DOWN'] }, recursive: { type: 'boolean', description: 'Follow the relationship any number of times' }, maxHops: { type: 'number', description: 'More than 1 is stored as recursive' }, includeEndpoints: { type: 'boolean' } } }, description: 'Hops from anchor to base. Empty = single-record.' },
       groupByPath: { type: 'array', items: { type: 'object', properties: { relationshipCode: { type: 'string' }, direction: { type: 'string', enum: ['UP', 'DOWN'] }, recursive: { type: 'boolean', description: 'Follow the relationship any number of times' }, maxHops: { type: 'number', description: 'More than 1 is stored as recursive' }, includeEndpoints: { type: 'boolean' } } }, description: 'Hops from base to group-by entity.' },
-      groupByAttributeCode: { type: 'string', description: 'Attribute to group by (e.g. "INDUSTRY")' },
+      groupByAttributeCode: { type: 'string', description: 'Attribute to group by (e.g. "MOODYS_INDUSTRY_CODE", the issuer\'s registered industry)' },
       numeratorAttributeCode: { type: 'string', description: 'Attribute for numerator (e.g. "MARKET_VALUE")' },
       numeratorAggregation: { type: 'string', enum: ['SUM', 'COUNT', 'AVG', 'MAX', 'MIN', 'VALUE'] },
       numeratorDimension: { type: 'object', description: 'Optional bi-temporal dimension override' },

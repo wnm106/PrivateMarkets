@@ -57,6 +57,33 @@ describe('mergeSemanticAnswer', () => {
     expect(issuer.suggestion.reason).toMatch(/Confirm which is right/);
   });
 
+  it('keeps a sure match mapped and notes a different reading for review', () => {
+    for (const other of [
+      { column: 'Maturity', role: 'ignore', confidence: 0.9, reason: 'Not a loan date' },
+      { column: 'Maturity', role: 'identity', domainCode: 'CREDIT_FACILITY', confidence: 0.9, reason: 'Not a loan date' },
+    ]) {
+      const maturity = find(mergeSemanticAnswer(base(), answer([other]), catalog, domains), 'Maturity');
+      expect(maturity).toMatchObject({ role: 'attribute', attributeCode: 'FACILITY_MATURITY' });
+      expect(maturity.suggestion.confidence).toBeGreaterThan(0.95);
+      expect(maturity.suggestion.reason).toMatch(/reads it differently: Not a loan date/);
+    }
+  });
+
+  it('does not question an identifier because no field fits it', () => {
+    const issuer = find(mergeSemanticAnswer(base(), answer([{ column: 'Issuer', role: 'ignore', confidence: 0.9 }]), catalog, domains), 'Issuer');
+    expect(issuer.role).toBe('identity');
+    expect(issuer.suggestion.confidence).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('takes an identifier read as that record\'s name as the same reading', () => {
+    const named = [...catalog, attr('ISSUER_LEGAL_NAME', 'Issuer Legal Name', 'STRING', 'ISSUER')];
+    const merged = mergeSemanticAnswer(base(), answer([
+      { column: 'Issuer', role: 'attribute', domainCode: 'ISSUER', attributeCode: 'ISSUER_LEGAL_NAME', confidence: 0.9, reason: 'Company names' },
+    ]), named, domains);
+    expect(find(merged, 'Issuer')).toMatchObject({ role: 'identity', domainCode: 'ISSUER' });
+    expect(find(merged, 'Issuer').suggestion.confidence).toBeGreaterThanOrEqual(0.9);
+  });
+
   it('drops an answer whose field does not exist, is on another record, or does not fit the values', () => {
     const merged = mergeSemanticAnswer(base(), answer([
       { column: 'Facility', role: 'attribute', domainCode: 'CREDIT_FACILITY', attributeCode: 'FACILITY_DRAWN', confidence: 0.99 },
@@ -99,6 +126,12 @@ describe('buildPrompt and reviewColumns', () => {
     expect(prompt).toContain('schedule.pdf');
     expect(prompt).toContain('LlamaParse found 1 table.');
     expect(prompt).toContain('Term Loan B');
+    expect(prompt).toContain('CREDIT_FACILITY|FACILITY_MATURITY|Maturity|DATE');
+  });
+
+  it('shows the picked fields even when the catalog is too long to send whole', () => {
+    const filler = Array.from({ length: 800 }, (_, index) => attr(`FILLER_${index}`, `Filler ${index}`, 'STRING', 'ISSUER'));
+    const prompt = buildPrompt(suggestAssignments(headers, rows, catalog), [...filler, ...catalog], domains, {});
     expect(prompt).toContain('CREDIT_FACILITY|FACILITY_MATURITY|Maturity|DATE');
   });
 

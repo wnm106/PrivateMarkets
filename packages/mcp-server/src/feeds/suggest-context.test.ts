@@ -60,6 +60,22 @@ describe('suggestAssignments with context', () => {
     expect(result['Par Amount'].suggestion.reason).toMatch(/no identity column/);
   });
 
+  it('maps a sure match without asking, even where the file does not identify its record', () => {
+    const result = Object.fromEntries(suggestAssignments(
+      ['Issuer', 'Funded Par Amount'],
+      rows.map((row) => ({ Issuer: row.Issuer, 'Funded Par Amount': row['Par Amount'] })),
+      catalog,
+    ).map((item) => [item.sourceColumn, item]));
+    expect(result['Funded Par Amount']).toMatchObject({ domainCode: 'POSITION', attributeCode: 'FUNDED_PAR_AMOUNT' });
+    expect(result['Funded Par Amount'].suggestion.confidence).toBeGreaterThan(0.95);
+  });
+
+  it('asks when two record types the file does not identify match equally well', () => {
+    const twice = [...catalog, attr('TRANCHE_PAR', 'Funded Par Amount', 'CURRENCY', 'TRANCHE')];
+    const [, par] = suggestAssignments(['Issuer', 'Funded Par Amount'], rows.map((row) => ({ Issuer: row.Issuer, 'Funded Par Amount': row['Par Amount'] })), twice);
+    expect(par.suggestion.confidence).toBeLessThan(0.8);
+  });
+
   it('lowers confidence when only some values fit the type', () => {
     const mixed = rows.map((row, index) => ({ ...row, 'Par Amount': index === 0 ? 'n/a text' : row['Par Amount'], Notes: '' }));
     mixed[1]['Par Amount'] = 'about two';

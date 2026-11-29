@@ -180,7 +180,7 @@ export function nodeKind(type: string): NodeKind {
  * Tools that only read. An agent step may call these and nothing else; anything
  * not listed here changes data and has to go through a review.
  */
-const READ_TOOL = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|query_data$)/;
+const READ_TOOL = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|query_data$|read_surface$)/;
 
 export function isReadTool(name: string): boolean {
   return READ_TOOL.test(name);

@@ -1532,6 +1532,8 @@ export async function stageAllocationWhatIf(
         if (current ? sameAmount(current.value, target.amount) : target.amount === 0) continue;
         rows.push({
           entity_id: positionId,
+          // Values are stored in their client's partition, chosen before any trigger runs.
+          client_id: draft.clientId,
           attribute_id: def.id,
           source_id: source,
           golden_value: String(target.amount),

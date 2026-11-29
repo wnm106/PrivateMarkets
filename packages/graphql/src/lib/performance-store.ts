@@ -13,6 +13,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, knowledgeInstant, links, loadEntities, numeric, read, text, valuesFor, type Def, type Rel, type ValueRow } from './fund-surface';
+import { INDUSTRY_ATTRIBUTE, industryLabel, industryLabels } from './industry';
 import {
   groupBook, filtersPositionsOnly, standardWindows,
   type BookAccount, type BookFilter, type BookPosition, type Flow, type Group, type Statement, type Window,
@@ -35,7 +36,8 @@ export const ATTR = {
   flowDate: 'CASHFLOW_DATE',
   flowType: 'CASHFLOW_TYPE',
   marketValue: 'MARKET_VALUE',
-  issuerSector: 'SECTOR',
+  // A position's industry is its issuer's Moody's industry, the platform's registered classification.
+  issuerIndustry: INDUSTRY_ATTRIBUTE,
   dealSector: 'DEAL_SECTOR',
   fundVintage: 'FUND_VINTAGE',
   fundStrategy: 'FUND_STRATEGY',
@@ -65,7 +67,7 @@ export interface PerformanceBookResult {
   knowledgeDate: string;
   windows: Array<{ key: string; label: string; startDate: string | null; endDate: string; netExcluded: boolean; total: LabelledGroup; groups: LabelledGroup[] }>;
   funds: Array<{ id: string; code: string; name: string; familyId: string; isFamily: boolean; vintage: string | null; strategy: string | null; reportedNetIrr: number | null; reportedGrossIrr: number | null; nav: number | null }>;
-  positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | 'DEAL' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
+  positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
   deals: Array<{ id: string; name: string; sector: string | null }>;
   investors: Array<{ id: string; name: string; type: string | null }>;
   accounts: Array<{ id: string; investorId: string; fundId: string; statements: Array<Statement & { recordName: string }> }>;
@@ -249,12 +251,13 @@ export async function loadPerformanceBook(
   ]);
   const relevantFunds = new Set<string>([...fundOf.values(), ...accountFund.values()]);
   for (const id of [...relevantFunds]) relevantFunds.add(familyOf(id));
-  const [issuerValues, dealValues, fundValues, investorValues, accountValues] = await Promise.all([
-    values(supabase, issuerIds, pick(ATTR.issuerSector), asOf, knowledge),
+  const [issuerValues, dealValues, fundValues, investorValues, accountValues, industries] = await Promise.all([
+    values(supabase, issuerIds, pick(ATTR.issuerIndustry), asOf, knowledge),
     values(supabase, dealIds, pick(ATTR.dealSector), asOf, knowledge),
     values(supabase, [...relevantFunds], pick(ATTR.fundVintage, ATTR.fundStrategy, ATTR.fundNetIrr, ATTR.fundGrossIrr, ATTR.fundNav), asOf, knowledge),
     values(supabase, investorIds, pick(ATTR.investorType), asOf, knowledge),
     values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
+    industryLabels(supabase),
   ]);
   const names = new Map((await inChunks([...measured, ...dealIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk))).map((row) => [row.id, row]));
   const nameOf = (id: string | null | undefined) => (id ? names.get(id)?.entity_name || names.get(id)?.entity_code || id : '');
@@ -273,9 +276,8 @@ export async function loadPerformanceBook(
     const dealId = trancheId ? dealOfTranche.get(trancheId) ?? null : null;
     const securityId = securityOf.get(id) ?? null;
     const issuerId = securityId ? issuerOf.get(securityId) ?? null : null;
-    const issuerSector = issuerId ? textOrNull(val(issuerValues, issuerId, ATTR.issuerSector)) : null;
-    const dealSector = dealId ? textOrNull(val(dealValues, dealId, ATTR.dealSector)) : null;
-    const sector = issuerSector ?? dealSector;
+    // Only the issuer's registered industry groups a position. A deal's own sector is a different scheme, so it is not a fallback.
+    const sector = issuerId ? industryLabel(industries, text(val(issuerValues, issuerId, ATTR.issuerIndustry))) : null;
     const flows = (flowsOf.get(id) || []).map((flowId) => ({
       id: flowId,
       date: (textOrNull(val(latestFlows, flowId, ATTR.flowDate)) || '').slice(0, 10),
@@ -287,7 +289,7 @@ export async function loadPerformanceBook(
     positions.push({ id, fundId, dealId, sector, flows, values: markValues });
     outPositions.push({
       id, name: nameOf(id), fundId, dealId, trancheId, securityId, issuerId, issuerName: issuerId ? nameOf(issuerId) : null,
-      sector, sectorFrom: issuerSector ? 'ISSUER' : dealSector ? 'DEAL' : null,
+      sector, sectorFrom: sector ? 'ISSUER' : null,
       flows, marks: markDates.map((date) => ({ date, value: markValues[date] })),
     });
   }

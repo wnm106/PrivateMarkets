@@ -40,6 +40,7 @@ import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
 import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
+import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -189,6 +190,25 @@ const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. 
  */
 const WHERE_ANSWERS_COME_FROM = `\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
 
+/**
+ * Explaining the app. The training guide is the same text the Guide panel shows the
+ * person (packages/graphql/src/lib/app-guide.ts), so the assistant and the page never
+ * describe a control differently.
+ */
+const HELPING_WITH_THE_APP = `\n\n## Helping with the app\n- A question about "this page", "here", "this screen", "this tab" or a control or term without a page named is about the page on screen. Answer it from that page's guide under Training guide below and from the open tab's purpose and howToRead in the screen data. Do not call get_app_guide for the page on screen, and do not answer from another page's guide.\n- For another page, or a topic the page on screen does not cover, call get_app_guide with the user's words as topic (or the page's path). For what a named agent does, call list_agents.\n- Give the steps in order and name the controls as the guide names them. Link another page with a markdown link when the guide gives its path.\n- Do not describe a button, menu or setting the guide does not name. If the guide does not cover it, say so and say what it does cover.\n- When it helps, remind them they can right-click any value to see where it comes from.`;
+
+/** The training guide for the page on screen, plus the basics that apply everywhere. */
+function pageGuideBlock(context: Record<string, any> | null | undefined): string {
+  const path = context && typeof context.path === 'string' ? context.path : '';
+  const openTab = context && typeof context.openTab === 'string' ? context.openTab : '';
+  const guide = guideForPath(path);
+  const where = `${path}${openTab ? `, with the ${openTab} tab open` : ''}`;
+  const forPage = guide
+    ? `The page on screen (${where}) is "${guide.title}". This is its guide:\n${guideAsText(guide)}\n\n`
+    : path ? `No guide is written for the page on screen (${where}). Explain it from the screen data, and say the guide does not cover it.\n\n` : '';
+  return `\n\n## Training guide\n${forPage}Everywhere in the app:\n${guideAsText(BASICS_GUIDE)}`;
+}
+
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
 /**
@@ -204,6 +224,8 @@ function withGlobalDates(
   const next = { ...(args || {}) };
   if (!context || typeof context !== 'object') return next;
   const accepted = toolRegistry.argumentNames(toolName);
+  // A guide search ranks the page the person is on first.
+  if (accepted.has('currentPath') && !next.currentPath && typeof context.path === 'string') next.currentPath = context.path;
   const asOf = typeof context.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.asOfDate) ? context.asOfDate.slice(0, 10) : '';
   if (asOf && accepted.has('asOfDate') && !next.asOfDate) next.asOfDate = asOf;
   const known = typeof context.knowledgeDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.knowledgeDate) ? context.knowledgeDate.slice(0, 10) : '';
@@ -383,7 +405,7 @@ export async function POST(request: NextRequest) {
       .select('chat_voice, chat_instructions')
       .eq('id', auth.userId)
       .maybeSingle();
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + LINKS_AND_FORMULAS + screenContextBlock(context);
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context);
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {

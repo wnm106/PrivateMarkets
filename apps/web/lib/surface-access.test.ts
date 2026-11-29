@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { checkSurfaceAccess, SURFACE_SDK_VERSION, type SurfaceManifest } from '../../../packages/surface-sdk/src/index';
 
-const base: SurfaceManifest = { code: 'x', title: 'X', sdkVersion: SURFACE_SDK_VERSION, version: '1.0.0' };
+const base: SurfaceManifest = { code: 'x', title: 'X', sdkVersion: SURFACE_SDK_VERSION, version: '1.0.0', guide: { summary: 'Test surface.', tasks: [] } };
 const user = { clientCode: 'ACME', permissions: ['fund.read'] };
 
 describe('checkSurfaceAccess', () => {

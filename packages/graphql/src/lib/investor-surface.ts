@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { xirr } from './calc-engine';
 import { capitalFromShare, capitalFromStatements, NO_CAPITAL, statementsTo, type CapitalSource } from './investor-capital';
+import { INDUSTRY_ATTRIBUTE, industryLabel } from './industry';
 import {
   asOfDate, capitalToDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, numeric, read, text, valuesFor,
   type Def, type EntityRow, type ValueRow,
@@ -33,7 +34,7 @@ const CODES = [
   'CAPACCT_PERIOD_END', 'CAPACCT_OPENING', 'CAPACCT_CONTRIBUTIONS', 'CAPACCT_DISTRIBUTIONS', 'CAPACCT_PNL', 'CAPACCT_MGMT_FEE',
   'CAPACCT_CARRY', 'CAPACCT_OTHER', 'CAPACCT_CLOSING', 'CAPACCT_COMMITMENT', 'CAPACCT_CONTRIBUTED_ITD', 'CAPACCT_DISTRIBUTED_ITD',
   'CAPACCT_UNFUNDED', 'CAPACCT_OWNERSHIP_PCT',
-  'MARKET_VALUE', 'POSITION_IS_HYPOTHETICAL', 'INSTRUMENT_TYPE', 'SECTOR',
+  'MARKET_VALUE', 'POSITION_IS_HYPOTHETICAL', 'INSTRUMENT_TYPE', INDUSTRY_ATTRIBUTE,
 ] as const;
 
 /** The lists whose labels the surface shows, by what they label. */
@@ -46,6 +47,8 @@ const LISTS = {
   strategy: 'DEAL_STRATEGY',
   instrument: 'INSTRUMENT_TYPE',
   status: 'COMMITMENT_STATUS',
+  /** A holding's industry: its issuer's Moody's industry, the platform's registered classification. */
+  industry: 'MOODYS_INDUSTRY',
 } as const;
 type ListKey = keyof typeof LISTS;
 export type Labels = Record<ListKey, Record<string, string>>;
@@ -649,6 +652,8 @@ function bars(rows: LookthroughRow[], key: (row: LookthroughRow) => { key: strin
 
 /** The investor's share of each fund's holdings: commitment over the fund's total commitments, times fair value. */
 export function buildLookthrough(holdings: InvestorHolding[], positions: LookthroughPosition[], labels: Labels): Lookthrough {
+  // Only a value on the industry list is an industry; anything else reads as not recorded.
+  const industries = new Map(Object.entries(labels.industry || {}).map(([code, text]) => [code, { label: text, order: 0 }]));
   const rows: LookthroughRow[] = [];
   const funds: LookthroughFund[] = holdings.map((holding) => {
     const held = positions.filter((position) => position.fundId === holding.fundId);
@@ -659,7 +664,7 @@ export function buildLookthrough(holdings: InvestorHolding[], positions: Lookthr
         rows.push({
           positionId: position.positionId, positionName: position.positionName, fundId: holding.fundId, fundName: holding.fundName,
           issuerId: position.issuerId, issuerName: position.issuerName || position.positionName,
-          sector: position.sector || 'No sector recorded',
+          sector: industryLabel(industries, position.sector) || 'No industry recorded',
           instrument: label(labels, 'instrument', position.instrument) || 'No instrument type recorded',
           sharePct: share * 100, fundFairValue: position.fairValue, amount: position.fairValue * share, pctOfTotal: null,
         });
@@ -834,7 +839,7 @@ async function loadPositions(supabase: SupabaseClient, fundIds: string[], asOf: 
     out.push({
       positionId: id, positionName: named.get(id)?.entity_name || 'Position', fundId: rel.child_entity_id,
       issuerId, issuerName: issuerId ? named.get(issuerId)?.entity_name || '' : '',
-      sector: issuerId ? text(read(values, issuerId, defs.get('SECTOR'))) : '',
+      sector: issuerId ? text(read(values, issuerId, defs.get(INDUSTRY_ATTRIBUTE))) : '',
       instrument: securityId ? text(read(values, securityId, defs.get('INSTRUMENT_TYPE'))) : '',
       fairValue,
     });

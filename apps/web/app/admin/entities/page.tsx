@@ -284,9 +284,10 @@ function DomainBranch({
   members: DomainType[];
   depth: number;
 }) {
+  // Children read alphabetically under their parent; each child's own children nest beneath it.
   const children = members
     .filter((item) => item.parentDomainCode === domain.domainCode)
-    .sort((a, b) => a.displayOrder - b.displayOrder || a.domainName.localeCompare(b.domainName));
+    .sort((a, b) => a.domainName.localeCompare(b.domainName));
   return (
     <>
       <DomainRow domain={domain} depth={depth} />

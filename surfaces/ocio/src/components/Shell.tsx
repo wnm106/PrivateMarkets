@@ -24,15 +24,11 @@ export function Rail({ summaries, selected, asOf, editable, onSelect, onAdd }: {
       <h2>Clients &amp; mandates</h2>
       {summaries.map((s) => {
         const f = s.fund;
-        const breaches = s.counts ? s.counts.breach + s.counts.soft : null;
         const [tone] = velocityTone(s.pacing.ytdVelocity);
         return (
           <button key={f.id} className={`x-ent ${f.kind === 'client' ? 'client' : 'mandate'}`} aria-current={selected === f.id} onClick={() => onSelect(f.id)}>
             <span className="x-entline">
               <b>{f.name}</b>
-              {breaches != null && breaches > 0 && (
-                <Derived name="Compliance breaches" how={() => complianceHow(s)}><span className="da-st breach">{breaches}</span></Derived>
-              )}
             </span>
             <span className="x-entsub">
               <Bound {...fundBind.program(f)} value={fmtUsd(f.programUsd)}>{fmtUsd(f.programUsd) || '—'}</Bound>

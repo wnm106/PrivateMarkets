@@ -540,3 +540,112 @@ describe('finding the records a file can match', () => {
     expect(result.domains[0]).toMatchObject({ matched: 1, created: 0 });
   });
 });
+
+describe('required parents on every row', () => {
+  const A_FUND = '00000000-0000-4000-8000-0000000000af';
+  const STORED = '00000000-0000-4000-8000-0000000000c1';
+
+  /** An issuer must belong to a fund here. ISS-1 is stored, linked to FUND-A. */
+  function requiredFund() {
+    return memoryDatabase({
+      'entity_instances.source_registry': [{ id: 'src-file', source_code: 'FILE', precedence_rank: 50 }],
+      'metadata_register.domain_templates': [{ id: 'tpl-issuer', template_code: 'ISSUER_STD' }],
+      'metadata_register.attribute_register': [
+        { id: 'attr-lei', attribute_code: 'LEI', data_type: 'TEXT', reference_list_code: null, reference_domain_code: null },
+      ],
+      'metadata_register.reference_list_values': [],
+      'metadata_register.relationship_types': [
+        { relationship_code: 'ISSUER_FUND', parent_domain_code: 'ISSUER', child_domain_code: 'FUND', is_required: true, is_active: true },
+      ],
+      'metadata_register.entity_identifier_definitions': [{ domain_code: 'ISSUER', attribute_codes: ['LEI'], is_active: true }],
+      'entity_instances.feed_maps': [],
+      'entity_instances.entity_aliases': [],
+      'entity_instances.entity_relationships': [{
+        id: 'link-1', parent_entity_id: STORED, child_entity_id: A_FUND, relationship_code: 'ISSUER_FUND',
+        valid_from: '2026-01-01', valid_to: '9999-12-31', system_to: OPEN_SYSTEM_TO, metadata: { feed_map: 'TEST_ISSUERS' },
+      }],
+      'entity_instances.feed_lineage': [],
+      'entity_instances.master_entities': [entityRow(A_FUND, 'FUND-A', 'Client A Fund', CLIENT_A, 'FUND'), entityRow(STORED, 'ISS-1', 'Stored Issuer', CLIENT_A)],
+      'golden_master.entity_attribute_values': [],
+    });
+  }
+
+  it('loads none of a type whose map has no column for a parent the type requires', async () => {
+    const db = requiredFund();
+    const result = await executeParsedFeed(issuerMap(), 'issuers.csv', fileOf([{ Code: 'ISS-NEW', Name: 'New Issuer', LEI: '' }, { Code: 'ISS-1', Name: 'Stored Issuer', LEI: '' }]), '2026-09-30', db.client, CLIENT_A);
+
+    expect(result.domains[0]).toMatchObject({ domainCode: 'ISSUER', created: 0, matched: 0, failed: 2 });
+    expect(result.errors.join(' ')).toMatch(/No ISSUER records were loaded: the file map has no column for a required parent\. An Issuer needs a Fund/);
+    expect(db.writes.filter((write) => write.table === 'entity_instances.master_entities' || write.table === 'golden_master.entity_attribute_values')).toEqual([]);
+  });
+
+  it('does not update a stored record whose row leaves a required parent blank', async () => {
+    const db = requiredFund();
+    const map = issuerMap([{ column: 'Fund', parentDomainCode: 'FUND', existing: true }]);
+    const result = await executeParsedFeed(map, 'issuers.csv', fileOf([{ Code: 'ISS-1', Name: 'Renamed', LEI: 'NEW-LEI', Fund: '' }]), '2026-09-30', db.client, CLIENT_A);
+
+    expect(result.domains[0]).toMatchObject({ matched: 0, failed: 1 });
+    expect(result.errors.join(' ')).toMatch(/ISS-1 was not updated\. An Issuer needs a Fund/);
+    expect(touched(db.writes, STORED)).toEqual([]);
+  });
+
+  it('updates a stored record whose row names its parent', async () => {
+    const db = requiredFund();
+    const map = issuerMap([{ column: 'Fund', parentDomainCode: 'FUND', existing: true }]);
+    const result = await executeParsedFeed(map, 'issuers.csv', fileOf([{ Code: 'ISS-1', Name: 'Stored Issuer', LEI: 'NEW-LEI', Fund: 'FUND-A' }]), '2026-09-30', db.client, CLIENT_A);
+
+    expect(result.domains[0]).toMatchObject({ matched: 1, failed: 0 });
+    expect(result.relationships).toMatchObject({ matched: 1, created: 0 });
+  });
+});
+
+describe('a column that holds a classification', () => {
+  function withIndustryList() {
+    return memoryDatabase({
+      'entity_instances.source_registry': [{ id: 'src-file', source_code: 'FILE', precedence_rank: 50 }],
+      'metadata_register.domain_templates': [{ id: 'tpl-issuer', template_code: 'ISSUER_STD' }],
+      'metadata_register.attribute_register': [
+        { id: 'attr-lei', attribute_code: 'LEI', data_type: 'TEXT', reference_list_code: null, reference_domain_code: null },
+        { id: 'attr-ind', attribute_code: 'MOODYS_INDUSTRY_CODE', data_type: 'REFERENCE_LIST', reference_list_code: 'MOODYS_INDUSTRY', reference_domain_code: null },
+      ],
+      'metadata_register.reference_list_values': [
+        { id: 'rv-tech', value_code: 'HIGH_TECH', value_label: 'High Tech Industries', synonyms: ['High Tech'], level: null, parent_value_id: null, list: { list_code: 'MOODYS_INDUSTRY' } },
+      ],
+      'metadata_register.relationship_types': [],
+      'metadata_register.entity_identifier_definitions': [{ domain_code: 'ISSUER', attribute_codes: ['LEI'], is_active: true }],
+      'entity_instances.feed_maps': [],
+      'entity_instances.entity_aliases': [],
+      'entity_instances.entity_relationships': [],
+      'entity_instances.feed_lineage': [],
+      'entity_instances.master_entities': [],
+      'golden_master.entity_attribute_values': [],
+    });
+  }
+  const industryMap = (onlyListed: boolean): FeedMap => ({
+    ...issuerMap(),
+    domains: [{ ...issuerMap().domains[0], attributes: [{ column: 'Industry', attributeCode: 'MOODYS_INDUSTRY_CODE', onlyListed }] }],
+  });
+  const file = () => fileOf([
+    { Code: 'ISS-A', Name: 'Alpha', LEI: '', Industry: 'High Tech' },
+    { Code: 'ISS-B', Name: 'Beta', LEI: '', Industry: 'Healthcare, Education and Childcare' },
+  ]);
+  const storedIndustries = (db: ReturnType<typeof withIndustryList>) => (db.tables.get('golden_master.entity_attribute_values') || [])
+    .filter((row) => row.attribute_id === 'attr-ind').map((row) => row.golden_value);
+
+  it('stores a listed wording as its code, and refuses wording on no list instead of storing it as typed', async () => {
+    const db = withIndustryList();
+    const result = await executeParsedFeed(industryMap(true), 'issuers.csv', file(), '2026-09-30', db.client, CLIENT_A);
+
+    expect(result.domains[0]).toMatchObject({ created: 2, failed: 0 });
+    expect(storedIndustries(db)).toEqual(['HIGH_TECH']);
+    expect(result.rejects).toContainEqual(expect.objectContaining({
+      attributeCode: 'MOODYS_INDUSTRY_CODE', value: 'Healthcare, Education and Childcare', message: expect.stringMatching(/Not stored/),
+    }));
+  });
+
+  it('keeps storing off-list text as typed for a column that does not ask for the list only', async () => {
+    const db = withIndustryList();
+    await executeParsedFeed(industryMap(false), 'issuers.csv', file(), '2026-09-30', db.client, CLIENT_A);
+    expect(storedIndustries(db).sort()).toEqual(['HIGH_TECH', 'Healthcare, Education and Childcare']);
+  });
+});

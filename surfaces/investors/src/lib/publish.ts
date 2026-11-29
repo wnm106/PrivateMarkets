@@ -26,7 +26,7 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
   },
   lookthrough: {
     label: 'Look-through',
-    purpose: 'The investor\'s share of what each of its funds holds, by fund, sector, instrument type and issuer.',
+    purpose: 'The investor\'s share of what each of its funds holds, by fund, industry (the issuer\'s Moody\'s industry), instrument type and issuer.',
     howToRead: 'Amounts are US dollars. The share of a fund is the investor\'s commitment over the fund\'s total commitments; each holding\'s amount is that share of its fair value. coveragePct is the fund\'s holdings on file over its NAV: well under 100 means the fund\'s holdings are incomplete and the look-through is partial. A fund with no total commitments has no share and is left out.',
   },
   statements: {

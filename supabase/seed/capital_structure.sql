@@ -230,11 +230,11 @@ BEGIN
       AND me.domain_code IN ('CAPITAL_STRUCTURE', 'CAPITAL_STACK_TRANCHE') AND me.metadata ->> 'capStructureSample' = 'true';
 
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value,
+        entity_id, client_id, attribute_id, source_id, golden_value,
         golden_value_numeric, golden_value_date, golden_value_boolean, golden_value_jsonb,
         valid_from, valid_to, precedence_rank, metadata, system_from
     )
-    SELECT me.id, ar.id, v_src, v.val,
+    SELECT me.id, me.client_id, ar.id, v_src, v.val,
            CASE WHEN ar.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') AND v.val ~ '^-?[0-9]+(\.[0-9]+)?$' THEN v.val::numeric END,
            NULL,
            CASE WHEN ar.data_type = 'BOOLEAN' THEN v.val::boolean END,

@@ -8,4 +8,17 @@ export const manifest: SurfaceManifest = {
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
   domains: ['INVESTOR', 'INVESTOR_COMMITMENT', 'CAPITAL_ACCOUNT', 'FUND', 'CAPITAL_ACTIVITY', 'POSITION', 'SECURITY', 'ISSUER'],
+  guide: {
+    summary: "Each investor across every fund it is in: commitments, capital called and returned, returns by strategy, what it holds looked through, and its capital account statements.",
+    tasks: [
+      { title: "Look at one investor", steps: ["Choose the investor.", "Narrow to one strategy or fund with All strategies and All funds."] },
+      { title: "See what an investor holds underneath", steps: ["Open the holdings. Looked through shows the investor's share of each fund's positions."] },
+      { title: "Add a prospective investor", steps: ["Open the Investor pipeline, enter the Firm name and size, and save."] },
+    ],
+    terms: [
+      { term: "Unfunded", meaning: "Commitment not yet called." },
+      { term: "TVPI", meaning: "Total value (distributed plus remaining) over paid in." },
+      { term: "Net IRR", meaning: "The investor's annual return after fees and carry." },
+    ],
+  },
 };

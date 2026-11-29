@@ -95,24 +95,29 @@ export function dependencyLoadWaves(domains: FeedDomainSpec[]): string[][] {
 
 /**
  * Pick the catalog relationship that connects a loaded domain to a referenced
- * domain, preferring the row whose parent domain is the referenced one.
- * Endpoint ids still follow the catalog's parent and child domains.
+ * domain. A type the map names wins. Otherwise the type that makes the parent
+ * required: it is the link the required-parent rule and every reader expect, so
+ * a load never stores the same link under a second type. Then the row whose
+ * parent domain is the referenced one. Endpoint ids still follow the catalog's
+ * parent and child domains.
  */
 export function chooseRelationship(
   loadedDomain: string,
   referencedDomain: string,
-  types: RelationshipTypeRow[]
+  types: RelationshipTypeRow[],
+  named?: string | null
 ): RelationshipTypeRow | null {
   const connecting = types.filter(
     (type) =>
       (type.parent_domain_code === loadedDomain && type.child_domain_code === referencedDomain) ||
       (type.parent_domain_code === referencedDomain && type.child_domain_code === loadedDomain)
   );
+  if (named) return connecting.find((type) => type.relationship_code === named) || null;
   return (
+    connecting.find((type) => type.is_required) ||
     connecting.find(
       (type) => type.parent_domain_code === referencedDomain && type.child_domain_code === loadedDomain
     ) ||
-    connecting.find((type) => type.is_required) ||
     connecting[0] ||
     null
   );

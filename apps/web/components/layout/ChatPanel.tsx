@@ -1,7 +1,7 @@
 'use client';
 
 import { ChatGlyph, ChatIcon } from './ChatIcon';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { followInternalLink, markdownToHtml } from '@/lib/markdown';
@@ -108,6 +108,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   const pinnedDates = useTemporalStore((state) => state.pinnedDates);
 
   const router = useRouter();
+  const pathname = usePathname() || '/';
   const [messages, setMessages] = useState<PanelMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -216,6 +217,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   const requestContext: ChatContext = useMemo(
     () => ({
       ...context,
+      path: pathname,
       asOfDate: pinnedDates?.asOfDate ?? asOfDate,
       knowledgeDate: pinnedDates?.knowledgeDate ?? knowledgeDate,
       ...(pinnedDates ? { datesPinnedBy: pinnedDates.label } : {}),
@@ -254,7 +256,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           ? { page: [viewFocus.label, viewFocus.summary].filter(Boolean).join(' · ') }
           : {}),
     }),
-    [context, effectiveToolContext, activeDesigner, viewFocus, livePage, asOfDate, knowledgeDate, pinnedDates, designerSkill]
+    [context, pathname, effectiveToolContext, activeDesigner, viewFocus, livePage, asOfDate, knowledgeDate, pinnedDates, designerSkill]
   );
 
   /** Draft the assistant should iterate on, when a designer is open. */
@@ -458,6 +460,8 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     try {
       const response = await sendGeminiMessage([...messages, userMessage], {
         ...requestContext,
+        // Read at send time: switching tabs changes only the query, not the path.
+        openTab: new URLSearchParams(window.location.search).get('tab') || undefined,
         conversationId: conversationId ?? undefined,
         attachmentIds: sentAttachmentIds,
         designerDraft,

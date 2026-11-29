@@ -4422,6 +4422,8 @@ type Query {
   documentFileUrl(id: ID!): String
   """When the caller wants a summary, and whether delivery is on."""
   assistantSettings: AssistantSettings!
+  """The focus areas of the caller's brief, their persona's overlaid with their own choices."""
+  briefFocus: [BriefFocusArea!]!
   """What the caller has asked the assistant to follow."""
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
@@ -4870,6 +4872,10 @@ type Mutation {
   refineDocumentChunk(chunkId: ID!, summary: String, topics: [String!]): MutationResult!
 
   saveAssistantSettings(input: SaveAssistantSettingsInput!): SaveAssistantSettingsResult!
+  """Who the caller's brief is written for and how far back it looks. Null returns either to the default."""
+  saveBriefPersona(persona: String, windowDays: Int): SaveAssistantSettingsResult!
+  """Replaces the caller's focus choices. An empty list returns every area to the persona's default."""
+  saveBriefFocus(areas: [BriefFocusInput!]!): SaveBriefFocusResult!
   saveAssistantFollow(input: SaveAssistantFollowInput!): SaveAssistantFollowResult!
   deleteAssistantFollow(id: ID!): MutationResult!
   """Says whether one of the caller's follows also covers the records under it. Only a followed record can."""
@@ -7178,6 +7184,49 @@ type AssistantSettings {
   morningHour: Int!
   nextDeliveryAt: DateTime
   followCount: Int!
+  """Who the brief is written for: EXECUTIVE, PORTFOLIO_MANAGER, INVESTOR_RELATIONS, RISK or OPERATIONS."""
+  briefPersona: String!
+  """Where the persona came from: PERSON (chosen), ROLE, CLIENT or DEFAULT."""
+  briefPersonaSource: String!
+  """The role whose default applies, when the source is ROLE."""
+  briefPersonaRole: String
+  """How far back the brief looks, in days, when the person chose; null is the persona's default."""
+  briefWindowDays: Int
+}
+
+"""A focus area of the caller's brief: what it compares, and when a move counts."""
+type BriefFocusArea {
+  code: String!
+  name: String!
+  description: String!
+  enabled: Boolean!
+  """Always a card, even when nothing material moved."""
+  pinned: Boolean!
+  """A move this large, in percent, is material."""
+  minChangePct: Float!
+  """For rates, shares and multiples: a move of this many points is material."""
+  minChangePoints: Float!
+  defaultMinChangePct: Float!
+  defaultMinChangePoints: Float!
+  """Surface tabs compared: fund surface and CLO surface keys."""
+  surfaceTabs: [String!]!
+  """Field sections whose changes count."""
+  sections: [String!]!
+  """Whether the persona turns it on, rather than the caller."""
+  fromPersona: Boolean!
+}
+
+input BriefFocusInput {
+  code: String!
+  enabled: Boolean!
+  pinned: Boolean!
+  minChangePct: Float
+  minChangePoints: Float
+}
+
+type SaveBriefFocusResult {
+  areas: [BriefFocusArea!]
+  errors: [MutationError!]!
 }
 
 type AssistantFollow {

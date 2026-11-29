@@ -17,10 +17,10 @@ BEGIN
     SELECT id INTO v_source FROM entity_instances.source_registry WHERE source_code = p_source;
     IF v_attr.id IS NULL OR v_source IS NULL THEN RAISE EXCEPTION 'unknown attribute % or source %', p_code, p_source; END IF;
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value, golden_value_numeric, golden_value_date,
+        entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, golden_value_date,
         valid_from, valid_to, precedence_rank
     ) VALUES (
-        p_entity, v_attr.id, v_source, p_value,
+        p_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = p_entity), v_attr.id, v_source, p_value,
         CASE WHEN v_attr.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') THEN p_value::NUMERIC END,
         CASE WHEN v_attr.data_type = 'DATE' THEN p_value::DATE END,
         p_from, p_to, COALESCE(v_attr.default_precedence_rank, 100)

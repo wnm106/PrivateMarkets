@@ -21,10 +21,10 @@ BEGIN
 
     -- Known from the start of the sample history, so an earlier knowledge date finds it.
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value,
+        entity_id, client_id, attribute_id, source_id, golden_value,
         valid_from, valid_to, precedence_rank, metadata, system_from
     )
-    SELECT me.id, v_attribute, v_src, v.structure,
+    SELECT me.id, me.client_id, v_attribute, v_src, v.structure,
            DATE '2020-01-01', DATE '9999-12-31', 100, '{"fundStructureSample": true}'::jsonb, TIMESTAMPTZ '2020-01-01 00:00:00+00'
     FROM (VALUES
         ('HALY-FUND-HSI', 'PUBLIC_BDC'),

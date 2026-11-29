@@ -258,7 +258,10 @@ async function loadCatalog(db: SupabaseClient, map: FeedMap, clientId: string): 
     attributeCodes.length
       ? db.schema('metadata_register').from('attribute_register').select('*').in('attribute_code', attributeCodes)
       : Promise.resolve({ data: [], error: null }),
-    db.schema('metadata_register').from('reference_list_values').select('*, list:reference_lists!inner(list_code)'),
+    // Paged: there are more list values than one page returns, and a list cut off here matches nothing,
+    // so every value on it would be stored as typed.
+    pageRows((from, to) => db.schema('metadata_register').from('reference_list_values').select('*, list:reference_lists!inner(list_code)').order('id').range(from, to))
+      .then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error: { message: error.message } })),
     db.schema('metadata_register').from('relationship_types').select('relationship_code, parent_domain_code, child_domain_code, is_required, required_unless_attribute_code').eq('is_active', true),
   ]);
 
@@ -473,7 +476,7 @@ export async function previewFeed(map: FeedMap, fileName: string, bytes: Buffer,
     parentColumns: domain.parents.map((parent) => ({
       column: parent.column,
       parentDomainCode: parent.parentDomainCode,
-      relationshipCode: chooseRelationship(domain.domainCode, parent.parentDomainCode, catalog.relationshipTypes)?.relationship_code || null,
+      relationshipCode: chooseRelationship(domain.domainCode, parent.parentDomainCode, catalog.relationshipTypes, parent.relationshipCode)?.relationship_code || null,
     })),
   }));
 
@@ -1217,6 +1220,31 @@ export async function executeParsedFeed(
     const templateId = catalog.templates.get(domain.templateCode) || null;
     if (!templateId) warnings.push(`Template ${domain.templateCode} was not found. Entities will load without it.`);
 
+    // A map that loads a record type must carry a column for every parent that type requires, or a row
+    // could never supply it. Such a map loads none of that type: new or matched, every record would be
+    // left without its parent. (A column for the attribute that lifts the requirement also counts.)
+    const parentRules = requiredParentRules(catalog.relationshipTypes, domainCode);
+    const uncovered = parentRules.filter((rule) =>
+      !domain.parents.some((parent) => parent.parentDomainCode.toUpperCase() === rule.requiredDomainCode)
+      && !(rule.unlessAttributeCode && domain.attributes.some((attribute) => attribute.attributeCode.toUpperCase() === rule.unlessAttributeCode)));
+    if (uncovered.length) {
+      const message = `No ${domainCode} records were loaded: the file map has no column for a required parent. ${requiredParentMessage(domainCode, uncovered)}`;
+      stats.failed = entities.length;
+      stats.errors.push(message);
+      errors.push(message);
+      for (const entity of entities) reject({ kind: 'record', domainCode, entityCode: entity.code, message });
+      domainStats.push(stats);
+      continue;
+    }
+    /** The required parents this row does not name, or names but cannot be found. */
+    const unmetOnRow = (entity: EntityDraft) => unmetRequiredParents(
+      parentRules,
+      [...entity.parents]
+        .filter(([parentDomain, parentCode]) => Boolean(parentCode) && Boolean(ids.get(parentDomain)?.get(parentCode) || externalIds.get(parentDomain)?.get(parentCode)))
+        .map(([parentDomain]) => parentDomain),
+      Object.fromEntries(entity.attributes),
+    );
+
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
     const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData);
     const idByCode = new Map<string, string>();
@@ -1266,6 +1294,17 @@ export async function executeParsedFeed(
         continue;
       }
       if (hit.kind === 'match') {
+        // A stored record is held to the same rule as a new one: the row must name every parent its
+        // type requires. Otherwise a record that lost a parent, or never had one, is carried forward.
+        const unmetMatched = unmetOnRow(entity);
+        if (unmetMatched.length) {
+          const message = `${entity.code} was not updated. ${requiredParentMessage(domainCode, unmetMatched)}`;
+          stats.failed += 1;
+          stats.errors.push(message);
+          errors.push(message);
+          reject({ kind: 'record', domainCode, entityCode: entity.code, message });
+          continue;
+        }
         index.absorb(hit.entity.id, incoming);
         linkedTo.set(entity.code, hit.entity.id);
         if (!hit.entity.provisional) {
@@ -1307,13 +1346,7 @@ export async function executeParsedFeed(
       }
       // A record whose entity type needs a parent is not created without one. The parent has to
       // be on the row and already known: loaded earlier in this file, or stored before it.
-      const unmetParents = unmetRequiredParents(
-        requiredParentRules(catalog.relationshipTypes, domainCode),
-        [...entity.parents]
-          .filter(([parentDomain, parentCode]) => Boolean(parentCode) && Boolean(ids.get(parentDomain)?.get(parentCode) || externalIds.get(parentDomain)?.get(parentCode)))
-          .map(([parentDomain]) => parentDomain),
-        Object.fromEntries(entity.attributes),
-      );
+      const unmetParents = unmetOnRow(entity);
       if (unmetParents.length) {
         const message = `${entity.code} was not created. ${requiredParentMessage(domainCode, unmetParents)}`;
         stats.failed += 1;
@@ -1526,6 +1559,12 @@ export async function executeParsedFeed(
         }
         if (hit?.matchType === 'unmapped') {
           warnings.push(`${domainCode} ${entity.code}: ${attributeCode} value "${raw}" is not in ${hit.listCode}`);
+          // A column that holds a classification stores only what is on its list. Typed text would be a
+          // classification nobody registered, so it is refused and the record keeps what it had.
+          if (domain.attributes.find((attribute) => attribute.attributeCode === attributeCode)?.onlyListed) {
+            reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}. Not stored: add the wording to the list as a synonym of its category.`, row: origin?.row, column: origin?.column });
+            continue;
+          }
           reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}. Stored as typed.`, row: origin?.row, column: origin?.column });
         }
         const coerced = coerceAttributeValue(stored, meta.data_type, map.valueFormat);
@@ -1639,6 +1678,7 @@ export async function executeParsedFeed(
         queuedAttributes.add(sliceKey);
         const queuedValues: Record<string, unknown> = {
           entity_id: entityId,
+          client_id: catalog.clientId,
           attribute_id: meta.id,
           source_id: valueSource.id,
           golden_source_id: valueSource.id,
@@ -1691,7 +1731,7 @@ export async function executeParsedFeed(
           reject({ kind: 'link', domainCode, entityCode: entity.code, value: parentCode, message: `${parent.parentDomainCode} ${parentCode} was not found` });
           continue;
         }
-        const relationship = chooseRelationship(domainCode, parent.parentDomainCode, catalog.relationshipTypes);
+        const relationship = chooseRelationship(domainCode, parent.parentDomainCode, catalog.relationshipTypes, parent.relationshipCode);
         if (!relationship) {
           relationshipStats.failed += 1;
           errors.push(`No relationship type connects ${domainCode} and ${parent.parentDomainCode}`);

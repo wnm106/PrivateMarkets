@@ -8,12 +8,14 @@ const deal: SurfaceManifest = {
   title: 'Deal Pipeline',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
+  guide: { summary: 'Test surface.', tasks: [] },
 };
 const fund: SurfaceManifest = {
   code: 'fund-index',
   title: 'Fund surface',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
+  guide: { summary: 'Test surface.', tasks: [] },
   clients: ['ACME'],
 };
 

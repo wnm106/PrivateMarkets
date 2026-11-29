@@ -58,9 +58,9 @@ function newBreach(rows: DealObservationRow[], line: DealCapacityLine): boolean 
  * day the database is built, so reading it at the fixed AS_OF found no fund on
  * any database built after that date.
  */
-async function eligibleFunds(db: Client): Promise<Array<{ id: string; code: string; parent: string | null }>> {
+async function eligibleFunds(db: Client): Promise<Array<{ id: string; code: string; clientId: string; parent: string | null }>> {
   const { rows } = await db.query(`
-    SELECT f.id, f.entity_code AS code,
+    SELECT f.id, f.entity_code AS code, f.client_id AS "clientId",
            (SELECT r.parent_entity_id FROM entity_instances.entity_relationships r
              WHERE r.relationship_code = 'FUND_PARENT' AND r.child_entity_id = f.id
                AND r.system_to >= TIMESTAMP '9999-01-01' LIMIT 1) AS parent
@@ -71,9 +71,9 @@ async function eligibleFunds(db: Client): Promise<Array<{ id: string; code: stri
   return rows;
 }
 
-async function dealsWithLegs(db: Client): Promise<Array<{ code: string; legs: Leg[] }>> {
+async function dealsWithLegs(db: Client): Promise<Array<{ code: string; clientId: string; legs: Leg[] }>> {
   const { rows } = await db.query(`
-    SELECT d.entity_code AS code,
+    SELECT d.entity_code AS code, d.client_id AS "clientId",
            jsonb_agg(jsonb_build_object(
              'security_id', ts.child_entity_id,
              'tranche_id', t.id,
@@ -85,7 +85,7 @@ async function dealsWithLegs(db: Client): Promise<Array<{ code: string; legs: Le
     JOIN entity_instances.master_entities t ON t.id = td.parent_entity_id
     JOIN entity_instances.entity_relationships ts ON ts.parent_entity_id = t.id AND ts.relationship_code = 'TRANCHE_SECURITY' AND ts.system_to >= TIMESTAMP '9999-01-01'
     WHERE d.domain_code = 'DEAL'
-    GROUP BY d.entity_code
+    GROUP BY d.entity_code, d.client_id
     ORDER BY d.entity_code`, [AS_OF]);
   return rows;
 }
@@ -100,7 +100,10 @@ async function capacityParity(db: Client) {
   }
   for (const deal of await dealsWithLegs(db)) {
     const started = Date.now();
-    const rows = await observe(db, fundIds, deal.legs, deal.code, null, false);
+    // A deal is scored for its own client's funds; another client's securities are unknown there.
+    const dealFunds = funds.filter((fund) => fund.clientId === deal.clientId).map((fund) => fund.id);
+    if (!dealFunds.length) continue;
+    const rows = await observe(db, dealFunds, deal.legs, deal.code, null, false);
     const { lines, errors } = solveDealObservations(rows);
     for (const message of errors) failures.push(`${deal.code}: evaluator error ${message}`);
     const legFor = (securityId: string, par: number) => ({ ...deal.legs.find((leg) => leg.security_id === securityId)!, par });
@@ -140,10 +143,12 @@ async function parentIsSumOfChildren(db: Client) {
     WHERE r.relationship_code = 'POSITION_FUND' AND r.system_to >= TIMESTAMP '9999-01-01'`);
   const holdsDirectly = new Set(direct.map((row) => row.fund));
   const deals = await dealsWithLegs(db);
-  const legs = deals[0]?.legs.slice(0, 1) || [];
-  if (!legs.length) return;
+  const clientOf = new Map(funds.map((fund) => [fund.id, fund.clientId]));
   for (const [parent, kids] of children) {
     if (holdsDirectly.has(parent)) continue;
+    // A leg from a deal in the parent's own client.
+    const legs = deals.find((deal) => deal.clientId === (clientOf.get(parent) ?? clientOf.get(kids[0])))?.legs.slice(0, 1) || [];
+    if (!legs.length) continue;
     const rows = await observe(db, [parent, ...kids], legs, 'PARITY-CHECK', null, true);
     const { rows: consolidating } = await db.query(`
       SELECT r.rule_code FROM compliance.rules r

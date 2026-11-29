@@ -74,6 +74,11 @@ const getAttributeMetadata: ToolDefinition = {
         type: 'string',
         description: 'Only attributes whose reference domain is this code. Not the field list for that entity type.',
       },
+      displaySections: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Only attributes shown in these sections of a record page, such as ["Returns", "Income statement"].',
+      },
     },
   },
   execute: async (args, supabase) => {
@@ -92,9 +97,15 @@ const getAttributeMetadata: ToolDefinition = {
         validation_rules,
         default_value,
         display_format,
-        reference_domain_code
+        reference_domain_code,
+        domain_code,
+        display_section
       `)
       .order('attribute_code');
+
+    if (Array.isArray(args.displaySections) && args.displaySections.length > 0) {
+      query = query.in('display_section', args.displaySections.map(String));
+    }
 
     if (args.attributeCodes && args.attributeCodes.length > 0) {
       query = query.in('attribute_code', args.attributeCodes);
@@ -362,6 +373,7 @@ const createEntity: ToolDefinition = {
 
           await supabase.from('entity_attribute_values').insert({
             entity_id: entity.id,
+            client_id: entity.client_id,
             attribute_id: attr.id,
             source_id: source?.id,
             golden_value: typeof value === 'string' ? value : null,

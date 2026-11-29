@@ -27,6 +27,8 @@ export interface Fixtures {
   pageAttributeIds: string[];
   fundIds: string[];
   anchorFundId: string | null;
+  /** The CLO fund with the most positions: its tests are composite terms over every holding. */
+  cloFundId?: string | null;
   dealCode: string | null;
   dealIds: string[];
   legs: Leg[];
@@ -105,6 +107,23 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
   },
   {
+    name: 'golden_values_of_source_value',
+    why: 'Foreign-key check on every source value delete (a full value-table scan per row before 20261128000000)',
+    signedIn: false,
+    // Any id will do: the check costs the same whether or not a row points at it.
+    sql: `SELECT count(*) FROM golden_master.entity_attribute_values WHERE source_value_id = $1::uuid`,
+    params: (f) => [f.entityId],
+    needs: (f) => Boolean(f.entityId),
+  },
+  {
+    name: 'signed_in_value_rows',
+    why: 'A signed-in read of values by record through the public view: the read policy bounds client_id, so only the caller\'s partition is read (20261128110000)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.entity_attribute_values WHERE entity_id = ANY($1::uuid[])`,
+    params: (f) => [f.pageIds],
+    needs: (f) => f.pageIds.length > 0,
+  },
+  {
     name: 'walk_positions_of_funds',
     why: 'Relationship walk behind the fund and performance surfaces',
     signedIn: true,
@@ -127,6 +146,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM compliance.proforma_snapshot($1::uuid, $2::jsonb, $3::date, $4::timestamptz, NULL, NULL)`,
     params: (f) => [f.anchorFundId, JSON.stringify(f.legs), f.asOf, f.knowledge],
     needs: (f) => !!f.anchorFundId && f.legs.length > 0,
+  },
+  {
+    name: 'clo_snapshot',
+    why: 'A CLO scored on its ~40 tests, behind every CLO surface tab (5.4s as backend, 7.5s signed in, timing out, before 20261128130000)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.proforma_snapshot($1::uuid, '[]'::jsonb, $2::date, $3::timestamptz, NULL, NULL)`,
+    params: (f) => [f.cloFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.cloFundId,
   },
   {
     name: 'period_returns',
@@ -211,6 +238,12 @@ export async function pickFixtures(db: Client): Promise<Fixtures> {
     WHERE d.domain_code = 'DEAL' AND d.client_id = $1::uuid
     GROUP BY d.entity_code, d.id
     ORDER BY count(*) DESC, d.entity_code LIMIT 1`, [client.id, asOf]);
+  const clo = await one<{ id: string }>(db, `
+    SELECT f.id FROM entity_instances.master_entities f
+    JOIN entity_instances.entity_relationships t ON t.parent_entity_id = f.id AND t.relationship_code = 'FUND_CLO_TRANSACTION' AND t.system_to >= TIMESTAMP '9999-01-01'
+    LEFT JOIN entity_instances.entity_relationships p ON f.id IN (p.parent_entity_id, p.child_entity_id) AND p.relationship_code = 'POSITION_FUND' AND p.system_to >= TIMESTAMP '9999-01-01'
+    WHERE f.client_id = $1::uuid AND f.is_active
+    GROUP BY f.id ORDER BY count(p.*) DESC, f.id LIMIT 1`, [client.id]);
   const fundIds = funds.rows.map((row) => row.id as string);
   return {
     clientId: client.id,
@@ -223,6 +256,7 @@ export async function pickFixtures(db: Client): Promise<Fixtures> {
     pageAttributeIds: attributes.rows.map((row) => row.id as string),
     fundIds,
     anchorFundId: fundIds[0] ?? null,
+    cloFundId: clo?.id ?? null,
     dealCode: deal?.code ?? null,
     dealIds: deal ? [deal.id, ...deal.tranche_ids] : [],
     legs: deal?.legs ?? [],

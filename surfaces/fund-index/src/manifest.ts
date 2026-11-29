@@ -8,4 +8,15 @@ export const manifest: SurfaceManifest = {
   sdkVersion: SURFACE_SDK_VERSION,
   version: '2.0.0',
   domains: ['FUND'],
+  guide: {
+    summary: "Every fund with the same headline figures whatever its type (NAV, market value, positions, cash, commitments, called, dry powder, breaches), grouped by fund type with totals.",
+    tasks: [
+      { title: "Open a fund", steps: ["Choose the fund. It opens on its fund surface."] },
+      { title: "Compare funds of one type", steps: ["Read the group's totals row. Right-click a total to see how it is worked out."] },
+    ],
+    terms: [
+      { term: "Dry powder", meaning: "Commitments not yet called plus facility availability: what the fund can still invest." },
+      { term: "Breaches", meaning: "Compliance rules the fund is over its limit on today." },
+    ],
+  },
 };

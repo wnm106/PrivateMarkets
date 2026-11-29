@@ -135,7 +135,7 @@ export function buildTabs(input: { book: Book | null; windowKey: string; adhoc: 
   const common = book ? { firmTotalsByPeriod: totals(book) } : {};
   return {
     funds: { ...TAB_INFO.funds, howToRead: `${TERMS} A family is a fund and its parallel vehicles (feeders, sleeves, SMAs); its row pools every vehicle. Gross to net is gross IRR less net IRR. Reported net IRR is the fund's own FUND_NET_IRR attribute, in percent.`, data: ctx ? { ...common, ...fundsData(ctx) } : null },
-    positions: { ...TAB_INFO.positions, howToRead: `${TERMS} A position is measured when it has a cash flow or sits on a deal tranche. Sector is the issuer's SECTOR, or the deal's DEAL_SECTOR when the issuer has none.`, data: ctx ? positionsData(ctx) : null },
+    positions: { ...TAB_INFO.positions, howToRead: `${TERMS} A position is measured when it has a cash flow or sits on a deal tranche. Industry is the issuer's Moody's industry (MOODYS_INDUSTRY_CODE), the platform's registered classification; a position whose issuer has none on its list is Unclassified.`, data: ctx ? positionsData(ctx) : null },
     deals: { ...TAB_INFO.deals, howToRead: `${TERMS} A deal's row pools every measured position on its tranches, in every fund; each fund row pools that fund's positions only. Deals are gross only.`, data: ctx ? dealsData(ctx) : null },
     investors: { ...TAB_INFO.investors, howToRead: `${TERMS} Each quarterly statement's contributions and distributions are dated at its period end. Commitment, NAV and unfunded are from the last statement on or before the period end.`, data: ctx ? investorsData(ctx) : null },
     adhoc: {

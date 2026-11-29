@@ -10,6 +10,16 @@ This is required for every surface, existing and new. Read `docs/SURFACE_TABS.md
 - A tab that has not loaded publishes `data: null`. Build tab data from the same variables the tab draws, with the user's As Of and Knowledge dates applied.
 - Do not finish a surface change until each tab is published and the checklist in `docs/SURFACE_TABS.md` is met. If you cannot meet it, say which tab is missing and why. Do not skip it silently.
 
+## Every page carries its training guide
+
+Read `docs/APP_GUIDE.md` before you add a page or change its controls.
+
+- A new page gets a guide in `packages/graphql/src/lib/app-guide.ts`, or an existing guide's `paths` covers it. The Guide panel shows it and the assistant answers "how do I…" from it.
+- Steps name controls exactly as the screen labels them. When you rename, move or remove a control, update the guide in the same change.
+- Tab guidance comes from each tab's published `purpose` and `howToRead`; do not repeat it in the guide.
+- Document every feature you build where it lives, so the assistant can explain it: a mounted surface in its manifest's `guide` (required by the SDK type), a named agent by its "What it does" and charter, an assistant tool by its `description`. The table in `docs/APP_GUIDE.md` lists each.
+- `npm run guard` refuses a new page with no guide, and `app-guide.test.ts` checks every page. Do not finish with either failing.
+
 ## Navigation: pick a thing in a tree, pick a view of it in tabs
 
 This is required for every screen, existing and new. Read `docs/NAVIGATION.md` before you add a screen or add content to one, and follow it.

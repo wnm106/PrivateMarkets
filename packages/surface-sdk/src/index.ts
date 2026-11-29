@@ -198,6 +198,24 @@ export interface SurfaceManifest {
    * Omit to list it.
    */
   listed?: boolean;
+  /**
+   * How to use the surface: the training the host's Guide panel shows and the assistant
+   * answers "how do I..." from (docs/APP_GUIDE.md). Required, so a surface documents its
+   * own features. What each tab shows comes from its published purpose and howToRead;
+   * do not repeat it here.
+   */
+  guide: SurfaceGuide;
+}
+
+/** A surface's training guide. Steps name controls exactly as the surface labels them. */
+export interface SurfaceGuide {
+  /** What the surface is for and the question it answers, in one or two sentences. */
+  summary: string;
+  /** What a person wants to do, in their words, with the steps in order. */
+  tasks: ReadonlyArray<{ title: string; steps: readonly string[] }>;
+  /** Words on the surface a reader could get wrong. */
+  terms?: ReadonlyArray<{ term: string; meaning: string }>;
+  tips?: readonly string[];
 }
 
 export interface SurfaceModule {

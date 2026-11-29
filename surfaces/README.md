@@ -63,16 +63,17 @@ A surface can open for one record in place of that record's own page. Its manife
 ```
 surfaces/<code>/
   package.json
-  src/manifest.ts   server-safe metadata: code, title, version, sdkVersion, clients, requiredPermissions, listed
+  src/manifest.ts   server-safe metadata: code, title, version, sdkVersion, clients, requiredPermissions, listed, guide
   src/index.tsx     default export defineSurface({ manifest, Component })
 ```
 
 ## Add a surface
 
 1. Copy `surfaces/fund-index`, rename the package and `code`.
-2. Add one entry to `apps/web/lib/surface-registry.ts` (manifest + lazy loader).
-3. Restrict it with `clients: ['ACME']` in the manifest when it is client specific. The list holds for tenant admins too: they see the surface only while simulating one of those clients.
-4. Open `/s/<code>` locally against the seeded Supabase stack.
+2. Add the manifest to `apps/web/lib/surface-manifests.ts` and one entry to `apps/web/lib/surface-registry.ts` (manifest + lazy loader).
+3. Write its `guide` in the manifest: what it is for, the steps for its common tasks with controls named as the surface labels them, and its terms. The Guide panel shows it and the assistant answers from it (`docs/APP_GUIDE.md`). The SDK type requires it.
+4. Restrict it with `clients: ['ACME']` in the manifest when it is client specific. The list holds for tenant admins too: they see the surface only while simulating one of those clients.
+5. Open `/s/<code>` locally against the seeded Supabase stack.
 
 ## Working with a forward deployed engineer
 

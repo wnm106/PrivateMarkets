@@ -31,14 +31,14 @@ BEGIN
     RETURNING id INTO v_entity;
 
     -- Four current values of one record, as a first load left them.
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'one', DATE '2026-01-01', DATE '2026-03-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_a;
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'two', DATE '2026-04-01', DATE '2026-06-30', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_b;
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'three', DATE '2026-07-01', DATE '2026-09-30', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_c;
-    INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
-    VALUES (v_entity, v_attribute, v_source, v_source, 'four', DATE '2026-10-01', DATE '9999-12-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_d;
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'one', DATE '2026-01-01', DATE '2026-03-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_a;
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'two', DATE '2026-04-01', DATE '2026-06-30', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_b;
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'three', DATE '2026-07-01', DATE '2026-09-30', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_c;
+    INSERT INTO golden_master.entity_attribute_values (entity_id, client_id, attribute_id, source_id, golden_source_id, golden_value, valid_from, valid_to, precedence_rank, last_received_at)
+    VALUES (v_entity, (SELECT client_id FROM entity_instances.master_entities WHERE id = v_entity), v_attribute, v_source, v_source, 'four', DATE '2026-10-01', DATE '9999-12-31', 50, TIMESTAMPTZ '2026-01-01Z') RETURNING id INTO v_d;
     SELECT golden_source_id INTO v_golden FROM golden_master.entity_attribute_values WHERE id = v_a;
     -- The open value has a golden source; a touch must not move it.
     SELECT golden_source_id INTO v_golden_open FROM golden_master.entity_attribute_values WHERE id = v_d;

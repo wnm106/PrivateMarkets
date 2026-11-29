@@ -56,6 +56,11 @@ export const positionBind = (row: Pick<LookRow, 'positionId' | 'positionName'>):
   { entityId: row.positionId, entityName: row.positionName, domainCode: 'POSITION', code: 'MARKET_VALUE', name: 'Fair Value' }
 );
 
+/** A holding's industry: its issuer's Moody's industry, the platform's registered classification. */
+export const industryBind = (row: Pick<LookRow, 'issuerId' | 'issuerName'>): BindTarget | null => (
+  row.issuerId ? { entityId: row.issuerId, entityName: row.issuerName, domainCode: 'ISSUER', code: 'MOODYS_INDUSTRY_CODE', name: 'Industry' } : null
+);
+
 // ---------- one investment ----------
 
 export type CapitalField = 'called' | 'distributed' | 'nav' | 'unfunded';

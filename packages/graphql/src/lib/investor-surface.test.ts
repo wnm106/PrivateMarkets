@@ -15,6 +15,7 @@ const labels: Labels = {
   strategy: { DIRECT_LENDING: 'Direct lending', SPECIAL_SITUATIONS: 'Special situations' },
   instrument: { LOAN: 'Loan' },
   status: { CURRENT: 'Current' },
+  industry: { HIGH_TECH: 'High Tech Industries', HEALTHCARE_PHARMACEUTICALS: 'Healthcare & Pharmaceuticals' },
 };
 
 function account(id: string, fundId: string, periodEnd: string, opening: number, contributions: number, distributions: number, pnl: number, itd: [number, number]): BookAccount {
@@ -153,9 +154,9 @@ describe('buildInvestorBook', () => {
 
 describe('buildLookthrough', () => {
   const positions = [
-    { positionId: 'p1', positionName: 'Acme TL', fundId: 'main', issuerId: 'acme', issuerName: 'Acme', sector: 'Software', instrument: 'LOAN', fairValue: 200 * M },
+    { positionId: 'p1', positionName: 'Acme TL', fundId: 'main', issuerId: 'acme', issuerName: 'Acme', sector: 'HIGH_TECH', instrument: 'LOAN', fairValue: 200 * M },
     { positionId: 'p2', positionName: 'Borealis TL', fundId: 'main', issuerId: 'bor', issuerName: 'Borealis', sector: 'Healthcare', instrument: 'LOAN', fairValue: 100 * M },
-    { positionId: 'p3', positionName: 'Acme DDTL', fundId: 'est', issuerId: 'acme', issuerName: 'Acme', sector: 'Software', instrument: '', fairValue: 50 * M },
+    { positionId: 'p3', positionName: 'Acme DDTL', fundId: 'est', issuerId: 'acme', issuerName: 'Acme', sector: 'High Tech Industries', instrument: '', fairValue: 50 * M },
   ];
 
   it('takes the commitment share of each holding and adds it up by issuer, sector and fund', () => {
@@ -164,7 +165,8 @@ describe('buildLookthrough', () => {
     // A tenth of each fund: 20 + 10 from the main fund, 5 from the other.
     expect(look.total).toBe(35 * M);
     expect(look.byIssuer.map((bar) => [bar.label, bar.amount, bar.funds])).toEqual([['Acme', 25 * M, 2], ['Borealis', 10 * M, 1]]);
-    expect(look.bySector[0]).toMatchObject({ label: 'Software', amount: 25 * M });
+    // Industry is the issuer's Moody's industry, by code or by its exact label. Free text is not an industry.
+    expect(look.bySector.map((bar) => [bar.label, bar.amount])).toEqual([['High Tech Industries', 25 * M], ['No industry recorded', 10 * M]]);
     expect(look.byInstrument.map((bar) => bar.label)).toEqual(['Loan', 'No instrument type recorded']);
     const main = look.funds.find((fund) => fund.fundId === 'main')!;
     expect(main).toMatchObject({ sharePct: 10, positions: 2, fundFairValue: 300 * M, amount: 30 * M });

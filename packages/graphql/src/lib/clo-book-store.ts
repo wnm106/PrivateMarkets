@@ -14,6 +14,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, knowledgeInstant, loadEntities, numeric, read, text, type Def, type ValueRow } from './fund-surface';
 import { defsFor, inChunks, neighbours, values } from './performance-store';
 import { ComplianceEngine } from './compliance-engine';
+import { industryLabel, industryLabels, UNCLASSIFIED, type ListEntry } from './industry';
+import type { SnapshotRow } from './compliance-capacity';
 import {
   dealPhase, expectedInterest, isBreach, isWarning, periodsPerYear, quarterEnds, rankOpportunities, runWaterfall,
   scoreOpportunity, summariseDiversity, tagRule, toTests, yearsBetween,
@@ -156,8 +158,9 @@ async function diversityRows(supabase: SupabaseClient, ruleCode: string, fundId:
     p_rule_code: ruleCode, p_anchor_id: fundId, p_as_of_date: asOf, p_knowledge_date: knowledge,
   });
   if (error) throw new Error(error.message);
+  const industries = await industryLabels(supabase);
   return ((data || []) as any[]).map((r) => ({
-    industry: r.industry ?? null, obligors: Number(r.obligors) || 0, par: Number(r.par) || 0, units: Number(r.units) || 0, score: Number(r.score) || 0,
+    industry: r.industry == null ? null : industryLabel(industries, r.industry) ?? UNCLASSIFIED, obligors: Number(r.obligors) || 0, par: Number(r.par) || 0, units: Number(r.units) || 0, score: Number(r.score) || 0,
   }));
 }
 
@@ -240,6 +243,8 @@ async function snapshot(supabase: SupabaseClient, fundId: string, asOf: string, 
 }
 
 interface Frame {
+  /** The industry list, code to label: a holding shows its industry by name. */
+  industries: Map<string, ListEntry>;
   funds: Array<{ id: string; code: string; name: string }>;
   txnOf: Map<string, string>;
   notesOf: Map<string, string[]>;
@@ -301,13 +306,14 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
     values(supabase, issuerIds, pick(Object.values(ATTR.issuer)), ...tie),
     values(supabase, cloIds, pick(Object.values(ATTR.fund)), ...tie),
   ]);
+  const industries = await industryLabels(supabase);
   const nameRows = await inChunks([...cloIds, ...cloRecordIds, ...positionIds, ...securityIds, ...issuerIds], 500, (chunk) => loadEntities(supabase, chunk));
   const names = new Map(nameRows.map((r) => [r.id, { entity_code: r.entity_code, entity_name: r.entity_name }]));
   for (const [code, def] of regDefs) defs.set(code, def);
   return {
     funds: cloIds.map((id) => ({ id, code: names.get(id)?.entity_code || id, name: names.get(id)?.entity_name || id })),
     txnOf, notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
-    reg, regValues, posValues, secValues, issValues, fundValues, defs, names,
+    reg, regValues, posValues, secValues, issValues, fundValues, defs, names, industries,
   };
 }
 
@@ -399,7 +405,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
     holdings.push({
       positionId: pid, securityId: sid, issuerId: iid,
       name: sid ? nameOf(sid) : nameOf(pid), issuer: iid ? nameOf(iid) : '',
-      industry: str(frame.issValues, iid, ATTR.issuer.industry), obligorGroup: str(frame.issValues, iid, ATTR.issuer.obligorGroup),
+      industry: industryLabel(frame.industries, str(frame.issValues, iid, ATTR.issuer.industry)), obligorGroup: str(frame.issValues, iid, ATTR.issuer.obligorGroup),
       country: str(frame.issValues, iid, ATTR.issuer.country),
       par, price: num(frame.posValues, pid, ATTR.position.price), marketValue: num(frame.posValues, pid, ATTR.position.marketValue),
       expectedInterest: num(frame.posValues, pid, ATTR.position.expectedInterest),
@@ -493,7 +499,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   };
 }
 
-async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[] }> {
+async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[]; linesOf: Map<string, EngineLine[]> }> {
   const frame = await loadFrame(supabase, fundIds, asOf, knowledge);
   const scores = await pool(frame.funds, 4, (fund) => snapshot(supabase, fund.id, asOf, knowledge, ruleCodes));
   const shapes = await ruleShapes(supabase, scores.flatMap((s) => s.lines.map((l) => l.ruleCode)), asOf);
@@ -506,7 +512,9 @@ async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string,
   });
   const vehicles = frame.funds.map((fund, i) => buildVehicle(frame, fund.id, asOf, scores[i].lines, scores[i].error, shapes, industries[i]));
   vehicles.sort((a, b) => a.name.localeCompare(b.name));
-  return { vehicles };
+  // The engine's rows for each fund that scored without an error: a baseline for pro formas.
+  const linesOf = new Map(frame.funds.flatMap((fund, i) => (scores[i].error ? [] : [[fund.id, scores[i].lines] as [string, EngineLine[]]])));
+  return { vehicles, linesOf };
 }
 
 export async function loadCloBook(supabase: SupabaseClient, args: { fundIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }): Promise<CloBook> {
@@ -616,8 +624,9 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
   const knowledge = knowledgeInstant(args.knowledgeDate);
   const tie = [asOf, knowledge] as const;
   const errors: string[] = [];
-  const { vehicles } = await bookAt(supabase, [args.fundId], asOf, knowledge);
+  const { vehicles, linesOf } = await bookAt(supabase, [args.fundId], asOf, knowledge);
   const vehicle = vehicles[0];
+  const baseline = linesOf.get(args.fundId) ?? null;
   const base = { fundId: args.fundId, asOfDate: asOf, knowledgeDate: knowledge, ticketRule: 'Average holding par, rounded to $250,000, capped at the size offered' };
   if (!vehicle) return { ...base, candidates: 0, scored: 0, baseline: { diversity: null, diversityLimit: null, averagePar: null }, opportunities: [], errors: ['This fund has no CLO transaction.'] };
   const held = new Set(vehicle.holdings.map((h) => h.securityId).filter(Boolean) as string[]);
@@ -639,11 +648,14 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
 
   const avg = vehicle.collateral.count ? vehicle.collateral.par / vehicle.collateral.count : 0;
   const heldIndustries = new Set(vehicle.holdings.map((h) => h.industry).filter(Boolean));
+  const industries = await industryLabels(supabase);
   const shapes = await ruleShapes(supabase, vehicle.tests.map((t) => t.ruleCode), asOf);
   const classLabel = (rank: number) => vehicle.kpis.find((k) => k.rank === rank)?.label.replace(/ (OC|IC)$/, '') ?? `Rank ${rank}`;
   const engine = new ComplianceEngine(supabase);
 
-  const opportunities = await pool(candidates, 5, async (sid): Promise<Opportunity> => {
+  // Three at a time: each scores ~40 tests on the shared database, and more at once pushed some
+  // past the signed-in statement limit.
+  const opportunities = await pool(candidates, 3, async (sid): Promise<Opportunity> => {
     const iid = issuerOf.get(sid) ?? null;
     const offerSize = numeric(sv(sid, ATTR.security.offerSize));
     const offerPrice = numeric(sv(sid, ATTR.security.offerPrice));
@@ -651,7 +663,7 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
     const spread = numeric(sv(sid, ATTR.security.spread));
     const fixedRate = truthy(sv(sid, ATTR.security.fixedRate));
     const maturity = day(text(sv(sid, ATTR.security.maturity)));
-    const industry = text(iv(iid, ATTR.issuer.industry)) || null;
+    const industry = industryLabel(industries, text(iv(iid, ATTR.issuer.industry)));
     const row: Opportunity = {
       securityId: sid, issuerId: iid, name: names.get(sid) || sid, issuer: iid ? names.get(iid) || '' : '',
       industry, newIndustry: Boolean(industry && !heldIndustries.has(industry)),
@@ -661,14 +673,21 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
       lien: text(sv(sid, ATTR.security.lien)) || null, covLite: truthy(sv(sid, ATTR.security.covLite)),
       offerPrice, offerSize, ticket, score: null, moves: [], error: null,
     };
+    const evaluate = () => engine.evaluateProforma({
+      anchorEntityId: args.fundId, asOfDate: asOf, knowledgeDate: knowledge,
+      legs: [{ securityId: sid, par: ticket, attributes: {
+        FAIR_MARKET_PRICE: offerPrice ?? 100,
+        CLO_EXPECTED_INTEREST: Math.round(expectedInterest(ticket, vehicle.benchmarkPct, spread, fixedRate, vehicle.periodsPerYear) * 100) / 100,
+        CLO_IS_DISCOUNT_OBLIGATION: 'false', CLO_DEFAULT_CARRY_VALUE: 0, CLO_DISCOUNT_HAIRCUT: 0,
+      } }],
+      // The book was scored above with the same dates: compare each buy against it.
+      baseline: baseline as SnapshotRow[] | null,
+    });
     try {
-      const score = await engine.evaluateProforma({
-        anchorEntityId: args.fundId, asOfDate: asOf, knowledgeDate: knowledge,
-        legs: [{ securityId: sid, par: ticket, attributes: {
-          FAIR_MARKET_PRICE: offerPrice ?? 100,
-          CLO_EXPECTED_INTEREST: Math.round(expectedInterest(ticket, vehicle.benchmarkPct, spread, fixedRate, vehicle.periodsPerYear) * 100) / 100,
-          CLO_IS_DISCOUNT_OBLIGATION: 'false', CLO_DEFAULT_CARRY_VALUE: 0, CLO_DISCOUNT_HAIRCUT: 0,
-        } }],
+      // A timeout is the shared database being busy, not the loan: try once more.
+      const score = await evaluate().catch((error: any) => {
+        if (/statement timeout/i.test(String(error?.message))) return evaluate();
+        throw error;
       });
       const lines = score.lines as unknown as ProformaLineLite[];
       row.score = scoreOpportunity(lines, shapes, classLabel);

@@ -9,7 +9,7 @@ import {
   type AuditRow,
 } from './harness';
 import { formatTokens, formatUsd, priceFor, priceUsage } from './pricing';
-import { extractUsage, geminiAnswerText } from './usage';
+import { extractUsage, geminiAnswerText, withThinkingShown } from './usage';
 
 const rows: AuditRow[] = [];
 
@@ -121,6 +121,30 @@ describe('extractUsage', () => {
     });
     expect(extracted.thinking).toBe('The figure is in the pack.');
     expect(extracted.usage).toMatchObject({ inputTokens: 40, cachedInputTokens: 10, outputTokens: 22, thinkingTokens: 7, thinkingIncludedInOutput: true });
+  });
+});
+
+describe('withThinkingShown', () => {
+  it('asks Gemini for thought text unless thinking is off or the caller chose', () => {
+    expect(withThinkingShown('gemini', { contents: [], generationConfig: { temperature: 0 } })).toEqual({
+      contents: [],
+      generationConfig: { temperature: 0, thinkingConfig: { includeThoughts: true } },
+    });
+    expect(withThinkingShown('gemini', { generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } })).toEqual({
+      generationConfig: { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } },
+    });
+    const off = { generationConfig: { thinkingConfig: { thinkingBudget: 0 } } };
+    expect(withThinkingShown('gemini', off)).toBe(off);
+    const chosen = { generationConfig: { thinkingConfig: { includeThoughts: false } } };
+    expect(withThinkingShown('gemini', chosen)).toBe(chosen);
+  });
+
+  it('asks Claude for summarized thinking only when thinking is on and display is unset', () => {
+    expect(withThinkingShown('claude', { thinking: { type: 'adaptive' } })).toEqual({ thinking: { type: 'adaptive', display: 'summarized' } });
+    const none = { max_tokens: 10 };
+    expect(withThinkingShown('claude', none)).toBe(none);
+    const omitted = { thinking: { type: 'adaptive', display: 'omitted' } };
+    expect(withThinkingShown('claude', omitted)).toBe(omitted);
   });
 });
 

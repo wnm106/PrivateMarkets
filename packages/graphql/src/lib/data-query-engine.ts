@@ -43,7 +43,7 @@ export interface DataQueryHop {
 
 /**
  * A lookup exposes attributes of a RELATED entity on every row, addressed as "<alias>.<ATTRIBUTE>"
- * (e.g. "sec.INDUSTRY", "iss.RATING", "sec.entity_name") in select / filters / groupBy / orderBy / metrics.
+ * (e.g. "iss.MOODYS_INDUSTRY_CODE", "iss.RATING", "sec.entity_name") in select / filters / groupBy / orderBy / metrics.
  * Lookups can be chained with `from`. If several related entities exist, the one with the lowest
  * entity_code is used (so keep lookups to-one, e.g. position -> security -> issuer).
  */
@@ -178,7 +178,7 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
   "start": "CONTEXT" | "DOMAIN",        // CONTEXT = start at the entity being viewed; DOMAIN = all entities of domainCode
   "domainCode": "POSITION",             // DOMAIN: optional. Omit it to cover every entity type. CONTEXT: keep only this entity type at the end of the path
   "path": [                             // optional relationship traversal (CONTEXT or DOMAIN start)
-    { "direction": "DOWN",              // DOWN = to children, UP = to parents
+    { "direction": "UP",                // DOWN = to children, UP = to parents (a position is the parent of its fund)
       "relationshipCode": "POSITION_FUND", // optional, omit for any relationship
       "domainCode": "POSITION",         // optional target type filter
       "recursive": false, "maxDepth": 5,
@@ -186,15 +186,15 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
   ],
   "includeAnchor": false,               // also include the starting entity
   "lookups": [                          // optional: expose attributes of RELATED entities as "<alias>.<ATTRIBUTE>"
-    { "alias": "sec", "direction": "UP", "relationshipCode": "POSITION_SECURITY", "domainCode": "SECURITY", "label": "Security" },
-    { "alias": "iss", "from": "sec", "direction": "UP", "relationshipCode": "SECURITY_ISSUER", "domainCode": "ISSUER", "label": "Issuer" }  // chained
+    { "alias": "sec", "direction": "DOWN", "relationshipCode": "POSITION_SECURITY", "domainCode": "SECURITY", "label": "Security" },
+    { "alias": "iss", "from": "sec", "direction": "DOWN", "relationshipCode": "SECURITY_ISSUER", "domainCode": "ISSUER", "label": "Issuer" }  // chained
   ],
   "filters": [                          // AND-ed
     { "field": "STATUS", "op": "eq", "value": "ACTIVE" },
-    { "field": "INDUSTRY", "op": "in", "param": "industries" },   // bound to a user filter input
+    { "field": "iss.MOODYS_INDUSTRY_CODE", "op": "in", "param": "industries" },   // bound to a user filter input
     { "field": "MARKET_VALUE", "op": "gte", "param": "minValue", "value": 0 } // value = default
   ],
-  "groupBy": ["INDUSTRY"],              // optional -> aggregate mode (any attribute)
+  "groupBy": ["iss.MOODYS_INDUSTRY_CODE"], // optional -> aggregate mode (any attribute). A borrower's industry is its issuer's Moody's industry
   "metrics": [                          // optional -> aggregate mode
     { "alias": "total_mv", "agg": "SUM", "field": "MARKET_VALUE" },
     { "alias": "n", "agg": "COUNT" },
@@ -207,8 +207,8 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
 }
 
 Fields: either a built-in (entity_code, entity_name, domain_code), an attribute_code of the entities being queried, or - with "lookups" -
-a RELATED entity's attribute as "<alias>.<ATTRIBUTE_CODE>" (e.g. "sec.INDUSTRY", "iss.RATING", "sec.entity_name"). Related fields work everywhere a
-field does: select, filters, groupBy (grouping positions by their security's industry), orderBy, metrics, and in the grid UI. Lookups should be to-one
+a RELATED entity's attribute as "<alias>.<ATTRIBUTE_CODE>" (e.g. "iss.MOODYS_INDUSTRY_CODE", "iss.RATING", "sec.entity_name"). Related fields work everywhere a
+field does: select, filters, groupBy (grouping positions by their issuer's industry), orderBy, metrics, and in the grid UI. Lookups should be to-one
 relationships (each row has one security / one issuer); with several related entities the lowest entity_code is used. Lookups are resolved as of the as-of date.
 Operators: eq neq gt gte lt lte in nin contains startsWith between isNull notNull searchAny.
 searchAny matches the value against entity code, entity name, and every selected attribute (OR). The field may be entity_code.

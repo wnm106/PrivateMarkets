@@ -240,7 +240,6 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, rollUps, o
                       {n.children.length
                         ? <button className="da-caret" aria-expanded={open.has(n.key)} aria-label={`${open.has(n.key) ? 'Collapse' : 'Expand'} ${n.name}`} onClick={() => toggle(n.key)}>{open.has(n.key) ? '▾' : '▸'}</button>
                         : <span className="x-sp" />}
-                      <span className="cr-type other">{n.tag}</span>
                       <b>{n.name}</b>
                       {below > 0 && <span className="cr-n" title={`${below} targets below`}>{below} below</span>}
                       {worst.cls !== 'none' && <Dot cls={worst.cls} title={worst.text} />}
@@ -393,29 +392,33 @@ export function AssignedTargets({ fund, trees, list, onOpen, onHide }: { fund: F
               <small>{nodes.length} target{nodes.length === 1 ? '' : 's'}</small>
             </button>
             {nodes.length === 0 && <p className="da-note">No targets yet.</p>}
-            {nodes.map((n) => {
-              const t = fund.matrix[lens][n.key] || {};
-              const w = worstStatus(fund, lens, n, A);
-              // What was typed: the targets, or the range when a level has only a minimum or a maximum. Each opens its own attribute.
-              const typed = [
-                t.usd != null ? { text: fmtUsd(t.usd), bind: targetBind(fund, lens, n.key, 'usd') } : null,
-                t.pct != null ? { text: fmtPct(t.pct), bind: targetBind(fund, lens, n.key, 'pct') } : null,
-                t.n != null ? { text: `${t.n}#`, bind: targetBind(fund, lens, n.key, 'n') } : null,
-              ].filter((v): v is { text: string; bind: BindTarget | null } => v != null);
-              const ranges = typed.length ? [] : [
-                t.usdMin != null || t.usdMax != null ? { text: `${fmtUsd(t.usdMin) || '…'}–${fmtUsd(t.usdMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.usdMin != null ? 'usdMin' : 'usdMax') } : null,
-                t.pctMin != null || t.pctMax != null ? { text: `${fmtPct(t.pctMin) || '…'}–${fmtPct(t.pctMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.pctMin != null ? 'pctMin' : 'pctMax') } : null,
-                t.nMin != null || t.nMax != null ? { text: `${t.nMin ?? '…'}–${t.nMax ?? '…'}#`, bind: targetBind(fund, lens, n.key, t.nMin != null ? 'nMin' : 'nMax') } : null,
-              ].filter((v): v is { text: string; bind: BindTarget | null } => v != null);
-              return (
-                <div key={n.key} className="x-srow" style={{ paddingLeft: (n.depth - 1) * 10 }} title={nodeLabel(n)}>
-                  <button className="x-sname" onClick={() => onOpen(lens)}><Dot cls={w.cls === 'none' ? '' : w.cls} title={w.text} />{n.name}</button>
-                  <span className="x-vals">
-                    {[...typed, ...ranges].map((v, i) => <BoundIf key={i} bind={v.bind} value={v.text}>{v.text}</BoundIf>)}
-                  </span>
-                </div>
-              );
-            })}
+            {nodes.length > 0 && (
+              <div className="x-stable">
+                <span className="x-shead" />
+                <span className="x-shead">$</span>
+                <span className="x-shead">%</span>
+                <span className="x-shead">#</span>
+                {nodes.map((n) => {
+                  const t = fund.matrix[lens][n.key] || {};
+                  const w = worstStatus(fund, lens, n, A);
+                  // One column per kind: the target, or the range when that kind has only a minimum or a maximum. Each opens its own attribute.
+                  const cells: Array<{ text: string; bind: BindTarget | null } | null> = [
+                    t.usd != null ? { text: fmtUsd(t.usd), bind: targetBind(fund, lens, n.key, 'usd') }
+                      : t.usdMin != null || t.usdMax != null ? { text: `${fmtUsd(t.usdMin) || '…'}–${fmtUsd(t.usdMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.usdMin != null ? 'usdMin' : 'usdMax') } : null,
+                    t.pct != null ? { text: fmtPct(t.pct), bind: targetBind(fund, lens, n.key, 'pct') }
+                      : t.pctMin != null || t.pctMax != null ? { text: `${fmtPct(t.pctMin) || '…'}–${fmtPct(t.pctMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.pctMin != null ? 'pctMin' : 'pctMax') } : null,
+                    t.n != null ? { text: `${t.n}`, bind: targetBind(fund, lens, n.key, 'n') }
+                      : t.nMin != null || t.nMax != null ? { text: `${t.nMin ?? '…'}–${t.nMax ?? '…'}`, bind: targetBind(fund, lens, n.key, t.nMin != null ? 'nMin' : 'nMax') } : null,
+                  ];
+                  return (
+                    <div key={n.key} className="x-srow">
+                      <button className="x-sname" style={{ paddingLeft: (n.depth - 1) * 10 }} title={nodeLabel(n)} onClick={() => onOpen(lens)}><Dot cls={w.cls === 'none' ? '' : w.cls} title={w.text} />{n.name}</button>
+                      {cells.map((v, i) => <span key={i} className="x-sval">{v &&<BoundIf bind={v.bind} value={v.text}>{v.text}</BoundIf>}</span>)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         );
       })}

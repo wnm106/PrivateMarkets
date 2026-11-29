@@ -213,7 +213,15 @@ BEGIN
         ('OCIO_ESG_REVIEW', 'ESG Questionnaire', 'POSITION', 'STRING', 'Compliant or pending (EXC14).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Compliant","Pending","Non-compliant"]'::jsonb, false),
         ('OCIO_STRATEGY_REVIEW', 'Investment Strategy Questionnaire', 'POSITION', 'STRING', 'Pass, N/A or pending.', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Pass","N/A","Pending","Fail"]'::jsonb, false),
         ('OCIO_ALLOCATION_AMOUNT', 'Proposed Allocation', 'DEAL_FUNDING_PLAN', 'CURRENCY', 'Dollars of the deal the sleeve is proposed to take.', 'OCIO allocation', 1, true, NULL, NULL, NULL, '[]'::jsonb, false),
-        ('OCIO_SHARING_RATIO', 'Sharing Ratio', 'DEAL_FUNDING_PLAN', 'PERCENTAGE', 'The sleeve''s share of the deal when the plan was staged, in percent points.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false);
+        ('OCIO_SHARING_RATIO', 'Sharing Ratio', 'DEAL_FUNDING_PLAN', 'PERCENTAGE', 'The sleeve''s share of the deal when the plan was staged, in percent points.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false),
+        -- The same three attestations, taken for one sleeve and one deal before the commitment is booked.
+        -- The booked position carries them as OCIO_CONTRACTUAL_REVIEW, OCIO_ESG_REVIEW and OCIO_STRATEGY_REVIEW.
+        ('OCIO_PLAN_CONTRACTUAL_REVIEW', 'Contractual Restriction Review', 'DEAL_FUNDING_PLAN', 'STRING', 'Cleared, pending or restricted for this sleeve and deal (TRM10).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Cleared","Pending","Restricted"]'::jsonb, false),
+        ('OCIO_PLAN_ESG_REVIEW', 'ESG Questionnaire', 'DEAL_FUNDING_PLAN', 'STRING', 'Compliant, pending or non-compliant for this sleeve and deal (EXC14).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Compliant","Pending","Non-compliant"]'::jsonb, false),
+        ('OCIO_PLAN_STRATEGY_REVIEW', 'Investment Strategy Questionnaire', 'DEAL_FUNDING_PLAN', 'STRING', 'Pass, N/A, pending or fail for this sleeve and deal.', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Pass","N/A","Pending","Fail"]'::jsonb, false),
+        -- A committed plan is a trade against the sleeve's position in the investment (one per sleeve and security).
+        ('OCIO_TRADE_DIRECTION', 'Trade Direction', 'DEAL_FUNDING_PLAN', 'STRING', 'Buy (opens the position), increase, decrease, or sale (closes it). Set when the plan is committed.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '["Buy","Increase","Decrease","Sale"]'::jsonb, false),
+        ('OCIO_PLAN_TRADE_DATE', 'Trade Date', 'DEAL_FUNDING_PLAN', 'DATE', 'The date the plan was committed: the position changes from this date.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false);
     INSERT INTO metadata_register.attribute_register (
         attribute_code, attribute_name, data_type, description, domain_code, client_id,
         display_section, display_group, is_editable, is_visible, is_required, is_multi_valued, is_derived,
@@ -321,7 +329,8 @@ BEGIN
     ON CONFLICT (template_id, attribute_id) DO UPDATE SET is_required = EXCLUDED.is_required, display_order = EXCLUDED.display_order;
     INSERT INTO metadata_register.relationship_types (
         relationship_code, relationship_name, parent_domain_code, child_domain_code, description, cardinality, is_required, client_id, coverage_from_side)
-    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client, 'CHILD')
+    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client, 'CHILD'),
+           ('FUNDING_POSITION', 'Trade on position', 'DEAL_FUNDING_PLAN', 'POSITION', 'The position a committed funding plan changed: the trade it became.', 'MANY_TO_ONE', FALSE, v_client, 'CHILD')
     ON CONFLICT (relationship_code) DO UPDATE SET
         relationship_name = EXCLUDED.relationship_name, parent_domain_code = EXCLUDED.parent_domain_code,
         child_domain_code = EXCLUDED.child_domain_code, description = EXCLUDED.description,
@@ -4090,11 +4099,11 @@ BEGIN
       AND eav.source_id = v_src;
 
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value,
+        entity_id, client_id, attribute_id, source_id, golden_value,
         golden_value_numeric, golden_value_date, golden_value_boolean, golden_value_jsonb,
         valid_from, valid_to, precedence_rank, metadata
     )
-    SELECT me.id, ar.id, v_src, v.val,
+    SELECT me.id, me.client_id, ar.id, v_src, v.val,
            CASE WHEN ar.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') AND v.val ~ '^-?[0-9]+(\.[0-9]+)?$' THEN v.val::numeric END,
            CASE WHEN ar.data_type = 'DATE' AND v.val ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN v.val::date END,
            CASE WHEN ar.data_type = 'BOOLEAN' THEN v.val::boolean END,

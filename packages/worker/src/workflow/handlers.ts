@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { toAgentDef } from '@tapestrai/graphql/src/lib/workflow-agents';
-import type { StepModel } from '@tapestrai/graphql/src/lib/workflow-models';
+import { EFFORTS, type Effort, type StepModel } from '@tapestrai/graphql/src/lib/workflow-models';
+import type { BriefWriterDeps } from '../brief-writer';
 import { JobError, type JobHandler } from '../worker';
 import { runAgentStep, type AgentModel } from './agent';
 import { claudeModel } from './claude';
@@ -22,10 +23,28 @@ import { workflowTools, type ToolEnv, type WorkflowTools } from './tools';
  *                     to act on, as the person who made the trigger.
  */
 
-function toolEnv(): ToolEnv {
+export function toolEnv(): ToolEnv {
   return {
     url: process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '',
     anonKey: process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+  };
+}
+
+/**
+ * The morning brief's writer: the workflow tools, read-only, and Claude.
+ * ASSISTANT_BRIEF_MODEL and ASSISTANT_BRIEF_EFFORT choose the model; the
+ * default is Sonnet at medium effort, a daily summary rather than a decision.
+ */
+export function briefWriterDeps(tools: WorkflowTools): BriefWriterDeps {
+  let model: AgentModel | null = null;
+  const effort = (process.env.ASSISTANT_BRIEF_EFFORT || 'medium').toLowerCase() as Effort;
+  return {
+    tools: { specs: () => tools.specs(), run: (name, args, actor, need) => tools.run(name, args, actor, need) },
+    model: () =>
+      (model ??= claudeModel(new Anthropic(), {
+        model: process.env.ASSISTANT_BRIEF_MODEL || 'claude-sonnet-5-5',
+        effort: EFFORTS.includes(effort) ? effort : 'medium',
+      })),
   };
 }
 

@@ -35,7 +35,7 @@ export const GROUP_BY: Array<{ key: AdhocSpec['groupBy']; label: string }> = [
   { key: 'FAMILY', label: 'Fund family' },
   { key: 'FUND', label: 'Fund vehicle' },
   { key: 'DEAL', label: 'Deal' },
-  { key: 'SECTOR', label: 'Sector' },
+  { key: 'SECTOR', label: 'Industry' },
   { key: 'POSITION', label: 'Position' },
 ];
 

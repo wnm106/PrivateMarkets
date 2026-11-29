@@ -34,11 +34,13 @@ Read every record back with readAs. A composite identifier has several parts. Sh
 
 The directions in these examples are a shape. Replace relationship codes and directions with the ones get_model_map returned.
 
+A borrower's industry is its issuer's MOODYS_INDUSTRY_CODE, the platform's registered classification. Never group by another field that looks like an industry (SECTOR, INDUSTRY, a security or position field), and never classify a record yourself. A position is the parent of its fund and its security, and a security the parent of its issuer, so those lookups go DOWN.
+
 Exposure by fund and industry is one query. groupBy is both dimensions and the metric is the same SUM on every row. The fund total is the sum of its industry rows. Do not add a second query that only counts positions by industry.
-{"grain":"entity","key":"exposure","start":"DOMAIN","domainCode":"POSITION","lookups":[{"alias":"fund","direction":"UP","relationshipCode":"POSITION_FUND","domainCode":"FUND"},{"alias":"sec","direction":"UP","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY"},{"alias":"iss","from":"sec","direction":"UP","relationshipCode":"SECURITY_ISSUER","domainCode":"ISSUER"}],"groupBy":["fund.entity_name","iss.INDUSTRY"],"metrics":[{"alias":"exposure","agg":"SUM","field":"MARKET_VALUE"}],"orderBy":[{"field":"exposure","dir":"desc"}]}
+{"grain":"entity","key":"exposure","start":"DOMAIN","domainCode":"POSITION","lookups":[{"alias":"fund","direction":"DOWN","relationshipCode":"POSITION_FUND","domainCode":"FUND"},{"alias":"sec","direction":"DOWN","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY"},{"alias":"iss","from":"sec","direction":"DOWN","relationshipCode":"SECURITY_ISSUER","domainCode":"ISSUER"}],"groupBy":["fund.entity_name","iss.MOODYS_INDUSTRY_CODE"],"metrics":[{"alias":"exposure","agg":"SUM","field":"MARKET_VALUE"}],"orderBy":[{"field":"exposure","dir":"desc"}]}
 
 Weighted yield for one fund:
-{"grain":"entity","key":"yield","start":"DOMAIN","domainCode":"POSITION","lookups":[{"alias":"fund","direction":"UP","relationshipCode":"POSITION_FUND","domainCode":"FUND"}],"filters":[{"field":"fund.entity_name","op":"eq","value":"the fund the user named"}],"metrics":[{"alias":"wavg_yield","agg":"WEIGHTED_AVG","field":"YIELD","weightField":"MARKET_VALUE"},{"alias":"exposure","agg":"SUM","field":"MARKET_VALUE"}]}
+{"grain":"entity","key":"yield","start":"DOMAIN","domainCode":"POSITION","lookups":[{"alias":"fund","direction":"DOWN","relationshipCode":"POSITION_FUND","domainCode":"FUND"}],"filters":[{"field":"fund.entity_name","op":"eq","value":"the fund the user named"}],"metrics":[{"alias":"wavg_yield","agg":"WEIGHTED_AVG","field":"YIELD","weightField":"MARKET_VALUE"},{"alias":"exposure","agg":"SUM","field":"MARKET_VALUE"}]}
 
 Value-grain examples:
 {"grain":"value","filters":[{"field":"source_name","op":"eq","value":"Manual Entry"}],"metrics":[{"alias":"fields","agg":"COUNT"},{"alias":"records","agg":"COUNT_DISTINCT","field":"entity_id"}]}

@@ -31,7 +31,7 @@ const fund = {
   nextCall: { id: 'c5', amount: 12, notice: '2026-10-15', date: '2026-11-01' },
   largestInvestor: { name: 'State Pension', sharePct: 100 },
   pastDue: null,
-} satisfies FundTabSource;
+};
 
 describe('fund surface tabs', () => {
   it('builds every unconditional tab, and the conditional ones only when the surface rules open them', () => {

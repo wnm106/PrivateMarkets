@@ -1050,7 +1050,7 @@ async function activeFunds(context: Context): Promise<Array<{ id: string; entity
     .eq('is_active', true)
     .order('entity_code');
   if (error) throw new Error(error.message);
-  // Benchmark records carry metadata.bench (supabase/seed/bench_compliance.sql). Decided from that flag, not the code.
+  // Benchmark records carry metadata.bench. Decided from that flag, not the code.
   return (data || []).filter((row) => (row.metadata as { bench?: unknown } | null)?.bench !== true);
 }
 

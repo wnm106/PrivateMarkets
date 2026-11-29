@@ -984,21 +984,6 @@ export function DataQualityDashboard({
 
       <div className="dq-toolbar">
         {!entityId && (
-          <fieldset className="dq-field dq-records">
-            <legend>Records</legend>
-            <div className="dq-radios">
-              <label>
-                <input type="radio" name="dq-records" checked={!mine} onChange={() => chooseRecords(false)} />
-                All records
-              </label>
-              <label>
-                <input type="radio" name="dq-records" checked={mine} onChange={() => chooseRecords(true)} />
-                My records
-              </label>
-            </div>
-          </fieldset>
-        )}
-        {!entityId && (
           <div className="dq-field dq-domain">
             <label htmlFor="dq-domain">Domain</label>
             <TypeaheadSelect
@@ -1063,6 +1048,21 @@ export function DataQualityDashboard({
             <button type="button" className={view === 'entities' ? 'active' : ''} onClick={() => setView('entities')}>Entity</button>
           </div>
         </div>
+        {!entityId && (
+          <div className="dq-field dq-mine">
+            <div className="dq-seg">
+              <button
+                type="button"
+                className={mine ? 'active' : ''}
+                aria-pressed={mine}
+                title={mine ? 'Showing only the records you are accountable for. Click to show all records.' : 'Show only the records you are accountable for.'}
+                onClick={() => chooseRecords(!mine)}
+              >
+                My Records
+              </button>
+            </div>
+          </div>
+        )}
         <div className="dq-score">
           <div className="da-holdtop">
             <span>Score</span>

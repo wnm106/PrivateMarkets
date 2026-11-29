@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
 import { totalFigures, type FundSummaryFigures } from '@tapestrai/graphql/src/lib/fund-summaries';
 import { totalOf } from '@tapestrai-surfaces/fund-index/src/data';
 
@@ -18,7 +20,7 @@ describe('fund list totals', () => {
       fund({}),
     ];
     for (let n = 0; n <= rows.length; n += 1) {
-      expect(totalOf(rows.slice(0, n))).toEqual(totalFigures(rows.slice(0, n)));
+      assert.deepEqual(totalOf(rows.slice(0, n)), totalFigures(rows.slice(0, n)));
     }
   });
 });
