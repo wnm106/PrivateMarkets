@@ -38,6 +38,9 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 2. Apply it: `npx supabase db push` once nothing else is pending, or `npx supabase db query --linked -f <file>` followed by `npx supabase migration repair --status applied <version>`.
 3. A request through `db query --linked` is cut off after about two minutes. A migration that does more than that, such as solving a formula for every record, has to be split, or run over a direct connection with `psql`.
 
+## Applied on 2026-11-28
+
+`20261128050000_dq_blank_shortcut_again` was applied through `db query --linked` after a dry run in a transaction that was rolled back, and recorded in `supabase_migrations.schema_migrations` with its SQL. `migration repair` could not record it, because the file was on a branch the linked checkout did not have. Before it ran, two hosted functions still treated a rule written "ATTRIBUTE IS NULL OR ..." as passing a blank: `public.data_quality_dashboard` and `public.load_batch_quality`. Both now ask `data_quality.rule_passes_when_blank`, and signed-in users can still run them. `npm run perf -- --apply` showed no case changing by more than 0.1% of its baseline.
 ## Applied on 2026-11-27
 
 `20261127120000_blank_fund_row_reads_limit_line` was applied through the Management API after a dry run in a transaction that was rolled back, and recorded in `supabase_migrations.schema_migrations`. The live `compliance.resolve_threshold` was first compared with the `20261121120000` definition the migration starts from, and the two matched: none of the migrations applied here since 2026-11-24 had changed it. Before the change, no enrolled row on the hosted project was blank on a rule with a limit line, so no existing result changed.
