@@ -3,183 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { graphqlMutation } from '@/lib/graphql';
-import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from '@/lib/deal-compliance-view';
+import { resultsForFund } from '@/lib/deal-compliance-view';
 import { usePublishTab } from '@/lib/view-context';
+import { complianceTab, complianceView, proFormaForFund, proFormaStory, resultKey, type ProFormaSplit, CATEGORY, COMPLIANCE_TAB, SCORE, detailSections, explain, formatMeasure, reading, tally, type Board, type Bucket, type ComplianceFundRef, type FundResult, type FundRule, type SortKey, type Tally, utilisation } from '@/lib/deal-tabs/compliance';
+export { proFormaForFund, proFormaStory, resultKey, type ProFormaSplit };
+export { CATEGORY, COMPLIANCE_TAB, formatMeasure, reading, type ComplianceFundRef, type FundResult, type FundRule };
 import { useTemporalStore } from '@/lib/store';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
-
-/** What the Compliance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
-export const COMPLIANCE_TAB = {
-  label: 'Compliance',
-  purpose: 'How this deal scores against each compliance rule, pro forma, for the fund selected in the tab, and what the last Hypo run did to each fund\'s rules.',
-};
-
-export interface ComplianceFundRef {
-  fundId: string;
-  fundName: string;
-  parentFundId?: string | null;
-  level: string;
-}
-
-export interface FundRule {
-  id: string;
-  ruleCode: string;
-  ruleName: string;
-  ruleCategory: string;
-  resultUnit?: string | null;
-  limitDirection?: string | null;
-  groupByAttributeCode?: string | null;
-  groupLabel?: string | null;
-}
-
-export interface FundResult {
-  id: string;
-  ruleId: string;
-  anchorEntityId: string;
-  groupByValue?: string | null;
-  numeratorValue?: number | null;
-  denominatorValue?: number | null;
-  computedValue?: number | null;
-  limitDirection?: string | null;
-  softLimitValue?: number | null;
-  hardLimitValue?: number | null;
-  status: string;
-  rankPosition?: number | null;
-  contributingCount?: number | null;
-}
-
-interface Board {
-  rules: FundRule[];
-  results: FundResult[];
-  /** Results that count one of this deal's positions. */
-  dealResultIds?: string[];
-}
-
-type Bucket = 'all' | 'over' | 'near' | 'within' | 'na';
-type SortKey = 'utilisation' | 'name' | 'status';
-
-export const CATEGORY: Record<string, string> = {
-  CONCENTRATION: 'Concentration',
-  EXPOSURE: 'Exposure',
-  DIVERSIFICATION: 'Diversification',
-  ELIGIBILITY: 'Eligibility',
-  LEVERAGE: 'Credit and leverage',
-  LIQUIDITY: 'Liquidity',
-  FORTY_ACT: '40 Act',
-  COVERAGE: 'Coverage',
-  COLLATERAL_QUALITY: 'Collateral quality',
-  OTHER: 'Other',
-};
-
-const STATUS_RANK: Record<string, number> = {
-  HARD_BREACH: 0,
-  SOFT_BREACH: 1,
-  ERROR: 2,
-  NO_DATA: 3,
-  PASS: 4,
-};
-
-export function reading(result: FundResult, direction?: string | null): { bucket: Exclude<Bucket, 'all'>; tone: string; label: string } {
-  if (result.status === 'NO_DATA' || result.status === 'ERROR' || result.computedValue == null) {
-    return { bucket: 'na', tone: 'na', label: result.status === 'ERROR' ? 'Error' : 'Not applicable' };
-  }
-  // The rule's own status wins over the ratio: a soft limit or a MIN rule can breach below 100%.
-  if (result.status === 'HARD_BREACH') return { bucket: 'over', tone: 'breach', label: 'Over limit' };
-  if (result.status === 'SOFT_BREACH') return { bucket: 'near', tone: 'near', label: 'Over soft limit' };
-  const ratio = utilisation(result, direction);
-  if (ratio == null) return { bucket: 'within', tone: 'ok', label: 'Within limit' };
-  if (ratio > 1.005) return { bucket: 'over', tone: 'breach', label: 'Over limit' };
-  if (ratio >= 0.995) return { bucket: 'over', tone: 'breach', label: 'At limit' };
-  if (ratio >= 0.85) return { bucket: 'near', tone: 'near', label: 'Near limit' };
-  return { bucket: 'within', tone: 'ok', label: 'Within limit' };
-}
-
-export function formatMeasure(value: number | null | undefined, unit?: string | null): string {
-  if (value == null || Number.isNaN(value)) return '—';
-  if (unit === 'PERCENTAGE') return `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  if (unit === 'CURRENCY') {
-    if (Math.abs(value) >= 1_000_000) {
-      const millionsValue = value / 1_000_000;
-      return `$${millionsValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
-    }
-    return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  }
-  if (unit === 'COUNT') return value.toLocaleString('en-US', { maximumFractionDigits: 0 });
-  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function formatRaw(value: number): string {
-  if (Math.abs(value) >= 1_000_000) {
-    const millionsValue = value / 1_000_000;
-    return `$${millionsValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
-  }
-  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
-}
-
-function utilisation(result: FundResult, direction?: string | null): number | null {
-  const limit = result.hardLimitValue ?? result.softLimitValue;
-  if (result.computedValue == null || limit == null || limit === 0) return null;
-  const way = result.limitDirection || direction;
-  if (way === 'MIN') {
-    if (result.computedValue <= 0) return 1;
-    return limit / result.computedValue;
-  }
-  return result.computedValue / limit;
-}
-
-function detailSections(rule: FundRule, result: FundResult): Array<{ label: string; value: string }> {
-  const direction = result.limitDirection || rule.limitDirection;
-  const sections: Array<{ label: string; value: string }> = [];
-  if (result.groupByValue) {
-    sections.push({
-      label: rule.groupLabel || 'Group',
-      value: result.groupByValue,
-    });
-  }
-  if (result.rankPosition != null) sections.push({ label: 'Rank', value: String(result.rankPosition) });
-  if (result.contributingCount != null) {
-    sections.push({ label: 'Positions', value: result.contributingCount.toLocaleString('en-US') });
-  }
-  sections.push({ label: 'Pro-forma', value: formatMeasure(result.computedValue, rule.resultUnit) });
-  if (result.hardLimitValue != null) {
-    sections.push({
-      label: direction === 'MIN' ? 'Floor' : 'Limit',
-      value: formatMeasure(result.hardLimitValue, rule.resultUnit),
-    });
-  }
-  if (result.softLimitValue != null) {
-    sections.push({ label: 'Soft limit', value: formatMeasure(result.softLimitValue, rule.resultUnit) });
-  }
-  if (result.numeratorValue != null) sections.push({ label: 'Numerator', value: formatRaw(result.numeratorValue) });
-  if (result.denominatorValue != null) sections.push({ label: 'Denominator', value: formatRaw(result.denominatorValue) });
-  return sections;
-}
-
-function explain(rule: FundRule, result: FundResult): string {
-  const direction = result.limitDirection || rule.limitDirection;
-  const groupName = result.groupByValue
-    ? `${rule.groupLabel || 'Group'} ${result.groupByValue}. `
-    : '';
-  const rank = result.rankPosition != null ? `Rank ${result.rankPosition}. ` : '';
-  const count = result.contributingCount != null
-    ? `${result.contributingCount} position${result.contributingCount === 1 ? '' : 's'}. `
-    : '';
-  const value = formatMeasure(result.computedValue, rule.resultUnit);
-  const hard = formatMeasure(result.hardLimitValue, rule.resultUnit);
-  const bound = direction === 'MIN' ? 'floor of' : 'limit of';
-  const parts = result.numeratorValue != null && result.denominatorValue != null
-    ? ` Numerator ${formatRaw(result.numeratorValue)}, denominator ${formatRaw(result.denominatorValue)}.`
-    : '';
-  return `${groupName}${rank}${count}Pro-forma ${value} against a ${bound} ${hard}.${parts}`;
-}
-
-interface Tally {
-  total: number;
-  over: number;
-  near: number;
-  within: number;
-  na: number;
-}
 
 function PortfolioNode({ fund, childrenOf, depth, selectedId, collapsed, countsFor, onToggle, onSelect }: {
   fund: ComplianceFundRef;
@@ -229,22 +59,7 @@ function PortfolioNode({ fund, childrenOf, depth, selectedId, collapsed, countsF
   );
 }
 
-function tally(results: FundResult[], directionFor: (result: FundResult) => string | null | undefined): Tally {
-  const counts: Tally = { total: results.length, over: 0, near: 0, within: 0, na: 0 };
-  for (const result of results) counts[reading(result, directionFor(result)).bucket] += 1;
-  return counts;
-}
 
-const SCORE = `
-  mutation ScoreDealCompliance($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
-    scoreDealCompliance(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
-      rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel }
-      results { id ruleId anchorEntityId groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
-      dealResultIds
-      errors { message }
-    }
-  }
-`;
 
 type ScoreAdjustment = { fundId: string; trancheId: string; type: string; amount?: number | null; reason?: string | null; note?: string | null; saved?: boolean };
 
@@ -353,107 +168,6 @@ export function useDealComplianceScore({
   }, [dealId, asOfDate, knowledgeDate, enabled, requestKey]);
 
   return { board, loading, error };
-}
-
-function childrenOfFunds(funds: Array<{ fundId: string; parentFundId?: string | null }>) {
-  const ids = new Set(funds.map((fund) => fund.fundId));
-  const children = new Map<string, Array<{ fundId: string }>>();
-  for (const fund of funds) {
-    if (!fund.parentFundId || !ids.has(fund.parentFundId)) continue;
-    const list = children.get(fund.parentFundId) || [];
-    list.push({ fundId: fund.fundId });
-    children.set(fund.parentFundId, list);
-  }
-  return children;
-}
-
-/**
- * A result already outside its limit: a hard or soft breach, or over the
- * limit. A result exactly at its limit passes (a minimum of 1 met by 1).
- */
-function outsideLimit(result: FundResult, direction?: string | null): boolean {
-  if (result.status === 'HARD_BREACH' || result.status === 'SOFT_BREACH') return true;
-  return reading(result, direction).label === 'Over limit';
-}
-
-const TONE_ORDER: Record<string, number> = { breach: 0, near: 2, ok: 3, na: 4 };
-
-/** The key a capacity reading and a pro forma result share: fund, rule and group. */
-export function resultKey(fundId: string, ruleCode: string, group: string | null | undefined): string {
-  const value = group && group !== '__ALL__' && group !== '__UNASSIGNED__' ? group : '';
-  return `${fundId}|${ruleCode}|${value}`;
-}
-
-export interface ProFormaSplit {
-  moved: FundResult[];
-  outside: FundResult[];
-  otherWithin: number;
-  /** False when the deal places nothing the rules count on this fund. */
-  dealOnFund: boolean;
-}
-
-/**
- * One fund's pro forma, as the side panel and the capital tab show it: the
- * rules this deal moves (a result counts a deal position), then the fund's
- * other rules that are already outside their limit. Rules the deal does not
- * move and that are within their limit are only counted.
- */
-export function proFormaForFund(
-  fundId: string,
-  funds: Array<{ fundId: string; parentFundId?: string | null }>,
-  board: Board | null,
-): ProFormaSplit {
-  const rules = new Map((board?.rules || []).map((rule) => [rule.id, rule]));
-  const byFund = new Map<string, FundResult[]>();
-  for (const result of board?.results || []) {
-    const list = byFund.get(result.anchorEntityId) || [];
-    list.push(result);
-    byFund.set(result.anchorEntityId, list);
-  }
-  const direction = (result: FundResult) => result.limitDirection || rules.get(result.ruleId)?.limitDirection;
-  const visible = resultsForAssignedRules(fundId, byFund, childrenOfFunds(funds)).filter((result) => rules.has(result.ruleId));
-  // The capacity list's order: status first, then how close the result is to its limit.
-  visible.sort((left, right) => (
-    (TONE_ORDER[reading(left, direction(left)).tone] ?? 9) - (TONE_ORDER[reading(right, direction(right)).tone] ?? 9)
-    || (utilisation(right, direction(right)) ?? -1) - (utilisation(left, direction(left)) ?? -1)
-  ));
-  const dealIds = new Set(board?.dealResultIds || []);
-  const split = splitByDeal(visible, dealIds, (result) => outsideLimit(result, direction(result)));
-  return { ...split, dealOnFund: split.moved.length > 0 };
-}
-
-/**
- * The pro forma as plain lines, for the tab the assistant reads. Null until
- * scored. `sized` holds the capacity keys already shown with their figure now
- * and with the deal; those moved rules are left out here.
- */
-export function proFormaStory(
-  fundId: string,
-  funds: Array<{ fundId: string; fundName: string; parentFundId?: string | null }>,
-  board: Board | null,
-  sized: ReadonlySet<string> = new Set(),
-) {
-  if (!board) return null;
-  const rules = new Map(board.rules.map((rule) => [rule.id, rule]));
-  const split = proFormaForFund(fundId, funds, board);
-  const line = (result: FundResult) => {
-    const rule = rules.get(result.ruleId);
-    return {
-      rule: rule?.ruleName || result.ruleId,
-      group: result.groupByValue || null,
-      heldBy: result.anchorEntityId === fundId ? null : funds.find((fund) => fund.fundId === result.anchorEntityId)?.fundName || null,
-      withDeal: formatMeasure(result.computedValue, rule?.resultUnit),
-      limit: formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule?.resultUnit),
-      status: reading(result, result.limitDirection || rule?.limitDirection).label,
-    };
-  };
-  return {
-    movedNotSized: split.moved
-      .filter((result) => !sized.has(resultKey(result.anchorEntityId, rules.get(result.ruleId)?.ruleCode || '', result.groupByValue)))
-      .map(line),
-    alreadyOutsideLimit: split.outside.map(line),
-    otherRulesWithinLimit: split.otherWithin,
-  };
 }
 
 /**
@@ -570,44 +284,11 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
   const [bucket, setBucket] = useState<Bucket>('all');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const branches = useMemo(() => {
-    const ids = new Set(funds.map((fund) => fund.fundId));
-    const children = new Map<string, ComplianceFundRef[]>();
-    const roots: ComplianceFundRef[] = [];
-    for (const fund of funds) {
-      if (fund.parentFundId && ids.has(fund.parentFundId)) {
-        const list = children.get(fund.parentFundId) || [];
-        list.push(fund);
-        children.set(fund.parentFundId, list);
-      } else {
-        roots.push(fund);
-      }
-    }
-    return { roots, children };
-  }, [funds]);
-
-  const fundIds = useMemo(() => new Set(funds.map((fund) => fund.fundId)), [funds]);
-  const rules = useMemo(() => new Map((board?.rules || []).map((rule) => [rule.id, rule])), [board]);
-  const byFund = useMemo(() => {
-    const grouped = new Map<string, FundResult[]>();
-    for (const result of board?.results || []) {
-      if (!fundIds.has(result.anchorEntityId)) continue;
-      const list = grouped.get(result.anchorEntityId) || [];
-      list.push(result);
-      grouped.set(result.anchorEntityId, list);
-    }
-    return grouped;
-  }, [board, fundIds]);
-
-  const dealResults = useMemo(
-    () => dealCheckResults(funds, byFund, branches.children),
-    [funds, byFund, branches.children],
+  const view = useMemo(
+    () => complianceView({ board, funds, selectedId, query, category, bucket, sort }),
+    [board, funds, selectedId, query, category, bucket, sort],
   );
-  const directionFor = (result: FundResult) => result.limitDirection || rules.get(result.ruleId)?.limitDirection;
-  const dealTally = tally(dealResults, directionFor);
-  const selected = funds.find((fund) => fund.fundId === selectedId) || funds[0] || null;
-  const selectedResults = selected ? resultsForFund(selected.fundId, byFund, branches.children) : [];
-  const selectedTally = tally(selectedResults, directionFor);
+  const { branches, rules, byFund, directionFor, dealTally, selected, selectedResults, selectedTally, rows } = view;
 
   const categories = useMemo(() => {
     const codes = new Set<string>();
@@ -618,50 +299,11 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
     return [...codes].sort();
   }, [selectedResults, rules]);
 
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const visible = selectedResults.filter((result) => {
-      const rule = rules.get(result.ruleId);
-      if (!rule) return false;
-      if (bucket !== 'all' && reading(result, rule.limitDirection).bucket !== bucket) return false;
-      if (category !== 'ALL' && rule.ruleCategory !== category) return false;
-      if (!needle) return true;
-      const haystack = `${rule.ruleName} ${rule.ruleCode} ${result.groupByValue || ''} ${CATEGORY[rule.ruleCategory] || rule.ruleCategory}`.toLowerCase();
-      return haystack.includes(needle);
-    });
-    visible.sort((left, right) => {
-      const leftRule = rules.get(left.ruleId);
-      const rightRule = rules.get(right.ruleId);
-      if (sort === 'name') return (leftRule?.ruleName || '').localeCompare(rightRule?.ruleName || '');
-      if (sort === 'status') return (STATUS_RANK[left.status] ?? 9) - (STATUS_RANK[right.status] ?? 9);
-      const leftUse = utilisation(left, leftRule?.limitDirection);
-      const rightUse = utilisation(right, rightRule?.limitDirection);
-      return (rightUse ?? -1) - (leftUse ?? -1);
-    });
-    return visible;
-  }, [selectedResults, rules, query, category, bucket, sort]);
 
-  usePublishTab('compliance', {
-    ...COMPLIANCE_TAB,
-    howToRead: `tally counts the rules across the deal. rules lists the selected fund only. value is the rule's computed pro forma figure and hardLimit its limit. ${hypoHowToRead}`.trim(),
-    data: {
-      hypoRun,
-      tally: dealTally,
-      selectedFund: selected?.fundName || null,
-      rules: rows.slice(0, 80).map((result) => {
-        const rule = rules.get(result.ruleId);
-        return {
-          fund: selected?.fundName || null,
-          rule: rule?.ruleName || result.ruleId,
-          category: rule?.ruleCategory || null,
-          status: result.status,
-          value: result.computedValue ?? null,
-          hardLimit: result.hardLimitValue ?? null,
-          group: result.groupByValue || null,
-        };
-      }),
-    },
-  });
+  usePublishTab('compliance', useMemo(
+    () => complianceTab({ view, hypoRun, hypoHowToRead }),
+    [view, hypoRun, hypoHowToRead],
+  ));
 
   const countHow = (label: string, value: number, formula: string): Derivation => ({
     title: label,

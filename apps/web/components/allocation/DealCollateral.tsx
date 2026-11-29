@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { graphqlQuery } from '@/lib/graphql';
-import { attributeText } from '@/lib/experience';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { domainHref } from '@/lib/domain-routes';
 import { attrBind } from '@/components/detail/InspectValue';
 import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
@@ -11,56 +10,19 @@ import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import {
-  byBalance, formatAttr, formatFigure, money, numberOf, percent, poolColumns, poolFigures, primaryBalance, strata, strataFields,
-  type CollateralAttr, type CollateralRecord, type PoolFigure,
+  byBalance,
+  formatAttr,
+  formatFigure,
+  money,
+  numberOf,
+  percent,
+  type CollateralAttr,
+  type CollateralRecord,
+  type PoolFigure,
 } from '@/lib/collateral-view';
+import { collateralTab, collateralView, loadCollateral, COLLATERAL_TAB, RECORD_CAP, type Pool } from '@/lib/deal-tabs/collateral';
 
-export const COLLATERAL_TAB = {
-  label: 'Collateral',
-  purpose: 'The pool of collateral the facility lends against: its size, its averages, how it breaks down, and every record in it.',
-};
-
-const HOW_TO_READ = 'collateralType is the kind of collateral the deal lends against. totals add up each summed field over every record linked to the deal; averages are weighted by the field named in weightedBy. strata break the pool\'s balance (balanceField) down by each listed field, as a share of the whole pool, largest first. records lists the largest records first, capped at 60. Eligibility and advance rates are on the Borrowing base tab, not here.';
-
-const POOL = `
-  query DealCollateralPool($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    deal: entity(id: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { attributes }
-    domainTypes { domainCode domainName }
-  }
-`;
-
-const RECORDS = `
-  query DealCollateralRecords($domainCode: String!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    attributeRegister(domainCode: $domainCode) {
-      attributeCode attributeName dataType description displaySection displayGroup aggregationType weightAttributeCode listValues isVisible
-    }
-    entities(filter: { domainCode: $domainCode, isActive: true }, pagination: { first: 1000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityCode entityName attributes childRelationships { childEntityId relationshipCode } } }
-    }
-  }
-`;
-
-interface AttrRow {
-  attributeCode: string;
-  attributeName: string;
-  dataType: string;
-  description?: string | null;
-  displaySection?: string | null;
-  displayGroup?: number | null;
-  aggregationType?: string | null;
-  weightAttributeCode?: string | null;
-  listValues?: string[] | null;
-  isVisible: boolean;
-}
-
-interface Pool {
-  domainCode: string;
-  domainName: string;
-  attrs: CollateralAttr[];
-  records: CollateralRecord[];
-}
-
-const RECORD_CAP = 60;
+export { COLLATERAL_TAB };
 
 export function DealCollateral({ dealId, dealName }: { dealId: string; dealName: string }) {
   const { asOfDate, knowledgeDate } = useSurfaceDates();
@@ -75,77 +37,22 @@ export function DealCollateral({ dealId, dealName }: { dealId: string; dealName:
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const dates = { asOfDate: asOfDate || undefined, knowledgeDate: knowledgeDate || undefined };
-    const head = await graphqlQuery<{ deal: { attributes: Record<string, unknown> } | null; domainTypes: Array<{ domainCode: string; domainName: string }> }>(
-      POOL, { dealId, ...dates }, 'network-only', request.signal,
-    );
-    if (!request.current(head)) return;
-    if (head.error?.message) { setError(head.error.message); setLoading(false); return; }
-    const domainCode = attributeText(head.data?.deal?.attributes?.DEAL_COLLATERAL_TYPE).trim();
-    if (!domainCode) { setNoType(true); setPool(null); setLoading(false); return; }
-    setNoType(false);
-    const body = await graphqlQuery<{
-      attributeRegister: AttrRow[];
-      entities: { edges: Array<{ node: { id: string; entityCode: string; entityName: string; attributes: Record<string, unknown>; childRelationships: Array<{ childEntityId: string; relationshipCode: string }> } }> };
-    }>(RECORDS, { domainCode, ...dates }, 'network-only', request.signal);
-    if (!request.current(body)) return;
-    if (body.error?.message) { setError(body.error.message); setLoading(false); return; }
-    const attrs: CollateralAttr[] = (body.data?.attributeRegister || [])
-      .filter((row) => row.isVisible)
-      .map((row) => ({
-        code: row.attributeCode,
-        name: row.attributeName,
-        dataType: row.dataType,
-        description: row.description,
-        section: row.displaySection,
-        group: row.displayGroup,
-        aggregation: row.aggregationType,
-        weight: row.weightAttributeCode,
-        listValues: row.listValues || [],
-      }));
-    const records: CollateralRecord[] = (body.data?.entities.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => (node.childRelationships || []).some((rel) => rel.childEntityId === dealId))
-      .map((node) => ({
-        id: node.id,
-        code: node.entityCode,
-        name: node.entityName,
-        values: Object.fromEntries(attrs.map((attr) => [attr.code, attributeText(node.attributes?.[attr.code]).trim()])),
-      }));
-    setPool({
-      domainCode,
-      domainName: head.data?.domainTypes.find((type) => type.domainCode === domainCode)?.domainName || domainCode,
-      attrs,
-      records,
-    });
+    const result = await loadCollateral(pageRun(request.signal), { dealId, asOfDate, knowledgeDate }, request.current);
+    if (result == null || !request.current(result) || 'aborted' in result) return;
+    if ('error' in result) { setError(result.error); setLoading(false); return; }
+    setNoType(result.value.noType);
+    setPool(result.value.pool);
     setLoading(false);
   }, [asOfDate, dealId, knowledgeDate, latest]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const view = useMemo(() => {
-    if (!pool) return null;
-    const balance = primaryBalance(pool.attrs);
-    const figures = poolFigures(pool.attrs, pool.records);
-    const fields = balance ? strataFields(pool.attrs) : [];
-    const breakdowns = balance ? fields.map((field) => ({ field, rows: strata(field, balance, pool.records) })) : [];
-    return { balance, figures, breakdowns, columns: poolColumns(pool.attrs), sorted: byBalance(pool.records, balance) };
-  }, [pool]);
+  const view = useMemo(() => collateralView(pool), [pool]);
 
-  usePublishTab('collateral', {
-    ...COLLATERAL_TAB,
-    howToRead: HOW_TO_READ,
-    data: loading && !pool ? null : noType ? { note: 'This deal does not name a collateral type, so it has no collateral pool.' } : !pool || !view ? null : {
-      collateralType: pool.domainName,
-      asOfDate,
-      recordCount: pool.records.length,
-      balanceField: view.balance?.name ?? null,
-      totals: view.figures.filter((f) => f.kind === 'SUM').map((f) => ({ field: f.attr.name, value: f.value })),
-      averages: view.figures.filter((f) => f.kind === 'WEIGHTED_AVG').map((f) => ({ field: f.attr.name, value: f.value == null ? null : Number(f.value.toFixed(2)), weightedBy: f.weightName })),
-      strata: view.breakdowns.map((b) => ({ field: b.field.name, rows: b.rows.slice(0, 12).map((r) => ({ value: r.value, records: r.count, balance: r.balance, sharePct: Number(r.share.toFixed(1)) })) })),
-      records: view.sorted.slice(0, RECORD_CAP).map((record) => ({ name: record.name, ...Object.fromEntries(view.columns.map((c) => [c.name, record.values[c.code] || null])) })),
-    },
-  });
+  usePublishTab('collateral', useMemo(
+    () => collateralTab({ loading, pool, noType, view, asOfDate }),
+    [loading, pool, noType, view, asOfDate],
+  ));
 
   const recordBind = (record: CollateralRecord, attr: CollateralAttr) => attrBind(record.id, pool?.domainCode || '', attr.code, attr.name, record.name);
 

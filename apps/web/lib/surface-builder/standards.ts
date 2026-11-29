@@ -82,6 +82,21 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     references: ['docs/SURFACE_TABS.md', 'apps/web/lib/view-context.ts'],
   },
   {
+    id: 'read-off-page',
+    area: 'assistant',
+    title: 'The assistant can read the surface off its page',
+    rule: 'The assistant reads a surface for a record nobody has open (read_surface), built by the same code the page publishes. This holds for a new surface, a new tab, and every change to what a tab shows: register it, never a second copy of the story.',
+    howTo: 'Keep each tab’s query, load, view and story in a module with no React (apps/web/lib/deal-tabs/<tab>.ts, or a shared module such as packages/graphql/src/lib/fund-surface-tabs.ts); its loader takes a Run so the page calls it through graphqlQuery and the server through queryRunnerFor. The component calls the same functions. Register the surface in READABLE (packages/graphql/src/lib/surface-reader.ts) or, for the deal page, in apps/web/lib/deal-surface-reader.ts. Add a case to apps/web/lib/chat-evals/surface-routing-cases.ts.',
+    howToSdk: 'Keep lib/publish.ts (buildTabs, TAB_INFO) and the loaders it needs free of React; loaders take the SurfaceHost and use host.query only. Register the surface in packages/mcp-server/src/tools/surface-tools.ts with registerReadableSurface, reading through serverHost so the same loaders run on the server. A surface no surface rule opens a record on gives covers(), so read_surface lists it under alsoOn. Add a case to apps/web/lib/chat-evals/surface-routing-cases.ts.',
+    accept: [
+      'read_surface for a record the surface shows returns every tab, with the figures the open page publishes for the same record and dates.',
+      'A tab added or changed shows the change in read_surface without a second edit: the page and the reader share its builder.',
+      'npm run eval:surfaces passes the surface’s case: the first data call is read_surface for that record, and most figures in the answer are in what the surface returned.',
+      'The reader never writes: a load that would score or save on open is skipped, and the tab says so.',
+    ],
+    references: ['docs/SURFACE_TABS.md', 'packages/graphql/src/lib/surface-reader.ts', 'packages/mcp-server/src/tools/surface-tools.ts', 'apps/web/lib/deal-surface-reader.ts', 'apps/web/lib/chat-evals/surface-routing-cases.ts'],
+  },
+  {
     id: 'view-focus',
     area: 'assistant',
     title: 'The page tells the assistant what record is open',

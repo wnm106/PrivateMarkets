@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { attrBind } from '@/components/detail/InspectValue';
 import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
@@ -9,107 +10,21 @@ import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
 import {
-  formatMeasure, headline, headroomOf, isHeadline, latestRun, limitText, money, orderTests, percent, STATUS_LABEL, testLine, toneOf,
-  type BbResult, type BbRule, type Headline, type TestLine,
+  formatMeasure,
+  headroomOf,
+  latestRun,
+  limitText,
+  money,
+  percent,
+  STATUS_LABEL,
+  toneOf,
+  type BbResult,
+  type BbRule,
+  type TestLine,
 } from '@/lib/collateral-view';
+import { borrowingBaseTab, borrowingBaseView, loadBorrowingBase, BORROWING_BASE_TAB, CATEGORY_LABEL, CONTRIBUTORS, EVALUATE, toResult, type ResultRow } from '@/lib/deal-tabs/borrowing-base';
 
-export const BORROWING_BASE_TAB = {
-  label: 'Borrowing base',
-  purpose: 'What the collateral supports: the borrowing base and availability against loans outstanding, and each concentration and pool quality test.',
-};
-
-const HOW_TO_READ = 'The tests are compliance rules anchored on this deal, scored by the compliance engine as of the As Of date. advance: effectiveRatePct is loans outstanding over net eligible collateral; the limit is the deal\'s advance rate. borrowingBase is net eligible collateral times the advance rate; availability is the borrowing base less loans outstanding (negative is a shortfall to repay). waterfall lists the engine\'s terms: a memo term is shown for context and not counted; a negative contribution is taken out. tests: status is Pass, Watch (past the warning level, within the limit) or Breach (past the limit); headroom is the distance to the limit in the rule\'s unit, negative past it. For a test by group (lessee, product, equipment type), value is the group closest to its limit.';
-
-const RULES = `
-  query DealBorrowingBaseRules($asOfDate: Date) {
-    complianceRules(filter: { anchorDomainCode: "DEAL", isActive: true }) {
-      id ruleCode ruleName ruleCategory description metadata
-      currentVersion(asOfDate: $asOfDate) { resultUnit limitDirection metadata }
-    }
-  }
-`;
-
-const RESULT_FIELDS = 'id runId ruleId knowledgeDate groupByValue numeratorValue denominatorValue computedValue softLimitValue hardLimitValue status contributingCount asOfDate evaluatedAt detail';
-
-const RESULTS = `
-  query DealBorrowingBaseResults($dealId: ID!) {
-    complianceResults(filter: { anchorEntityId: { equals: $dealId } }, pagination: { first: 500 }) {
-      edges { node { ${RESULT_FIELDS} } }
-    }
-  }
-`;
-
-const EVALUATE = `
-  mutation EvaluateBorrowingBaseRule($input: EvaluateComplianceRuleInput!) {
-    evaluateComplianceRule(input: $input) {
-      run { id results { ${RESULT_FIELDS} } }
-      errors { message }
-    }
-  }
-`;
-
-const CONTRIBUTORS = `
-  query BorrowingBaseContributors($resultId: ID!) {
-    complianceResultContributors(resultId: $resultId) {
-      total
-      rows { entityId entityName numeratorValue sharePercent }
-    }
-  }
-`;
-
-interface RuleRow {
-  id: string;
-  ruleCode: string;
-  ruleName: string;
-  ruleCategory: string;
-  description?: string | null;
-  metadata?: Record<string, unknown> | null;
-  currentVersion?: { resultUnit: string; limitDirection: string; metadata?: Record<string, unknown> | null } | null;
-}
-
-interface ResultRow {
-  id: string;
-  runId: string;
-  ruleId: string;
-  knowledgeDate?: string | null;
-  groupByValue?: string | null;
-  numeratorValue?: number | null;
-  denominatorValue?: number | null;
-  computedValue?: number | null;
-  softLimitValue?: number | null;
-  hardLimitValue?: number | null;
-  status: string;
-  contributingCount?: number | null;
-  asOfDate: string;
-  evaluatedAt: string;
-  detail?: Record<string, unknown> | null;
-}
-
-function toResult(row: ResultRow): BbResult {
-  return {
-    id: row.id,
-    runId: row.runId,
-    ruleId: row.ruleId,
-    group: row.groupByValue ?? null,
-    numerator: row.numeratorValue ?? null,
-    denominator: row.denominatorValue ?? null,
-    computed: row.computedValue ?? null,
-    soft: row.softLimitValue ?? null,
-    hard: row.hardLimitValue ?? null,
-    status: row.status,
-    contributingCount: row.contributingCount ?? 0,
-    asOfDate: row.asOfDate,
-    evaluatedAt: row.evaluatedAt,
-    detail: row.detail ?? null,
-  };
-}
-
-const CATEGORY_LABEL: Record<string, string> = {
-  COVERAGE: 'Coverage',
-  CONCENTRATION: 'Concentration',
-  COLLATERAL_QUALITY: 'Pool quality',
-  ELIGIBILITY: 'Eligibility',
-};
+export { BORROWING_BASE_TAB };
 
 function Pill({ status }: { status: string }) {
   return <span className={`cb-st ${toneOf(status)}`}>{STATUS_LABEL[status] || status}</span>;
@@ -151,33 +66,12 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const ruleData = await graphqlQuery<{ complianceRules: RuleRow[] }>(RULES, { asOfDate }, 'network-only', request.signal);
-    if (!request.current(ruleData)) return;
-    if (ruleData.error?.message) { setError(ruleData.error.message); setLoading(false); return; }
-    const list: BbRule[] = (ruleData.data?.complianceRules || []).filter((row) => row.currentVersion).map((row) => ({
-      id: row.id,
-      code: row.ruleCode,
-      name: row.ruleName,
-      category: row.ruleCategory,
-      description: row.description,
-      metadata: row.metadata || {},
-      unit: row.currentVersion!.resultUnit,
-      direction: row.currentVersion!.limitDirection,
-      versionMetadata: row.currentVersion!.metadata || {},
-    }));
+    const loaded = await loadBorrowingBase(pageRun(request.signal), { dealId, asOfDate, knowledgeDate, stored: !rescore }, request.current);
+    if (loaded == null || !request.current(loaded) || 'aborted' in loaded) return;
+    if ('error' in loaded) { setError(loaded.error); setLoading(false); return; }
+    const list = loaded.value.rules;
     setRules(list);
-    // Stored results scored at the same As Of and Knowledge dates answer unless a rescore is
-    // asked for; a deal never scored at those dates is scored now.
-    let byRule = new Map<string, BbResult[]>();
-    if (!rescore) {
-      const stored = await graphqlQuery<{ complianceResults: { edges: Array<{ node: ResultRow }> } }>(RESULTS, { dealId }, 'network-only', request.signal);
-      if (!request.current(stored)) return;
-      const known = knowledgeDate ? new Date(knowledgeDate).getTime() : null;
-      const rows = (stored.data?.complianceResults.edges || [])
-        .map((edge) => edge.node)
-        .filter((row) => known == null || (row.knowledgeDate != null && new Date(row.knowledgeDate).getTime() === known));
-      byRule = latestRun(rows.map(toResult), asOfDate);
-    }
+    let byRule = loaded.value.byRule;
     if (byRule.size === 0 && list.length > 0) byRule = await evaluate(list);
     if (!request.current()) return;
     setResults(byRule);
@@ -186,45 +80,12 @@ export function DealBorrowingBase({ dealId, dealName }: { dealId: string; dealNa
 
   useEffect(() => { void load(false); }, [load]);
 
-  const view = useMemo(() => {
-    const scored = rules.filter((rule) => results.has(rule.id));
-    const lead = scored.find(isHeadline);
-    const leadResult = lead ? results.get(lead.id)?.[0] ?? null : null;
-    const bb: Headline | null = leadResult ? headline(leadResult) : null;
-    const tests = orderTests(scored.filter((rule) => rule !== lead).map((rule) => testLine(rule, results.get(rule.id) || [])));
-    return { lead, leadResult, bb, tests };
-  }, [results, rules]);
+  const view = useMemo(() => borrowingBaseView(rules, results), [results, rules]);
 
-  usePublishTab('borrowingBase', {
-    ...BORROWING_BASE_TAB,
-    howToRead: HOW_TO_READ,
-    data: loading ? null : {
-      asOfDate,
-      advance: view.lead && view.bb ? {
-        test: view.lead.name,
-        status: STATUS_LABEL[view.bb.status] || view.bb.status,
-        loansOutstanding: view.bb.outstanding,
-        netEligibleCollateral: view.bb.netEligible,
-        advanceRatePct: view.bb.advanceRate,
-        watchAbovePct: view.bb.watchRate,
-        effectiveRatePct: view.bb.effectiveRate == null ? null : Number(view.bb.effectiveRate.toFixed(2)),
-        borrowingBase: view.bb.borrowingBase == null ? null : Math.round(view.bb.borrowingBase),
-        availability: view.bb.availability == null ? null : Math.round(view.bb.availability),
-        waterfall: view.bb.terms.map((term) => ({ line: term.label, value: term.value, contribution: term.memo ? null : term.contribution, memo: term.memo })),
-      } : null,
-      tests: view.tests.map((line) => ({
-        test: line.rule.name,
-        kind: CATEGORY_LABEL[line.rule.category] || line.rule.category,
-        status: STATUS_LABEL[line.status] || line.status,
-        group: line.lead?.group ?? null,
-        value: line.lead ? formatMeasure(line.rule, line.lead.computed) : null,
-        limit: limitText(line.rule, line.lead),
-        headroom: line.headroom == null ? null : formatMeasure(line.rule, line.headroom),
-        groups: line.groups.length > 1 ? line.groups.slice(0, 12).map((g) => ({ group: g.group, value: formatMeasure(line.rule, g.computed), status: STATUS_LABEL[g.status] || g.status })) : undefined,
-      })),
-      note: rules.length === 0 ? 'No borrowing base rules are anchored on deals.' : undefined,
-    },
-  });
+  usePublishTab('borrowingBase', useMemo(
+    () => borrowingBaseTab({ loading, view, rules, asOfDate }),
+    [loading, view, rules, asOfDate],
+  ));
 
   const dealBind = (code: string, name: string) => attrBind(dealId, 'DEAL', code, name, dealName);
 

@@ -8,6 +8,7 @@ This is required for every surface, existing and new. Read `docs/SURFACE_TABS.md
 - Each tab publishes `label`, `purpose` and `data`, plus `howToRead` where a term, level or sign could be misread. `data` is the story the tab tells, derived the way the tab derives it, not raw records.
 - Use `usePublishTabs` (one load feeds every tab), or `usePublishTab` with `useWarmTabs` (each tab loads its own data), from `apps/web/lib/view-context.ts`. A surface built on the SDK calls `host.usePublishTabs`.
 - A tab that has not loaded publishes `data: null`. Build tab data from the same variables the tab draws, with the user's As Of and Knowledge dates applied.
+- The assistant must also read the surface when its page is not open (`read_surface`). A new surface, a new tab and every change to what a tab shows go through the one tab builder the page publishes, registered as readable; never a second copy. Add or update its case in `apps/web/lib/chat-evals/surface-routing-cases.ts`.
 - Do not finish a surface change until each tab is published and the checklist in `docs/SURFACE_TABS.md` is met. If you cannot meet it, say which tab is missing and why. Do not skip it silently.
 
 ## Navigation: pick a thing in a tree, pick a view of it in tabs

@@ -94,14 +94,7 @@ export const RECORD_EXPERIENCES_QUERY = `
   }
 `;
 
-export function attributeText(raw: unknown): string {
-  if (raw == null) return '';
-  if (typeof raw === 'object' && 'value' in (raw as Record<string, unknown>)) {
-    const value = (raw as { value: unknown }).value;
-    return value == null ? '' : String(value);
-  }
-  return String(raw);
-}
+export { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 
 export function relatedRefs(entity: EntityData, section: ExperienceSection): RelatedRef[] {
   if (!section.relationshipCode) {
