@@ -252,7 +252,7 @@ EXCEL_ADDIN_ORIGIN=https://localhost:3000 npm run dev -- --experimental-https
 # Manifest: https://localhost:3000/excel/addin/manifest.xml
 ```
 
-`npm run dev` builds the add-in once first. To rebuild on change, also run `npm run dev -w @tapestrai/excel-addin`. Tests: `npm exec -w @tapestrai/excel-addin -- vitest run`. Icons are drawn by `npm run icons -w @tapestrai/excel-addin`.
+`npm run dev` builds the add-in once first. To rebuild on change, also run `npm run dev -w @tapestrai/excel-addin`. Tests: `npm exec -w @tapestrai/excel-addin -- vitest run`. Icons are drawn by `npm run icons -w @tapestrai/excel-addin`. The logo is `apps/excel-addin/artwork/tapestry-logo.png`; replace it and run that again to change the ribbon and add-in icons.
 
 ## Not covered yet
 
