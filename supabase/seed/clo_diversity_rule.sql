@@ -3,7 +3,7 @@
 -- CLO_DIVERSITY holds a CLO's performing collateral to the indenture's minimum
 -- Moody's diversity score (CLO_MIN_DIVERSITY_SCORE on its CLO transaction). It
 -- is scored by the compliance engine through the DIVERSITY term kind
--- (supabase/migrations/20261127130000_clo_diversity_term.sql), so it has a
+-- (supabase/migrations/20261129140000_clo_diversity_term.sql), so it has a
 -- status, history, pre-trade maintain-or-improve and capacity like every other
 -- CLO test.
 --
