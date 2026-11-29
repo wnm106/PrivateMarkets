@@ -141,7 +141,7 @@ The templates, all built this way:
 | Cash tie-out | Says what ties to the bank and what does not | No |
 | Closing readiness | Says whether each deal can close and what is open | No |
 | Overcollateralization test, Single-name check | Score one compliance rule and explain the result | Stores the rule's results |
-| Data quality review | An agent reviews the chosen records in context and proposes fixes and rule suggestions. Started from the data quality screen, or by new failures. See [The data quality reviewer](#the-data-quality-reviewer) | Fixes after review; rule suggestions are filed for a tenant admin |
+| Data quality review | An agent reviews the chosen records in context and proposes fixes and rule changes. Started from the data quality screen, or by new failures. See [The data quality reviewer](#the-data-quality-reviewer) | Fixes and the client's own rules after review; suggestions for shared rules go to a tenant admin |
 | File intake | Takes one stored file through mapping, staging, checks and promote as a guided run. See [Stages](#stages) | After a person approves the staged batch |
 
 A compliance template fixes which rule it scores. That is what it does, not which records it is for: the rule is scored for every record it applies to, and the filters decide which records the brief covers.
@@ -289,7 +289,7 @@ A change to a grant revokes the old one and makes a new one, so the history of w
 
 ## The data quality reviewer
 
-An agent on the data quality screen (`/quality`, and the Data Quality tab of a record or an entity list). It reviews records in context and proposes two kinds of change: fixes to records, and improvements to the data quality rules. It runs as the workflow **Data quality review** (`DQ_REVIEW`) and the agent **Data quality reviewer** (`DQ_REVIEWER`), so everything above applies: a person approves what changes, its work builds a track record, and it can earn autonomy for the kinds of fix it gets right.
+An agent on the data quality screen (`/quality`, and the Data Quality tab of a record or an entity list). It reviews records in context and proposes fixes to records and changes to the data quality rules. It runs as the workflow **Data quality review** (`DQ_REVIEW`) and the agent **Data quality reviewer** (`DQ_REVIEWER`), so everything above applies: a person approves what changes, its work builds a track record, and it can earn autonomy for the kinds of fix it gets right. Rules, shared and a client's own, are described in [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md).
 
 ### What it looks at
 
@@ -303,7 +303,8 @@ For each record (up to 25 a run):
 | The record's history (`get_temporal_history`) | See earlier periods, whether the value changes over time, and whether a figure is far from its usual range |
 | Related records (`get_entity`) | Use the fund of a position, the issuer of a security, the borrower of a loan |
 | Comparable records (`query_data`) | Judge whether a value is plausible against the same attribute on similar records |
-| The rules and the suggestions already filed | Avoid repeating a rule, or a suggestion that is open or was declined |
+
+For rules it reads all of the data, not only the run's records: `analyze_attribute_values` profiles an attribute across every record of the type (spread, outliers, shapes, closed lists, moves between dates, differences by group), and `preview_dq_rule` tries an expression on every record, falling back to a random sample only when that takes too long, and says so.
 
 Its charter limits what it may claim. It never invents a value, rates HIGH only when two independent things agree, and treats carrying a value forward from an earlier period as at most MEDIUM unless the attribute does not change over time. When many records fail the same way, it says the cause is probably upstream (a source, a mapping, a rule) rather than patching each record.
 
@@ -314,28 +315,36 @@ Its charter limits what it may claim. It never invents a value, rates HIGH only 
 | A value it established | `submit_manual_override` | Writes the override, signed by the approver |
 | A value it can only estimate | The override, with the value asked for as a question and its estimate as the suggestion | The reviewer supplies or accepts the value |
 | A failure that is not a problem | `resolve_dq_exception` (`FALSE_POSITIVE`) | Closes the exception, when one exists |
-| A new rule, a change to a rule (expression, severity, type, name), or retiring one | `suggest_dq_rule_change` | Files a suggestion. It does not change the rule |
+| A new rule, or a change to one, for this client | `save_dq_rule` | Makes or changes the client's own rule |
+| A shared rule that does not suit this client | `set_dq_rule_for_client`, then `save_dq_rule` for the client's own version | Switches the shared rule off for this client and adds its own |
+| A shared rule that is wrong for everyone, or a rule every client would want | `suggest_dq_rule_change` | Files a suggestion for a tenant admin. It does not change the rule |
 
-**Rules are shared by every client, and only a tenant admin changes them.** So a client's reviewer never edits a rule. An approved suggestion is filed in `data_quality.dq_rule_suggestions` with the reasoning, the evidence and what `preview_dq_rule` found. On the data quality screen a tenant admin sees it beside the rule as it is now, and accepts it (which makes the change to the rule) or declines it, with a note. A second suggestion for the same rule from the same client refreshes the open one rather than adding another.
-
-| Function | Who |
-|---|---|
-| `dq_rule_suggest` | Someone with `dq.manage` or `entity.write` in their one client. A workflow's service account has both, so an approved suggestion is filed at apply |
-| `dq_rule_suggestions_list` | Members see their client's suggestions; tenant admins see every client's |
-| `dq_rule_suggestion_decide` | Tenant admins only |
-| `dq_attribute_usage` | Anyone signed in. Compliance rules, narratives and templates are limited to shared ones and those of clients the caller can see |
+A tenant admin decides suggestions on the data quality screen: accept for every client, accept for the suggesting client only, or decline. See [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md#suggestions-for-shared-rules).
 
 ### On the screen
 
 The reviewer card sits under the six measures.
 
-- **Set up the reviewer** creates the client's `DQ_REVIEWER` agent if there is none, and saves and publishes `DQ_REVIEW` from its template. It needs `agent.manage` and `workflow.manage`. Running it again picks up a newer template.
-- **Ask the reviewer** starts a run on what is on screen. That is the record, when the screen is a record's Data Quality tab. Otherwise it is the records failing the open rule, or else the records failing the most severe rules, up to 25. With nothing failing, it is the first 25 records of the type in scope. An optional question becomes the run's focus.
-- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it. Unticking turns the trigger off.
-- **Recent reviews** lists the last six runs: where each stands, how many fixes (and how many confident) and rule suggestions it proposed, its summary, and a link to the review.
-- **Rule suggestions** lists the open suggestions with Accept and Decline for a tenant admin, and the decided ones on request.
+- **Set up the reviewer** creates the client's `DQ_REVIEWER` agent if there is none (or adds the tools a newer template uses to the client's own), and saves and publishes `DQ_REVIEW` from its template. It needs `agent.manage` and `workflow.manage`.
+- **Ask the reviewer** starts a run on what is on screen (`askDqReviewer`):
+  - on a record's Data Quality tab, the record;
+  - otherwise the records failing the open rule;
+  - otherwise the records failing the most severe rules, up to 25;
+  - with nothing failing, the first 25 records of the type in scope.
 
-The card is published to the assistant as the tab "Data quality: Reviewer" (`reviewerTab` in `apps/web/lib/dq-reviewer.ts`), so it can answer what the reviewer found and what is waiting.
+  An optional question becomes the run's focus. When an open review (queued, running or waiting for a person) already covers the same records, nothing starts: the card says so and links to it, with **Ask again anyway**.
+- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it.
+- **Recent reviews** lists the last six runs: where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
+- **Suggestions for shared rules** lists the open suggestions, with the decisions for a tenant admin, and the decided ones on request.
+
+Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
+
+- A count, share, score or age opens a panel that says how it is worked out and lists the records behind it.
+- In that panel, each record's value is bound to its attribute.
+- A value read from an attribute (a failing value, a proposed fix, a golden or source value, a stale value) opens that attribute's sources.
+- The keyboard opens the same panel with the context-menu key or Shift+F10.
+
+The card is published to the assistant as the tab "Data quality: Reviewer" (`reviewerTab` in `apps/web/lib/dq-reviewer.ts`).
 
 ## Reading a whole file
 
@@ -880,9 +889,6 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - Approvals in a set order (first a preparer, then a checker). Approvals are counted, in any order.
 - Autonomy for part of a review. A grant approves a whole review or none of it; the changes it would have covered are marked, and a person still decides them.
 - Suspending a grant on its own when an agent's rate drops. The rate is read afresh at every review, so a falling rate stops approvals, but the grant stays and nobody is told.
-- The data quality reviewer's fixes and suggestions do not yet answer right-click. Its card shows counts and text the agent wrote, and the screen has no shared "how it is worked out" panel for a derived figure.
-- Ask the reviewer starts a new run even when one on the same records is waiting for review.
-- A rule suggestion's expression is tried on 25 records (`preview_dq_rule`), not on the whole population.
 - A track record for agent steps that name no agent. Only a named agent's proposals say whose they are.
 - A form field that is a file upload.
 - Promoting a workflow between environments in one step. Export and Import move it as a file.

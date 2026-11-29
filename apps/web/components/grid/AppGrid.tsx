@@ -54,7 +54,7 @@ ModuleRegistry.registerModules([AllEnterpriseModule]);
 export const appGridTheme = themeQuartz.withParams({
   fontFamily: 'inherit',
   fontSize: 12.5,
-  headerFontSize: 11,
+  headerFontSize: 12,
   headerFontWeight: 600,
   backgroundColor: '#ffffff',
   foregroundColor: '#0f172a',

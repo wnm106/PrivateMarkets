@@ -1922,7 +1922,7 @@
   }
 
   .sa-drill-title {
-    font-size: 11px;
+    font-size: 12px;
     text-transform: none;
     letter-spacing: 0;
     color: var(--ink-3);
@@ -1934,14 +1934,14 @@
 
   .sa-drill-title span:first-child {
     font-family: var(--font-ibm-plex-sans);
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0;
     color: var(--ink-2);
   }
 
   .sa-drill-rule {
     font-family: var(--font-ibm-plex-sans);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0;
     color: var(--ink-3);
@@ -1996,7 +1996,7 @@
     padding: 8px 14px;
     background: var(--bg-alt);
     border-bottom: 1px solid var(--line);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -2941,7 +2941,7 @@
   }
 
   .pillar-lbl {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -2956,7 +2956,7 @@
     flex: none;
     padding: 3px 8px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.2px;
     line-height: 1.2;
@@ -3001,7 +3001,7 @@
   }
 
   .pillar-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); margin-bottom: 0; }
-  .pillar-det { font-size: 11px; line-height: 1.45; color: var(--ink-3); }
+  .pillar-det { font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 
   .quality-matrix {
     background: var(--surface);
@@ -3026,7 +3026,7 @@
   }
 
   .qm-window {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-3);
     text-transform: none;
     letter-spacing: 0;
@@ -3038,7 +3038,7 @@
     gap: 12px;
     padding: 10px 15px;
     background: var(--bg);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -5447,7 +5447,7 @@
 }
 
 .dq-field label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -5549,7 +5549,7 @@ button.pillar.active {
   gap: 12px;
   padding: 10px 15px;
   background: var(--bg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -5591,7 +5591,7 @@ button.pillar.active {
   display: block;
   margin-top: 3px;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -5615,7 +5615,7 @@ button.pillar.active {
 
 .dq-detail th {
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
@@ -5743,7 +5743,7 @@ a.row-id:hover,
 .ex-grid-head {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
@@ -5847,7 +5847,7 @@ a.ex-rule:hover { text-decoration: underline; }
 
 .dq-fix-head {
   padding: 6px 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
 }
@@ -5895,7 +5895,7 @@ a.ex-rule:hover { text-decoration: underline; }
   display: grid;
   gap: 4px;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -5929,7 +5929,7 @@ a.ex-rule:hover { text-decoration: underline; }
 .dq-sections { display: grid; gap: 10px; }
 
 .dq-section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -7733,7 +7733,7 @@ button.sidebar-logo:hover {
 }
 
 .dq-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -7973,7 +7973,7 @@ button.sidebar-logo:hover {
 
 .dq-menu-group {
   padding: 8px 10px 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -8001,7 +8001,7 @@ button.sidebar-logo:hover {
 .dq-menu em {
   font-style: normal;
   font-family: var(--font-ibm-plex-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .dq-menu-empty { padding: 8px 10px; font-size: 12px; color: var(--ink-3); }
@@ -8015,7 +8015,7 @@ button.sidebar-logo:hover {
 
 .dq-expression summary {
   padding: 8px 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -12623,3 +12623,38 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .dqr-evidence { margin: 2px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; line-height: 1.45; }
 .dqr-note { flex: 1 1 220px; min-width: 0; }
 .dqr-inline { justify-self: start; }
+
+/* Data quality rule editor: scope, read-only rule, switching a shared rule off (components/quality/DqRuleEditorPage.tsx). */
+.dqx-scope { display: grid; gap: 6px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.dqx-scope legend { font-weight: 600; padding: 0 4px; color: var(--ink-2); }
+.dqx-scope label { display: flex; gap: 8px; align-items: flex-start; }
+.dqx-readonly { display: grid; gap: 12px; max-width: 900px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.dqx-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.dqx-facts dt { color: var(--ink-3); font-size: 12px; }
+.dqx-facts dd { margin: 0; overflow-wrap: anywhere; }
+.dqx-facts code { font-family: var(--font-mono, monospace); font-size: 12px; }
+.dqx-note { margin: 0; color: var(--ink-2); line-height: 1.5; }
+.dqx-switch { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.dqx-field { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.dqx-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dqx-error { color: var(--red); }
+
+/* A figure worked out from other values (components/detail/DerivedValue.tsx): right-click explains it. */
+.derived-value { cursor: context-menu; text-decoration: underline dotted var(--ink-4); text-underline-offset: 3px; border-radius: 2px; }
+.derived-value:hover { text-decoration-color: var(--accent-2); }
+.derived-value:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.derived-panel { position: fixed; z-index: 1200; width: 360px; max-height: min(60vh, 520px); overflow-y: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18); font-size: 13px; color: var(--ink); }
+.derived-panel:focus { outline: none; }
+.derived-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.derived-panel-close { border: none; background: none; font-size: 18px; line-height: 1; color: var(--ink-3); cursor: pointer; padding: 0 2px; }
+.derived-panel-formula { margin: 6px 0 8px; color: var(--ink-2); line-height: 1.45; }
+.derived-panel-records { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.derived-panel-records li { line-height: 1.45; overflow-wrap: anywhere; }
+.derived-panel-records a { color: var(--entity-link); }
+.derived-panel-value { color: var(--ink-2); }
+.derived-panel-record-note { color: var(--ink-3); font-size: 12px; }
+.derived-panel-note { margin: 8px 0 0; color: var(--ink-3); font-size: 12px; }
+.attr-inspectable:hover { text-decoration: underline dotted var(--ink-4); text-underline-offset: 3px; }
+
+/* Keep a grid header's resize handle inside its cell, so the cell does not measure wider than it is. It still sits on the column's edge. */
+.ag-root-wrapper .ag-header-cell .ag-header-cell-resize { right: 0; }

@@ -1,5 +1,5 @@
 import type { Context } from '../context';
-import { autoReviewTrigger, hasReviewerAgent, mapSuggestion, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
+import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
 import { DQ_REVIEWER_AGENT, DQ_REVIEW_WORKFLOW_CODE, WORKFLOW_TEMPLATES } from '../lib/workflow-templates';
 import { mapTrigger } from './workflows';
 
@@ -44,6 +44,7 @@ async function readReviewer(context: Context) {
   const workflow = workflows.error ? null : reviewerWorkflow((workflows.data as Row[] | null) || [], clientId);
   const published = workflow?.published_version ?? null;
   let runs: ReturnType<typeof reviewerRun>[] = [];
+  const inputs = new Map<string, Row>();
   let trigger: Row | null = null;
   if (workflow) {
     const [list, triggers] = await Promise.all([
@@ -53,6 +54,7 @@ async function readReviewer(context: Context) {
     const ids = list.error ? [] : ((list.data as Row[] | null) || []).map((row) => String(row.id));
     const full = await Promise.all(ids.map((id) => context.supabase.rpc('workflow_run_get', { p_run_id: id })));
     runs = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row)]));
+    for (const result of full) if (!result.error && result.data) inputs.set(String((result.data as Row).id), ((result.data as Row).input || {}) as Row);
     const found = triggers.error ? null : autoReviewTrigger((triggers.data as Row[] | null) || []);
     trigger = found ? mapTrigger(found) : null;
   }
@@ -67,6 +69,8 @@ async function readReviewer(context: Context) {
     autoReview: trigger,
     runs,
     suggestions: all,
+    // Not in the schema: what askDqReviewer reads to find a run that already covers the records.
+    inputs,
   };
 }
 
@@ -85,7 +89,18 @@ export const dqReviewerResolvers = {
       try {
         const agents = await context.supabase.rpc('agents_list', { p_client_id: clientId });
         if (agents.error) throw agents.error;
-        if (!hasReviewerAgent((agents.data as Row[] | null) || [], clientId)) {
+        // The client's own reviewer agent is brought up to date with the tools the template now uses; a shared one is left alone.
+        const own = ((agents.data as Row[] | null) || []).find((row) => row.agent_code === DQ_REVIEWER_AGENT.code && row.client_id === clientId);
+        if (own) {
+          const tools = [...new Set([...(Array.isArray(own.tool_names) ? own.tool_names : []), ...DQ_REVIEWER_AGENT.toolNames])];
+          if (tools.length !== (own.tool_names || []).length) {
+            const updated = await context.supabase.rpc('agent_save', {
+              p_id: own.id, p_client_id: clientId, p_code: own.agent_code, p_name: own.agent_name, p_description: own.description,
+              p_charter: own.charter, p_activities: own.activity_codes || [], p_domains: own.domain_codes || [], p_tools: tools, p_is_active: own.is_active !== false,
+            });
+            if (updated.error) throw updated.error;
+          }
+        } else if (!hasReviewerAgent((agents.data as Row[] | null) || [], clientId)) {
           const saved = await context.supabase.rpc('agent_save', {
             p_id: null,
             p_client_id: clientId,
@@ -122,6 +137,26 @@ export const dqReviewerResolvers = {
       }
     },
 
+    /**
+     * Starts a review of what is on screen. When an open review already covers
+     * the same records it is returned instead, unless force is set.
+     */
+    askDqReviewer: async (_: unknown, args: { filters: Row; focus?: string | null; force?: boolean | null }, context: Context) => {
+      const current = await readReviewer(context);
+      if (!current.workflowId || !current.ready) return { run: null, existing: null, errors: [{ field: null, message: 'Set up the reviewer first.', code: 'VALIDATION' }] };
+      const filters = args.filters && typeof args.filters === 'object' && !Array.isArray(args.filters) ? args.filters : {};
+      const covering = args.force ? null : coveringRun(current.runs, filters, current.inputs);
+      if (covering) return { run: null, existing: covering, errors: [] };
+      const { data, error } = await context.supabase.rpc('workflow_run_start', {
+        p_workflow_id: current.workflowId,
+        p_client_id: current.clientId,
+        p_input: { filters, ...(args.focus ? { focus: String(args.focus).slice(0, 500) } : {}) },
+        p_version: null,
+      });
+      if (error) return { run: null, existing: null, errors: [failure(error, 'START_FAILED')] };
+      return { run: { id: String(data) }, existing: null, errors: [] };
+    },
+
     /** Turns reviewing new data quality failures automatically on or off. Runs start as the caller. */
     setDqAutoReview: async (_: unknown, args: { on: boolean }, context: Context) => {
       try {
@@ -144,8 +179,10 @@ export const dqReviewerResolvers = {
       }
     },
 
-    decideDqRuleSuggestion: async (_: unknown, args: { id: string; outcome: string; note?: string | null }, context: Context) => {
-      const { data, error } = await context.supabase.rpc('dq_rule_suggestion_decide', { p_id: args.id, p_outcome: args.outcome, p_note: args.note || null });
+    decideDqRuleSuggestion: async (_: unknown, args: { id: string; outcome: string; note?: string | null; scope?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('dq_rule_suggestion_decide', {
+        p_id: args.id, p_outcome: args.outcome, p_note: args.note || null, p_for: args.scope === 'CLIENT' ? 'CLIENT' : 'SHARED',
+      });
       if (error) return { suggestion: null, errors: [failure(error, 'DECIDE_FAILED')] };
       return { suggestion: mapSuggestion(data as Row), errors: [] };
     },

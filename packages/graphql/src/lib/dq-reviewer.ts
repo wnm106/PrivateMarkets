@@ -10,8 +10,28 @@ type Row = Record<string, any>;
 
 /** The agent step whose output a reviewer run's summary is read from. */
 export const DQ_REVIEW_AGENT_STEP = 'review_data';
-/** The tool a rule suggestion is made with. Every other proposed change is a remediation of a record. */
+/** The tool a rule suggestion for a shared rule is made with. */
 export const RULE_SUGGESTION_TOOL = 'suggest_dq_rule_change';
+/** Changes to rules: the client's own, switching a shared one off, or a suggestion. Every other change is a fix to a record. */
+const RULE_TOOLS = new Set([RULE_SUGGESTION_TOOL, 'save_dq_rule', 'set_dq_rule_for_client']);
+
+export function isRuleChange(tool: unknown): boolean {
+  return RULE_TOOLS.has(String(tool || ''));
+}
+
+/** One change a run proposed, for the screen to list behind its counts. */
+export interface DqReviewerItem {
+  summary: string;
+  tool: string;
+  kind: 'FIX' | 'RULE';
+  confidence: string;
+  needsReview: boolean;
+  target: string;
+  entityId: string | null;
+  attributeCode: string | null;
+  /** The value a fix would set, when it sets one. */
+  value: string | null;
+}
 
 export interface DqReviewerRun {
   id: string;
@@ -32,7 +52,13 @@ export interface DqReviewerRun {
   /** Approved without waiting, by the agent's autonomy grant. */
   approvedByGrant: boolean;
   errorMessage: string | null;
+  /** The records the run covers, when it was limited to chosen ones. */
+  entityIds: string[];
+  /** What it proposed, at most 40. */
+  items: DqReviewerItem[];
 }
+
+const ITEMS_SHOWN = 40;
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -54,13 +80,53 @@ export function reviewerRun(row: Row): DqReviewerRun {
     focus: text(row.input?.focus),
     recordCount: Array.isArray(ids) ? ids.length : null,
     summary: text(output.summary),
-    remediations: items.filter((item) => item.tool !== RULE_SUGGESTION_TOOL).length,
-    ruleSuggestions: items.filter((item) => item.tool === RULE_SUGGESTION_TOOL).length,
+    remediations: items.filter((item) => !isRuleChange(item.tool)).length,
+    ruleSuggestions: items.filter((item) => isRuleChange(item.tool)).length,
     confident: items.filter((item) => String(item.confidence).toUpperCase() === 'HIGH' && !item.needsReview).length,
     waitingForReview: reviews.some((review) => review.status === 'OPEN'),
     approvedByGrant: reviews.some((review) => review.status === 'APPROVED' && review.decision && typeof review.decision.autonomy === 'object' && review.decision.autonomy !== null),
     errorMessage: text(row.error_message),
+    entityIds: Array.isArray(ids) ? ids.map(String).slice(0, 200) : [],
+    items: items.slice(0, ITEMS_SHOWN).map(reviewerItem),
   };
+}
+
+function reviewerItem(item: Row): DqReviewerItem {
+  const args: Row = item.args && typeof item.args === 'object' ? item.args : {};
+  const rule = isRuleChange(item.tool);
+  const value = args.value ?? args.newValue ?? null;
+  return {
+    summary: String(item.summary || ''),
+    tool: String(item.tool || ''),
+    kind: rule ? 'RULE' : 'FIX',
+    confidence: String(item.confidence || '').toUpperCase(),
+    needsReview: item.needsReview === true,
+    target: String(item.target?.label || ''),
+    entityId: text(args.entityId) ?? text(item.target?.entityId),
+    attributeCode: text(args.attributeCode),
+    value: value === null || value === undefined ? null : String(value),
+  };
+}
+
+/** A run still open (queued, running or waiting for review). */
+export function isOpenRun(run: Pick<DqReviewerRun, 'status' | 'waitingForReview'>): boolean {
+  return run.status === 'QUEUED' || run.status === 'RUNNING' || run.status === 'WAITING' || run.waitingForReview;
+}
+
+/**
+ * An open run that already covers what a new run would: every record the new
+ * run names is among the records an open run names, or both cover the same type
+ * without naming records. Asking again would duplicate its proposals.
+ */
+export function coveringRun(runs: DqReviewerRun[], filters: { entityIds?: string[] | null; domainCode?: string | null }, inputs: Map<string, Row>): DqReviewerRun | null {
+  const wanted = (filters.entityIds || []).map(String);
+  for (const run of runs.filter(isOpenRun)) {
+    const input = inputs.get(run.id) || {};
+    const had: string[] = Array.isArray(input.filters?.entityIds) ? input.filters.entityIds.map(String) : [];
+    if (wanted.length > 0 && had.length > 0 && wanted.every((id) => had.includes(id))) return run;
+    if (wanted.length === 0 && had.length === 0 && (input.filters?.domainCode || null) === (filters.domainCode || null)) return run;
+  }
+  return null;
 }
 
 export interface DqRuleSuggestion {

@@ -349,6 +349,27 @@ type DQRule {
   metadata: JSON
   createdAt: DateTime!
   updatedAt: DateTime!
+  """SHARED (checks every client's records; tenant admins change it) or CLIENT (one client's own)."""
+  scope: String!
+  """The client a CLIENT rule belongs to."""
+  clientId: ID
+  """A SHARED rule the caller's client has switched off for its own records."""
+  offForClient: Boolean!
+  """Whether the caller may change the rule."""
+  canChange: Boolean!
+  """Whether the caller may switch this shared rule off (or back on) for their client."""
+  canSwitch: Boolean!
+  """Why the client switched this shared rule off."""
+  offReason: String
+}
+
+"""What rules the caller may create."""
+type DQRuleWriteAccess {
+  """Rules of their one client (dq.manage there)."""
+  client: Boolean!
+  """Shared rules (tenant admins)."""
+  shared: Boolean!
+  clientId: ID
 }
 
 type DQException {
@@ -434,6 +455,9 @@ input CreateDQRuleInput {
   ruleDescription: String
   thresholdValue: Float
   autoRemediate: Boolean
+  """CLIENT (default: the caller's client, or clientId) or SHARED (tenant admins only)."""
+  scope: String
+  clientId: ID
 }
 
 input UpdateDQRuleInput {
@@ -3788,6 +3812,7 @@ type Query {
   agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
   """The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed."""
   dqReviewer: DqReviewer!
+  dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -4075,6 +4100,8 @@ type Mutation {
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
   # DQ mutations
+  """Switches a shared data quality rule off (or back on) for the caller's client. Switching it off needs a reason."""
+  setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!
   createDQRule(input: CreateDQRuleInput!): CreateDQRuleResult!
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
@@ -4280,10 +4307,12 @@ type Mutation {
   revokeAgentAutonomy(clientId: ID!, agentCode: String!, reason: String): AgentAutonomyResult!
   """Creates the data quality reviewer agent if the open client has none, and saves and publishes the reviewer workflow."""
   setUpDqReviewer: DqReviewerResult!
+  """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
+  askDqReviewer(filters: JSON!, focus: String, force: Boolean): DqAskResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
-  """A tenant admin accepts (and so makes) or declines a data quality rule suggestion."""
-  decideDqRuleSuggestion(id: ID!, outcome: String!, note: String): DqRuleSuggestionResult!
+  """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
+  decideDqRuleSuggestion(id: ID!, outcome: String!, note: String, scope: String): DqRuleSuggestionResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
@@ -6204,7 +6233,7 @@ type DqReviewerRun {
   summary: String
   """Proposed changes to records."""
   remediations: Int!
-  """Proposed rule suggestions."""
+  """Proposed rule changes: the client's own rules, switching a shared rule off, and suggestions for shared rules."""
   ruleSuggestions: Int!
   """Proposed changes the agent rated HIGH and did not flag."""
   confident: Int!
@@ -6212,6 +6241,10 @@ type DqReviewerRun {
   """Approved without waiting, by the agent's autonomy grant."""
   approvedByGrant: Boolean!
   errorMessage: String
+  """The records the run covers, when it was limited to chosen ones."""
+  entityIds: [ID!]!
+  """What it proposed, at most 40."""
+  items: [DqReviewerItem!]!
 }
 
 type DqRuleCurrent {
@@ -6267,6 +6300,32 @@ type DqReviewer {
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
   suggestions: [DqRuleSuggestion!]!
+}
+
+"""One change a reviewer run proposed."""
+type DqReviewerItem {
+  summary: String!
+  tool: String!
+  """FIX (a record) or RULE (a rule of this client, switching a shared one off, or a suggestion)."""
+  kind: String!
+  confidence: String!
+  needsReview: Boolean!
+  target: String!
+  entityId: ID
+  attributeCode: String
+  value: String
+}
+
+type DqAskRun {
+  id: ID!
+}
+
+type DqAskResult {
+  """The run started, when one was."""
+  run: DqAskRun
+  """An open review that already covers the records, when that is why nothing started."""
+  existing: DqReviewerRun
+  errors: [MutationError!]!
 }
 
 type DqReviewerResult {

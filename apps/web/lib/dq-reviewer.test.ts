@@ -19,7 +19,7 @@ describe('data quality reviewer', () => {
     assert.equal(reviewScope({ entityId: 'e1', question: '  why is NAV late ' }).focus, 'why is NAV late');
   });
 
-  const run: ReviewerRun = { id: 'r', status: 'WAITING', createdAt: '2026-11-29', finishedAt: null, focus: null, recordCount: 3, summary: 'x', remediations: 2, ruleSuggestions: 1, confident: 1, waitingForReview: true, approvedByGrant: false, errorMessage: null };
+  const run: ReviewerRun = { id: 'r', status: 'WAITING', createdAt: '2026-11-29', finishedAt: null, focus: null, recordCount: 3, summary: 'x', remediations: 2, ruleSuggestions: 1, confident: 1, waitingForReview: true, approvedByGrant: false, errorMessage: null, entityIds: ['a', 'b', 'c'], items: [] };
 
   it('says where a run stands and what it proposed', () => {
     assert.equal(runStatusLine(run), 'Waiting for your review');

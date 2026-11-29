@@ -81,6 +81,28 @@ BEGIN
     IF NOT v_failed THEN RAISE EXCEPTION 'decided twice'; END IF;
     RAISE NOTICE 'ok: accepting makes the rule or the change, once';
 
+    -- Accepted for the suggesting client only: the shared rule is switched off there and the client gets its own version.
+    PERFORM set_config('request.jwt.claim.sub', v_ana::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ana, 'role', 'authenticated')::TEXT, TRUE);
+    v_id := (public.dq_rule_suggest('CHANGE_RULE', 'DQR_EXISTING', 'This client books NAV in thousands', NULL, NULL, NULL, NULL, 'LOW', 'nav < -1000') ->> 'id')::uuid;
+    PERFORM set_config('request.jwt.claim.sub', v_admin::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::TEXT, TRUE);
+    v_s := public.dq_rule_suggestion_decide(v_id, 'ACCEPTED', NULL, 'CLIENT');
+    IF NOT EXISTS (SELECT 1 FROM data_quality.dq_rules WHERE rule_code = 'DQR_EXISTING_OWN' AND client_id = v_client AND rule_severity = 'LOW' AND rule_expression = 'nav < -1000') THEN
+        RAISE EXCEPTION 'the client''s own version was not made';
+    END IF;
+    IF data_quality.rule_applies_to_client((SELECT id FROM data_quality.dq_rules WHERE rule_code = 'DQR_EXISTING' AND client_id IS NULL), v_client) THEN
+        RAISE EXCEPTION 'the shared rule still checks the client';
+    END IF;
+    IF (SELECT rule_severity FROM data_quality.dq_rules WHERE rule_code = 'DQR_EXISTING' AND client_id IS NULL) <> 'HIGH' THEN RAISE EXCEPTION 'the shared rule changed for everyone'; END IF;
+    -- A suggestion about the client's own rule is refused: that is changed in a review.
+    PERFORM set_config('request.jwt.claim.sub', v_ana::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ana, 'role', 'authenticated')::TEXT, TRUE);
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_suggest('CHANGE_RULE', 'DQR_EXISTING_OWN', 'x'); EXCEPTION WHEN invalid_parameter_value THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'a suggestion was filed about the client''s own rule'; END IF;
+    RAISE NOTICE 'ok: a tenant admin can accept a change for the suggesting client only, leaving everyone else''s rule as it was';
+
     -- Where an attribute is used: a seeded required attribute with a rule.
     v_usage := public.dq_attribute_usage(ARRAY['nav', 'NO_SUCH_ATTRIBUTE']);
     IF jsonb_array_length(v_usage) <> 2 THEN RAISE EXCEPTION 'wrong usage %', v_usage; END IF;

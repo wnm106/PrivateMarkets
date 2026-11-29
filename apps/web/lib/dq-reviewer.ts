@@ -12,11 +12,21 @@ export const REVIEW_BATCH = 25;
 
 const SEVERITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 
+interface FailingEntity {
+  id: string;
+  entityCode?: string;
+  entityName?: string;
+  domainCode?: string;
+  attributeCode?: string | null;
+  attributeName?: string | null;
+  actualValue?: string | null;
+}
+
 interface FailingRule {
   ruleCode: string;
   ruleName: string;
   severity: string;
-  failingEntities: Array<{ id: string }>;
+  failingEntities: FailingEntity[];
 }
 
 export interface ReviewScope {
@@ -28,6 +38,8 @@ export interface ReviewScope {
   label: string;
   /** How many records were left out by the batch size. */
   leftOut: number;
+  /** The records it names, with the failing value where there is one, for the panel behind the label. */
+  records: FailingEntity[];
 }
 
 /**
@@ -47,11 +59,13 @@ export function reviewScope(input: {
   const domain = input.domainCode || undefined;
   if (input.entityId) {
     const who = input.entityName || 'this record';
-    return { filters: { entityIds: [input.entityId] }, focus: asked || `Everything that affects the quality of ${who}`, label: who, leftOut: 0 };
+    return { filters: { entityIds: [input.entityId] }, focus: asked || `Everything that affects the quality of ${who}`, label: who, leftOut: 0, records: [{ id: input.entityId, entityName: input.entityName || undefined }] };
   }
   if (input.openRule) {
     const ids = unique(input.openRule.failingEntities.map((row) => row.id));
+    const named = new Map(input.openRule.failingEntities.map((row) => [row.id, row]));
     return {
+      records: ids.slice(0, REVIEW_BATCH).map((id) => named.get(id)!),
       filters: { ...(domain ? { domainCode: domain } : {}), entityIds: ids.slice(0, REVIEW_BATCH) },
       focus: asked || `Records failing ${input.openRule.ruleName} (${input.openRule.ruleCode}), and whether the rule is right`,
       label: `${Math.min(ids.length, REVIEW_BATCH)} record${Math.min(ids.length, REVIEW_BATCH) === 1 ? '' : 's'} failing ${input.openRule.ruleName}`,
@@ -62,8 +76,10 @@ export function reviewScope(input: {
     .filter((rule) => rule.failingEntities.length > 0)
     .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) || b.failingEntities.length - a.failingEntities.length);
   const ids = unique(failing.flatMap((rule) => rule.failingEntities.map((row) => row.id)));
+  const named = new Map(failing.flatMap((rule) => rule.failingEntities.map((row) => [row.id, row] as const)).reverse());
   if (ids.length > 0) {
     return {
+      records: ids.slice(0, REVIEW_BATCH).map((id) => named.get(id)!),
       filters: { ...(domain ? { domainCode: domain } : {}), entityIds: ids.slice(0, REVIEW_BATCH) },
       focus: asked || 'The records failing the most severe data quality rules, what each failure affects, and whether the rules are right',
       label: `${Math.min(ids.length, REVIEW_BATCH)} record${Math.min(ids.length, REVIEW_BATCH) === 1 ? '' : 's'} failing a rule, most severe first`,
@@ -75,6 +91,7 @@ export function reviewScope(input: {
     focus: asked || 'Missing required values and anything that looks wrong, and which rules would catch it',
     label: domain ? `the first ${REVIEW_BATCH} ${domain} records` : `the first ${REVIEW_BATCH} records`,
     leftOut: 0,
+    records: [],
   };
 }
 
@@ -86,7 +103,7 @@ function unique(ids: string[]): string[] {
 // Queries
 // ---------------------------------------------------------------------------
 
-const RUN_FIELDS = 'id status createdAt finishedAt focus recordCount summary remediations ruleSuggestions confident waitingForReview approvedByGrant errorMessage';
+const RUN_FIELDS = 'id status createdAt finishedAt focus recordCount summary remediations ruleSuggestions confident waitingForReview approvedByGrant errorMessage entityIds items { summary tool kind confidence needsReview target entityId attributeCode value }';
 const SUGGESTION_FIELDS =
   'id clientName kind ruleCode ruleName domainCode attributeCode ruleType severity ruleExpression ruleDescription rationale evidence sampled wouldFail status sourceRunId decidedByName decidedAt decisionNote updatedAt canDecide current { ruleName severity ruleExpression active }';
 const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage hasAgent autoReview { id isActive createdByName lastFiredAt busy } runs { ${RUN_FIELDS} } suggestions { ${SUGGESTION_FIELDS} }`;
@@ -94,8 +111,20 @@ const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage ha
 export const DQ_REVIEWER_QUERY = `query DqReviewer { dqReviewer { ${REVIEWER_FIELDS} } }`;
 export const SET_UP_DQ_REVIEWER = `mutation SetUpDqReviewer { setUpDqReviewer { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const SET_DQ_AUTO_REVIEW = `mutation SetDqAutoReview($on: Boolean!) { setDqAutoReview(on: $on) { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
-export const DECIDE_DQ_RULE_SUGGESTION = `mutation DecideDqRuleSuggestion($id: ID!, $outcome: String!, $note: String) { decideDqRuleSuggestion(id: $id, outcome: $outcome, note: $note) { suggestion { ${SUGGESTION_FIELDS} } errors { field message code } } }`;
-export const START_REVIEW_RUN = `mutation StartReview($workflowId: ID!, $input: JSON) { startWorkflowRun(workflowId: $workflowId, input: $input) { run { id status } errors { field message code } } }`;
+export const DECIDE_DQ_RULE_SUGGESTION = `mutation DecideDqRuleSuggestion($id: ID!, $outcome: String!, $note: String, $scope: String) { decideDqRuleSuggestion(id: $id, outcome: $outcome, note: $note, scope: $scope) { suggestion { ${SUGGESTION_FIELDS} } errors { field message code } } }`;
+export const ASK_DQ_REVIEWER = `mutation AskDqReviewer($filters: JSON!, $focus: String, $force: Boolean) { askDqReviewer(filters: $filters, focus: $focus, force: $force) { run { id } existing { ${RUN_FIELDS} } errors { field message code } } }`;
+
+export interface ReviewerItem {
+  summary: string;
+  tool: string;
+  kind: 'FIX' | 'RULE';
+  confidence: string;
+  needsReview: boolean;
+  target: string;
+  entityId: string | null;
+  attributeCode: string | null;
+  value: string | null;
+}
 
 export interface ReviewerRun {
   id: string;
@@ -111,6 +140,8 @@ export interface ReviewerRun {
   waitingForReview: boolean;
   approvedByGrant: boolean;
   errorMessage: string | null;
+  entityIds: string[];
+  items: ReviewerItem[];
 }
 
 export interface RuleSuggestion {

@@ -21,10 +21,15 @@ function fake(script: { rpc?: Record<string, any>; tables?: Record<string, any> 
         eq: () => builder,
         order: () => builder,
         limit: () => builder,
+        ilike: () => builder,
+        range: () => builder,
         maybeSingle: async () => ({ data: script.tables?.[table] ?? null, error: null }),
         single: async () => ({ data: script.tables?.[`${table}:inserted`] ?? script.tables?.[table] ?? null, error: null }),
         insert: (row: any) => { calls.push({ table, insert: row }); return builder; },
-        then: (resolve: any) => resolve({ data: script.tables?.[table] ?? [], error: null }),
+        then: (resolve: any) => {
+          const data = script.tables?.[table] ?? [];
+          return resolve({ data, error: null, count: Array.isArray(data) ? data.length : null });
+        },
       };
       return builder;
     },
@@ -48,34 +53,79 @@ describe('create_dq_rule', () => {
     expect(calls.filter((call) => call.insert)).toHaveLength(0);
   });
 
-  it('stores the rule with the expression as given', async () => {
-    const inserted = { id: 'r1', rule_code: 'NEG_PRICE', rule_name: 'Negative price', domain_code: 'POSITION', rule_type: 'VALIDITY', rule_severity: 'HIGH', rule_expression: 'price < 0', is_active: true };
-    const { client, calls } = fake({ tables: { dq_rules: inserted } });
-    const result = await registry().executeTool('create_dq_rule', { ruleCode: 'NEG_PRICE', ruleName: 'Negative price', domainCode: 'POSITION', ruleType: 'VALIDITY', severity: 'HIGH', ruleExpression: ' price < 0 ' }, client);
-    expect(calls.find((call) => call.insert)?.insert).toMatchObject({ rule_code: 'NEG_PRICE', rule_expression: 'price < 0', rule_type: 'VALIDITY', rule_severity: 'HIGH' });
-    expect((result as any).rule.failsWhen).toBe('price < 0');
+  it('saves through dq_rule_save as the caller\'s client\'s rule unless asked for a shared one', async () => {
+    const saved = { id: 'r1', rule_code: 'NEG_PRICE', rule_name: 'Negative price', domain_code: 'POSITION', rule_type: 'VALIDITY', rule_severity: 'HIGH', rule_expression: 'price < 0', is_active: true, client_id: 'c1', can_change: true };
+    const { client, calls } = fake({ rpc: { dq_rule_save: saved } });
+    const result = await registry().executeTool('create_dq_rule', { ruleCode: 'NEG_PRICE', ruleName: 'Negative price', domainCode: 'POSITION', ruleType: 'VALIDITY', severity: 'HIGH', ruleExpression: 'price < 0' }, client);
+    expect(calls.find((call) => call.rpc === 'dq_rule_save')?.args).toMatchObject({ p_id: null, p_scope: 'CLIENT', p_rule_code: 'NEG_PRICE', p_rule_expression: 'price < 0', p_severity: 'HIGH' });
+    expect((result as any).rule).toMatchObject({ failsWhen: 'price < 0', scope: 'CLIENT' });
+    await registry().executeTool('create_dq_rule', { ruleCode: 'NEG_PRICE', ruleName: 'n', domainCode: 'POSITION', ruleType: 'VALIDITY', severity: 'HIGH', ruleExpression: 'price < 0', scope: 'SHARED' }, client);
+    expect(calls.filter((call) => call.rpc === 'dq_rule_save')[1].args.p_scope).toBe('SHARED');
+  });
+});
+
+describe('save_dq_rule and set_dq_rule_for_client', () => {
+  const rules = [
+    { id: 'own', rule_code: 'OUR_NAV', client_id: 'c1' },
+    { id: 'shared', rule_code: 'FUND_NAV_NOT_NULL', client_id: null },
+  ];
+
+  it('changes a client rule, refuses a shared one, and switches a shared one off for the client', async () => {
+    const { client, calls } = fake({ rpc: { dq_rules_for_client: rules, dq_rule_save: { id: 'own', client_id: 'c1' }, dq_rule_set_for_client: { id: 'shared', off_for_client: true } } });
+    await registry().executeTool('save_dq_rule', { ruleCode: 'our_nav', severity: 'CRITICAL' }, client);
+    expect(calls.find((call) => call.rpc === 'dq_rule_save')?.args).toMatchObject({ p_id: 'own', p_scope: null, p_severity: 'CRITICAL', p_rule_code: null });
+    await expect(registry().executeTool('save_dq_rule', { ruleCode: 'FUND_NAV_NOT_NULL', severity: 'LOW' }, client)).rejects.toThrow(/shared rule/);
+    await expect(registry().executeTool('save_dq_rule', { ruleCode: 'NEW_ONE' }, client)).rejects.toThrow(/needs ruleName/);
+    const result: any = await registry().executeTool('set_dq_rule_for_client', { ruleCode: 'FUND_NAV_NOT_NULL', active: false, reason: 'Ours is stricter' }, client);
+    expect(calls.find((call) => call.rpc === 'dq_rule_set_for_client')?.args).toMatchObject({ p_rule_id: 'shared', p_active: false, p_reason: 'Ours is stricter' });
+    expect(result.rule.switchedOffForClient).toBe(true);
+  });
+
+  it('declares that both change data, so the chat holds them for the person', () => {
+    const r = registry();
+    expect(r.effectOf('save_dq_rule')).toBe('write');
+    expect(r.effectOf('set_dq_rule_for_client')).toBe('write');
+    expect(r.effectOf('analyze_attribute_values')).toBe('read');
   });
 });
 
 describe('preview_dq_rule', () => {
-  it('reports an invalid expression instead of throwing', async () => {
-    const { client } = fake({
-      tables: { master_entities: [{ id: 'e1', entity_code: 'P1', entity_name: 'Position 1' }] },
-      rpc: { failure_predicate_matches: () => ({ data: null, error: { message: 'column "prce" does not exist' } }) },
-    });
+  it('tries the expression on every record, and reports one the database refuses', async () => {
+    const { client } = fake({ rpc: { dq_rule_preview: () => ({ data: null, error: { message: 'column "prce" does not exist' } }) } });
     const result: any = await registry().executeTool('preview_dq_rule', { domainCode: 'POSITION', ruleExpression: 'prce < 0' }, client);
     expect(result.valid).toBe(false);
     expect(result.error).toMatch(/does not exist/);
   });
 
-  it('warns when every sampled record fails, which usually means the expression is the wrong way round', async () => {
+  it('warns when every record fails, which usually means the expression is the wrong way round', async () => {
+    const { client } = fake({ rpc: { dq_rule_preview: { total: 2, failed: 2, rows: [{ entityCode: 'P1', entityName: 'One', actualValue: 'price=4' }] } } });
+    const result: any = await registry().executeTool('preview_dq_rule', { domainCode: 'POSITION', ruleExpression: 'price >= 0' }, client);
+    expect(result).toMatchObject({ valid: true, population: 'ALL', sampled: 2, wouldFail: 2, examples: [{ code: 'P1', value: 'price=4' }] });
+    expect(result.note).toMatch(/wrong way round/);
+  });
+
+  it('falls back to a random sample, and says so, when the whole population takes too long', async () => {
     const { client } = fake({
       tables: { master_entities: [{ id: 'e1', entity_code: 'P1', entity_name: 'One' }, { id: 'e2', entity_code: 'P2', entity_name: 'Two' }] },
-      rpc: { failure_predicate_matches: true },
+      rpc: { dq_rule_preview: () => ({ data: null, error: { message: 'canceling statement due to statement timeout' } }), failure_predicate_matches: true },
     });
-    const result: any = await registry().executeTool('preview_dq_rule', { domainCode: 'POSITION', ruleExpression: 'price >= 0' }, client);
-    expect(result).toMatchObject({ valid: true, sampled: 2, wouldFail: 2 });
-    expect(result.note).toMatch(/wrong way round/);
+    const result: any = await registry().executeTool('preview_dq_rule', { domainCode: 'POSITION', ruleExpression: 'price < 0' }, client);
+    expect(result).toMatchObject({ valid: true, population: 'SAMPLE', sampled: 2, wouldFail: 2 });
+    expect(result.note).toMatch(/random sample/);
+  });
+});
+
+describe('analyze_attribute_values', () => {
+  it('reads every record through the shared reader and profiles them all', async () => {
+    const records = Array.from({ length: 3 }, (_, i) => ({ id: `e${i}`, entity_code: `F${i}`, entity_name: `Fund ${i}` }));
+    const { client, calls } = fake({
+      tables: { attribute_register: [{ id: 'a-nav', attribute_code: 'NAV', data_type: 'NUMBER' }], master_entities: records },
+      rpc: { winning_attribute_values: (args: any) => ({ data: args.p_entity_ids.slice(0, 2).map((id: string, i: number) => ({ entity_id: id, attribute_id: 'a-nav', golden_value: String(100 * (i + 1)), golden_value_numeric: 100 * (i + 1) })), error: null }) },
+    });
+    const result: any = await registry().executeTool('analyze_attribute_values', { domainCode: 'fund', attributeCode: 'NAV' }, client);
+    expect(calls.find((call) => call.rpc === 'winning_attribute_values')?.args.p_entity_ids).toEqual(['e0', 'e1', 'e2']);
+    expect(result).toMatchObject({ domainCode: 'FUND', records: 3, populated: 2, missing: 1, numeric: { min: 100, max: 200 } });
+    expect(result.missingExamples[0].entityCode).toBe('F2');
   });
 });
 

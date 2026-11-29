@@ -1,0 +1,71 @@
+# Data quality rules: shared and a client's own
+
+A data quality rule says when a record fails: an expression that is TRUE for a failing record, such as `nav <= 0`. Rules come in two kinds.
+
+| Kind | Checks | Who changes it |
+|---|---|---|
+| **Shared** (`client_id` NULL) | Every client's records, unless a client switched it off for its own | Tenant admins |
+| **A client's own** | That client's records only | People with `dq.manage` in that client |
+
+A client makes its own rules for attributes of its own schema, which no shared rule knows about, and for a tolerance that differs from everyone else's. To loosen or tighten a shared rule for itself, a client switches the shared rule off for its own records, with a reason, and makes its own version.
+
+The tables and functions are in `supabase/migrations/20261129160000_client_dq_rules.sql`.
+
+## Codes
+
+As for compliance rules, codes are unique among shared rules and within each client, and a client's rule may not take a shared rule's code (`data_quality.guard_rule_code`). Two clients can each have a rule called `OUR_NAV_CHECK`; neither can have one called `FUND_NAV_NOT_NULL` while that is a shared rule.
+
+## Which rule checks which record
+
+One function decides it: `data_quality.rule_applies_to_client(rule, client)`.
+
+- A shared rule applies unless the client switched it off.
+- A client's rule applies to that client only.
+- A record with no client (shared reference data) is checked by shared rules only.
+
+Every evaluator calls it: `data_quality_dashboard` (and so the record checks the assistant runs with `get_data_quality_checks`, and the daily `dq.scan`), `scan_rule` (and so `entities_failing_rule` and the per-record matcher), `evaluate_dq_rule` and `load_batch_quality`. Do not copy it; call it. See [GUARDRAILS.md](GUARDRAILS.md).
+
+A client's rule is visible to that client's members only, through the `dq_rules` read policy. The dashboard lists a shared rule unless every client the caller works in switched it off.
+
+## Where they are managed
+
+- **Data Quality → Rules** (`/quality/rules`) for every member. It lists the shared rules and the client's own, with an Owner column. A shared rule the caller cannot change opens read-only, with **Switch off for this client** for someone with `dq.manage`. New rules default to the client; a tenant admin can choose a shared rule.
+- **Admin → DQ Rules** (`/admin/dq-rules`) is the same list and editor for tenant admins.
+- From the assistant and workflows:
+
+| Tool | Does | Effect |
+|---|---|---|
+| `list_dq_rules` | The rules in force for the client, with their scope and whether a shared one is switched off | read |
+| `analyze_attribute_values` | An attribute's values across every record of a type: spread, outliers, shapes, closed lists, moves between dates, differences by group | read |
+| `preview_dq_rule` | Tries an expression on every record, or a random sample when that takes too long, and says which | read |
+| `create_dq_rule` | Creates a rule, the client's by default | write |
+| `save_dq_rule` | Creates or changes one of the client's own rules | write |
+| `set_dq_rule_for_client` | Switches a shared rule off or on for the client | write |
+| `suggest_dq_rule_change` | Asks a tenant admin to change a shared rule | stage |
+
+| Function | Who |
+|---|---|
+| `dq_rule_save` | A client's rule: `dq.manage` there. A shared rule: a tenant admin |
+| `dq_rule_set_for_client` | `dq.manage` in the client; switching off needs a reason |
+| `dq_rules_for_client` | Any member |
+| `dq_rule_write_access` | What the caller may create |
+
+## Deriving and testing a rule
+
+A rule is derived from all of the data and tested on as much of it as finishes in time.
+
+- `analyze_attribute_values` reads the attribute on every record of the type the caller can read (up to 50,000), through the shared reader `golden_master.winning_attribute_values`. For numbers it gives percentiles and outliers beyond three interquartile ranges; for text the distinct values, whether they look like a closed list, and the common shapes (A for a letter, 9 for a digit) with the values off them; for dates the range and those after the as-of date or before 1900. With `compareTo`, how each record moved since an earlier date. With `groupBy`, the same per group, so a bound can differ by strategy or currency.
+- `preview_dq_rule` runs the expression on every record (`dq_rule_preview`). Only when that times out does it try a random sample, 200 records by default and at most 500, and the result says `population: "SAMPLE"`.
+
+## Suggestions for shared rules
+
+A client's reviewer cannot change a shared rule. The data quality reviewer files a suggestion (`suggest_dq_rule_change`), which a reviewer in the client approves filing. A tenant admin then decides it on the data quality screen:
+
+- **Accept for every client** makes the change to the shared rule.
+- **Accept for this client only**:
+  - a new rule becomes the client's own;
+  - a change becomes the client's own copy (`<CODE>_OWN`), with the shared rule switched off for that client;
+  - retiring switches the shared rule off for that client.
+- **Decline**, with a note.
+
+A suggestion about a rule that is already the client's own is refused: that rule is changed in a review with `save_dq_rule`.
