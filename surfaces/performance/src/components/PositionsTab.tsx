@@ -9,10 +9,6 @@ import { countHow } from '../lib/how';
 import { BoundOr, Derived, Empty, RecordLink, type BindTarget } from './common';
 import { GROSS_COLUMNS, Metric } from './cells';
 
-export const POSITIONS_TAB = {
-  label: 'Positions',
-  purpose: 'How each measured position has performed over the chosen period: what was put in, what came back, what it is worth and its IRR and multiple.',
-};
 
 /** The sector a position is grouped under: its issuer's SECTOR, else its deal's DEAL_SECTOR. */
 export function sectorBind(p: Position, dealName?: string): BindTarget | null {

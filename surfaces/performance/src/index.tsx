@@ -7,7 +7,8 @@ import { manifest } from './manifest';
 import { PERF_CSS } from './styles';
 import { loadBook, loadFundIds, type Book } from './lib/data';
 import { contextFor, dealRows, familyRows, investorRows, positionRows } from './lib/view';
-import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
+import { buildTabs } from './lib/publish';
+import { TAB_INFO, TABS, type TabKey } from './lib/tab-info';
 import { fmtDay } from './lib/format';
 import { BusyBar, ErrorPanel, Loading, Spinner } from './components/common';
 import { Ribbon } from './components/Ribbon';
@@ -15,7 +16,8 @@ import { FundsTab } from './components/FundsTab';
 import { PositionsTab } from './components/PositionsTab';
 import { DealsTab } from './components/DealsTab';
 import { InvestorsTab } from './components/InvestorsTab';
-import { AdhocTab, DEFAULT_SPEC, isDefaultSpec, specRequest, STANDARD_PERIODS, type AdhocSpec } from './components/AdhocTab';
+import { AdhocTab } from './components/AdhocTab';
+import { DEFAULT_SPEC, isDefaultSpec, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
