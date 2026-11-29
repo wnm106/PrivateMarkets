@@ -131,6 +131,17 @@ export default function AgentsPage() {
     await load();
   }
 
+  /** Appends a line to an agent's charter and saves it, keeping everything else as it is. */
+  async function addToCharter(agent: Agent, line: string): Promise<string | null> {
+    const next = draftFromAgent(agent);
+    next.charter = next.charter.trim() ? `${next.charter.trim()}\n${line}` : line;
+    const result = await graphqlMutation<{ saveAgent: { agent: Agent | null; errors: MutationError[] } }>(SAVE_AGENT, { input: agentDraftInput(next) });
+    const errors = result.data?.saveAgent.errors || [];
+    if (result.error || errors.length > 0) return errors[0]?.message || result.error?.message || 'The charter could not be saved.';
+    await load();
+    return null;
+  }
+
   async function remove(agent: Agent) {
     const after = agent.isShared
       ? 'Steps that run as it will fail until they name another agent.'
@@ -330,7 +341,13 @@ export default function AgentsPage() {
                 {open && clientId && (
                   <tr>
                     <td colSpan={4} style={{ padding: '0 8px' }}>
-                      <AgentTrackRecordPanel clientId={clientId} agentCode={agent.code} agentName={agent.name} />
+                      <AgentTrackRecordPanel
+                        clientId={clientId}
+                        agentCode={agent.code}
+                        agentName={agent.name}
+                        // A shared agent is the same for every client, so one client's correction is not written into it.
+                        onAddToCharter={agent.canManage && !agent.isShared ? (line) => addToCharter(agent, line) : undefined}
+                      />
                     </td>
                   </tr>
                 )}

@@ -293,3 +293,9 @@ export function trackRecordLine(record: AgentTrackRecord): string {
   if (byGrant > 0) line += ` ${byGrant} more approved by its autonomy grant.`;
   return line;
 }
+
+/** A reviewer's note as a standing rule for the charter, saying where it came from. */
+export function charterLine(note: string, target: string): string {
+  const text = note.trim().replace(/\s+/g, ' ');
+  return `- From a reviewer${target ? ` (on ${target})` : ''}: ${/[.!?]$/.test(text) ? text : `${text}.`}`;
+}

@@ -9,6 +9,7 @@ import {
   autonomyDraftFrom,
   autonomyDraftInput,
   autonomyDraftProblem,
+  charterLine,
   draftFromAgent,
   emptyAgentDraft,
   percent,
@@ -140,5 +141,10 @@ describe('agent track record and autonomy', () => {
   it('says how the agent stands in a line', () => {
     assert.equal(trackRecordLine(record), '73 of 76 changes approved as proposed (96.1%), 1 edited, 2 rejected in the last 90 days. 3 more approved by its autonomy grant.');
     assert.equal(trackRecordLine({ ...record, totals: { decided: 0, approved: 0, edited: 0, rejected: 0, byGrant: 0, reviews: 0 } }), 'No changes decided in the last 90 days.');
+  });
+
+  it('writes a reviewer\'s note as a charter line that says where it came from', () => {
+    assert.equal(charterLine('  Maturity comes from the agent bank   notice ', 'HSCF2'), '- From a reviewer (on HSCF2): Maturity comes from the agent bank notice.');
+    assert.equal(charterLine('Use the administrator\'s sector!', ''), '- From a reviewer: Use the administrator\'s sector!');
   });
 });

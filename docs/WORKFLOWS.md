@@ -253,7 +253,7 @@ It is on **Admin → Agents → Track record**, over 30, 90 or 365 days, with th
 
 Before a named agent starts, the worker reads up to 12 changes reviewers rejected or edited for it in the last 180 days, those on the run's own records first (`workflow_worker_agent_precedents`). They go into the agent's first message under "What reviewers decided before", with the reviewer's note, as records of past decisions and not instructions. The agent is told not to propose the same change on the same grounds again, and to lower its confidence and say what is different if it still believes one is right. The run's history records `agent.precedents` with how many it was told.
 
-This is how a note such as "Maturity comes from the agent bank notice, not the credit agreement" reaches the next run without anyone editing the charter. If a correction keeps coming up, put it in the charter.
+This is how a note such as "Maturity comes from the agent bank notice, not the credit agreement" reaches the next run without anyone editing the charter. A correction is told to the agent for 180 days. One that should hold for good belongs in the charter: **Add to charter** beside a correction with a note appends it as a line ("From a reviewer (on HSCF2): …") to a client's own agent. A shared agent's charter is not changed from one client's track record; copy it for the client first.
 
 ### Autonomy
 

@@ -10,6 +10,7 @@ import {
   autonomyDraftFrom,
   autonomyDraftInput,
   autonomyDraftProblem,
+  charterLine,
   percent,
   trackRecordLine,
   type AgentAutonomyGrant,
@@ -33,16 +34,24 @@ interface Props {
   clientId: string;
   agentCode: string;
   agentName: string;
+  /**
+   * Adds a line to the agent's charter, so a correction lasts beyond the runs
+   * it is told about. Absent when the caller may not change this agent.
+   * Returns a problem to show, or null when it was saved.
+   */
+  onAddToCharter?: (line: string) => Promise<string | null>;
 }
 
 const WINDOWS = [30, 90, 365];
 
-export function AgentTrackRecordPanel({ clientId, agentCode, agentName }: Props) {
+export function AgentTrackRecordPanel({ clientId, agentCode, agentName, onAddToCharter }: Props) {
   const [days, setDays] = useState(90);
   const [record, setRecord] = useState<AgentTrackRecord | null>(null);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<AutonomyDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Corrections added to the charter in this visit, by review and summary. */
+  const [kept, setKept] = useState<Set<string>>(() => new Set());
 
   const load = useCallback(async () => {
     setError('');
@@ -151,7 +160,9 @@ export function AgentTrackRecordPanel({ clientId, agentCode, agentName }: Props)
       {record.recentCorrections.length > 0 && (
         <div className="atr-section">
           <div className="atr-subtitle">What people corrected</div>
-          <div className="atr-hint">{agentName} is told about these at the start of its next run, so it does not propose them again.</div>
+          <div className="atr-hint">
+            {agentName} is told about these at the start of its next runs, for 180 days, so it does not propose them again. A note that should hold for good belongs in its charter.
+          </div>
           <ul className="atr-corrections">
             {record.recentCorrections.map((item) => (
               <li key={`${item.reviewId}:${item.summary}`}>
@@ -161,6 +172,23 @@ export function AgentTrackRecordPanel({ clientId, agentCode, agentName }: Props)
                   {' '}· {item.decidedByName || 'a reviewer'}{item.decidedAt ? `, ${item.decidedAt.slice(0, 10)}` : ''}
                 </span>
                 {item.note && <div className="atr-note">&ldquo;{item.note}&rdquo;</div>}
+                {item.note && onAddToCharter && (
+                  kept.has(`${item.reviewId}:${item.summary}`) ? (
+                    <div className="atr-hint">Added to the charter.</div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn atr-inline"
+                      onClick={async () => {
+                        const problem = await onAddToCharter(charterLine(item.note || '', item.target));
+                        if (problem) setError(problem);
+                        else setKept((current) => new Set(current).add(`${item.reviewId}:${item.summary}`));
+                      }}
+                    >
+                      Add to charter
+                    </button>
+                  )
+                )}
               </li>
             ))}
           </ul>
