@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
+import { REVIEWER_TAB_INFO } from '@/lib/dq-reviewer';
+import { DqReviewerPanel } from './DqReviewerPanel';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
@@ -434,10 +436,11 @@ function qualityTabInfo(where: string) {
  */
 export function unopenedQualityTabs(scope: { domainCode: string; entityId?: string }): Record<string, TabPayload> {
   const info = qualityTabInfo(qualityScope(scope));
-  return Object.fromEntries(Object.entries(info).map(([key, tab]) => [key, {
-    ...tab,
-    data: { note: 'Not read yet. Data quality figures are read when the user opens the Data Quality tab. Ask them to open it; do not estimate these figures.' },
-  }]));
+  const note = { note: 'Not read yet. Data quality figures are read when the user opens the Data Quality tab. Ask them to open it; do not estimate these figures.' };
+  return {
+    ...Object.fromEntries(Object.entries(info).map(([key, tab]) => [key, { ...tab, data: note }])),
+    'dq-reviewer': { ...REVIEWER_TAB_INFO, data: note },
+  };
 }
 
 function qualityTabs(
@@ -1154,6 +1157,13 @@ export function DataQualityDashboard({
           </div>
         </button>
       </div>
+
+      <DqReviewerPanel
+        domainCode={domainCode || null}
+        entityId={entityId || null}
+        openRule={openRule ?? null}
+        rules={dashboard?.quality ?? null}
+      />
 
       {view === 'measures' && section === 'availability' && (
         <section className="dq-panel">

@@ -465,6 +465,44 @@ describe('learning from reviews and earned autonomy', () => {
   });
 });
 
+describe('the data quality reviewer', () => {
+  const REVIEW = WORKFLOW_TEMPLATES.find((template) => template.code === 'DQ_REVIEW')!.graph;
+  const reviewerAgent = { code: 'DQ_REVIEWER', name: 'Data quality reviewer', description: '', charter: '', activityCodes: [], domainCodes: [], toolNames: [], isActive: true, shared: false };
+
+  it('runs as the reviewer agent on the chosen records, and files an approved rule suggestion at apply', async () => {
+    const memory = memoryStore(REVIEW, { filters: { entityIds: ['e7'] }, focus: 'Missing NAV' });
+    const seen: AgentRequest[] = [];
+    const items = normalizeItems([
+      { action: 'UPDATE', target: { kind: 'Fund', label: 'FUND-7', entityId: 'e7' }, summary: 'Set NAV on FUND-7 to 412.6m', tool: 'submit_manual_override',
+        args: { entityId: 'e7', attributeCode: 'NAV', value: 412600000, validFrom: '2026-09-30', overrideReason: 'Administrator pack' }, confidence: 'HIGH', rationale: 'The administrator pack has it' },
+      { action: 'UPDATE', target: { kind: 'Data quality rule', label: 'FUND_NAV_NOT_NULL' }, summary: 'Raise Fund NAV Required to CRITICAL', tool: 'suggest_dq_rule_change',
+        args: { kind: 'CHANGE_RULE', ruleCode: 'FUND_NAV_NOT_NULL', severity: 'CRITICAL', rationale: 'NAV feeds two compliance tests' }, confidence: 'MEDIUM', rationale: 'NAV feeds two compliance tests' },
+    ]);
+    const { deps: engine, calls } = deps(memory.store, {
+      agents: async (_clientId, code) => (code === 'DQ_REVIEWER' ? reviewerAgent : null),
+      agent: async (request) => (seen.push(request), { summary: 'Looked at FUND-7.', items }),
+    });
+    // The real worker registers every tool the template names (templates.test.ts); the fake list gets them here.
+    const agentStep = REVIEW.nodes.find((node) => node.type === 'agent')!;
+    for (const name of [...(agentStep.config.tools as string[]), ...(agentStep.config.proposable as string[])]) (engine.tools.names() as Set<string>).add(name);
+    const first = await advanceRun('run-1', 'job-1', engine);
+    if (first.status === 'FAILED') throw new Error(first.error);
+    expect(first).toMatchObject({ status: 'WAITING', waitingOn: 'review' });
+    expect(seen[0].agent?.code).toBe('DQ_REVIEWER');
+    expect(calls.find((call) => call.name === 'find_records')?.args).toMatchObject({ entityIds: ['e7'] });
+
+    const [review] = memory.reviews;
+    const [fix, rule] = (review.proposal as { items: Array<{ id: string }> }).items;
+    review.status = 'APPROVED';
+    review.decidedBy = 'reviewer';
+    review.decision = { items: { [fix.id]: { decision: 'REJECT' }, [rule.id]: { decision: 'APPROVE' } } };
+    expect(await advanceRun('run-1', 'job-2', engine)).toMatchObject({ status: 'SUCCEEDED' });
+    const applied = calls.filter((call) => call.permission === 'apply');
+    expect(applied.map((call) => call.name)).toEqual(['suggest_dq_rule_change']);
+    expect(applied[0]).toMatchObject({ actor: { userId: 'reviewer' }, args: { kind: 'CHANGE_RULE', ruleCode: 'FUND_NAV_NOT_NULL', severity: 'CRITICAL' } });
+  });
+});
+
 describe('workflowAdvanceHandler', () => {
   const job = (overrides: Partial<JobRun> = {}): JobRun => ({
     id: 'job-1', clientId: 'client-a', scheduleId: null, requestedBy: null, jobType: 'workflow.advance', payload: { workflowRunId: 'run-1' }, attempts: 1, maxAttempts: 3, ...overrides,

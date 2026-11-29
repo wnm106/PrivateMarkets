@@ -46,6 +46,10 @@ Design choices worth keeping:
 
 Verified: a database test (`scripts/db-tests/agent-autonomy.sql`, nine checks) on a database rebuilt from migrations, six engine tests, web helper tests, `npm run guard`, `guard:db`, and the tenant-isolation suite, including the definer sweep over the new functions. The panel was checked in a browser at 1440x900 and 1920x1080: no text below 12px, nothing clipped, no horizontal scroll.
 
+### Also built: the data quality reviewer
+
+An agent on the data quality screen that reviews records in context. It reads each record's history, its sources, related and comparable records, and where each value is used (compliance rules, calculations, reports, identifiers). It proposes fixes and suggests rule improvements. Rule suggestions go to a tenant admin, because rules are shared by every client. It can run on demand, or automatically after each scan. See [WORKFLOWS.md, The data quality reviewer](WORKFLOWS.md#the-data-quality-reviewer). It is the first concrete case of item 1 below: an agent that notices, not only one that is started.
+
 ## 3. Where to go next, ranked
 
 Each item names what exists to build on. The first three would most change what using the platform feels like.

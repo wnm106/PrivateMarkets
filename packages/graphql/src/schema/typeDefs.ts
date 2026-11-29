@@ -3786,6 +3786,8 @@ type Query {
   agents(clientId: ID): [Agent!]!
   """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
   agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
+  """The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed."""
+  dqReviewer: DqReviewer!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -4276,6 +4278,12 @@ type Mutation {
   grantAgentAutonomy(input: GrantAgentAutonomyInput!): AgentAutonomyResult!
   """Ends an agent's autonomy in one client. Any reviewer can."""
   revokeAgentAutonomy(clientId: ID!, agentCode: String!, reason: String): AgentAutonomyResult!
+  """Creates the data quality reviewer agent if the open client has none, and saves and publishes the reviewer workflow."""
+  setUpDqReviewer: DqReviewerResult!
+  """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
+  setDqAutoReview(on: Boolean!): DqReviewerResult!
+  """A tenant admin accepts (and so makes) or declines a data quality rule suggestion."""
+  decideDqRuleSuggestion(id: ID!, outcome: String!, note: String): DqRuleSuggestionResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
@@ -6179,6 +6187,95 @@ input SaveResponsibilityInput {
 
 type SaveResponsibilityResult {
   responsibility: Responsibility
+  errors: [MutationError!]!
+}
+
+"""One run of the data quality reviewer: what it covered, found and proposed."""
+type DqReviewerRun {
+  id: ID!
+  status: String!
+  createdAt: DateTime!
+  finishedAt: DateTime
+  """What the person asked it to look at."""
+  focus: String
+  """How many records the run covered. Null when it was not limited to chosen records."""
+  recordCount: Int
+  """The agent's summary for the reviewer."""
+  summary: String
+  """Proposed changes to records."""
+  remediations: Int!
+  """Proposed rule suggestions."""
+  ruleSuggestions: Int!
+  """Proposed changes the agent rated HIGH and did not flag."""
+  confident: Int!
+  waitingForReview: Boolean!
+  """Approved without waiting, by the agent's autonomy grant."""
+  approvedByGrant: Boolean!
+  errorMessage: String
+}
+
+type DqRuleCurrent {
+  ruleName: String
+  severity: String
+  ruleExpression: String
+  active: Boolean!
+}
+
+"""A data quality rule change a client's reviewer asked for. A tenant admin accepts or declines it."""
+type DqRuleSuggestion {
+  id: ID!
+  clientName: String
+  """NEW_RULE, CHANGE_RULE or RETIRE_RULE."""
+  kind: String!
+  ruleCode: String!
+  ruleName: String
+  domainCode: String
+  attributeCode: String
+  ruleType: String
+  severity: String
+  """TRUE for records that fail."""
+  ruleExpression: String
+  ruleDescription: String
+  rationale: String!
+  evidence: [String!]!
+  """How many records the agent tried the expression on, and how many would fail."""
+  sampled: Int
+  wouldFail: Int
+  """OPEN, ACCEPTED or DECLINED."""
+  status: String!
+  sourceRunId: ID
+  decidedByName: String
+  decidedAt: DateTime
+  decisionNote: String
+  updatedAt: DateTime!
+  """The rule as it is today. Null for a new rule."""
+  current: DqRuleCurrent
+  """Whether the caller may accept or decline it: tenant admins only, since rules are shared by every client."""
+  canDecide: Boolean!
+}
+
+type DqReviewer {
+  clientId: ID
+  """Whether the reviewer workflow is published for the open client."""
+  ready: Boolean!
+  workflowId: ID
+  publishedVersion: Int
+  canManage: Boolean
+  """Whether the DQ_REVIEWER agent exists for the client."""
+  hasAgent: Boolean!
+  """The trigger that reviews new failures automatically, when there is one."""
+  autoReview: WorkflowTrigger
+  runs: [DqReviewerRun!]!
+  suggestions: [DqRuleSuggestion!]!
+}
+
+type DqReviewerResult {
+  reviewer: DqReviewer
+  errors: [MutationError!]!
+}
+
+type DqRuleSuggestionResult {
+  suggestion: DqRuleSuggestion
   errors: [MutationError!]!
 }
 
