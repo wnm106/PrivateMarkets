@@ -10,6 +10,7 @@ export const FUND_PANEL_KEYS = new Set([
 
 export const DEAL_PANEL_KEYS = new Set([
   'capital', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance',
+  're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
 ]);
 
 export function mountedPanel(

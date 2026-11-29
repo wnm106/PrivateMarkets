@@ -15,6 +15,7 @@ import { CLOSING_TAB, DealClosing } from './DealClosing';
 import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
+import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
 import { DEAL_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
@@ -69,6 +70,8 @@ const REASONS = [
   ['OTH', 'Other (note required)'],
 ] as const;
 
+const RE_KEYS: ReadonlySet<string> = new Set(RE_PANEL_KEYS);
+
 const STAGES = ['ORIGINATION', 'DILIGENCE', 'COMMITTEE', 'ALLOCATION', 'CLOSING', 'CLOSED'];
 const STAGE_LABEL: Record<string, string> = {
   ORIGINATION: 'Origination',
@@ -83,6 +86,7 @@ const STRATEGY_LABEL: Record<string, string> = {
   OPPORTUNISTIC_CREDIT: 'Opportunistic Credit',
   ASSET_BASED_FINANCE: 'Asset-Based Finance',
   SPECIAL_SITUATIONS: 'Special Situations',
+  REAL_ESTATE_CREDIT: 'Real Estate Credit',
 };
 const COLOR: Record<string, string> = {
   LOAN: '#0B5D73',
@@ -320,7 +324,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ fundId: string; trancheId: string; amount: string; reason: string; note: string; type: 'override' | 'exclude' } | null>(null);
-  const [tab, setTab] = useState<'capital' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance'>('capital');
+  const [tab, setTab] = useState<'capital' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance' | ReTabKey>('capital');
   // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
   const [scoreBaseline, setScoreBaseline] = useState<string | null>(null);
   const scoreNow = `${JSON.stringify(holds)}|${JSON.stringify(adjustments)}`;
@@ -343,8 +347,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const warmKeys = useMemo(() => {
     if (!releaseTabs) return [];
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key !== 'capital');
+    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key !== 'capital' && !RE_KEYS.has(key));
   }, [live.pages, releaseTabs]);
+  // Real estate tabs show only when the surface qualified them for this deal (the RE_CREDIT experience).
+  // They load together and publish themselves, so they are not warmed one by one.
+  const reShown = useMemo(
+    () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is ReTabKey => Boolean(key) && RE_KEYS.has(key as string)),
+    [live.pages],
+  );
   const warmed = useWarmTabs(warmKeys, tab);
   // Every tab is published from the start, as not loaded (docs/SURFACE_TABS.md rule 4).
   // Each tab's own entry replaces its placeholder once it has loaded.
@@ -578,7 +588,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     servicing: 'Servicing',
     financials: 'Financials',
     performance: 'Performance',
-  } as const)[tab];
+  } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : tab);
   usePublishViewContext({
     activity: 'viewing',
     kind: 'deal',
@@ -722,7 +732,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       </header>
 
       <div className="da-tabs" role="tablist">
-        {(live.pages.length > 0 ? live.pages : [
+        {/* A when_qualified tab that did not qualify is not on this deal at all (the real estate tabs on a corporate deal). */}
+        {(live.pages.length > 0 ? live.pages.filter((page) => !(page.status === 'HIDDEN' && page.optionality === 'when_qualified')) : [
           { slotCode: 'CAPITAL', slotName: 'Capital structure', status: 'RENDERED', decision: '', panelKey: 'capital' },
           { slotCode: 'MEMO', slotName: 'IC memo', status: 'RENDERED', decision: '', panelKey: 'memo' },
           { slotCode: 'COMPLIANCE', slotName: 'Compliance', status: 'RENDERED', decision: '', panelKey: 'compliance' },
@@ -834,6 +845,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
           />
           <DealHypoPanel funds={complianceFunds} hypo={hypo} />
         </div>
+      )}
+
+      {reShown.length > 0 && (
+        <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
       {tab === 'capital' && preview && (
