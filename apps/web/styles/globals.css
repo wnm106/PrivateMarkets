@@ -8583,11 +8583,12 @@ button.sidebar-logo:hover {
 .xp-card .field-section-count,
 .xp-card .field-section-head .crumb-link {
   color: var(--brand-cyan-light);
+  font-size: 12px;
 }
 
 .xp-group {
   padding: 8px 11px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -8620,7 +8621,7 @@ button.sidebar-logo:hover {
 }
 
 .xp-lock {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-3);
@@ -8708,7 +8709,7 @@ select.xp-input {
 }
 
 .xp-grid th {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
   color: white;
@@ -8732,7 +8733,7 @@ select.xp-input {
 }
 
 .xp-code {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
   font-family: var(--font-ibm-plex-mono), monospace;
 }
@@ -8820,7 +8821,7 @@ select.xp-input {
   display: grid;
   gap: 4px;
   margin-top: 10px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -12563,8 +12564,8 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .xd-checks label, .xd-fields label { display: flex; gap: 8px; align-items: flex-start; }
 .xd-section { border-top: 1px solid var(--line); padding: 12px 0; }
 .xd-section:first-of-type { border-top: 0; padding-top: 0; }
-.xd-section-head { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; align-items: center; }
-.xd-title { font-weight: 600; }
+.xd-section-head { display: grid; grid-template-columns: minmax(150px, 220px) auto; justify-content: space-between; gap: 8px; align-items: center; }
+.xd-title { grid-column: 1 / -1; font-weight: 600; }
 .xd-kind { min-width: 0; }
 .xd-order { display: flex; gap: 4px; }
 .xd-grid2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 10px; }

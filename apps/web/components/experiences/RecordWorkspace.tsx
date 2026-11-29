@@ -808,14 +808,14 @@ function AttributeEditor({
 
   if (hideLabel) {
     return (
-      <div className="xp-cell attr-inspectable" title="Right-click to view sources" onContextMenu={inspectSources}>
+      <div className="xp-cell attr-inspectable" data-attr={field.attributeCode} title="Right-click to view sources" onContextMenu={inspectSources}>
         {control}
       </div>
     );
   }
 
   return (
-    <div className="xp-field attr-inspectable" title="Right-click to view sources" onContextMenu={inspectSources}>
+    <div className="xp-field attr-inspectable" data-attr={field.attributeCode} title="Right-click to view sources" onContextMenu={inspectSources}>
       <span className="xp-field-label">
         {field.attributeName}
         {locked && <span className="xp-lock">Calculated</span>}
