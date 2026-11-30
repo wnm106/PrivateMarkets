@@ -7115,6 +7115,9 @@ button.sidebar-logo:hover {
   border-bottom: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   min-height: 64px;
+  /* The page column would otherwise squeeze a wrapped bar back to its
+     min-height, and its second row would cover the page. */
+  flex-shrink: 0;
   gap: 11px;
   z-index: 30;
 }
