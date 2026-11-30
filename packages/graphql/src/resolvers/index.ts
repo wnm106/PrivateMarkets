@@ -122,6 +122,7 @@ export const resolvers = {
     ...complianceResolvers.Mutation,
     ...referenceListResolvers.Mutation,
     ...reportingResolvers.Mutation,
+    ...experienceResolvers.Mutation,
     ...calculationResolvers.Mutation,
     ...reconciliationResolvers.Mutation,
     updateAttributeDefinition: metadataResolvers.Mutation.updateAttributeDefinition,

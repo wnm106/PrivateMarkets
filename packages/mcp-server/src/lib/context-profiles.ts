@@ -13,6 +13,7 @@ export type ToolContext =
   | 'import'              // Data import workflows
   | 'lineage'             // Exploring data lineage and temporal history
   | 'report-designer'     // Designing dashboards and narratives
+  | 'experience-designer' // Designing record experiences (working screens)
   | 'analyst'             // Cross-domain analysis and narrative reports
   | 'general';            // All tools available (admin users)
 
@@ -99,6 +100,12 @@ Dashboard HTML rules (the HTML is a fragment placed in a sandboxed iframe with N
 - Design clean, compact, professional layouts (KPI tiles, tables, charts). Use light backgrounds and system fonts.
 
 Narrative rules: instructions should say exactly what to analyse and how, referencing data set keys. outputBlocks is an ordered list of { "type": "markdown"|"table"|"chart"|"insights", "key", "title", "guidance" }.`,
+  },
+  'experience-designer': {
+    name: 'experience-designer',
+    description: 'Designing record experiences: working screens built from a record, its related records and dashboards',
+    allowedCategories: ['domain-read', 'reporting'],
+    systemInstruction: `You help the user design a RECORD EXPERIENCE inside the tapestr.ai platform: a working screen that opens on one record (the anchor) and shows sections built from that record, the records related to it, and saved dashboards. An experience is data, saved for the user's client; it is not code. Every section kind is already built and follows the house surface standards, so you choose and arrange sections; you never write HTML or code for one. Use only codes the tools return.`,
   },
   'analyst': {
     name: 'analyst',

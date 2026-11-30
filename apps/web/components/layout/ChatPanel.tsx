@@ -178,17 +178,20 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const activeDesigner = designer.active;
   // An explicit profile wins; otherwise a designer on the page promotes the
   // default chat into report-designer mode.
-  const effectiveToolContext = toolContext ?? (activeDesigner ? 'report-designer' : context?.toolContext);
+  const effectiveToolContext = toolContext
+    ?? (activeDesigner ? (activeDesigner.kind === 'experience' ? 'experience-designer' : 'report-designer') : context?.toolContext);
   const designerSkill =
     activeDesigner?.kind === 'narrative'
       ? 'design-narrative'
       : activeDesigner?.kind === 'dashboard'
         ? 'design-dashboard'
-        : undefined;
+        : activeDesigner?.kind === 'experience'
+          ? 'design-experience'
+          : undefined;
   const guidedSkill = skillById(designerSkill) ?? (skillView ? skillById(skillView.id) : null);
 
   const screenLabel = activeDesigner
-    ? `Designing a ${activeDesigner.kind}`
+    ? `Designing ${activeDesigner.kind === 'experience' ? 'an experience' : `a ${activeDesigner.kind}`}`
     : viewFocus
       ? `${viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing'} ${viewFocus.label}${viewFocus.summary ? ` · ${viewFocus.summary}` : ''}`
       : context?.page || 'Contextual MDM copilot';

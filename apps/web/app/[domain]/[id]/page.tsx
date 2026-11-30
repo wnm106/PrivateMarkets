@@ -13,7 +13,7 @@ import { sources, type SourceKey } from '@/lib/data';
 import { getDomainConfig, type DomainKey } from '@/lib/mock-data';
 import { useTemporalStore } from '@/lib/store';
 import { entityViewFocus, usePublishViewContext } from '@/lib/view-context';
-import { RECORD_EXPERIENCES_QUERY, type RecordExperience } from '@/lib/experience';
+import { RECORD_EXPERIENCES_QUERY, defaultExperience, type RecordExperience } from '@/lib/experience';
 import { RunWorkflowButton } from '@/components/workflows/RunWorkflowButton';
 import { useRecordSurfaceHref } from '@/components/layout/RecordWindow';
 import type { EntityData, ConflictData, SourceContributionData, ActivityData } from '@/components/detail/types';
@@ -457,8 +457,7 @@ export default function DynamicEntityDetailPage() {
       'network-only',
     ).then((result) => {
       if (cancelled) return;
-      const match = (result.data?.recordExperiences || []).find((item) => item.isDefault)
-        || result.data?.recordExperiences?.[0];
+      const match = defaultExperience(result.data?.recordExperiences || []);
       setWorkingView(match ? { href: `/experiences/${match.experienceCode}/${entity.id}`, name: match.experienceName } : null);
     });
     return () => { cancelled = true; };

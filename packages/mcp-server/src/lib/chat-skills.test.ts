@@ -9,6 +9,7 @@ import {
   skillFromUserText,
   skillPhase,
   skillSystemAddendum,
+  SKILLS,
   type SkillState,
 } from './chat-skills';
 
@@ -143,7 +144,7 @@ describe('chat skills', () => {
     ready.discoveries.push('preview_data_queries');
     expect(skillPhase(dashboard, ready)).toBe('apply');
     const producing = skillSystemAddendum(dashboard, ready);
-    expect(producing).toContain('class="primary"');
+    expect(producing).toContain('class="x-primary"');
     expect(artifactBlock(dashboard, 'apply')).toContain('Match this shell');
 
     const spec = emptySkillState(entity);
@@ -240,5 +241,17 @@ describe('guided skills for configuration and operations', () => {
     expect(skillById('change-compliance-rule')!.writeTools).toContain('create_compliance_rule_version');
     expect(skillById('create-relationship-type')!.denyTools).toContain('create_relationship');
     expect(skillById('add-field')!.denyTools).toContain('create_domain_type');
+  });
+
+  it('starts the experience skill for a working screen, on Opus, with the spec only where it designs', () => {
+    expect(skillFromUserText('Design a working screen for our funds')?.id).toBe('design-experience');
+    expect(skillFromUserText('Build a record experience for deals')?.id).toBe('design-experience');
+    expect(skillFromUserText('What was the user experience like?')).toBeNull();
+    const skill = SKILLS.find((item) => item.id === 'design-experience')!;
+    expect(skill.model?.model).toBe('claude-opus-5-5');
+    expect(skill.toolContext).toBe('experience-designer');
+    expect(skill.previewTools).toEqual(['validate_experience']);
+    expect(artifactBlock(skill, 'apply')).toContain('anchorDomainCode');
+    expect(artifactBlock(skill, 'guided')).not.toContain('anchorDomainCode');
   });
 });

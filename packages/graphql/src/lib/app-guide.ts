@@ -813,9 +813,29 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'admin-experiences',
     title: 'Record experiences',
-    paths: ['/admin/experiences'],
-    summary: 'Working screens composed from records, their relationships and dashboards, such as the deal pipeline.',
-    tasks: [{ title: 'Open an experience', steps: ['Choose it in the list to see how it is composed.'] }],
+    paths: ['/admin/experiences', '/admin/experiences/:code'],
+    summary: 'Working screens composed from records, their relationships and dashboards, such as the deal pipeline. They are designed here and saved for one client, or shared with every client.',
+    tasks: [
+      { title: 'Open an experience', steps: ['Choose its name in the list to open the designer.'] },
+      {
+        title: 'Design a new experience',
+        steps: [
+          'Choose New experience.',
+          'Under Details, enter a Name and What it is for, and choose the entity type in Opens on.',
+          'Under Sections, add each section with the Add buttons. Set its title and kind, what it Shows and Where, and its fields, columns or dashboard. Up, Down and Remove order and drop sections.',
+          'For a board of the records by stage, choose Add a board, then the Stage field, the Stages, in order, and what is Shown on each card.',
+          'Check Preview against a real record. Fix anything listed under a part, then choose Create experience.',
+        ],
+      },
+      {
+        title: 'Change or delete an experience',
+        steps: ['Open it, change the draft and choose Save.', 'Delete removes it, and its records open in their default view instead.'],
+      },
+    ],
+    tips: [
+      'Changes you make to a record\'s values in Preview are saved to the record.',
+      'The assistant sees the open draft and can propose changes to it. Check the preview, then save.',
+    ],
   },
   {
     id: 'admin-record-surfaces',
