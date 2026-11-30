@@ -1,0 +1,17 @@
+# The surface an entity type's records open on, per client.
+type RecordSurface {
+  id: ID!
+  "Null is the default for every client."
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  "Address in the app with {id} where the record's id goes. Null opens the record page."
+  surfaceUrl: String
+}
+
+input SaveRecordSurfaceInput {
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  surfaceUrl: String
+}

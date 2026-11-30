@@ -17,6 +17,7 @@ import { experienceResolvers } from './experience';
 import { statementTemplateResolvers } from './statement-template';
 import { templateInheritanceResolvers } from './template-inheritance';
 import { surfaceResolvers } from './surface';
+import { recordSurfaceResolvers } from './record-surfaces';
 import { calculationResolvers } from './calculation';
 import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
@@ -72,6 +73,7 @@ export const resolvers = {
     previewStatementTemplate: statementTemplateResolvers.Query.previewStatementTemplate,
     ...templateInheritanceResolvers.Query,
     ...surfaceResolvers.Query,
+    ...recordSurfaceResolvers.Query,
     matchRules: entityResolutionResolvers.Query.matchRules,
     mergeCandidates: entityResolutionResolvers.Query.mergeCandidates,
     mergePreview: entityResolutionResolvers.Query.mergePreview,
@@ -136,6 +138,7 @@ export const resolvers = {
     commitAllocation: allocationResolvers.Mutation.commitAllocation,
     refreshDealPerformance: allocationResolvers.Mutation.refreshDealPerformance,
     ...surfaceResolvers.Mutation,
+    ...recordSurfaceResolvers.Mutation,
     ...jobResolvers.Mutation,
     ...workflowResolvers.Mutation,
     ...feedResolvers.Mutation,

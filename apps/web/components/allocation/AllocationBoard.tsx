@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { IcMemo, MEMO_TAB } from './IcMemo';
 import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, useDealComplianceScore } from './DealCompliance';
@@ -672,7 +673,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip"><InspectValue bind={dealBind('DEAL_STAGE', 'Stage')} value={preview?.stage}>{STAGE_LABEL[preview?.stage || ''] || preview?.stage || 'Deal'}</InspectValue></span>
-          <h1><Link href={`${domainHref('DEAL')}/${dealId}`}>{title}</Link></h1>
+          <h1><Link href={recordViewHref('DEAL', dealId)}>{title}</Link></h1>
           <p>
             <EditableValue label="Description" kind="text" bind={dealBind('DEAL_DESCRIPTION', 'Description')} value={preview?.description || ''} onSave={(value) => saveAttribute('DEAL_DESCRIPTION', value)} />
           </p>

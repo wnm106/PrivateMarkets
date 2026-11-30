@@ -4619,6 +4619,8 @@ type Query {
   surfaceCatalog(surfaceCode: String!): SurfaceCatalog
   resolveSurface(surfaceCode: String!, profileCode: String, entityId: ID, entityCode: String, facts: JSON): SurfaceResolution
   entitySurface(entityId: ID, entityCode: String): SurfaceResolution
+  "The surface each entity type's records open on: the default and each client's own rows."
+  recordSurfaces: [RecordSurface!]!
   reconciliationDefinitions(domainCode: String): [ReconciliationDefinition!]!
   reconciliationRuns(status: String, first: Int): [ReconciliationRun!]!
   reconciliationRun(id: ID!): ReconciliationRun
@@ -4626,6 +4628,10 @@ type Query {
 
 type Mutation {
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
+  "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
+  saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
+  "Remove a row, so the client follows the default again, or the type opens on the record."
+  removeRecordSurface(clientId: ID, domainCode: String!): Boolean!
   """Replace a covenant's definition from a first test date with a copy of a library definition. Earlier quarters keep the definition they were tested under."""
   copyCovenantDefinition(covenantId: ID!, fromCovenantId: ID!, effectiveFrom: Date!): CovenantTest!
   """Store the covenant's calculated value again for every quarter end."""
@@ -6249,6 +6255,26 @@ type DeleteNarrativeResult {
 #   deleteNarrative(id: ID!): DeleteNarrativeResult!
 #   publishNarrativeRun(id: ID!, label: String): NarrativeRun!
 #   unpublishNarrativeRun(id: ID!): NarrativeRun!
+
+
+# File: record-surface.graphql
+# The surface an entity type's records open on, per client.
+type RecordSurface {
+  id: ID!
+  "Null is the default for every client."
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  "Address in the app with {id} where the record's id goes. Null opens the record page."
+  surfaceUrl: String
+}
+
+input SaveRecordSurfaceInput {
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  surfaceUrl: String
+}
 
 
 # File: surface.graphql

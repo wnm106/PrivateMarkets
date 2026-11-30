@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { graphqlMutation, graphqlQuery, CREATE_ENTITY_MUTATION, ENTITY_QUERY, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import type { EntityData } from '@/components/detail/types';
@@ -503,7 +504,7 @@ export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: 
           {anchor.domainCode === 'FUND' && (
             <Link href={`/funds/${anchor.id}/overview`} className="btn btn-primary">Fund surface</Link>
           )}
-          <Link href={`${domainHref(anchor.domainCode)}/${anchor.id}`} className="btn">Golden record</Link>
+          <Link href={recordViewHref(anchor.domainCode, anchor.id)} className="btn">Golden record</Link>
         </div>
       </div>
 

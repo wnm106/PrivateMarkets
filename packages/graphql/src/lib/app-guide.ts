@@ -155,8 +155,12 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'record',
     title: 'A record',
     paths: ['/:domain/:id'],
-    summary: 'One golden record: its values with where each came from, its links to other records, and its history.',
+    summary: 'One golden record: its values with where each came from, its links to other records, and its history. When its type has a record surface, the record opens on that surface first.',
     tasks: [
+      {
+        title: 'Switch between the surface and the record',
+        steps: ['Use the two buttons at the top right: the surface\'s name opens the surface, Record opens this record page. They appear only when an administrator has set a surface for the type, on Admin, Record surfaces.'],
+      },
       {
         title: 'Find a field',
         steps: ['Type in Search fields or values above the attributes.', 'Use the filter to show All, Populated, Missing or Required fields.'],
@@ -699,6 +703,28 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/admin/experiences'],
     summary: 'Working screens composed from records, their relationships and dashboards, such as the deal pipeline.',
     tasks: [{ title: 'Open an experience', steps: ['Choose it in the list to see how it is composed.'] }],
+  },
+  {
+    id: 'admin-record-surfaces',
+    title: 'Record surfaces',
+    paths: ['/admin/record-surfaces'],
+    summary: 'The surface each entity type\'s records open on, for every client or for one. A record of that type then opens on the surface, with a button for the surface and a Record button for its own page.',
+    tasks: [
+      {
+        title: 'Open a type\'s records on a surface',
+        steps: [
+          'Choose who the setting is for in Settings for, when it is offered. All clients (default) applies to every client without its own setting.',
+          'Choose the entity type in the tree. Search entity types narrows it.',
+          'Choose A surface, then pick it under Surface, or enter a Button name and a Surface address with {id} where the record\'s id goes.',
+          'Save.',
+        ],
+      },
+      {
+        title: 'Keep one client on the record page',
+        steps: ['Choose the client in Settings for and the entity type in the tree.', 'Choose The record page and Save. Choose Follow the default to undo it.'],
+      },
+    ],
+    tips: ['Only a client administrator or platform staff can save. Platform staff set the default outside a simulation.'],
   },
   {
     id: 'admin-surfaces',

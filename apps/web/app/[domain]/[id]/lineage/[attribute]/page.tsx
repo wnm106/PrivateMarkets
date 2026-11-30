@@ -33,7 +33,7 @@ export default function AttributeLineagePage() {
         <span className="sep">›</span>
         <Link href={`/${domain}`} className="crumb-link">{domainConfig.name}</Link>
         <span className="sep">›</span>
-        <Link href={`/${domain}/${id}`} className="crumb-link">{id}</Link>
+        <Link href={`/${domain}/${id}?view=record`} className="crumb-link">{id}</Link>
         <span className="sep">›</span>
         <span className="crumb-current">{attributeCode} Lineage</span>
       </div>
@@ -47,7 +47,7 @@ export default function AttributeLineagePage() {
           </div>
         </div>
         <div className="page-actions">
-          <Link href={`/${domain}/${id}`}>
+          <Link href={`/${domain}/${id}?view=record`}>
             <button className="btn">← Back to Entity</button>
           </Link>
           <button className="btn btn-primary" onClick={() => setShowOverride(true)}>

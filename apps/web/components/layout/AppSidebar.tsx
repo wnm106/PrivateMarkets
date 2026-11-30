@@ -53,6 +53,7 @@ const ADMIN = [
   { href: '/admin/surfaces', label: 'Surface qualification', icon: 'layers' },
   { href: '/admin/surface-builder', label: 'Surface Builder', icon: 'layers' },
   { href: '/admin/experiences', label: 'Record Experiences', icon: 'domains' },
+  { href: '/admin/record-surfaces', label: 'Record surfaces', icon: 'layers' },
   { href: '/admin/narratives', label: 'Narratives', icon: 'list' },
   { href: '/admin/skills', label: 'Skills', icon: 'list' },
   { href: '/admin/assistant-connections', label: 'Assistant connections', icon: 'nodes' },
