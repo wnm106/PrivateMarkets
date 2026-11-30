@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { isReadTool } from '@tapestrai/graphql/src/lib/workflow-graph';
 import { usePublishViewContext } from '@/lib/view-context';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { authHeaders } from '@/lib/reporting';
 import type { ToolOption } from '@/lib/workflows';
+import { AgentTrackRecordPanel } from '@/components/agents/AgentTrackRecordPanel';
 import {
   AGENTS_ADMIN_QUERY,
   DELETE_AGENT,
@@ -67,6 +68,8 @@ export default function AgentsPage() {
   const [codeTouched, setCodeTouched] = useState(false);
   const [toolFilter, setToolFilter] = useState('');
   const [saving, setSaving] = useState(false);
+  /** The agent whose track record is open, by id. */
+  const [opened, setOpened] = useState<string | null>(null);
 
   usePublishViewContext({ activity: 'viewing', kind: 'agents', label: 'Agents', summary: 'The named agents workflow steps can run as' });
 
@@ -128,6 +131,17 @@ export default function AgentsPage() {
     await load();
   }
 
+  /** Appends a line to an agent's charter and saves it, keeping everything else as it is. */
+  async function addToCharter(agent: Agent, line: string): Promise<string | null> {
+    const next = draftFromAgent(agent);
+    next.charter = next.charter.trim() ? `${next.charter.trim()}\n${line}` : line;
+    const result = await graphqlMutation<{ saveAgent: { agent: Agent | null; errors: MutationError[] } }>(SAVE_AGENT, { input: agentDraftInput(next) });
+    const errors = result.data?.saveAgent.errors || [];
+    if (result.error || errors.length > 0) return errors[0]?.message || result.error?.message || 'The charter could not be saved.';
+    await load();
+    return null;
+  }
+
   async function remove(agent: Agent) {
     const after = agent.isShared
       ? 'Steps that run as it will fail until they name another agent.'
@@ -154,7 +168,8 @@ export default function AgentsPage() {
             <div className="page-title">Agents</div>
             <div className="page-meta">
               What a workflow&rsquo;s agent step can run as. An agent has a charter, the kinds of work it does, the domains it may propose changes in, and
-              the tools it may use. It narrows a step and never widens it, and it still only proposes: a person approves every change.
+              the tools it may use. It narrows a step and never widens it, and it only proposes. A person approves its changes, unless the agent has
+              earned autonomy for that kind of change and someone has granted it. Open an agent&rsquo;s track record to see how people decided its work.
             </div>
           </div>
         </div>
@@ -295,8 +310,10 @@ export default function AgentsPage() {
           <tbody>
             {agents.map((agent) => {
               const hidden = agent.isShared && Boolean(clientId) && replaced.has(`${clientId}:${agent.code}`);
+              const open = opened === agent.id;
               return (
-                <tr key={agent.id} style={{ ...bodyRow, opacity: agent.isActive && !hidden ? 1 : 0.6 }}>
+                <Fragment key={agent.id}>
+                <tr style={{ ...bodyRow, opacity: agent.isActive && !hidden ? 1 : 0.6 }}>
                   <td style={cell}>
                     <div style={{ fontWeight: 500 }}>{agent.name}</div>
                     <div style={hint}>
@@ -309,6 +326,11 @@ export default function AgentsPage() {
                   <td style={cell}>{agent.activityNames.length > 0 ? agent.activityNames.join(', ') : <span style={hint}>None named</span>}</td>
                   <td style={cell}>{agentScopeLabel(agent, isReadTool)}</td>
                   <td style={{ ...cell, whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    {clientId && !hidden && (
+                      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpened(open ? null : agent.id)}>
+                        {open ? 'Hide track record' : 'Track record'}
+                      </button>
+                    )}{' '}
                     {agent.canManage && <button type="button" className="btn" onClick={() => start(draftFromAgent(agent), true)}>Edit</button>}{' '}
                     {agent.isShared && clientId && !hidden && (
                       <button type="button" className="btn" onClick={() => start(draftFromAgent(agent, clientId), true)}>Copy for this client</button>
@@ -316,6 +338,20 @@ export default function AgentsPage() {
                     {agent.canManage && <button type="button" className="btn" onClick={() => remove(agent)}>Delete</button>}
                   </td>
                 </tr>
+                {open && clientId && (
+                  <tr>
+                    <td colSpan={4} style={{ padding: '0 8px' }}>
+                      <AgentTrackRecordPanel
+                        clientId={clientId}
+                        agentCode={agent.code}
+                        agentName={agent.name}
+                        // A shared agent is the same for every client, so one client's correction is not written into it.
+                        onAddToCharter={agent.canManage && !agent.isShared ? (line) => addToCharter(agent, line) : undefined}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -327,7 +363,7 @@ export default function AgentsPage() {
 
 const cell: React.CSSProperties = { padding: '8px 8px', verticalAlign: 'top' };
 const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
-const headRow: React.CSSProperties = { textAlign: 'left', color: 'var(--ink-3)', fontSize: 11, textTransform: 'uppercase' };
+const headRow: React.CSSProperties = { textAlign: 'left', color: 'var(--ink-3)', fontSize: 12, textTransform: 'uppercase' };
 const bodyRow: React.CSSProperties = { borderTop: '1px solid var(--line, #e5e5e5)' };
 const hint: React.CSSProperties = { color: 'var(--ink-3)', fontSize: 12 };
 const formRow: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 };

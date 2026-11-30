@@ -1987,7 +1987,7 @@
   }
 
   .sa-drill-title {
-    font-size: 11px;
+    font-size: 12px;
     text-transform: none;
     letter-spacing: 0;
     color: var(--ink-3);
@@ -1999,14 +1999,14 @@
 
   .sa-drill-title span:first-child {
     font-family: var(--font-ibm-plex-sans);
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0;
     color: var(--ink-2);
   }
 
   .sa-drill-rule {
     font-family: var(--font-ibm-plex-sans);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0;
     color: var(--ink-3);
@@ -2061,7 +2061,7 @@
     padding: 8px 14px;
     background: var(--bg-alt);
     border-bottom: 1px solid var(--line);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -3461,7 +3461,7 @@
   }
 
   .qm-window {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-3);
     text-transform: none;
     letter-spacing: 0;
@@ -3473,7 +3473,7 @@
     gap: 12px;
     padding: 10px 15px;
     background: var(--bg);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
@@ -8520,7 +8520,7 @@ button.sidebar-logo:hover {
 }
 
 .dq-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -8760,7 +8760,7 @@ button.sidebar-logo:hover {
 
 .dq-menu-group {
   padding: 8px 10px 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
@@ -8788,7 +8788,7 @@ button.sidebar-logo:hover {
 .dq-menu em {
   font-style: normal;
   font-family: var(--font-ibm-plex-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .dq-menu-empty { padding: 8px 10px; font-size: 12px; color: var(--ink-3); }
@@ -8802,7 +8802,7 @@ button.sidebar-logo:hover {
 
 .dq-expression summary {
   padding: 8px 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -13881,3 +13881,95 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   max-height: 60vh;
   overflow: auto;
 }
+
+/* Agent track record and autonomy (components/agents/AgentTrackRecordPanel.tsx). Nothing here is below 12px. */
+.atr-panel { display: grid; gap: 14px; padding: 14px 16px; margin: 4px 0 12px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.atr-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.atr-title { font-weight: 600; color: var(--ink); }
+.atr-subtitle { font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
+.atr-line { color: var(--ink-2); margin-top: 2px; }
+.atr-window { display: flex; gap: 8px; align-items: center; }
+.atr-hint { color: var(--ink-3); font-size: 12px; }
+.atr-error { color: var(--red); font-size: 13px; }
+.atr-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.atr-table th { text-align: left; color: var(--ink-3); font-size: 12px; font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.atr-table td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+.atr-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.atr-panel .mono { font-family: var(--font-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.atr-earned, .atr-granted, .atr-rejected, .atr-edited { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; margin-right: 4px; }
+.atr-earned { background: var(--badge-ok-bg); color: var(--badge-ok-fg); }
+.atr-granted { background: var(--badge-info-bg); color: var(--badge-info-fg); }
+.atr-rejected { background: var(--badge-bad-bg); color: var(--badge-bad-fg); }
+.atr-edited { background: var(--badge-warn-bg); color: var(--badge-warn-fg); }
+.atr-section { display: grid; gap: 6px; }
+.atr-corrections { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.atr-note { color: var(--ink-2); margin: 2px 0 0 4px; font-style: italic; }
+.atr-grant { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.atr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.atr-form { display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; }
+.atr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.atr-field { display: grid; gap: 4px; }
+.atr-label { font-size: 12px; color: var(--ink-2); }
+.atr-chips { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.atr-check { display: flex; gap: 6px; align-items: center; }
+.atr-panel .btn { font-size: 12px; }
+.atr-table td.mono { white-space: nowrap; overflow-wrap: normal; }
+.atr-panel .atr-inline { margin: 4px 0 0 4px; padding: 2px 10px; }
+
+/* Data quality reviewer (components/quality/DqReviewerPanel.tsx). Nothing here is below 12px. */
+.dqr-card { display: grid; gap: 12px; margin: 16px 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-left: 4px solid var(--accent-2); border-radius: 8px; font-size: 13px; }
+.dqr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.dqr-title-block { flex: 1 1 420px; min-width: 0; }
+.dqr-title { font-weight: 600; font-size: 14px; color: var(--ink); }
+.dqr-sub { color: var(--ink-2); margin-top: 2px; line-height: 1.45; }
+.dqr-head-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dqr-status { color: var(--ink-2); font-size: 12px; }
+.dqr-card .btn { font-size: 12px; }
+.dqr-error { color: var(--red); }
+.dqr-quiet { color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+.dqr-notice { padding: 8px 10px; background: var(--badge-info-bg); color: var(--badge-info-fg); border-radius: 6px; }
+.dqr-setup, .dqr-ask { display: grid; gap: 8px; }
+.dqr-field { display: grid; gap: 4px; }
+.dqr-label { font-size: 12px; color: var(--ink-2); }
+.dqr-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dqr-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+.dqr-check input { margin-top: 2px; }
+.dqr-body { display: grid; gap: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.dqr-section { display: grid; gap: 8px; }
+.dqr-section-title { font-weight: 600; color: var(--ink-2); }
+.dqr-runs, .dqr-suggestions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dqr-run, .dqr-suggestion { display: grid; gap: 4px; padding: 10px 12px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; }
+.dqr-run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dqr-link { margin-left: auto; color: var(--entity-link); }
+.dqr-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--bg-secondary); color: var(--ink-2); border: 1px solid var(--line); }
+.dqr-chip.is-attention { background: var(--badge-warn-bg); color: var(--badge-warn-fg); border-color: transparent; }
+.dqr-chip.is-ok { background: var(--badge-ok-bg); color: var(--badge-ok-fg); border-color: transparent; }
+.dqr-chip.is-bad { background: var(--badge-bad-bg); color: var(--badge-bad-fg); border-color: transparent; }
+.dqr-summary { color: var(--ink-2); line-height: 1.5; white-space: pre-wrap; }
+.dqr-code { font-family: var(--font-mono, monospace); }
+.dqr-diff { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 4px 0 0; }
+.dqr-diff dt { color: var(--ink-3); font-size: 12px; }
+.dqr-diff dd { margin: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.dqr-diff code { font-family: var(--font-mono, monospace); font-size: 12px; }
+.dqr-was { text-decoration: line-through; color: var(--ink-3); }
+.dqr-evidence { margin: 2px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; line-height: 1.45; }
+.dqr-note { flex: 1 1 220px; min-width: 0; }
+.dqr-inline { justify-self: start; }
+
+/* Data quality rule editor: scope, read-only rule, switching a shared rule off (components/quality/DqRuleEditorPage.tsx). */
+.dqx-scope { display: grid; gap: 6px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.dqx-scope legend { font-weight: 600; padding: 0 4px; color: var(--ink-2); }
+.dqx-scope label { display: flex; gap: 8px; align-items: flex-start; }
+.dqx-readonly { display: grid; gap: 12px; max-width: 900px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.dqx-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.dqx-facts dt { color: var(--ink-3); font-size: 12px; }
+.dqx-facts dd { margin: 0; overflow-wrap: anywhere; }
+.dqx-facts code { font-family: var(--font-mono, monospace); font-size: 12px; }
+.dqx-note { margin: 0; color: var(--ink-2); line-height: 1.5; }
+.dqx-switch { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.dqx-field { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.dqx-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dqx-error { color: var(--red); }
+
+/* Keep a grid header's resize handle inside its cell, so the cell does not measure wider than it is. It still sits on the column's edge. */
+.ag-root-wrapper .ag-header-cell .ag-header-cell-resize { right: 0; }

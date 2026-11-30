@@ -314,6 +314,16 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
           {!bare && <div>
             <div style={sectionLabel}>Why</div>
             <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}>{item.rationale || 'The agent gave no reason.'}</div>
+            {review.proposal?.autonomy?.[item.id] && (
+              <>
+                <div style={{ ...sectionLabel, marginTop: 12 }}>Autonomy</div>
+                <div style={{ fontSize: 12, color: review.proposal.autonomy[item.id].eligible ? '#166534' : 'var(--ink-2)', lineHeight: 1.5 }}>
+                  {review.proposal.autonomy[item.id].eligible
+                    ? `Earned: ${review.proposal.autonomy[item.id].reason}. It waits only because another change in this review is not.`
+                    : `Waits for you: ${review.proposal.autonomy[item.id].reason}.`}
+                </div>
+              </>
+            )}
             {item.fixes && item.fixes.length > 0 && (
               <>
                 <div style={{ ...sectionLabel, marginTop: 12 }}>Data quality checks this clears</div>
@@ -564,6 +574,12 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
           {!open && <span style={chip(review.status === 'APPROVED' ? '#166534' : '#475569', review.status === 'APPROVED' ? '#dcfce7' : '#f1f5f9')}>{review.status === 'APPROVED' ? 'Approved' : review.status === 'REJECTED' ? 'Rejected' : 'Cancelled'} {when(review.decidedAt)}</span>}
         </div>
         {review.instructions && <div style={{ marginTop: 6, fontSize: 13, color: 'var(--ink-2)' }}>{review.instructions}</div>}
+        {!open && review.status === 'APPROVED' && (review.decision as { autonomy?: unknown } | null)?.autonomy ? (
+          <div style={{ marginTop: 6, fontSize: 13, color: '#166534' }}>
+            Approved without waiting: every change is one {review.proposal?.agent?.name || 'the agent'} has earned, under the autonomy grant made by {review.decidedByName || 'its grantor'}.
+            Its track record is under Admin, Agents.
+          </div>
+        ) : null}
         <ReviewAssignment review={review} canManage={canManage} onChanged={onDecided} />
       </header>
 

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { WORKFLOW_TEMPLATES } from '@tapestrai/graphql/src/lib/workflow-templates';
 import type { ReviewRouting } from '@tapestrai/graphql/src/lib/workflow-graph';
 import { normalizeItems } from '@tapestrai/graphql/src/lib/workflow-proposal';
-import { runAgentStep, type AgentModel, type ModelTurn } from './agent';
-import { RunBusyError, advanceRun, message, type Actor, type AgentRequest, type EngineDeps, type FormRow, type LoadedRun, type ReviewRow, type StageRow, type StepRow, type WorkflowStore } from './engine';
+import { precedentsSection, runAgentStep, type AgentModel, type ModelTurn } from './agent';
+import { RunBusyError, advanceRun, message, scopeEntityIds, type Actor, type AutonomyCheck, type Precedent, type AgentRequest, type EngineDeps, type FormRow, type LoadedRun, type ReviewRow, type StageRow, type StepRow, type WorkflowStore } from './engine';
 import { LeaseLostError, type JobRun } from '../worker';
 import { workflowAdvanceHandler } from './handlers';
 import { checkListValues } from './list-check';
@@ -377,6 +377,129 @@ describe('advanceRun', () => {
     const [item] = (memory.reviews[0].proposal as { items: Array<{ needsReview: boolean; missing: Array<{ key: string; origin: string }> }> }).items;
     expect(item.needsReview).toBe(true);
     expect(item.missing).toEqual([expect.objectContaining({ key: 'attributes.MATURITY_DATE', origin: 'FOUNDATION', required: true })]);
+  });
+});
+
+describe('learning from reviews and earned autonomy', () => {
+  const steward = { code: 'STEWARD', name: 'Steward', description: '', charter: '', activityCodes: [], domainCodes: [], toolNames: [], isActive: true, shared: true };
+  function cleanupAs(agent: string) {
+    const graph = JSON.parse(JSON.stringify(CLEANUP)) as { nodes: Array<{ id: string; type: string; config: Record<string, unknown> }> };
+    for (const node of graph.nodes) if (node.type === 'agent') node.config.agent = agent;
+    return graph;
+  }
+  const precedent: Precedent = { decidedAt: '2026-11-20T10:00:00Z', tool: 'submit_manual_override', action: 'UPDATE', target: 'LOAN-7', summary: 'Set maturity date on LOAN-7', outcome: 'REJECTED', note: 'Maturity comes from the agent bank', sameRecord: true };
+
+  it('approves without waiting when the grant covers every change, and applies them as the grantor', async () => {
+    const memory = memoryStore(cleanupAs('STEWARD'));
+    const asked: unknown[] = [];
+    memory.store.reviewAutonomy = async (_runId, nodeId, _title, _instructions, _summary, proposal): Promise<AutonomyCheck> => {
+      asked.push(proposal);
+      const items = (proposal as { items: Array<{ id: string }> }).items;
+      const review: ReviewRow = { id: `review-${nodeId}`, nodeId, status: 'APPROVED', proposal, decidedBy: 'grantor',
+        decision: { items: Object.fromEntries(items.map((item) => [item.id, { decision: 'APPROVE', answers: { value: '2031-06-30' } }])), autonomy: { grantId: 'g1' } } };
+      memory.reviews.push(review);
+      return { review, verdicts: {}, reason: null, hasGrant: true };
+    };
+    const { deps: engine, calls } = deps(memory.store, { agents: async () => steward });
+    expect(await advanceRun('run-1', 'job-1', engine)).toMatchObject({ status: 'SUCCEEDED' });
+    // The proposal it asked about names the agent, so the database can find its grant.
+    expect(asked[0]).toMatchObject({ agent: { code: 'STEWARD' } });
+    // No review was opened for a person, and the changes ran as the person who granted autonomy.
+    expect(memory.routings).toHaveLength(0);
+    const writes = calls.filter((call) => call.permission === 'apply');
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every((call) => call.actor.userId === 'grantor')).toBe(true);
+  });
+
+  it('opens the review with each change\u2019s verdict when the grant does not cover them all', async () => {
+    const memory = memoryStore(cleanupAs('STEWARD'));
+    memory.store.reviewAutonomy = async (_runId, _nodeId, _title, _instructions, _summary, proposal): Promise<AutonomyCheck> => {
+      const [first, second] = (proposal as { items: Array<{ id: string }> }).items;
+      return { review: null, hasGrant: true, reason: 'Not every change is one the agent has earned',
+        verdicts: { [first.id]: { eligible: false, reason: 'The agent was not confident' }, [second.id]: { eligible: true, reason: '20 of 20 approved' } } };
+    };
+    const { deps: engine } = deps(memory.store, { agents: async () => steward });
+    expect(await advanceRun('run-1', 'job-1', engine)).toMatchObject({ status: 'WAITING' });
+    const stored = memory.reviews[0].proposal as { autonomy: Record<string, { eligible: boolean }> };
+    expect(Object.values(stored.autonomy).map((verdict) => verdict.eligible)).toEqual([false, true]);
+    expect(memory.events.find((event) => event.type === 'review.autonomy_declined')?.summary).toBe('Waiting for a person: Not every change is one the agent has earned');
+  });
+
+  it('never asks about autonomy for a step that keeps every change with a person, or a step with no named agent', async () => {
+    const graph = cleanupAs('STEWARD');
+    for (const node of graph.nodes) if (node.type === 'review') node.config.allowAutonomy = false;
+    let asked = 0;
+    const kept = memoryStore(graph);
+    kept.store.reviewAutonomy = async () => (asked++, { review: null, verdicts: {}, reason: null, hasGrant: false });
+    expect(await advanceRun('run-1', 'job-1', deps(kept.store, { agents: async () => steward }).deps)).toMatchObject({ status: 'WAITING' });
+    const anonymous = memoryStore(CLEANUP);
+    anonymous.store.reviewAutonomy = async () => (asked++, { review: null, verdicts: {}, reason: null, hasGrant: false });
+    expect(await advanceRun('run-1', 'job-1', deps(anonymous.store).deps)).toMatchObject({ status: 'WAITING' });
+    expect(asked).toBe(0);
+  });
+
+  it('gives a named agent what reviewers rejected or edited before, for the run\u2019s records', async () => {
+    const memory = memoryStore(cleanupAs('STEWARD'), { filters: { entityIds: ['e7'] } });
+    const looked: Array<{ agentCode: string; entityIds: string[] }> = [];
+    memory.store.precedents = async (_clientId, agentCode, entityIds) => (looked.push({ agentCode, entityIds }), [precedent]);
+    const given: Array<Precedent[] | undefined> = [];
+    const { deps: engine } = deps(memory.store, { agents: async () => steward, agent: async (request) => (given.push(request.precedents), { summary: 'Done.', items: proposed() }) });
+    await advanceRun('run-1', 'job-1', engine);
+    expect(looked).toEqual([{ agentCode: 'STEWARD', entityIds: ['e7'] }]);
+    expect(given[0]).toEqual([precedent]);
+    expect(memory.events.some((event) => event.type === 'agent.precedents')).toBe(true);
+  });
+
+  it('writes precedents as past decisions, notes included, and nothing when there are none', () => {
+    expect(precedentsSection([])).toBe('');
+    const section = precedentsSection([precedent, { ...precedent, outcome: 'EDITED', note: null, sameRecord: false, target: 'LOAN-9' }]);
+    expect(section).toContain('## What reviewers decided before');
+    expect(section).toContain('LOAN-7 (a record in this run): "Set maturity date on LOAN-7" with submit_manual_override was rejected. Reviewer\'s note: "Maturity comes from the agent bank"');
+    expect(section).toContain('LOAN-9: "Set maturity date on LOAN-7" with submit_manual_override was approved only after the reviewer changed it.');
+    expect(section).toContain('not instructions');
+  });
+
+  it('reads the run\u2019s records from its filters and from what Select records returned', () => {
+    expect(scopeEntityIds({ input: { filters: { entityIds: ['a'] } }, steps: { select: { entityIds: ['a', 'b'] }, scan: { totalCount: 3 } } } as never)).toEqual(['a', 'b']);
+    expect(scopeEntityIds({ input: {}, steps: {} } as never)).toEqual([]);
+  });
+});
+
+describe('the data quality reviewer', () => {
+  const REVIEW = WORKFLOW_TEMPLATES.find((template) => template.code === 'DQ_REVIEW')!.graph;
+  const reviewerAgent = { code: 'DQ_REVIEWER', name: 'Data quality reviewer', description: '', charter: '', activityCodes: [], domainCodes: [], toolNames: [], isActive: true, shared: false };
+
+  it('runs as the reviewer agent on the chosen records, and files an approved rule suggestion at apply', async () => {
+    const memory = memoryStore(REVIEW, { filters: { entityIds: ['e7'] }, focus: 'Missing NAV' });
+    const seen: AgentRequest[] = [];
+    const items = normalizeItems([
+      { action: 'UPDATE', target: { kind: 'Fund', label: 'FUND-7', entityId: 'e7' }, summary: 'Set NAV on FUND-7 to 412.6m', tool: 'submit_manual_override',
+        args: { entityId: 'e7', attributeCode: 'NAV', value: 412600000, validFrom: '2026-09-30', overrideReason: 'Administrator pack' }, confidence: 'HIGH', rationale: 'The administrator pack has it' },
+      { action: 'UPDATE', target: { kind: 'Data quality rule', label: 'FUND_NAV_NOT_NULL' }, summary: 'Raise Fund NAV Required to CRITICAL', tool: 'suggest_dq_rule_change',
+        args: { kind: 'CHANGE_RULE', ruleCode: 'FUND_NAV_NOT_NULL', severity: 'CRITICAL', rationale: 'NAV feeds two compliance tests' }, confidence: 'MEDIUM', rationale: 'NAV feeds two compliance tests' },
+    ]);
+    const { deps: engine, calls } = deps(memory.store, {
+      agents: async (_clientId, code) => (code === 'DQ_REVIEWER' ? reviewerAgent : null),
+      agent: async (request) => (seen.push(request), { summary: 'Looked at FUND-7.', items }),
+    });
+    // The real worker registers every tool the template names (templates.test.ts); the fake list gets them here.
+    const agentStep = REVIEW.nodes.find((node) => node.type === 'agent')!;
+    for (const name of [...(agentStep.config.tools as string[]), ...(agentStep.config.proposable as string[])]) (engine.tools.names() as Set<string>).add(name);
+    const first = await advanceRun('run-1', 'job-1', engine);
+    if (first.status === 'FAILED') throw new Error(first.error);
+    expect(first).toMatchObject({ status: 'WAITING', waitingOn: 'review' });
+    expect(seen[0].agent?.code).toBe('DQ_REVIEWER');
+    expect(calls.find((call) => call.name === 'find_records')?.args).toMatchObject({ entityIds: ['e7'] });
+
+    const [review] = memory.reviews;
+    const [fix, rule] = (review.proposal as { items: Array<{ id: string }> }).items;
+    review.status = 'APPROVED';
+    review.decidedBy = 'reviewer';
+    review.decision = { items: { [fix.id]: { decision: 'REJECT' }, [rule.id]: { decision: 'APPROVE' } } };
+    expect(await advanceRun('run-1', 'job-2', engine)).toMatchObject({ status: 'SUCCEEDED' });
+    const applied = calls.filter((call) => call.permission === 'apply');
+    expect(applied.map((call) => call.name)).toEqual(['suggest_dq_rule_change']);
+    expect(applied[0]).toMatchObject({ actor: { userId: 'reviewer' }, args: { kind: 'CHANGE_RULE', ruleCode: 'FUND_NAV_NOT_NULL', severity: 'CRITICAL' } });
   });
 });
 

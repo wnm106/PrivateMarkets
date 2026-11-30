@@ -55,8 +55,91 @@ export function mapAgent(row: Row) {
   };
 }
 
+function num(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function numOrNull(value: unknown): number | null {
+  return value === null || value === undefined || value === '' ? null : num(value);
+}
+
+/** An autonomy grant from agent_grant_view, or null. */
+export function mapGrant(row: unknown) {
+  if (!row || typeof row !== 'object') return null;
+  const raw = row as Row;
+  if (!raw.id) return null;
+  return {
+    id: String(raw.id),
+    clientId: String(raw.clientId),
+    agentCode: String(raw.agentCode || ''),
+    toolNames: strings(raw.toolNames),
+    minDecisions: num(raw.minDecisions),
+    minApprovalRate: num(raw.minApprovalRate),
+    windowDays: num(raw.windowDays),
+    maxChanges: num(raw.maxChanges),
+    note: raw.note || null,
+    grantedBy: String(raw.grantedBy || ''),
+    grantedByName: raw.grantedByName || null,
+    grantedAt: raw.grantedAt,
+    revokedAt: raw.revokedAt || null,
+    revokeReason: raw.revokeReason || null,
+    blocker: raw.blocker || null,
+  };
+}
+
+/** The track record from agent_track_record. Counts and verdicts are the database's; nothing is worked out here. */
+export function mapTrackRecord(row: unknown) {
+  const raw = (row && typeof row === 'object' ? row : {}) as Row;
+  const totals = (raw.totals || {}) as Row;
+  return {
+    clientId: String(raw.clientId || ''),
+    agentCode: String(raw.agentCode || ''),
+    days: num(raw.days),
+    tools: (Array.isArray(raw.tools) ? raw.tools : []).map((tool: Row) => ({
+      tool: String(tool.tool || ''),
+      decided: num(tool.decided),
+      approved: num(tool.approved),
+      edited: num(tool.edited),
+      rejected: num(tool.rejected),
+      byGrant: num(tool.byGrant),
+      approvalRate: numOrNull(tool.approvalRate),
+      lastRejectedAt: tool.lastRejectedAt || null,
+      earned: tool.earned === true,
+      earnedReason: tool.earnedReason || null,
+    })),
+    totals: {
+      decided: num(totals.decided),
+      approved: num(totals.approved),
+      edited: num(totals.edited),
+      rejected: num(totals.rejected),
+      byGrant: num(totals.byGrant),
+      reviews: num(totals.reviews),
+    },
+    recentCorrections: (Array.isArray(raw.recentCorrections) ? raw.recentCorrections : []).map((item: Row) => ({
+      reviewId: String(item.reviewId),
+      runId: String(item.runId),
+      decidedAt: item.decidedAt || null,
+      tool: String(item.tool || ''),
+      target: String(item.target || ''),
+      summary: String(item.summary || ''),
+      outcome: item.outcome === 'EDITED' ? 'EDITED' : 'REJECTED',
+      note: item.note || null,
+      decidedByName: item.decidedByName || null,
+    })),
+    grant: mapGrant(raw.grant),
+    canGrant: raw.canGrant === true,
+  };
+}
+
 export const agentResolvers = {
   Query: {
+    agentTrackRecord: async (_: unknown, args: { clientId: string; agentCode: string; days?: number | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('agent_track_record', { p_client_id: args.clientId, p_agent_code: args.agentCode, p_days: args.days ?? 90 });
+      if (error) throw error;
+      return mapTrackRecord(data);
+    },
+
     agents: async (_: unknown, args: { clientId?: string | null }, context: Context) => {
       const { data, error } = await context.supabase.rpc('agents_list', { p_client_id: args.clientId || null });
       if (error) throw error;
@@ -142,6 +225,30 @@ export const agentResolvers = {
       } catch (error) {
         return { agent: null, errors: [agentFailure(error, 'SAVE_FAILED')] };
       }
+    },
+
+    grantAgentAutonomy: async (_: unknown, args: { input: Row }, context: Context) => {
+      const input = args.input;
+      const tools = strings(input.toolNames);
+      if (tools.length === 0) return { grant: null, errors: [{ field: 'toolNames', message: 'Choose at least one kind of change.', code: 'VALIDATION' }] };
+      const { data, error } = await context.supabase.rpc('agent_autonomy_grant', {
+        p_client_id: input.clientId,
+        p_agent_code: String(input.agentCode || ''),
+        p_tools: tools,
+        p_min_decisions: input.minDecisions ?? 20,
+        p_min_approval_rate: input.minApprovalRate ?? 0.95,
+        p_window_days: input.windowDays ?? 90,
+        p_max_changes: input.maxChanges ?? 25,
+        p_note: input.note || null,
+      });
+      if (error) return { grant: null, errors: [agentFailure(error, 'GRANT_FAILED')] };
+      return { grant: mapGrant(data), errors: [] };
+    },
+
+    revokeAgentAutonomy: async (_: unknown, args: { clientId: string; agentCode: string; reason?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('agent_autonomy_revoke', { p_client_id: args.clientId, p_agent_code: args.agentCode, p_reason: args.reason || null });
+      if (error) return { grant: null, errors: [agentFailure(error, 'REVOKE_FAILED')] };
+      return { grant: mapGrant(data), errors: [] };
     },
 
     deleteAgent: async (_: unknown, args: { id: string }, context: Context) => {

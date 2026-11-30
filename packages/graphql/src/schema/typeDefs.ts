@@ -351,6 +351,27 @@ type DQRule {
   metadata: JSON
   createdAt: DateTime!
   updatedAt: DateTime!
+  """SHARED (checks every client's records; tenant admins change it) or CLIENT (one client's own)."""
+  scope: String!
+  """The client a CLIENT rule belongs to."""
+  clientId: ID
+  """A SHARED rule the caller's client has switched off for its own records."""
+  offForClient: Boolean!
+  """Whether the caller may change the rule."""
+  canChange: Boolean!
+  """Whether the caller may switch this shared rule off (or back on) for their client."""
+  canSwitch: Boolean!
+  """Why the client switched this shared rule off."""
+  offReason: String
+}
+
+"""What rules the caller may create."""
+type DQRuleWriteAccess {
+  """Rules of their one client (dq.manage there)."""
+  client: Boolean!
+  """Shared rules (tenant admins)."""
+  shared: Boolean!
+  clientId: ID
 }
 
 type DQException {
@@ -436,6 +457,9 @@ input CreateDQRuleInput {
   ruleDescription: String
   thresholdValue: Float
   autoRemediate: Boolean
+  """CLIENT (default: the caller's client, or clientId) or SHARED (tenant admins only)."""
+  scope: String
+  clientId: ID
 }
 
 input UpdateDQRuleInput {
@@ -4366,6 +4390,11 @@ type Query {
   responsibleForEntity(entityId: ID!, activity: String): [ResponsiblePerson!]!
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
   agents(clientId: ID): [Agent!]!
+  """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
+  agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
+  """The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed."""
+  dqReviewer: DqReviewer!
+  dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -4674,6 +4703,8 @@ type Mutation {
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
   # DQ mutations
+  """Switches a shared data quality rule off (or back on) for the caller's client. Switching it off needs a reason."""
+  setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!
   createDQRule(input: CreateDQRuleInput!): CreateDQRuleResult!
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
@@ -4886,6 +4917,18 @@ type Mutation {
   """Creates or changes a named agent. A shared agent (no client) needs a tenant admin; a client's needs agent.manage."""
   saveAgent(input: SaveAgentInput!): SaveAgentResult!
   deleteAgent(id: ID!): MutationResult!
+  """Lets an agent's changes skip review in one client when it has earned them. Approvals are made in the caller's name."""
+  grantAgentAutonomy(input: GrantAgentAutonomyInput!): AgentAutonomyResult!
+  """Ends an agent's autonomy in one client. Any reviewer can."""
+  revokeAgentAutonomy(clientId: ID!, agentCode: String!, reason: String): AgentAutonomyResult!
+  """Creates the data quality reviewer agent if the open client has none, and saves and publishes the reviewer workflow."""
+  setUpDqReviewer: DqReviewerResult!
+  """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
+  askDqReviewer(filters: JSON!, focus: String, force: Boolean): DqAskResult!
+  """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
+  setDqAutoReview(on: Boolean!): DqReviewerResult!
+  """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
+  decideDqRuleSuggestion(id: ID!, outcome: String!, note: String, scope: String): DqRuleSuggestionResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
@@ -6853,6 +6896,125 @@ type SaveResponsibilityResult {
   errors: [MutationError!]!
 }
 
+"""One run of the data quality reviewer: what it covered, found and proposed."""
+type DqReviewerRun {
+  id: ID!
+  status: String!
+  createdAt: DateTime!
+  finishedAt: DateTime
+  """What the person asked it to look at."""
+  focus: String
+  """How many records the run covered. Null when it was not limited to chosen records."""
+  recordCount: Int
+  """The agent's summary for the reviewer."""
+  summary: String
+  """Proposed changes to records."""
+  remediations: Int!
+  """Proposed rule changes: the client's own rules, switching a shared rule off, and suggestions for shared rules."""
+  ruleSuggestions: Int!
+  """Proposed changes the agent rated HIGH and did not flag."""
+  confident: Int!
+  waitingForReview: Boolean!
+  """Approved without waiting, by the agent's autonomy grant."""
+  approvedByGrant: Boolean!
+  errorMessage: String
+  """The records the run covers, when it was limited to chosen ones."""
+  entityIds: [ID!]!
+  """What it proposed, at most 40."""
+  items: [DqReviewerItem!]!
+}
+
+type DqRuleCurrent {
+  ruleName: String
+  severity: String
+  ruleExpression: String
+  active: Boolean!
+}
+
+"""A data quality rule change a client's reviewer asked for. A tenant admin accepts or declines it."""
+type DqRuleSuggestion {
+  id: ID!
+  clientName: String
+  """NEW_RULE, CHANGE_RULE or RETIRE_RULE."""
+  kind: String!
+  ruleCode: String!
+  ruleName: String
+  domainCode: String
+  attributeCode: String
+  ruleType: String
+  severity: String
+  """TRUE for records that fail."""
+  ruleExpression: String
+  ruleDescription: String
+  rationale: String!
+  evidence: [String!]!
+  """How many records the agent tried the expression on, and how many would fail."""
+  sampled: Int
+  wouldFail: Int
+  """OPEN, ACCEPTED or DECLINED."""
+  status: String!
+  sourceRunId: ID
+  decidedByName: String
+  decidedAt: DateTime
+  decisionNote: String
+  updatedAt: DateTime!
+  """The rule as it is today. Null for a new rule."""
+  current: DqRuleCurrent
+  """Whether the caller may accept or decline it: tenant admins only, since rules are shared by every client."""
+  canDecide: Boolean!
+}
+
+type DqReviewer {
+  clientId: ID
+  """Whether the reviewer workflow is published for the open client."""
+  ready: Boolean!
+  workflowId: ID
+  publishedVersion: Int
+  canManage: Boolean
+  """Whether the DQ_REVIEWER agent exists for the client."""
+  hasAgent: Boolean!
+  """The trigger that reviews new failures automatically, when there is one."""
+  autoReview: WorkflowTrigger
+  runs: [DqReviewerRun!]!
+  suggestions: [DqRuleSuggestion!]!
+}
+
+"""One change a reviewer run proposed."""
+type DqReviewerItem {
+  summary: String!
+  tool: String!
+  """FIX (a record) or RULE (a rule of this client, switching a shared one off, or a suggestion)."""
+  kind: String!
+  confidence: String!
+  needsReview: Boolean!
+  target: String!
+  entityId: ID
+  attributeCode: String
+  value: String
+}
+
+type DqAskRun {
+  id: ID!
+}
+
+type DqAskResult {
+  """The run started, when one was."""
+  run: DqAskRun
+  """An open review that already covers the records, when that is why nothing started."""
+  existing: DqReviewerRun
+  errors: [MutationError!]!
+}
+
+type DqReviewerResult {
+  reviewer: DqReviewer
+  errors: [MutationError!]!
+}
+
+type DqRuleSuggestionResult {
+  suggestion: DqRuleSuggestion
+  errors: [MutationError!]!
+}
+
 """A standing definition a workflow agent step can run as. It narrows the step and never widens it."""
 type Agent {
   id: ID!
@@ -6893,6 +7055,103 @@ input SaveAgentInput {
 
 type SaveAgentResult {
   agent: Agent
+  errors: [MutationError!]!
+}
+
+"""How people decided one agent's changes made with one tool."""
+type AgentToolRecord {
+  tool: String!
+  """Changes people decided. Changes a grant approved are not counted."""
+  decided: Int!
+  """Approved as the agent proposed them."""
+  approved: Int!
+  """Approved after the reviewer changed what they set."""
+  edited: Int!
+  rejected: Int!
+  """Approved by the agent's autonomy grant, without a person."""
+  byGrant: Int!
+  """approved / decided, from 0 to 1. Null when nothing was decided."""
+  approvalRate: Float
+  lastRejectedAt: DateTime
+  """Whether a confident change with this tool meets the grant's thresholds (or the defaults: 20 decided, 95% approved as proposed, 90 days)."""
+  earned: Boolean!
+  """Why it is or is not earned, in a sentence."""
+  earnedReason: String
+}
+
+type AgentTrackTotals {
+  decided: Int!
+  approved: Int!
+  edited: Int!
+  rejected: Int!
+  byGrant: Int!
+  reviews: Int!
+}
+
+"""A change people rejected or corrected. The agent is told about these before its next run."""
+type AgentCorrection {
+  reviewId: ID!
+  runId: ID!
+  decidedAt: DateTime
+  tool: String!
+  target: String!
+  summary: String!
+  """EDITED or REJECTED."""
+  outcome: String!
+  note: String
+  decidedByName: String
+}
+
+type AgentAutonomyGrant {
+  id: ID!
+  clientId: ID!
+  agentCode: String!
+  """The kinds of change the agent may make without a person, by tool."""
+  toolNames: [String!]!
+  minDecisions: Int!
+  minApprovalRate: Float!
+  windowDays: Int!
+  """The most changes one review may hold and still be approved by the grant."""
+  maxChanges: Int!
+  note: String
+  grantedBy: ID!
+  grantedByName: String
+  grantedAt: DateTime!
+  revokedAt: DateTime
+  revokeReason: String
+  """Why the grant approves nothing right now, such as its maker losing a permission. Null when it can."""
+  blocker: String
+}
+
+type AgentTrackRecord {
+  clientId: ID!
+  agentCode: String!
+  days: Int!
+  tools: [AgentToolRecord!]!
+  totals: AgentTrackTotals!
+  recentCorrections: [AgentCorrection!]!
+  grant: AgentAutonomyGrant
+  """Whether the caller may grant autonomy here: they manage agents, review, and change records."""
+  canGrant: Boolean!
+}
+
+input GrantAgentAutonomyInput {
+  clientId: ID!
+  agentCode: String!
+  toolNames: [String!]!
+  """Default 20."""
+  minDecisions: Int
+  """From 0.5 to 1. Default 0.95."""
+  minApprovalRate: Float
+  """Default 90."""
+  windowDays: Int
+  """Default 25."""
+  maxChanges: Int
+  note: String
+}
+
+type AgentAutonomyResult {
+  grant: AgentAutonomyGrant
   errors: [MutationError!]!
 }
 

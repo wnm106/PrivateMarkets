@@ -61,6 +61,11 @@ checked by a machine, so they hold no matter who or what writes the change.
      which fails on a stored value that is not a list code.
    - `golden_master.preference_decision` picks the golden source. The value
      triggers store it; `golden_master.explain_golden_source` explains it.
+   - Which data quality rule checks which record (shared, a client's own, or a
+     shared rule a client switched off) is decided by
+     `data_quality.rule_applies_to_client`. The dashboard, `scan_rule`,
+     `evaluate_dq_rule` and `load_batch_quality` call it
+     ([DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md)).
    - The deal page's capacity tones breach exactly where the evaluator does
      (`apps/web/lib/capacity-view.ts`): past the limit, never at it.
    A new feature that needs any of these calls them. It does not copy them.

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { FormRow, LoadedRun, ReviewRow, StageRow, StepRow, WorkflowStore } from './engine';
+import type { AutonomyCheck, AutonomyVerdict, FormRow, LoadedRun, Precedent, ReviewRow, StageRow, StepRow, WorkflowStore } from './engine';
 
 /**
  * The workflow store on Supabase. Every call is one of the workflow_worker_*
@@ -32,6 +32,30 @@ export function toReview(row: Row): ReviewRow {
       : undefined,
     dueAt: text(row.due_at),
     assignmentSource: text(row.assignment_source),
+  };
+}
+
+export function toAutonomyCheck(row: Row | null): AutonomyCheck {
+  const raw = object(row);
+  const verdicts: Record<string, AutonomyVerdict> = {};
+  for (const [id, value] of Object.entries(object(raw.verdicts))) {
+    const verdict = object(value);
+    verdicts[id] = { eligible: verdict.eligible === true, reason: text(verdict.reason) || '' };
+  }
+  const review = raw.review && typeof raw.review === 'object' ? toReview(raw.review as Row) : null;
+  return { review, verdicts, reason: text(raw.reason), hasGrant: Boolean(review) || raw.grant !== undefined };
+}
+
+export function toPrecedent(row: Row): Precedent {
+  return {
+    decidedAt: text(row.decidedAt) || '',
+    tool: text(row.tool) || '',
+    action: text(row.action) || 'UPDATE',
+    target: text(row.target) || '',
+    summary: text(row.summary) || '',
+    outcome: row.outcome === 'EDITED' ? 'EDITED' : 'REJECTED',
+    note: text(row.note),
+    sameRecord: row.sameRecord === true,
   };
 }
 
@@ -128,6 +152,27 @@ export function supabaseWorkflowStore(supabase: SupabaseClient, leaseSeconds = 9
       });
       if (!row) throw new Error('The review could not be opened.');
       return toReview(row);
+    },
+    async reviewAutonomy(runId, nodeId, title, instructions, summary, proposal, routing) {
+      const row = await call<Row | null>('workflow_worker_review_autonomy', {
+        p_run_id: runId,
+        p_node_id: nodeId,
+        p_title: title,
+        p_instructions: instructions,
+        p_summary: summary,
+        p_proposal: proposal,
+        p_routing: routing,
+      });
+      return toAutonomyCheck(row);
+    },
+    async precedents(clientId, agentCode, entityIds) {
+      const rows = await call<unknown[] | null>('workflow_worker_agent_precedents', {
+        p_client_id: clientId,
+        p_agent_code: agentCode,
+        p_entity_ids: entityIds,
+        p_limit: 12,
+      });
+      return (rows || []).map((row) => toPrecedent(object(row)));
     },
     async spawn(runId, inputs) {
       const ids = await call<unknown[] | null>('workflow_worker_spawn', { p_parent_run_id: runId, p_inputs: inputs });

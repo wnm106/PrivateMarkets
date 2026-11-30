@@ -345,6 +345,16 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       { title: 'Find missing values', steps: ['Open Availability. Each attribute shows how many records that require it have a value.'] },
       { title: 'See what changed in a period', steps: ['Open Changes and set From. Comparing the prior date shows each value that moved.'] },
+      {
+        title: 'Ask the reviewer to look at what is failing',
+        steps: [
+          'The first time, choose Set up the reviewer on the Data quality reviewer card.',
+          'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
+          'Choose Show reviews, then Review the proposals. Nothing changes until a person approves it.',
+          'Tick Review new failures automatically to have records that begin failing reviewed after each data quality scan.',
+        ],
+      },
+      { title: 'See or change the rules', steps: ['Choose Rules.'] },
     ],
     terms: [
       { term: 'Consensus', meaning: 'How much the sources agree about a value. Low consensus means sources disagree.' },
@@ -515,6 +525,35 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [{ title: 'Add a rule', steps: ['Choose + New Rule, say which records it applies to and what must be true.', 'Its exceptions appear on Data quality.'] }],
   },
   {
+    id: 'quality-rules',
+    title: 'Data quality rules',
+    paths: ['/quality/rules', '/quality/rules/new', '/quality/rules/:ruleCode'],
+    summary: "The checks run on this client's records: the shared rules every client uses, and the client's own.",
+    tasks: [
+      {
+        title: 'Add a rule for this client',
+        steps: [
+          'Choose + New Rule.',
+          "Under Who this rule checks, choose This client's records only.",
+          'Give it a Name and a Code, say when an exception is raised under Conditions, and choose Create rule.',
+        ],
+      },
+      {
+        title: 'Switch a shared rule off for this client',
+        steps: [
+          'Open the shared rule.',
+          'Fill in Why it does not suit this client and choose Switch off for this client. Choose Make our own rule to replace it.',
+          'To undo it, choose Switch it back on for this client.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Shared', meaning: "A rule that checks every client's records. Only a tenant admin changes it." },
+      { term: 'Shared, off here', meaning: 'A shared rule this client has switched off for its own records, with a reason.' },
+    ],
+    related: ['data-quality'],
+  },
+  {
     id: 'admin-compliance',
     title: 'Compliance rules',
     paths: ['/admin/compliance', '/admin/compliance/:ruleCode', '/admin/compliance/funds'],
@@ -576,8 +615,23 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Tick its Kinds of work, the Domains it may propose changes in, and the Tools it may use. Then Save agent.',
         ],
       },
+      {
+        title: "See how people decided an agent's work",
+        steps: [
+          'Choose Track record on the agent. It shows, for each kind of change, how many were approved as proposed, edited or rejected.',
+          'Under What people corrected, choose Add to charter to make a correction permanent.',
+        ],
+      },
+      {
+        title: "Let an agent's proven changes skip review",
+        steps: [
+          'Choose Track record on the agent, then Grant autonomy…',
+          'Pick the Kinds of change it may make alone and the thresholds it must meet, then choose Grant autonomy.',
+          'Choose Revoke to end it.',
+        ],
+      },
     ],
-    tips: ['An agent narrows a workflow step and never widens it. It only proposes: a person approves every change.'],
+    tips: ['An agent narrows a workflow step and never widens it. It only proposes: a person approves every change, unless a person has granted it autonomy for kinds of change it has earned.'],
   },
   {
     id: 'admin-skills',

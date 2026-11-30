@@ -79,7 +79,35 @@ const startWorkflowRun: ToolDefinition = {
   },
 };
 
+const getAgentTrackRecord: ToolDefinition = {
+  name: 'get_agent_track_record',
+  description:
+    'How people decided one named workflow agent\'s proposed changes in the caller\'s client, over the last `days` (default 90): per tool, how many were decided, approved as proposed, approved after an edit, or rejected, the approval rate, and whether that kind of change is earned (meets its autonomy thresholds). Also the totals, the most recent changes people rejected or corrected with their notes, and the standing autonomy grant: which kinds of change the agent may make without waiting for a person, the thresholds, who granted it, and anything stopping it. Use it to answer how an agent is doing, whether it can be trusted with more, or why a run did or did not wait for a review. agentCode is the agent\'s code, such as CASH_MATCHER. Changes a grant approved are counted apart and never count toward earning more.',
+  category: 'workflow',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      agentCode: { type: 'string', description: 'The agent\'s code.' },
+      days: { type: 'number', description: 'How many days back to count. 1 to 730. Default 90.' },
+    },
+    required: ['agentCode'],
+  },
+  execute: async (args, supabase) => {
+    const clientIds = await sessionClientIds(supabase);
+    if (clientIds.length === 0) throw new Error('Choose a client first.');
+    if (clientIds.length > 1) throw new Error('Your account belongs to more than one client, so the client to read cannot be told.');
+    const { data, error } = await supabase.rpc('agent_track_record', {
+      p_client_id: clientIds[0],
+      p_agent_code: String(args.agentCode || ''),
+      p_days: typeof args.days === 'number' ? args.days : 90,
+    });
+    if (error) throw error;
+    return data;
+  },
+};
+
 export function registerWorkflowTools(registry: ToolRegistry): void {
   registry.registerTool(listWorkflows);
   registry.registerTool(startWorkflowRun);
+  registry.registerTool(getAgentTrackRecord);
 }

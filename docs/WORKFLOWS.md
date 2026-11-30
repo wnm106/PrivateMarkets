@@ -10,7 +10,7 @@ Three kinds of step, drawn in three colours everywhere a workflow is shown:
 | Agent | Agent | A model reads with the tools the step lists and proposes changes. It has no tool that changes data |
 | Human | Human review, Ask for information, Stage | The run stops until a person approves what was proposed, answers a form, or works through a screen |
 
-The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
+The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** A person can let an agent's proven kinds of change stand in for their own approval; the review is then approved in that person's name, and they remain answerable for it. See [Autonomy](#autonomy). The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
 
 ## Parts
 
@@ -28,6 +28,8 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
+| Data quality reviewer | `supabase/migrations/20261129210000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
+| Track record and autonomy | `supabase/migrations/20261129200000_agent_track_record_and_autonomy.sql`, `apps/web/components/agents/AgentTrackRecordPanel.tsx` | How people decided each agent's changes, what reviewers corrected (told to the agent), and the autonomy an agent earns. See [What an agent learns, and the autonomy it earns](#what-an-agent-learns-and-the-autonomy-it-earns) |
 | Tables and functions | `supabase/migrations/20261116120000_workflows.sql` | `ops.workflows`, `workflow_versions`, `workflow_runs`, `workflow_steps`, `workflow_events`, `workflow_reviews`, reached only through the `workflow_*` functions |
 | Record filters | `packages/graphql/src/lib/workflow-filters.ts`, `packages/mcp-server/src/tools/selection-tools.ts` | The filters a run is started with, and the step that turns them into the records it works on |
 | Blocks | `packages/graphql/src/lib/workflow-blocks.ts` | Steps that belong together, added to a workflow as one: the file import |
@@ -142,6 +144,7 @@ The templates, all built this way:
 | Cash tie-out | Says what ties to the bank and what does not | No |
 | Closing readiness | Says whether each deal can close and what is open | No |
 | Overcollateralization test, Single-name check | Score one compliance rule and explain the result | Stores the rule's results |
+| Data quality review | An agent reviews the chosen records in context and proposes fixes and rule changes. Started from the data quality screen, or by new failures. See [The data quality reviewer](#the-data-quality-reviewer) | Fixes and the client's own rules after review; suggestions for shared rules go to a tenant admin |
 | File intake | Takes one stored file through mapping, staging, checks and promote as a guided run. See [Stages](#stages) | After a person approves the staged batch |
 
 A compliance template fixes which rule it scores. That is what it does, not which records it is for: the rule is scored for every record it applies to, and the filters decide which records the brief covers.
@@ -268,6 +271,120 @@ They are applied in that order. If the first fails, the second is not attempted.
 - The agent is told to add sparingly, and never to fit one odd record.
 
 The agent needs `get_attribute_list_values` among its tools to read a list, and `add_attribute_list_value` among the changes it can propose to add to one. The check itself runs either way.
+
+## What an agent learns, and the autonomy it earns
+
+A named agent's work is judged by the people who review it, and that judgement is kept. Three things are read from the reviews themselves; nothing new is recorded to build them.
+
+### Track record
+
+For one agent in one client, every change it proposed and how a person decided it, counted by tool:
+
+| Outcome | Means |
+|---|---|
+| Approved as proposed | Approved with the settings the agent gave. Answers to its questions do not count as an edit |
+| Edited | Approved after the reviewer changed what the change sets |
+| Rejected | Rejected, or in a review that was rejected |
+
+The approval rate is approved as proposed over decided. An edit counts against it: the agent was not right. Changes approved by an autonomy grant are counted apart and never count toward the rate, so autonomy is earned from people only.
+
+It is on **Admin → Agents → Track record**, over 30, 90 or 365 days, with the latest changes people rejected or edited and their notes. The assistant reads the same with `get_agent_track_record`. The counting is `ops.agent_decided_changes` and `ops.agent_tool_record`; `public.agent_track_record` returns it.
+
+### What reviewers corrected, told to the agent
+
+Before a named agent starts, the worker reads up to 12 changes reviewers rejected or edited for it in the last 180 days, those on the run's own records first (`workflow_worker_agent_precedents`). They go into the agent's first message under "What reviewers decided before", with the reviewer's note, as records of past decisions and not instructions. The agent is told not to propose the same change on the same grounds again, and to lower its confidence and say what is different if it still believes one is right. The run's history records `agent.precedents` with how many it was told.
+
+This is how a note such as "Maturity comes from the agent bank notice, not the credit agreement" reaches the next run without anyone editing the charter. A correction is told to the agent for 180 days. One that should hold for good belongs in the charter: **Add to charter** beside a correction with a note appends it as a line ("From a reviewer (on HSCF2): …") to a client's own agent. A shared agent's charter is not changed from one client's track record; copy it for the client first.
+
+### Autonomy
+
+A person can grant an agent autonomy in their client: its changes of the kinds the grant names go ahead without waiting for a review, once it has earned them. Set it on the agent's track record.
+
+A review is approved by the grant only when every change in it qualifies, and the review allows it. A change qualifies when:
+
+- its tool is one the grant names, and it does not delete (a grant cannot name a `delete_` tool);
+- the agent rated it HIGH, did not flag it for a closer look, and left no question for the reviewer;
+- over the grant's window (default 90 days) the agent has at least the grant's number of decided changes with that tool (default 20), and at least the grant's share of them approved as proposed (default 95%).
+
+And the review allows it when:
+
+- the review step needs one approval;
+- the review step has not unticked "Let an agent's earned autonomy approve this review" (`allowAutonomy: false`);
+- it holds no more changes than the grant allows in one review (default 25);
+- the person who made the grant still holds `workflow.review` and `entity.write`, and, when the step keeps the starter apart, did not start the run.
+
+Then the review is recorded as approved in the grantor's name, with `decision.autonomy` naming the grant and each change's verdict, and the run logs `review.autonomous`. The apply step checks the grantor again before each change, as for any approver, and signs it "Approved by … in workflow run …". The review page says it was approved without waiting.
+
+When a grant exists and the proposal does not qualify, the review opens for people as usual. Each change carries its verdict and the reason (for example "The agent was not confident" or "Only 12 decided create_entity changes in 90 days; the grant needs 20"), shown under **Autonomy** when the change is opened, and the run logs `review.autonomy_declined` with the reason.
+
+Which changes qualify is decided in one place, `ops.agent_autonomy_verdict`, called by `workflow_worker_review_autonomy`. The page shows what the database says; it does not work it out again.
+
+| Who | May |
+|---|---|
+| Someone with `agent.manage`, `workflow.review` and `entity.write` in the client | Grant or change autonomy. The grant's approvals are made in their name |
+| Anyone with `workflow.review` or `agent.manage` there | Revoke it. Stopping never needs more trust than starting |
+
+A change to a grant revokes the old one and makes a new one, so the history of who allowed what, and when, is kept in `ops.agent_autonomy_grants`.
+
+## The data quality reviewer
+
+An agent on the data quality screen (`/quality`, and the Data Quality tab of a record or an entity list). It reviews records in context and proposes fixes to records and changes to the data quality rules. It runs as the workflow **Data quality review** (`DQ_REVIEW`) and the agent **Data quality reviewer** (`DQ_REVIEWER`), so everything above applies: a person approves what changes, its work builds a track record, and it can earn autonomy for the kinds of fix it gets right. Rules, shared and a client's own, are described in [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md).
+
+### What it looks at
+
+For each record (up to 25 a run):
+
+| It reads | To |
+|---|---|
+| The record's data quality checks | Know what fails, what is missing, and what a person already accepted |
+| Where each attribute is used (`get_attribute_usage`) | Work first on values a compliance rule, a calculation, a report (narrative) or an identifier reads, and say what a gap breaks |
+| What every source sent (`get_field_lineage`) | Find a second source with the right value |
+| The record's history (`get_temporal_history`) | See earlier periods, whether the value changes over time, and whether a figure is far from its usual range |
+| Related records (`get_entity`) | Use the fund of a position, the issuer of a security, the borrower of a loan |
+| Comparable records (`query_data`) | Judge whether a value is plausible against the same attribute on similar records |
+
+For rules it reads all of the data, not only the run's records: `analyze_attribute_values` profiles an attribute across every record of the type (spread, outliers, shapes, closed lists, moves between dates, differences by group), and `preview_dq_rule` tries an expression on every record, falling back to a random sample only when that takes too long, and says so.
+
+Its charter limits what it may claim. It never invents a value, rates HIGH only when two independent things agree, and treats carrying a value forward from an earlier period as at most MEDIUM unless the attribute does not change over time. When many records fail the same way, it says the cause is probably upstream (a source, a mapping, a rule) rather than patching each record.
+
+### What it proposes
+
+| Change | Tool | What approving it does |
+|---|---|---|
+| A value it established | `submit_manual_override` | Writes the override, signed by the approver |
+| A value it can only estimate | The override, with the value asked for as a question and its estimate as the suggestion | The reviewer supplies or accepts the value |
+| A failure that is not a problem | `resolve_dq_exception` (`FALSE_POSITIVE`) | Closes the exception, when one exists |
+| A new rule, or a change to one, for this client | `save_dq_rule` | Makes or changes the client's own rule |
+| A shared rule that does not suit this client | `set_dq_rule_for_client`, then `save_dq_rule` for the client's own version | Switches the shared rule off for this client and adds its own |
+| A shared rule that is wrong for everyone, or a rule every client would want | `suggest_dq_rule_change` | Files a suggestion for a tenant admin. It does not change the rule |
+
+A tenant admin decides suggestions on the data quality screen: accept for every client, accept for the suggesting client only, or decline. See [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md#suggestions-for-shared-rules).
+
+### On the screen
+
+The reviewer card sits under the six measures.
+
+- **Set up the reviewer** creates the client's `DQ_REVIEWER` agent if there is none (or adds the tools a newer template uses to the client's own), and saves and publishes `DQ_REVIEW` from its template. It needs `agent.manage` and `workflow.manage`.
+- **Ask the reviewer** starts a run on what is on screen (`askDqReviewer`):
+  - on a record's Data Quality tab, the record;
+  - otherwise the records failing the open rule;
+  - otherwise the records failing the most severe rules, up to 25;
+  - with nothing failing, the first 25 records of the type in scope.
+
+  An optional question becomes the run's focus. When an open review (queued, running or waiting for a person) already covers the same records, nothing starts: the card says so and links to it, with **Ask again anyway**.
+- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it.
+- **Recent reviews** lists the last six runs: where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
+- **Suggestions for shared rules** lists the open suggestions, with the decisions for a tenant admin, and the decided ones on request.
+
+Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
+
+- A count, share, score or age opens a pop-up that says how it is worked out and lists what is behind it.
+- In that pop-up, each record's value is bound to its attribute.
+- A value read from an attribute (a failing value, a golden or source value, a stale value) opens that attribute's sources.
+
+How the card's figures are worked out is in `apps/web/lib/dq-reviewer-derivations.ts`; the rest of the screen's are in `apps/web/lib/dq-derivations.ts`.
+
+The card is published to the assistant as the tab "Data quality: Reviewer" (`reviewerTab` in `apps/web/lib/dq-reviewer.ts`).
 
 ## Reading a whole file
 
@@ -821,6 +938,9 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - Checking the notes against the reconciliation after a reviewer rejects a change. The stored outcome line is the check.
 - Choosing an escalation role that does not grant `workflow.review`. The editor offers only roles that do, though the database accepts any.
 - Approvals in a set order (first a preparer, then a checker). Approvals are counted, in any order.
+- Autonomy for part of a review. A grant approves a whole review or none of it; the changes it would have covered are marked, and a person still decides them.
+- Suspending a grant on its own when an agent's rate drops. The rate is read afresh at every review, so a falling rate stops approvals, but the grant stays and nobody is told.
+- A track record for agent steps that name no agent. Only a named agent's proposals say whose they are.
 - A form field that is a file upload.
 - Promoting a workflow between environments in one step. Export and Import move it as a file.
 - The demo briefs (morning quality, Halyard single-name, Brightwater close, Harbor NAV, CLO coverage, Halyard cash) only report. They are published for one client by `scripts/publish-bill-demo-workflows.mts`.

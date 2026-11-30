@@ -1985,6 +1985,23 @@ export const DQ_RULES_QUERY = `
       autoRemediate
       createdAt
       updatedAt
+      scope
+      clientId
+      offForClient
+      canChange
+      canSwitch
+      offReason
+    }
+  }
+`;
+
+export const DQ_RULE_WRITE_ACCESS_QUERY = `query DQRuleWriteAccess { dqRuleWriteAccess { client shared clientId } }`;
+
+export const SET_DQ_RULE_FOR_CLIENT_MUTATION = `
+  mutation SetDQRuleForClient($ruleId: ID!, $active: Boolean!, $reason: String) {
+    setDQRuleForClient(ruleId: $ruleId, active: $active, reason: $reason) {
+      rule { id ruleCode offForClient offReason canSwitch }
+      errors { field message code }
     }
   }
 `;
@@ -2163,6 +2180,12 @@ const DQ_RULE_FIELDS = `
   autoRemediate
   createdAt
   updatedAt
+  scope
+  clientId
+  offForClient
+  canChange
+  canSwitch
+  offReason
 `;
 
 export const CREATE_DQ_RULE_MUTATION = `

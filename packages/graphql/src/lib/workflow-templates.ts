@@ -814,6 +814,129 @@ function borrowerFinancialsGraph(): WorkflowGraph {
   };
 }
 
+
+/**
+ * The data quality reviewer. Started from the data quality screen on the
+ * records it shows, or by a trigger when a scan finds new failures. It reads
+ * each record in context and proposes remediations, and it files suggestions
+ * to improve the rules themselves. Its step runs as the DQ_REVIEWER agent, so
+ * its work builds a track record and can earn autonomy.
+ */
+export const DQ_REVIEWER_CODE = 'DQ_REVIEWER';
+export const DQ_REVIEW_WORKFLOW_CODE = 'DQ_REVIEW';
+
+const DQ_REVIEWER_READS = [
+  ...READ_TOOLS,
+  'search_entities',
+  'get_attribute_usage',
+  'analyze_attribute_values',
+  'list_dq_rules',
+  'preview_dq_rule',
+  'list_dq_rule_suggestions',
+];
+
+/** The changes the reviewer may propose: fixes to records, the client's own rules, and suggestions for shared ones. */
+export const DQ_REVIEWER_CHANGES = ['submit_manual_override', 'resolve_dq_exception', 'add_attribute_list_value', 'save_dq_rule', 'set_dq_rule_for_client', 'suggest_dq_rule_change'];
+
+/** What the setup on the data quality screen creates for a client that has no reviewer agent yet. */
+export const DQ_REVIEWER_AGENT = {
+  code: DQ_REVIEWER_CODE,
+  name: 'Data quality reviewer',
+  description: 'Reads records in context, proposes remediations from their history, their sources and related records, and suggests better data quality rules.',
+  charter: [
+    'You are the data quality reviewer for a private markets data platform. You care about data that is used: a value a compliance test, a calculation or a report reads matters more than one nothing reads, and you say which is which.',
+    'You never invent a value. A remediation rests on evidence you can name: the same attribute in an earlier period, another source that sent it, a related record (the fund of a position, the issuer of a security, the borrower of a loan), or the same attribute on comparable records. Say which, and how strong it is.',
+    'You rate confidence honestly. HIGH only when two independent things agree, such as a second source and the record\'s own history. Carrying a value forward from an earlier period is at most MEDIUM unless the attribute does not change over time.',
+    'You look past the single record. When many records fail the same way, the cause is usually upstream (a source, a mapping, a rule), and you say so rather than patching each record.',
+  ].join('\n\n'),
+  toolNames: [...DQ_REVIEWER_READS, ...DQ_REVIEWER_CHANGES],
+};
+
+const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the records this run covers, in context, and propose what would improve it.
+
+${SELECTION_RULE}
+
+The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
+
+For each record (work through at most the first 25; say how many you left):
+1. Run the data quality checks (get_data_quality_checks): the rules it fails, the required values it lacks, and the failures a person has accepted. Leave accepted failures alone.
+2. For each failing or missing value, find out how much it matters: get_attribute_usage on the attributes involved. Work on what a compliance rule, a calculation or a report reads first.
+3. Look for the right value, in this order, and keep what you find as evidence:
+   - What the sources say now (get_field_lineage): a second source that disagrees with the golden value is often the answer.
+   - The record's history (get_temporal_history): the value in earlier periods, and whether it changes over time. A value that never changes can be carried forward; a periodic figure cannot be copied from last period, though a figure far outside its usual range is a sign it is wrong.
+   - Related records (get_entity shows relationships): a position's fund, a security's issuer, a loan's borrower, a fund's manager often carry the value or bound it.
+   - Comparable records (query_data): the same attribute on records of the same type and grouping, to see whether a value is plausible.
+4. Propose the fix:
+   - A value you have established: submit_manual_override with that value, citing each source in the evidence.
+   - A value you can only estimate: the override with the value left out and asked for as a missing field, your estimate as the suggestion, and how you got it.
+   - A failure that is not a problem for this record: resolve_dq_exception with FALSE_POSITIVE only if an exception record exists; otherwise say so in the summary.
+
+Then look at the rules. Derive them from all of the data, not from the records in this run: analyze_attribute_values reads the attribute on every record of the type, with outliers, shapes, closed lists, moves since an earlier date (compareTo) and differences by group (groupBy). Look for:
+- A rule that fails many records the same way, where the data is right: too strict or written wrongly.
+- A problem no rule catches: a value far outside its usual range, a value off the shape nearly every other value has, a value outside the few the attribute ever takes, a date before another it must follow, a move between periods far larger than the attribute normally makes.
+- A rule guarding a value a compliance test or a report reads (get_attribute_usage), at LOW or MEDIUM severity, that should be higher.
+- An attribute of this client's own, which no shared rule can know about.
+Set every bound, list or shape from the profile, and say in the rationale how many records it covers and which it would fail. Try every expression with preview_dq_rule: it runs on every record when it can and says when it fell back to a sample. Check list_dq_rules and list_dq_rule_suggestions first, so you do not repeat a rule or a suggestion that is open or was declined.
+
+How to propose a rule depends on whose it is. list_dq_rules says each rule's scope:
+- The client's own rules (scope CLIENT), and new rules that only this client needs: save_dq_rule. A reviewer in this client approves it, and it takes effect for this client's records only.
+- A shared rule (scope SHARED) that does not suit this client: set_dq_rule_for_client to switch it off here, with the reason, and save_dq_rule for the client's own version, the second depending on the first.
+- A shared rule that is wrong for everyone, or a new rule every client would want: suggest_dq_rule_change. It goes to a tenant admin and changes nothing until they accept it.
+
+Write evidence and rationale for a business reader: name the record, the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, or a record id. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
+
+One proposed change per tool call. In your summary, say which records you looked at, what you fixed and how sure you are, what you could not fix and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
+
+const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: DQ_REVIEW_WORKFLOW_CODE,
+  name: 'Data quality review',
+  description:
+    'An agent reviews the records a run covers in context: their failing checks and missing values, where each value is used, their history, their sources and related records. It proposes remediations, and suggests new or better data quality rules for a tenant admin to accept. A person approves what is applied.',
+  inputExample: { filters: FILTERS_EXAMPLE, focus: 'Missing maturity dates on loans' },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'focus', label: 'What to look at', type: 'text', help: 'Optional. A rule, an attribute, or a question, such as "why are NAV dates late".' }] }),
+      selectRecords(220, 160),
+      {
+        id: 'review_data',
+        type: 'agent',
+        label: 'Review the data in context',
+        position: { x: 480, y: 160 },
+        config: {
+          agent: DQ_REVIEWER_CODE,
+          instructions: DQ_REVIEW_INSTRUCTIONS,
+          tools: DQ_REVIEWER_READS,
+          proposable: DQ_REVIEWER_CHANGES,
+          maxRounds: 40,
+          provider: 'claude',
+        },
+      },
+      {
+        id: 'review',
+        type: 'review',
+        label: 'Review remediations and rule suggestions',
+        position: { x: 760, y: 160 },
+        config: {
+          source: 'review_data',
+          title: 'Review data quality remediations and rule suggestions',
+          instructions: 'Approve the fixes you agree with and answer any question on a value. A rule suggestion you approve is filed for a tenant admin; it does not change the rule yet.',
+          skipWhenEmpty: true,
+        },
+      },
+      { id: 'apply', type: 'apply', label: 'Apply approved changes', position: { x: 1020, y: 100 }, config: { review: 'review' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1260, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e1', from: 'select', to: 'review_data' },
+      { id: 'e2', from: 'review_data', to: 'review' },
+      { id: 'e3', from: 'review', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'review', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     code: 'DATA_CLEANUP',
@@ -1224,4 +1347,5 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
       edges: [{ id: 'e1', from: 'start', to: 'end' }],
     },
   },
+  DQ_REVIEW_TEMPLATE,
 ];
