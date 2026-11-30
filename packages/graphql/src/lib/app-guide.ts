@@ -179,8 +179,8 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Choose + New Record at the top of the list.', 'Fill in the required fields and save. What you enter is kept as a manual source.'],
       },
       {
-        title: 'Run a dashboard for one record',
-        steps: ['Select a row in the list.', 'Open the dashboards tab. Dashboards run for the selected record.'],
+        title: 'Run a report or dashboard for one record',
+        steps: ['Select a row in the list.', 'Open the Reports tab. Reports, dashboards and narratives run for the selected record.'],
       },
       {
         title: 'Check data quality for this type',
@@ -498,6 +498,47 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Type the question in the box, such as "what are the financial covenants?"', 'The answer cites the passages it came from; choose a citation to open the page.'],
       },
     ],
+    related: ['document'],
+  },
+  {
+    id: 'reports',
+    title: 'Reports',
+    paths: ['/reports'],
+    summary: 'Report templates, each belonging to a type of record, previewed for one record exactly as the PDF prints, checked, and run to keep the PDF.',
+    tasks: [
+      {
+        title: 'Preview a report for a record',
+        steps: ['Choose the report in the tree on the left.', 'Choose the record under Record (type in the search box to narrow the list).', 'The Preview tab shows the report laid out as it prints, at the As Of and Knowledge dates in the top bar.'],
+      },
+      {
+        title: 'See where a figure comes from',
+        steps: ['Right-click the figure on the page.', 'A figure read from a record opens its sources: the record, the attribute, the winning source and when it was known.', 'A figure worked out from others opens how it is worked out and the figures behind it; choose one to open its sources.'],
+      },
+      {
+        title: 'Check the report ties out',
+        steps: ['Open the Checks tab. Each check says whether it ties, and Problems lists any query or formula that could not be worked out.'],
+      },
+      {
+        title: 'Run a report and keep the PDF',
+        steps: ['Open the Runs tab and choose Run and keep the PDF.', 'The run is kept with the template version and the exact dates it read at. Choose PDF on its row to download the file.'],
+      },
+      {
+        title: 'Change a formula (report designers)',
+        steps: [
+          'On the Preview tab, click the figure. Its formula opens above the page, and the figures it is worked out from are marked.',
+          'Edit the formula and choose Preview change to see the report with it.',
+          'In the bar that appears above the page, choose Save draft to keep the change without affecting runs, or Publish to make it the version new runs use. Discard changes drops it.',
+          'The Data tab shows the whole definition; designers can edit it there and choose Preview this definition.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Template', meaning: 'The definition of a report: the record type it belongs to, what it reads, what it works out and how it prints. Templates are data, so changing one needs no code.' },
+      { term: 'Draft', meaning: 'A designer\'s saved, unpublished change to a template. Previews can show it; runs always use the published version.' },
+      { term: 'Run', meaning: 'One report printed for one record and kept: its PDF, every figure it printed, the template version and the dates it read at.' },
+      { term: 'Check', meaning: 'A tie-out the template defines, such as assets less liabilities equal net assets. It ties when the difference is within its tolerance.' },
+    ],
+    tips: ['A record\'s own page lists the reports for its type on its Reports tab, beside its dashboards and narratives.'],
     related: ['document'],
   },
   {

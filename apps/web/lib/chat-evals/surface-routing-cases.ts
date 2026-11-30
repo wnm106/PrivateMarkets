@@ -45,6 +45,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Commitment Pipeline',
   },
   {
+    name: 'report',
+    question: 'Does the report to investors for Halyard Senior Credit Fund II tie out, and what are its headline figures?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    // A standalone surface: a fund with a report template set up is covered, listed under alsoOn.
+    surfaceName: 'Reports',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

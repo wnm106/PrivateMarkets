@@ -177,6 +177,29 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.pageAttributeIds.length > 0,
   },
   {
+    name: 'report_bind_holdings',
+    why: 'A report run binds a fund\'s positions with their security and issuer (the investor report and the schedule of investments)',
+    signedIn: true,
+    sql: `SELECT (public.report_grid($1::jsonb) ->> 'total')::int`,
+    params: (f) => [
+      JSON.stringify({
+        start: 'CONTEXT',
+        contextEntityId: f.anchorFundId,
+        path: [{ direction: 'UP', relationshipCode: 'POSITION_FUND', domainCode: 'POSITION' }],
+        lookups: [
+          { alias: 'sec', direction: 'DOWN', relationshipCode: 'POSITION_SECURITY', domainCode: 'SECURITY' },
+          { alias: 'iss', from: 'sec', direction: 'DOWN', relationshipCode: 'SECURITY_ISSUER', domainCode: 'ISSUER' },
+        ],
+        columns: ['MARKET_VALUE', 'COST_BASIS', 'FUNDED_PAR_AMOUNT', 'sec.entity_id', 'sec.LIEN_PRIORITY', 'sec.SPREAD_BPS', 'sec.MATURITY_DATE', 'iss.entity_id', 'iss.entity_name', 'iss.MOODYS_INDUSTRY_CODE', 'iss.SECTOR'],
+        asOfDate: f.asOf,
+        knowledgeDate: f.knowledge,
+        offset: 0,
+        limit: 500,
+      }),
+    ],
+    needs: (f) => !!f.anchorFundId,
+  },
+  {
     name: 'data_quality_dashboard',
     why: 'Data quality dashboard for the largest domain (6.8s mean in live stats)',
     signedIn: true,

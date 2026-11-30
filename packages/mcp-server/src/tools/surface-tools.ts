@@ -28,6 +28,8 @@ import {
   CLIENT_TAB_INFO as OCIO_TAB_INFO,
   PIPELINE_TAB_INFO as OCIO_PIPELINE_TAB_INFO,
 } from '../../../../surfaces/ocio/src/lib/publish';
+import { previewReport } from '@tapestrai/graphql/src/lib/report-service';
+import { REPORT_TAB_INFO, reportTabs } from '@tapestrai/graphql/src/lib/report-tabs';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -174,6 +176,65 @@ registerReadableSurface(ocioPipelineManifest.code, {
     if (loaded.error || !loaded.data) throw new Error(loaded.error || 'The OCIO book came back empty.');
     const asOf = parseDay(host.asOfDate) ?? new Date();
     return buildOcioPipelineTabs({ data: loaded.data, asOf, openDeal: null });
+  },
+});
+
+/**
+ * Reports (apps/web/app/reports), a standalone surface: it covers a record when a report
+ * template is set up for the record's type. Its tabs are built by the page's own builder
+ * (report-tabs.ts) from the same server preview the page draws, for the first of the
+ * record's templates by name, at the caller's dates. Reading it binds the report's queries
+ * as the caller; it writes nothing and keeps no run.
+ */
+registerReadableSurface('REPORTS', {
+  name: 'Reports',
+  tabs: REPORT_TAB_INFO,
+  covers: async (supabase, entityId) => {
+    const record = (await loadEntities(supabase, [entityId]))[0];
+    if (!record) return false;
+    const { data } = await supabase
+      .from('report_templates')
+      .select('id')
+      .eq('is_active', true)
+      .or(`domain_code.eq.${record.domain_code},exposed_domains.cs.{${record.domain_code}}`)
+      .limit(1);
+    return (data?.length ?? 0) > 0;
+  },
+  read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+    const record = (await loadEntities(supabase, [entityId]))[0];
+    if (!record) return reportTabs(null, null);
+    const { data: templates } = await supabase
+      .from('report_templates')
+      .select('id, template_name')
+      .eq('is_active', true)
+      .or(`domain_code.eq.${record.domain_code},exposed_domains.cs.{${record.domain_code}}`)
+      .order('template_name')
+      .limit(1);
+    const template = templates?.[0];
+    if (!template) return reportTabs(null, null);
+    const day = (asOfDate ?? new Date().toISOString()).slice(0, 10);
+    const [preview, runs] = await Promise.all([
+      previewReport(supabase, { templateId: template.id, entityId, asOfDate: day, knowledgeDate: knowledgeDate ?? null }),
+      supabase
+        .from('report_runs')
+        .select('created_at, created_by_label, as_of_date, knowledge_at, status, page_count, figure_count, template_version, checks')
+        .eq('template_id', template.id)
+        .eq('entity_id', entityId)
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
+    const runRows = (runs.data ?? []).map((r: any) => ({
+      createdAt: r.created_at,
+      createdByLabel: r.created_by_label,
+      asOfDate: r.as_of_date,
+      knowledgeAt: r.knowledge_at,
+      status: r.status,
+      pageCount: r.page_count,
+      figureCount: r.figure_count,
+      templateVersion: r.template_version,
+      checks: r.checks ?? [],
+    }));
+    return reportTabs(preview, runRows);
   },
 });
 

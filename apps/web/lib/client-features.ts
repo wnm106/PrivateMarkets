@@ -35,6 +35,7 @@ export const TOOL_FEATURES: readonly ToolFeature[] = [
   { href: '/intersections', label: 'Composite Entities', icon: 'nodes', place: 'tools', description: 'Records made of two or more others.' },
   { href: '/imports', label: 'Load data', icon: 'download', place: 'tools', description: 'Files received and loaded.' },
   { href: '/documents', label: 'Documents', icon: 'layers', place: 'tools', description: 'The document library.' },
+  { href: '/reports', label: 'Reports', icon: 'chart', place: 'tools', description: 'Report templates, previewed for a record and run to keep the PDF.' },
   { href: '/assistant', label: 'Assistant', icon: 'list', place: 'tools', description: 'What you follow and when you get a brief.' },
   { href: '/workflows', label: 'Workflows', icon: 'nodes', place: 'tools', description: 'Run workflows and review what they propose.' },
 ];

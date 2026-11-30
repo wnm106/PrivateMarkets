@@ -42,6 +42,7 @@ import { excelResolvers } from './excel';
 import { viewResolvers } from './views';
 import { certificationResolvers } from './certification';
 import { clientCatalogResolvers } from './client-catalog';
+import { reportTemplateResolvers } from './report-templates';
 
 export const resolvers = {
   Query: {
@@ -102,6 +103,7 @@ export const resolvers = {
     ...viewResolvers.Query,
     ...certificationResolvers.Query,
     ...clientCatalogResolvers.Query,
+    ...reportTemplateResolvers.Query,
   },
   
   Certification: certificationResolvers.Certification,
@@ -153,6 +155,7 @@ export const resolvers = {
     ...viewResolvers.Mutation,
     ...certificationResolvers.Mutation,
     ...clientCatalogResolvers.Mutation,
+    ...reportTemplateResolvers.Mutation,
   },
   
   Subscription: {},

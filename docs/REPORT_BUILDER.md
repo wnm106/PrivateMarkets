@@ -1,6 +1,6 @@
 # Report builder: design plan
 
-Status: design agreed, 2026-11-30. The eight decisions are recorded under Decisions at the end. Phase 0 (the spike) is partly done; Phase 1 has not started.
+Status: design agreed, 2026-11-30. The eight decisions are recorded under Decisions at the end. Phase 0 (the spike) is partly done; Phase 1 is built on branch report-builder-phase1 (see "Phase 1 progress").
 
 A report is a pixel-perfect document (Word, PDF), deck (PowerPoint) or workbook (Excel) that belongs to an entity type, is read against one record of that type, and is previewed as a live surface: every figure answers right-click, every worked-out figure shows its formula, and a formula edited in the preview recalculates the report at once. The same definition runs for one record (a preview) or for every record in a population (a batch), and each run is kept exactly as it was produced.
 
@@ -47,9 +47,9 @@ Laid-out report (pages > boxes, positions in points, every run of text broken in
         +--> Excel writer (from the workbook model, not the page layout; see below)
 ```
 
-The layout step is pure TypeScript with no React and no browser, in a new package `packages/report-engine`. It runs the same in the browser (preview) and the worker (output), so the page you preview is the page that prints. Text is measured with the template's own font files through `fontkit` (the shaping library `pdfkit` uses), not with the browser's text engine. Fonts are files stored with the theme and embedded in every output; nothing is fetched at render time, because a missing font silently changes every line break (we have already seen Inter fall back on the dev server).
+The layout step is pure TypeScript with no React and no browser, in `packages/graphql/src/lib/report-engine/`. It lays a report out once, on the server, and the preview draws those same pages, so the page you preview is the page that prints. Text is measured with the template's own font files through `fontkit` (the shaping library `pdfkit` uses), not with the browser's text engine. Fonts are files stored with the theme and embedded in every output; nothing is fetched at render time, because a missing font silently changes every line break (we have already seen Inter fall back on the dev server).
 
-Why not lay out in headless Chromium and print? The Phase 0 spike measured both (`spikes/report-layout/FINDINGS.md`, 2026-11-30). With our own layout, Word and PowerPoint drew every line where we broke it, with every baseline within 0.08pt of ours. Chromium laying out by itself broke up to 4.3% of lines differently, put page breaks in different rows, and cannot write "(continued)" into a repeated caption. The layout is our own. Three rules came out of the spike and are part of the design:
+Why not lay out in headless Chromium and print? The Phase 0 spike measured both ([REPORT_BUILDER_SPIKE.md](REPORT_BUILDER_SPIKE.md), 2026-11-30). With our own layout, Word and PowerPoint drew every line where we broke it, with every baseline within 0.08pt of ours. Chromium laying out by itself broke up to 4.3% of lines differently, put page breaks in different rows, and cannot write "(continued)" into a repeated caption. The layout is our own. Three rules came out of the spike and are part of the design:
 
 - **Kerning and ligatures are off in every output**, and the engine measures without them. PowerPoint's defaults kern text of 12pt and larger unless the writer turns it off.
 - **Writers pass our line breaks and turn the application's own wrapping off.** Left to wrap by itself, PowerPoint re-broke 1.5% of lines.
@@ -195,7 +195,7 @@ Most clients arrive with a PowerPoint master, a Word letterhead and an Excel mod
 
 ### One record (preview and single runs)
 
-The preview binds, calculates and lays out in the browser from server-run queries, for speed. **Run** sends the same request to the worker (`report.render`), which produces the chosen outputs, stores them and records the run. A single run finishes in seconds; the browser follows its progress.
+The preview is bound, calculated and laid out on the server, and the browser draws the pages it gets back. Laying out the 4-page investor report takes about 130 ms, so a designer's formula edit comes back in well under a second. The browser never measures text, so it needs no font files and cannot break a line differently. **Run** sends the same request to the worker (`report.render`), which produces the chosen outputs, stores them and records the run. A single run finishes in seconds; the browser follows its progress.
 
 ### A population (batch runs)
 
@@ -288,8 +288,11 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 
 | Part | Where |
 |---|---|
-| Definition types, validation, bind plan, formula graph, layout, story builder | `packages/report-engine/src` (pure, tested, used by web and worker) |
-| Writers | `packages/report-engine/src/writers/{pdf,pptx,docx,xlsx}.ts` |
+| Engine: definition types and validation, formulas, bindings, checks, interpreter, layout, typesetter, theme, formats | `packages/graphql/src/lib/report-engine/` (pure, tested). It sits beside the narrative spec, not in a package of its own, because the GraphQL package calls it and it uses the expression library that lives there |
+| Formula text | `packages/graphql/src/lib/expression-text.ts`: the one parser, shared with calculated attributes; report formulas turn on dotted names and comparisons |
+| Writers | `report-engine/pdf.ts` now; `pptx.ts`, `docx.ts`, `xlsx.ts` in their phases. Node only, imported by path |
+| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same files, from `/api/reports/font/<weight>` |
+| Shipped templates | `report-engine/templates/*.json`: definitions are data; they reach the database as seed records |
 | Bind (queries for a subject or a slice of a population) | `packages/graphql/src/lib/report-bind.ts`, calling `data-query-engine` |
 | GraphQL | `packages/graphql/src/resolvers/reports.ts`, added to `typeDefs.ts` by hand (it is hand-edited) |
 | Jobs | `report.render`, `report.batch` in `job-types.ts` and the worker |
@@ -301,7 +304,7 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 
 | Phase | Delivers | Done when |
 |---|---|---|
-| 0. Spikes (2 weeks) | Layout engine versus Chromium on three real client reports; fontkit measurement matching PowerPoint and Word line breaks; `pptxgenjs` and `docx` fixed-position fidelity; LibreOffice comparison in the worker | A written decision on the layout engine, with page-image diffs. **Partly done** (`spikes/report-layout/FINDINGS.md`). Done so far:<br>- The engine decision.<br>- Fixed-position fidelity.<br>- Three example templates run on hosted data: an IC deck for 12 deals, an investor report, and a schedule of investments, with every figure bound and an interactive preview.<br>- Calibration checked on reports it wasn't fitted to.<br><br>Still open: client fonts and font embedding, native tables and charts, Excel, Office for Mac, writing on a Linux worker, inline fields one by one, and formula editing in the preview |
+| 0. Spikes (2 weeks) | Layout engine versus Chromium on three real client reports; fontkit measurement matching PowerPoint and Word line breaks; `pptxgenjs` and `docx` fixed-position fidelity; LibreOffice comparison in the worker | A written decision on the layout engine, with page-image diffs. **Partly done** ([REPORT_BUILDER_SPIKE.md](REPORT_BUILDER_SPIKE.md)). Done so far:<br>- The engine decision.<br>- Fixed-position fidelity.<br>- Three example templates run on hosted data: an IC deck for 12 deals, an investor report, and a schedule of investments, with every figure bound and an interactive preview.<br>- Calibration checked on reports it wasn't fitted to.<br><br>Still open: client fonts and font embedding, native tables and charts, Excel, Office for Mac, writing on a Linux worker, inline fields one by one, and formula editing in the preview |
 | 1. Document to PDF, interactive | The shared layer dashboards also use: definition, bind with nested repeats, bindings, the formula graph, checks. Then document layout with flowing tables and page masters, the PDF writer, a preview with right-click, a formula bar for designers and drill-down, and single runs stored with the figure ledger | A real quarterly fund report previews against any fund, every value answers right-click, and the PDF matches the preview |
 | 1b. Dashboards on the shared layer | Dashboards as surfaces built from the same queries, bindings and formulas, with scrolling sections, filters, sorting and drill; "Make a report from this dashboard" with its "Left out or changed" list; existing HTML dashboards rebuilt one at a time | A dashboard's every value answers right-click, and a report made from it shows the same figures |
 | 2. Decks | Slide canvas, continuation slides, slide master import, native charts, PowerPoint writer | "Three slides per deal" and a position table over continuation slides, matching the PDF |
@@ -310,6 +313,35 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 | 5. Word | Fixed and flow writers, letterhead import | A Word file matching the PDF (fixed) and one a person can edit (flow) |
 | 6. Review and distribution | Statuses, workflow steps, section sign-off, portal, email, bursting, watermarks, schedules | An LP statement run sent to each investor through the portal, approved first |
 | 7. Comparisons and overrides | Run-to-run compare and redline, overrides with audit, rounding to totals | Changes since last quarter shown on the page |
+
+### Phase 1 progress
+
+Branch `report-builder-phase1`, 2026-11-30. Phase 1 is built and running against the hosted database.
+
+| Part | Where | State |
+|---|---|---|
+| Engine: definitions as data, validation, formulas through the shared parser and the expression library, bindings, checks, conditions, repeats with per-row queries, document layout, PDF | `packages/graphql/src/lib/report-engine/` | Done; 16 tests |
+| One formula parser for calculated attributes and reports | `packages/graphql/src/lib/expression-text.ts` | Done; the web editor's tests pass unchanged |
+| Bind on the server as the caller, through `report_grid`, with exact As Of and knowledge instants | `packages/graphql/src/lib/report-bind.ts` | Done. Per-row queries run once per parent row, six at a time; one batched read for all rows is Phase 3 |
+| Tables, row security, `report.design`, the private `reports` bucket, `publish_report_template` | `supabase/migrations/20261130170000_report_builder.sql` | Applied to hosted 2026-11-30 and recorded in the migration history |
+| The shipped template as seed, written from the JSON with a drift test | `supabase/seed/report_templates.sql`, `report-engine/template-seed.ts` | Applied; hosted is at version 3, the same definition as the repo |
+| Preview and run, laid out on the server (fonts and pdfkit stay out of the Workers schema) | `apps/web/app/api/reports/route.ts`, `packages/graphql/src/lib/report-service.ts` | Done |
+| Templates, drafts, publishing, runs, file links | GraphQL `reportTemplates`, `reportTemplate`, `reportRuns`, `reportRunFileUrl`, `saveReportDraft`, `discardReportDraft`, `publishReportTemplate` | Done |
+| The Reports area: tree of type and template, record picker, Preview, Data, Checks and Runs tabs; URL holds template, record and tab | `apps/web/app/reports/page.tsx`, `components/reports/` | Done |
+| Right-click on every figure opens the app's own sources panel; designers click a figure to edit its formula, preview, save a draft and publish | `ReportCanvas.tsx`, `ReportWorkspace.tsx` | Done |
+| The record page's tab, renamed Reports, lists report templates beside dashboards and narratives | `components/reporting/EntityReports.tsx` | Done |
+| Page guide, published tabs, readable off the page, eval case, perf case | `app-guide.ts`, `report-tabs.ts`, `surface-tools.ts`, `surface-routing-cases.ts`, `scripts/perf/cases.ts` | Done |
+
+What was checked live, on the branch's dev server, signed in:
+- A preview, a right-click on a worked-out figure, a formula edit previewed and discarded, a run kept with its 25 figures, and the PDF downloaded from its signed link.
+- The template published twice through the app (versions 2 and 3).
+- The acceptance script on every tab at 1440x900 and 1920x1080. The script now also checks figures drawn as SVG text on report pages (`svg[data-figures]`).
+
+Every layout check passes. "The tab shows data" fails on Preview, Checks and Runs, for a reason in the data: the pane was in support mode on Harbor Lite, whose funds carry no market values or NAV statements, so the report prints n/a and quiet lines there. The figures themselves were checked against real data off-screen: for Halyard Senior Credit Fund II, every figure matches the example template and all three statements tie. Re-run the acceptance script on a BILL_MCMahON fund when the pane is not in support mode.
+
+Not done in Phase 1:
+- `npm run eval:surfaces` needs an eval token, so the new case has not been run.
+- The perf case is measured (about 175 buffers, 30 ms), but not in the baseline: recording one case rewrites the whole file's dates. It goes in at the next full re-record.
 
 Each phase meets the house checklists before it is finished: tabs published and readable, guides written, acceptance run at 1440x900 and 1920x1080, `npm run guard`, `npm run perf -- --pending` for any database change.
 

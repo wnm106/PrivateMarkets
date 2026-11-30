@@ -38,7 +38,9 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
   for (var node = walker.nextNode(); node; node = walker.nextNode()) {
     var parent = node.parentElement;
     if (!parent || !visible(parent) || figures.indexOf(parent) >= 0) continue;
-    if (parent.closest('th, label, option, h1, h2, h3, h4, legend, caption, svg, style, script, [role=tab], ' + HOUSE_CONTROL)) continue;
+    // A chart's SVG is skipped, but a page that draws its figures as SVG text (a report page, marked
+    // data-figures) is checked like HTML: every number in it must answer right-click.
+    if (!parent.closest('svg[data-figures]') && parent.closest('th, label, option, h1, h2, h3, h4, legend, caption, svg, style, script, [role=tab], ' + HOUSE_CONTROL)) continue;
     var own = Array.prototype.filter.call(parent.childNodes, function (child) { return child.nodeType === 3; })
       .map(function (child) { return child.nodeValue; }).join('').replace(/\s+/g, ' ').trim();
     if (FIGURE.test(own) && !YEAR.test(own)) figures.push(parent);

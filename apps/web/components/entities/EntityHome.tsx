@@ -57,12 +57,12 @@ export function EntityHome({
   // The grid waits for the parent columns so it loads once, with them. If they are slow it
   // goes ahead without them and loads again when they arrive.
   const parentsReady = parents?.domainCode === domainCode || parentWaitOver === domainCode;
-  // With a record chosen, EntityReports publishes the Dashboards tab. Without one the
+  // With a record chosen, EntityReports publishes the Reports tab. Without one the
   // tab shows only a prompt, and says so (docs/SURFACE_TABS.md).
   usePublishTab('dashboards', selected ? null : {
-    label: 'Dashboards',
-    purpose: 'The dashboards and narratives defined for this type of record, run for the record being viewed.',
-    data: { note: 'No record is chosen. Dashboards and narratives run for one record: choose one on the Records tab.' },
+    label: 'Reports',
+    purpose: 'The reports, dashboards and narratives defined for this type of record, run for the record being viewed.',
+    data: { note: 'No record is chosen. Reports, dashboards and narratives run for one record: choose one on the Records tab.' },
   });
 
   useEffect(() => {
@@ -122,7 +122,7 @@ export function EntityHome({
             Views
           </button>
           <button type="button" role="tab" aria-selected={tab === 'dashboards'} className={`xp-tab ${tab === 'dashboards' ? 'active' : ''}`} onClick={() => setTab('dashboards')}>
-            Dashboards
+            Reports
           </button>
           <button type="button" role="tab" aria-selected={tab === 'quality'} className={`xp-tab ${tab === 'quality' ? 'active' : ''}`} onClick={() => setTab('quality')}>
             Data Quality
@@ -139,7 +139,7 @@ export function EntityHome({
               <Link href={`/${domainKey}/${selected.id}`}>Open record</Link>
             </>
           ) : (
-            <span>Select a row. Dashboards use that record.</span>
+            <span>Select a row. Reports use that record.</span>
           )}
         </div>
       </div>

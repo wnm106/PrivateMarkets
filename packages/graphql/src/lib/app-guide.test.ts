@@ -18,6 +18,7 @@ describe('guideForPath', () => {
     ['/fund-rec/f1', 'fund-rec'],
     ['/imports', 'load-data'],
     ['/documents', 'documents'],
+    ['/reports', 'reports'],
     ['/documents/x', 'document'],
     ['/workflows', 'workflows'],
     ['/workflows/runs/r1', 'workflow-run'],

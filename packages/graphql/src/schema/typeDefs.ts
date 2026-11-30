@@ -60,6 +60,51 @@ type MutationError {
   code: String!
 }
 
+# A report template: a definition the report engine interprets (docs/REPORT_BUILDER.md).
+type ReportTemplate {
+  id: ID!
+  code: String!
+  name: String!
+  description: String
+  domainCode: String!
+  exposedDomains: [String!]!
+  canvas: String!
+  version: Int!
+  definition: JSON!
+  draft: JSON
+  draftUpdatedAt: DateTime
+  isActive: Boolean!
+  isShared: Boolean!
+  canDesign: Boolean!
+  updatedAt: DateTime
+}
+
+type ReportTemplateResult {
+  template: ReportTemplate
+  errors: [MutationError!]!
+}
+
+# One run of a report template for one record, kept with the dates it read at.
+type ReportRun {
+  id: ID!
+  templateId: ID!
+  templateVersion: Int!
+  engineVersion: String!
+  entityId: ID!
+  asOfDate: Date!
+  knowledgeAt: DateTime!
+  status: String!
+  pageCount: Int
+  figureCount: Int
+  checks: JSON!
+  problems: JSON!
+  hasFile: Boolean!
+  fileBytes: Int
+  errorMessage: String
+  createdAt: DateTime!
+  createdByLabel: String
+}
+
 # Temporal Types
 type TemporalValue {
   value: String
@@ -4672,6 +4717,11 @@ type Query {
   narrativeRuns(narrativeId: ID!, entityId: ID, first: Int, statuses: [String!]): [NarrativeRun!]!
   narrativeRun(id: ID!): NarrativeRun
   runDataQueries(queries: JSON!, entityId: ID, entityCode: String, params: JSON, asOfDate: String, knowledgeDate: String): DataQueryResponse!
+  # Report templates (docs/REPORT_BUILDER.md). Previews and runs are laid out by the app's /api/reports route.
+  reportTemplates(domainCode: String, includeInactive: Boolean): [ReportTemplate!]!
+  reportTemplate(id: ID, code: String): ReportTemplate
+  reportRuns(templateId: ID, entityId: ID, first: Int): [ReportRun!]!
+  reportRunFileUrl(runId: ID!): String
   gridQuery(input: GridQueryInput!): GridResult!
   # Views: saved data tables for an entity type
   entityViews(domainCode: String!): [EntityView!]!
@@ -4903,6 +4953,9 @@ type Mutation {
   updateNarrative(id: ID!, input: UpdateNarrativeInput!): UpdateNarrativeResult!
   deleteNarrative(id: ID!): DeleteNarrativeResult!
   publishNarrativeRun(id: ID!, label: String): NarrativeRun!
+  saveReportDraft(templateId: ID!, definition: JSON!): ReportTemplateResult!
+  discardReportDraft(templateId: ID!): ReportTemplateResult!
+  publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!
   unpublishNarrativeRun(id: ID!): NarrativeRun!
 
   openReconciliationRun(input: OpenReconciliationRunInput!): ReconciliationRunResult!
