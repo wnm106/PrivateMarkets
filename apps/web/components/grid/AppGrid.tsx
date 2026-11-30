@@ -20,6 +20,7 @@ import {
   type RowClickedEvent,
   type RowDoubleClickedEvent,
   type RowHeightParams,
+  type RowSelectionOptions,
   type SortChangedEvent,
 } from 'ag-grid-community';
 import { ColumnLikeFilter } from '@/components/grid/ColumnLikeFilter';
@@ -151,6 +152,11 @@ export interface AppGridProps<T> {
   /** Replaces named total functions such as sum. Read once, when the grid is made. */
   aggFuncs?: IAggFuncs<T>;
   pinnedTopRowData?: T[];
+  pinnedBottomRowData?: T[];
+  /** Rows a person can tick. Pass a constant, not a new object each render. */
+  rowSelection?: RowSelectionOptions<T>;
+  /** The ticked rows, after each change. */
+  onSelectionChanged?: (rows: T[]) => void;
   isFullWidthRow?: IsFullWidthRow<T>;
   fullWidthCellRenderer?: any;
   /** Keep full-width rows at the grid width so they do not stretch with the columns. */
@@ -201,6 +207,9 @@ export function AppGrid<T>({
   autoGroupColumnDef,
   aggFuncs,
   pinnedTopRowData,
+  pinnedBottomRowData,
+  rowSelection,
+  onSelectionChanged,
   isFullWidthRow,
   fullWidthCellRenderer,
   embedFullWidthRows,
@@ -307,6 +316,9 @@ export function AppGrid<T>({
         singleClickEdit={singleClickEdit}
         getRowClass={getRowClass}
         pinnedTopRowData={pinnedTopRowData}
+        pinnedBottomRowData={pinnedBottomRowData}
+        {...(rowSelection ? { rowSelection } : {})}
+        onSelectionChanged={onSelectionChanged ? (event) => onSelectionChanged(event.api.getSelectedRows()) : undefined}
         isFullWidthRow={isFullWidthRow}
         fullWidthCellRenderer={fullWidthCellRenderer}
         embedFullWidthRows={embedFullWidthRows}

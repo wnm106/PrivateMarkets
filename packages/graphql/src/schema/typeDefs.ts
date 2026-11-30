@@ -6091,7 +6091,8 @@ type EntityView {
   domainCode: String!
   viewName: String!
   description: String
-  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label? }]
+  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label?, pinned?, group?, aggregate? }]
+  # A column with group or aggregate makes the view a summary.
   columns: JSON!
   # [{ alias, direction: UP|DOWN, relationshipCode?, domainCode?, from?, label? }]
   lookups: JSON!
@@ -6175,6 +6176,12 @@ input GridQueryInput {
   filters: JSON
   # Population filter: condition rows as the condition builder sends them. Only records they select are read.
   populationConditions: JSON
+  # Further sets of condition rows; a record must match every set.
+  alsoPopulations: JSON
+  # [{ fields, keys }]: a record must match one key of every entry. Null matches blank.
+  keyFilters: JSON
+  # Totals count each record's values once and carry record counts, group keys and a grand total.
+  recordTotals: Boolean
   columns: [String!]
   sort: JSON
   groupBy: [String!]

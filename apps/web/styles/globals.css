@@ -13415,7 +13415,7 @@ details.rb-step[open] { overflow: visible; }
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
 }
@@ -13600,7 +13600,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   background: none;
   padding-top: 0;
   padding-bottom: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-4);
 }
@@ -13656,7 +13656,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .entity-views-node:hover { background: var(--bg-alt); }
 .entity-views-node.active { background: var(--accent-light); font-weight: 600; }
 .entity-views-node-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
   background: var(--bg-alt);
   border-radius: 8px;
@@ -13671,6 +13671,23 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   font-size: 12.5px;
 }
 .entity-views-attr-list label { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+/* A summary view's columns also say how they summarize, and can be totalled twice. */
+.entity-views-panes.summary { grid-template-columns: minmax(150px, 180px) minmax(190px, 0.5fr) minmax(660px, 2.4fr); }
+.entity-views-col.summary { grid-template-columns: 20px minmax(0, 1fr) 148px minmax(0, 0.9fr) 108px 56px 68px 22px; }
+.entity-views-col-adds { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+@media (max-width: 720px) {
+  .entity-views-panes.summary { grid-template-columns: 1fr; }
+}
+.entity-views-order,
+.entity-views-open,
+.entity-views-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.entity-views-order-title { font-weight: 600; }
+.entity-views-order-item { display: inline-flex; align-items: center; gap: 4px; }
+.entity-views-open { min-height: 28px; }
+.entity-views-chosen { font-weight: 600; color: var(--ink); }
+.entity-views-open .entity-views-picker { font-size: 12px; white-space: nowrap; }
+.entity-views-trail-path { font-weight: 600; color: var(--ink); }
+.entity-views-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-alt); color: var(--ink-2); }
 @media (max-width: 720px) {
   .entity-views-panes { grid-template-columns: 1fr; }
 }

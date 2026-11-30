@@ -239,6 +239,12 @@ export interface GridRequest {
   filters?: Array<{ field: string; op: DataQueryOperator; value?: any }>;
   /** Rule-condition rows (snake_case); only records the matcher selects are read. */
   populationConditions?: Array<Record<string, unknown>>;
+  /** Further sets of condition rows, each of which a record must also match. */
+  alsoPopulations?: Array<Array<Record<string, unknown>>>;
+  /** A record is read when it matches one key of every entry; null matches blank. */
+  keyFilters?: Array<{ fields: string[]; keys: Array<Array<string | null>> }>;
+  /** Totals count each record's values once and carry record counts, group keys and a grand total. */
+  recordTotals?: boolean;
   columns?: string[];
   sort?: Array<{ field: string; dir?: 'asc' | 'desc' }>;
   groupBy?: string[];

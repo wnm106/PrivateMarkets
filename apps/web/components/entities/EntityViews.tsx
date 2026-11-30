@@ -33,11 +33,34 @@ import {
   type PopulationFilter,
 } from '@/lib/population-filters';
 import { ViewFilterPanel } from './ViewFilterPanel';
+import { ViewOrderEditor } from './ViewOrderEditor';
+import { RECORDS_TARGET, ViewSummaryTable, summaryCellText, type SummaryColumnView } from './ViewSummaryTable';
+import {
+  AGGREGATE_NAMES,
+  aggregatesFor,
+  applyDrills,
+  defaultSummaryChoice,
+  drillField,
+  drillSummary,
+  figureView,
+  recordsBehind,
+  summaryColumnInfo,
+  summaryHeading,
+  summaryRows,
+  summaryValues,
+  toRecords,
+  toSummary,
+  type SummaryRow,
+  type ViewDrill,
+} from '@/lib/view-summary';
 import {
   DELETE_ENTITY_VIEW_MUTATION,
   ENTITY_VIEWS_QUERY,
   GOLDEN,
+  RECORD_COUNT,
   SAVE_ENTITY_VIEW_MUTATION,
+  isSummaryView,
+  viewColumnKey,
   columnAlias,
   columnCode,
   ensureLookup,
@@ -54,6 +77,7 @@ import {
   type EntityViewColumn,
   type EntityViewDraft,
   type RelatedEntity,
+  type ViewAggregate,
   type ViewCellRecord,
   type ViewRelationshipType,
 } from '@/lib/entity-views';
@@ -108,6 +132,33 @@ function formatValue(value: unknown, dataType?: string): string {
   return formatAttributeDisplay(text, { dataType }) || text;
 }
 
+/** The summary migration, named in the message a database without it gives. */
+const SUMMARY_NOT_SET_UP = 'Summary views are not set up on this database yet. Apply migration 20261201130000_grid_summaries.sql.';
+/** The most rows read to list the records behind one figure, and the most of them listed. */
+const FIGURE_ROWS = 2000;
+const FIGURE_LISTED = 100;
+
+/** A view opened from chosen summary rows. */
+interface TrailStep {
+  /** A saved view's id, or the records themselves. */
+  targetId: string;
+  records?: EntityViewDraft;
+  drill: ViewDrill;
+  /** The filter in use where the rows were chosen, restored on the way back. */
+  back: { filterId: string | null; working: ComplianceCondition[] | null };
+}
+
+/** The rows read for one view. */
+interface Loaded {
+  viewKey: string;
+  rows: Array<Record<string, unknown>>;
+  /** A list: how many rows matched. A summary: how many rows it has. */
+  matched: number;
+  /** A summary: its totals, and how many records they cover. */
+  totals: Record<string, unknown> | null;
+  covered: number;
+}
+
 /** A record with several related records has several rows; totals count its values once. */
 const VIEW_AGG_FUNCS = recordAggFuncs(viewCellOwner, (data, field) => numericValue(data?.[field]));
 
@@ -155,8 +206,12 @@ export function EntityViews({
   const [domainNames, setDomainNames] = useState<Record<string, string>>({});
   const [attrsByDomain, setAttrsByDomain] = useState<Record<string, Attr[]>>({});
 
-  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
-  const [matched, setMatched] = useState(0);
+  /** Views opened from summary rows, the latest last. Empty is the chosen view itself. */
+  const [trail, setTrail] = useState<TrailStep[]>([]);
+  /** Whether the view being edited is a summary, kept while it has no columns. */
+  const [summaryMode, setSummaryMode] = useState(false);
+
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
   const [gridError, setGridError] = useState<string | null>(null);
   // Bumped after a value is changed from the sources panel, so the table reads again.
@@ -235,6 +290,7 @@ export function EntityViews({
   useEffect(() => {
     setActiveFilterId(selected?.filterId ?? null);
     setWorking(null);
+    setTrail([]);
     // Only a different view resets the filter, not a re-read of the same one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
@@ -305,7 +361,13 @@ export function EntityViews({
     setActiveFilterId(null);
     setWorking(null);
   };
-  const shown: EntityViewDraft | null = draft || selected;
+  const step = trail.length ? trail[trail.length - 1] : null;
+  /** The view on screen: the chosen one, or the one opened from its rows. */
+  const opened: EntityViewDraft | null = step
+    ? step.records ?? views.find((view) => view.id === step.targetId) ?? null
+    : selected;
+  const shown: EntityViewDraft | null = draft || opened;
+  const drills = useMemo(() => trail.map((item) => item.drill), [trail]);
 
   // Attribute lists for this entity type and every related type the shown view reaches.
   const neededDomains = useMemo(() => {
@@ -366,7 +428,7 @@ export function EntityViews({
   const headerOf = useCallback((view: EntityViewDraft, column: EntityViewColumn) => {
     if (column.label) return column.label;
     const name = attrOf(view, column.field)?.attributeName || columnCode(column.field);
-    return column.source && column.source !== GOLDEN ? `${name} (${sourceName(column.source)})` : name;
+    return summaryHeading(column, column.source && column.source !== GOLDEN ? `${name} (${sourceName(column.source)})` : name);
   }, [attrOf, sourceName]);
 
   /** The column's attribute with the related record it comes from, for the builder and tooltips. */
@@ -378,40 +440,55 @@ export function EntityViews({
 
   // ---- rows ----
   // The table shows the saved view. While a view is edited the editor takes its place.
-  const gridView: EntityViewDraft | null = draft ? null : selected;
+  const gridView: EntityViewDraft | null = draft ? null : opened;
+  const summary = Boolean(gridView && isSummaryView(gridView));
+  // Rows belong to one view; another view never shows them while its own load.
+  const viewKey = gridView ? `${selectedId}|${trail.length}|${gridView.id}|${summary}` : '';
 
   const requestKey = gridView && gridView.columns.length
-    ? JSON.stringify(viewGridRequest(gridView, { asOfDate, knowledgeDate }, 10000, populationConditions))
+    ? JSON.stringify(applyDrills(viewGridRequest(gridView, { asOfDate, knowledgeDate }, 10000, populationConditions), drills))
     : '';
 
   useEffect(() => {
     if (!requestKey || !gridView) {
-      setRows([]);
-      setMatched(0);
+      setLoaded(null);
       setGridError(null);
       return;
     }
     let cancelled = false;
     setLoading(true);
     const view = gridView;
+    const key = viewKey;
     graphqlQuery<{ gridQuery: GridResultPayload }, { input: any }>(GRID_QUERY, { input: JSON.parse(requestKey) }, 'network-only')
       .then((res) => {
         if (cancelled) return;
-        if (res.error) {
-          setGridError(errorText(res.error));
-          setRows([]);
-          setMatched(0);
+        const data = res.data?.gridQuery;
+        // A database without the summary grid refuses the request, or answers it without totals.
+        const notSetUp = isSummaryView(view)
+          && (/cannot be grouped or totalled/i.test(errorText(res.error)) || Boolean(data && !data.summary));
+        if (res.error || !data || notSetUp) {
+          setGridError(notSetUp ? SUMMARY_NOT_SET_UP : errorText(res.error) || 'Could not read the view.');
+          setLoaded(null);
         } else {
           setGridError(null);
-          setRows(viewRows(res.data?.gridQuery.rows || [], view));
-          setMatched(res.data?.gridQuery.total || 0);
+          setLoaded({
+            viewKey: key,
+            rows: isSummaryView(view) ? summaryRows(data.rows || [], view) : viewRows(data.rows || [], view),
+            matched: data.total || 0,
+            totals: isSummaryView(view) ? summaryValues(data.summary || {}, view) : null,
+            covered: data.matched || 0,
+          });
         }
         setLoading(false);
       });
     return () => { cancelled = true; };
-    // gridView is captured through requestKey; its columns and lookups are all in the key.
+    // gridView is captured through requestKey and viewKey; its columns and lookups are all in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey, refreshKey]);
+  }, [requestKey, viewKey, refreshKey]);
+
+  const current = loaded && loaded.viewKey === viewKey ? loaded : null;
+  const rows = useMemo(() => current?.rows ?? [], [current]);
+  const matched = current?.matched ?? 0;
 
   // List attributes store a code; the grid shows the list's label for it.
   const listCodes = useMemo(() => (gridView?.columns || [])
@@ -426,8 +503,134 @@ export function EntityViews({
     return formatValue(value, attr?.dataType);
   }, [attrOf, listLabels]);
 
+  // ---- summary ----
+  const summaryColumns = useMemo<SummaryColumnView[]>(() => (gridView && isSummaryView(gridView)
+    ? gridView.columns.map((column) => ({
+      column,
+      heading: headerOf(gridView, column),
+      path: `${pathOf(gridView, column)} · ${sourceName(column.source)}`,
+      attr: attrOf(gridView, column.field),
+    }))
+    : []), [gridView, headerOf, pathOf, sourceName, attrOf]);
+
+  /** A summary value as text. Without a data type of its own it reads as its attribute does. */
+  const summaryFormat = useCallback((column: EntityViewColumn, value: unknown, dataType?: string) => {
+    if (!gridView) return cellText(value);
+    return dataType ? formatValue(value, dataType) : displayValue(gridView, column, value);
+  }, [gridView, displayValue]);
+
+  /** A summary row's group values in words. */
+  const rowWords = (row: SummaryRow) => summaryColumns
+    .filter((item) => item.column.group)
+    .map((item) => summaryCellText(item, row[viewColumnKey(item.column)], summaryFormat))
+    .join(' · ');
+
+  /** The drill that keeps the records of these rows of the view on screen. */
+  const drillOf = (view: EntityViewDraft, chosen: SummaryRow[] | null): ViewDrill => {
+    const groups = view.columns.filter((column) => column.group);
+    const named = chosen && groups.length ? chosen : [];
+    return {
+      from: view.viewName,
+      fields: named.length ? groups.map((column) => drillField(view, column, headerOf(view, column))) : [],
+      keys: named.map((row) => row.__keys),
+      rows: named.map(rowWords),
+      populationConditions: [],
+    };
+  };
+
+  /** Open a view narrowed to the chosen rows (null: every row), and to the filter in use here. */
+  const openRows = (targetId: string, chosen: SummaryRow[] | null) => {
+    if (!gridView) return;
+    const target = targetId === RECORDS_TARGET ? recordsBehind(gridView) : views.find((view) => view.id === targetId);
+    if (!target) return;
+    setTrail((items) => [...items, {
+      targetId,
+      ...(targetId === RECORDS_TARGET ? { records: target } : {}),
+      drill: { ...drillOf(gridView, chosen), populationConditions },
+      back: { filterId: activeFilterId, working },
+    }]);
+    setActiveFilterId(target.filterId ?? null);
+    setWorking(null);
+  };
+
+  const goBack = () => {
+    if (!step) return;
+    setTrail((items) => items.slice(0, -1));
+    setActiveFilterId(step.back.filterId);
+    setWorking(step.back.working);
+  };
+
+  /** Stop narrowing by one opening, staying on the view it led to. */
+  const removeDrill = (index: number) => setTrail((items) => items.map((item, i) => (i === index
+    ? { ...item, drill: { ...item.drill, fields: [], keys: [], rows: [], populationConditions: [] } }
+    : item)));
+
+  /** How a summary figure is worked out: the records behind it, each with the value it brought. */
+  const explainFigure = async (row: SummaryRow | null, column: EntityViewColumn | null, value: string) => {
+    const view = gridView;
+    if (!view) return;
+    const weightCode = column?.aggregate === 'weighted_avg' ? attrOf(view, column.field)?.weightAttributeCode : null;
+    const alias = column ? columnAlias(column.field) : null;
+    const weight = weightCode ? { field: alias ? `${alias}.${weightCode}` : weightCode } : null;
+    const base = figureView(view, column);
+    const figure = weight && !base.columns.some((item) => item.field === weight.field)
+      ? { ...base, columns: [...base.columns, weight] }
+      : base;
+    const narrowed = row ? [...drills, drillOf(view, [row])] : drills;
+    const request = applyDrills(viewGridRequest(figure, { asOfDate, knowledgeDate }, FIGURE_ROWS, populationConditions), narrowed);
+    const title = column ? headerOf(view, column) : 'Records';
+    const where = row && view.columns.some((item) => item.group) ? `in ${rowWords(row)}` : 'the view matches';
+    const res = await graphqlQuery<{ gridQuery: GridResultPayload }, { input: any }>(GRID_QUERY, { input: request }, 'network-only');
+    if (res.error || !res.data) {
+      inspect.openDerived({ title, value, formula: `The records behind this figure could not be read. ${errorText(res.error)}` });
+      return;
+    }
+    const attr = column ? attrOf(view, column.field) : undefined;
+    const field = column ? viewGridField(column) : 'entity_name';
+    const behind = new Map<string, Record<string, unknown>>();
+    for (const data of viewRows(res.data.gridQuery.rows || [], figure)) {
+      const owner = column ? viewCellOwner(data, field) : cellText(data.entity_id);
+      if (!owner || behind.has(owner)) continue;
+      if (column && !column.group && (data[field] == null || data[field] === '')) continue;
+      behind.set(owner, data);
+    }
+    const listed = [...behind.entries()].slice(0, FIGURE_LISTED).map(([owner, data]) => {
+      const related = alias ? (data[VIEW_ROW_RECORDS] as Record<string, ViewCellRecord> | undefined)?.[field] : undefined;
+      const name = related?.name || cellText(data.entity_name) || cellText(data.entity_code);
+      const text = column ? displayValue(figure, column, data[field]) : cellText(data.entity_code);
+      const sub = [
+        related ? cellText(data.entity_name) : '',
+        weight ? `${attrOf(figure, weight.field)?.attributeName || weightCode}: ${displayValue(figure, weight, data[weight.field]) || 'none'}` : '',
+      ].filter(Boolean).join(' · ');
+      return {
+        label: name,
+        ...(sub ? { sub } : {}),
+        value: text,
+        ...(column && !builtinCode(columnCode(column.field)) ? {
+          source: {
+            entityId: owner,
+            entityName: name,
+            attributeCode: columnCode(column.field),
+            attributeName: attr?.attributeName || columnCode(column.field),
+            dataType: attr?.dataType,
+            value: text,
+            domainCode: lookupOf(view, alias)?.domainCode || domainCode,
+            onChanged: () => setRefreshKey((key) => key + 1),
+          },
+        } : {}),
+      };
+    });
+    const count = behind.size.toLocaleString();
+    const what = !column ? `The number of records ${where}.`
+      : column.group ? `${title} shared by the records ${where}.`
+        : `${AGGREGATE_NAMES[column.aggregate as ViewAggregate]} of ${pathOf(view, column)} (${sourceName(column.source)}) over the records ${where}: ${count} ${behind.size === 1 ? 'value' : 'values'}, each counted once`
+          + `${weight ? `, weighted by ${attrOf(figure, weight.field)?.attributeName || weightCode}` : ''}.`;
+    const cut = res.data.gridQuery.total > FIGURE_ROWS ? ` Only the first ${FIGURE_ROWS.toLocaleString()} rows behind it are listed here.` : '';
+    inspect.openDerived({ title, value, formula: what + cut, rows: listed, more: Math.max(0, behind.size - listed.length) });
+  };
+
   const columnDefs = useMemo<ColDef<Record<string, unknown>>[]>(() => {
-    if (!gridView) return [];
+    if (!gridView || isSummaryView(gridView)) return [];
     return gridView.columns.map((column) => {
       const field = viewGridField(column);
       const attr = attrOf(gridView, column.field);
@@ -517,15 +720,27 @@ export function EntityViews({
   // The table has a row for each related record, so its rows can outnumber its records.
   const records = useMemo(() => new Set(rows.map((row) => row.entity_id)).size, [rows]);
 
+  /** A view's orderings in words, as its columns are headed. */
+  const orderWords = (view: EntityViewDraft) => view.sort.map((item) => {
+    const column = view.columns.find((other) => viewColumnKey(other) === item.field);
+    const label = column ? headerOf(view, column) : item.field === RECORD_COUNT ? 'Records' : item.field === 'entity_code' ? 'ID' : 'Name';
+    return `${label}, ${item.dir === 'desc' ? 'descending' : 'ascending'}`;
+  });
+
   // ---- assistant ----
   usePublishTab('views', {
     label: 'Views',
-    purpose: `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, and can read a named source instead of the golden value.`,
+    purpose: `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, and can read a named source instead of the golden value. A view lists records, or groups them and totals their attributes, in the order it names.`,
+    howToRead: 'In a summary view each row is one combination of the group by values and "(blank)" is a missing value. A record\'s values count once in a row and once in the totals; a record whose related records fall in two groups is in both rows, so rows can add to more than the total. A view opened from summary rows reads only the records of those rows.',
     data: viewsReady && (!gridView || !loading) ? {
       views: views.map((view) => view.viewName),
       open: shown ? (shown.viewName || 'Unsaved view') : null,
       editing: Boolean(draft),
-      columns: shown ? shown.columns.map((column) => ({ header: headerOf(shown, column), attribute: pathOf(shown, column), source: sourceName(column.source), lockedLeft: Boolean(column.pinned) })) : [],
+      tableType: shown && isSummaryView(shown) ? 'summary' : 'records',
+      openedFrom: drills.filter((drill) => drill.rows.length || drill.populationConditions.length)
+        .map((drill) => ({ view: drill.from, groupedBy: drill.fields.map((field) => field.label), rows: drill.rows.length ? drillSummary(drill, 10) : 'every row', filtered: Boolean(drill.populationConditions.length) })),
+      orderBy: shown ? orderWords(shown) : [],
+      columns: shown ? shown.columns.map((column) => ({ header: headerOf(shown, column), attribute: pathOf(shown, column), source: sourceName(column.source), lockedLeft: Boolean(column.pinned), ...(column.group ? { summarize: 'Group by' } : column.aggregate ? { summarize: AGGREGATE_NAMES[column.aggregate] } : {}) })) : [],
       filter: {
         saved: savedFilter?.filterName ?? null,
         certified: Boolean(savedFilter?.certifiedAt),
@@ -536,13 +751,21 @@ export function EntityViews({
       },
       matched,
       shown: rows.length,
-      records,
+      records: summary ? current?.covered ?? 0 : records,
       error:gridError || viewsError || null,
-      rows: gridView ? rows.slice(0, 60).map((row) => Object.fromEntries(
+      totals: summary && current?.totals ? Object.fromEntries([
+        ...summaryColumns.filter((item) => item.column.aggregate)
+          .map((item) => [item.heading, summaryCellText(item, current.totals![viewColumnKey(item.column)], summaryFormat) || null]),
+        ['Records', current.totals[RECORD_COUNT]],
+      ]) : null,
+      rows: !gridView ? [] : summary ? (rows as SummaryRow[]).slice(0, 60).map((row) => Object.fromEntries([
+        ...summaryColumns.map((item) => [item.heading, summaryCellText(item, row[viewColumnKey(item.column)], summaryFormat) || null]),
+        ['Records', row[RECORD_COUNT]],
+      ])) : rows.slice(0, 60).map((row) => Object.fromEntries(
         gridView.columns
           .map((column) => [headerOf(gridView, column), displayValue(gridView, column, row[viewGridField(column)]) || null])
           .filter(([, value]) => value !== null),
-      )) : [],
+      )),
     } : null,
   });
 
@@ -577,6 +800,8 @@ export function EntityViews({
     return view.columns.filter((column) => (columnAlias(column.field) || null) === (alias || null));
   }, [aliasFor]);
 
+  const infoOf = useCallback((view: EntityViewDraft, column: Pick<EntityViewColumn, 'field'>) => summaryColumnInfo(attrOf(view, column.field)), [attrOf]);
+
   const focusDomain = focus.length ? focus[focus.length - 1] : domainCode;
   const focusAttrs = useMemo(() => {
     const needle = attrSearch.trim().toLowerCase();
@@ -596,6 +821,30 @@ export function EntityViews({
     setAttrSearch('');
   };
 
+  const startEditing = (view: EntityViewDraft) => {
+    setDraft(view);
+    setSummaryMode(isSummaryView(view));
+    openEntity([]);
+    setSaveError(null);
+  };
+
+  /** A list of records, or groups of them with totals. */
+  const setTableType = (next: boolean) => {
+    if (!draft) return;
+    setSummaryMode(next);
+    setSaveError(null);
+    setDraft(next ? toSummary(draft, (column) => infoOf(draft, column)) : toRecords(draft));
+  };
+
+  /** The orderings that still name something the view has. */
+  const keptSort = (view: EntityViewDraft, columns: EntityViewColumn[]) => {
+    const keys = new Set([
+      ...columns.map(viewColumnKey),
+      ...(summaryMode ? [RECORD_COUNT] : ['entity_name', 'entity_code']),
+    ]);
+    return view.sort.filter((item) => keys.has(item.field));
+  };
+
   /** Tick an attribute of the focused entity on or off. Off removes it from every source. */
   const toggleAttribute = (code: string) => {
     if (!draft) return;
@@ -603,8 +852,7 @@ export function EntityViews({
       const alias = aliasFor(draft, focus);
       const field = alias ? `${alias}.${code}` : code;
       const columns = draft.columns.filter((column) => column.field !== field);
-      const keys = new Set(columns.map(viewGridField));
-      setDraft(pruneLookups({ ...draft, columns, sort: draft.sort.filter((item) => keys.has(item.field)) }));
+      setDraft(pruneLookups({ ...draft, columns, sort: keptSort(draft, columns) }));
       return;
     }
     let next = draft;
@@ -620,18 +868,44 @@ export function EntityViews({
     }
     const field = from ? `${from}.${code}` : code;
     setSaveError(null);
-    setDraft({ ...next, columns: [...next.columns, { field }] });
+    const column = summaryMode ? { field, ...defaultSummaryChoice({ field }, infoOf(next, { field })) } : { field };
+    setDraft({ ...next, columns: [...next.columns, column] });
   };
 
   /** The same attribute again, from the next source the view does not show yet. */
   const addSource = (index: number) => {
     if (!draft) return;
     const column = draft.columns[index];
-    const used = new Set(draft.columns.filter((item) => item.field === column.field).map((item) => item.source || GOLDEN));
+    const used = new Set(draft.columns
+      .filter((item) => item.field === column.field && item.aggregate === column.aggregate)
+      .map((item) => item.source || GOLDEN));
     const next = [GOLDEN, ...sources.map((source) => source.sourceCode)].find((code) => !used.has(code));
     if (!next) return;
     const columns = [...draft.columns];
-    columns.splice(index + 1, 0, { field: column.field, ...(next !== GOLDEN ? { source: next } : {}) });
+    columns.splice(index + 1, 0, {
+      field: column.field,
+      ...(next !== GOLDEN ? { source: next } : {}),
+      ...(column.group ? { group: true } : {}),
+      ...(column.aggregate ? { aggregate: column.aggregate } : {}),
+    });
+    update({ columns });
+  };
+
+  /** The totals this column could also take. */
+  const otherTotals = (view: EntityViewDraft, column: EntityViewColumn): ViewAggregate[] => {
+    const taken = new Set(view.columns.filter((item) => viewGridField(item) === viewGridField(column)).map((item) => item.aggregate));
+    const offered = builtinCode(columnCode(column.field)) ? ['count', 'count_distinct'] as ViewAggregate[] : aggregatesFor(infoOf(view, column));
+    return offered.filter((aggregate) => !taken.has(aggregate));
+  };
+
+  /** The same attribute again, totalled another way. */
+  const addTotal = (index: number) => {
+    if (!draft) return;
+    const column = draft.columns[index];
+    const aggregate = otherTotals(draft, column)[0];
+    if (!aggregate) return;
+    const columns = [...draft.columns];
+    columns.splice(index + 1, 0, { field: column.field, ...(column.source ? { source: column.source } : {}), aggregate });
     update({ columns });
   };
 
@@ -643,9 +917,14 @@ export function EntityViews({
       if (next.source === GOLDEN || next.source === '') delete next.source;
       if (next.label === '') delete next.label;
       if (!next.pinned) delete next.pinned;
+      if (!next.group) delete next.group;
+      if (!next.aggregate) delete next.aggregate;
       return next;
     });
-    update({ columns });
+    // An ordering follows its column when the source or the total changes.
+    const before = viewColumnKey(draft.columns[index]);
+    const after = viewColumnKey(columns[index]);
+    update({ columns, sort: draft.sort.map((item) => (item.field === before ? { ...item, field: after } : item)) });
   };
 
   /** Move a column so it sits before position `before` (0 to the number of columns). */
@@ -666,19 +945,14 @@ export function EntityViews({
 
   const removeColumn = (index: number) => {
     if (!draft) return;
-    const removed = viewGridField(draft.columns[index]);
-    setDraft(pruneLookups({
-      ...draft,
-      columns: draft.columns.filter((_, i) => i !== index),
-      sort: draft.sort.filter((item) => item.field !== removed),
-    }));
+    const columns = draft.columns.filter((_, i) => i !== index);
+    setDraft(pruneLookups({ ...draft, columns, sort: keptSort(draft, columns) }));
   };
 
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     setSaveError(null);
-    const keys = new Set(draft.columns.map(viewGridField));
     const res = await graphqlMutation<
       { saveEntityView: { view: EntityView | null; errors: Array<{ field: string; message: string }> } },
       { id: string | null; input: any }
@@ -690,7 +964,7 @@ export function EntityViews({
         description: draft.description || null,
         columns: draft.columns,
         lookups: pruneLookups(draft).lookups,
-        sort: draft.sort.filter((item) => keys.has(item.field)),
+        sort: keptSort(draft, draft.columns),
         filterId: draft.filterId || null,
         ...(draft.displayOrder != null ? { displayOrder: draft.displayOrder } : {}),
       },
@@ -729,8 +1003,16 @@ export function EntityViews({
     setSelectedId(rest[0]?.id ?? null);
   };
 
-  const sortField = shown?.sort?.[0]?.field || '';
-  const sortDir = shown?.sort?.[0]?.dir || 'asc';
+  /** What an edited view can be ordered by. */
+  const orderChoices = (view: EntityViewDraft) => {
+    const choices = view.columns.map((column) => ({ field: viewColumnKey(column), label: headerOf(view, column) }))
+      .filter((choice, index, all) => all.findIndex((other) => other.field === choice.field) === index);
+    if (summaryMode) return [...choices, { field: RECORD_COUNT, label: 'Records' }];
+    return choices.some((choice) => choice.field === 'entity_name') ? choices : [{ field: 'entity_name', label: 'Name' }, ...choices];
+  };
+
+  const narrowing = drills.map((drill, index) => ({ drill, index }))
+    .filter(({ drill }) => drill.rows.length || drill.populationConditions.length);
 
   return (
     <div className="entity-views">
@@ -749,15 +1031,15 @@ export function EntityViews({
             {views.map((view) => <option key={view.id} value={view.id}>{view.viewName}</option>)}
           </select>
         </label>
-        {!draft && (
+        {!draft && !step && (
           <>
-            <button type="button" className="btn btn-sm btn-primary" disabled={Boolean(viewsError) && !views.length && /migration/.test(viewsError || '')} onClick={() => { setDraft(emptyDraft(domainCode)); openEntity([]); setSaveError(null); }}>
+            <button type="button" className="btn btn-sm btn-primary" disabled={Boolean(viewsError) && !views.length && /migration/.test(viewsError || '')} onClick={() => startEditing(emptyDraft(domainCode))}>
               New view
             </button>
             {selected && (
               <>
-                <button type="button" className="btn btn-sm" onClick={() => { setDraft({ ...selected }); openEntity([]); setSaveError(null); }}>Edit</button>
-                <button type="button" className="btn btn-sm" onClick={() => setDraft({ ...selected, id: null, viewName: `${selected.viewName} copy` })}>Copy</button>
+                <button type="button" className="btn btn-sm" onClick={() => startEditing({ ...selected })}>Edit</button>
+                <button type="button" className="btn btn-sm" onClick={() => startEditing({ ...selected, id: null, viewName: `${selected.viewName} copy` })}>Copy</button>
                 <button type="button" className="btn btn-sm" onClick={() => { void remove(); }}>Delete</button>
               </>
             )}
@@ -765,13 +1047,32 @@ export function EntityViews({
         )}
         <div className="entity-views-count">
           {gridView ? <>Showing <strong>{loading ? '…' : rows.length.toLocaleString()}</strong> of {loading ? '…' : matched.toLocaleString()}</> : null}
-          {gridView && !loading && records < rows.length ? <> rows for <strong>{records.toLocaleString()}</strong> {records === 1 ? 'record' : 'records'}</> : null}
+          {gridView && summary && !loading && current ? <>{` rows from ${current.covered.toLocaleString()} ${current.covered === 1 ? 'record' : 'records'}`}</> : null}
+          {gridView && !summary && !loading && records < rows.length ? <> rows for <strong>{records.toLocaleString()}</strong> {records === 1 ? 'record' : 'records'}</> : null}
         </div>
       </div>
 
+      {!draft && step && (
+        <div className="entity-views-trail">
+          <button type="button" className="btn btn-sm" onClick={goBack}>Back</button>
+          <span className="entity-views-trail-path">
+            {[selected?.viewName, ...trail.map((item) => item.records?.viewName ?? views.find((view) => view.id === item.targetId)?.viewName)].filter(Boolean).join(' › ')}
+          </span>
+          {narrowing.map(({ drill, index }) => (
+            <span className="entity-views-chip" key={index}>
+              <span title={drill.rows.join('; ')}>
+                From {drill.from}: {drill.fields.length ? `${drill.fields.map((field) => field.label).join(' · ')} = ${drillSummary(drill)}` : 'every row'}
+                {drill.populationConditions.length ? ', with its filter' : ''}
+              </span>
+              <button type="button" className="entity-views-col-remove" onClick={() => removeDrill(index)} aria-label={`Stop filtering by the rows chosen in ${drill.from}`} title="Remove this filter">×</button>
+            </span>
+          ))}
+        </div>
+      )}
+
       {viewsError && <div className="attr-table-error">{viewsError}</div>}
 
-      {!draft && selected && (
+      {!draft && opened && (
         <ViewFilterPanel
           domainCode={domainCode}
           filters={filters}
@@ -795,6 +1096,13 @@ export function EntityViews({
               <input className="xp-input" value={draft.viewName} placeholder="e.g. Prices by source" onChange={(event) => update({ viewName: event.target.value })} />
             </label>
             <label className="entity-views-field">
+              <span>Table type</span>
+              <select className="xp-input" value={summaryMode ? 'summary' : 'records'} onChange={(event) => setTableType(event.target.value === 'summary')}>
+                <option value="records">Records</option>
+                <option value="summary">Summary</option>
+              </select>
+            </label>
+            <label className="entity-views-field">
               <span>Opens with filter</span>
               <select
                 className="xp-input"
@@ -805,31 +1113,6 @@ export function EntityViews({
                 {filters.map((filter) => <option key={filter.id} value={filter.id}>{filter.filterName}</option>)}
               </select>
             </label>
-            <label className="entity-views-field">
-              <span>Sort by</span>
-              <select
-                className="xp-input"
-                value={sortField}
-                onChange={(event) => update({ sort: event.target.value ? [{ field: event.target.value, dir: sortDir }] : [] })}
-              >
-                <option value="">Name</option>
-                {draft.columns.map((column) => (
-                  <option key={viewGridField(column)} value={viewGridField(column)}>{headerOf(draft, column)}</option>
-                ))}
-              </select>
-            </label>
-            <label className="entity-views-field">
-              <span>Order</span>
-              <select
-                className="xp-input"
-                value={sortDir}
-                disabled={!sortField}
-                onChange={(event) => update({ sort: sortField ? [{ field: sortField, dir: event.target.value === 'desc' ? 'desc' : 'asc' }] : [] })}
-              >
-                <option value="asc">Ascending</option>
-                <option value="desc">Descending</option>
-              </select>
-            </label>
             <div className="entity-views-editor-actions">
               <button type="button" className="btn btn-sm" onClick={() => { setDraft(null); setSaveError(null); endDrag(); }}>Cancel</button>
               <button type="button" className="btn btn-sm btn-primary" disabled={saving || !draft.viewName.trim() || draft.columns.length === 0} onClick={() => { void save(); }}>
@@ -838,8 +1121,14 @@ export function EntityViews({
             </div>
           </div>
           {saveError && <div className="attr-table-error">{saveError}</div>}
+          <ViewOrderEditor
+            sort={draft.sort}
+            choices={orderChoices(draft)}
+            otherwise={summaryMode ? 'By the group by values.' : 'By name.'}
+            onChange={(sort) => update({ sort })}
+          />
 
-          <div className="entity-views-panes">
+          <div className={`entity-views-panes${summaryMode ? ' summary' : ''}`}>
             <div className="entity-views-entities" role="tree" aria-label="Entities">
               <h4>Entities</h4>
               <EntityNode
@@ -884,11 +1173,14 @@ export function EntityViews({
 
             <div className="entity-views-columns-pane">
               <h4>Columns <span className="entity-views-node-count">{draft.columns.length}</span></h4>
-              <p className="entity-views-hint">Drag to change the order.</p>
+              <p className="entity-views-hint">{summaryMode
+                ? 'Drag to change the order. Rows group by the Group by columns, first to last, and total the rest.'
+                : 'Drag to change the order.'}</p>
               {draft.columns.length > 0 && (
-                <div className="entity-views-col entity-views-col-labels" aria-hidden="true">
+                <div className={`entity-views-col entity-views-col-labels${summaryMode ? ' summary' : ''}`} aria-hidden="true">
                   <span />
                   <span>Attribute</span>
+                  {summaryMode && <span>Summarize</span>}
                   <span>Alias</span>
                   <span>Source</span>
                   <span title="Keep the column at the left edge while the table scrolls">Lock left</span>
@@ -906,12 +1198,14 @@ export function EntityViews({
                   const builtin = BUILTIN_FIELDS.some((attr) => attr.attributeCode === columnCode(column.field));
                   const heading = headerOf(draft, column);
                   const classes = ['entity-views-col'];
+                  if (summaryMode) classes.push('summary');
+                  const totals: ViewAggregate[] = builtin ? ['count', 'count_distinct'] : aggregatesFor(infoOf(draft, column));
                   if (dragFrom === index) classes.push('dragging');
                   if (dragFrom !== null && dropBefore === index) classes.push('drop-before');
                   if (dragFrom !== null && dropBefore === draft.columns.length && index === draft.columns.length - 1) classes.push('drop-after');
                   return (
                     <li
-                      key={`${viewGridField(column)}-${index}`}
+                      key={`${viewColumnKey(column)}-${index}`}
                       className={classes.join(' ')}
                       onDragOver={(event) => {
                         if (dragFrom === null) return;
@@ -948,13 +1242,33 @@ export function EntityViews({
                         <span aria-hidden="true">⠿</span>
                       </button>
                       <span className="entity-views-col-name" title={pathOf(draft, column)}>{pathOf(draft, column)}</span>
+                      {summaryMode && (
+                        <select
+                          className="xp-input"
+                          value={column.group ? 'group' : column.aggregate || ''}
+                          onChange={(event) => setColumn(index, event.target.value === 'group'
+                            ? { group: true, aggregate: undefined }
+                            : { group: undefined, aggregate: event.target.value as ViewAggregate })}
+                          aria-label={`Summarize ${pathOf(draft, column)}`}
+                        >
+                          <option value="group">Group by</option>
+                          {/* A total the attribute no longer offers stays listed, so the choice reads true. */}
+                          {[...new Set([...totals, ...(column.aggregate ? [column.aggregate] : [])])]
+                            .map((aggregate) => <option key={aggregate} value={aggregate}>{AGGREGATE_NAMES[aggregate]}</option>)}
+                        </select>
+                      )}
                       <input className="xp-input" value={column.label || ''} placeholder={headerOf(draft, { ...column, label: undefined })} onChange={(event) => setColumn(index, { label: event.target.value })} aria-label={`Alias for ${pathOf(draft, column)}`} title="The column heading. Leave blank to use the attribute's name." />
                       <select className="xp-input" value={column.source || GOLDEN} disabled={builtin} onChange={(event) => setColumn(index, { source: event.target.value })} aria-label={`Source for ${heading}`}>
                         <option value={GOLDEN}>Golden</option>
                         {sources.map((source) => <option key={source.sourceCode} value={source.sourceCode}>{source.sourceName}</option>)}
                       </select>
                       <input type="checkbox" className="entity-views-col-lock" checked={Boolean(column.pinned)} onChange={(event) => setColumn(index, { pinned: event.target.checked })} aria-label={`Lock ${heading} to the left`} title="Keep the column at the left edge while the table scrolls" />
-                      <button type="button" className="btn btn-sm" disabled={builtin} onClick={() => addSource(index)} title="Show this attribute again from another source">+ source</button>
+                      <span className="entity-views-col-adds">
+                        <button type="button" className="btn btn-sm" disabled={builtin} onClick={() => addSource(index)} title="Show this attribute again from another source">+ source</button>
+                        {summaryMode && (
+                          <button type="button" className="btn btn-sm" disabled={!column.aggregate || !otherTotals(draft, column).length} onClick={() => addTotal(index)} title="Total this attribute another way as well">+ total</button>
+                        )}
+                      </span>
                       <button type="button" className="entity-views-col-remove" onClick={() => removeColumn(index)} aria-label={`Remove ${heading}`} title="Remove">×</button>
                     </li>
                   );
@@ -968,7 +1282,20 @@ export function EntityViews({
 
       {gridError && <div className="attr-table-error">{gridError}</div>}
 
-      {gridView ? (
+      {gridView && summary ? (
+        <ViewSummaryTable
+          key={viewKey}
+          columns={summaryColumns}
+          rows={rows as SummaryRow[]}
+          totals={current?.totals ?? null}
+          loading={loading}
+          allShown={rows.length === matched}
+          targets={views.filter((view) => view.id !== gridView.id)}
+          format={summaryFormat}
+          onOpen={openRows}
+          onExplain={(row, column, value) => { void explainFigure(row, column, value); }}
+        />
+      ) : gridView ? (
         <div className="data-table attr-table-wrap entity-views-grid" style={{ opacity: loading && rows.length ? 0.55 : 1 }}>
           <AppGrid
             rows={rows}
@@ -986,8 +1313,8 @@ export function EntityViews({
         </div>
       ) : viewsReady && !viewsError && !draft ? (
         <div className="entity-home-empty">
-          <p>No views yet. A view is a table of the attributes you choose, from these records or related ones, each from Golden or a named source.</p>
-          <button type="button" className="btn" onClick={() => { setDraft(emptyDraft(domainCode)); openEntity([]); }}>New view</button>
+          <p>No views yet. A view is a table of the attributes you choose, from these records or related ones, each from Golden or a named source. It can list the records, or group them and total their attributes.</p>
+          <button type="button" className="btn" onClick={() => startEditing(emptyDraft(domainCode))}>New view</button>
         </div>
       ) : null}
     </div>

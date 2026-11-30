@@ -268,6 +268,11 @@ export const reportingResolvers = {
         // filters may carry "param" bindings (dashboard filter inputs) or literal values
         filters: bindFilters(Array.isArray(i.filters) ? i.filters : [], params),
         populationConditions: Array.isArray(i.populationConditions) ? populationRows(i.populationConditions) : [],
+        alsoPopulations: Array.isArray(i.alsoPopulations)
+          ? i.alsoPopulations.filter(Array.isArray).map((set: any[]) => populationRows(set))
+          : [],
+        keyFilters: Array.isArray(i.keyFilters) ? i.keyFilters : [],
+        recordTotals: !!i.recordTotals,
         columns: i.columns || [],
         sort: Array.isArray(i.sort) ? i.sort : [],
         groupBy: i.groupBy || [],

@@ -5,6 +5,10 @@
  * related record reached through a lookup ("sec.PRICE"). It reads the golden
  * value unless it names a source, in which case the grid field is
  * "PRICE@BLOOMBERG" and reporting.grid reads the value that source supplied.
+ *
+ * A column may instead be a group by field or a total, which makes the view a
+ * summary: then every column is one or the other, and reporting.grid returns a
+ * row for each combination of group values.
  */
 
 export interface EntityViewLookup {
@@ -25,10 +29,19 @@ export interface EntityViewColumn {
   label?: string;
   /** Locked to the left edge of the grid. */
   pinned?: boolean;
+  /** A group by field of a summary view. */
+  group?: boolean;
+  /** How a summary view totals this column. */
+  aggregate?: ViewAggregate;
 }
 
+export const VIEW_AGGREGATES = ['sum', 'avg', 'weighted_avg', 'min', 'max', 'count', 'count_distinct'] as const;
+export type ViewAggregate = (typeof VIEW_AGGREGATES)[number];
+/** A summary row's count of records, as a sort field. */
+export const RECORD_COUNT = '_count';
+
 export interface EntityViewSort {
-  /** A column's grid field (see viewGridField). */
+  /** A column's key (see viewColumnKey), or in a summary the record count. */
   field: string;
   dir: 'asc' | 'desc';
 }
@@ -53,6 +66,7 @@ export interface ViewValidationError {
 
 export const MAX_VIEW_COLUMNS = 80;
 export const MAX_VIEW_LOOKUPS = 6;
+export const MAX_VIEW_SORTS = 8;
 
 const ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ATTRIBUTE = /^[A-Za-z0-9_-]+$/;
@@ -63,6 +77,12 @@ const BUILTINS = new Set(['entity_code', 'entity_name']);
 export function viewGridField(column: Pick<EntityViewColumn, 'field' | 'source'>): string {
   const source = (column.source || '').trim();
   return source ? `${column.field}@${source}` : column.field;
+}
+
+/** What names a column in a view: its grid field, plus the total it takes ("PRICE|max"). */
+export function viewColumnKey(column: Pick<EntityViewColumn, 'field' | 'source' | 'aggregate'>): string {
+  const field = viewGridField(column);
+  return column.aggregate ? `${field}|${column.aggregate}` : field;
 }
 
 function text(value: unknown): string {
@@ -148,13 +168,29 @@ export function normalizeEntityView(raw: any): { value: EntityViewInput; errors:
         : `Column ${field} names a source that is not a source code.`));
       return;
     }
+    const aggregate = text(item?.aggregate).toLowerCase();
+    const group = item?.group === true;
+    if (aggregate && !VIEW_AGGREGATES.includes(aggregate as ViewAggregate)) {
+      errors.push(invalid(where, `Column ${field} asks for a total that does not exist: ${aggregate}.`));
+      return;
+    }
+    if (aggregate && group) {
+      errors.push(invalid(where, `Column ${field} is both a group by and a total. Choose one.`));
+      return;
+    }
+    if (aggregate && BUILTINS.has(code) && aggregate !== 'count' && aggregate !== 'count_distinct') {
+      errors.push(invalid(where, `Column ${field} can only be counted.`));
+      return;
+    }
     const column: EntityViewColumn = {
       field,
       ...(source ? { source } : {}),
       ...(text(item?.label) ? { label: text(item.label).slice(0, 200) } : {}),
       ...(item?.pinned === true ? { pinned: true } : {}),
+      ...(group ? { group: true } : {}),
+      ...(aggregate ? { aggregate: aggregate as ViewAggregate } : {}),
     };
-    const key = viewGridField(column);
+    const key = viewColumnKey(column);
     if (seen.has(key)) {
       errors.push(invalid(where, `Column ${key} is listed twice.`));
       return;
@@ -163,12 +199,23 @@ export function normalizeEntityView(raw: any): { value: EntityViewInput; errors:
     columns.push(column);
   });
 
+  const summary = columns.some((column) => column.group || column.aggregate);
+  if (summary) {
+    const plain = columns.filter((column) => !column.group && !column.aggregate);
+    if (plain.length) {
+      errors.push(invalid('columns', `In a summary every column is a group by or a total. Choose one for ${plain.map(viewGridField).join(', ')}.`));
+    }
+  }
+
+  // A summary orders by its own columns and the record count; a list may also order by the record's name or code.
+  const sortable = (field: string) => seen.has(field) || (summary ? field === RECORD_COUNT : BUILTINS.has(field));
   const sort: EntityViewSort[] = [];
   const rawSort: any[] = Array.isArray(raw?.sort) ? raw.sort : [];
-  for (const item of rawSort.slice(0, 4)) {
+  for (const item of rawSort) {
     const field = text(item?.field);
-    if (!field || !(seen.has(field) || BUILTINS.has(field))) continue;
+    if (!field || !sortable(field) || sort.some((other) => other.field === field)) continue;
     sort.push({ field, dir: text(item?.dir).toLowerCase() === 'desc' ? 'desc' : 'asc' });
+    if (sort.length === MAX_VIEW_SORTS) break;
   }
 
   const order = Number(raw?.displayOrder);

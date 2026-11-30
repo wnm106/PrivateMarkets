@@ -61,6 +61,50 @@ describe('entity views', () => {
     expect(errors[0].message).toMatch(/not listed before/);
   });
 
+  it('keeps a summary: group by fields, totals, and orderings on them and the record count', () => {
+    const { value, errors } = normalizeEntityView({
+      ...base,
+      columns: [
+        { field: 'sec.RATING', group: true },
+        { field: 'MARKET_VALUE', aggregate: 'SUM' },
+        { field: 'sec.PRICE', aggregate: 'min' },
+        { field: 'sec.PRICE', aggregate: 'max' },
+      ],
+      sort: [
+        { field: 'MARKET_VALUE|sum', dir: 'desc' },
+        { field: '_count', dir: 'desc' },
+        { field: 'sec.RATING', dir: 'asc' },
+        { field: 'entity_name', dir: 'asc' },
+        { field: '_count', dir: 'asc' },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(value.columns.map((c) => c.aggregate ?? (c.group ? 'group' : ''))).toEqual(['group', 'sum', 'min', 'max']);
+    expect(value.sort.map((s) => s.field)).toEqual(['MARKET_VALUE|sum', '_count', 'sec.RATING']);
+  });
+
+  it('refuses a summary column that is neither grouped nor totalled', () => {
+    const { errors } = normalizeEntityView({ ...base, columns: [{ field: 'sec.RATING', group: true }, { field: 'MARKET_VALUE' }] });
+    expect(errors[0].message).toMatch(/group by or a total.*MARKET_VALUE/);
+  });
+
+  it('refuses totals that cannot be taken', () => {
+    const both = normalizeEntityView({ ...base, columns: [{ field: 'MARKET_VALUE', group: true, aggregate: 'sum' }] });
+    expect(both.errors[0].message).toMatch(/both a group by and a total/);
+    const unknown = normalizeEntityView({ ...base, columns: [{ field: 'MARKET_VALUE', aggregate: 'median' }] });
+    expect(unknown.errors[0].message).toMatch(/does not exist/);
+    const name = normalizeEntityView({ ...base, columns: [{ field: 'entity_name', aggregate: 'sum' }] });
+    expect(name.errors[0].message).toMatch(/only be counted/);
+  });
+
+  it('keeps several orderings of a list, and never the record count', () => {
+    const { value } = normalizeEntityView({
+      ...base,
+      sort: [{ field: 'MARKET_VALUE', dir: 'desc' }, { field: 'entity_name', dir: 'asc' }, { field: '_count', dir: 'asc' }],
+    });
+    expect(value.sort.map((s) => s.field)).toEqual(['MARKET_VALUE', 'entity_name']);
+  });
+
   it('needs a name, an entity type and a column', () => {
     const { errors } = normalizeEntityView({ columns: [] });
     expect(errors.map((e) => e.field)).toEqual(['domainCode', 'viewName', 'columns']);

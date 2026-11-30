@@ -164,6 +164,19 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.dealIds.length > 0,
   },
   {
+    name: 'view_summary',
+    why: 'A summary view: every record of the largest domain grouped by one attribute and counted on a page of them (reporting.grid totals)',
+    signedIn: true,
+    sql: `SELECT public.report_grid(jsonb_build_object(
+            'start', 'DOMAIN', 'domainCode', $1::text, 'asOfDate', $2::text, 'knowledgeDate', $3::text,
+            'flat', true, 'recordTotals', true, 'limit', 10000,
+            'groupBy', (SELECT jsonb_build_array(attribute_code) FROM metadata_register.attribute_register WHERE id = ($4::uuid[])[1]),
+            'metrics', (SELECT jsonb_agg(jsonb_build_object('alias', attribute_code || '|count_distinct', 'field', attribute_code, 'agg', 'count_distinct'))
+                        FROM metadata_register.attribute_register WHERE id = ANY ($4::uuid[])))) IS NOT NULL`,
+    params: (f) => [f.domainCode, f.asOf, f.knowledge, f.pageAttributeIds],
+    needs: (f) => f.pageAttributeIds.length > 0,
+  },
+  {
     name: 'data_quality_dashboard',
     why: 'Data quality dashboard for the largest domain (6.8s mean in live stats)',
     signedIn: true,
