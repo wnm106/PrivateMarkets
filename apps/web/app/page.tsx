@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { HomeView } from '@/components/home/HomeView';
 import type { HomePlace } from '@/lib/home';
+import { loadHomeLayout, loadHomeShape } from '@/lib/home-server';
 import { filterByTools, moduleAllowsSurface } from '@/lib/client-modules';
 import { loadModuleScope, loadSurfaceUser } from '@/lib/surface-access-server';
 import { listedManifests } from '@/lib/surface-links';
@@ -19,7 +20,7 @@ const PAGES: readonly HomePlace[] = [
 ];
 
 export default async function HomePage() {
-  const [user, scope] = await Promise.all([loadSurfaceUser(), loadModuleScope()]);
+  const [user, scope, layout, shape] = await Promise.all([loadSurfaceUser(), loadModuleScope(), loadHomeLayout(), loadHomeShape()]);
   if (!user) redirect('/login?redirectedFrom=%2F');
 
   // A surface the person may not open is never offered, the same as /s/<code>. One that is not
@@ -39,5 +40,12 @@ export default async function HomePage() {
   const titles = new Set(surfaces.map((place) => place.title.toLowerCase()));
   const pages = filterByTools(PAGES.filter((page) => !titles.has(page.title.toLowerCase())), scope);
 
-  return <HomeView user={{ permissions: user.permissions, isTenantAdmin: user.isTenantAdmin }} places={[...surfaces, ...pages]} />;
+  return (
+    <HomeView
+      user={{ permissions: user.permissions, isTenantAdmin: user.isTenantAdmin }}
+      places={[...surfaces, ...pages]}
+      initialLayout={layout}
+      shape={shape}
+    />
+  );
 }

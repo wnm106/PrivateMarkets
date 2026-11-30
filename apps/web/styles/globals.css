@@ -12694,10 +12694,16 @@ details.rb-step[open] { overflow: visible; }
   --hx-critical-bg: #fde8e8;
   --hx-ok: #047857;
   --hx-ok-bg: #e3f6ee;
+  /* Its width comes from the window, never from what has loaded into it: auto side
+     margins in the .main column would otherwise size it to its content. */
+  width: 100%;
   max-width: 1320px;
   margin: 0 auto;
   padding-bottom: 40px;
 }
+
+/* The scrollbar's room is held from the start, so it does not nudge the page when it appears. */
+.main:has(> .hx) { scrollbar-gutter: stable; }
 
 /* --- Hero ---------------------------------------------------------------- */
 
@@ -12760,6 +12766,9 @@ details.rb-step[open] { overflow: visible; }
 .hx-cta { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; font-size: 14px; font-weight: 600; }
 .hx-cta-secondary { padding: 9px 14px; font-size: 14px; }
 .hx-customize { margin-left: auto; }
+/* Room for the large buttons before they arrive. */
+.hx-hero-actions { min-height: 58px; }
+.hx .home-composer-target select { width: 240px; }
 
 /* At a glance */
 .hx-glance {
@@ -12886,7 +12895,7 @@ details.rb-step[open] { overflow: visible; }
   margin: 0 0 14px;
 }
 
-.hx-panel-head h2 { margin: 0; font-size: 16px; font-weight: 650; color: var(--ink); }
+.hx-panel-head h2 { margin: 0; font-size: 16px; font-weight: 650; line-height: 26px; color: var(--ink); }
 .hx-panel-tools { display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; }
 .hx-panel-tools a { color: var(--entity-link); text-decoration: none; font-weight: 500; }
 .hx-panel-tools a:hover { text-decoration: underline; }
@@ -13147,6 +13156,37 @@ details.rb-step[open] { overflow: visible; }
 .hx-panel-setup .home-setup-steps { grid-template-columns: minmax(0, 1fr); padding: 0; margin: 0; gap: 8px; }
 .hx-panel-setup .home-setup-steps li { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: center; background: var(--surface); }
 .hx-panel-setup .home-setup-steps li .btn { grid-column: 3; }
+
+/* --- Loading --------------------------------------------------------------- */
+
+.hx-bone {
+  display: block;
+  max-width: 100%;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bg-alt) 25%, var(--bg) 50%, var(--bg-alt) 75%) 0 0 / 200% 100%;
+  animation: hx-shimmer 1.6s linear infinite;
+}
+.hx-bones { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hx-title .hx-bones { padding: 6px 0; }
+.hx-bone-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 168px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.hx-queue.hx-skeleton { display: flex; flex-direction: column; gap: 14px; }
+.hx-bone-list { display: flex; flex-direction: column; }
+.hx-bone-follow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.hx-bone-follow:last-child { border-bottom: 0; }
+/* The hidden words stay inside their own block. Placed against the window instead, one far
+   down the page gives the whole app a second scrollbar. */
+.hx-skeleton, .hx-title { position: relative; }
+.hx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@keyframes hx-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx-bone { animation: none; }
+}
 
 /* --- Narrow screens -------------------------------------------------------- */
 

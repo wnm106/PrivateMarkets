@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { relativeTime } from '@/lib/home';
+import { AgentsSkeleton } from './HomeSkeletons';
 
 /**
  * The workflow runs in flight and which agent is behind each, then the runs
@@ -72,13 +73,17 @@ const REFRESH_MS = 15_000;
 
 const STATE_LABEL: Record<AgentStatus['state'], string> = { working: 'working', queued: 'queued', waiting: 'waiting on you', idle: 'idle' };
 
-/** Loads the board, and asks again while anything is moving or when a run was just started. */
-export function useAgentsBoard(refreshKey = 0, mine = false): { board: Board | null; problem: string } {
+/**
+ * Loads the board, and asks again while anything is moving or when a run was just
+ * started. Waits for `ready`, so the first answer shown is for the right records.
+ */
+export function useAgentsBoard(refreshKey = 0, mine = false, ready = true): { board: Board | null; problem: string } {
   const [board, setBoard] = useState<Board | null>(null);
   const [problem, setProblem] = useState('');
   const active = (board?.running ?? 0) > 0;
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     const load = () =>
       graphqlQuery<{ agentsAtWork: Board }>(QUERY, { mine }, 'network-only').then((result) => {
@@ -97,7 +102,7 @@ export function useAgentsBoard(refreshKey = 0, mine = false): { board: Board | n
       cancelled = true;
       if (timer) window.clearInterval(timer);
     };
-  }, [active, refreshKey, mine]);
+  }, [active, refreshKey, mine, ready]);
 
   return { board, problem };
 }
@@ -136,7 +141,7 @@ function collapseFinished(finished: readonly FinishedWork[]): Array<FinishedWork
 }
 
 export function AgentsAtWork({ board, problem, mine = false }: { board: Board | null; problem: string; mine?: boolean }) {
-  if (!board) return <div className="home-empty">{problem || 'Checking what the agents are doing…'}</div>;
+  if (!board) return problem ? <div className="home-empty">{problem}</div> : <AgentsSkeleton />;
 
   const work = board.work.slice(0, SHOWN);
   const collapsed = collapseFinished(board.finished);

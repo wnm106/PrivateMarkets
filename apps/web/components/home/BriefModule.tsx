@@ -6,6 +6,7 @@ import { BRIEF_STATUS_LABEL, parseBrief, topicKey, topicSections, type BriefDoc,
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { relativeTime } from '@/lib/home';
 import { markdownToHtml } from '@/lib/markdown';
+import { BriefSkeleton } from './HomeSkeletons';
 
 /**
  * The morning brief, at the top of the home page.
@@ -186,7 +187,7 @@ export function BriefModule({
   onOpenLevel?: (level: string | null) => void;
 }) {
   if (problem) return <div className="home-empty">{problem}</div>;
-  if (!brief) return <div className="home-empty">Loading your brief…</div>;
+  if (!brief) return <BriefSkeleton />;
   if (!brief.available) return <div className="home-empty">Choose one client to see your brief.</div>;
 
   if (!brief.enabled && !brief.content) {
