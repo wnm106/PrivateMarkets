@@ -90,6 +90,8 @@ export interface BarsDef {
   format?: string;
   top?: number;
   labelWidth?: number;
+  /** Shown in place of the chart when no group has a value. */
+  empty?: string;
 }
 
 export interface LinesDef {
@@ -162,7 +164,12 @@ export function validateDefinition(def: ReportDefinition): string[] {
     queryKeys.add(q.key);
     if (q.start !== 'CONTEXT') say(`queries.${q.key}`, 'A report reads from its subject: start must be CONTEXT.');
   }
-  for (const q of def.queries ?? []) if (q.per && !queryKeys.has(q.per)) say(`queries.${q.key}`, `per names "${q.per}", which is not a query.`);
+  for (const q of def.queries ?? []) {
+    if (!q.per) continue;
+    const parent = def.queries.find((p) => p.key === q.per);
+    if (!parent) say(`queries.${q.key}`, `per names "${q.per}", which is not a query.`);
+    else if (parent.per) say(`queries.${q.key}`, `per names "${q.per}", which itself runs per row; name a query that runs once.`);
+  }
   const names = new Set<string>();
   const formula = (where: string, text: string | undefined) => {
     if (!text) return;

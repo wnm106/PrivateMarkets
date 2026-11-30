@@ -35,6 +35,7 @@ const TOOLS = [
   { href: '/intersections', label: 'Composite Entities', icon: 'nodes' },
   { href: '/imports', label: 'Load data', icon: 'download' },
   { href: '/documents', label: 'Documents', icon: 'layers' },
+  { href: '/reports', label: 'Reports', icon: 'chart' },
   { href: '/assistant', label: 'Assistant', icon: 'list' },
   { href: '/workflows', label: 'Workflows', icon: 'nodes' },
 ] as const;

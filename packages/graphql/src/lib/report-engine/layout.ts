@@ -27,6 +27,8 @@ export interface Row {
   cells: string[];
   kind: RowKind;
   bind?: Array<string | undefined>;
+  /** Where each cell's formula is in the definition. */
+  origin?: Array<string | undefined>;
 }
 
 export interface BarItem {
@@ -34,12 +36,13 @@ export interface BarItem {
   value: number;
   display: string;
   bind?: string;
+  origin?: string;
 }
 
 export type DocBlock =
-  | { kind: 'heading'; text: string; level: 1 | 2; bind?: string }
-  | { kind: 'paragraph'; text: string; tone: 'body' | 'muted' | 'note'; bind?: string; after?: number }
-  | { kind: 'kpis'; items: Array<{ label: string; value: string; bind?: string }> }
+  | { kind: 'heading'; text: string; level: 1 | 2; bind?: string; origin?: string }
+  | { kind: 'paragraph'; text: string; tone: 'body' | 'muted' | 'note'; bind?: string; origin?: string; after?: number }
+  | { kind: 'kpis'; items: Array<{ label: string; value: string; bind?: string; origin?: string }> }
   | { kind: 'table'; caption: string; columns: Column[]; rows: Row[]; empty: string; hideEmpty?: boolean }
   | { kind: 'bars'; caption: string; items: BarItem[]; labelWidth?: number }
   | { kind: 'pagebreak' };
@@ -75,6 +78,7 @@ class Tables {
       const content = row ? row.cells[i] ?? '' : col.header;
       const base = !row ? this.styles.head : row.kind === 'data' ? this.styles.cell : this.styles.cellBold;
       const box = this.ts.text(content, { ...base, align: col.align }, cx + PAD_X, y + this.styles.padY, col.width - PAD_X * 2, row?.bind?.[i]);
+      if (row?.origin?.[i]) box.origin = row.origin[i];
       texts.push(box);
       maxH = Math.max(maxH, box.h);
       cx += col.width;
@@ -96,6 +100,7 @@ class Tables {
 }
 
 const rect = (x: number, y: number, w: number, h: number, fill: string): Box => ({ kind: 'rect', x, y, w, h, fill });
+const withOrigin = (box: TextBox, origin: string | undefined): TextBox => (origin ? { ...box, origin } : box);
 
 /** Leave out columns with no value in any row; share their width among the rest. The first column always stays. */
 export function withoutEmptyColumns(columns: Column[], rows: Row[], blank: (s: string | undefined) => boolean): { columns: Column[]; rows: Row[] } {
@@ -106,7 +111,7 @@ export function withoutEmptyColumns(columns: Column[], rows: Row[], blank: (s: s
   const keptW = kept.reduce((s, c) => s + c.width, 0);
   return {
     columns: kept.map((c) => ({ ...c, width: c.width + (spare * c.width) / keptW })),
-    rows: rows.map((r) => ({ ...r, cells: r.cells.filter((_, i) => keep[i]), bind: r.bind?.filter((_, i) => keep[i]) })),
+    rows: rows.map((r) => ({ ...r, cells: r.cells.filter((_, i) => keep[i]), bind: r.bind?.filter((_, i) => keep[i]), origin: r.origin?.filter((_, i) => keep[i]) })),
   };
 }
 
@@ -159,7 +164,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
         events.headingsMoved++;
         newPage();
       }
-      page.boxes.push(ts.text(block.text, st, left, y, contentW, block.bind));
+      page.boxes.push(withOrigin(ts.text(block.text, st, left, y, contentW, block.bind), block.origin));
       y += h + 6;
       return;
     }
@@ -169,7 +174,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
       while (remaining.length) {
         let fit = Math.floor((space() + 0.01) / st.lineHeight);
         if (fit >= remaining.length) {
-          page.boxes.push(ts.text(remaining.join('\n'), st, left, y, contentW, block.bind));
+          page.boxes.push(withOrigin(ts.text(remaining.join('\n'), st, left, y, contentW, block.bind), block.origin));
           y += remaining.length * st.lineHeight;
           break;
         }
@@ -181,7 +186,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
           newPage();
           continue;
         }
-        page.boxes.push(ts.text(remaining.slice(0, fit).join('\n'), st, left, y, contentW, block.bind));
+        page.boxes.push(withOrigin(ts.text(remaining.slice(0, fit).join('\n'), st, left, y, contentW, block.bind), block.origin));
         remaining = remaining.slice(fit);
         newPage();
       }
@@ -203,7 +208,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
           st = { ...st, size: st.size - 0.5 };
           events.shrunk++;
         }
-        page.boxes.push(ts.text(item.value, st, x + 8, y + 19, w - 16, item.bind));
+        page.boxes.push(withOrigin(ts.text(item.value, st, x + 8, y + 19, w - 16, item.bind), item.origin));
       });
       y += 44 + 12;
       return;
@@ -221,7 +226,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
         page.boxes.push(ts.text(item.label, { ...S.cell, align: 'right' }, left, y + 2, labelW - 8));
         const bw = Math.max(0.5, ((contentW - labelW - valueW) * Math.abs(item.value)) / max);
         page.boxes.push(rect(left + labelW, y + 2, bw, rowH - 5, theme.colors.accent));
-        page.boxes.push(ts.text(item.display, S.cellBold, left + labelW + bw + 4, y + 2, valueW - 4, item.bind));
+        page.boxes.push(withOrigin(ts.text(item.display, S.cellBold, left + labelW + bw + 4, y + 2, valueW - 4, item.bind), item.origin));
         y += rowH;
       }
       y += 12;

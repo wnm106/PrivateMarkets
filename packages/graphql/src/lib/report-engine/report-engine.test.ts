@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder } from './index';
 import investorReport from './templates/FUND_INVESTOR_REPORT.json';
+import { readFileSync } from 'node:fs';
+import { definitionsInSeed, SEED_FILE, shippedTemplates } from './template-seed';
 import { houseFonts } from './fonts-node';
 import { writePdf } from './pdf';
 
@@ -94,6 +96,12 @@ describe('shipped templates', () => {
   it('the investor report definition is valid', () => {
     expect(validateDefinition(investorReport as ReportDefinition)).toEqual([]);
   });
+
+  it('every shipped template is valid and the seed file carries exactly them', () => {
+    const shipped = shippedTemplates();
+    for (const t of shipped) expect(validateDefinition(t), t.code).toEqual([]);
+    expect(definitionsInSeed(readFileSync(SEED_FILE, 'utf8'))).toEqual(shipped);
+  });
 });
 
 describe('formulas', () => {
@@ -170,6 +178,12 @@ describe('interpreting a definition', () => {
     const bars = built.spec.blocks.find((b) => b.kind === 'bars') as any;
     expect(bars.items).toHaveLength(4);
     expect(bars.items[3].label).toBe('2 others');
+  });
+
+  it('prints a chart with nothing to draw as one quiet line', () => {
+    const blank: BoundData = { ...data, results: { ...data.results, positions: positions.map(({ MARKET_VALUE, ...rest }) => rest) } };
+    const out = buildDocument({ ...def, body: [{ kind: 'bars', caption: 'Fair value by industry', from: 'positions', group: 'iss.MOODYS_INDUSTRY_CODE', value: 'SUM(MARKET_VALUE)', format: 'usd_m', empty: 'No fair values are on file to chart.' }] }, blank);
+    expect(out.spec.blocks).toEqual([{ kind: 'table', caption: 'Fair value by industry', columns: [], rows: [], empty: 'No fair values are on file to chart.' }]);
   });
 
   it('repeats a band for each row, with the row as the subject of its own queries', () => {

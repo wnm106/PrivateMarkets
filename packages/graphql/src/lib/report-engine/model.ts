@@ -39,6 +39,8 @@ export interface TextBox {
   source: string;
   /** Binding key: what right-click opens. */
   bind?: string;
+  /** Where in the definition this text's formula is, for the designer's formula bar: "/body/3/items/1/value". */
+  origin?: string;
 }
 
 export interface RectBox {

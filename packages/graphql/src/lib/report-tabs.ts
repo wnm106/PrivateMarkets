@@ -1,0 +1,131 @@
+/**
+ * What the Reports page tells the assistant about each of its tabs, open or not
+ * (docs/SURFACE_TABS.md). The page publishes these from the preview it draws, and
+ * read_surface builds them on the server from the same preview, so the story is
+ * the same with or without the page open. No React here.
+ */
+import type { SurfaceTab } from './fund-surface-tabs';
+
+/** The parts of a preview (lib/report-service.ts) the tabs tell. */
+export interface PreviewStory {
+  template: { code: string; name: string; version: number; hasDraft: boolean; canDesign: boolean };
+  using: 'published' | 'draft' | 'edit';
+  invalid: string[];
+  subject: { name: string; code: string; domain: string } | null;
+  dates: { asOfDate: string; knowledgeDate: string } | null;
+  report: { pages: unknown[] } | null;
+  checks: Array<{ label: string; ties: boolean; difference: number | null }>;
+  problems: string[];
+  headline: Array<{ label: string; value: string }>;
+  summary: string[];
+  queries: Array<{ key: string; label?: string; rows: number; per?: string; parents?: number }>;
+  timings: { readMs: number; layoutMs: number };
+  bindings: Record<string, { kind: string }>;
+}
+
+export interface RunStory {
+  createdAt: string;
+  createdByLabel?: string | null;
+  asOfDate: string;
+  knowledgeAt: string;
+  status: string;
+  pageCount?: number | null;
+  figureCount?: number | null;
+  templateVersion: number;
+  checks?: Array<{ ties: boolean; difference?: number | null }>;
+}
+
+export const REPORT_TAB_INFO: Record<string, Omit<SurfaceTab, 'data'>> = {
+  preview: {
+    label: 'Preview',
+    purpose: 'The report laid out for one record at the chosen dates, exactly as its PDF prints: its headline figures and opening sentences.',
+    howToRead: 'Figures are as printed, rounded for display. Every figure on the page opens its source or its formula on right-click. "Using" says whether the published template, a saved draft or an unsaved edit is shown.',
+  },
+  data: {
+    label: 'Data',
+    purpose: 'What each of the template\'s queries read for this record: rows returned, and for queries run once per row of another, for how many rows.',
+    howToRead: 'A query that read no rows prints as a quiet line or as n/a in the report. Reads are the viewer\'s own, so a record they cannot see is not counted.',
+  },
+  checks: {
+    label: 'Checks',
+    purpose: 'Whether the report\'s tie-outs hold, and anything the run could not work out.',
+    howToRead: 'A check ties when its difference is within its tolerance. "Not checked" means the record has no data for it (no statement on file), not that it failed. A problem names a query or formula that failed; the figures it feeds print as n/a.',
+  },
+  runs: {
+    label: 'Runs',
+    purpose: 'Runs kept for this template and record: who ran it, when, at which dates, and whether its checks tied.',
+    howToRead: 'A run is kept as printed, with the template version and the exact knowledge instant it read at. Newest first.',
+  },
+};
+
+export function reportTabs(preview: PreviewStory | null, runs: RunStory[] | null): Record<string, SurfaceTab> {
+  const tab = (key: string, data: Record<string, unknown> | null): SurfaceTab => ({ ...REPORT_TAB_INFO[key], data });
+  const ready = preview && !preview.invalid.length && preview.report;
+  return {
+    preview: tab(
+      'preview',
+      !preview
+        ? null
+        : preview.invalid.length
+          ? { template: preview.template.name, using: preview.using, invalid: preview.invalid.slice(0, 10) }
+          : {
+              template: preview.template.name,
+              version: preview.template.version,
+              using: preview.using,
+              record: preview.subject?.name ?? null,
+              asOf: preview.dates?.asOfDate ?? null,
+              knownAt: preview.dates?.knowledgeDate ?? null,
+              pages: preview.report?.pages.length ?? 0,
+              headline: preview.headline,
+              summary: preview.summary,
+              boundFigures: Object.keys(preview.bindings).length,
+            },
+    ),
+    data: tab(
+      'data',
+      !ready
+        ? null
+        : {
+            queries: preview!.queries.map((q) => (q.per ? { query: q.label ?? q.key, rows: q.rows, perRowOf: q.per, forRows: q.parents } : { query: q.label ?? q.key, rows: q.rows })),
+            readMs: preview!.timings.readMs,
+          },
+    ),
+    checks: tab(
+      'checks',
+      !ready
+        ? null
+        : {
+            tie: preview!.checks.filter((c) => c.ties).length,
+            off: preview!.checks.filter((c) => !c.ties && c.difference !== null).map((c) => ({ check: c.label, difference: c.difference })),
+            notChecked: preview!.checks.filter((c) => c.difference === null).map((c) => c.label),
+            problems: preview!.problems.slice(0, 20),
+          },
+    ),
+    runs: tab(
+      'runs',
+      !runs
+        ? null
+        : {
+            count: runs.length,
+            runs: runs.slice(0, 20).map((r) => ({
+              when: r.createdAt,
+              by: r.createdByLabel ?? null,
+              asOf: r.asOfDate,
+              knownAt: r.knowledgeAt,
+              status: r.status,
+              pages: r.pageCount ?? null,
+              figures: r.figureCount ?? null,
+              version: r.templateVersion,
+              // A check with no difference could not be worked out (no data): not checked, not failed.
+              checks: (() => {
+                const done = (r.checks ?? []).filter((c) => c.difference !== null && c.difference !== undefined);
+                if (!(r.checks ?? []).length) return 'none defined';
+                if (!done.length) return 'not checked';
+                const off = done.filter((c) => !c.ties).length;
+                return off ? `${off} off` : 'all tie';
+              })(),
+            })),
+          },
+    ),
+  };
+}

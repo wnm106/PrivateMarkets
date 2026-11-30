@@ -98,18 +98,18 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
     return [...groups.values()];
   };
 
-  const table = (b: TableDef, scope: Scope): DocBlock => {
+  const table = (b: TableDef, scope: Scope, at: string): DocBlock => {
     const columns: Column[] = b.columns.map((c) => ({ header: c.header, width: c.width, align: c.align ?? 'left' }));
     const all = sortRows(rowsFor(b.from, b.where, scope), b.sort, b.from, scope).slice(0, b.limit ?? Infinity);
     const rows: Row[] = [];
     const dataRow = (row: DataRow): Row => {
       const cells = b.columns.map((c) => ev.field(c.value, c.format, { row, rowQuery: b.from, parent: scope }, c.header));
-      return { kind: 'data', cells: cells.map((c) => c.display), bind: cells.map((c) => c.bind) };
+      return { kind: 'data', cells: cells.map((c) => c.display), bind: cells.map((c) => c.bind), origin: b.columns.map((_, j) => `${at}/columns/${j}/value`) };
     };
     const totals = (kind: 'subtotal' | 'total', label: string, groupRows: DataRow[]): Row => {
       const groupScope: Scope = { rows: groupRows, rowsQuery: b.from, parent: scope };
       const cells = b.columns.map((c, i) => (i === 0 || !c.total ? null : ev.field(c.total, c.format, groupScope, `${c.header}, ${label}`)));
-      return { kind, cells: cells.map((c, i) => (i === 0 ? label : c?.display ?? '')), bind: cells.map((c) => c?.bind) };
+      return { kind, cells: cells.map((c, i) => (i === 0 ? label : c?.display ?? '')), bind: cells.map((c) => c?.bind), origin: b.columns.map((c, j) => (j && c.total ? `${at}/columns/${j}/total` : undefined)) };
     };
     if (b.groupBy) {
       const gb = b.groupBy;
@@ -121,7 +121,7 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
       } else groups.sort((x, y) => x.label.localeCompare(y.label) * (gb.dir === 'desc' ? -1 : 1));
       const policy = gb.subtotals ?? 'many';
       for (const g of groups) {
-        rows.push({ kind: 'group', cells: [g.label, ...b.columns.slice(1).map(() => '')], bind: [g.bind] });
+        rows.push({ kind: 'group', cells: [g.label, ...b.columns.slice(1).map(() => '')], bind: [g.bind], origin: [`${at}/groupBy/value`] });
         for (const row of g.rows) rows.push(dataRow(row));
         if (policy === 'always' || (policy === 'many' && g.rows.length > 1)) rows.push(totals('subtotal', `Total ${g.label}`, g.rows));
       }
@@ -130,81 +130,89 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
     return { kind: 'table', caption: text(b.caption, scope, b.caption).text, columns, rows, empty: text(b.empty, scope, 'Empty').text, hideEmpty: b.hideEmptyColumns };
   };
 
-  const bars = (b: BarsDef, scope: Scope): DocBlock => {
+  const bars = (b: BarsDef, scope: Scope, at: string): DocBlock => {
     const rows = rowsFor(b.from, b.where, scope);
     const groups = groupsOf(rows, b.from, scope, b.group, b.groupFormat, b.blank ?? 'Unclassified')
       .map((g) => ({ g, r: ev.field(b.value, b.format, { rows: g.rows, rowsQuery: b.from, parent: scope }, `${b.caption}: ${g.label}`) }))
       .sort((x, y) => (toNumber(y.r.value) ?? 0) - (toNumber(x.r.value) ?? 0));
     const top = b.top ?? 12;
-    const items: BarItem[] = groups.slice(0, top).map(({ g, r }) => ({ label: g.label, value: toNumber(r.value) ?? 0, display: r.display, bind: r.bind }));
+    const items: BarItem[] = groups.slice(0, top).map(({ g, r }) => ({ label: g.label, value: toNumber(r.value) ?? 0, display: r.display, bind: r.bind, origin: `${at}/value` }));
     const rest = groups.slice(top);
     if (rest.length) {
       const restRows = rest.flatMap((x) => x.g.rows);
       const label = `${rest.length} other${rest.length === 1 ? '' : 's'}`;
       const r = ev.field(b.value, b.format, { rows: restRows, rowsQuery: b.from, parent: scope }, `${b.caption}: ${label}`);
-      items.push({ label, value: toNumber(r.value) ?? 0, display: r.display, bind: r.bind });
+      items.push({ label, value: toNumber(r.value) ?? 0, display: r.display, bind: r.bind, origin: `${at}/value` });
+    }
+    // A chart with nothing to draw is one quiet line under its caption, like an empty table.
+    if (!groups.some(({ r }) => r.value !== null)) {
+      return { kind: 'table', caption: text(b.caption, scope, b.caption).text, columns: [], rows: [], empty: text(b.empty ?? 'No values are on file to chart.', scope, 'Empty').text };
     }
     return { kind: 'bars', caption: text(b.caption, scope, b.caption).text, items, labelWidth: b.labelWidth };
   };
 
-  const lines = (b: LinesDef, scope: Scope): DocBlock => {
+  const lines = (b: LinesDef, scope: Scope, at: string): DocBlock => {
     const cells = b.lines.map((l) => ({ l, r: ev.field(l.value, l.format, scope, l.label) }));
     const any = cells.some((c) => c.r.value !== null);
     return {
       kind: 'table',
       caption: text(b.caption, scope, b.caption).text,
       columns: [{ header: '', width: 0, align: 'left' }, { header: text(b.columnHeader, scope, 'Column').text, width: 0, align: 'right' }],
-      rows: any ? cells.map(({ l, r }) => ({ kind: l.kind ?? 'data', cells: [l.label, r.display], bind: [undefined, r.bind] })) : [],
+      rows: any ? cells.map(({ l, r }, i) => ({ kind: l.kind ?? 'data', cells: [l.label, r.display], bind: [undefined, r.bind], origin: [undefined, `${at}/lines/${i}/value`] })) : [],
       empty: text(b.empty, scope, 'Empty').text,
     };
   };
 
   const blocks: DocBlock[] = [];
-  const walk = (bands: BandDef[], scope: Scope) => {
-    for (const b of bands) {
+  // `path` is where each band is in the definition, as a pointer: /body/3, /body/5/then/0.
+  const walk = (bands: BandDef[], scope: Scope, path: string) => {
+    bands.forEach((b, index) => {
+      const at = `${path}/${index}`;
       switch (b.kind) {
         case 'heading': {
           const t = text(b.text, scope, 'Heading');
-          blocks.push({ kind: 'heading', text: t.text, level: b.level ?? 2, bind: t.bind });
+          blocks.push({ kind: 'heading', text: t.text, level: b.level ?? 2, bind: t.bind, origin: `${at}/text` });
           break;
         }
         case 'paragraph': {
           const t = text(b.text, scope, b.text.slice(0, 60));
-          blocks.push({ kind: 'paragraph', text: t.text, tone: b.tone ?? 'body', bind: t.bind });
+          blocks.push({ kind: 'paragraph', text: t.text, tone: b.tone ?? 'body', bind: t.bind, origin: `${at}/text` });
           break;
         }
         case 'kpis':
-          blocks.push({ kind: 'kpis', items: b.items.map((it) => ({ label: it.label, ...pick(ev.field(it.value, it.format, scope, it.label)) })) });
+          blocks.push({ kind: 'kpis', items: b.items.map((it, i) => ({ label: it.label, ...pick(ev.field(it.value, it.format, scope, it.label)), origin: `${at}/items/${i}/value` })) });
           break;
         case 'check': {
           const c = check(b.key);
           const d = (def.checks ?? []).find((x) => x.key === b.key)!;
           const said = c.difference === null ? `Check: ${c.label}; it could not be worked out from the data.` : c.ties ? `Check: ${c.label}; it ties.` : `Check: ${c.label}; it is off by ${formatValue(c.difference, d.format)}.`;
-          blocks.push({ kind: 'paragraph', text: said, tone: 'note', bind: c.bind, after: 14 });
+          blocks.push({ kind: 'paragraph', text: said, tone: 'note', bind: c.bind, origin: `/checks/${(def.checks ?? []).indexOf(d)}/formula`, after: 14 });
           break;
         }
         case 'table':
-          blocks.push(table(b, scope));
+          blocks.push(table(b, scope, at));
           break;
         case 'bars':
-          blocks.push(bars(b, scope));
+          blocks.push(bars(b, scope, at));
           break;
         case 'lines':
-          blocks.push(lines(b, scope));
+          blocks.push(lines(b, scope, at));
           break;
         case 'pagebreak':
           blocks.push({ kind: 'pagebreak' });
           break;
-        case 'when':
-          walk(truthy(ev.evaluate(b.test, scope).value) ? b.then : b.otherwise ?? [], scope);
+        case 'when': {
+          const shown = truthy(ev.evaluate(b.test, scope).value);
+          walk(shown ? b.then : b.otherwise ?? [], scope, `${at}/${shown ? 'then' : 'otherwise'}`);
           break;
+        }
         case 'repeat':
-          for (const row of sortRows(ev.rowsOf(b.over, scope), b.sort, b.over, scope)) walk(b.body, { row, rowQuery: b.over, parent: scope });
+          for (const row of sortRows(ev.rowsOf(b.over, scope), b.sort, b.over, scope)) walk(b.body, { row, rowQuery: b.over, parent: scope }, `${at}/body`);
           break;
       }
-    }
+    });
   };
-  walk(def.body, {});
+  walk(def.body, {}, '/body');
   for (const c of def.checks ?? []) check(c.key);
 
   // A lines table spans the content width: label column and figure column.
@@ -233,6 +241,26 @@ export function renderDocument(def: ReportDefinition, data: BoundData, ts: TypeS
 }
 
 const pick = (f: { display: string; bind: string }) => ({ value: f.display, bind: f.bind });
+
+/** The value at a pointer into a definition (/body/3/items/1/value), or undefined. */
+export function atPointer(def: unknown, pointer: string): unknown {
+  let node: any = def;
+  for (const part of pointer.split('/').filter(Boolean)) {
+    if (node === null || typeof node !== 'object') return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+/** A copy of a definition with the value at a pointer replaced. */
+export function withPointer<T>(def: T, pointer: string, value: unknown): T {
+  const parts = pointer.split('/').filter(Boolean);
+  if (!parts.length) return value as T;
+  const copy: any = Array.isArray(def) ? [...(def as any)] : { ...(def as any) };
+  const [head, ...rest] = parts;
+  copy[head] = rest.length ? withPointer(copy[head], `/${rest.join('/')}`, value) : value;
+  return copy;
+}
 
 function compare(a: Value, b: Value): number {
   if (a === b) return 0;

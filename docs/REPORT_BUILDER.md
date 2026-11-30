@@ -1,6 +1,6 @@
 # Report builder: design plan
 
-Status: design agreed, 2026-11-30. The eight decisions are recorded under Decisions at the end. Phase 0 (the spike) is partly done; Phase 1 has not started.
+Status: design agreed, 2026-11-30. The eight decisions are recorded under Decisions at the end. Phase 0 (the spike) is partly done; Phase 1 is built on branch report-builder-phase1 (see "Phase 1 progress").
 
 A report is a pixel-perfect document (Word, PDF), deck (PowerPoint) or workbook (Excel) that belongs to an entity type, is read against one record of that type, and is previewed as a live surface: every figure answers right-click, every worked-out figure shows its formula, and a formula edited in the preview recalculates the report at once. The same definition runs for one record (a preview) or for every record in a population (a batch), and each run is kept exactly as it was produced.
 
@@ -291,7 +291,7 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 | Engine: definition types and validation, formulas, bindings, checks, interpreter, layout, typesetter, theme, formats | `packages/graphql/src/lib/report-engine/` (pure, tested). It sits beside the narrative spec, not in a package of its own, because the GraphQL package calls it and it uses the expression library that lives there |
 | Formula text | `packages/graphql/src/lib/expression-text.ts`: the one parser, shared with calculated attributes; report formulas turn on dotted names and comparisons |
 | Writers | `report-engine/pdf.ts` now; `pptx.ts`, `docx.ts`, `xlsx.ts` in their phases. Node only, imported by path |
-| Fonts | `report-engine/fonts-node.ts`: the house theme uses IBM Plex Sans (open licence), the app's own typeface |
+| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same files, from `/api/reports/font/<weight>` |
 | Shipped templates | `report-engine/templates/*.json`: definitions are data; they reach the database as seed records |
 | Bind (queries for a subject or a slice of a population) | `packages/graphql/src/lib/report-bind.ts`, calling `data-query-engine` |
 | GraphQL | `packages/graphql/src/resolvers/reports.ts`, added to `typeDefs.ts` by hand (it is hand-edited) |
@@ -316,20 +316,32 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 
 ### Phase 1 progress
 
-Branch `report-builder-phase1`, 2026-11-30.
+Branch `report-builder-phase1`, 2026-11-30. Phase 1 is built and running against the hosted database.
 
-Done:
-- **The engine** in `packages/graphql/src/lib/report-engine/`: definitions as data, validated before they are saved; formulas through the shared parser and the expression library; bindings for every figure; checks; conditions and repeats with per-row queries; document layout with the rules from the examples; and the PDF writer.
-- **One parser** for calculated attributes and report formulas (`expression-text.ts`). The web editor now uses it, and its tests pass unchanged.
-- **The investor report as a definition** (`templates/FUND_INVESTOR_REPORT.json`), run on the hosted data the examples read. For Halyard Senior Credit Fund II and Meridian DL IV: Onshore LP, every figure matches the hand-written example template: 104 and 157 figures, none different. All three statements tie, and the sections a fund has no data for switch to their quiet lines on their own.
-- **Tests** for the parser and the engine (18).
+| Part | Where | State |
+|---|---|---|
+| Engine: definitions as data, validation, formulas through the shared parser and the expression library, bindings, checks, conditions, repeats with per-row queries, document layout, PDF | `packages/graphql/src/lib/report-engine/` | Done; 16 tests |
+| One formula parser for calculated attributes and reports | `packages/graphql/src/lib/expression-text.ts` | Done; the web editor's tests pass unchanged |
+| Bind on the server as the caller, through `report_grid`, with exact As Of and knowledge instants | `packages/graphql/src/lib/report-bind.ts` | Done. Per-row queries run once per parent row, six at a time; one batched read for all rows is Phase 3 |
+| Tables, row security, `report.design`, the private `reports` bucket, `publish_report_template` | `supabase/migrations/20261130170000_report_builder.sql` | Applied to hosted 2026-11-30 and recorded in the migration history |
+| The shipped template as seed, written from the JSON with a drift test | `supabase/seed/report_templates.sql`, `report-engine/template-seed.ts` | Applied; hosted is at version 3, the same definition as the repo |
+| Preview and run, laid out on the server (fonts and pdfkit stay out of the Workers schema) | `apps/web/app/api/reports/route.ts`, `packages/graphql/src/lib/report-service.ts` | Done |
+| Templates, drafts, publishing, runs, file links | GraphQL `reportTemplates`, `reportTemplate`, `reportRuns`, `reportRunFileUrl`, `saveReportDraft`, `discardReportDraft`, `publishReportTemplate` | Done |
+| The Reports area: tree of type and template, record picker, Preview, Data, Checks and Runs tabs; URL holds template, record and tab | `apps/web/app/reports/page.tsx`, `components/reports/` | Done |
+| Right-click on every figure opens the app's own sources panel; designers click a figure to edit its formula, preview, save a draft and publish | `ReportCanvas.tsx`, `ReportWorkspace.tsx` | Done |
+| The record page's tab, renamed Reports, lists report templates beside dashboards and narratives | `components/reporting/EntityReports.tsx` | Done |
+| Page guide, published tabs, readable off the page, eval case, perf case | `app-guide.ts`, `report-tabs.ts`, `surface-tools.ts`, `surface-routing-cases.ts`, `scripts/perf/cases.ts` | Done |
 
-Next, in order:
-1. Bind on the server, as the caller. Run each query through `report_grid`, with per-row queries batched for all rows. Read every value's winning source through a database function rather than a table read; this needs a migration, applied only with your go-ahead.
-2. The `reporting` tables (templates, versions, runs, the figure ledger, outputs) and the shipped template as seed. This is a migration too.
-3. GraphQL: templates, a preview (bind, then lay out), and a run (store the run, its figures and the PDF).
-4. The Reports area and the record page's Reports tab. The preview draws SVG pages; right-click opens the app's own sources panel; designers get a formula bar.
-5. The house checklists: the page guide, every tab published and readable off its page, an eval case, the acceptance script at 1440x900 and 1920x1080, a perf case for the bind, and the guard.
+What was checked live, on the branch's dev server, signed in:
+- A preview, a right-click on a worked-out figure, a formula edit previewed and discarded, a run kept with its 25 figures, and the PDF downloaded from its signed link.
+- The template published twice through the app (versions 2 and 3).
+- The acceptance script on every tab at 1440x900 and 1920x1080. The script now also checks figures drawn as SVG text on report pages (`svg[data-figures]`).
+
+Every layout check passes. "The tab shows data" fails on Preview, Checks and Runs, for a reason in the data: the pane was in support mode on Harbor Lite, whose funds carry no market values or NAV statements, so the report prints n/a and quiet lines there. The figures themselves were checked against real data off-screen: for Halyard Senior Credit Fund II, every figure matches the example template and all three statements tie. Re-run the acceptance script on a BILL_MCMahON fund when the pane is not in support mode.
+
+Not done in Phase 1:
+- `npm run eval:surfaces` needs an eval token, so the new case has not been run.
+- The perf case is measured (about 175 buffers, 30 ms), but not in the baseline: recording one case rewrites the whole file's dates. It goes in at the next full re-record.
 
 Each phase meets the house checklists before it is finished: tabs published and readable, guides written, acceptance run at 1440x900 and 1920x1080, `npm run guard`, `npm run perf -- --pending` for any database change.
 

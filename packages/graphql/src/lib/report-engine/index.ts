@@ -11,5 +11,5 @@ export * from './definition';
 export * from './bindings';
 export { Evaluator, truthy, type Scope, type Result, type Value } from './formula';
 export { layoutDocument, withoutEmptyColumns, type Column, type Row, type RowKind, type DocBlock, type DocSpec, type BarItem } from './layout';
-export { buildDocument, renderDocument, type BuiltDocument, type RenderedDocument, type CheckResult } from './interpret';
+export { buildDocument, renderDocument, atPointer, withPointer, type BuiltDocument, type RenderedDocument, type CheckResult } from './interpret';
 export { TypeSetter, FEATURES, type FontFiles } from './typesetter';

@@ -13973,3 +13973,54 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 
 /* Keep a grid header's resize handle inside its cell, so the cell does not measure wider than it is. It still sits on the column's edge. */
 .ag-root-wrapper .ag-header-cell .ag-header-cell-resize { right: 0; }
+
+/* Reports (docs/REPORT_BUILDER.md). The page is drawn in the files the server measured it with. */
+@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+.rpt-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.rpt-tree { position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, #fff); padding: 8px 0; }
+.rpt-tree-group { padding: 8px 14px 4px; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.rpt-tree-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 14px 7px 24px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; border-left: 3px solid transparent; }
+.rpt-tree-item[aria-selected='true'] { background: #eef2f5; border-left-color: #0b5d73; font-weight: 600; }
+.rpt-tree-item small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.rpt-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.rpt-head h2 { margin: 0; font-size: 18px; }
+.rpt-head p { margin: 0; color: var(--ink-3); font-size: 13px; }
+.rpt-picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 0; font-size: 13px; color: var(--ink-3); }
+.rpt-picker input { min-width: 220px; }
+.rpt-picker select { min-width: 280px; max-width: 100%; }
+.rpt-toolbar { margin-left: auto; align-self: center; display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--ink-3); }
+.rpt-toolbar label { display: flex; gap: 6px; align-items: center; }
+.rpt-badge { padding: 2px 8px; border-radius: 999px; background: #faefdb; color: #92400e; font-size: 12px; font-weight: 600; }
+.rpt-pages { display: flex; flex-direction: column; gap: 18px; overflow-x: auto; padding: 4px 2px 24px; }
+.rpt-page-wrap { margin: 0 auto; }
+.rpt-page-label { font-size: 12px; color: var(--ink-3); margin: 0 0 4px; }
+.rpt-page { display: block; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
+.rpt-page text { font-family: 'Report Inter'; white-space: pre; font-kerning: none; font-variant-ligatures: none; font-feature-settings: "kern" 0, "liga" 0, "calt" 0; }
+.rpt-page text.rpt-bound { cursor: context-menu; }
+.rpt-page text.rpt-bound:hover { text-decoration: underline dotted; }
+.rpt-selected { fill: #fde7d9; }
+.rpt-marked { fill: #d5e6f3; }
+.rpt-stale { opacity: 0.55; transition: opacity 0.2s; }
+.rpt-formula { border: 1px solid var(--line); border-left: 3px solid #0b5d73; border-radius: 6px; padding: 10px 12px; margin: 0 0 14px; background: #f8fafc; }
+.rpt-formula-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.rpt-formula-head code { font-weight: 400; color: var(--ink-3); font-size: 12px; margin-left: 6px; }
+.rpt-formula textarea { width: 100%; font-family: var(--font-ibm-plex-mono), monospace; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.rpt-formula-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.rpt-link { border: 0; background: none; padding: 0; color: #0b5d73; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.rpt-panel { max-width: 1100px; }
+.rpt-table { border-collapse: collapse; font-size: 13px; margin: 4px 0 10px; }
+.rpt-table th, .rpt-table td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rpt-table th { color: var(--ink-3); font-weight: 600; }
+.rpt-table td.num { text-align: right; }
+.rpt-h3 { font-size: 14px; margin: 18px 0 6px; }
+.rpt-json { width: 100%; min-height: 360px; font-family: var(--font-ibm-plex-mono), monospace; font-size: 12px; line-height: 1.45; border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: #f8fafc; white-space: pre; overflow: auto; }
+.rpt-quiet { color: var(--ink-3); font-size: 13px; margin: 6px 0; }
+.rpt-note { font-size: 13px; margin: 6px 0; padding: 6px 10px; background: #eef6f8; border-radius: 4px; }
+.rpt-error { font-size: 13px; margin: 6px 0; padding: 6px 10px; background: #fdecec; color: #991b1b; border-radius: 4px; }
+.rpt-ok { color: #047857; font-weight: 600; }
+.rpt-bad { color: #b45309; font-weight: 600; }
+@media (max-width: 900px) { .rpt-layout { grid-template-columns: minmax(0, 1fr); } .rpt-tree { position: static; max-height: none; } }
+.rpt-designer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 12px; border: 1px solid #f3d7a6; background: #fdf6e9; border-radius: 6px; font-size: 13px; }
+.rpt-designer span { margin-right: auto; }

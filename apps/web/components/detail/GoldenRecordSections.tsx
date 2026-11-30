@@ -329,7 +329,7 @@ export function GoldenRecordSections({
           onClick={() => setTab('timeline')}
         />
         <SectionTab
-          label="Dashboards"
+          label="Reports"
           active={tab === 'dashboards'}
           onClick={() => setTab('dashboards')}
         />
