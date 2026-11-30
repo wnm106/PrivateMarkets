@@ -2517,7 +2517,7 @@
     color: var(--ink-2);
   }
 
-  /* The star that follows an entity, on list rows and the entity page */
+  /* The bell that follows an entity, on list rows and the entity page */
   .follow-btn {
     display: inline-flex;
     align-items: center;
@@ -2538,7 +2538,7 @@
 
   .follow-btn.is-followed,
   .follow-btn.is-followed:hover:not(:disabled) {
-    color: var(--gold);
+    color: var(--accent-2);
   }
 
   .follow-btn:disabled {

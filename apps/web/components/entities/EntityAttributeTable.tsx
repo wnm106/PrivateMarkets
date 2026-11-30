@@ -9,6 +9,7 @@ import { cellEditSeed, inlineCommitValue } from '@/lib/inline-field';
 import { withParentNames } from '@/lib/parent-entities';
 import { AttributeCellEditor } from '@/components/entities/AttributeCellEditor';
 import { FollowButton } from '@/components/entities/FollowButton';
+import { FOLLOW_CHOICE_LABEL, FollowFilter, FollowFloatingFilter, followChoice, type FollowChoice } from '@/components/entities/FollowFilter';
 import { useFollowStore } from '@/lib/follow-store';
 import { AppGrid, type GridApi } from '@/components/grid/AppGrid';
 import { columnSearchFilterParams } from '@/lib/grid-filters';
@@ -366,7 +367,7 @@ export function EntityAttributeTable({
   /** Publish the register to the assistant under this tab key. Set it when the grid is a tab. */
   publishAs?: string;
   publishLabel?: string;
-  /** Show a star on each row that follows that entity. */
+  /** Show a bell on each row that follows that entity, with a filter on whether it is followed. */
   followable?: boolean;
   domainCode: string;
   domainKey: string;
@@ -412,6 +413,10 @@ export function EntityAttributeTable({
   useEffect(() => {
     if (followable) void loadFollows();
   }, [followable, domainCode, loadFollows]);
+  const [followFilter, setFollowFilter] = useState<FollowChoice | null>(null);
+  // The followed ids the filter reads, or null when it narrows nothing. A string, so
+  // reading the follows again does not reload the rows unless they changed.
+  const followFilterIds = followable && followFilter && followed ? Object.keys(followed).sort().join(',') : null;
   const filterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterKey = useRef('[]');
   const reqId = useRef(0);
@@ -550,8 +555,15 @@ export function EntityAttributeTable({
     const global = globalSearch.trim();
     const base: Filter[] = global ? [{ field: 'entity_code', op: 'searchAny', value: global }] : [];
     const scope: Filter[] = scopedIds ? [{ field: 'entity_id', op: 'in', value: scopedIds }] : [];
-    return [...scope, ...base, ...serverGridFilters];
-  }, [globalSearch, serverGridFilters, scopedIds]);
+    // Asked of the database, so the counts, totals and large registers are right.
+    // With nothing followed, "in" matches no record and "nin" matches every one.
+    const follow: Filter[] = followFilterIds === null ? [] : [{
+      field: 'entity_id',
+      op: followFilter === 'following' ? 'in' : 'nin',
+      value: followFilterIds ? followFilterIds.split(',') : [],
+    }];
+    return [...scope, ...follow, ...base, ...serverGridFilters];
+  }, [globalSearch, serverGridFilters, scopedIds, followFilter, followFilterIds]);
 
   const loadPage = useCallback(async () => {
     if (!catalogReady || !relatedReady) return;
@@ -648,6 +660,7 @@ export function EntityAttributeTable({
     const model = { ...(gridApi.current?.getFilterModel() || {}) };
     delete model[field];
     gridApi.current?.setFilterModel(model);
+    setFollowFilter(followChoice(model));
     const next = filtersFromGridModel(model);
     filterKey.current = JSON.stringify(next);
     setGridFilters(next);
@@ -657,6 +670,7 @@ export function EntityAttributeTable({
     gridApi.current?.setFilterModel(null);
     filterKey.current = '[]';
     setGridFilters([]);
+    setFollowFilter(null);
     setGlobalDraft('');
     setGlobalSearch('');
   };
@@ -664,7 +678,9 @@ export function EntityAttributeTable({
   const applyGridFilters = (event: FilterChangedEvent) => {
     if (filterTimer.current) clearTimeout(filterTimer.current);
     filterTimer.current = setTimeout(() => {
-      const next = filtersFromGridModel(event.api.getFilterModel());
+      const model = event.api.getFilterModel();
+      setFollowFilter(followChoice(model));
+      const next = filtersFromGridModel(model);
       const key = JSON.stringify(next);
       if (key === filterKey.current) return;
       filterKey.current = key;
@@ -685,6 +701,13 @@ export function EntityAttributeTable({
     label: filterChipLabel(filter, columns),
     clear: () => clearField(filter.field),
   }));
+  if (followFilter && followFilterIds !== null) {
+    activeChips.unshift({
+      key: 'follow',
+      label: `Follow: ${FOLLOW_CHOICE_LABEL[followFilter]}`,
+      clear: () => clearField('follow'),
+    });
+  }
   if (globalSearch) {
     activeChips.unshift({
       key: 'global',
@@ -696,7 +719,7 @@ export function EntityAttributeTable({
   usePublishTab(publishAs || 'records', publishAs ? {
     label: publishLabel || 'Records',
     purpose: `The ${domainCode} records in the register, one row per record with its attribute values as of the selected dates.`,
-    howToRead: 'Values are shown as the grid shows them. matched is every record that fits the current filters; rows is the first part of them. A blank means no value was known.',
+    howToRead: `Values are shown as the grid shows them. matched is every record that fits the current filters; rows is the first part of them. A blank means no value was known.${followable ? ' followedByUser names the matched records the person follows. A filter "Follow: Following" or "Follow: Not following" means only those records are matched.' : ''}`,
     data: catalogReady && !loading ? {
       matched,
       shown: rows.length,
@@ -789,11 +812,16 @@ export function EntityAttributeTable({
         colId: 'follow',
         headerName: 'Follow',
         pinned: 'left',
-        width: 84,
-        minWidth: 84,
-        maxWidth: 84,
+        // Wide enough to read "Not following" in the filter box.
+        width: 140,
+        minWidth: 140,
+        maxWidth: 140,
         sortable: false,
-        filter: false,
+        filter: FollowFilter,
+        floatingFilter: true,
+        floatingFilterComponent: FollowFloatingFilter,
+        suppressFloatingFilterButton: true,
+        suppressHeaderFilterButton: true,
         resizable: false,
         suppressMovable: true,
         suppressHeaderMenuButton: true,

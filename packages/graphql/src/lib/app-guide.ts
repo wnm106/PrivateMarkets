@@ -137,6 +137,14 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Search or filter the list.', 'Choose a row, then Open record.'],
       },
       {
+        title: 'Follow records and see only what you follow',
+        steps: [
+          'Press the bell in the Follow column to follow a record. A filled bell means you follow it; press it again to stop.',
+          'In the box under the Follow heading, choose Following to list only what you follow, or Not following for the rest.',
+          'Choose All in that box, or Clear above the list, to show every record again.',
+        ],
+      },
+      {
         title: 'Add a record',
         steps: ['Choose + New Record at the top of the list.', 'Fill in the required fields and save. What you enter is kept as a manual source.'],
       },
