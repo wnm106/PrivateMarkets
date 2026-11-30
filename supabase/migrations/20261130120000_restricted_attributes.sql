@@ -231,9 +231,9 @@ CREATE POLICY "Restricted values need their permission"
     AS RESTRICTIVE
     FOR ALL
     TO authenticated
-    USING (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids()))
+    USING (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids())::uuid[])
            OR golden_master.restricted_value_readable(client_id, attribute_id))
-    WITH CHECK (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids()))
+    WITH CHECK (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids())::uuid[])
            OR golden_master.restricted_value_readable(client_id, attribute_id));
 
 DROP POLICY IF EXISTS "Restricted values need their permission" ON entity_instances.source_attribute_values;
@@ -242,9 +242,9 @@ CREATE POLICY "Restricted values need their permission"
     AS RESTRICTIVE
     FOR ALL
     TO authenticated
-    USING (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids()))
+    USING (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids())::uuid[])
            OR golden_master.restricted_value_readable_for_record(entity_id, attribute_id))
-    WITH CHECK (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids()))
+    WITH CHECK (attribute_id <> ALL ((SELECT golden_master.hidden_attribute_ids())::uuid[])
            OR golden_master.restricted_value_readable_for_record(entity_id, attribute_id));
 
 -- ============================================================

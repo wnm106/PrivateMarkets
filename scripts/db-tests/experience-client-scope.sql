@@ -2,7 +2,7 @@
 -- only their own and the shared ones, and never write a shared one or another
 -- client's. Run by scripts/db-tests/experience-client-scope.ts against a
 -- database built from supabase/migrations. Everything is rolled back; any failed
--- check raises. See supabase/migrations/20261129120000_record_experiences_client_writes.sql.
+-- check raises. See supabase/migrations/20261201150000_record_experiences_client_writes.sql.
 BEGIN;
 DO $$
 DECLARE

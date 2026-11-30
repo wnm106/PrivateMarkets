@@ -317,3 +317,11 @@ The `ocio` module upsert from `supabase/seed/ocio_harbor_lite.sql` was run on it
 ## Applied on 2026-11-30: 20261130180000_record_surfaces
 
 `20261130180000_record_surfaces` was dry-run with `scripts/db-tests/record-surfaces.sql` in a transaction that rolled back, applied in one transaction through `db query --linked`, checked, and recorded with `migration repair`. It adds `public.record_surfaces` (the surface each entity type's records open on, per client), `public.record_surfaces_effective()` and `tenancy.can_manage_record_surfaces()`. The table was empty after the apply, so every record still opened on its own page. At that time `20261130120000_restricted_attributes`, from another branch, was not recorded as applied: it has the earlier version, so `db push` would need `--include-all` for it.
+
+## Applied on 2026-11-30: restricted attributes, review choices, buy amounts, same-type merges, experience writes
+
+`20261130120000_restricted_attributes`, `20261201090000_review_item_choices`, `20261201110000_buy_amount_attributes`, `20261201140000_merge_same_type_only` and `20261201150000_record_experiences_client_writes` were applied over a direct connection (`pg` with `.env` `DATABASE_URL`), each in its own transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before the apply, all five ran in order in one rolled-back transaction, followed by `scripts/db-tests/restricted-values.sql` and `experience-client-scope.sql`, which passed; the functions they replace matched the hosted definitions apart from the intended changes.
+
+Two fixes came first. The restricted-value policy compared `attribute_id` with a subquery that returned an array, which fails (`uuid <> uuid[]`); the subquery is now cast to `uuid[]`. The record experiences migration shared version `20261129120000` with `registered_industry_values`, so it was renumbered to `20261201150000`.
+
+`ANALYZE metadata_register.attribute_register` was run after the apply. For a few minutes `npm run perf` showed extra reads (the hidden-attribute list scanned the whole table, and `period_returns` rose about sevenfold); later runs passed on every case.

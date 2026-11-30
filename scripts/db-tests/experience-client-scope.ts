@@ -1,7 +1,7 @@
 /**
  * Database test for record experience client scope: a client designs its own
  * working screens and cannot write shared ones or another client's. See
- * supabase/migrations/20261129120000_record_experiences_client_writes.sql.
+ * supabase/migrations/20261201150000_record_experiences_client_writes.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/experience-client-scope.ts
  *
