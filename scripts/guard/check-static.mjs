@@ -157,11 +157,21 @@ if (existsSync(DIRECT_READS)) {
     const [kind, path, table] = text.trim().split(/\s+/);
     if (kind === 'ts') listedTs.set(`${path} ${table}`, index + 1);
   });
-  // The one read that is not a shared reader by design: a value writer needs its
-  // record's client before it inserts, because the value table is partitioned by
-  // client and Postgres picks the partition before any trigger runs
-  // (supabase/migrations/20261128100000_value_writers_pass_client.sql).
-  const SANCTIONED_READS = new Set(['db entity_instances.record_client_id master_entities']);
+  // The reads that may be added to the list.
+  // A value writer needs its record's client before it inserts, because the value
+  // table is partitioned by client and Postgres picks the partition before any
+  // trigger runs (supabase/migrations/20261128100000_value_writers_pass_client.sql).
+  // Three set-based functions written for speed read the same tables as listed
+  // functions they stand beside (evaluate_rule, walk_relationship and
+  // readable_entity_ids). No shared reader for records or links exists yet
+  // (docs/PROVISIONAL_RECORDS.md, build step 3); approved to be listed on 2026-11-29.
+  // They leave the list when they move onto those readers.
+  const SANCTIONED_READS = new Set([
+    'db entity_instances.record_client_id master_entities',
+    'db compliance.evaluate_rules_for_funds master_entities',
+    'db compliance.hop_each entity_relationships',
+    'db tenancy.readable_among master_entities',
+  ]);
   if (changed.has(DIRECT_READS) && tryGit('cat-file', '-e', `${base}:${DIRECT_READS}`) !== null) {
     for (const { line, text } of addedLines(DIRECT_READS, changed.get(DIRECT_READS))) {
       if (isListLine(text) && !SANCTIONED_READS.has(text.trim().split(/\s+/).join(' '))) report(DIRECT_READS, line, 'A direct read was added to the list. The list only shrinks: read through the shared readers instead.');
