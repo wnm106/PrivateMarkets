@@ -2,6 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import { ChartFrame, labelStride } from '@tapestrai/ui';
 import type { ProfileLists } from '../lib/data';
 import { count, day, exact, money, multiple, parseDate, parseMoney, parsePercent, pct } from '../lib/format';
 import {
@@ -227,29 +228,41 @@ export function InvestmentsTab({ investor }: { investor: Investor }) {
 function FlowChart({ investor }: { investor: Investor }) {
   const quarters = investor.quarters;
   const peak = Math.max(1, ...quarters.map((quarter) => Math.max(quarter.contributions, quarter.distributions)));
-  const width = Math.max(520, quarters.length * 68 + 88);
-  const mid = 96;
-  const scale = 76 / peak;
+  // Drawn in pixels at the size it is shown (docs/CHARTS.md): a wider card spaces the quarters out, never the type.
   return (
-    <svg className="x-chart" viewBox={`0 0 ${width} 200`} role="img" aria-label="Contributions and distributions by quarter">
-      <line className="x-gl" x1="68" x2={width - 8} y1={mid} y2={mid} />
-      <text className="x-ax" x="0" y={mid - 60}>Returned</text>
-      <text className="x-ax" x="0" y={mid + 66}>Paid in</text>
-      {quarters.map((quarter, index) => {
-        const x = 80 + index * 68;
-        const up = quarter.distributions * scale;
-        const down = quarter.contributions * scale;
+    <ChartFrame className="x-chart" label="Contributions and distributions by quarter" height={200}>
+      {({ width, height }) => {
+        const mid = 96;
+        const scale = 76 / peak;
+        const left = 80;
+        const pitch = Math.max(1, (width - left - 8) / Math.max(quarters.length, 1));
+        const bar = Math.min(34, pitch * 0.55);
+        const stride = labelStride(pitch, 56);
+        // A bar's own figure is shown only where the bar is wide enough to carry it.
+        const figures = pitch >= 56;
         return (
-          <g key={quarter.periodEnd}>
-            {up > 0 && <rect className="x-bar-out" x={x} y={mid - up} width="34" height={up} rx="2" />}
-            {down > 0 && <rect className={`x-bar-in${quarter.estimated ? ' est' : ''}`} x={x} y={mid} width="34" height={down} rx="2" />}
-            {up > 0 && <text className="x-lb" x={x + 17} y={mid - up - 4} textAnchor="middle">{money(quarter.distributions)}</text>}
-            {down > 0 && <text className="x-lb" x={x + 17} y={mid + down + 13} textAnchor="middle">{money(quarter.contributions)}</text>}
-            <text className="x-ax" x={x + 17} y="196" textAnchor="middle">{quarter.label}</text>
-          </g>
+          <>
+            <line className="x-gl" x1="68" x2={width - 8} y1={mid} y2={mid} />
+            <text className="x-ax" x="0" y={mid - 60}>Returned</text>
+            <text className="x-ax" x="0" y={mid + 66}>Paid in</text>
+            {quarters.map((quarter, index) => {
+              const x = left + index * pitch + (pitch - bar) / 2;
+              const up = quarter.distributions * scale;
+              const down = quarter.contributions * scale;
+              return (
+                <g key={quarter.periodEnd}>
+                  {up > 0 && <rect className="x-bar-out" x={x} y={mid - up} width={bar} height={up} rx="2"><title>{`${quarter.label} distributions: ${money(quarter.distributions)}`}</title></rect>}
+                  {down > 0 && <rect className={`x-bar-in${quarter.estimated ? ' est' : ''}`} x={x} y={mid} width={bar} height={down} rx="2"><title>{`${quarter.label} contributions: ${money(quarter.contributions)}`}</title></rect>}
+                  {figures && up > 0 && <text className="x-lb" x={x + bar / 2} y={mid - up - 4} textAnchor="middle">{money(quarter.distributions)}</text>}
+                  {figures && down > 0 && <text className="x-lb" x={x + bar / 2} y={mid + down + 13} textAnchor="middle">{money(quarter.contributions)}</text>}
+                  {(quarters.length - 1 - index) % stride === 0 && <text className="x-ax" x={x + bar / 2} y={height - 4} textAnchor="middle">{quarter.label}</text>}
+                </g>
+              );
+            })}
+          </>
         );
-      })}
-    </svg>
+      }}
+    </ChartFrame>
   );
 }
 

@@ -203,6 +203,26 @@ type AttributeDefinition {
   defaultPrecedenceChain: [String!]!
 }
 
+# An attribute whose values need a permission to read and write.
+type RestrictedAttribute {
+  attributeCode: String!
+  attributeName: String!
+  domainCode: String
+  # The permission a person needs in the record's client.
+  permissionCode: String!
+  permissionDescription: String
+  # True when this session holds it. Always false for the assistant.
+  readable: Boolean!
+}
+
+# A restricted value on file that this session may not read.
+type RestrictedValue {
+  entityId: ID!
+  attributeCode: String!
+  # The last four characters of a text value of eight or more, else null.
+  hint: String
+}
+
 # Derivation evaluation result
 type DerivationResult {
   attributeCode: String!
@@ -1419,6 +1439,9 @@ type ComplianceProformaScore {
 
 # Headroom, in par of one security, on the rules that security would worsen.
 # capacityPar null means no rule caps the buy. Zero means a rule blocks it.
+# baseNumerator and baseDenominator are the rule's figures on the booked book;
+# the figure with an amount added is (baseNumerator + amount) / (baseDenominator
+# + amount x denominatorSlope), or baseNumerator + amount for an amount rule.
 type ComplianceCapacityLine {
   ruleCode: String!
   ruleName: String!
@@ -1430,6 +1453,12 @@ type ComplianceCapacityLine {
   nativeHeadroom: Float
   capacityPar: Float
   binding: Boolean!
+  baseNumerator: Float
+  baseDenominator: Float
+  denominatorSlope: Float
+  hardLimitValue: Float
+  softLimitValue: Float
+  resultUnit: String
 }
 
 type ComplianceCapacity {
@@ -2626,6 +2655,34 @@ type ClientModule {
   surfaceCodes: [String!]!
   workflowCodes: [String!]!
   toolHrefs: [String!]!
+}
+
+# One item switched on or off for a curated client, apart from its modules.
+type ClientFeatureChoice {
+  kind: String!
+  code: String!
+  on: Boolean!
+}
+
+# An item a curated client has: kind is domain, surface, workflow or tool.
+type ClientFeatureGrant {
+  kind: String!
+  code: String!
+}
+
+type ClientFeatureWorkflow {
+  code: String!
+  name: String!
+}
+
+# What a client has on. A full-catalog client (curated false) has everything.
+type ClientFeatures {
+  clientId: ID!
+  curated: Boolean!
+  canEdit: Boolean!
+  grants: [ClientFeatureGrant!]!
+  choices: [ClientFeatureChoice!]!
+  workflows: [ClientFeatureWorkflow!]!
 }
 
 type Role {
@@ -4263,6 +4320,14 @@ input CertifyInput {
 }
 
 type Query {
+  # Attributes whose values need a permission to read (a date of birth, an ID
+  # number), with whether this session holds it. A value a session may not read
+  # is not returned by any other query; show it as Restricted, not as a blank.
+  restrictedAttributes: [RestrictedAttribute!]!
+  # Which restricted values this session may not read are on file for the records
+  # (at most 500), with the last four characters of a long text value.
+  restrictedValues(entityIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): [RestrictedValue!]!
+
   # Generic entity queries
   entities(
     filter: EntityFilter
@@ -4394,6 +4459,8 @@ type Query {
   agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
   """The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed."""
   dqReviewer: DqReviewer!
+  """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
+  dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
   dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
@@ -4524,6 +4591,7 @@ type Query {
   clients: [Client!]!
   client(id: ID!): Client
   clientModuleCatalog: [ClientModule!]!
+  clientFeatures(clientId: ID!): ClientFeatures!
   clientUsers(clientId: ID!): [ClientUser!]!
   roles(clientId: ID): [Role!]!
   permissionsCatalog: [String!]!
@@ -4774,6 +4842,8 @@ type Mutation {
   # Tenancy mutations
   createClient(input: CreateClientInput!): MutationResult!
   setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!
+  # Switch one entity type, surface, workflow or tool on or off for a curated client.
+  setClientFeature(clientId: ID!, kind: String!, code: String!, on: Boolean!): MutationResult!
   createRole(input: CreateRoleInput!): MutationResult!
   inviteUser(input: InviteUserInput!): MutationResult!
   assignRole(input: AssignRoleInput!): MutationResult!
@@ -4860,6 +4930,8 @@ type Mutation {
   retryWorkflowRun(id: ID!): WorkflowRunResult!
   """Approves or rejects the changes a run proposed, and lets the run continue."""
   decideWorkflowReview(input: DecideWorkflowReviewInput!): WorkflowReviewResult!
+  """Saves choices on an open review without deciding it. items is { <change id>: { decision: APPROVE | REJECT, answers, args, note } | null }; null clears a choice."""
+  chooseWorkflowReviewItems(reviewId: ID!, items: JSON!): WorkflowReviewResult!
   """Hands an open review to other people or roles. Empty lists open it to anyone who can review."""
   reassignWorkflowReview(input: ReassignWorkflowReviewInput!): WorkflowReviewResult!
   """Creates (no id) or changes a trigger. It starts runs as the caller."""
@@ -4924,7 +4996,7 @@ type Mutation {
   """Creates the data quality reviewer agent if the open client has none, and saves and publishes the reviewer workflow."""
   setUpDqReviewer: DqReviewerResult!
   """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
-  askDqReviewer(filters: JSON!, focus: String, force: Boolean): DqAskResult!
+  askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
@@ -6664,6 +6736,8 @@ type WorkflowReview {
   approvalsRequired: Int!
   """[{ id, name, at }] of each approval so far."""
   approvals: JSON!
+  """Choices made so far on an open review, by change id: { decision: APPROVE | REJECT, answers, args, note, by, at }. Saved as they are made, from the run page or the data quality screen; nothing is applied until the review is decided."""
+  draft: JSON!
 }
 
 type WorkflowTrigger {
@@ -6977,6 +7051,59 @@ type DqReviewer {
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
   suggestions: [DqRuleSuggestion!]!
+  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  openReviews: [DqOpenReview!]!
+  """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
+  openItems: [DqSuggestion!]!
+}
+
+type DqOpenReview {
+  id: ID!
+  runId: ID!
+  createdAt: DateTime!
+  """Whether the caller may choose and decide it now."""
+  canReview: Boolean!
+  """Why not: no permission, they started the run, or it is assigned to someone else."""
+  blocker: String
+  total: Int!
+  approved: Int!
+  rejected: Int!
+}
+
+"""One change an open reviewer review proposed, keyed to where it belongs on the data quality screen."""
+type DqSuggestion {
+  reviewId: ID!
+  runId: ID!
+  """The change's id within its review."""
+  itemId: String!
+  tool: String!
+  """FIX (a record) or RULE."""
+  kind: String!
+  """HIGH, MEDIUM or LOW."""
+  confidence: String!
+  needsReview: Boolean!
+  summary: String!
+  rationale: String
+  evidence: [String!]!
+  entityId: ID
+  entityName: String
+  domainCode: String
+  attributeCode: String
+  """The value a fix would set."""
+  value: String
+  ruleCode: String
+  ruleName: String
+  """NEW_RULE, CHANGE_RULE, RETIRE_RULE, CLIENT_RULE or SWITCH_OFF."""
+  ruleKind: String
+  ruleExpression: String
+  sampled: Int
+  wouldFail: Int
+  """APPROVE or REJECT once chosen; null while undecided."""
+  choice: String
+  """When one decision about a group of records made this change and others: the decision, in words, and how many records it covers."""
+  groupKey: String
+  groupLabel: String
+  groupSize: Int
 }
 
 """One change a reviewer run proposed."""
@@ -6995,6 +7122,44 @@ type DqReviewerItem {
 
 type DqAskRun {
   id: ID!
+}
+
+type DqReviewPlan {
+  """The 40 groups worth most, ranked."""
+  groups: [DqPlanGroup!]!
+  totalGroups: Int!
+  totalRecords: Int!
+  """How many groups a run takes by default, and at most."""
+  defaultGroups: Int!
+  maxGroups: Int!
+  """A rough cost in dollars of a run over 1, 2, ... groups."""
+  costPerRun: [Float!]!
+}
+
+"""One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""
+type DqPlanGroup {
+  key: String!
+  """RULE or MISSING."""
+  kind: String!
+  domainCode: String
+  label: String!
+  ruleCode: String
+  ruleName: String
+  severity: String
+  attributeCode: String
+  attributeName: String
+  records: Int!
+  checked: Int!
+  values: [DqPlanValue!]!
+  usedBy: Int!
+  readBy: [String!]!
+  impact: Float!
+  why: String!
+}
+
+type DqPlanValue {
+  value: String!
+  count: Int!
 }
 
 type DqAskResult {

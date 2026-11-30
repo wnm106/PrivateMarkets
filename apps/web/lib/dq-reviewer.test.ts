@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { REVIEW_BATCH, proposalLine, reviewScope, reviewerTab, runStatusLine, type Reviewer, type ReviewerRun } from './dq-reviewer';
+import { REVIEW_BATCH, defaultPick, pickedLine, proposalLine, reviewScope, reviewerTab, runStatusLine, type Reviewer, type ReviewerRun, type ReviewPlan } from './dq-reviewer';
 
 const rule = (code: string, severity: string, ids: string[]) => ({ ruleCode: code, ruleName: `${code} name`, severity, failingEntities: ids.map((id) => ({ id })) });
 
@@ -30,11 +30,30 @@ describe('data quality reviewer', () => {
 
   it('tells the assistant nothing until it has loaded, then the story the card shows', () => {
     assert.equal(reviewerTab(null, null).data, null);
-    const reviewer: Reviewer = { clientId: 'c', ready: true, workflowId: 'w', publishedVersion: 1, canManage: true, hasAgent: true, autoReview: null, runs: [run],
+    const reviewer: Reviewer = { clientId: 'c', ready: true, workflowId: 'w', publishedVersion: 1, canManage: true, hasAgent: true, autoReview: null, runs: [run], openReviews: [], openItems: [],
       suggestions: [{ id: 's', clientName: null, kind: 'CHANGE_RULE', ruleCode: 'R', ruleName: null, domainCode: null, attributeCode: null, ruleType: null, severity: 'HIGH', ruleExpression: null, ruleDescription: null, rationale: 'feeds leverage', evidence: [], sampled: 25, wouldFail: 2, status: 'OPEN', sourceRunId: null, decidedByName: null, decidedAt: null, decisionNote: null, updatedAt: '', canDecide: false, current: { ruleName: 'Rule R', severity: 'LOW', ruleExpression: 'x', active: true } }] };
     const data = reviewerTab(reviewer, reviewScope({ domainCode: 'FUND' })).data as Record<string, any>;
     assert.equal(data.openRuleSuggestions, 1);
     assert.deepEqual(data.ruleSuggestions[0], { kind: 'Change', rule: 'R', name: 'Rule R', proposedSeverity: 'HIGH', currentSeverity: 'LOW', proposedExpression: null, currentExpression: 'x', why: 'feeds leverage', triedOn: 25, wouldFail: 2 });
     assert.equal(data.recentRuns[0].status, 'Waiting for your review');
+  });
+});
+
+describe('the review plan on the card', () => {
+  const group = (key: string, records: number, ruleCode: string | null = null) => ({ key, kind: (ruleCode ? 'RULE' : 'MISSING') as 'RULE' | 'MISSING', domainCode: 'POSITION', label: key, ruleCode, ruleName: ruleCode, severity: null, attributeCode: null, attributeName: null, records, checked: 852, values: [], usedBy: 0, readBy: [], impact: records, why: '' });
+  const plan: ReviewPlan = {
+    groups: [group('a', 759), group('b', 62, 'COST'), group('c', 58, 'MV'), group('d', 7), group('e', 1), group('f', 1)],
+    totalGroups: 6, totalRecords: 888, defaultGroups: 5, maxGroups: 12, costPerRun: [0.25, 0.35, 0.45, 0.55, 0.65],
+  };
+
+  it('ticks the open rule group, else the groups worth most', () => {
+    assert.deepEqual(defaultPick(plan, 'cost'), ['b']);
+    assert.deepEqual(defaultPick(plan, null), ['a', 'b', 'c', 'd', 'e']);
+    assert.deepEqual(defaultPick(null), []);
+  });
+
+  it('says what the picked groups cover and roughly what a run costs', () => {
+    assert.deepEqual(pickedLine(plan, ['a', 'b']), { label: '2 groups, 821 records', records: 821, cost: 0.35 });
+    assert.deepEqual(pickedLine(plan, []), { label: 'no groups', records: 0, cost: null });
   });
 });

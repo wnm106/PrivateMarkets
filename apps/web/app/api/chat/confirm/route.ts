@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { loadExternalServers } from '@tapestrai/mcp-server/src/external/load';
 import { buildExternalToolset, type ExternalToolset } from '@tapestrai/mcp-server/src/external/toolset';
+import { assistantHeaders } from '@tapestrai/mcp-server/src/lib/assistant-reader';
 import { serviceClient } from '@/lib/assistant-connections-server';
 import { callerClientId } from '@/lib/agent-audit';
 import { plainLabel } from '@/lib/change-summary';
@@ -60,8 +61,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: `${call.tool} is not a change that needs confirming.` }, { status: 400 });
       }
       // As the person: their JWT, so tenancy and row security decide what the tool may change.
+      // Marked as the assistant too: a confirmed change still neither reads nor writes a restricted value.
       const asCaller = createClient(supabaseUrl, supabaseAnonKey, {
-        global: { headers: { Authorization: `Bearer ${auth.token}` } },
+        global: { headers: assistantHeaders(auth.token) },
         auth: { autoRefreshToken: false, persistSession: false },
       });
       try {

@@ -400,7 +400,7 @@ export async function reviewRun(args: {
   }
 
   // 2. Judge: facts, consistency and, when asked, the writing.
-  const data = await gemini(model, {
+  const judge = (extra?: string) => gemini(model, {
     systemInstruction: {
       parts: [{
         text: reviewSystemPrompt({
@@ -410,11 +410,18 @@ export async function reviewRun(args: {
         }),
       }],
     },
-    contents: [{ role: 'user', parts: [{ text: reviewUserPrompt(args.sections) }] }],
-    // Full reasoning: this is the step that has to notice what the writers did not.
-    generationConfig: { temperature: 0.1, maxOutputTokens: 12000, responseMimeType: 'application/json' },
+    contents: [{ role: 'user', parts: [{ text: reviewUserPrompt(args.sections) + (extra ? `\n\n${extra}` : '') }] }],
+    // Full reasoning: this is the step that has to notice what the writers did not. Reasoning counts against
+    // the output limit, so a long report needs room or the JSON is cut off part way.
+    generationConfig: { temperature: 0.1, maxOutputTokens: 32000, responseMimeType: 'application/json' },
   }, 'narrative.review');
-  const parsed = parseJsonLoose(textOf(data));
+  // An answer cut off before its issue list is not "no issues": it is unreadable.
+  const usable = (value: unknown) => (value && Array.isArray((value as { issues?: unknown }).issues) ? value : null);
+  let parsed = usable(parseJsonLoose(textOf(await judge())));
+  if (parsed === null) {
+    log('review unreadable, asking again', t0);
+    parsed = usable(parseJsonLoose(textOf(await judge('Your last answer could not be read. Reply with ONLY the JSON object, at most 20 issues, each problem and suggestion one sentence.'))));
+  }
   if (parsed === null) throw new Error('The reviewer returned output that could not be read. Try again.');
   const { issues, discarded } = normalizeReview(parsed, args.sections);
   log('review', t0, `issues=${issues.length} discarded=${discarded}`);
@@ -435,6 +442,14 @@ function parseJsonLoose(text: string): unknown {
   const start = t.indexOf('{');
   const end = t.lastIndexOf('}');
   if (start >= 0 && end > start) { try { return JSON.parse(t.slice(start, end + 1)); } catch { /* fall through */ } }
+  // Cut off part way (the output limit): keep every item that closed, then close the list and the object.
+  if (start >= 0) {
+    for (let cut = t.lastIndexOf('}'); cut > start; cut = t.lastIndexOf('}', cut - 1)) {
+      for (const tail of [']}', ']}]}', '}']) {
+        try { return JSON.parse(t.slice(start, cut + 1) + tail); } catch { /* try a shorter cut */ }
+      }
+    }
+  }
   return null;
 }
 

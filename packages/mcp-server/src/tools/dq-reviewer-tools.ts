@@ -1,5 +1,7 @@
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
+import { DEFAULT_GROUPS, MAX_GROUPS, planAttributeCodes, planGroups, type PlanGroup } from '@tapestrai/graphql/src/lib/dq-review-plan';
+import { attributeOf, profileAttributeTool, textOf, valuesOf } from './dq-rule-tools';
 
 /**
  * What the data quality reviewer needs beyond the data quality checks: where an
@@ -98,8 +100,203 @@ const listDqRuleSuggestions: ToolDefinition = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Review plans: the reviewer works on groups of the same failure, not on
+// records one at a time. See packages/graphql/src/lib/dq-review-plan.ts.
+// ---------------------------------------------------------------------------
+
+type PlanRow = Record<string, any>;
+
+/** How many records of a group the pack names as samples. */
+const PACK_SAMPLES = 6;
+/** The most records a group lists for a change to cover. */
+const MEMBERS_MAX = 2000;
+
+function isoToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function idList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
+}
+
+async function readDashboard(supabase: any, args: Record<string, unknown>, asOf: string): Promise<PlanRow> {
+  const ids = idList(args.entityIds);
+  const { data, error } = await supabase.rpc('data_quality_dashboard', {
+    p_domain_code: args.domainCode || null,
+    p_from_date: null,
+    p_to_date: asOf,
+    p_knowledge_date: null,
+    p_entity_id: ids.length === 1 ? ids[0] : null,
+    p_sections: [],
+  });
+  if (error) throw error;
+  return (data || {}) as PlanRow;
+}
+
+async function readPlan(supabase: any, args: Record<string, unknown>, asOf: string) {
+  const dashboard = await readDashboard(supabase, args, asOf);
+  const codes = planAttributeCodes(dashboard);
+  const usage = codes.length > 0 ? await supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
+  if (usage.error) throw usage.error;
+  const groups = planGroups(dashboard, (usage.data as PlanRow[] | null) || [], { entityIds: idList(args.entityIds), ruleCodes: idList(args.ruleCodes) });
+  return { dashboard, groups };
+}
+
+/** The records in one group: who fails the rule, or who lacks the attribute. */
+async function groupMembers(supabase: any, dashboard: PlanRow, group: PlanGroup, asOf: string, entityIds: string[]): Promise<PlanRow[]> {
+  const only = entityIds.length > 0 ? new Set(entityIds) : null;
+  if (group.kind === 'RULE') {
+    const rule = ((dashboard.quality as PlanRow[] | undefined) || []).find((row) => String(row.ruleCode || '').toUpperCase() === group.ruleCode?.toUpperCase());
+    return (((rule?.failingEntities as PlanRow[] | undefined) || []))
+      .filter((row) => (!group.domainCode || !row.domainCode || row.domainCode === group.domainCode) && (!only || only.has(String(row.id))))
+      .map((row) => ({ id: row.id, code: row.entityCode, name: row.entityName, domainCode: row.domainCode, value: row.actualValue ?? null }));
+  }
+  const { data, error } = await supabase.rpc('dq_availability_detail', {
+    p_attribute_code: group.attributeCode,
+    p_domain_code: group.domainCode,
+    p_from_date: null,
+    p_to_date: asOf,
+    p_knowledge_date: null,
+    p_entity_id: null,
+  });
+  if (error) throw error;
+  return (((data as PlanRow | null)?.missingEntities as PlanRow[] | undefined) || [])
+    .filter((row) => !only || only.has(String(row.id)))
+    .map((row) => ({ id: row.id, code: row.entityCode, name: row.entityName, domainCode: row.domainCode, value: null }));
+}
+
+/** The profile of the group's attribute across every record of its type, cut to what decides a fix. */
+async function profileOf(supabase: any, group: PlanGroup): Promise<unknown> {
+  if (!group.attributeCode || !group.domainCode) return null;
+  try {
+    const profile = (await profileAttributeTool.execute({ domainCode: group.domainCode, attributeCode: group.attributeCode }, supabase)) as PlanRow;
+    const text = JSON.stringify(profile);
+    return text.length <= 3000 ? profile : { ...Object.fromEntries(Object.entries(profile).filter(([key]) => !/examples|outliers|offShape/i.test(key))), note: 'Examples left out to keep the pack short; analyze_attribute_values has them.' };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const getDqReviewPlan: ToolDefinition = {
+  name: 'get_dq_review_plan',
+  description:
+    'The data quality failures in scope, grouped: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact (records affected, rule severity, and how much reads the attribute). With groups (keys from an earlier plan) it builds an evidence pack for each: the records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records to read in full. Without groups it packs the top maxGroups (default 5). The other groups are listed with their counts. Use it first: decide each group once, from its pack, and propose one change for the whole group with propose_group_change.',
+  category: 'dq',
+  effect: 'read',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      domainCode: { type: 'string', description: 'Entity type code, to limit the plan to one type.' },
+      entityIds: { type: 'array', items: { type: 'string' }, description: 'Only these records.' },
+      ruleCodes: { type: 'array', items: { type: 'string' }, description: 'Only these rules.' },
+      groups: { type: 'array', items: { type: 'string' }, description: 'The group keys to pack, from an earlier plan.' },
+      maxGroups: { type: 'number', description: `How many groups to pack when groups is not given. Default ${DEFAULT_GROUPS}, at most ${MAX_GROUPS}.` },
+      asOfDate: { type: 'string', description: 'YYYY-MM-DD. Default today.' },
+    },
+  },
+  execute: async (args, supabase) => {
+    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(args.asOfDate || '')) ? String(args.asOfDate) : isoToday();
+    const { dashboard, groups } = await readPlan(supabase, args, asOf);
+    const wanted = idList(args.groups).map((key) => key.toUpperCase());
+    const max = Math.min(MAX_GROUPS, Math.max(1, Math.trunc(Number(args.maxGroups)) || DEFAULT_GROUPS));
+    const chosen = wanted.length > 0 ? groups.filter((group) => wanted.includes(group.key.toUpperCase())).slice(0, MAX_GROUPS) : groups.slice(0, max);
+    const rules = new Map(((dashboard.quality as PlanRow[] | undefined) || []).map((rule) => [String(rule.ruleCode || '').toUpperCase(), rule]));
+    const packs = [];
+    for (const group of chosen) {
+      const members = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
+      const rule = group.ruleCode ? rules.get(group.ruleCode.toUpperCase()) : null;
+      packs.push({
+        ...group,
+        records: members.length || group.records,
+        rule: rule ? { failsWhen: rule.ruleExpression ?? null, description: rule.ruleDescription ?? null, passing: rule.passingCount ?? null, accepted: rule.acceptedCount ?? null } : null,
+        profile: await profileOf(supabase, group),
+        samples: members.slice(0, PACK_SAMPLES),
+        note: members.length > PACK_SAMPLES ? `${members.length - PACK_SAMPLES} more records in this group; get_dq_group_members lists them, and can narrow them by another attribute.` : null,
+      });
+    }
+    const picked = new Set(chosen.map((group) => group.key));
+    return {
+      asOfDate: asOf,
+      totalGroups: groups.length,
+      totalRecords: groups.reduce((sum, group) => sum + group.records, 0),
+      groups: packs,
+      otherGroups: groups.filter((group) => !picked.has(group.key)).slice(0, 25).map((group) => ({ key: group.key, label: group.label, domainCode: group.domainCode, records: group.records, why: group.why })),
+    };
+  },
+};
+
+const getDqGroupMembers: ToolDefinition = {
+  name: 'get_dq_group_members',
+  description:
+    'The records in one group of a review plan, with each one\'s failing value. With where, only those whose value of another attribute matches: equals, startsWith or contains (case does not matter), or isBlank. Use it to see which records a group change would cover, or to split a group, for example the positions whose coupon contains "S +" (SOFR) from those on "E +" (EURIBOR). Lists at most 2,000.',
+  category: 'dq',
+  effect: 'read',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      groupKey: { type: 'string', description: 'A group key from get_dq_review_plan.' },
+      domainCode: { type: 'string' },
+      entityIds: { type: 'array', items: { type: 'string' }, description: 'Only these records.' },
+      where: {
+        type: 'object',
+        properties: {
+          attributeCode: { type: 'string' },
+          equals: { type: 'string' },
+          startsWith: { type: 'string' },
+          contains: { type: 'string' },
+          isBlank: { type: 'boolean' },
+        },
+        required: ['attributeCode'],
+      },
+      asOfDate: { type: 'string', description: 'YYYY-MM-DD. Default today.' },
+    },
+    required: ['groupKey'],
+  },
+  execute: async (args, supabase) => members(args, supabase),
+};
+
+/** The records of a group, narrowed by where. Shared by the tool and propose_group_change. */
+async function members(args: Record<string, unknown>, supabase: any) {
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(args.asOfDate || '')) ? String(args.asOfDate) : isoToday();
+  const key = String(args.groupKey || '').toUpperCase();
+  const [kind, , domain] = key.split(':');
+  const { dashboard, groups } = await readPlan(supabase, { domainCode: args.domainCode || (domain && domain !== 'ALL' ? domain : null), entityIds: args.entityIds }, asOf);
+  const group = groups.find((candidate) => candidate.key.toUpperCase() === key);
+  if (!group || (kind !== 'RULE' && kind !== 'MISSING')) throw new Error(`No group ${args.groupKey} in scope today. Read get_dq_review_plan for the current keys.`);
+  let rows = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
+  const where = args.where && typeof args.where === 'object' ? (args.where as PlanRow) : null;
+  let narrowed: string | null = null;
+  if (where?.attributeCode) {
+    const attribute = await attributeOf(supabase, String(where.attributeCode));
+    if (!attribute) throw new Error(`Unknown attribute ${where.attributeCode}.`);
+    const values = await valuesOf(supabase, rows.map((row) => String(row.id)), [attribute.id], asOf);
+    const test = (value: string | null) => {
+      const text = (value ?? '').toLowerCase();
+      if (where.isBlank === true) return text === '';
+      if (typeof where.equals === 'string') return text === where.equals.toLowerCase();
+      if (typeof where.startsWith === 'string') return text.startsWith(where.startsWith.toLowerCase());
+      if (typeof where.contains === 'string') return text.includes(where.contains.toLowerCase());
+      return true;
+    };
+    rows = rows
+      .map((row) => ({ ...row, whereValue: textOf(values.get(`${row.id}|${attribute.id}`)) }))
+      .filter((row) => test(row.whereValue));
+    narrowed = attribute.code;
+  }
+  return {
+    group: { key: group.key, label: group.label, attributeCode: group.attributeCode, domainCode: group.domainCode, kind: group.kind },
+    narrowedBy: narrowed,
+    count: rows.length,
+    records: rows.slice(0, MEMBERS_MAX),
+    cut: rows.length > MEMBERS_MAX ? rows.length - MEMBERS_MAX : 0,
+  };
+}
+
 export function registerDqReviewerTools(registry: ToolRegistry): void {
   registry.registerTool(getAttributeUsage);
   registry.registerTool(suggestDqRuleChange);
   registry.registerTool(listDqRuleSuggestions);
+  registry.registerTool(getDqReviewPlan);
+  registry.registerTool(getDqGroupMembers);
 }

@@ -1,0 +1,81 @@
+/**
+ * Every surface, tool and workflow a curated client can have on or off, and whether it
+ * is on. The sidebar reads its tools from TOOL_FEATURES, and Admin, Clients, Users &
+ * Roles, Features & Entities switches each one, so nothing can be turned off that is
+ * not listed there to turn back on.
+ *
+ * A tool's code is its href; the grants table stores it as kind 'tool'.
+ */
+import type { SurfaceManifest } from '@tapestrai/surface-sdk';
+
+export type FeatureKind = 'domain' | 'surface' | 'workflow' | 'tool';
+
+/** Where a tool's link sits in the sidebar. */
+export type ToolPlace = 'main' | 'tools' | 'admin';
+
+export interface ToolFeature {
+  href: string;
+  label: string;
+  icon: string;
+  description: string;
+  place: ToolPlace;
+  /** Further sidebar links the same switch shows or hides. */
+  alsoCovers?: readonly string[];
+}
+
+export const TOOL_FEATURES: readonly ToolFeature[] = [
+  { href: '/quality', label: 'Data Quality', icon: 'alert', place: 'main', description: 'Open exceptions, rule results and data quality briefs.' },
+  { href: '/admin/compliance', label: 'Compliance', icon: 'list', place: 'admin', alsoCovers: ['/admin/compliance/funds'], description: 'Compliance Rules and Fund Thresholds.' },
+  { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers', place: 'tools', description: 'The Deal Pipeline page link in Tools.' },
+  { href: '/fund-surface', label: 'Fund surface', icon: 'chart', place: 'tools', description: 'Holdings, limits and compliance for one fund.' },
+  { href: '/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
+  { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
+  { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },
+  { href: '/lists', label: 'Value Lists', icon: 'layers', place: 'tools', description: 'The lists a field\'s values come from.' },
+  { href: '/intersections', label: 'Composite Entities', icon: 'nodes', place: 'tools', description: 'Records made of two or more others.' },
+  { href: '/imports', label: 'Load data', icon: 'download', place: 'tools', description: 'Files received and loaded.' },
+  { href: '/documents', label: 'Documents', icon: 'layers', place: 'tools', description: 'The document library.' },
+  { href: '/assistant', label: 'Assistant', icon: 'list', place: 'tools', description: 'What you follow and when you get a brief.' },
+  { href: '/workflows', label: 'Workflows', icon: 'nodes', place: 'tools', description: 'Run workflows and review what they propose.' },
+];
+
+export interface ClientFeatures {
+  clientId: string;
+  curated: boolean;
+  canEdit: boolean;
+  grants: Array<{ kind: string; code: string }>;
+  choices: Array<{ kind: string; code: string; on: boolean }>;
+  workflows: Array<{ code: string; name: string }>;
+}
+
+/** On for the client: a full-catalog client has everything; a curated one has its grants. */
+export function featureOn(features: ClientFeatures, kind: FeatureKind, code: string): boolean {
+  if (!features.curated) return true;
+  return features.grants.some((grant) => grant.kind === kind && grant.code === code);
+}
+
+/** 'on' or 'off' when the item was switched on its own, apart from the client's modules. */
+export function featureChoice(features: ClientFeatures, kind: FeatureKind, code: string): 'on' | 'off' | null {
+  const choice = features.choices.find((item) => item.kind === kind && item.code === code);
+  return choice ? (choice.on ? 'on' : 'off') : null;
+}
+
+/** A sidebar link in the Admin section is shown unless a switch for it is off. */
+export function adminLinkAllowed(href: string, enabledToolHrefs: readonly string[] | null): boolean {
+  if (!enabledToolHrefs) return true;
+  const feature = TOOL_FEATURES.find((tool) => tool.place === 'admin' && (tool.href === href || tool.alsoCovers?.includes(href)));
+  return !feature || enabledToolHrefs.includes(feature.href);
+}
+
+/** A surface built for named clients only can be switched on for those clients. */
+export function surfaceBuiltFor(manifest: Pick<SurfaceManifest, 'clients'>, clientCode: string | null | undefined): boolean {
+  if (!manifest.clients || manifest.clients.length === 0) return true;
+  return !!clientCode && manifest.clients.includes(clientCode);
+}
+
+/** Matches the search box on Features & Entities. */
+export function featureMatches(search: string, ...texts: Array<string | null | undefined>): boolean {
+  const words = search.trim().toLowerCase();
+  if (!words) return true;
+  return texts.some((text) => (text || '').toLowerCase().includes(words));
+}

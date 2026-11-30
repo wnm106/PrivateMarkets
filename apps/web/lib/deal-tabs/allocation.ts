@@ -3,7 +3,7 @@
  * query and types, shared by the board (components/allocation/AllocationBoard.tsx) and the
  * assistant's surface reader.
  */
-import { fundBans, standingsForFund, tightestRoom, type CapacityReading } from '../capacity-view';
+import { formatReading, fundBans, money, standingsForFund, tightestRoom, type CapacityReading } from '../capacity-view';
 import { proFormaStory, resultKey, type Board } from './compliance';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
 
@@ -124,17 +124,7 @@ export async function loadPreview(
   return outcome(result, () => result.data!.previewAllocation);
 }
 
-export function formatReading(value: number | null | undefined, unit?: string | null): string {
-  if (value == null || Number.isNaN(value)) return '—';
-  if (unit === 'PERCENTAGE') return `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  if (unit === 'CURRENCY') return money(value);
-  if (unit === 'COUNT') return value.toLocaleString('en-US', { maximumFractionDigits: 0 });
-  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-export function money(value: number): string {
-  return `$${(value / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}M`;
-}
+export { formatReading, money };
 
 /** Keys of the rules a fund's capacity list shows, so the pro forma does not list them twice. */
 export function sizedKeys(fundId: string, readings: CapacityReading[], rows: Parameters<typeof standingsForFund>[2]): Set<string> {

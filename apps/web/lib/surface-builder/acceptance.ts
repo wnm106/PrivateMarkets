@@ -4,8 +4,8 @@
  * It is a script the builder runs in the browser on the running surface, once
  * per tab, at 1440x900 and again at 1920x1080. It measures what a person would
  * otherwise have to notice by eye: values right-click cannot open, clipped or
- * cut-off text, small type, rows of empty boxes, a header that scrolls away and
- * a stylesheet that defines one class twice. Each line passes or fails with a
+ * cut-off text, small type, rows of empty boxes, a header that scrolls away, a
+ * chart stretched or scaled to fit, and a stylesheet that defines one class twice. Each line passes or fails with a
  * count and examples, so "done" is a table of numbers, not a claim.
  *
  * The handoff bundle ships it as acceptance.js with the view's expected
@@ -129,6 +129,17 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
   var biggest = calls.reduce(function (max, entry) { return Math.max(max, entry.decodedBodySize || 0); }, 0);
   var slowest = calls.reduce(function (max, entry) { return Math.max(max, entry.duration || 0); }, 0);
 
+  // 12. Every chart is drawn at the size it is shown (docs/CHARTS.md): its viewBox matches its box on screen,
+  // so its labels and lines are not stretched sideways or scaled up or down. Icons and sparklines under 120px are left out.
+  var charts = Array.prototype.filter.call(root.querySelectorAll('svg[viewBox]'), function (svg) {
+    var rect = svg.getBoundingClientRect();
+    var vb = svg.viewBox && svg.viewBox.baseVal;
+    if (!visible(svg) || rect.width < 120 || !vb || !vb.width || !vb.height) return false;
+    var sx = rect.width / vb.width;
+    var sy = rect.height / vb.height;
+    return Math.abs(sx - sy) > 0.02 * Math.max(sx, sy) || sx > 1.1 || sx < 0.9;
+  });
+
   var tab = (root.querySelector('[role=tab][aria-selected=true]') || {}).innerText || '';
   var key = Object.keys(expect.minBound).filter(function (name) { return tab.toLowerCase().indexOf(name.toLowerCase()) === 0; })[0];
   var need = key ? expect.minBound[key] : 0;
@@ -142,6 +153,7 @@ const SCRIPT = String.raw`(function surfaceAcceptance(expect) {
     line('No text cut off', truncated.length === 0, truncated.length, sample(truncated)),
     line('No text below 12px', small.length === 0, small.length, sample(small)),
     line('No row of empty boxes', emptyRows.length === 0, emptyRows.length, sample(emptyRows)),
+    line('Charts drawn at their shown size (not stretched or scaled)', charts.length === 0, charts.length, sample(charts)),
     line('Tall tables keep their header', lostHeaders.length === 0, lostHeaders.length),
     line('Each class defined once', duplicates.length === 0, duplicates.length, duplicates.slice(0, 8)),
     line('No sideways page scroll', !sideways, sideways ? 'scrolls' : 'fits'),

@@ -6,6 +6,7 @@
  */
 
 import type { TabPayload } from './view-context';
+import { OPEN_REVIEW_FIELDS, SUGGESTION_FIELDS as OPEN_ITEM_FIELDS, type OpenReview, type Suggestion } from './dq-suggestions';
 
 /** The most records one run reviews. The agent works through them in one step. */
 export const REVIEW_BATCH = 25;
@@ -38,6 +39,8 @@ export interface ReviewScope {
   label: string;
   /** How many records were left out by the batch size. */
   leftOut: number;
+  /** The groups of the review plan the next run takes, by label, when the plan is in use. */
+  groups?: string[];
   /** The records it names, with the failing value where there is one, for the panel behind the label. */
   records: FailingEntity[];
 }
@@ -106,13 +109,13 @@ function unique(ids: string[]): string[] {
 const RUN_FIELDS = 'id status createdAt finishedAt focus recordCount summary remediations ruleSuggestions confident waitingForReview approvedByGrant errorMessage entityIds items { summary tool kind confidence needsReview target entityId attributeCode value }';
 const SUGGESTION_FIELDS =
   'id clientName kind ruleCode ruleName domainCode attributeCode ruleType severity ruleExpression ruleDescription rationale evidence sampled wouldFail status sourceRunId decidedByName decidedAt decisionNote updatedAt canDecide current { ruleName severity ruleExpression active }';
-const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage hasAgent autoReview { id isActive createdByName lastFiredAt busy } runs { ${RUN_FIELDS} } suggestions { ${SUGGESTION_FIELDS} }`;
+const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage hasAgent autoReview { id isActive createdByName lastFiredAt busy } runs { ${RUN_FIELDS} } suggestions { ${SUGGESTION_FIELDS} } ${OPEN_REVIEW_FIELDS} ${OPEN_ITEM_FIELDS}`;
 
 export const DQ_REVIEWER_QUERY = `query DqReviewer { dqReviewer { ${REVIEWER_FIELDS} } }`;
 export const SET_UP_DQ_REVIEWER = `mutation SetUpDqReviewer { setUpDqReviewer { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const SET_DQ_AUTO_REVIEW = `mutation SetDqAutoReview($on: Boolean!) { setDqAutoReview(on: $on) { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const DECIDE_DQ_RULE_SUGGESTION = `mutation DecideDqRuleSuggestion($id: ID!, $outcome: String!, $note: String, $scope: String) { decideDqRuleSuggestion(id: $id, outcome: $outcome, note: $note, scope: $scope) { suggestion { ${SUGGESTION_FIELDS} } errors { field message code } } }`;
-export const ASK_DQ_REVIEWER = `mutation AskDqReviewer($filters: JSON!, $focus: String, $force: Boolean) { askDqReviewer(filters: $filters, focus: $focus, force: $force) { run { id } existing { ${RUN_FIELDS} } errors { field message code } } }`;
+export const ASK_DQ_REVIEWER = `mutation AskDqReviewer($filters: JSON!, $groups: [String!], $focus: String, $force: Boolean) { askDqReviewer(filters: $filters, groups: $groups, focus: $focus, force: $force) { run { id } existing { ${RUN_FIELDS} } errors { field message code } } }`;
 
 export interface ReviewerItem {
   summary: string;
@@ -180,6 +183,10 @@ export interface Reviewer {
   autoReview: { id: string; isActive: boolean; createdByName: string | null; lastFiredAt: string | null; busy: boolean } | null;
   runs: ReviewerRun[];
   suggestions: RuleSuggestion[];
+  /** Reviews of the latest runs still waiting for a person. */
+  openReviews: OpenReview[];
+  /** Every change in them, keyed to the row of the data quality screen it belongs to. */
+  openItems: Suggestion[];
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +225,7 @@ export const REVIEWER_TAB_INFO = {
   label: 'Data quality: Reviewer',
   purpose: 'What the data quality reviewer agent has looked at, the fixes and rule suggestions it proposed, and the rule suggestions waiting for a tenant admin.',
   howToRead:
-    'A run reviews up to 25 records in context (history, sources, related and comparable records, and where each value is used) and proposes fixes and rule suggestions. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag.',
+    'A run reviews up to 25 records in context (history, sources, related and comparable records, and where each value is used) and proposes fixes and rule suggestions. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. A person approves or rejects each change beside its record on this screen or on the run page; the choices are kept on the review, and Finish review decides it once every change has one. openReviews counts those choices. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag.',
 } as const;
 
 /** The reviewer tab for the assistant, built from the same values the card draws. Null data until it has loaded. */
@@ -231,6 +238,7 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
       setUp: reviewer.ready,
       reviewsNewFailuresAutomatically: reviewer.autoReview?.isActive === true,
       nextRunWouldCover: scope ? scope.label : null,
+      nextRunGroups: scope?.groups ?? null,
       recentRuns: reviewer.runs.slice(0, 6).map((run) => ({
         startedAt: run.createdAt,
         status: runStatusLine(run),
@@ -239,6 +247,7 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
         proposed: proposalLine(run),
         summary: run.summary ? run.summary.slice(0, 600) : null,
       })),
+      openReviews: (reviewer.openReviews ?? []).map((review) => ({ startedAt: review.createdAt, changes: review.total, approved: review.approved, rejected: review.rejected, stillToChoose: review.total - review.approved - review.rejected, youCanDecide: review.canReview, whyNot: review.blocker })),
       openRuleSuggestions: open.length,
       ruleSuggestions: open.slice(0, 20).map((item) => ({
         kind: KIND_LABEL[item.kind],
@@ -254,4 +263,57 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
       })),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// The review plan: what a run covers, chosen by group
+// ---------------------------------------------------------------------------
+
+export interface PlanGroup {
+  key: string;
+  kind: 'RULE' | 'MISSING';
+  domainCode: string | null;
+  label: string;
+  ruleCode: string | null;
+  ruleName: string | null;
+  severity: string | null;
+  attributeCode: string | null;
+  attributeName: string | null;
+  records: number;
+  checked: number;
+  values: Array<{ value: string; count: number }>;
+  usedBy: number;
+  readBy: string[];
+  impact: number;
+  why: string;
+}
+
+export interface ReviewPlan {
+  groups: PlanGroup[];
+  totalGroups: number;
+  totalRecords: number;
+  defaultGroups: number;
+  maxGroups: number;
+  costPerRun: number[];
+}
+
+export const DQ_REVIEW_PLAN_QUERY = `query DqReviewPlan($domainCode: String, $entityId: ID) { dqReviewPlan(domainCode: $domainCode, entityId: $entityId) { totalGroups totalRecords defaultGroups maxGroups costPerRun groups { key kind domainCode label ruleCode ruleName severity attributeCode attributeName records checked values { value count } usedBy readBy impact why } } }`;
+
+/** The groups a run takes unless the person changes them: the open rule's, else the ones worth most. */
+export function defaultPick(plan: ReviewPlan | null, openRuleCode?: string | null): string[] {
+  if (!plan) return [];
+  if (openRuleCode) {
+    const mine = plan.groups.filter((group) => group.ruleCode?.toUpperCase() === openRuleCode.toUpperCase()).map((group) => group.key);
+    if (mine.length > 0) return mine.slice(0, plan.maxGroups);
+  }
+  return plan.groups.slice(0, plan.defaultGroups).map((group) => group.key);
+}
+
+/** What a run over these groups covers, in words, and its rough cost. */
+export function pickedLine(plan: ReviewPlan | null, picked: readonly string[]): { label: string; records: number; cost: number | null } {
+  const groups = (plan?.groups ?? []).filter((group) => picked.includes(group.key));
+  const records = groups.reduce((sum, group) => sum + group.records, 0);
+  const cost = groups.length > 0 ? plan?.costPerRun[Math.min(groups.length, plan.costPerRun.length) - 1] ?? null : null;
+  const label = groups.length === 0 ? 'no groups' : `${groups.length} group${groups.length === 1 ? '' : 's'}, ${records.toLocaleString()} record${records === 1 ? '' : 's'}`;
+  return { label, records, cost };
 }

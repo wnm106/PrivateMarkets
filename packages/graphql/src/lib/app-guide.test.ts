@@ -27,6 +27,7 @@ describe('guideForPath', () => {
     ['/admin/agent-usage', 'admin-agent-usage'],
     ['/admin/skills/s1', 'admin-skills'],
     ['/s/ocio', 'surface'],
+    ['/s/ocio-pipeline', 'surface'],
     ['/admin/compliance/funds', 'admin-compliance'],
     ['/admin/tenancy', 'admin-tenancy'],
     ['/admin', 'admin'],

@@ -45,6 +45,8 @@ export interface ProposalItem {
   dependsOn?: string[];
   /** The data quality checks this change is meant to clear, by rule code. */
   fixes?: string[];
+  /** When the change is one of many made by one decision about a group of records: the group and that decision. */
+  group?: { key: string; label: string; size: number };
 }
 
 export interface Proposal {
@@ -129,6 +131,7 @@ export function normalizeItems(raw: unknown, existing: ProposalItem[] = []): Pro
       rationale: text(row.rationale),
       evidence: (Array.isArray(row.evidence) ? row.evidence : []).map((line) => text(line)).filter(Boolean),
       missing,
+      ...(record(row.group).key ? { group: { key: text(record(row.group).key), label: text(record(row.group).label) || text(record(row.group).key), size: Number(record(row.group).size) || 0 } } : {}),
     });
   }
   return items;

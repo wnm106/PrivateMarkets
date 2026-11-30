@@ -1,0 +1,185 @@
+/**
+ * The reviewer's open suggestions, arranged the way the data quality screen is:
+ * by record and attribute for a fix, by rule for a rule change. Pure, so the
+ * screen, its tabs for the assistant and the tests read them the same way.
+ */
+
+export interface Suggestion {
+  reviewId: string;
+  runId: string;
+  itemId: string;
+  tool: string;
+  kind: 'FIX' | 'RULE';
+  confidence: string;
+  needsReview: boolean;
+  summary: string;
+  rationale: string | null;
+  evidence: string[];
+  entityId: string | null;
+  entityName: string | null;
+  domainCode: string | null;
+  attributeCode: string | null;
+  value: string | null;
+  ruleCode: string | null;
+  ruleName: string | null;
+  ruleKind: string | null;
+  ruleExpression: string | null;
+  sampled: number | null;
+  wouldFail: number | null;
+  /** APPROVE or REJECT once chosen; null while undecided. */
+  choice: 'APPROVE' | 'REJECT' | null;
+  /** When one decision about a group made this change and others. */
+  groupKey?: string | null;
+  groupLabel?: string | null;
+  groupSize?: number | null;
+}
+
+export interface OpenReview {
+  id: string;
+  runId: string;
+  createdAt: string;
+  canReview: boolean;
+  blocker: string | null;
+  total: number;
+  approved: number;
+  rejected: number;
+}
+
+export const OPEN_REVIEW_FIELDS = 'openReviews { id runId createdAt canReview blocker total approved rejected }';
+export const SUGGESTION_FIELDS =
+  'openItems { reviewId runId itemId tool kind confidence needsReview summary rationale evidence entityId entityName domainCode attributeCode value ruleCode ruleName ruleKind ruleExpression sampled wouldFail choice groupKey groupLabel groupSize }';
+
+export function fieldKey(entityId: string, attributeCode: string | null | undefined): string {
+  return `${entityId}:${String(attributeCode || '').toUpperCase()}`;
+}
+
+export interface SuggestionIndex {
+  all: Suggestion[];
+  /** Fixes by record and attribute. */
+  byField: Map<string, Suggestion[]>;
+  /** Fixes by record. */
+  byEntity: Map<string, Suggestion[]>;
+  /** Fixes by attribute. */
+  byAttribute: Map<string, Suggestion[]>;
+  /** Rule changes by the rule they make or change. */
+  byRule: Map<string, Suggestion[]>;
+  rules: Suggestion[];
+}
+
+function push<K>(map: Map<K, Suggestion[]>, key: K, item: Suggestion) {
+  const list = map.get(key);
+  if (list) list.push(item);
+  else map.set(key, [item]);
+}
+
+export function indexSuggestions(items: readonly Suggestion[]): SuggestionIndex {
+  const index: SuggestionIndex = { all: [...items], byField: new Map(), byEntity: new Map(), byAttribute: new Map(), byRule: new Map(), rules: [] };
+  for (const item of items) {
+    if (item.kind === 'RULE') {
+      index.rules.push(item);
+      if (item.ruleCode) push(index.byRule, item.ruleCode.toUpperCase(), item);
+      continue;
+    }
+    if (!item.entityId) continue;
+    push(index.byField, fieldKey(item.entityId, item.attributeCode), item);
+    push(index.byEntity, item.entityId, item);
+    if (item.attributeCode) push(index.byAttribute, item.attributeCode.toUpperCase(), item);
+  }
+  return index;
+}
+
+export const EMPTY_INDEX = indexSuggestions([]);
+
+/** The fixes for one record and attribute. */
+export function fixesFor(index: SuggestionIndex, entityId: string, attributeCode: string | null | undefined): Suggestion[] {
+  return attributeCode ? index.byField.get(fieldKey(entityId, attributeCode)) ?? [] : [];
+}
+
+/**
+ * What a rule's row carries: fixes for the attribute it checks on the records it
+ * fails, and any change to the rule itself.
+ */
+export function forRule(index: SuggestionIndex, rule: { ruleCode: string; attributeCode: string | null; failingEntities: ReadonlyArray<{ id: string; attributeCode?: string | null }> }): Suggestion[] {
+  const fixes = rule.failingEntities.flatMap((entity) => fixesFor(index, entity.id, entity.attributeCode || rule.attributeCode));
+  return [...new Set([...fixes, ...(index.byRule.get(rule.ruleCode.toUpperCase()) ?? [])])];
+}
+
+/** Fixes that answer a rule failure, and the rest (missing values and other fixes). */
+export function splitFixes(index: SuggestionIndex, rules: ReadonlyArray<{ ruleCode: string; attributeCode: string | null; failingEntities: ReadonlyArray<{ id: string; attributeCode?: string | null }> }>) {
+  const quality = new Set(rules.flatMap((rule) => forRule(index, rule).filter((item) => item.kind === 'FIX')));
+  const fixes = index.all.filter((item) => item.kind === 'FIX');
+  return { quality: fixes.filter((item) => quality.has(item)), other: fixes.filter((item) => !quality.has(item)) };
+}
+
+export function undecided(items: readonly Suggestion[]): Suggestion[] {
+  return items.filter((item) => !item.choice);
+}
+
+/** "3 suggested · 1 needs you" for a row's marker. */
+export function markLabel(items: readonly Suggestion[]): string {
+  const open = undecided(items);
+  if (open.length === 0) return `${items.length} decided`;
+  const flagged = open.filter((item) => item.needsReview).length;
+  return `${open.length} suggested${flagged > 0 ? ` · ${flagged} ${flagged === 1 ? 'needs' : 'need'} you` : ''}`;
+}
+
+export function confidenceWord(confidence: string): string {
+  const word = confidence.toUpperCase();
+  return word === 'HIGH' ? 'High confidence' : word === 'MEDIUM' ? 'Medium confidence' : word === 'LOW' ? 'Low confidence' : 'Confidence not given';
+}
+
+export const RULE_KIND_WORD: Record<string, string> = {
+  NEW_RULE: 'New shared rule',
+  CHANGE_RULE: 'Change to a shared rule',
+  RETIRE_RULE: 'Retire a shared rule',
+  CLIENT_RULE: 'Rule for this client',
+  SWITCH_OFF: 'Switch a shared rule off here',
+};
+
+/** Applies a saved choice to the list, so the screen shows it before the reviewer is read again. */
+export function withChoice(items: readonly Suggestion[], target: Pick<Suggestion, 'reviewId' | 'itemId'>, choice: Suggestion['choice']): Suggestion[] {
+  return items.map((item) => (item.reviewId === target.reviewId && item.itemId === target.itemId ? { ...item, choice } : item));
+}
+
+/** How far one review's choices have got, from the items on screen. */
+export function reviewProgress(items: readonly Suggestion[], reviewId: string) {
+  const mine = items.filter((item) => item.reviewId === reviewId);
+  return {
+    total: mine.length,
+    approved: mine.filter((item) => item.choice === 'APPROVE').length,
+    rejected: mine.filter((item) => item.choice === 'REJECT').length,
+    open: mine.filter((item) => !item.choice).length,
+  };
+}
+
+/** The decision a finished review sends: every change with its saved choice. Null while one is still undecided. */
+export function finishedDecision(items: readonly Suggestion[], reviewId: string): { items: Record<string, { decision: 'APPROVE' | 'REJECT' }> } | null {
+  const mine = items.filter((item) => item.reviewId === reviewId);
+  if (mine.length === 0 || mine.some((item) => !item.choice)) return null;
+  return { items: Object.fromEntries(mine.map((item) => [item.itemId, { decision: item.choice as 'APPROVE' | 'REJECT' }])) };
+}
+
+/** What the assistant is told about the suggestions on screen. */
+export function suggestionsSummary(items: readonly Suggestion[]) {
+  if (items.length === 0) return null;
+  return {
+    open: undecided(items).length,
+    approved: items.filter((item) => item.choice === 'APPROVE').length,
+    rejected: items.filter((item) => item.choice === 'REJECT').length,
+    fixes: items.filter((item) => item.kind === 'FIX').slice(0, 40).map((item) => ({ record: item.entityName, attribute: item.attributeCode, value: item.value, confidence: item.confidence, needsReview: item.needsReview, choice: item.choice, why: item.rationale })),
+    ruleChanges: items.filter((item) => item.kind === 'RULE').slice(0, 20).map((item) => ({ rule: item.ruleName, kind: item.ruleKind, wouldFail: item.wouldFail, of: item.sampled, choice: item.choice, why: item.rationale })),
+  };
+}
+
+/** The decisions behind grouped changes: one per group, with the changes it made, largest first. */
+export function groupDecisions(items: readonly Suggestion[]): Array<{ key: string; label: string; items: Suggestion[] }> {
+  const groups = new Map<string, { key: string; label: string; items: Suggestion[] }>();
+  for (const item of items) {
+    if (!item.groupKey) continue;
+    const key = `${item.reviewId}|${item.groupKey}`;
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else groups.set(key, { key, label: item.groupLabel || item.summary, items: [item] });
+  }
+  return [...groups.values()].filter((group) => group.items.length > 1).sort((a, b) => b.items.length - a.items.length);
+}

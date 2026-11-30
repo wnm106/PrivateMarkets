@@ -11,6 +11,7 @@ import { usePublishTabs } from '@/lib/view-context';
 import { accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
 import { attrBind, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { ChartFrame, labelStride } from '@tapestrai/ui';
 
 const TABS = [
   ['nav', 'NAV'],
@@ -282,25 +283,17 @@ function Status({ status, outstanding }: { status?: string | null; outstanding?:
 }
 
 function Chart({
-  labels, series, max, unit = '', skip = 1,
+  labels, series, max, unit = '', label,
 }: {
   labels: string[];
   series: Array<{ name: string; color: string; values: Array<number | null>; kind: 'bar' | 'line'; dash?: boolean }>;
   max?: number;
   unit?: string;
-  skip?: number;
+  /** What the chart shows, for screen readers. */
+  label: string;
 }) {
-  const width = 960;
-  const height = 200;
-  const left = 56;
-  const bottom = 28;
-  const top = 12;
-  const right = 12;
   const peak = max ?? Math.max(1, ...series.flatMap((item) => item.values.filter((value): value is number => value != null))) * 1.12;
-  const y = (value: number) => top + (height - top - bottom) * (1 - value / peak);
-  const slot = labels.length ? (width - left - right) / labels.length : 0;
   const bars = series.filter((item) => item.kind === 'bar');
-  const barWidth = Math.min(28, slot * 0.7 / Math.max(bars.length, 1));
   return (
     <div>
       <div className="fs-legend">
@@ -308,35 +301,53 @@ function Chart({
           <span key={item.name}><i style={{ background: item.color }} />{item.name}</span>
         ))}
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" className="fs-chart">
-        {[0, 1, 2, 3, 4].map((step) => {
-          const value = peak * step / 4;
+      {/* Drawn in pixels at the size it is shown (docs/CHARTS.md): a wider panel spaces the points out, never the type. */}
+      <ChartFrame className="fs-chart" label={label}>
+        {({ width, height }) => {
+          const left = 52;
+          const bottom = 26;
+          const top = 10;
+          const right = 12;
+          const y = (value: number) => top + (height - top - bottom) * (1 - value / peak);
+          const slot = labels.length ? (width - left - right) / labels.length : 0;
+          const stride = labelStride(slot);
+          // Keep the newest label: count the stride back from the last category.
+          const showLabel = (index: number) => (labels.length - 1 - index) % stride === 0;
+          const barWidth = Math.min(28, slot * 0.7 / Math.max(bars.length, 1));
           return (
-            <g key={step}>
-              <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" />
-              <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="13" fill="var(--ink-3)">{Math.round(value)}{unit}</text>
-            </g>
+            <>
+              {[0, 1, 2, 3, 4].map((step) => {
+                const value = peak * step / 4;
+                return (
+                  <g key={step}>
+                    <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" />
+                    <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="12" fill="var(--ink-3)">{Math.round(value)}{unit}</text>
+                  </g>
+                );
+              })}
+              {labels.map((text, index) => showLabel(index) ? (
+                <text key={text} x={left + slot * (index + 0.5)} y={height - 6} textAnchor="middle" fontSize="12" fill="var(--ink-3)">{text}</text>
+              ) : null)}
+              {bars.map((item, seriesIndex) => item.values.map((value, index) => {
+                if (value == null) return null;
+                const x = left + slot * (index + 0.5) - (barWidth * bars.length) / 2 + seriesIndex * barWidth;
+                return <rect key={`${item.name}-${index}`} x={x} y={y(value)} width={Math.max(1, barWidth - 2)} height={Math.max(0, y(0) - y(value))} rx={2} fill={item.color} />;
+              }))}
+              {series.filter((item) => item.kind === 'line').map((item) => (
+                <polyline
+                  key={item.name}
+                  fill="none"
+                  stroke={item.color}
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                  strokeDasharray={item.dash ? '5 4' : undefined}
+                  points={item.values.map((value, index) => (value == null ? '' : `${left + slot * (index + 0.5)},${y(value)}`)).filter(Boolean).join(' ')}
+                />
+              ))}
+            </>
           );
-        })}
-        {labels.map((label, index) => index % skip === 0 ? (
-          <text key={label} x={left + slot * (index + 0.5)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--ink-3)">{label}</text>
-        ) : null)}
-        {bars.map((item, seriesIndex) => item.values.map((value, index) => {
-          if (value == null) return null;
-          const x = left + slot * (index + 0.5) - (barWidth * bars.length) / 2 + seriesIndex * barWidth;
-          return <rect key={`${item.name}-${index}`} x={x} y={y(value)} width={barWidth - 2} height={Math.max(0, y(0) - y(value))} rx={2} fill={item.color} />;
-        }))}
-        {series.filter((item) => item.kind === 'line').map((item) => (
-          <polyline
-            key={item.name}
-            fill="none"
-            stroke={item.color}
-            strokeWidth="2.4"
-            strokeDasharray={item.dash ? '5 4' : undefined}
-            points={item.values.map((value, index) => (value == null ? '' : `${left + slot * (index + 0.5)},${y(value)}`)).filter(Boolean).join(' ')}
-          />
-        ))}
-      </svg>
+        }}
+      </ChartFrame>
     </div>
   );
 }
@@ -635,7 +646,7 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             <section>
               <div className="da-sechead"><h2>NAV by quarter</h2><p>Quarter-end NAV, $M.</p></div>
               <div className="fs-panel">
-                <Chart labels={fund.navChart.labels} series={[{ name: 'NAV', color: '#0B5D73', kind: 'bar', values: fund.navChart.values.map((value) => (value == null ? null : value / 1e6)) }]} />
+                <Chart label="NAV by quarter" labels={fund.navChart.labels} series={[{ name: 'NAV', color: '#0B5D73', kind: 'bar', values: fund.navChart.values.map((value) => (value == null ? null : value / 1e6)) }]} />
               </div>
             </section>
             <section>
@@ -688,9 +699,9 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             <div className="da-sechead"><h2>Capital called as a share of commitments</h2><p>Actual to date, projected from the deal pipeline, and the deployment plan.</p></div>
             <div className="fs-panel">
               <Chart
+                label="Capital called as a share of commitments"
                 max={100}
                 unit="%"
-                skip={2}
                 labels={fund.pacingChart.labels}
                 series={[
                   { name: 'Plan', color: '#58647A', kind: 'line', values: fund.pacingChart.plan },
@@ -736,6 +747,7 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             <div className="da-sechead"><h2>Calls and distributions by quarter</h2><p>$M.</p></div>
             <div className="fs-panel">
               <Chart
+                label="Calls and distributions by quarter"
                 labels={fund.activityChart.labels}
                 series={[
                   { name: 'Calls', color: '#0B5D73', kind: 'bar', values: fund.activityChart.calls.map((value) => value / 1e6) },

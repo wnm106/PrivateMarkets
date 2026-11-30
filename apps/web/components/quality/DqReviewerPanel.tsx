@@ -1,18 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { usePublishTab } from '@/lib/view-context';
 import { Derived } from '@/components/detail/DerivedValue';
 import {
   ASK_DQ_REVIEWER,
   DECIDE_DQ_RULE_SUGGESTION,
-  DQ_REVIEWER_QUERY,
   KIND_LABEL,
   SET_DQ_AUTO_REVIEW,
   SET_UP_DQ_REVIEWER,
+  DQ_REVIEW_PLAN_QUERY,
+  defaultPick,
+  pickedLine,
   reviewScope,
+  type ReviewPlan,
   reviewerTab,
   runStatusLine,
   type Reviewer,
@@ -21,6 +24,8 @@ import {
 } from '@/lib/dq-reviewer';
 import { plural, reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
+import { finishedDecision, reviewProgress, type OpenReview, type Suggestion } from '@/lib/dq-suggestions';
+import { DECIDE_REVIEW } from '@/lib/workflows';
 
 /**
  * The data quality reviewer on the data quality screen. A person asks it to
@@ -63,6 +68,13 @@ interface Props {
   openRule?: FailingRule | null;
   /** Every rule in scope with its failing records. */
   rules?: FailingRule[] | null;
+  /** The reviewer as the screen last read it. The screen owns it, so its rows and this card show the same choices. */
+  reviewer: Reviewer | null;
+  /** Why it could not be read. */
+  loadError?: string;
+  onReviewer: (reviewer: Reviewer) => void;
+  /** Reads the reviewer again. */
+  reload: () => Promise<void>;
 }
 
 /** How often the card checks a run that is still going. */
@@ -70,30 +82,46 @@ const POLL_MS = 10_000;
 
 const figures = reviewerFigures(resolveEntityRefs);
 
-export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, rules }: Props) {
-  const [reviewer, setReviewer] = useState<Reviewer | null>(null);
-  const [error, setError] = useState('');
+export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, rules, reviewer, loadError = '', onReviewer: setReviewer, reload: load }: Props) {
+  const [mutationError, setError] = useState('');
+  const error = mutationError || loadError;
   const [notice, setNotice] = useState<{ text: string; runId?: string; existing?: boolean } | null>(null);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [showDecided, setShowDecided] = useState(false);
 
-  const scope = reviewScope({ entityId, entityName, domainCode, openRule, rules, question });
-  usePublishTab('dq-reviewer', reviewerTab(reviewer, scope));
-
-  const load = useCallback(async () => {
-    const result = await graphqlQuery<{ dqReviewer: Reviewer }>(DQ_REVIEWER_QUERY, undefined, 'network-only');
-    if (result.error || !result.data) setError(result.error?.message || 'The reviewer could not be loaded.');
-    else {
-      setError('');
-      setReviewer(result.data.dqReviewer);
-    }
-  }, []);
-
+  const [plan, setPlan] = useState<ReviewPlan | null>(null);
+  const [planError, setPlanError] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [allGroups, setAllGroups] = useState(false);
+  const ready = reviewer?.ready === true;
+  // The plan is read once the reviewer is set up, for the type or record on screen.
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!ready) return undefined;
+    let cancelled = false;
+    setPlanError('');
+    void graphqlQuery<{ dqReviewPlan: ReviewPlan }>(DQ_REVIEW_PLAN_QUERY, { domainCode: domainCode || null, entityId: entityId || null }, 'network-only').then((result) => {
+      if (cancelled) return;
+      if (result.error || !result.data) setPlanError(result.error?.message || 'The review plan could not be read.');
+      else setPlan(result.data.dqReviewPlan);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, domainCode, entityId]);
+  const openRuleCode = openRule?.ruleCode ?? null;
+  useEffect(() => {
+    setPicked(defaultPick(plan, openRuleCode));
+  }, [plan, openRuleCode]);
+  const chosen = pickedLine(plan, picked);
+
+  const records = reviewScope({ entityId, entityName, domainCode, openRule, rules, question });
+  // With a plan, a run covers the groups picked; the records are those on screen only on one record's page.
+  const scope = plan
+    ? { ...records, filters: entityId ? { entityIds: [entityId] } : {}, label: chosen.label, leftOut: 0, groups: (plan.groups.filter((group) => picked.includes(group.key))).map((group) => group.label) }
+    : records;
+  usePublishTab('dq-reviewer', reviewerTab(reviewer, scope));
 
   const going = reviewer?.runs.some((run) => run.status === 'QUEUED' || run.status === 'RUNNING') ?? false;
   useEffect(() => {
@@ -124,7 +152,7 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
   async function ask(force = false) {
     const done = await mutate<{ askDqReviewer: { run: { id: string } | null; existing: ReviewerRun | null; errors: MutationError[] } }>(
       ASK_DQ_REVIEWER,
-      { filters: scope.filters, focus: scope.focus, force },
+      { filters: scope.filters, groups: plan ? picked : null, focus: scope.focus, force },
       (data) => data.askDqReviewer,
     );
     if (!done) return;
@@ -160,6 +188,22 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
     if (done) await load();
   }
 
+  /** Decides a review from the choices saved on it, here or on its run page. */
+  async function finish(review: OpenReview) {
+    const decision = finishedDecision(reviewer?.openItems ?? [], review.id);
+    if (!decision) return;
+    const anyApproved = Object.values(decision.items).some((item) => item.decision === 'APPROVE');
+    const done = await mutate<{ decideWorkflowReview: { errors: MutationError[] } }>(
+      DECIDE_REVIEW,
+      { input: { reviewId: review.id, outcome: anyApproved ? 'APPROVED' : 'REJECTED', decision } },
+      (data) => data.decideWorkflowReview,
+    );
+    if (done) {
+      setNotice({ text: anyApproved ? 'The review is finished. The approved changes are being applied.' : 'The review is finished. Nothing was approved, so nothing changes.', runId: review.runId });
+      await load();
+    }
+  }
+
   const waitingRuns = reviewer?.runs.filter((run) => run.waitingForReview) ?? [];
   const openSuggestions = reviewer?.suggestions.filter((item) => item.status === 'OPEN') ?? [];
   const decided = reviewer?.suggestions.filter((item) => item.status !== 'OPEN') ?? [];
@@ -191,6 +235,11 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
                 </>
               )}
             </span>
+          )}
+          {reviewer?.ready && reviewer.canManage && (
+            <button type="button" className="btn" disabled={busy} title="Publish the reviewer's workflow again from its latest template, and give its agent the tools that template uses." onClick={() => void setUp()}>
+              Update the reviewer
+            </button>
           )}
           {reviewer?.ready && (
             <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -237,9 +286,26 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
             />
           </label>
           <div className="dqr-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy || (plan !== null && picked.length === 0)}>
               {busy ? 'Starting…' : 'Ask the reviewer'}
             </button>
+            {plan ? (
+              <span className="dqr-quiet">
+                It will review{' '}
+                <Derived
+                  name="What the next run covers"
+                  how={() => ({
+                    title: 'What the next run covers',
+                    value: chosen.label,
+                    formula: 'The groups ticked in the review plan. The reviewer decides each group once, from an evidence pack built for the whole group, and proposes one change for every record it covers.',
+                    rows: plan.groups.filter((group) => picked.includes(group.key)).map((group) => ({ label: group.label, sub: group.why, value: group.records.toLocaleString() })),
+                  })}
+                >
+                  {chosen.label}
+                </Derived>
+                {chosen.cost !== null && <> · roughly ${chosen.cost.toFixed(2)}</>}.
+              </span>
+            ) : (
             <span className="dqr-quiet">
               It will review{' '}
               {scope.records.length > 0 ? (
@@ -255,7 +321,76 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
                 </>
               )}.
             </span>
+            )}
           </div>
+          {planError && <div className="dqr-quiet">{planError} The next run takes the records listed instead.</div>}
+          {plan && (
+            <div className="dqr-plan">
+              <div className="dqr-plan-head">
+                <span className="dqr-label">Review plan</span>
+                <span className="dqr-quiet">
+                  <Derived
+                    name="Failure groups in scope"
+                    how={() => ({
+                      title: 'Failure groups in scope',
+                      value: `${plan.totalGroups} groups, ${plan.totalRecords.toLocaleString()} records`,
+                      formula: 'One group per rule failing on one entity type, and one per required attribute missing on one type. Ranked by records affected, times the rule\u2019s severity (a missing required value counts as MEDIUM), times one plus how many compliance rules, calculations, reports and identifiers read the attribute (up to five).',
+                      rows: plan.groups.slice(0, 20).map((group) => ({ label: group.label, sub: group.why, value: group.records.toLocaleString() })),
+                      more: Math.max(0, plan.totalGroups - 20),
+                    })}
+                  >
+                    {plan.totalGroups} groups, {plan.totalRecords.toLocaleString()} records
+                  </Derived>
+                  {' '}in scope, most valuable first. Tick up to {plan.maxGroups}.
+                </span>
+              </div>
+              {plan.groups.length === 0 ? (
+                <div className="dqr-quiet">Nothing fails a rule or lacks a required value here.</div>
+              ) : (
+                <ul className="dqr-plan-list">
+                  {(allGroups ? plan.groups : plan.groups.slice(0, plan.maxGroups)).map((group) => {
+                    const on = picked.includes(group.key);
+                    return (
+                      <li key={group.key}>
+                        <label className={`dqr-plan-row ${on ? 'is-on' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            disabled={busy || (!on && picked.length >= plan.maxGroups)}
+                            onChange={() => setPicked((current) => (on ? current.filter((key) => key !== group.key) : [...current, group.key]))}
+                          />
+                          <span className="dqr-plan-name">
+                            <strong>{group.label}</strong>
+                            <span className="dqr-quiet">{group.domainCode ? group.domainCode.toLowerCase().replace(/_/g, ' ') : 'every type'}{group.severity ? ` · ${group.severity}` : ''}</span>
+                          </span>
+                          <Derived
+                            name="Records in the group"
+                            className="dqr-plan-count"
+                            how={() => ({
+                              title: group.label,
+                              value: group.records.toLocaleString(),
+                              formula: group.kind === 'RULE'
+                                ? `Records of this type failing the rule, of ${group.checked.toLocaleString()} it checks.`
+                                : `Records of this type without the attribute, of ${group.checked.toLocaleString()} that require it.`,
+                              rows: group.values.map((row) => ({ label: row.value, value: row.count.toLocaleString() })),
+                            })}
+                          >
+                            {group.records.toLocaleString()}
+                          </Derived>
+                          <span className="dqr-plan-why">{group.why}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {plan.groups.length > plan.maxGroups && (
+                <button type="button" className="btn btn-sm dqr-inline" onClick={() => setAllGroups(!allGroups)}>
+                  {allGroups ? 'Show the top groups' : `Show all ${plan.groups.length} groups`}
+                </button>
+              )}
+            </div>
+          )}
           <label className="dqr-check">
             <input type="checkbox" checked={reviewer.autoReview?.isActive === true} disabled={busy} onChange={(event) => void toggleAuto(event.target.checked)} />
             <span>
@@ -286,7 +421,16 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
               <div className="dqr-quiet">No reviews yet. Ask the reviewer to look at what is on screen.</div>
             ) : (
               <ul className="dqr-runs">
-                {reviewer.runs.map((run) => <RunRow key={run.id} run={run} />)}
+                {reviewer.runs.map((run) => (
+                  <RunRow
+                    key={run.id}
+                    run={run}
+                    review={(reviewer.openReviews ?? []).find((review) => review.runId === run.id) ?? null}
+                    items={reviewer.openItems ?? []}
+                    busy={busy}
+                    onFinish={(review) => void finish(review)}
+                  />
+                ))}
               </ul>
             )}
             <div className="dqr-quiet">
@@ -327,7 +471,8 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
   );
 }
 
-function RunRow({ run }: { run: ReviewerRun }) {
+function RunRow({ run, review, items, busy, onFinish }: { run: ReviewerRun; review: OpenReview | null; items: Suggestion[]; busy: boolean; onFinish: (review: OpenReview) => void }) {
+  const progress = review ? reviewProgress(items, review.id) : null;
   return (
     <li className="dqr-run">
       <div className="dqr-run-head">
@@ -375,6 +520,31 @@ function RunRow({ run }: { run: ReviewerRun }) {
           {run.waitingForReview ? 'Review the proposals' : 'Open'}
         </Link>
       </div>
+      {review && progress && progress.total > 0 && (
+        <div className="dqr-progress">
+          <Derived
+            name="Choices made"
+            how={() => ({
+              title: 'Choices made on this review',
+              value: `${progress.total - progress.open} of ${progress.total}`,
+              formula: 'Changes approved or rejected so far, on the data quality screen or the run page. The review is finished once every change has a choice.',
+              rows: [
+                { label: 'Approved', value: String(progress.approved) },
+                { label: 'Rejected', value: String(progress.rejected) },
+                { label: 'Still to choose', value: String(progress.open) },
+              ],
+            })}
+          >
+            {progress.total - progress.open} of {progress.total} chosen
+          </Derived>
+          {progress.open === 0 && review.canReview ? (
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy} onClick={() => onFinish(review)}>Finish review</button>
+          ) : progress.open > 0 ? (
+            <span className="dqr-quiet">Approve or reject each one beside its record below, or on the run page.</span>
+          ) : null}
+          {!review.canReview && review.blocker && <span className="dqs-blocker">{review.blocker}</span>}
+        </div>
+      )}
       {run.focus && <div className="dqr-quiet">Asked: {run.focus}</div>}
       {run.summary && <div className="dqr-summary">{run.summary}</div>}
     </li>

@@ -78,12 +78,28 @@ export function pendingLines(data: OcioData, sleeveIds: Set<string>): Commitment
   return out.sort((x, y) => y.date.localeCompare(x.date));
 }
 
-/** What the open deal's drawer shows, for the assistant: built from the same rows the grid draws. */
+/** What the open deal's page shows, for the assistant: built from the same rows the grid draws. */
 export interface OpenDealSummary {
   deal: string;
   standings: Record<Standing, number>;
   awaitingAttestation: number;
   allocated: number;
   hold: number;
-  sleeves: Array<{ sleeve: string; client: string | null; standing: string; why: string[]; awaiting: string[]; allocation: number; plan: string | null }>;
+  sleeves: Array<{
+    sleeve: string;
+    client: string | null;
+    standing: string;
+    why: string[];
+    awaiting: string[];
+    /** Each attestation's answer, by its label; Not taken when none. */
+    attestations: Record<string, string>;
+    /** The pacing capital the allocation shares by: remaining profile allocation over years left. */
+    annualPace: number;
+    sharingRatio: number;
+    /** The least of engine capacity and target-maximum headroom; null when nothing caps it. */
+    capacity: number | null;
+    capacityBasis: string | null;
+    allocation: number;
+    plan: string | null;
+  }>;
 }

@@ -1,5 +1,10 @@
 'use client';
 
+/**
+ * Client Management (/s/ocio): each client program and mandate sleeve, with its targets,
+ * pacing, commitments and compliance. Deals are allocated on Commitment Pipeline
+ * (/s/ocio-pipeline, ./pipeline.tsx); both read the same records through ./lib/data.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { defineSurface } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
@@ -12,28 +17,18 @@ import { pendingLines, type CommitmentLine } from './lib/pipeline';
 import { buildTrees, LENS_INFO, nodeLabel, walk, hasTarget } from './lib/tree';
 import { loadRuleMeta, loadSnapshots, rulesFromSnapshot, type RuleResult } from './lib/compliance';
 import { summarize, type FundSummary } from './lib/summary';
-import { buildTabs, TAB_INFO, type TabKey } from './lib/publish';
+import { buildClientTabs, CLIENT_TAB_INFO, type ClientTabKey } from './lib/publish';
 import { parseDay, fmtUsd, fmtX, parseMeasure, MEASURES } from './lib/format';
 import { Rail, Ribbon } from './components/Shell';
 import { AssignedTargets, TargetGrid, type TargetEdit } from './components/TargetGrid';
 import { PacingTab } from './components/PacingTab';
 import { CommitmentsTab } from './components/CommitmentsTab';
 import { ComplianceTab } from './components/ComplianceTab';
-import { PipelineView, type OpenDealSummary } from './components/PipelineView';
 import { ErrorPanel, Loading } from './components/common';
+import { EmptyBook, pipelineDealPath, useUrlState } from './shared';
 
-type View = 'targets' | 'pipeline';
 type Tab = Lens | 'pacing' | 'commitments' | 'compliance';
 const TABS: Tab[] = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance'];
-
-/** URL state: read once from the query string, then kept locally and mirrored to the URL. */
-function useUrlState(name: string): [string | null, (value: string | null) => void] {
-  const host = useSurfaceHost();
-  const [param, setParam] = host.useQueryParam(name);
-  const [value, setValue] = useState<string | null>(param);
-  const set = useCallback((next: string | null) => { setValue(next); setParam(next); }, [setParam]);
-  return [value, set];
-}
 
 interface Write { attr: string; value: string }
 interface UndoEntry { fundId: string; prev: Partial<Fund>; writes: Write[]; reason: string }
@@ -145,13 +140,17 @@ function AddSleeveDialog({ clients, initial, asOf, onClose, onCreate }: { client
   );
 }
 
-function Ocio() {
+function ClientManagement() {
   const host = useSurfaceHost();
-  const [viewParam, setViewParam] = useUrlState('view');
+  const [viewParam] = useUrlState('view');
   const [fundParam, setFundParam] = useUrlState('fund');
   const [tabParam, setTabParam] = useUrlState('tab');
-  const [dealParam, setDealParam] = useUrlState('deal');
-  const view: View = viewParam === 'pipeline' ? 'pipeline' : 'targets';
+  const [dealParam] = useUrlState('deal');
+  // The pipeline was a view of this screen until it became Commitment Pipeline: an old link goes there.
+  const movedToPipeline = viewParam === 'pipeline';
+  useEffect(() => {
+    if (movedToPipeline) host.navigate(pipelineDealPath(dealParam), { replace: true });
+  }, [movedToPipeline, dealParam]);
   const tab: Tab = (TABS as string[]).includes(tabParam || '') ? (tabParam as Tab) : 'strategy';
 
   const [data, setData] = useState<OcioData | null>(null);
@@ -168,8 +167,6 @@ function Ocio() {
   // The comparison columns (how the next level adds up, the client's target) are asked for, and stay on across tabs.
   const [rollUps, setRollUps] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  // What the open deal's drawer shows, published with the Pipeline tab.
-  const [openDeal, setOpenDeal] = useState<OpenDealSummary | null>(null);
   const undo = useRef<UndoEntry[]>([]);
   /** Saves run in order; and the target records they made, by fund, until the next load brings them back. */
   const saves = useRef<Promise<void>>(Promise.resolve());
@@ -213,13 +210,16 @@ function Ocio() {
     return pendingLines(data, new Set(ids));
   }, [open, data]);
 
+  /** A deal's page is on Commitment Pipeline: a page of its own in the browser's history. */
+  const openDealPage = useCallback((id: string) => host.navigate(host.href(pipelineDealPath(id))), [host]);
+
   host.useCrumbs([
-    { label: 'Mandate Target Manager', href: host.basePath },
+    { label: 'Client Management', href: host.basePath },
     ...(client ? [{ label: client.name, href: `${host.basePath}?fund=${client.id}` }] : []),
-    ...(open && view === 'targets' ? [{ label: open.fund.name }] : []),
+    ...(open ? [{ label: open.fund.name }] : []),
   ]);
 
-  host.usePublishFocus(open && view === 'targets' ? {
+  host.usePublishFocus(open ? {
     entityId: open.fund.id,
     entityName: open.fund.name,
     entityCode: open.fund.code,
@@ -233,11 +233,11 @@ function Ocio() {
       annualDeploymentTarget: fmtUsd(open.fund.annual) || null,
       pacingVelocity: fmtX(open.pacing.ytdVelocity),
       targetsAssigned: open.targetCount,
-      openTab: TAB_INFO[tab as TabKey].label,
+      openTab: CLIENT_TAB_INFO[tab as ClientTabKey].label,
     },
   } : null);
 
-  const tabs = useMemo(() => buildTabs({ open, summaries, data, trees, asOf, complianceLoaded: rules != null, openDeal, pending }), [open, summaries, data, trees, asOf, rules, openDeal, pending]);
+  const tabs = useMemo(() => buildClientTabs({ open, summaries, data, trees, asOf, complianceLoaded: rules != null, pending }), [open, summaries, data, trees, asOf, rules, pending]);
   host.usePublishTabs(tabs);
 
   const patchFund = (id: string, next: Partial<Fund>) => setData((d) => (d ? { ...d, funds: d.funds.map((f) => (f.id === id ? { ...f, ...next } : f)) } : d));
@@ -370,17 +370,10 @@ function Ocio() {
     return null;
   };
 
-  const go = (v: View) => setViewParam(v === 'targets' ? null : v);
-
   const header = (
     <header className="page-header">
       <div className="page-title-block">
-        <div><span className="page-title">Mandate Target Manager</span> <span className="page-meta">· Fund-of-Funds &amp; Directs</span></div>
-        <div className="cr-seg" role="group" aria-label="View">
-          {(['targets', 'pipeline'] as View[]).map((v) => (
-            <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => go(v)}>{v === 'targets' ? 'Assign targets' : 'Pipeline'}</button>
-          ))}
-        </div>
+        <div><span className="page-title">Client Management</span> <span className="page-meta">· Fund-of-Funds &amp; Directs</span></div>
       </div>
       <div className="page-actions">
         {saving > 0 && <span className="da-note">Saving…</span>}
@@ -393,22 +386,10 @@ function Ocio() {
   );
 
   let body;
-  if (loading && !data) body = <Loading text="Loading client programs, sleeves and commitments…" />;
+  if (movedToPipeline) body = <Loading text="Opening Commitment Pipeline…" />;
+  else if (loading && !data) body = <Loading text="Loading client programs, sleeves and commitments…" />;
   else if (error && !data) body = <ErrorPanel message={error} onRetry={() => { setLoading(true); void load(); }} />;
-  else if (!data || !trees || !data.funds.length) {
-    // The host does not offer this screen outside the clients it is set up for. A tenant admin
-    // can still be left on it when a support session runs out while the page is open.
-    // Say that, instead of implying no targets have ever been entered.
-    const elsewhere = !!manifest.clients?.length && !manifest.clients.includes(host.clientCode || '');
-    body = elsewhere ? (
-      <div className="xp-empty" role="status">
-        <b>You are not working in the client this screen belongs to.</b> It is set up for {manifest.clients!.join(', ')}
-        {host.clientCode ? <>, and you are working in {host.clientCode}</> : <>, and no client is selected</>}. Open your account at the bottom left of the page and choose that client under <b>Client</b>.
-        A support session ends on its own after eight hours, which returns you here. The targets themselves are untouched.
-      </div>
-    ) : <div className="xp-empty">No client programs yet. A fund appears here once it has a target percent basis.</div>;
-  }
-  else if (view === 'pipeline') body = <PipelineView data={data} trees={trees} asOf={asOf} editable={editable} selected={dealParam} onSelect={setDealParam} onReload={load} onSummary={setOpenDeal} />;
+  else if (!data || !trees || !data.funds.length) body = <EmptyBook manifest={manifest} empty="No client programs yet. A fund appears here once it has a target percent basis." />;
   else if (open) {
     const f = open.fund;
     const counts = open.counts;
@@ -434,7 +415,7 @@ function Ocio() {
                   <span key={t} style={{ display: 'contents' }}>
                     {i === 3 && <span className="x-tabsep" aria-hidden="true" />}
                     <button className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={about} onClick={() => setTabParam(t === 'strategy' ? null : t)}>
-                      {TAB_INFO[t as TabKey].label}
+                      {CLIENT_TAB_INFO[t as ClientTabKey].label}
                       {(t === 'strategy' || t === 'region' || t === 'structure') && <span className="cr-n">{open.targets[t]}</span>}
                       {t === 'commitments' && <span className="cr-n">{open.list.length}</span>}
                       {t === 'compliance' && (scoreErrors.length ? <span className="da-st na" title={scoreErrors[0]}>Not scored</span> : breaches == null ? <span className="cr-n">…</span> : breaches ? <span className="da-st breach">{breaches} breach{breaches === 1 ? '' : 'es'}</span> : <span className="da-st ok">Pass</span>)}
@@ -455,7 +436,7 @@ function Ocio() {
               onAnnual={(v) => void change(f, { annual: v }, `OCIO: annual deployment target set to ${fmtUsd(v)}`)}
               onOverride={(year, v) => { const overrides = { ...f.overrides }; if (v == null) delete overrides[String(year)]; else overrides[String(year)] = v; void change(f, { overrides }, `OCIO: ${year} deployment target ${v == null ? 'reset to the annual target' : `set to ${fmtUsd(v)}`}`); }} />
           )}
-          {tab === 'commitments' && <CommitmentsTab fund={f} list={open.list} pending={pending} data={data} rules={open.rules} editable={editable} onJump={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onAttest={(line, key, value) => void onAttest(line, key, value)} onOpenDeal={(id) => { setDealParam(id); setViewParam('pipeline'); }} />}
+          {tab === 'commitments' && <CommitmentsTab fund={f} list={open.list} pending={pending} data={data} rules={open.rules} editable={editable} onJump={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onAttest={(line, key, value) => void onAttest(line, key, value)} onOpenDeal={openDealPage} />}
           {tab === 'compliance' && <ComplianceTab fund={f} rules={open.rules} counts={open.counts} errors={scoreErrors} bandIssues={open.bandIssues} onRetry={() => void loadCompliance(data)} />}
           </div>
           {sideOpen && <AssignedTargets fund={f} trees={trees} list={open.list} onOpen={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onHide={() => setSideOpen(false)} />}
@@ -477,4 +458,4 @@ function Ocio() {
   );
 }
 
-export default defineSurface({ manifest, Component: Ocio });
+export default defineSurface({ manifest, Component: ClientManagement });

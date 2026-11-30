@@ -1,15 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { AVAILABILITY_TARGET, QUALITY_TARGET, dqFigures, staleBind, valueBind, valueMovement, type Dimension, type DqFigures } from '@/lib/dq-derivations';
 import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
-import { REVIEWER_TAB_INFO } from '@/lib/dq-reviewer';
+import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-reviewer';
 import { DqReviewerPanel } from './DqReviewerPanel';
+import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
+import { fixesFor, forRule, indexSuggestions, splitFixes, suggestionsSummary, undecided, withChoice, type Suggestion } from '@/lib/dq-suggestions';
+import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
@@ -19,11 +22,15 @@ import { domainHref } from '@/lib/domain-routes';
 import { nestDomainLinks, type DomainNavItem } from '@/lib/domain-nav';
 import { AttributeValueInput } from '@/components/forms/AttributeValueInput';
 import { groupByEntityType, splitChangesByEntityType, splitRulesByEntityType } from '@/lib/dq-groups';
+import { fieldsForEntity, valuesAgree, type LineageField, type ResolutionField } from '@/lib/conflict-resolution';
+import { DEFAULT_RESOLUTION_NOTE, RESOLUTION_REASONS, keepConsensusValue } from '@/lib/keep-consensus-value';
 import { compareScores, knowledgeArgument, scoreFromWeights, type ScoreWeights } from '@/lib/dq-scores';
 import { displayValue, domainLabel, formatDay, formatPercent, parseIso, type AvailabilityDetailData, type ConsensusConflict, type Dashboard, type EntityRef, type MeasureShift, type OverrideMatch, type QualityEntity, type StaleAttribute, type StaleReport } from '@/lib/dq-model';
 
 type Section = 'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus';
 type Period = 'day' | 'week' | 'month' | 'quarter' | 'custom';
+/** Which rows a list shows: failing ones, ones with a reviewer suggestion, or all. */
+type RowScope = 'exceptions' | 'suggested' | 'all';
 
 const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
@@ -281,7 +288,7 @@ function qualityTabInfo(where: string) {
     'dq-consensus': {
       label: 'Data quality: Consensus',
       purpose: `Where the golden source for ${where} disagrees with another active value of the same attribute.`,
-      howToRead: `A conflict is one active source value that does not match the golden source. The consensus score counts an attribute as passing only when every other active value agrees, and leaves out an attribute that has no second active value. ${SCORE_READING}`,
+      howToRead: `A conflict is one active source value that does not match the golden source. Resolve on a conflict row opens its source values; Keep this value accepts the golden value, or saves another as a manual override. The consensus score counts an attribute as passing only when every other active value agrees, and leaves out an attribute that has no second active value. ${SCORE_READING}`,
     },
   } satisfies Record<string, Omit<TabPayload, 'data'>>;
 }
@@ -304,6 +311,7 @@ function qualityTabs(
   dashboard: Dashboard | null,
   stale: StaleReport | null,
   scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string; mine?: boolean },
+  suggestions: readonly Suggestion[] = [],
 ): Record<string, TabPayload> {
   const where = qualityScope(scope);
   const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
@@ -359,6 +367,7 @@ function qualityTabs(
       data: {
         ...common, availabilityPercent: summary.availabilityPercent, requiredValues: summary.requiredSlots, populated: summary.populatedSlots, missing: summary.missingSlots,
         entitiesMissingRequired: summary.entitiesMissingRequired, filledIn: summary.availabilityResolvedCount, nowMissing: summary.availabilityIntroducedCount,
+        reviewerSuggestions: suggestionsSummary(suggestions.filter((item) => item.kind === 'FIX')),
         attributes: top(dashboard.availability.filter((row) => row.missingCount > 0 || row.resolvedCount > 0 || row.introducedCount > 0), 80).map((row) => ({
           attribute: row.attributeName, domain: row.domainCode, required: row.requiredCount, missing: row.missingCount, availabilityPercent: row.availabilityPercent, resolved: row.resolvedCount, introduced: row.introducedCount,
         })),
@@ -369,6 +378,7 @@ function qualityTabs(
       data: {
         ...common, qualityPercent: summary.qualityPercent, rulesEvaluated: summary.rulesEvaluated, passingChecks: summary.passingChecks, failingChecks: summary.failingChecks,
         entitiesFailingRules: summary.entitiesFailingRules, nowPassing: summary.qualityResolvedCount, nowFailing: summary.qualityIntroducedCount,
+        reviewerSuggestions: suggestionsSummary(suggestions),
         rules: top(dashboard.quality.filter((rule) => rule.failingCount > 0 || rule.resolvedCount > 0 || rule.introducedCount > 0), 60).map((rule) => ({
           rule: rule.ruleName, code: rule.ruleCode, severity: rule.severity, domain: rule.domainCode, attribute: rule.attributeName, evaluated: rule.evaluated,
           records: rule.entityCount, failing: rule.failingCount, passing: rule.passingCount, accepted: rule.acceptedCount, resolved: rule.resolvedCount, introduced: rule.introducedCount,
@@ -451,13 +461,86 @@ export function DataQualityDashboard({
   const [refreshToken, setRefreshToken] = useState(0);
   const [handoffScope, setHandoffScope] = useState<'ready' | 'all'>('ready');
   const [measureQuery, setMeasureQuery] = useState('');
-  const [rowScope, setRowScope] = useState<'exceptions' | 'all'>('exceptions');
+  const [rowScope, setRowScope] = useState<RowScope>('exceptions');
+  const [reviewer, setReviewer] = useState<Reviewer | null>(null);
+  const [reviewerError, setReviewerError] = useState('');
+  const [savingChoices, setSavingChoices] = useState<Set<string>>(new Set());
   const [staleDays, setStaleDays] = useState(STALE_AFTER_DAYS);
   const [staleReport, setStaleReport] = useState<StaleReport | null>(null);
   const [entitiesNeeded, setEntitiesNeeded] = useState(false);
   const openRule = openKey?.startsWith('rule-')
     ? dashboard?.quality.find((rule) => `rule-${rule.ruleId}` === openKey)
     : undefined;
+
+  // The reviewer is read here, not in its card, so the card and the rows show the same suggestions and choices.
+  const loadReviewer = useCallback(async () => {
+    const result = await graphqlQuery<{ dqReviewer: Reviewer }>(DQ_REVIEWER_QUERY, undefined, 'network-only');
+    if (result.error || !result.data) setReviewerError(result.error?.message || 'The reviewer could not be loaded.');
+    else {
+      setReviewerError('');
+      setReviewer(result.data.dqReviewer);
+    }
+  }, []);
+  useEffect(() => {
+    if (active) void loadReviewer();
+  }, [active, loadReviewer]);
+  const openItems = useMemo(() => {
+    const items = reviewer?.openItems ?? [];
+    // On one record's dashboard, only that record's fixes; rule changes stay, since they are about the rules it is checked on.
+    return entityId ? items.filter((item) => item.kind === 'RULE' || item.entityId === entityId) : items;
+  }, [reviewer, entityId]);
+  const suggestionIndex = useMemo(() => indexSuggestions(openItems), [openItems]);
+  const chooseSuggestion = useCallback((item: Suggestion, choice: Suggestion['choice']) => {
+    const key = itemKey(item);
+    const before = item.choice;
+    setSavingChoices((current) => new Set(current).add(key));
+    setReviewer((current) => (current ? { ...current, openItems: withChoice(current.openItems, item, choice) } : current));
+    void graphqlMutation<{ chooseWorkflowReviewItems: { errors: Array<{ message: string }> } }>(CHOOSE_REVIEW_ITEMS, {
+      reviewId: item.reviewId,
+      items: { [item.itemId]: choice ? { decision: choice } : null },
+    }).then(({ data, error }) => {
+      const problem = error?.message || data?.chooseWorkflowReviewItems.errors?.[0]?.message;
+      if (problem) {
+        setReviewer((current) => (current ? { ...current, openItems: withChoice(current.openItems, item, before) } : current));
+        setReviewerError(`Your choice was not saved: ${problem}`);
+      }
+      setSavingChoices((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    });
+  }, []);
+  const pillarFixes = useMemo(() => splitFixes(suggestionIndex, dashboard?.quality ?? []), [suggestionIndex, dashboard]);
+  const chooseSuggestions = useCallback((items: readonly Suggestion[], choice: Suggestion['choice']) => {
+    const byReview = new Map<string, Suggestion[]>();
+    for (const item of items) byReview.set(item.reviewId, [...(byReview.get(item.reviewId) ?? []), item]);
+    for (const [reviewId, list] of byReview) {
+      const keys = list.map(itemKey);
+      const before = new Map(list.map((item) => [itemKey(item), item.choice]));
+      setSavingChoices((current) => new Set([...current, ...keys]));
+      setReviewer((current) => (current ? { ...current, openItems: list.reduce((all, item) => withChoice(all, item, choice), current.openItems) } : current));
+      void graphqlMutation<{ chooseWorkflowReviewItems: { errors: Array<{ message: string }> } }>(CHOOSE_REVIEW_ITEMS, {
+        reviewId,
+        items: Object.fromEntries(list.map((item) => [item.itemId, choice ? { decision: choice } : null])),
+      }).then(({ data, error }) => {
+        const problem = error?.message || data?.chooseWorkflowReviewItems.errors?.[0]?.message;
+        if (problem) {
+          setReviewer((current) => (current ? { ...current, openItems: list.reduce((all, item) => withChoice(all, item, before.get(itemKey(item)) ?? null), current.openItems) } : current));
+          setReviewerError(`Your choices were not saved: ${problem}`);
+        }
+        setSavingChoices((current) => new Set([...current].filter((key) => !keys.includes(key))));
+      });
+    }
+  }, []);
+  const suggestionsApi = useMemo<SuggestionsApi>(() => ({
+    index: suggestionIndex,
+    reviews: new Map((reviewer?.openReviews ?? []).map((review) => [review.id, review])),
+    choose: chooseSuggestion,
+    chooseMany: chooseSuggestions,
+    saving: savingChoices,
+    asOf: toDate,
+  }), [suggestionIndex, reviewer, chooseSuggestion, chooseSuggestions, savingChoices, toDate]);
 
   usePublishViewContext(!active ? null : {
     activity: 'viewing',
@@ -689,7 +772,7 @@ export function DataQualityDashboard({
       .sort((a, b) => compareScores({ score: a.scored.score, label: a.label }, { score: b.scored.score, label: b.label }))
   ), [dashboard]);
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }));
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems));
   const filteredEntities = useMemo(() => {
     const rows = (dashboard?.entities ?? []).filter((entity) => {
       if (section === 'availability') return entity.missingCount > 0 || entity.availabilityResolvedCount > 0 || entity.availabilityIntroducedCount > 0;
@@ -713,22 +796,23 @@ export function DataQualityDashboard({
   const availabilityGroups = useMemo(
     () => groupByEntityType(
       (dashboard?.availability ?? []).filter((row) =>
-        (rowScope === 'all' || row.missingCount > 0) && row.attributeName.toLowerCase().includes(measureQuery.trim().toLowerCase())),
+        (rowScope === 'all' || (rowScope === 'suggested' ? (suggestionIndex.byAttribute.get(row.attributeCode.toUpperCase()) ?? []).length > 0 : row.missingCount > 0)) &&
+          row.attributeName.toLowerCase().includes(measureQuery.trim().toLowerCase())),
       (row) => row.domainCode,
       domainLabel,
     ),
-    [dashboard, rowScope, measureQuery],
+    [dashboard, rowScope, measureQuery, suggestionIndex],
   );
   const qualityGroups = useMemo(
     () => groupByEntityType(
       splitRulesByEntityType(dashboard?.quality ?? []).filter(
-        (rule) => (rowScope === 'all' || !rule.evaluated || rule.failingCount > 0) &&
+        (rule) => (rowScope === 'all' || (rowScope === 'suggested' ? forRule(suggestionIndex, rule).length > 0 : !rule.evaluated || rule.failingCount > 0)) &&
           rule.ruleName.toLowerCase().includes(measureQuery.trim().toLowerCase()),
       ),
       (rule) => rule.domainCode,
       domainLabel,
     ),
-    [dashboard, rowScope, measureQuery],
+    [dashboard, rowScope, measureQuery, suggestionIndex],
   );
   const trajectoryGroups = useMemo(
     () => groupByEntityType(
@@ -853,6 +937,7 @@ export function DataQualityDashboard({
 
   return (
     <DerivationLayer>
+    <SuggestionsProvider value={suggestionsApi}>
     <ChangedContext.Provider value={refresh}>
     <div className="view-fade da dq-dash">
       <div className="da-sechead">
@@ -936,17 +1021,17 @@ export function DataQualityDashboard({
         </div>
         {!entityId && (
           <div className="dq-field dq-mine">
-            <div className="dq-seg">
-              <button
-                type="button"
-                className={mine ? 'active' : ''}
-                aria-pressed={mine}
-                title={mine ? 'Showing only the records you are accountable for. Click to show all records.' : 'Show only the records you are accountable for.'}
-                onClick={() => chooseRecords(!mine)}
-              >
-                My Records
-              </button>
-            </div>
+            <button
+              type="button"
+              role="switch"
+              className="dq-switch"
+              aria-checked={mine}
+              title={mine ? 'Showing only the records you are accountable for. Click to show all records.' : 'Show only the records you are accountable for.'}
+              onClick={() => chooseRecords(!mine)}
+            >
+              <span className="dq-switch-track" aria-hidden />
+              My Records
+            </button>
           </div>
         )}
         <div className="dq-score">
@@ -987,6 +1072,7 @@ export function DataQualityDashboard({
             )}
           </div>
           <div className="pillar-sub">required attributes populated</div>
+          <PillarSuggestions items={pillarFixes.other} what="missing and other values" />
           <div className="pillar-det">
             {summary ? (
               <>
@@ -1018,6 +1104,7 @@ export function DataQualityDashboard({
             )}
           </div>
           <div className="pillar-sub">rule checks passing</div>
+          <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
           <div className="pillar-det">
             {summary ? (
               <>
@@ -1121,6 +1208,10 @@ export function DataQualityDashboard({
         entityId={entityId || null}
         openRule={openRule ?? null}
         rules={dashboard?.quality ?? null}
+        reviewer={reviewer}
+        loadError={reviewerError}
+        onReviewer={setReviewer}
+        reload={loadReviewer}
       />
 
       {noneMine ? (
@@ -1173,6 +1264,7 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {row.attributeName}
                     {comparing && <span className="dq-sub">Comparing the prior date</span>}
+                    <SuggestionMark items={(suggestionIndex.byAttribute.get(row.attributeCode.toUpperCase()) ?? []).filter((item) => !row.domainCode || !item.domainCode || item.domainCode === row.domainCode)} title={`${row.attributeName}: reviewer suggestions`} />
                   </span>
                   <Derived name="Required" className="dq-num" how={figures.attributeRequired(row)}>{row.requiredCount.toLocaleString()}</Derived>
                   <Derived name="Missing" className={`dq-num ${row.missingCount ? 'dq-bad' : 'dq-good'}`} how={figures.attributeMissing(row)}>{row.missingCount.toLocaleString()}</Derived>
@@ -1221,6 +1313,7 @@ export function DataQualityDashboard({
               <ExceptionScopeRadios name="dq-scope-quality" value={rowScope} onChange={setRowScope} />
             </div>
           </div>
+          <RuleSuggestionsStrip filed={(reviewer?.suggestions ?? []).filter((item) => item.status === 'OPEN').length} />
           {loading && !dashboard && <div className="dq-empty">Loading rules…</div>}
           {dashboard && qualityGroups.length === 0 && (
             <div className="dq-empty">
@@ -1250,6 +1343,7 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {rule.ruleName}
                     {comparing && <span className="dq-sub">Comparing the prior date</span>}
+                    <SuggestionMark items={forRule(suggestionIndex, rule)} title={`${rule.ruleName}: reviewer suggestions`} />
                   </span>
                   <Derived name="Severity" how={figures.ruleSeverity(rule)}><span className={`sev-dot ${severityClass(rule.severity)}`} />{rule.severity}</Derived>
                   <Derived name="Checked" className="dq-num" how={figures.ruleChecked(rule)}>{rule.checkedKnown === false ? '—' : rule.entityCount.toLocaleString()}</Derived>
@@ -1262,6 +1356,7 @@ export function DataQualityDashboard({
                 </button>
                 {open && (
                   <div className="dq-detail">
+                    <GroupDecisions items={forRule(suggestionIndex, rule)} />
                     {rule.ruleDescription && <p>{rule.ruleDescription}</p>}
                     {!rule.evaluated && <div className="dq-empty">{rule.evaluationMessage || 'This expression is not evaluated automatically.'}</div>}
                     {rule.evaluated && rule.failingEntities.length === 0 && rule.acceptedEntities.length === 0 && (
@@ -1299,7 +1394,7 @@ export function DataQualityDashboard({
                             </div>
                             <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={entity.notes} />
                             <div>
-                              <button type="button" className="btn btn-sm" onClick={() => reopenRule(entity.id, rule.ruleId, toDate, () => setRefreshToken((token) => token + 1))}>Reopen</button>
+                              <button type="button" className="btn btn-sm dq-cta" onClick={() => reopenRule(entity.id, rule.ruleId, toDate, () => setRefreshToken((token) => token + 1))}>Reopen</button>
                             </div>
                           </div>
                         ))}
@@ -1427,7 +1522,7 @@ export function DataQualityDashboard({
             const open = isBranchOpen(openKey, key);
             return (
               <div className="dq-line" key={key}>
-                <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(key)}>
+                <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(open && openKey ? openKey : key)}>
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name">
                     {attribute.attributeName}
@@ -1461,7 +1556,7 @@ export function DataQualityDashboard({
                           open={openKey === matchKey}
                           asOf={toDate}
                           showStatus={handoffScope === 'all'}
-                          onToggle={() => toggle(matchKey)}
+                          onToggle={() => setOpenKey(openKey === matchKey ? key : matchKey)}
                           onDone={() => setRefreshToken((token) => token + 1)}
                         />
                       );
@@ -1634,7 +1729,7 @@ export function DataQualityDashboard({
             <div>
               <div className="qm-title">Consensus by attribute</div>
               <p>
-                Active values that disagree with the golden source as of {formatDay(toDate)}. An attribute passes consensus when every other active value matches the golden source. An attribute with only the golden source is left out of the score.
+                Active values that disagree with the golden source as of {formatDay(toDate)}. An attribute passes consensus when every other active value matches the golden source. An attribute with only the golden source is left out of the score. Choose Resolve on a row to pick the value to keep.
               </p>
             </div>
             <div className="dq-head-tools">
@@ -1661,21 +1756,26 @@ export function DataQualityDashboard({
               </div>
               {group.attributes.map((attribute) => {
                 const key = `cons-${group.code}-${attribute.attributeCode}`;
-                const open = openKey === key;
+                const open = isBranchOpen(openKey, key);
                 return (
                   <div className="dq-line" key={key}>
-                    <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(key)}>
+                    <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(open && openKey ? openKey : key)}>
                       <span>{open ? '▾' : '▸'}</span>
                       <span className="dq-name">{attribute.attributeName}</span>
                       <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${attribute.attributeName}: conflicts`, attribute.rows)}>{attribute.rows.length.toLocaleString()}</Derived>
                     </button>
                     {open && (
-                      <ConflictTable
+                      <ConflictList
                         rows={attribute.rows}
-                        asOf={toDate}
                         limit={detailLimit}
-                        showEntity
+                        first="entity"
+                        parentKey={key}
+                        openKey={openKey}
+                        onOpen={setOpenKey}
+                        asOf={toDate}
+                        knownAt={knownAt}
                         onMore={() => setDetailLimit((count) => count + DETAIL_PAGE)}
+                        onDone={() => setRefreshToken((token) => token + 1)}
                       />
                     )}
                   </div>
@@ -1692,7 +1792,7 @@ export function DataQualityDashboard({
             <div>
               <div className="qm-title">Consensus by entity</div>
               <p>
-                Records whose golden source disagrees with another active value as of {formatDay(toDate)}.
+                Records whose golden source disagrees with another active value as of {formatDay(toDate)}. Choose Resolve on a row to pick the value to keep.
                 {dashboard && <>{' '}<Derived name="Records shown" how={shownHow(consensusEntities.length, 'Records with a disagreement that match the search.')}>{consensusEntities.length.toLocaleString()}</Derived> shown.</>}
               </p>
             </div>
@@ -1722,21 +1822,26 @@ export function DataQualityDashboard({
                 </div>
                 {slice.rows.map((entity) => {
                   const key = `cons-ent-${entity.entityId}`;
-                  const open = openKey === key;
+                  const open = isBranchOpen(openKey, key);
                   return (
                     <div className="dq-line" key={key}>
-                      <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(key)}>
+                      <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(open && openKey ? openKey : key)}>
                         <span>{open ? '▾' : '▸'}</span>
                         <span className="dq-name">{entity.entityName}</span>
                         <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${entity.entityName}: conflicts`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                       </button>
                       {open && (
-                        <ConflictTable
+                        <ConflictList
                           rows={entity.rows}
-                          asOf={toDate}
                           limit={detailLimit}
-                          showAttribute
+                          first="attribute"
+                          parentKey={key}
+                          openKey={openKey}
+                          onOpen={setOpenKey}
+                          asOf={toDate}
+                          knownAt={knownAt}
                           onMore={() => setDetailLimit((count) => count + DETAIL_PAGE)}
+                          onDone={() => setRefreshToken((token) => token + 1)}
                         />
                       )}
                     </div>
@@ -1812,6 +1917,7 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {entity.entityName}
                     <RecordScoreLine entity={entity} figures={figures} />
+                    <SuggestionMark items={suggestionIndex.byEntity.get(entity.id) ?? []} title={`${entity.entityName}: reviewer suggestions`} />
                   </span>
                   <Derived name="Score" className="dq-num" how={figures.score(entity, entity.entityName, { entity })}>{formatPercent(scoreFromWeights(entity).score)}</Derived>
                   {section === 'handoff' && (
@@ -1885,6 +1991,7 @@ export function DataQualityDashboard({
                           asOf={toDate}
                           onDone={() => setRefreshToken((token) => token + 1)}
                         />
+                        <SuggestionLines items={fixesFor(suggestionIndex, entity.id, attribute.attributeCode)} />
                       </div>
                     ))}
                   </div>
@@ -1927,6 +2034,7 @@ export function DataQualityDashboard({
       )}
     </div>
     </ChangedContext.Provider>
+    </SuggestionsProvider>
     </DerivationLayer>
   );
 }
@@ -2007,70 +2115,250 @@ function groupConflictsByEntity(rows: ConsensusConflict[]) {
   return [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || a.entityName.localeCompare(b.entityName));
 }
 
-function conflictKey(row: ConsensusConflict) {
-  return `${row.id}:${row.attributeCode}:${row.sourceCode}`;
+/** One entry per record and attribute, with every source that disagrees on it. */
+function groupConflictsByField(rows: ConsensusConflict[]) {
+  const groups = new Map<string, ConsensusConflict[]>();
+  for (const row of rows) {
+    const key = `${row.id}:${row.attributeCode}`;
+    const existing = groups.get(key);
+    if (existing) existing.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.entries()].map(([key, conflicts]) => ({ key, conflicts }));
 }
 
-function ConflictTable({
-  rows,
-  asOf,
-  limit,
-  showEntity,
-  showAttribute,
-  onMore,
-}: {
+function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, knownAt, onMore, onDone }: {
   rows: ConsensusConflict[];
-  asOf: string;
   limit: number;
-  showEntity?: boolean;
-  showAttribute?: boolean;
+  /** The column that tells the rows apart: records under an attribute, attributes under a record. */
+  first: 'entity' | 'attribute';
+  parentKey: string;
+  openKey: string | null;
+  onOpen: (key: string) => void;
+  asOf: string;
+  knownAt: string | null;
   onMore: () => void;
+  onDone: () => void;
 }) {
-  const columns = useMemo<ColDef[]>(() => {
-    const defs: ColDef[] = [];
-    if (showEntity) {
-      defs.push({
-        colId: 'entity',
-        headerName: 'Entity',
-        flex: 1.2,
-        minWidth: 160,
-        valueGetter: (params) => params.data?.entityName || '',
-        cellRenderer: (params: any) => (
-          <div>
-            <Link href={entityHref(params.data.domainCode, params.data.id)}>{params.data.entityName}</Link>
-            <div><Link href={`/resolve?entity=${params.data.id}`}>Resolve</Link></div>
-          </div>
-        ),
-      });
-    }
-    if (showAttribute) {
-      defs.push({ field: 'attributeName', headerName: 'Attribute', flex: 1.1, minWidth: 150 });
-    }
-    const bound = (params: any) => cell(valueBind(params.data, params.data.attributeCode, params.data.attributeName, asOf), params.value);
-    defs.push(
-      { field: 'goldenSourceName', headerName: 'Golden source', minWidth: 140, flex: 1, cellRenderer: bound },
-      { colId: 'golden', headerName: 'Golden value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.goldenValue), cellRenderer: bound },
-      { field: 'sourceName', headerName: 'Other source', minWidth: 140, flex: 1, cellRenderer: bound },
-      { colId: 'other', headerName: 'Other value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value), cellRenderer: bound },
-    );
-    return defs;
-  }, [asOf, showAttribute, showEntity]);
+  const suggestions = useSuggestions();
+  const fields = groupConflictsByField(rows);
   return (
     <div className="dq-detail">
-      <AppGrid
-        rows={rows.slice(0, limit)}
-        columns={columns}
-        getRowId={(row) => conflictKey(row)}
-        {...gridHeight(Math.min(rows.length, limit))}
-        suppressContextMenu
-        autoRowHeight
-        emptyMessage="No conflicts."
-      />
-      {rows.length > limit && (
+      <div className="dq-grid dq-hand dq-cons">
+        <div />
+        <div>{first === 'entity' ? 'Entity' : 'Attribute'}</div>
+        <div>Golden source</div>
+        <div>Golden value</div>
+        <div>Other source</div>
+        <div>Other value</div>
+        <div />
+      </div>
+      {fields.slice(0, limit).map(({ key, conflicts }) => {
+        const row = conflicts[0];
+        const rowKey = `${parentKey}::${key}`;
+        const open = openKey === rowKey;
+        // Closing a row returns to the list it sits in, so the section stays open.
+        const toggleRow = () => onOpen(open ? parentKey : rowKey);
+        const bind = valueBind(row, row.attributeCode, row.attributeName, asOf);
+        const others = conflicts.map((conflict) => conflict.sourceName).join(', ');
+        const otherValues = conflicts.map((conflict) => displayValue(conflict.value)).join(', ');
+        return (
+          <div className="dq-line" key={key}>
+            <div
+              className="dq-open dq-hand dq-hand-row dq-cons"
+              role="button"
+              tabIndex={0}
+              aria-expanded={open}
+              onClick={toggleRow}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  toggleRow();
+                }
+              }}
+            >
+              <span>{open ? '▾' : '▸'}</span>
+              <span className="dq-name">
+                {first === 'entity'
+                  ? <Link href={entityHref(row.domainCode, row.id)} onClick={(event) => event.stopPropagation()}>{row.entityName}</Link>
+                  : row.attributeName}
+                <SuggestionMark items={fixesFor(suggestions.index, row.id, row.attributeCode)} title={`${row.entityName}, ${row.attributeName}: reviewer suggestions`} />
+              </span>
+              <span><Value bind={bind}>{row.goldenSourceName}</Value></span>
+              <span className="dq-num"><Value bind={bind} value={row.goldenValue}>{displayValue(row.goldenValue)}</Value></span>
+              <span><Value bind={bind}>{others}</Value></span>
+              <span className="dq-num"><Value bind={bind} value={otherValues}>{otherValues}</Value></span>
+              <span className="dq-row-action" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                <button type="button" className={`btn btn-sm dq-cta ${open ? '' : 'btn-primary'}`} onClick={toggleRow}>{open ? 'Cancel' : 'Resolve'}</button>
+              </span>
+            </div>
+            {open && (
+              <div className="dq-detail">
+                <ConflictSources
+                  conflicts={conflicts}
+                  asOf={asOf}
+                  knownAt={knownAt}
+                  onDone={() => {
+                    onOpen(parentKey);
+                    onDone();
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {fields.length > limit && (
         <button type="button" className="dq-more" onClick={onMore}>
-          Show more ({rows.length - limit} remaining)
+          Show more ({fields.length - limit} remaining)
         </button>
       )}
+    </div>
+  );
+}
+
+/** Every source's value for one conflicted field, and the choice of which to keep. */
+function ConflictSources({ conflicts, asOf, knownAt, onDone }: {
+  conflicts: ConsensusConflict[];
+  asOf: string;
+  knownAt: string | null;
+  onDone: () => void;
+}) {
+  const { id: entityId, attributeCode, attributeName } = conflicts[0];
+  const [field, setField] = useState<ResolutionField | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [picked, setPicked] = useState<number | 'custom' | null>(null);
+  const [custom, setCustom] = useState('');
+  const [reason, setReason] = useState(RESOLUTION_REASONS[0]);
+  const [note, setNote] = useState(DEFAULT_RESOLUTION_NOTE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The rows are rebuilt on each render; the load depends only on which field they name.
+  const conflictsRef = useRef(conflicts);
+  conflictsRef.current = conflicts;
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    setError(null);
+    graphqlQuery<{ fieldLineage: LineageField[] }>(FIELD_LINEAGE_QUERY, { entityId, asOfDate: asOf, knowledgeDate: knownAt }, 'network-only')
+      .then(({ data, error: queryError }) => {
+        if (cancelled) return;
+        if (queryError || !data?.fieldLineage) {
+          setError(queryError?.message || 'Could not load source values.');
+          setField(null);
+        } else {
+          setField(fieldsForEntity(data.fieldLineage, conflictsRef.current).find((item) => item.attributeCode === attributeCode) ?? null);
+        }
+        setLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [entityId, attributeCode, asOf, knownAt]);
+
+  if (!loaded) return <div className="dq-empty">Loading source values…</div>;
+  if (!field) return <div className="dq-empty">{error || `No source conflict is left on this field as of ${formatDay(asOf)}.`}</div>;
+
+  const goldenIndex = field.candidates.findIndex((candidate) => candidate.golden);
+  const golden = field.candidates[goldenIndex];
+  const choice = picked ?? goldenIndex;
+  const value = choice === 'custom' ? custom.trim() : field.candidates[choice]?.value ?? '';
+
+  const keep = async () => {
+    if (!value) {
+      setError(`${attributeName} needs a value before it can be kept.`);
+      return;
+    }
+    if (!note.trim()) {
+      setError('A resolution note is required.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const sourceName = choice === 'custom' ? null : field.candidates[choice]?.sourceName ?? null;
+    const outcome = await keepConsensusValue({ entityId, field, value, sourceName, reason, note, asOf });
+    setBusy(false);
+    if (outcome.error) {
+      setError(outcome.error);
+      return;
+    }
+    onDone();
+  };
+
+  const radio = `keep-${entityId}-${attributeCode}`;
+  const bind = valueBind(conflicts[0], attributeCode, attributeName, asOf);
+  const bound = (content: ReactNode, raw?: string | null) => <Value bind={bind} value={raw}>{content}</Value>;
+
+  return (
+    <div className="sa-drilldown">
+      {field.rule && <p className="dq-sub">{bound(field.rule)}</p>}
+      {field.reopened && (
+        <div className="conflict-reopened">
+          <strong>Reopened.</strong> The variance was accepted on {formatReceipt(field.reopened.resolvedAt)}, keeping {bound(displayValue(field.reopened.resolvedValue), field.reopened.resolvedValue)}.{' '}
+          {field.reopened.changedSources.length > 0
+            ? `Since then ${field.reopened.changedSources.join(', ')} sent a different value.`
+            : 'Since then the golden value changed.'}
+          {field.reopened.note ? ` Note: ${field.reopened.note}` : ''}
+        </div>
+      )}
+      <div className="sa-drill-table dq-source-table dq-pick-table" role="radiogroup" aria-label={`Value to keep for ${attributeName}`}>
+        <div className="sa-drill-thead">
+          <div className="sa-drill-th">Keep</div>
+          <div className="sa-drill-th">Source</div>
+          <div className="sa-drill-th">Value</div>
+          <div className="sa-drill-th">Precedence</div>
+          <div className="sa-drill-th">Received</div>
+          <div className="sa-drill-th">Status</div>
+        </div>
+        {field.candidates.map((candidate, index) => (
+          <label key={`${candidate.source}-${index}`} className={`sa-drill-trow ${choice === index ? 'winner' : 'eligible'}`}>
+            <span className="sa-drill-td">
+              <input type="radio" name={radio} checked={choice === index} onChange={() => setPicked(index)} aria-label={`Keep ${candidate.sourceName || candidate.source}`} />
+            </span>
+            <span className="sa-drill-td">{bound(candidate.sourceName || candidate.source)}</span>
+            <span className="sa-drill-td sa-drill-value">{bound(displayValue(candidate.value), candidate.value)}</span>
+            <span className="sa-drill-td">{bound(candidate.precedenceRank || '—')}</span>
+            <span className="sa-drill-td">{bound(candidate.receivedAt ? formatReceipt(candidate.receivedAt) : '—')}</span>
+            <span className="sa-drill-td sa-drill-status">
+              {bound(candidate.golden
+                ? <span className="sa-status-badge winner">Golden source</span>
+                : <span className="sa-status-badge no-data">{valuesAgree(candidate.value, golden?.value) ? 'Agrees' : 'Differs'}</span>)}
+            </span>
+          </label>
+        ))}
+        <div className={`sa-drill-trow ${choice === 'custom' ? 'winner' : 'eligible'}`}>
+          <span className="sa-drill-td">
+            <input type="radio" name={radio} checked={choice === 'custom'} onChange={() => setPicked('custom')} aria-label="Keep a custom value" />
+          </span>
+          <span className="sa-drill-td">Custom value</span>
+          <span className="sa-drill-td dq-pick-custom">
+            <BoundInput bind={bind}>
+              <AttributeValueInput
+                attributeCode={attributeCode}
+                className="text-input"
+                value={custom}
+                placeholder="Enter a value"
+                onChange={(next) => { setCustom(next); setPicked('custom'); }}
+                ariaLabel={`Custom value for ${attributeName}`}
+              />
+            </BoundInput>
+          </span>
+        </div>
+      </div>
+      <div className="dq-keep">
+        <label>
+          Reason
+          <select className="select" value={reason} onChange={(event) => setReason(event.target.value)}>
+            {RESOLUTION_REASONS.map((item) => <option key={item}>{item}</option>)}
+          </select>
+        </label>
+        <label className="dq-keep-note">
+          Resolution note
+          <input className="text-input" value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || !value} onClick={keep}>{busy ? 'Saving…' : 'Keep this value'}</button>
+      </div>
+      <p className="dq-keep-help">Keeping the golden value accepts the variance as of {formatDay(asOf)} and writes nothing. Keeping any other value saves it as a manual override.</p>
+      {error && <div className="dq-error">{error}</div>}
     </div>
   );
 }
@@ -2177,7 +2465,7 @@ function StaleTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asOf, onConfirmed, showAttribute, showEntity]);
   return (
-    <div className="dq-detail">
+    <div className="dq-detail dq-stale">
       {recordHref && <div><Link href={recordHref}>Open entity</Link></div>}
       <AppGrid
         rows={rows.slice(0, limit)}
@@ -2222,7 +2510,7 @@ function MarkReceivedButton({ entityId, attributeCode, onDone }: { entityId: str
   };
   return (
     <div>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={mark}>
+      <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy} onClick={mark}>
         {busy ? 'Saving…' : 'Mark received'}
       </button>
       {error && <div className="dq-sub">{error}</div>}
@@ -2363,12 +2651,13 @@ function ExceptionScopeRadios({
   onChange,
 }: {
   name: string;
-  value: 'exceptions' | 'all';
-  onChange: (next: 'exceptions' | 'all') => void;
+  value: RowScope;
+  onChange: (next: RowScope) => void;
 }) {
   return (
     <div className="dq-seg" role="radiogroup" aria-label="Rows shown" data-name={name}>
       <button type="button" role="radio" aria-checked={value === 'exceptions'} className={value === 'exceptions' ? 'active' : ''} onClick={() => onChange('exceptions')}>Exceptions</button>
+      <button type="button" role="radio" aria-checked={value === 'suggested'} className={value === 'suggested' ? 'active' : ''} onClick={() => onChange('suggested')} title="Only rows with a reviewer suggestion waiting for a person">Suggested</button>
       <button type="button" role="radio" aria-checked={value === 'all'} className={value === 'all' ? 'active' : ''} onClick={() => onChange('all')}>All</button>
     </div>
   );
@@ -2593,14 +2882,14 @@ function ClearOverrideButton({
   }
 
   return (
-    <span className="dq-resolve">
+    <span className="dq-resolve dq-clear">
       {confirming ? (
         <>
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={clear}>{busy ? 'Clearing…' : 'Confirm clear'}</button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
         </>
       ) : (
-        <button type="button" className="btn btn-sm" onClick={() => setConfirming(true)}>Clear override</button>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => setConfirming(true)}>Clear override</button>
       )}
       {error && <span className="dq-sub" style={{ color: 'var(--red)' }}>{error}</span>}
     </span>
@@ -2688,7 +2977,7 @@ function ExceptionBoard({ entity, figures, asOf, onDone }: { entity: QualityEnti
             <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={rule.notes} />
           </div>
           <div>
-            <button type="button" className="btn btn-sm" onClick={() => reopenRule(entity.id, rule.ruleId, asOf, onDone)}>Reopen</button>
+            <button type="button" className="btn btn-sm dq-cta" onClick={() => reopenRule(entity.id, rule.ruleId, asOf, onDone)}>Reopen</button>
           </div>
         </div>
       ))}
@@ -2727,6 +3016,7 @@ function ExceptionRow({ record, ruleId, ruleName, severity, severityHow, attribu
   href?: string;
   onDone: () => void;
 }) {
+  const { index: suggestions } = useSuggestions();
   const [value, setValue] = useState('');
   const [prompt, setPrompt] = useState<'WAIVED' | 'FALSE_POSITIVE' | null>(null);
   const [note, setNote] = useState('');
@@ -2809,8 +3099,8 @@ function ExceptionRow({ record, ruleId, ruleName, severity, severityHow, attribu
               onChange={(event) => setNote(event.target.value)}
               aria-label="Reason"
             />
-            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={confirm}>Confirm</button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setPrompt(null); setMessage(null); }}>Cancel</button>
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy} onClick={confirm}>Confirm</button>
+            <button type="button" className="btn btn-sm dq-cta" disabled={busy} onClick={() => { setPrompt(null); setMessage(null); }}>Cancel</button>
           </>
         ) : (
           <>
@@ -2824,13 +3114,14 @@ function ExceptionRow({ record, ruleId, ruleName, severity, severityHow, attribu
                 ariaLabel={`Corrected value for ${ruleName}`}
               />
             </MaybeBoundInput>
-            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setPrompt('WAIVED'); setMessage(null); }}>Waive</button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setPrompt('FALSE_POSITIVE'); setMessage(null); }}>Not an issue</button>
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+            <button type="button" className="btn btn-sm dq-cta" disabled={busy} onClick={() => { setPrompt('WAIVED'); setMessage(null); }}>Waive</button>
+            <button type="button" className="btn btn-sm dq-cta" disabled={busy} onClick={() => { setPrompt('FALSE_POSITIVE'); setMessage(null); }}>Not an issue</button>
           </>
         )}
         {message && <div className="dq-sub">{message}</div>}
       </div>
+      <SuggestionLines items={attributeCode ? fixesFor(suggestions, record.id, attributeCode) : []} />
     </div>
   );
 }
@@ -2850,6 +3141,7 @@ function AvailabilityDetail({ figures, attributeCode, attributeName, domainCode,
   onMore: () => void;
   onDone: () => void;
 }) {
+  const { index: suggestions } = useSuggestions();
   const [detail, setDetail] = useState<AvailabilityDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -2876,6 +3168,7 @@ function AvailabilityDetail({ figures, attributeCode, attributeName, domainCode,
   if (!detail) return <div className="dq-detail"><div className="dq-empty">Loading entities…</div></div>;
   return (
     <div className="dq-detail">
+      <GroupDecisions items={suggestions.byAttribute.get(attributeCode.toUpperCase()) ?? []} />
       {detail.missingEntities.length === 0 ? (
         <div className="dq-empty">Every entity that requires this attribute has a value.</div>
       ) : (
@@ -2922,7 +3215,10 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
 
   const needle = query.trim().toLowerCase();
   const matching = needle ? rows.filter((entity) => entity.entityName.toLowerCase().includes(needle)) : rows;
-  const shown = matching.slice(0, limit);
+  const { index: suggestions } = useSuggestions();
+  const hasFix = (entity: EntityRef) => fixesFor(suggestions, entity.id, attributeCode).length > 0;
+  // Records with a reviewer suggestion come first, so they are decided where they are listed.
+  const shown = [...matching].sort((a, b) => Number(hasFix(b)) - Number(hasFix(a))).slice(0, limit);
   const selectedMatching = matching.filter((entity) => selected.has(entity.id));
   const allSelected = matching.length > 0 && selectedMatching.length === matching.length;
   const blankList = (title: string, records: EntityRef[], formula: string) => () => figures.listed(
@@ -3013,7 +3309,7 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
                 ariaLabel={`Set ${attributeName} for selected`}
               />
             </Derived>
-            <button type="button" className="btn btn-sm btn-primary" disabled={bulkBusy || !bulkValue.trim()} onClick={saveSelected}>
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={bulkBusy || !bulkValue.trim()} onClick={saveSelected}>
               {bulkBusy ? 'Saving…' : `Save ${selectedMatching.length.toLocaleString()} correction${selectedMatching.length === 1 ? '' : 's'}`}
             </button>
           </div>
@@ -3043,6 +3339,7 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
             asOf={asOf}
             onDone={onDone}
           />
+          <SuggestionLines items={fixesFor(suggestions, entity.id, attributeCode)} />
         </div>
       ))}
       {matching.length > shown.length && (
@@ -3121,7 +3418,7 @@ function ResolveForm({ record, ruleId, attributeCode, attributeName, actualValue
   if (reopenOnly) {
     return (
       <div className="dq-resolve">
-        <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => dispose('OPEN')}>Reopen</button>
+        <button type="button" className="btn btn-sm dq-cta" disabled={busy !== null} onClick={() => dispose('OPEN')}>Reopen</button>
         {message && <span className="dq-sub">{message}</span>}
       </div>
     );
@@ -3142,7 +3439,7 @@ function ResolveForm({ record, ruleId, attributeCode, attributeName, actualValue
           </BoundInput>
         </label>
       )}
-      <button type="button" className="btn btn-sm btn-primary" disabled={busy !== null || !attributeCode} onClick={correct}>
+      <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy !== null || !attributeCode} onClick={correct}>
         {busy === 'save' ? 'Saving…' : 'Save correction'}
       </button>
       {ruleId && (
@@ -3151,8 +3448,8 @@ function ResolveForm({ record, ruleId, attributeCode, attributeName, actualValue
             Note
             <input className="text-input" value={note} placeholder="Why this is acceptable" onChange={(event) => setNote(event.target.value)} />
           </label>
-          <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => dispose('WAIVED')}>Waive</button>
-          <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => dispose('FALSE_POSITIVE')}>Not an issue</button>
+          <button type="button" className="btn btn-sm dq-cta" disabled={busy !== null} onClick={() => dispose('WAIVED')}>Waive</button>
+          <button type="button" className="btn btn-sm dq-cta" disabled={busy !== null} onClick={() => dispose('FALSE_POSITIVE')}>Not an issue</button>
         </>
       )}
       {message && <span className="dq-sub">{message}</span>}
@@ -3220,4 +3517,15 @@ function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEn
     ...changeColumns(fromDate, toDate, attributeOf),
     directionColumn(figures, attributeOf),
   ];
+}
+
+/** How many reviewer suggestions wait under a pillar. Nothing when none do. */
+function PillarSuggestions({ items, what }: { items: readonly Suggestion[]; what: string }) {
+  const open = undecided(items);
+  if (open.length === 0) return null;
+  return (
+    <div className="pillar-sug">
+      <SuggestionMark items={items} title={`Reviewer suggestions for ${what}`} />
+    </div>
+  );
 }

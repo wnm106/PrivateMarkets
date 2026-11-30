@@ -80,6 +80,17 @@ export interface CapacityLine {
   nativeHeadroom: number | null;
   capacityPar: number | null;
   binding: boolean;
+  /**
+   * The rule's figures on the booked book, as the evaluator returned them, so a reader can
+   * show the figure with an amount added (numerator + amount, over denominator + amount
+   * when denominatorSlope is above 0). Null when the evaluator gave none.
+   */
+  baseNumerator?: number | null;
+  baseDenominator?: number | null;
+  denominatorSlope?: number | null;
+  hardLimitValue?: number | null;
+  softLimitValue?: number | null;
+  resultUnit?: string | null;
 }
 
 export interface CapacityQuote {
@@ -382,7 +393,7 @@ export function buildCapacityQuote(args: {
     const limit = limitOf(sample, kind) ?? (booked ? limitOf(booked, kind) : null);
     const metric = args.weightedMetrics?.get(sample.ruleCode);
     const isWeighted = args.weightedMetrics?.has(sample.ruleCode) ?? false;
-    const solved = solveCapacityLine(observationFromProbes({
+    const observed = observationFromProbes({
       direction,
       limit,
       resultUnit: sample.resultUnit ?? booked?.resultUnit,
@@ -393,7 +404,8 @@ export function buildCapacityQuote(args: {
       base: levels(booked),
       probe: levels(probe.get(key)),
       probeAgain: levels(again.get(key)),
-    }));
+    });
+    const solved = solveCapacityLine(observed);
     if (solved.impact === 'neutral') continue;
     if (solved.impact === 'no_data' && !isWeighted) continue;
     lines.push({
@@ -407,6 +419,12 @@ export function buildCapacityQuote(args: {
       nativeHeadroom: solved.nativeHeadroom,
       capacityPar: solved.capacityPar,
       binding: false,
+      baseNumerator: observed.baseNum,
+      baseDenominator: observed.baseDen,
+      denominatorSlope: observed.denominatorSlope ?? null,
+      hardLimitValue: booked?.hardLimitValue ?? sample.hardLimitValue,
+      softLimitValue: booked?.softLimitValue ?? sample.softLimitValue,
+      resultUnit: sample.resultUnit ?? booked?.resultUnit ?? null,
     });
   }
 

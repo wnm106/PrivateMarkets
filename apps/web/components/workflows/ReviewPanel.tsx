@@ -12,7 +12,7 @@ import { markdownToHtml } from '@/lib/markdown';
 import { byRecord, finKey, finKeys, groupsByRecord, isRecSection, recKey, recKeys, reviewSections, sectioned } from '@/lib/review-sections';
 import type { CheckProgress } from '@/lib/workflow-checklist';
 import { reviewNextStep, summaryLead } from '@/lib/workflow-run-view';
-import { DECIDE_REVIEW, showValue, when, type MutationErrors, type ReviewView } from '@/lib/workflows';
+import { CHOOSE_REVIEW_ITEMS, DECIDE_REVIEW, showValue, when, type MutationErrors, type ReviewView } from '@/lib/workflows';
 
 /**
  * A person's review of what an agent step proposed.
@@ -108,7 +108,9 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
 
   const [choices, setChoices] = useState<Record<string, Choice>>(() => {
     const recorded: Record<string, Choice> = {};
-    for (const [id, entry] of Object.entries(review.decision?.items || {})) recorded[id] = entry.decision === 'APPROVE' ? 'APPROVE' : 'REJECT';
+    // An open review picks up the choices already saved on it, here or on the data quality screen.
+    const saved = open ? { ...(review.draft || {}), ...(review.decision?.items || {}) } : review.decision?.items || {};
+    for (const [id, entry] of Object.entries(saved)) recorded[id] = entry.decision === 'APPROVE' ? 'APPROVE' : 'REJECT';
     return recorded;
   });
   const [answers, setAnswers] = useState<Record<string, Record<string, string>>>(() => {
@@ -173,7 +175,19 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
     setExpanded(id);
     if (id) requestAnimationFrame(() => rows.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
   };
-  const choose = (id: string, choice: Choice) => setChoices((current) => ({ ...current, [id]: choice }));
+  /** Keeps choices on the review as they are made, so the data quality screen and a later visit see them. */
+  const keep = (picked: Record<string, Choice>) => {
+    if (!canDecide || Object.keys(picked).length === 0) return;
+    const payload = Object.fromEntries(Object.entries(picked).map(([id, decision]) => [id, { decision }]));
+    void graphqlMutation<{ chooseWorkflowReviewItems: { errors: MutationErrors } }>(CHOOSE_REVIEW_ITEMS, { reviewId: review.id, items: payload }).then(({ data, error }) => {
+      const problems = error?.message ? [error.message] : (data?.chooseWorkflowReviewItems.errors || []).map((entry) => entry.message);
+      if (problems.length > 0) setErrors(problems.map((message) => `Your choice is kept on this page but was not saved: ${message}`));
+    });
+  };
+  const choose = (id: string, choice: Choice) => {
+    setChoices((current) => ({ ...current, [id]: choice }));
+    keep({ [id]: choice });
+  };
   const answer = (id: string, key: string, value: string) => setAnswers((current) => ({ ...current, [id]: { ...(current[id] || {}), [key]: value } }));
   const edit = (item: ProposalItem, key: string, value: string | null) =>
     setEdits((current) => {
@@ -262,7 +276,11 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
       : null,
   );
   const next = canDecide ? nextNeeding() : undefined;
-  const approveConfident = () => setChoices((current) => ({ ...current, ...Object.fromEntries(confident.filter((item) => !current[item.id]).map((item) => [item.id, 'APPROVE' as Choice])) }));
+  const approveConfident = () => {
+    const picked = Object.fromEntries(confident.filter((item) => !choices[item.id]).map((item) => [item.id, 'APPROVE' as Choice]));
+    setChoices((current) => ({ ...current, ...picked }));
+    keep(picked);
+  };
   const applyLabel = approved.length === 0 ? 'Confirm: change nothing' : `Apply ${plural(approved.length, 'approved change')}`;
 
   /**

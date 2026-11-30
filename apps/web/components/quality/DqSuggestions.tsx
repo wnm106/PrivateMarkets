@@ -1,0 +1,255 @@
+'use client';
+
+import Link from 'next/link';
+import { createContext, useContext, type ReactNode } from 'react';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { InspectValue } from '@/components/detail/InspectValue';
+import { valueBind } from '@/lib/dq-derivations';
+import {
+  EMPTY_INDEX,
+  RULE_KIND_WORD,
+  confidenceWord,
+  groupDecisions,
+  markLabel,
+  undecided,
+  type OpenReview,
+  type Suggestion,
+  type SuggestionIndex,
+} from '@/lib/dq-suggestions';
+
+/**
+ * The reviewer's open suggestions where they belong on the data quality screen:
+ * a marker on each attribute, rule or record row that has one, and the
+ * suggestion itself beside the record it would change, with Approve and Reject.
+ * A choice is saved on the run's review, which the run page reads too; nothing
+ * is applied until the review is finished.
+ */
+
+export interface SuggestionsApi {
+  index: SuggestionIndex;
+  reviews: Map<string, OpenReview>;
+  /** Saves a choice on the review (null clears it). */
+  choose: (item: Suggestion, choice: Suggestion['choice']) => void;
+  /** Saves the same choice on many changes at once, one save per review. */
+  chooseMany: (items: readonly Suggestion[], choice: Suggestion['choice']) => void;
+  /** Changes being saved, by review and change id. */
+  saving: Set<string>;
+  asOf: string;
+}
+
+const SuggestionsContext = createContext<SuggestionsApi>({ index: EMPTY_INDEX, reviews: new Map(), choose: () => undefined, chooseMany: () => undefined, saving: new Set(), asOf: '' });
+
+export function SuggestionsProvider({ value, children }: { value: SuggestionsApi; children: ReactNode }) {
+  return <SuggestionsContext.Provider value={value}>{children}</SuggestionsContext.Provider>;
+}
+
+export function useSuggestions() {
+  return useContext(SuggestionsContext);
+}
+
+export function itemKey(item: Pick<Suggestion, 'reviewId' | 'itemId'>): string {
+  return `${item.reviewId}:${item.itemId}`;
+}
+
+function runHref(item: Pick<Suggestion, 'runId'>) {
+  return `/workflows/runs/${item.runId}?decision=review`;
+}
+
+/** How a marker's count is worked out, for right-click. */
+function markHow(title: string, items: readonly Suggestion[]): () => Derivation {
+  return () => ({
+    title,
+    value: markLabel(items),
+    formula: 'Changes the data quality reviewer proposed in a review still waiting for a person, for this row. "Need you" counts the ones it flagged for a closer look.',
+    rows: items.slice(0, 20).map((item) => ({
+      label: item.kind === 'RULE' ? item.ruleName || item.summary : item.entityName || item.summary,
+      sub: item.summary,
+      value: item.choice === 'APPROVE' ? 'Approved' : item.choice === 'REJECT' ? 'Rejected' : item.needsReview ? 'Needs you' : confidenceWord(item.confidence),
+    })),
+    more: Math.max(0, items.length - 20),
+  });
+}
+
+/** The marker on a row that has open suggestions. Renders nothing when it has none. */
+export function SuggestionMark({ items, title }: { items: readonly Suggestion[]; title: string }) {
+  if (items.length === 0) return null;
+  const open = undecided(items).length;
+  return (
+    <Derived name="Reviewer suggestions" className={`dqs-mark ${open === 0 ? 'is-decided' : ''}`} how={markHow(title, items)}>
+      <span aria-hidden>✦</span> {markLabel(items)}
+    </Derived>
+  );
+}
+
+/** The suggestions for one record and attribute, beside the record, with Approve and Reject. */
+export function SuggestionLines({ items }: { items: readonly Suggestion[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="dqs-lines">
+      {items.map((item) => <SuggestionLine key={itemKey(item)} item={item} />)}
+    </div>
+  );
+}
+
+function reasonHow(item: Suggestion): () => Derivation {
+  return () => ({
+    title: item.summary || 'Reviewer suggestion',
+    value: confidenceWord(item.confidence),
+    formula: item.rationale || 'The reviewer gave no reason.',
+    rows: item.evidence.map((line, index) => ({ label: `Evidence ${index + 1}`, value: line })),
+  });
+}
+
+function SuggestionLine({ item }: { item: Suggestion }) {
+  const { reviews, choose, saving, asOf } = useSuggestions();
+  const review = reviews.get(item.reviewId);
+  const blocker = review && !review.canReview ? review.blocker || 'You cannot decide this review.' : null;
+  const busy = saving.has(itemKey(item));
+  const bind = item.entityId && item.attributeCode
+    ? valueBind({ id: item.entityId, entityName: item.entityName || '', domainCode: item.domainCode || '' }, item.attributeCode, item.attributeCode, asOf)
+    : null;
+  return (
+    <div className={`dqs-line ${item.choice ? `is-${item.choice.toLowerCase()}` : ''}`}>
+      <div className="dqs-text">
+        <span className="dqs-tag">✦ Reviewer suggests</span>{' '}
+        {item.value !== null && bind
+          ? <InspectValue bind={bind} value={item.value}><strong>{item.value}</strong></InspectValue>
+          : <strong>{item.summary}</strong>}
+        {' · '}
+        <Derived name="Why" how={reasonHow(item)}>
+          {confidenceWord(item.confidence)}{item.needsReview ? ' · flagged for a closer look' : ''}
+        </Derived>
+        {item.rationale && <span className="dqs-why">{item.rationale}</span>}
+      </div>
+      <div className="dqs-actions">
+        {item.choice ? (
+          <>
+            <span className="dqs-chosen">{item.choice === 'APPROVE' ? 'Approved' : 'Rejected'}</span>
+            <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, null)}>Undo</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, 'APPROVE')}>Approve</button>
+            <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, 'REJECT')}>Reject</button>
+          </>
+        )}
+        <Link className="dqs-link" href={runHref(item)}>Open in run</Link>
+      </div>
+      {blocker && <div className="dqs-blocker">{blocker}</div>}
+    </div>
+  );
+}
+
+/**
+ * The rule changes the reviewer proposed, at the top of Quality. Each is chosen
+ * here or in its run; a suggestion for a shared rule is then filed for a tenant
+ * admin when the review is finished.
+ */
+export function RuleSuggestionsStrip({ filed }: { filed: number }) {
+  const { index, reviews, choose, saving } = useSuggestions();
+  if (index.rules.length === 0 && filed === 0) return null;
+  return (
+    <div className="dqs-strip" aria-label="Rule suggestions">
+      <div className="dqs-strip-head">
+        <strong>Rule suggestions</strong>
+        <span className="dqr-quiet">
+          {index.rules.length > 0 && <SuggestionMark items={index.rules} title="Rule changes waiting for a person" />}
+          {filed > 0 && <> {filed} filed for a tenant admin, in the reviewer card</>}
+        </span>
+      </div>
+      {index.rules.map((item) => {
+        const review = reviews.get(item.reviewId);
+        const blocker = review && !review.canReview ? review.blocker || 'You cannot decide this review.' : null;
+        const busy = saving.has(itemKey(item));
+        const preview = item.wouldFail !== null
+          ? `fails ${item.wouldFail.toLocaleString()}${item.sampled !== null ? ` of ${item.sampled.toLocaleString()}` : ''} records today`
+          : 'not previewed';
+        return (
+          <div className={`dqs-rule ${item.choice ? `is-${item.choice.toLowerCase()}` : ''}`} key={itemKey(item)}>
+            <div className="dqs-text">
+              <span className="dqs-tag">{RULE_KIND_WORD[item.ruleKind || ''] || 'Rule change'}</span>{' '}
+              <strong>{item.ruleName || item.summary}</strong>
+              {' · '}
+              <Derived name="Preview" how={() => ({ title: item.ruleName || 'Rule preview', value: preview, formula: `The reviewer tried the rule${item.ruleExpression ? ` (${item.ruleExpression})` : ''} on the records it checks. ${item.rationale || ''}`.trim(), rows: item.evidence.map((line, i) => ({ label: `Evidence ${i + 1}`, value: line })) })}>
+                {preview}
+              </Derived>
+              {item.rationale && <span className="dqs-why">{item.rationale}</span>}
+            </div>
+            <div className="dqs-actions">
+              {item.choice ? (
+                <>
+                  <span className="dqs-chosen">{item.choice === 'APPROVE' ? 'Approved' : 'Rejected'}</span>
+                  <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, null)}>Undo</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, 'APPROVE')}>Approve</button>
+                  <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker)} onClick={() => choose(item, 'REJECT')}>Reject</button>
+                </>
+              )}
+              <Link className="dqs-link" href={runHref(item)}>Open in run</Link>
+            </div>
+            {blocker && <div className="dqs-blocker">{blocker}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The decisions behind grouped changes, at the top of the list they belong to:
+ * one line per decision, with how many records it covers and how many are still
+ * to choose, and Approve all or Reject all. Each record's change stays listed
+ * beside it, to be changed one by one.
+ */
+export function GroupDecisions({ items }: { items: readonly Suggestion[] }) {
+  const { reviews, chooseMany, saving } = useSuggestions();
+  const groups = groupDecisions(items);
+  if (groups.length === 0) return null;
+  return (
+    <div className="dqs-groups">
+      {groups.map((group) => {
+        const first = group.items[0];
+        const review = reviews.get(first.reviewId);
+        const blocker = review && !review.canReview ? review.blocker || 'You cannot decide this review.' : null;
+        const open = undecided(group.items);
+        const approved = group.items.filter((item) => item.choice === 'APPROVE').length;
+        const busy = group.items.some((item) => saving.has(itemKey(item)));
+        return (
+          <div className="dqs-rule dqs-group" key={group.key}>
+            <div className="dqs-text">
+              <span className="dqs-tag">✦ One decision for {group.items.length.toLocaleString()} records</span>{' '}
+              <strong>{group.label}</strong>
+              {' · '}
+              <Derived
+                name="Group decision"
+                how={() => ({
+                  title: group.label,
+                  value: `${group.items.length} records`,
+                  formula: first.rationale || 'The reviewer decided this once for the whole group.',
+                  rows: group.items.slice(0, 20).map((item) => ({ label: item.entityName || item.summary, sub: item.summary, value: item.choice === 'APPROVE' ? 'Approved' : item.choice === 'REJECT' ? 'Rejected' : 'To choose' })),
+                  more: Math.max(0, group.items.length - 20),
+                })}
+              >
+                {confidenceWord(first.confidence)} · {open.length === 0 ? `all chosen (${approved} approved)` : `${open.length.toLocaleString()} to choose`}
+              </Derived>
+              {first.rationale && <span className="dqs-why">{first.rationale}</span>}
+            </div>
+            <div className="dqs-actions">
+              <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || Boolean(blocker) || open.length === 0} onClick={() => chooseMany(open, 'APPROVE')}>
+                Approve all {open.length > 0 ? open.length.toLocaleString() : ''}
+              </button>
+              <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker) || open.length === 0} onClick={() => chooseMany(open, 'REJECT')}>Reject all</button>
+              {open.length < group.items.length && (
+                <button type="button" className="btn btn-sm dq-cta" disabled={busy || Boolean(blocker)} onClick={() => chooseMany(group.items, null)}>Undo</button>
+              )}
+              <Link className="dqs-link" href={runHref(first)}>Open in run</Link>
+            </div>
+            {blocker && <div className="dqs-blocker">{blocker}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

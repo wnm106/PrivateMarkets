@@ -23,7 +23,7 @@ async function setupOf(supabase: any, workflowId: string, version: number | null
 
 const listWorkflows: ToolDefinition = {
   name: 'list_workflows',
-  description: 'The workflows that can be started. For each: id, code, name, what it does, whether it is published, the type of record it works on (appliesTo), whether a run must name records (requiresRecords), and the other values a run asks for (inputs, each with a key, label and type of text, date or number). Only a published workflow can be started.',
+  description: 'The workflows that can be started. For each: id, code, name, href (the workflow\'s page), what it does, whether it is published, the type of record it works on (appliesTo), whether a run must name records (requiresRecords), and the other values a run asks for (inputs, each with a key, label and type of text, date or number). Only a published workflow can be started.',
   category: 'workflow',
   inputSchema: { type: 'object', properties: {} },
   execute: async (_args, supabase) => {
@@ -34,7 +34,7 @@ const listWorkflows: ToolDefinition = {
       const published = row.published_version ?? null;
       const setup = published ? await setupOf(supabase, row.id, published) : null;
       return {
-        id: row.id, code: row.workflow_code, name: row.workflow_name, description: row.description || null,
+        id: row.id, code: row.workflow_code, name: row.workflow_name, href: `/workflows/${row.id}`, description: row.description || null,
         published: Boolean(published), version: published,
         appliesTo: setup?.appliesTo ?? null, requiresRecords: setup?.requiresRecords ?? false, inputs: setup?.inputs ?? [],
       };
@@ -45,7 +45,7 @@ const listWorkflows: ToolDefinition = {
 
 const startWorkflowRun: ToolDefinition = {
   name: 'start_workflow_run',
-  description: 'Start a run of a published workflow. workflowId comes from list_workflows. Only call it after the person has confirmed the workflow, the records and every value. For records, input.filters is { "domainCode": "FUND", "entityIds": ["<id>", ...] } with ids from list_entities or find_sample_entities, and a workflow with requiresRecords needs entityIds. Every other value goes in input under its key from list_workflows. Returns the run id and its status.',
+  description: 'Start a run of a published workflow. workflowId comes from list_workflows. Only call it after the person has confirmed the workflow, the records and every value. For records, input.filters is { "domainCode": "FUND", "entityIds": ["<id>", ...] } with ids from list_entities or find_sample_entities, and a workflow with requiresRecords needs entityIds. Every other value goes in input under its key from list_workflows. Returns the run id, its href (the run\'s page) and its status.',
   category: 'workflow',
   inputSchema: {
     type: 'object',
@@ -75,7 +75,7 @@ const startWorkflowRun: ToolDefinition = {
     });
     if (error) throw error;
     const { data: run } = await supabase.rpc('workflow_run_get', { p_run_id: String(runId) });
-    return { started: true, runId: String(runId), status: (run as Row | null)?.status ?? 'QUEUED', workflow: (current as Row).workflow_name, version };
+    return { started: true, runId: String(runId), href: `/workflows/runs/${String(runId)}`, status: (run as Row | null)?.status ?? 'QUEUED', workflow: (current as Row).workflow_name, version };
   },
 };
 

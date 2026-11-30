@@ -5,10 +5,11 @@ import { emptyMatrix } from '@surfaces/ocio/src/lib/types';
 import { actualMap, bandStatus, buildTrees, childSums, effUsd, measureStatus } from '@surfaces/ocio/src/lib/tree';
 import { pacingOf, yearTarget } from '@surfaces/ocio/src/lib/pacing';
 import { profileFor, runAllocation } from '@surfaces/ocio/src/lib/sharing';
-import { rulesFromSnapshot, type SnapshotLine } from '@surfaces/ocio/src/lib/compliance';
+import { readingsOf, rulesFromSnapshot, type SnapshotLine } from '@surfaces/ocio/src/lib/compliance';
+import { standingsForFund } from './capacity-view';
 import { knowledgeArg, shapeData, targetChanges } from '@surfaces/ocio/src/lib/data';
 import { summarize } from '@surfaces/ocio/src/lib/summary';
-import { buildTabs } from '@surfaces/ocio/src/lib/publish';
+import { buildClientTabs, buildPipelineTabs } from '@surfaces/ocio/src/lib/publish';
 import { attestState, standingOf } from '@surfaces/ocio/src/lib/eligibility';
 import { bookLines } from '@surfaces/ocio/src/lib/data';
 import { cannotApprove, cannotCancel, directionOf, positionCode } from '@surfaces/ocio/src/lib/trades';
@@ -298,15 +299,20 @@ describe('OCIO knowledge date', () => {
 });
 
 describe('OCIO tabs for the assistant', () => {
-  const keys = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance', 'pipeline'];
+  // Client Management's tabs; Commitment Pipeline publishes the one Pipeline tab.
+  const keys = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance'];
 
-  it('publishes every tab with null data before anything loads', () => {
-    const tabs = buildTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), complianceLoaded: false, openDeal: null, pending: [] });
+  it('publishes every tab of both surfaces with null data before anything loads', () => {
+    const tabs = buildClientTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), complianceLoaded: false, pending: [] });
     assert.deepEqual(Object.keys(tabs).sort(), [...keys].sort());
     for (const k of keys) {
       assert.equal(tabs[k as keyof typeof tabs].data, null);
       assert.ok(tabs[k as keyof typeof tabs].label && tabs[k as keyof typeof tabs].purpose);
     }
+    const pipeline = buildPipelineTabs({ data: null, asOf: new Date(), openDeal: null });
+    assert.deepEqual(Object.keys(pipeline), ['pipeline']);
+    assert.equal(pipeline.pipeline.data, null);
+    assert.ok(pipeline.pipeline.label && pipeline.pipeline.purpose);
   });
 
   it('fills every tab once loaded, and compliance only once it is scored', () => {
@@ -316,7 +322,7 @@ describe('OCIO tabs for the assistant', () => {
     const data: OcioData = { funds: [client, a], holdings: [], commitments: [commitment('c1', 'a', 50_000_000, '2025-03-01')], deals: [], taxonomy: tax, stages: [] };
     const asOf = new Date(2026, 5, 30);
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
-    const tabs = buildTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, openDeal: null, pending: [] });
+    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, pending: [] });
     for (const k of keys.filter((x) => x !== 'compliance')) assert.ok(tabs[k as keyof typeof tabs].data, k);
     assert.equal(tabs.compliance.data, null);
     assert.equal((tabs.strategy.data as { targetsAssigned: number }).targetsAssigned, 1);
@@ -352,13 +358,13 @@ describe('OCIO deal standing and attestations', () => {
   });
 
   it('keeps a sleeve with pending attestations eligible and lists them as awaiting', () => {
-    const r = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 5e6, bindingRule: 'R', bindingGroup: null, error: null }, headroom: null, attest: { ...none, contractual: 'Cleared', esg: 'Pending' } });
+    const r = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 5e6, bindingRule: 'R', bindingGroup: null, error: null, lines: [] }, headroom: null, attest: { ...none, contractual: 'Cleared', esg: 'Pending' } });
     assert.equal(r.standing, 'eligible');
     assert.deepEqual(r.awaiting, ['ESG questionnaire', 'Investment strategy questionnaire']);
   });
 
   it('constrains a sleeve the engine gives no capacity, or whose attestation failed', () => {
-    const noRoom = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 0, bindingRule: 'ISSUER_CAP', bindingGroup: null, error: null }, headroom: null, attest: none });
+    const noRoom = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 0, bindingRule: 'ISSUER_CAP', bindingGroup: null, error: null, lines: [] }, headroom: null, attest: none });
     assert.equal(noRoom.standing, 'constrained');
     assert.match(noRoom.reasons[0], /ISSUER_CAP/);
     const failed = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: undefined, headroom: null, attest: { ...none, esg: 'Non-compliant' } });
@@ -382,15 +388,36 @@ describe('OCIO deal standing and attestations', () => {
     const data: OcioData = { funds: [fund('client', { kind: 'client', parentId: null }), a], holdings: [], commitments: [], deals: [deal([plan({ esg: 'Pending' })])], taxonomy: tax, stages: [] };
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
     const pending = pendingLines(data, new Set(['a']));
-    const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], allocation: 30_000_000, plan: 'DRAFT' }] };
-    const tabs = buildTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, openDeal, pending });
+    const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], attestations: { 'ESG questionnaire': 'Pending' }, annualPace: 12_500_000, sharingRatio: 1, capacity: null, capacityBasis: null, allocation: 30_000_000, plan: 'DRAFT' }] };
+    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, pending });
     const c = tabs.commitments.data as { pendingCount: number; pending: Array<{ attestations: Record<string, string> }> };
     assert.equal(c.pendingCount, 1);
     assert.equal(c.pending[0].attestations.ESG, 'Pending');
     assert.equal(c.pending[0].attestations.Contractual, 'not taken');
-    const p = tabs.pipeline.data as { openDeal: { standings: { eligible: number; awaitingAttestation: number } } };
+    const p = buildPipelineTabs({ data, asOf, openDeal }).pipeline.data as { openDeal: { standings: { eligible: number; awaitingAttestation: number }; sleeves: Array<{ annualPace: string; sharingRatio: string; capacity: string }> } };
     assert.equal(p.openDeal.standings.eligible, 1);
     assert.equal(p.openDeal.standings.awaitingAttestation, 1);
+    assert.equal(p.openDeal.sleeves[0].sharingRatio, '100%');
+    assert.equal(p.openDeal.sleeves[0].capacity, 'Nothing caps it');
+    assert.match(p.openDeal.sleeves[0].annualPace, /12\.5M/);
+  });
+
+  it('reads a sleeve’s engine lines the way the deal page reads its capacity', () => {
+    const quote = {
+      capacity: 8_500_000, bindingRule: 'ISSUER', bindingGroup: 'Acme', error: null,
+      lines: [
+        { ruleCode: 'ISSUER', ruleName: 'Single-issuer share', groupByValue: 'Acme', limitDirection: 'MAX' as const, impact: 'worsens', capacityPar: 8_500_000, limitValue: 5, baseNumerator: 0, baseDenominator: 170_000_000, denominatorSlope: 0, hardLimitValue: 5, softLimitValue: 4, resultUnit: 'PERCENTAGE' },
+        { ruleCode: 'OPEN', ruleName: 'No limit', groupByValue: '__ALL__', limitDirection: 'MAX' as const, impact: 'unbounded', capacityPar: null, limitValue: null, baseNumerator: null, baseDenominator: null, denominatorSlope: null, hardLimitValue: null, softLimitValue: null, resultUnit: null },
+      ],
+    };
+    const readings = readingsOf('a', quote, ['t1', 't2'], null);
+    assert.equal(readings.length, 1, 'a line with no room is left out');
+    assert.deepEqual(readings[0].trancheIds, ['t1', 't2']);
+    const rows = [{ fundId: 'a', fundName: 'A', parentFundId: 'client', cells: [{ trancheId: 't1', amount: 5_000_000 }, { trancheId: 't2', amount: 1_830_000 }] }];
+    const [item] = standingsForFund('a', readings, rows);
+    assert.equal(item.used, 6_830_000);
+    assert.ok(Math.abs((item.proForma ?? 0) - 6_830_000 / 170_000_000 * 100) < 1e-9);
+    assert.equal(item.label, 'Over soft limit');
   });
 });
 

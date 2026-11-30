@@ -181,7 +181,7 @@ export function CalcBreakdownPanel({
           {shownValue ? ` The ${shownValue} on this record is from ${displayedSourceName || 'a source'}.` : ''}
         </div>
       )}
-      <div className="sa-drill-table">
+      <div className="sa-drill-table calc-break-table">
         <div className="sa-drill-thead calc-break-head">
           <div className="sa-drill-th">Attribute</div>
           <div className="sa-drill-th">Entity</div>
@@ -198,7 +198,7 @@ export function CalcBreakdownPanel({
           const via = (component.relationshipNames || []).filter(Boolean).join(' → ');
           const entityName = component.domainName || component.homeDomainName || component.domainCode || 'Record';
           return (
-            <div key={key}>
+            <div key={key} className={`calc-break-item${opened ? ' open' : ''}`}>
               <div className="sa-drill-trow calc-break-row">
                 <div className="sa-drill-td">
                   <div>{component.attributeName}</div>

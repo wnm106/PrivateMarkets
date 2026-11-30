@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { figure, standing, standingsForFund, tightestRoom, type CapacityReading } from './capacity-view';
+import { figure, overRoom, standing, standingsForFund, tightestRoom, type CapacityReading } from './capacity-view';
 
 const sector: CapacityReading = {
   fundId: 'inst',
@@ -117,5 +117,11 @@ describe('capacity view', () => {
     assert.equal(wide?.partialTrancheIds, null);
     assert.deepEqual(wide?.trancheCaps, []);
     assert.equal(tightestRoom(standingsForFund('mdl', [ban], rows), ['tl', 'rcf']), null);
+
+    // Over capacity: the fund places more than a limit's room. The unfunded limit (room 8M) is
+    // within; past it, it is over. A ban on one sub-portfolio binds that sub-portfolio, not the fund.
+    assert.deepEqual(overRoom(standingsForFund('mdl', [issuer, unfunded, ban], rows)), []);
+    const past = { ...unfunded, room: 2e6 };
+    assert.deepEqual(overRoom(standingsForFund('mdl', [issuer, past, ban], rows)).map((item) => [item.reading.ruleCode, item.used]), [['PF_UNFUNDED_COMMITMENTS', 5e6]]);
   });
 });

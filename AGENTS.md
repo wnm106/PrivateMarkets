@@ -39,6 +39,14 @@ This is required for every surface, existing and new. Read "What every value and
 - When you build from a Surface Builder brief, ask the questions it lists before you build, use its attribute codes, and keep a "Left out or changed" list. Do not drop a control or a binding quietly.
 - Do not report a surface as done from reading your code. Open it in the browser, run the acceptance script on every tab at 1440x900 and 1920x1080, and hand back the results. If a line fails, say which and why.
 
+## Charts: draw in pixels at the size shown
+
+Read `docs/CHARTS.md` before you add or change a chart.
+
+- Draw every chart in `ChartFrame` from `@tapestrai/ui`, laid out from the `width` and `height` it hands you. One SVG unit is one pixel, so labels and lines keep their size on every screen.
+- Never stretch or scale a fixed drawing to fit: no `preserveAspectRatio="none"`, no `width: 100%; height: auto` on a chart's SVG. `npm run guard` refuses the first; the acceptance script fails both.
+- Height follows width within limits (default 30%, 180 to 280px). Thin category labels with `labelStride` and cap bar widths rather than letting a wide panel fatten them.
+
 ## Performance: measure before you push database changes
 
 Read `docs/PERFORMANCE_TESTS.md` before changing a migration, a database function, or a store or resolver that calls one.

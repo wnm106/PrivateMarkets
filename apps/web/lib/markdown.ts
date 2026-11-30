@@ -28,12 +28,24 @@ function shown(value: unknown): unknown {
   return isTonedCell(value) ? value.text : value;
 }
 
+/** Escapes text, keeping the markdown links in it as links. */
+function textWithLinks(value: string): string {
+  return esc(value).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_match, label: string, href: string) => linkHtml(label, href));
+}
+
+/** A cell's text, linked when the model gave it an href or wrote a markdown link. */
+function cellBody(value: unknown, raw: unknown): string {
+  const text = String(raw);
+  if (isTonedCell(value) && value.href) return linkHtml(esc(text), esc(value.href));
+  return textWithLinks(text);
+}
+
 function cellHtml(value: unknown, header: string): string {
   const tone = toneFor(header, value);
   const raw = shown(value);
   let body = '';
   if (raw != null && raw !== '') {
-    if (typeof raw !== 'number') body = esc(String(raw));
+    if (typeof raw !== 'number') body = cellBody(value, raw);
     else {
       const name = header.toLowerCase();
       if (/share|weight|percent|pct/.test(name)) body = `${(Math.abs(raw) <= 1 ? raw * 100 : raw).toFixed(1)}%`;
@@ -64,7 +76,7 @@ function groupedHtml(table: ChatTable): string | null {
       }
       return cellHtml(row[column.index], column.name);
     }).join('')}</tr>`).join('');
-    return `<section class="chat-group"><div class="chat-group-head"><span>${esc(group.label)}</span>${total}</div><table class="chat-answer-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`;
+    return `<section class="chat-group"><div class="chat-group-head"><span>${textWithLinks(group.label)}</span>${total}</div><table class="chat-answer-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`;
   }).join('');
   const title = table.title ? `<div class="chat-answer-kicker">${esc(table.title)}</div>` : '';
   return `${title}<div class="chat-groups">${sections}</div>`;
@@ -80,9 +92,15 @@ function tableHtml(table: ChatTable): string {
 }
 
 function answerHtml(answer: ChatAnswer): string {
-  const lead = answer.lead ? `<p class="chat-answer-lead">${esc(answer.lead)}</p>` : '';
+  const lead = answer.lead ? `<p class="chat-answer-lead">${textWithLinks(answer.lead)}</p>` : '';
   const kpis = answer.kpis.length
-    ? `<div class="chat-kpis">${answer.kpis.map((kpi) => `<div class="chat-kpi"><div class="chat-kpi-label">${esc(kpi.label)}</div><div class="chat-kpi-value">${esc(kpi.value)}</div>${kpi.detail ? `<div class="chat-kpi-detail">${esc(kpi.detail)}</div>` : ''}</div>`).join('')}</div>`
+    ? `<div class="chat-kpis">${answer.kpis.map((kpi) => {
+      const inner = `<div class="chat-kpi-label">${esc(kpi.label)}</div><div class="chat-kpi-value">${esc(kpi.value)}</div>${kpi.detail ? `<div class="chat-kpi-detail">${esc(kpi.detail)}</div>` : ''}`;
+      const target = kpi.href ? linkTarget(kpi.href) : null;
+      return target?.internal
+        ? `<a class="chat-kpi chat-kpi-link" href="${esc(target.href)}" data-internal="1">${inner}</a>`
+        : `<div class="chat-kpi">${inner}</div>`;
+    }).join('')}</div>`
     : '';
   const meters = answer.meters.map((group) => {
     const max = Math.max(...group.items.map((item) => Math.abs(item.value)), 1);

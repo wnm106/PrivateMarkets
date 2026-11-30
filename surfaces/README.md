@@ -30,6 +30,7 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 **Dense, but nothing clipped, cut off or too small.** At 1440 pixels wide with the app sidebar open:
 
 - No text below 12px, except the kit's uppercase tags.
+- A chart is drawn in `ChartFrame` from `@tapestrai/ui`, in pixels at the size it is shown, never a fixed drawing stretched or scaled to fit (`docs/CHARTS.md`).
 - An input is as wide as the longest value it can show, implied values included (about 64px for money, 58px for a percent, 40px for a count).
 - A row with nothing in it is one quiet line with a way to add to it, not a row of empty boxes.
 - Names wrap. They are not cut off with an ellipsis.
@@ -67,6 +68,8 @@ surfaces/<code>/
   src/manifest.ts   server-safe metadata: code, title, version, sdkVersion, clients, requiredPermissions, listed, guide
   src/index.tsx     default export defineSurface({ manifest, Component })
 ```
+
+Two surfaces that share their records and logic can live in one package, each with its own manifest and entry module, because a surface may not import another surface's package. `surfaces/ocio` mounts Client Management (`src/index.tsx`) and Commitment Pipeline (`src/pipeline.tsx`); the registry loads each entry on its own.
 
 ## Add a surface
 

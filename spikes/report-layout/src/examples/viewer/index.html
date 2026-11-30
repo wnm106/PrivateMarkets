@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report preview</title>
+<style>
+:root {
+  --bg: #f3f5f7; --panel: #ffffff; --ink: #1b2430; --muted: #5b6573; --rule: #d6dde4; --accent: #1b3a4b;
+  --hover: #c2410c; --pick: #fde7d9; --input: #e0ecf5; --ok: #047857; --warn: #b45309;
+}
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 'Segoe UI', system-ui, sans-serif }
+.app { display: grid; grid-template-columns: 260px 1fr 340px; height: 100vh; overflow: hidden }
+.app.no-rail { grid-template-columns: 260px 1fr 0 }
+.tree { background: var(--panel); border-right: 1px solid var(--rule); overflow: auto; padding: 12px 0 }
+.tree h1 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 16px 8px }
+.tree [role=treeitem] { display: block; padding: 5px 16px; cursor: pointer; border-left: 3px solid transparent; font-size: 14px }
+.tree .group { font-weight: 600; margin-top: 10px; cursor: default }
+.tree .group small { color: var(--muted); font-weight: 400 }
+.tree .leaf { padding-left: 28px }
+.tree .leaf[aria-selected=true] { background: #eef2f5; border-left-color: var(--accent); font-weight: 600 }
+.tree .leaf small { display: block; color: var(--muted); font-size: 12px; font-weight: 400 }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.bar { background: var(--panel); border-bottom: 1px solid var(--rule); padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline }
+.bar h2 { margin: 0; font-size: 17px }
+.bar .meta { color: var(--muted); font-size: 13px }
+.bar a { color: var(--accent); font-size: 13px; margin-right: 10px }
+.tabs { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--rule) }
+.tabs button { border: 0; background: none; padding: 9px 12px; font: inherit; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer }
+.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600 }
+.pages { flex: 1; min-height: 0; overflow: auto; padding: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 18px }
+.tabs .zoom { margin-left: auto; align-self: center; font-size: 13px; color: var(--muted) }
+.tabs .zoom select { font: inherit; margin-left: 4px }
+.page { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); flex: none; margin: 0 auto }
+.page text { font-family: Calibri; white-space: pre; font-kerning: none; font-variant-ligatures: none }
+.page text[data-bind] { cursor: context-menu }
+.page text[data-bind]:hover { fill: var(--hover) }
+.page rect.mark { pointer-events: none }
+.pagelabel { font-size: 12px; color: var(--muted); margin: 0 auto -12px }
+.checks { flex: 1; min-height: 0; overflow: auto; padding: 20px }
+.checks table { border-collapse: collapse; background: #fff; min-width: 480px }
+.checks td, .checks th { border-bottom: 1px solid var(--rule); padding: 6px 10px; text-align: left; font-size: 13px }
+.checks th { color: var(--muted); font-weight: 600 }
+aside { background: var(--panel); border-left: 1px solid var(--rule); overflow: auto; padding: 16px }
+aside h3 { margin: 0 0 2px; font-size: 15px }
+aside .kind { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted) }
+aside .value { font-size: 22px; font-weight: 700; color: var(--accent); margin: 8px 0 }
+aside dl { display: grid; grid-template-columns: 104px 1fr; gap: 4px 10px; margin: 10px 0; font-size: 13px }
+aside dt { color: var(--muted) }
+aside dd { margin: 0; overflow-wrap: anywhere }
+aside .formula { background: #f6f8fa; border: 1px solid var(--rule); padding: 8px 10px; font-size: 13px; border-radius: 4px }
+aside ul { list-style: none; padding: 0; margin: 8px 0 }
+aside li { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; margin-bottom: 6px; cursor: pointer; font-size: 13px; background: var(--input) }
+aside li:hover { border-color: var(--accent) }
+aside li b { float: right }
+aside button.link { border: 0; background: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; font-size: 13px }
+aside .hint { color: var(--muted); font-size: 13px }
+.empty { color: var(--muted); padding: 40px }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="tree" role="tree" aria-label="Reports" id="tree"><h1>Reports</h1></nav>
+  <main>
+    <div class="bar" id="bar"></div>
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="preview" aria-selected="true">Preview</button>
+      <button role="tab" data-tab="checks" aria-selected="false">Checks</button>
+      <label class="zoom">Zoom<select id="zoom"><option value="fit">Fit width</option><option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+    </div>
+    <div class="pages" id="pages"><div class="empty">Choose a report.</div></div>
+    <div class="checks" id="checks" hidden></div>
+  </main>
+  <aside id="rail"><p class="hint">Right-click any figure in the report to see where it comes from. A figure read from a record opens its sources; a figure worked out from others opens its formula, and its inputs are marked on the page.</p></aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

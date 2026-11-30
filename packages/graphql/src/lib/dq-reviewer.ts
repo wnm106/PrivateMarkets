@@ -118,10 +118,17 @@ export function isOpenRun(run: Pick<DqReviewerRun, 'status' | 'waitingForReview'
  * run names is among the records an open run names, or both cover the same type
  * without naming records. Asking again would duplicate its proposals.
  */
-export function coveringRun(runs: DqReviewerRun[], filters: { entityIds?: string[] | null; domainCode?: string | null }, inputs: Map<string, Row>): DqReviewerRun | null {
+export function coveringRun(runs: DqReviewerRun[], filters: { entityIds?: string[] | null; domainCode?: string | null }, inputs: Map<string, Row>, groups: string[] = []): DqReviewerRun | null {
   const wanted = (filters.entityIds || []).map(String);
   for (const run of runs.filter(isOpenRun)) {
     const input = inputs.get(run.id) || {};
+    // A run of groups covers another when it takes every group asked for, for the same records.
+    const hadGroups: string[] = Array.isArray(input.groups) ? input.groups.map(String) : [];
+    if (groups.length > 0 || hadGroups.length > 0) {
+      const sameRecords = JSON.stringify([...((input.filters?.entityIds as string[] | undefined) || [])].sort()) === JSON.stringify([...wanted].sort());
+      if (groups.length > 0 && sameRecords && groups.every((key) => hadGroups.includes(key))) return run;
+      continue;
+    }
     const had: string[] = Array.isArray(input.filters?.entityIds) ? input.filters.entityIds.map(String) : [];
     if (wanted.length > 0 && had.length > 0 && wanted.every((id) => had.includes(id))) return run;
     if (wanted.length === 0 && had.length === 0 && (input.filters?.domainCode || null) === (filters.domainCode || null)) return run;
@@ -206,4 +213,124 @@ export function hasReviewerAgent(rows: Row[], clientId: string | null): boolean 
 /** The trigger that reviews new failures automatically, out of a workflow's triggers. */
 export function autoReviewTrigger(rows: Row[]): Row | null {
   return rows.find((row) => row.source === 'DQ_FAILURES') ?? null;
+}
+
+/**
+ * One change an open reviewer review proposed, keyed to the place on the data
+ * quality screen it belongs: a record and attribute for a fix, a rule for a
+ * rule change. The choice is the one saved on the review so far.
+ */
+export interface DqSuggestion {
+  reviewId: string;
+  runId: string;
+  /** The change's id within its review. */
+  itemId: string;
+  tool: string;
+  kind: 'FIX' | 'RULE';
+  confidence: string;
+  needsReview: boolean;
+  summary: string;
+  rationale: string | null;
+  evidence: string[];
+  entityId: string | null;
+  entityName: string | null;
+  domainCode: string | null;
+  attributeCode: string | null;
+  /** The value a fix would set, when it sets one. */
+  value: string | null;
+  /** For a rule change: the rule it makes or changes, and what its preview found. */
+  ruleCode: string | null;
+  ruleName: string | null;
+  /** NEW_RULE, CHANGE_RULE, RETIRE_RULE, CLIENT_RULE (save_dq_rule) or SWITCH_OFF (set_dq_rule_for_client). */
+  ruleKind: string | null;
+  ruleExpression: string | null;
+  sampled: number | null;
+  wouldFail: number | null;
+  /** APPROVE or REJECT once chosen; null while undecided. */
+  choice: string | null;
+  /** When one decision about a group made this change and others: that decision. */
+  groupKey: string | null;
+  groupLabel: string | null;
+  groupSize: number | null;
+}
+
+/** An open review of a reviewer run, with how far the choices have got. */
+export interface DqOpenReview {
+  id: string;
+  runId: string;
+  createdAt: string;
+  canReview: boolean;
+  blocker: string | null;
+  total: number;
+  approved: number;
+  rejected: number;
+}
+
+function ruleKindOf(tool: string, args: Row): string | null {
+  if (tool === RULE_SUGGESTION_TOOL) return text(args.kind) ?? 'NEW_RULE';
+  if (tool === 'save_dq_rule') return 'CLIENT_RULE';
+  if (tool === 'set_dq_rule_for_client') return 'SWITCH_OFF';
+  return null;
+}
+
+/** The open reviews of reviewer runs, and every change in them, out of workflow_run_get rows. */
+export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; items: DqSuggestion[] } {
+  const reviews: DqOpenReview[] = [];
+  const items: DqSuggestion[] = [];
+  for (const run of runRows) {
+    for (const review of (Array.isArray(run.reviews) ? run.reviews : []) as Row[]) {
+      if (review.status !== 'OPEN') continue;
+      const proposed: Row[] = Array.isArray(review.proposal?.items) ? review.proposal.items : [];
+      const draft: Row = review.draft && typeof review.draft === 'object' ? review.draft : {};
+      const choiceOf = (id: string) => {
+        const decision = String(draft[id]?.decision || '').toUpperCase();
+        return decision === 'APPROVE' || decision === 'REJECT' ? decision : null;
+      };
+      reviews.push({
+        id: String(review.id),
+        runId: String(run.id),
+        createdAt: String(review.created_at || ''),
+        canReview: review.can_review === true,
+        blocker: text(review.blocker),
+        total: proposed.length,
+        approved: proposed.filter((item) => choiceOf(String(item.id)) === 'APPROVE').length,
+        rejected: proposed.filter((item) => choiceOf(String(item.id)) === 'REJECT').length,
+      });
+      for (const item of proposed) {
+        const args: Row = item.args && typeof item.args === 'object' ? item.args : {};
+        const tool = String(item.tool || '');
+        const rule = isRuleChange(tool);
+        const value = args.value ?? null;
+        const evidence: unknown[] = Array.isArray(item.evidence) ? item.evidence : Array.isArray(args.evidence) ? args.evidence : [];
+        items.push({
+          reviewId: String(review.id),
+          runId: String(run.id),
+          itemId: String(item.id),
+          tool,
+          kind: rule ? 'RULE' : 'FIX',
+          confidence: String(item.confidence || '').toUpperCase(),
+          needsReview: item.needsReview === true,
+          summary: String(item.summary || ''),
+          rationale: text(item.rationale) ?? text(args.rationale),
+          evidence: evidence.map(String).filter(Boolean).slice(0, 8),
+          entityId: rule ? null : text(args.entityId) ?? text(item.target?.entityId),
+          entityName: rule ? null : text(item.target?.label),
+          domainCode: text(item.target?.domainCode) ?? text(args.domainCode),
+          attributeCode: text(args.attributeCode),
+          value: rule || value === null || value === undefined ? null : String(value),
+          ruleCode: rule ? text(args.ruleCode) : null,
+          ruleName: rule ? text(args.ruleName) ?? text(args.ruleCode) : null,
+          ruleKind: ruleKindOf(tool, args),
+          ruleExpression: rule ? text(args.ruleExpression) : null,
+          sampled: rule ? num(args.observed?.sampled) : null,
+          wouldFail: rule ? num(args.observed?.wouldFail) : null,
+          choice: choiceOf(String(item.id)),
+          groupKey: text(item.group?.key),
+          groupLabel: text(item.group?.label),
+          groupSize: num(item.group?.size),
+        });
+      }
+    }
+  }
+  return { reviews, items };
 }

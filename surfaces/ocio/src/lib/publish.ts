@@ -1,7 +1,8 @@
 /**
- * What every tab tells the assistant, open or not (docs/SURFACE_TABS.md). Built from the
- * same summaries the tabs draw, so the assistant and the screen agree. Lists are capped
- * with totals first; no ids or styling.
+ * What every tab tells the assistant, open or not (docs/SURFACE_TABS.md), for both surfaces
+ * this package mounts: Client Management (/s/ocio) and Commitment Pipeline (/s/ocio-pipeline).
+ * Built from the same summaries the tabs draw, so the assistant and the screen agree. Lists
+ * are capped with totals first; no ids or styling.
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Lens, OcioData } from './types';
@@ -14,17 +15,23 @@ import type { FundSummary } from './summary';
 import { dealViews, type CommitmentLine, type OpenDealSummary } from './pipeline';
 import { ATTEST, PLAN_LABEL } from './data';
 
-export const TAB_INFO = {
+/** Client Management's tabs: one client program or mandate sleeve at a time. */
+export const CLIENT_TAB_INFO = {
   strategy: { label: 'Strategy', purpose: 'Target bands for the open client or sleeve across Category, Asset Class, Strategy and Sub-Strategy, against what is committed.' },
   region: { label: 'Region', purpose: 'Target bands across Region and Asset Class, against what is committed.' },
   structure: { label: 'Structure', purpose: 'Target bands across Category, Structure Type and Structure Detail, against what is committed.' },
   pacing: { label: 'Pacing', purpose: 'How fast the open client or sleeve is deploying against its annual deployment target, by year and since inception.' },
   commitments: { label: 'Commitments', purpose: 'The open client’s or sleeve’s commitments, pending (funding plans not yet funded) and booked, with their classification and deal-specific attestations.' },
   compliance: { label: 'Compliance', purpose: 'The compliance engine’s results for the open client’s sleeves or the open sleeve: which rules are breached, soft-breached, near a limit or pending.' },
+} as const;
+
+/** Commitment Pipeline's one tab: the deal list, and the deal whose page is open. */
+export const PIPELINE_TAB_INFO = {
   pipeline: { label: 'Pipeline', purpose: 'The deal pipeline by category and stage, and for the open deal which sleeves are eligible, out of mandate or constrained by compliance, their attestations and their allocation.' },
 } as const;
 
-export type TabKey = keyof typeof TAB_INFO;
+export type ClientTabKey = keyof typeof CLIENT_TAB_INFO;
+export type PipelineTabKey = keyof typeof PIPELINE_TAB_INFO;
 
 const BAND_HOW = 'Each level has a min, target and max for dollars ($), number of investments (#) and percent (%). A band is met when the committed amount is between min and max; "at target" is within 5% of the target. Percent targets are a share of the program, or of the level above when the basis is Parent level. Implied values (≈) are derived from the other measure and are not judged. Children do not have to add up to the parent; childrenCoverage is the next level’s dollar targets as a share of this level’s.';
 
@@ -63,27 +70,26 @@ function lensData(s: FundSummary, lens: Lens, trees: Trees) {
   };
 }
 
-export function buildTabs(args: {
+/** Client Management's tabs, for the open client program or mandate sleeve. */
+export function buildClientTabs(args: {
   open: FundSummary | null;
   summaries: FundSummary[];
   data: OcioData | null;
   trees: Trees | null;
   asOf: Date;
   complianceLoaded: boolean;
-  /** The deal open in the pipeline drawer, as its grid draws it; null when none is open. */
-  openDeal: OpenDealSummary | null;
   /** Pending commitments of the open client or sleeve. */
   pending: CommitmentLine[];
-}): Record<TabKey, SurfaceTabPayload> {
-  const { open, data, trees, asOf, complianceLoaded, openDeal, pending } = args;
+}): Record<ClientTabKey, SurfaceTabPayload> {
+  const { open, data, trees, asOf, complianceLoaded, pending } = args;
   const ready = !!(open && data && trees);
-  const tabs = {} as Record<TabKey, SurfaceTabPayload>;
+  const tabs = {} as Record<ClientTabKey, SurfaceTabPayload>;
   for (const lens of LENSES) {
-    tabs[lens] = { ...TAB_INFO[lens], howToRead: BAND_HOW, data: ready ? lensData(open!, lens, trees!) : null };
+    tabs[lens] = { ...CLIENT_TAB_INFO[lens], howToRead: BAND_HOW, data: ready ? lensData(open!, lens, trees!) : null };
   }
   const P = open?.pacing;
   tabs.pacing = {
-    ...TAB_INFO.pacing,
+    ...CLIENT_TAB_INFO.pacing,
     howToRead: 'Velocity is deployment so far this year over the time-weighted annual target: above 1.15x is ahead, 0.95x to 1.15x on pace, 0.85x to 0.95x slightly behind, below 0.85x behind. The first year’s target is prorated from the start date; a year with its own target overrides the annual target. Measured at the user’s As Of date.',
     data: !ready || !P ? null : {
       openRecord: open!.fund.name,
@@ -99,7 +105,7 @@ export function buildTabs(args: {
     },
   };
   tabs.commitments = {
-    ...TAB_INFO.commitments,
+    ...CLIENT_TAB_INFO.commitments,
     howToRead: 'Each sleeve has one position per investment. Committed funding plans are trades on it, dated by their trade date: Buy opens the position, Increase and Decrease change it, Sale closes it; a decrease or sale is negative. Traded means committed here and not yet taken by the accounting system; Booked means the books hold it; Break means the books hold a different amount. "In the book" is the position’s own amount beyond its trades (an older commitment or an accounting adjustment). Withdrawn and cancelled plans are left out. Pending commitments are draft or approved plans: the amount is the proposed allocation and the date is the deal’s target close; they do not count toward targets or pacing until committed. Each commitment carries three attestations (contractual restriction review, ESG questionnaire, investment strategy questionnaire); "not taken" means none has been recorded. Category, asset class, strategy, region and structure are the target hierarchy levels the commitment counts toward.',
     data: !ready ? null : (() => {
       const labels = data!.taxonomy.labels;
@@ -128,7 +134,7 @@ export function buildTabs(args: {
     })(),
   };
   tabs.compliance = {
-    ...TAB_INFO.compliance,
+    ...CLIENT_TAB_INFO.compliance,
     howToRead: 'Breach is past a hard limit; soft breach is past a guideline; watch is within 10% of a limit but passing; pending is an open attestation or review, not a breach. Results come from the compliance engine at the user’s As Of and Knowledge dates. Target-band issues are separate: they come from the targets, not the rule book.',
     data: !ready || !complianceLoaded || !open!.rules ? null : {
       openRecord: open!.fund.name,
@@ -141,9 +147,21 @@ export function buildTabs(args: {
       targetBandIssues: open!.bandIssues.slice(0, 40).map((b) => ({ hierarchy: LENS_INFO[b.lens].label, level: b.label, measure: b.measure, status: b.text })),
     },
   };
+  return tabs;
+}
+
+/** Commitment Pipeline's tab: the deal list, and the open deal as its allocation grid draws it. */
+export function buildPipelineTabs(args: {
+  data: OcioData | null;
+  asOf: Date;
+  /** The deal whose page is open, as its grid draws it; null when none is open. */
+  openDeal: OpenDealSummary | null;
+}): Record<PipelineTabKey, SurfaceTabPayload> {
+  const { data, asOf, openDeal } = args;
+  const tabs = {} as Record<PipelineTabKey, SurfaceTabPayload>;
   tabs.pipeline = {
-    ...TAB_INFO.pipeline,
-    howToRead: 'Our hold is the part of each deal offered to our sleeves. Staged is what has been written as draft funding plans for review; nothing is booked until a person approves it. A deal needs attention when it is in a live stage with less than 99% of the hold staged or an attestation open. For the open deal, each sleeve is Eligible, Out of mandate (no target for the deal’s profile, investment period ended, profile fully deployed, not allocation-eligible, or left out) or Constrained by compliance (no engine capacity, no headroom under a target maximum, or a failed attestation). A pending attestation does not stop a sleeve; it is listed under awaiting. Allocation is the pacing method: by each eligible sleeve’s annual pace, capped at capacity. Amounts are dollars.',
+    ...PIPELINE_TAB_INFO.pipeline,
+    howToRead: 'Our hold is the part of each deal offered to our sleeves. Staged is what has been written as draft funding plans for review; nothing is booked until a person approves it. A deal needs attention when it is in a live stage with less than 99% of the hold staged or an attestation open. For the open deal, each sleeve is Eligible, Out of mandate (no target for the deal’s profile, investment period ended, profile fully deployed, not allocation-eligible, or left out) or Constrained by compliance (no engine capacity, no headroom under a target maximum, or a failed attestation). A pending attestation does not stop a sleeve; it is listed under awaiting. Allocation is the pacing method: by each eligible sleeve’s annual pace, capped at capacity. Annual pace is the pacing capital: program × strategy target share (× region share) less what is deployed in that profile, over the years left in the investment period; the sharing ratio is a sleeve’s pace over every eligible sleeve’s. Capacity is the least of the compliance engine’s room under the hard limits and the headroom under a typed target maximum. Attestations lists each sleeve’s three answers. Amounts are dollars.',
     data: !data ? null : (() => {
       const views = dealViews(data, asOf);
       const labels = data.taxonomy.labels;
@@ -156,7 +174,13 @@ export function buildTabs(args: {
           standings: { eligible: openDeal.standings.eligible, outOfMandate: openDeal.standings.out, constrainedByCompliance: openDeal.standings.constrained, awaitingAttestation: openDeal.awaitingAttestation },
           hold: fmtUsd(openDeal.hold) || '$0',
           allocated: fmtUsd(openDeal.allocated) || '$0',
-          sleeves: [...openDeal.sleeves].sort((a, b) => b.allocation - a.allocation).slice(0, 40).map((x) => ({ ...x, allocation: fmtUsd(x.allocation) || '$0' })),
+          sleeves: [...openDeal.sleeves].sort((a, b) => b.allocation - a.allocation).slice(0, 40).map((x) => ({
+            ...x,
+            allocation: fmtUsd(x.allocation) || '$0',
+            annualPace: fmtUsd(x.annualPace) || '$0',
+            sharingRatio: fmtPct(x.sharingRatio * 100) || '0%',
+            capacity: x.capacity == null ? 'Nothing caps it' : fmtUsd(x.capacity) || '$0',
+          })),
         } : null,
         needAttention: views.filter((v) => v.needsAttention).length,
         list: views.slice(0, 60).map((v) => ({

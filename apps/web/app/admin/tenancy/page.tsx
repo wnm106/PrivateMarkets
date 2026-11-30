@@ -118,7 +118,7 @@ export default function TenancyAdminPage() {
         {([
           ['clients', 'Clients'],
           ['members', 'Members & Roles'],
-          ['catalog', 'Entities & Fields'],
+          ['catalog', 'Features & Entities'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
         ] as [Tab, string][]).map(([key, label]) => (
@@ -324,7 +324,7 @@ function ClientsTab({ clients, onChanged, onError, canProvision }: { clients: Cl
           <div>
             <div className="text-[13px] font-medium text-gray-900">Client experience</div>
             <p className="text-[12px] text-gray-600 mt-1">
-              A curated client uses only the areas you save. Saving copies those areas as they are defined today, so anything added to the product later stays off until you save again.
+              A curated client uses only the areas you save. Saving copies those areas as they are defined today, so anything added to the product later stays off until you save again. To switch a single surface, tool, workflow or entity type on or off, use Features &amp; Entities; those choices are kept when you save here.
             </p>
           </div>
           <select

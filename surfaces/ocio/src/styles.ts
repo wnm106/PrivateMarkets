@@ -188,7 +188,7 @@ export const OCIO_CSS = `
 .ocio .x-set .da-note { max-width: 52ch; }
 .ocio .x-charts { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; margin: 12px 0; }
 .ocio .x-charts h4 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
-.ocio .x-charts svg { display: block; width: 100%; height: auto; margin-top: 6px; }
+.ocio .x-charts svg { margin-top: 6px; }
 .ocio .x-gl { stroke: var(--line); stroke-width: 1; }
 .ocio .x-ax { fill: var(--ink-3); font-size: 12px; }
 .ocio .x-lb { fill: var(--ink); font-size: 12px; font-weight: 600; }
@@ -220,11 +220,10 @@ export const OCIO_CSS = `
 .ocio .pipe-mx th:not(:has(.hb)) { padding: 9px 11px; }
 .ocio .x-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
 
-/* ---- deal drawer ---- */
-.ocio .x-scrim { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, var(--ink) 28%, transparent); }
-.ocio .x-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(1280px, calc(100vw - 40px)); overflow: auto; padding: 0 20px 24px; background: var(--bg, var(--surface)); border-left: 1px solid var(--line); box-shadow: -12px 0 32px color-mix(in srgb, var(--ink) 18%, transparent); }
-.ocio .x-dhead { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 20px; align-items: start; margin: 0 -20px; padding: 14px 20px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
-.ocio .x-dhead h2 { margin: 4px 0 0; font-size: 18px; }
+/* ---- deal page ---- */
+.ocio .x-dealpage { min-width: 0; padding-bottom: 24px; }
+.ocio .x-dhead { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 20px; align-items: start; padding: 14px 16px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.ocio .x-dhead h1 { margin: 4px 0 0; font-size: 20px; }
 .ocio .x-dfacts { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 18px; font-size: 12px; color: var(--ink-3); }
 .ocio .x-dfacts b { display: block; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ocio .x-dacts { display: flex; gap: 6px; }
@@ -239,7 +238,7 @@ export const OCIO_CSS = `
 .ocio .x-stile.on { box-shadow: inset 0 -3px 0 var(--accent-2); }
 .ocio .x-alloc th, .ocio .x-alloc td { white-space: nowrap; }
 .ocio .x-alloc td small { display: block; }
-.ocio .x-alloc .x-stcell { white-space: normal; min-width: 150px; }
+.ocio .x-alloc .x-stcell { white-space: normal; min-width: 120px; }
 .ocio .x-alloc tr.x-st-out td { color: var(--ink-3); }
 .ocio .x-att { min-width: 96px; padding: 3px 6px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .ocio .x-att.ok { border-color: var(--green); color: var(--green); }
@@ -248,6 +247,22 @@ export const OCIO_CSS = `
 .ocio .x-att.missing { color: var(--ink-3); }
 .ocio .x-picker { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .ocio .x-picker .pipe-search { min-width: 280px; }
+.ocio .x-alloc tr.sub { cursor: pointer; }
+.ocio .x-alloc { min-width: 0; }
+.ocio .x-alloc thead th { white-space: normal; }
+.ocio .x-alloc td:first-child { white-space: normal; min-width: 170px; max-width: 210px; }
+.ocio .x-alloc .da-name .btn { margin-left: auto; }
+.ocio .x-thold { display: block; font-weight: 400; color: var(--ink-3); }
+.ocio .x-sleevepanel { font-size: 13px; }
+.ocio .x-panelnote { padding: 16px; }
+.ocio .x-phstate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.ocio .x-sleevepanel .x-pacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ocio .x-bridge td small, .ocio .x-attest td small { display: block; font-size: 12px; color: var(--ink-3); }
+.ocio .x-bridge tr.sum td { border-top: 1px solid var(--line); }
+.ocio .x-bridge tr.x-over td, .ocio .x-bridge tr.x-over td small { color: #8c1d18; }
+.ocio .x-attest td { vertical-align: middle; }
+.ocio .x-attest .x-att { width: 132px; }
+.ocio .x-check { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
 .ocio .x-agree td:first-child { white-space: nowrap; }
 
 @media (max-width: 1100px) {

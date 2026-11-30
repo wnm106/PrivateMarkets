@@ -25,6 +25,20 @@
  *    (registered-industry.sql): reports group by it, so text off the list
  *    would be a classification nobody registered.
  *
+ * 6. A SECURITY DEFINER function reads past row security, so one that reads
+ *    attribute values masks what it returns (golden_master.mask_restricted) or
+ *    tests each value (golden_master.restricted_value_readable), or is listed
+ *    in restricted-readers.json with a reason (restricted-readers.sql).
+ *    Otherwise it would hand restricted values to people without their
+ *    permission (supabase/migrations/20261130120000_restricted_attributes.sql).
+ *
+ * 7. Every attribute a scored position rule measures is one a pro forma buy
+ *    fills (proforma-coverage.sql): FUNDED_PAR_AMOUNT, UNFUNDED_COMMITMENT_AMOUNT,
+ *    MARKET_VALUE, or a POSITION attribute whose metadata sets proforma_amount.
+ *    Otherwise the pro forma misses the buy and capacity calls the fund
+ *    uncapped on that rule. proforma-coverage.json lists the exceptions by rule
+ *    and attribute, each with a reason.
+ *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale.
  */
@@ -37,6 +51,8 @@ interface Allowed { kind: string; function: string; code: string; reason: string
 interface ProvisionalFinding { kind: string; function_name: string; detail: string }
 interface ProvisionalReader { function: string; reason: string }
 interface DirectRead { function_name: string; table_name: string }
+interface Unfilled { rule_code: string; client_code: string | null; side: string; attribute_code: string; problem: string }
+interface UnfilledAllowed { rule: string; attribute: string; reason: string }
 
 const dir = join(__dirname);
 const read = (name: string) => readFileSync(join(dir, name), 'utf8');
@@ -118,6 +134,41 @@ async function registeredIndustry(db: Client, problems: string[]) {
   return found.length;
 }
 
+async function restrictedReaders(db: Client, problems: string[]) {
+  const listed = JSON.parse(read('restricted-readers.json')) as ProvisionalReader[];
+  const { rows } = await db.query<{ function_name: string }>(read('restricted-readers.sql'));
+  const found = new Set(rows.map((row) => row.function_name));
+  const names = new Set(listed.map((item) => item.function));
+  for (const fn of found) {
+    if (!names.has(fn)) problems.push(`${fn} is SECURITY DEFINER and reads attribute values without masking them. Return golden_master.mask_restricted(<result>), test each value with golden_master.restricted_value_readable, or list it in restricted-readers.json with a reason`);
+  }
+  for (const item of listed) {
+    if (!item.reason) problems.push(`restricted-readers.json entry ${item.function} has no reason`);
+    if (!found.has(item.function)) problems.push(`restricted-readers.json entry ${item.function} no longer reads values unmasked; remove it`);
+  }
+  return listed.length;
+}
+
+async function proformaCoverage(db: Client, problems: string[]) {
+  const allowed = JSON.parse(read('proforma-coverage.json')) as UnfilledAllowed[];
+  const { rows } = await db.query<Unfilled>(read('proforma-coverage.sql'));
+  const key = (rule: string, attribute: string) => `${rule}|${attribute}`;
+  const allowedKeys = new Set(allowed.map((item) => key(item.rule, item.attribute)));
+  const found = new Set(rows.map((row) => key(row.rule_code, row.attribute_code)));
+  for (const row of rows) {
+    if (allowedKeys.has(key(row.rule_code, row.attribute_code))) continue;
+    const who = row.client_code ? ` (${row.client_code})` : '';
+    problems.push(row.problem === 'not-on-positions'
+      ? `${row.rule_code}${who} reads ${row.attribute_code} off positions for its ${row.side}, but ${row.attribute_code} is not a position attribute, so neither the book nor a buy carries it. Read it through a path or a weighted term, or list it in proforma-coverage.json with a reason`
+      : `${row.rule_code}${who} measures ${row.attribute_code} in its ${row.side}, but a pro forma buy does not fill it, so the buy counts as zero. Set proforma_amount in its attribute_register metadata (true, or {"divide_by": "<security attribute>"}), or list it in proforma-coverage.json with a reason`);
+  }
+  for (const item of allowed) {
+    if (!item.reason) problems.push(`proforma-coverage.json entry ${item.rule} ${item.attribute} has no reason`);
+    if (!found.has(key(item.rule, item.attribute))) problems.push(`proforma-coverage.json entry ${item.rule} ${item.attribute} no longer matches; remove it`);
+  }
+  return allowed.length;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to a database built from supabase/migrations.');
@@ -126,7 +177,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems)];
   } finally {
     await db.end();
   }
@@ -135,7 +186,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list.`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; definer functions mask restricted values (${counts[5]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[6]} listed exception(s)).`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

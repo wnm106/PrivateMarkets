@@ -8,6 +8,7 @@ import { graphqlQuery } from '@/lib/graphql';
 import { nestDomainLinks } from '@/lib/domain-nav';
 import { domainHref } from '@/lib/domain-routes';
 import { filterByTools } from '@/lib/client-modules';
+import { adminLinkAllowed, TOOL_FEATURES } from '@/lib/client-features';
 import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@/lib/surface-links';
 import { BrandLogo } from './BrandLogo';
 import { UserMenu } from './UserMenu';
@@ -25,19 +26,8 @@ interface DomainLink {
   color: string;
 }
 
-const TOOLS = [
-  { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers' },
-  { href: '/fund-surface', label: 'Fund surface', icon: 'chart' },
-  { href: '/fund-rec', label: 'Reconciliation', icon: 'chart' },
-  { href: '/merge', label: 'Entity Resolution', icon: 'nodes' },
-  { href: '/reconcile', label: 'Record reviews', icon: 'chart' },
-  { href: '/lists', label: 'Value Lists', icon: 'layers' },
-  { href: '/intersections', label: 'Composite Entities', icon: 'nodes' },
-  { href: '/imports', label: 'Load data', icon: 'download' },
-  { href: '/documents', label: 'Documents', icon: 'layers' },
-  { href: '/assistant', label: 'Assistant', icon: 'list' },
-  { href: '/workflows', label: 'Workflows', icon: 'nodes' },
-] as const;
+// One list of tools for the sidebar and for the switches on Admin, Clients, Users & Roles.
+const TOOLS = TOOL_FEATURES.filter((tool) => tool.place === 'tools');
 
 const ADMIN = [
   { href: '/admin/entities', label: 'Entity Management', icon: 'domains' },
@@ -242,6 +232,7 @@ export function AppSidebar({
     if (!enabledToolHrefs) return visible;
     return filterByTools(visible, { restricted: true, surfaces: [], tools: enabledToolHrefs });
   }, [surfaceLinks, enabledToolHrefs]);
+  const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
   const [openSection, setOpenSection] = useState<NavSection | null>('domains');
   const [domains, setDomains] = useState<DomainLink[]>([]);
@@ -518,7 +509,7 @@ export function AppSidebar({
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (ADMIN.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
+            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (adminLinks.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
             onClick={() => toggleSection('admin')}
             aria-expanded={!collapsed && openSection === 'admin'}
             title="Admin"
@@ -533,7 +524,7 @@ export function AppSidebar({
           </button>
           {!collapsed && openSection === 'admin' && (
             <div className="sidebar-sub">
-              {ADMIN.map((item) => (
+              {adminLinks.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

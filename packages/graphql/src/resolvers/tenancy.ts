@@ -166,6 +166,20 @@ export const tenancyResolvers = {
       return (data || []).map(mapModule);
     },
 
+    clientFeatures: async (_: any, args: { clientId: string }, context: Context) => {
+      const { data, error } = await tn(context).rpc('client_features', { p_client_id: args.clientId });
+      if (error) throw error;
+      const row = (data || {}) as any;
+      return {
+        clientId: row.client_id ?? args.clientId,
+        curated: row.curated === true,
+        canEdit: row.can_edit === true,
+        grants: (row.grants || []).map((g: any) => ({ kind: g.kind, code: g.code })),
+        choices: (row.choices || []).map((c: any) => ({ kind: c.kind, code: c.code, on: c.on === true })),
+        workflows: (row.workflows || []).map((w: any) => ({ code: w.code, name: w.name || w.code })),
+      };
+    },
+
     clientUsers: async (_: any, args: { clientId: string }, context: Context) => {
       const [{ data: members, error: membersError }, { data: clientUserRows, error: cuError }, { data: roleRows, error: roleError }] = await Promise.all([
         tn(context).rpc('client_member_directory', { p_client_id: args.clientId }),
@@ -315,6 +329,21 @@ export const tenancyResolvers = {
         return { success: true, errors: [] };
       } catch (error: any) {
         return { success: false, errors: [{ field: 'general', message: error.message, code: 'MODULES_FAILED' }] };
+      }
+    },
+
+    setClientFeature: async (_: any, args: { clientId: string; kind: string; code: string; on: boolean }, context: Context) => {
+      try {
+        const { error } = await tn(context).rpc('set_client_feature', {
+          p_client_id: args.clientId,
+          p_kind: args.kind,
+          p_code: args.code,
+          p_on: args.on,
+        });
+        if (error) throw error;
+        return { success: true, errors: [] };
+      } catch (error: any) {
+        return { success: false, errors: [{ field: 'general', message: error.message, code: 'FEATURE_FAILED' }] };
       }
     },
 

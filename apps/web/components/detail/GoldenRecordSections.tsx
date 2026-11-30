@@ -21,6 +21,7 @@ import { ActivityGrid } from './ActivityGrid';
 import { EntityAccessPanel, useCanManageEntityAccess } from '@/components/security/EntityAccessPanel';
 import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
+import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
 
 export interface TemplateAttribute {
   attributeCode: string;
@@ -118,6 +119,9 @@ export function GoldenRecordSections({
   const [aliasCount, setAliasCount] = useState<number | null>(null);
   const [derivedFormulas, setDerivedFormulas] = useState<Record<string, string>>({});
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
+  // Restricted fields. One this session may not read has no value from the database, so the
+  // screen says so rather than show a blank. None is ever told to the assistant.
+  const restricted = useRestrictedFields(entity.id, asOfDate, knowledgeDate);
   const domainCode = entity.domainCode || '';
   const [sectionState, setSectionState] = useState<{ domainCode: string; sections: AttributeSectionOrder[] | null }>({
     domainCode,
@@ -260,10 +264,15 @@ export function GoldenRecordSections({
     const stored = attributes[attribute.attributeCode];
     const storedValue = stored && typeof stored === 'object' && 'value' in stored ? stored.value : stored;
     const value = lineageLoaded ? lineage?.currentValue : (lineage?.currentValue ?? storedValue);
+    // The assistant never reads a restricted value, even one this person may see.
+    const restrictedField = restricted.get(attribute.attributeCode);
+    const shown = restrictedField
+      ? (hasStoredValue(value) || restrictedField.onFile ? 'Restricted: on file' : null)
+      : hasStoredValue(value) ? String(value) : null;
     return {
       name: attribute.attributeName || attribute.attributeCode,
       section: attribute.displaySection || 'General',
-      value: hasStoredValue(value) ? String(value) : null,
+      value: shown,
       required: attribute.required,
       calculated: Boolean(derivedFormulas[attribute.attributeCode] || attribute.isDerived),
       source: lineage?.competingValues?.find((item) => item.value === lineage.currentValue)?.sourceName || null,
@@ -290,7 +299,7 @@ export function GoldenRecordSections({
     attributes: {
       label: 'Attributes',
       purpose: `The ${entity.domainCode || 'record'}'s attribute values as of the selected dates, with the source that supplied each.`,
-      howToRead: `A blank value means nothing was known at the selected As Of and Knowledge dates. calculated attributes are derived from others and cannot be edited. source is the system the prevailing value came from.${
+      howToRead: `A blank value means nothing was known at the selected As Of and Knowledge dates. "Restricted: on file" means a value is held that needs a permission to read; it is never given to the assistant, so do not guess it or say it is missing. calculated attributes are derived from others and cannot be edited. source is the system the prevailing value came from.${
         entity.domainCode === 'SECURITY'
           ? ' Analytics percentages are percent points: 4.25 is 4.25 percent. Spreads named in basis points are basis points. DV01 and CS01 are the price change in points per 100 of face for a 1 basis point move. Max drawdown is a negative percent.'
           : ''
@@ -502,14 +511,24 @@ export function GoldenRecordSections({
             editable: templateAttr.isEditable !== false,
           };
 
+          // A value this session may not read: say whether one is on file, and do not offer to enter one.
+          const restrictedField = restricted.get(key);
+          const hidden = restrictedField && !restrictedField.readable ? restrictedField : null;
+          if (hidden) {
+            fieldData.value = restrictedLabel(hidden);
+            fieldData.source = '';
+            fieldData.competingValues = [];
+            fieldData.editable = false;
+          }
+
           return {
             key,
             section: templateAttr.displaySection || 'General',
             sortOrder: templateAttr.sortOrder ?? 0,
             name: displayLabel,
-            populated: hasValue,
+            populated: hidden ? hidden.onFile : hasValue,
             required: templateAttr.required === true,
-            value: hasValue ? fieldData.value : null,
+            value: hidden ? fieldData.value : hasValue ? fieldData.value : null,
             node: (
               <SourceAttributedFieldRow
                 field={fieldData}

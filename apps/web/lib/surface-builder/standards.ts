@@ -228,6 +228,18 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     references: ['surfaces/README.md'],
   },
   {
+    id: 'charts-drawn-to-size',
+    area: 'ux',
+    title: 'Charts are drawn at the size they are shown',
+    rule: 'A chart is drawn in pixels at the width its panel gives it and a height that follows that width within limits, so its labels, lines and bars look the same in a narrow card and across a 1920px panel. A drawing made at one width and stretched or scaled to another is not accepted.',
+    howTo: 'Draw each chart inside ChartFrame from @tapestrai/ui and lay it out from the width and height it hands you. Thin category labels with labelStride, cap bar widths, and show a figure on a bar only where the bar can carry it. Never use preserveAspectRatio="none" or width: 100%; height: auto on a chart.',
+    accept: [
+      'The acceptance script reports 0 charts stretched or scaled on every tab, at 1440x900 and at 1920x1080.',
+      'No chart label is below 12px and no category label overlaps its neighbour.',
+    ],
+    references: ['docs/CHARTS.md', 'packages/ui/src/components/ChartFrame.tsx'],
+  },
+  {
     id: 'one-stylesheet',
     area: 'ux',
     title: 'One stylesheet, each class defined once',

@@ -66,7 +66,7 @@ const listDQRules: ToolDefinition = {
   },
 };
 
-async function attributeOf(supabase: any, code: string): Promise<{ id: string; code: string; dataType: string } | null> {
+export async function attributeOf(supabase: any, code: string): Promise<{ id: string; code: string; dataType: string } | null> {
   const { data, error } = await supabase.schema('metadata_register').from('attribute_register')
     .select('id, attribute_code, data_type').ilike('attribute_code', code).limit(1);
   if (error) throw error;
@@ -91,7 +91,7 @@ async function recordsOf(supabase: any, domainCode: string, max: number): Promis
 }
 
 /** The winning value of some attributes on many records on a date, through the shared reader. */
-async function valuesOf(supabase: any, entityIds: string[], attributeIds: string[], asOf: string): Promise<Map<string, Row>> {
+export async function valuesOf(supabase: any, entityIds: string[], attributeIds: string[], asOf: string): Promise<Map<string, Row>> {
   const out = new Map<string, Row>();
   const knowledge = new Date().toISOString();
   for (let index = 0; index < entityIds.length; index += VALUE_CHUNK) {
@@ -122,13 +122,13 @@ function dateOf(row: Row | undefined): string | null {
   return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
 }
 
-function textOf(row: Row | undefined): string | null {
+export function textOf(row: Row | undefined): string | null {
   if (!row) return null;
   const text = row.golden_value ?? row.golden_value_numeric ?? row.golden_value_date ?? null;
   return text === null || text === undefined || String(text).trim() === '' ? null : String(text);
 }
 
-const profileAttributeTool: ToolDefinition = {
+export const profileAttributeTool: ToolDefinition = {
   name: 'analyze_attribute_values',
   description:
     `How one attribute's values are spread across EVERY record of a type the caller can read (up to ${PROFILE_MAX.toLocaleString()}), to derive a data quality rule from the data rather than a sample. Returns how many records have a value and examples of those that do not; for numbers the range, percentiles, mean, how many are negative or zero, and outliers beyond three interquartile ranges with examples; for text the distinct values, the most common ones, whether the values look like a closed list, and the common shapes (A for a letter, 9 for a digit) with the values off the main shape; for dates the earliest and latest, and how many fall after the as-of date or before 1900. With compareTo (an earlier date), how each record's value moved since then: the spread of moves, how many moved more than 10%, 25%, 50% and 100%, sign flips, and the largest moves. With groupBy (another attribute code, such as STRATEGY or CURRENCY), the same figures group by group, so a rule can differ where the data does. Use it before proposing a rule: the bounds, list or shape a rule enforces should come from here, with the records that would fail named.`,

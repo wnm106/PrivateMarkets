@@ -10,7 +10,8 @@ import { IcMemo, MEMO_TAB } from './IcMemo';
 import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, useDealComplianceScore } from './DealCompliance';
 import { DealHypoPanel, HYPO_HOW_TO_READ, hypoTabData, useDealHypo } from './DealHypo';
 import { CapacityRules } from './CapacityRules';
-import { type CapacityReading } from '@/lib/capacity-view';
+import { overRoom, standingsForFund, type CapacityReading } from '@/lib/capacity-view';
+import { EngineRunning } from '@tapestrai/ui';
 import { allocationTab, headroomRulesOf, heldByHeadroom, PREVIEW, sizedKeys, type Adjustment, type Cell, type Preview, type Row, type Tranche } from '@/lib/deal-tabs/allocation';
 import { DealSyndicate, SYNDICATE_TAB } from './DealSyndicate';
 import { CLOSING_TAB, DealClosing } from './DealClosing';
@@ -244,6 +245,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [seeded, setSeeded] = useState(false);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
+  // An edit has been made and its preview is about to start: the engine's result is not on screen yet.
+  const [queued, setQueued] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -304,6 +307,48 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   // Any other cap (available capital) is not compliance headroom.
   const headroomRules = useMemo(() => headroomRulesOf(preview), [preview]);
   const heldBy = (cell: Cell) => heldByHeadroom(headroomRules, cell);
+  // The allocation engine is running, or about to: amounts and the actions on them wait for its result.
+  const running = loading || queued;
+  /**
+   * Each fund past its capacity, and by how much: past its available capital, or placing more than
+   * the room under a compliance limit (overRoom, from the deal page's capacity reader). The cells
+   * that put it there are its overrides in the tranches the limit counts, else every amount it has there.
+   */
+  const overs = useMemo(() => {
+    const out = new Map<string, { by: number; why: string[]; cells: Set<string> }>();
+    for (const row of preview?.rows || []) {
+      const why: string[] = [];
+      let by = 0;
+      const counted = new Set<string>();
+      if (row.total > row.availableCapital + 0.5) {
+        by = row.total - row.availableCapital;
+        why.push(`Available capital ${plain(row.availableCapital)}`);
+        row.cells.forEach((cell) => counted.add(cell.trancheId));
+      }
+      for (const item of overRoom(standingsForFund(row.fundId, preview?.capacities || [], preview?.rows || []))) {
+        by = Math.max(by, item.used - Math.max(0, item.reading.room));
+        why.push(`${item.reading.ruleName}${item.reading.groupValue ? `, ${item.reading.groupValue}` : ''}: room ${plain(Math.max(0, item.reading.room))}`);
+        item.reading.trancheIds.forEach((id) => counted.add(id));
+      }
+      if (!why.length) continue;
+      const placed = row.cells.filter((cell) => counted.has(cell.trancheId) && cell.eligible && cell.amount > 0.5);
+      const typed = placed.filter((cell) => cell.overridden);
+      out.set(row.fundId, { by, why, cells: new Set((typed.length ? typed : placed).map((cell) => cell.trancheId)) });
+    }
+    return out;
+  }, [preview]);
+  const overHow = (row: Row): Derivation => {
+    const over = overs.get(row.fundId);
+    return {
+      title: `${row.fundName}, over capacity`,
+      value: plain(over?.by || 0),
+      formula: 'The most this allocation places past one of the fund\'s limits: its total less its available capital, or what it places in the tranches a compliance limit counts less the room left under that limit. An override is kept as typed even past capacity; committing it would breach the limit.',
+      rows: [
+        { label: 'Total allocation', value: plain(row.total) },
+        ...(over?.why || []).map((item) => ({ label: item, value: '' })),
+      ],
+    };
+  };
   const complianceFunds = useMemo(() => (preview?.rows || []).map((row) => ({
     fundId: row.fundId,
     fundName: row.fundName,
@@ -324,6 +369,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const load = useCallback(async (local: { holds: Record<string, number>; adjustments: Adjustment[] } | null) => {
     const id = ++requestId.current;
     setLoading(true);
+    setQueued(false);
     const variables: Record<string, unknown> = { dealId, asOfDate, knowledgeDate: knowledgeDate || null };
     if (local) {
       variables.holds = Object.entries(local.holds).map(([trancheId, holdPct]) => ({ trancheId, holdPct }));
@@ -382,6 +428,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       skipSeededPreview.current = false;
       return;
     }
+    setQueued(true);
     const timer = window.setTimeout(() => { void load({ holds, adjustments }); }, 250);
     return () => window.clearTimeout(timer);
   }, [adjustments, holds, load, seeded]);
@@ -927,20 +974,21 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                 <p>The allocation engine caps each fund at the lowest capacity of the compliance rules this security would worsen, and spreads the rest of that tranche across the other eligible portfolios.</p>
               </div>
               <div className="page-actions">
+                <EngineRunning running={running} />
                 <button type="button" className="btn" onClick={() => setExpanded(new Set(preview.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => row.fundId)))}>Expand all</button>
                 <button type="button" className="btn" onClick={() => setExpanded(new Set())}>Collapse all</button>
-                <button type="button" className="btn" disabled={locked || !differsFromSaved} title="Put back the saved allocation: its holds, amounts, overrides and exclusions" onClick={restoreSaved}>Restore saved</button>
-                <button type="button" className="btn" disabled={locked || loading} title="Run the engine again, keeping every override and exclusion" onClick={rerunAllocation}>Re-run allocation</button>
-                <button type="button" className="btn" disabled={locked || !adjustments.length} title="Remove every override and exclusion and allocate from scratch" onClick={clearAllocation}>Clear allocation</button>
+                <button type="button" className="btn" disabled={locked || running || !differsFromSaved} title="Put back the saved allocation: its holds, amounts, overrides and exclusions" onClick={restoreSaved}>Restore saved</button>
+                <button type="button" className="btn" disabled={locked || running} title="Run the engine again, keeping every override and exclusion" onClick={rerunAllocation}>Re-run allocation</button>
+                <button type="button" className="btn" disabled={locked || running || !adjustments.length} title="Remove every override and exclusion and allocate from scratch" onClick={clearAllocation}>Clear allocation</button>
                 {locked ? (
                   <ReopenButton label="Reopen allocation" disabled={saving || !scope.ready} onReopen={reopenAllocation} />
                 ) : (
                   <>
-                    <button type="button" className="btn btn-primary" disabled={saving || !scope.ready || !canCommit} title={canCommit ? undefined : 'Nothing to commit: the grid shows the saved allocation'} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
+                    <button type="button" className="btn btn-primary" disabled={saving || running || !scope.ready || !canCommit} title={running ? 'Wait for the allocation engine to finish' : canCommit ? undefined : 'Nothing to commit: the grid shows the saved allocation'} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
                     <button
                       type="button"
                       className="btn"
-                      disabled={saving || !scope.ready || !matchesSaved || loading}
+                      disabled={saving || !scope.ready || !matchesSaved || running}
                       title={matchesSaved ? 'Fix this allocation as known now. The page will keep showing it however the data changes.' : 'Commit the allocation before certifying it.'}
                       onClick={() => { void certifyAllocation(); }}
                     >{scope.reopened ? `Re-certify as of ${scope.reopened.asOfDate}` : 'Certify allocation'}</button>
@@ -952,8 +1000,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             {preview.rows.some((row) => row.cells.some((cell) => cell.eligible && heldBy(cell))) && (
               <p className="da-gridkey"><i aria-hidden="true" /> Held by headroom: the engine stopped this amount at the room left under a compliance limit. Hover a cell for the rule.</p>
             )}
+            {overs.size > 0 && (
+              <p className="da-gridkey"><i className="over" aria-hidden="true" /> Over capacity: the fund takes more than its available capital or the room under a compliance limit, usually from an override. Right-click the total for which limit.</p>
+            )}
             <div className="da-main">
-              <div className="da-gridwrap">
+              <div className={`da-gridwrap${running ? ' running' : ''}`} aria-busy={running}>
                 <table className="da-grid">
                   <thead>
                     <tr>
@@ -1001,12 +1052,13 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                           </td>
                           <td className="num"><b><InspectValue bind={attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName)} value={row.availableCapital}>{plain(row.availableCapital)}</InspectValue></b><small>{row.availableCapital ? `${Math.round(row.total / row.availableCapital * 100)}% used` : ''}</small></td>
                           {row.cells.map((cell) => (
-                            <td key={cell.trancheId} className={`num ${cell.eligible ? 'act' : 'na'} ${cell.overridden ? 'ovr' : ''} ${cell.imbalance ? 'mismatch' : ''} ${cell.eligible && heldBy(cell) ? 'held' : ''}`} title={cell.eligible && heldBy(cell) ? `Held at the room left under ${heldBy(cell)}` : undefined} onClick={() => setSelected(row.fundId)}>
+                            <td key={cell.trancheId} className={`num ${cell.eligible ? 'act' : 'na'} ${overs.get(row.fundId)?.cells.has(cell.trancheId) ? 'over' : cell.overridden ? 'ovr' : ''} ${cell.imbalance ? 'mismatch' : ''} ${cell.eligible && heldBy(cell) ? 'held' : ''}`} title={cell.eligible && heldBy(cell) ? `Held at the room left under ${heldBy(cell)}` : undefined} onClick={() => setSelected(row.fundId)}>
                               {cell.eligible ? (
                                 <>
                                   <Derived name={`${row.fundName} allocation`} how={() => cellHow(row, cell)}>
                                     <AmountEdit
                                       amount={cell.amount}
+                                      disabled={running || locked}
                                       label={`${row.fundName} ${tranches.find((tranche) => tranche.id === cell.trancheId)?.name || 'tranche'} allocation`}
                                       onCommit={(next) => applyGridAmount(row, cell.trancheId, next)}
                                     />
@@ -1018,7 +1070,9 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                               )}
                             </td>
                           ))}
-                          <td className="num"><b><Derived name={`${row.fundName} total`} how={() => rowTotalHow(row)}>{plain(row.total)}</Derived></b><small>{facility ? `${(row.total / facility * 100).toFixed(1)}% of facility` : ''}</small></td>
+                          <td className={`num${overs.has(row.fundId) ? ' over' : ''}`}><b><Derived name={`${row.fundName} total`} how={() => rowTotalHow(row)}>{plain(row.total)}</Derived></b>{overs.has(row.fundId)
+                            ? <Derived name={`${row.fundName} over capacity`} how={() => overHow(row)}><span className="da-overtag">Over by {plain(overs.get(row.fundId)!.by)}</span></Derived>
+                            : <small>{facility ? `${(row.total / facility * 100).toFixed(1)}% of facility` : ''}</small>}</td>
                         </tr>
                       );
                     })}
@@ -1045,7 +1099,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                   </tfoot>
                 </table>
               </div>
-              <aside className="da-panel">
+              <aside className={`da-panel${running ? ' running' : ''}`} aria-busy={running}>
                 {selectedRow ? (
                   <FundPanel
                     row={selectedRow}
@@ -1066,6 +1120,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                     onChange={setEdit}
                     onCancel={() => setEdit(null)}
                     readings={preview.capacities || []}
+                    running={running}
+                    over={overs.get(selectedRow.fundId) ? { by: overs.get(selectedRow.fundId)!.by, how: () => overHow(selectedRow) } : null}
                     compliance={scoreView}
                     funds={preview.rows}
                     onOpenHypo={() => { setTab('compliance'); if (!hypo.running) hypo.start(); }}
@@ -1097,7 +1153,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   );
 }
 
-function AmountEdit({ amount, label, onCommit }: { amount: number; label: string; onCommit: (next: number) => void }) {
+function AmountEdit({ amount, label, disabled, onCommit }: { amount: number; label: string; disabled?: boolean; onCommit: (next: number) => void }) {
   const shown = (amount / 1_000_000).toFixed(2);
   const [draft, setDraft] = useState(shown);
   useEffect(() => setDraft(shown), [shown]);
@@ -1107,6 +1163,8 @@ function AmountEdit({ amount, label, onCommit }: { amount: number; label: string
       min={0}
       step={0.01}
       aria-label={label}
+      disabled={disabled}
+      title={disabled ? 'The allocation engine is running' : undefined}
       value={draft}
       onClick={(event) => event.stopPropagation()}
       onChange={(event) => setDraft(event.target.value)}
@@ -1195,6 +1253,8 @@ function FundPanel({
   onCancel,
   onApply,
   readings,
+  running,
+  over,
   onOpenHypo,
   compliance,
   funds,
@@ -1211,6 +1271,10 @@ function FundPanel({
   onCancel: () => void;
   onApply: () => void;
   readings: CapacityReading[];
+  /** The allocation engine is running: edits wait for it. */
+  running: boolean;
+  /** How far past capacity the fund is, when it is. */
+  over: { by: number; how: () => Derivation } | null;
   onOpenHypo: () => void;
   compliance: Parameters<typeof ComplianceGaugeList>[0]['score'];
   funds: Array<{ fundId: string; fundName: string; parentFundId?: string | null }>;
@@ -1231,7 +1295,7 @@ function FundPanel({
             <h3><Link href={`${domainHref('FUND')}/${row.fundId}`}>{row.fundName}</Link></h3>
           </div>
           {edit?.trancheId === '*' ? null : (
-            <button type="button" className="btn" onClick={() => onEdit('*', undefined)}>Exclude entirely</button>
+            <button type="button" className="btn" disabled={running} onClick={() => onEdit('*', undefined)}>Exclude entirely</button>
           )}
         </div>
         {edit?.trancheId === '*' && (
@@ -1246,7 +1310,7 @@ function FundPanel({
             </label>
             <label>Note ({edit.reason === 'OTH' ? 'required' : 'optional'})<textarea value={edit.note} onChange={(event) => onChange({ ...edit, note: event.target.value })} /></label>
             <div className="page-actions">
-              <button type="button" className="btn btn-primary" onClick={onApply}>Apply adjustment</button>
+              <button type="button" className="btn btn-primary" disabled={running} onClick={onApply}>Apply adjustment</button>
               <button type="button" className="btn" onClick={onCancel}>Cancel</button>
             </div>
           </div>
@@ -1257,6 +1321,7 @@ function FundPanel({
           formula: `${row.fundName}'s amount in each tranche, added up. It is ${(share * 100).toFixed(1)}% of the ${plain(allocated)} allocated${facility ? ` and ${(row.total / facility * 100).toFixed(1)}% of the ${plain(facility)} facility` : ''}.`,
           rows: tranches.map((tranche) => ({ label: tranche.label || tranche.name, value: plain(row.cells.find((item) => item.trancheId === tranche.id)?.amount || 0) })),
         })}>{millions(row.total)}</Derived></div>
+        {over && <Derived name={`${row.fundName} over capacity`} how={over.how}><span className="da-overtag">Over capacity by {plain(over.by)}</span></Derived>}
         <p className="da-note">{(share * 100).toFixed(1)}% of the allocated hold, {facility ? `${(row.total / facility * 100).toFixed(1)}% of the facility` : ''}</p>
       </div>
       <section>
@@ -1271,7 +1336,7 @@ function FundPanel({
               const open = edit?.fundId === row.fundId && edit.trancheId === tranche.id;
               return (
                 <Fragment key={tranche.id}>
-                  <tr className={cell?.eligible ? 'link' : ''} onClick={() => cell?.eligible && onEdit(tranche.id, cell)}>
+                  <tr className={cell?.eligible && !running ? 'link' : ''} onClick={() => cell?.eligible && !running && onEdit(tranche.id, cell)}>
                     <td>
                       <div className="da-tranchename">
                         {cell?.eligible ? <span className="da-twist" aria-hidden="true">{open ? '▾' : '▸'}</span> : <span className="da-twist" />}
@@ -1331,7 +1396,7 @@ function FundPanel({
                         </label>
                         <label>Note ({edit.reason === 'OTH' ? 'required' : 'optional'})<textarea value={edit.note} onChange={(event) => onChange({ ...edit, note: event.target.value })} placeholder="Context for the audit trail" /></label>
                         <div className="page-actions">
-                          <button type="button" className="btn btn-primary" onClick={onApply}>Apply adjustment</button>
+                          <button type="button" className="btn btn-primary" disabled={running} onClick={onApply}>Apply adjustment</button>
                           <button type="button" className="btn" onClick={onCancel}>Cancel</button>
                         </div>
                       </div>

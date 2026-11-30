@@ -1,6 +1,7 @@
 import type { Context } from '../context';
-import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
+import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, openSuggestions, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
 import { DQ_REVIEWER_AGENT, DQ_REVIEW_WORKFLOW_CODE, WORKFLOW_TEMPLATES } from '../lib/workflow-templates';
+import { DEFAULT_GROUPS, MAX_GROUPS, planAttributeCodes, planGroups, roughCost } from '../lib/dq-review-plan';
 import { mapTrigger } from './workflows';
 
 /**
@@ -46,6 +47,7 @@ async function readReviewer(context: Context) {
   let runs: ReturnType<typeof reviewerRun>[] = [];
   const inputs = new Map<string, Row>();
   let trigger: Row | null = null;
+  let open: ReturnType<typeof openSuggestions> = { reviews: [], items: [] };
   if (workflow) {
     const [list, triggers] = await Promise.all([
       context.supabase.rpc('workflow_runs_list', { p_workflow_id: workflow.id, p_status: null, p_limit: RUNS_SHOWN }),
@@ -54,6 +56,7 @@ async function readReviewer(context: Context) {
     const ids = list.error ? [] : ((list.data as Row[] | null) || []).map((row) => String(row.id));
     const full = await Promise.all(ids.map((id) => context.supabase.rpc('workflow_run_get', { p_run_id: id })));
     runs = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row)]));
+    open = openSuggestions(full.flatMap((result) => (result.error || !result.data ? [] : [result.data as Row])));
     for (const result of full) if (!result.error && result.data) inputs.set(String((result.data as Row).id), ((result.data as Row).input || {}) as Row);
     const found = triggers.error ? null : autoReviewTrigger((triggers.data as Row[] | null) || []);
     trigger = found ? mapTrigger(found) : null;
@@ -69,6 +72,8 @@ async function readReviewer(context: Context) {
     autoReview: trigger,
     runs,
     suggestions: all,
+    openReviews: open.reviews,
+    openItems: open.items,
     // Not in the schema: what askDqReviewer reads to find a run that already covers the records.
     inputs,
   };
@@ -77,6 +82,32 @@ async function readReviewer(context: Context) {
 export const dqReviewerResolvers = {
   Query: {
     dqReviewer: (_: unknown, __: unknown, context: Context) => readReviewer(context),
+
+    /** The failures in scope as groups, ranked by what fixing them is worth, for the person to choose what a run covers. */
+    dqReviewPlan: async (_: unknown, args: { domainCode?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('data_quality_dashboard', {
+        p_domain_code: args.domainCode || null,
+        p_from_date: null,
+        p_to_date: null,
+        p_knowledge_date: null,
+        p_entity_id: args.entityId || null,
+        p_sections: [],
+        ...(args.mine ? { p_mine: true } : {}),
+      });
+      if (error) throw error;
+      const codes = planAttributeCodes(data as Row);
+      const usage = codes.length > 0 ? await context.supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
+      if (usage.error) throw usage.error;
+      const groups = planGroups(data as Row, (usage.data as Row[] | null) || [], { entityIds: args.entityId ? [args.entityId] : null });
+      return {
+        groups: groups.slice(0, 40),
+        totalGroups: groups.length,
+        totalRecords: groups.reduce((sum, group) => sum + group.records, 0),
+        defaultGroups: DEFAULT_GROUPS,
+        maxGroups: MAX_GROUPS,
+        costPerRun: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(roughCost),
+      };
+    },
   },
 
   Mutation: {
@@ -141,16 +172,17 @@ export const dqReviewerResolvers = {
      * Starts a review of what is on screen. When an open review already covers
      * the same records it is returned instead, unless force is set.
      */
-    askDqReviewer: async (_: unknown, args: { filters: Row; focus?: string | null; force?: boolean | null }, context: Context) => {
+    askDqReviewer: async (_: unknown, args: { filters: Row; groups?: string[] | null; focus?: string | null; force?: boolean | null }, context: Context) => {
       const current = await readReviewer(context);
       if (!current.workflowId || !current.ready) return { run: null, existing: null, errors: [{ field: null, message: 'Set up the reviewer first.', code: 'VALIDATION' }] };
       const filters = args.filters && typeof args.filters === 'object' && !Array.isArray(args.filters) ? args.filters : {};
-      const covering = args.force ? null : coveringRun(current.runs, filters, current.inputs);
+      const groups = (args.groups || []).map(String).filter(Boolean).slice(0, MAX_GROUPS);
+      const covering = args.force ? null : coveringRun(current.runs, filters, current.inputs, groups);
       if (covering) return { run: null, existing: covering, errors: [] };
       const { data, error } = await context.supabase.rpc('workflow_run_start', {
         p_workflow_id: current.workflowId,
         p_client_id: current.clientId,
-        p_input: { filters, ...(args.focus ? { focus: String(args.focus).slice(0, 500) } : {}) },
+        p_input: { filters, ...(groups.length > 0 ? { groups } : {}), ...(args.focus ? { focus: String(args.focus).slice(0, 500) } : {}) },
         p_version: null,
       });
       if (error) return { run: null, existing: null, errors: [failure(error, 'START_FAILED')] };

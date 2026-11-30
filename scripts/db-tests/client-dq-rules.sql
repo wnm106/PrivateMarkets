@@ -101,5 +101,65 @@ BEGIN
         RAISE EXCEPTION 'the rule list does not show the shared rule as off for A';
     END IF;
     RAISE NOTICE 'ok: the dashboard and the rule list show each client the rules that check its records';
+
+    -- Client B becomes curated with no entity types on: no FUND rule checks its records,
+    -- shared or its own, and its screens list none. See 20261201120000_dq_rules_follow_entity_types.sql.
+    UPDATE tenancy.clients SET curated_modules = TRUE WHERE id = v_b;
+    IF tenancy.client_domain_on(v_b, 'FUND') OR NOT tenancy.client_domain_on(v_a, 'FUND') OR NOT tenancy.client_domain_on(NULL, 'FUND') THEN
+        RAISE EXCEPTION 'wrong entity type switch';
+    END IF;
+    IF data_quality.rule_applies_to_client(v_shared, v_b) OR data_quality.rule_applies_to_client(v_rule_b, v_b)
+       OR NOT data_quality.rule_applies_to_client(v_rule_a, v_a) THEN
+        RAISE EXCEPTION 'a FUND rule applies to a client with FUND off, or not to one with it on';
+    END IF;
+    SELECT count(*) INTO v_n FROM data_quality.entities_failing_rule(v_shared) AS e WHERE e.entity_id IN (v_fa, v_fb);
+    IF v_n <> 0 THEN RAISE EXCEPTION 'the shared rule failed % records of clients that switched it or its type off', v_n; END IF;
+    IF (SELECT passed FROM data_quality.evaluate_dq_rule(v_rule_b, v_fb)) IS NOT TRUE THEN RAISE EXCEPTION 'client B''s rule failed a record of a type that is off'; END IF;
+    PERFORM set_config('request.jwt.claim.sub', v_ub::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ub, 'role', 'authenticated')::TEXT, TRUE);
+    IF data_quality.rule_visible_to_caller(v_shared) OR data_quality.rule_visible_to_caller(v_rule_b) THEN
+        RAISE EXCEPTION 'client B''s screens list FUND rules';
+    END IF;
+    SELECT count(*) INTO v_n FROM jsonb_array_elements(public.dq_rules_for_client(NULL)) AS r WHERE r ->> 'domain_code' = 'FUND';
+    IF v_n <> 0 THEN RAISE EXCEPTION 'client B''s rule list has % FUND rules', v_n; END IF;
+
+    -- Switching FUND on brings them back.
+    INSERT INTO tenancy.client_module_grants (client_id, kind, code) VALUES (v_b, 'domain', 'FUND');
+    IF NOT data_quality.rule_applies_to_client(v_shared, v_b) OR NOT data_quality.rule_visible_to_caller(v_rule_b) THEN
+        RAISE EXCEPTION 'turning FUND on did not bring its rules back';
+    END IF;
+    SELECT count(*) INTO v_n FROM jsonb_array_elements(public.dq_rules_for_client(NULL)) AS r WHERE (r ->> 'id')::uuid IN (v_shared, v_rule_b);
+    IF v_n <> 2 THEN RAISE EXCEPTION 'client B''s rule list has % of its two FUND rules', v_n; END IF;
+    RAISE NOTICE 'ok: a rule checks and lists a client''s records only where its entity type is on for that client';
+
+    -- Which entity type a client's rule may name: a shared type that is on for it, or its own.
+    INSERT INTO metadata_register.domain_types (domain_code, domain_name, client_id) VALUES ('CDQ_LEDGER', 'Ledger of A', v_a);
+    PERFORM set_config('request.jwt.claim.sub', v_ua::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ua, 'role', 'authenticated')::TEXT, TRUE);
+    IF (public.dq_rule_save(NULL, 'CLIENT', NULL, 'CDQ_LEDGER_CHECK', 'Ledger check', 'cdq_ledger', NULL, NULL, NULL, 'amount IS NULL') ->> 'domain_code') <> 'CDQ_LEDGER' THEN
+        RAISE EXCEPTION 'client A''s rule on its own type was not saved under the type''s code';
+    END IF;
+    PERFORM set_config('request.jwt.claim.sub', v_ub::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ub, 'role', 'authenticated')::TEXT, TRUE);
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_save(NULL, 'CLIENT', NULL, 'CDQ_FOREIGN', 'x', 'CDQ_LEDGER', NULL, NULL, NULL, 'amount IS NULL');
+    EXCEPTION WHEN invalid_parameter_value THEN v_failed := SQLERRM LIKE 'Unknown entity type%'; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'client B made a rule on client A''s own type'; END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_save(NULL, 'CLIENT', NULL, 'CDQ_OFF_TYPE', 'x', 'SECURITY', NULL, NULL, NULL, 'price IS NULL');
+    EXCEPTION WHEN invalid_parameter_value THEN v_failed := SQLERRM LIKE '%is off for this client%'; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'client B made a rule on a shared type it has off'; END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_save(v_rule_b, NULL, NULL, NULL, NULL, 'SECURITY');
+    EXCEPTION WHEN invalid_parameter_value THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'client B moved its rule onto a type it has off'; END IF;
+    IF (public.dq_rule_save(NULL, 'CLIENT', NULL, 'CDQ_FUND_EXTRA', 'Extra fund check', 'FUND', NULL, NULL, NULL, 'nav IS NULL') ->> 'scope') <> 'CLIENT' THEN
+        RAISE EXCEPTION 'client B could not make its own rule on a shared type it has on';
+    END IF;
+    DELETE FROM tenancy.client_module_grants WHERE client_id = v_b AND kind = 'domain' AND code = 'FUND';
+    IF (public.dq_rule_save(v_rule_b, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'HIGH') ->> 'rule_severity') <> 'HIGH' THEN
+        RAISE EXCEPTION 'a rule whose type was turned off could not be edited';
+    END IF;
+    RAISE NOTICE 'ok: a client''s rule names a shared type that is on for it, or its own type; never another client''s';
 END $$;
 ROLLBACK;

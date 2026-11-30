@@ -8,6 +8,7 @@ import { buildExternalToolset, ConfirmationRequired, externalServersPrompt, type
 import { holdAction, type HeldAction } from '@/lib/held-actions';
 import type { ChangeSummary } from '@tapestrai/mcp-server/src/lib/types';
 import { NARRATIVE_COMPOSE_GUIDE } from '@tapestrai/mcp-server/src/lib/narrative-guide';
+import { assistantHeaders } from '@tapestrai/mcp-server/src/lib/assistant-reader';
 import { formatLessons, lessonFromRow, matchLessons } from '@tapestrai/mcp-server/src/lib/chat-lessons';
 import { getContextProfile, isCategoryAllowed } from '@tapestrai/mcp-server/src/lib/context-profiles';
 import {
@@ -180,7 +181,7 @@ function heldNote(serverName: string): string {
 
 /** House vocabulary. It applies on every page, with or without the screen data. */
 /** How the chat panel renders links and formulas, so answers use forms it can show and route. */
-const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
+const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Everything you name that the user can open is a link: a page, workflow, run, review, file, task or record. When the screen data or a tool gives an item an href, link its name to that href: [Confirm where each column goes](/workflows/runs/<id>). A page the guide gives a path for links to that path. Do not leave a name the user would want to go to as plain text when you have its href, and never make up an href.\n- In an answer block, a table cell that names something you can link is { "text": "<name>", "href": "<href>" }, a kpi card takes "href", and the lead may carry markdown links.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
 
 const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. A sub-portfolio is a sleeve of a portfolio, linked to it by FUND_PARENT, and its sub-portfolios sum to it. A fund with no children is its own portfolio.\n- Report allocations, positions, exposure and holdings by portfolio unless the user asks for sub-portfolios or a breakdown. Positions and proposed allocations are stored at the sub-portfolio level, so roll them up to the parent through FUND_PARENT before reporting, and never list a sub-portfolio as if it were a portfolio or add it to its parent's total.\n- When you roll up, you may name the sub-portfolios under each portfolio in a short parenthetical if it helps.`;
 
@@ -441,8 +442,10 @@ export async function POST(request: NextRequest) {
     // data schemas grant USAGE to `authenticated` but not to `service_role`, so a
     // service-role client is refused by the security_invoker views before RLS is
     // even consulted.
+    // It also says it is the assistant, so row security hides restricted values
+    // (a date of birth, an ID number) from it, whatever the caller may read.
     const toolSupabase = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: `Bearer ${auth.token}` } },
+      global: { headers: assistantHeaders(auth.token) },
       auth: { autoRefreshToken: false, persistSession: false },
     });
 

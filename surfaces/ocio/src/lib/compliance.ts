@@ -4,6 +4,7 @@
  * evaluateComplianceProforma and investmentCapacity, and only ranks and labels the results.
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
+import type { CapacityReading } from '@tapestrai/ui';
 import { knowledgeArg } from './data';
 
 export interface RuleMeta {
@@ -262,19 +263,67 @@ export interface CapacityQuote {
   bindingRule: string | null;
   bindingGroup: string | null;
   error: string | null;
+  /** Each rule the commitment would worsen, as the engine reads it: the booked figure, the limit and the room. */
+  lines: CapacityLineRead[];
+}
+
+/** One rule and group the commitment would worsen, from investmentCapacity. */
+export interface CapacityLineRead {
+  ruleCode: string;
+  ruleName: string;
+  groupByValue: string | null;
+  limitDirection: 'MAX' | 'MIN' | null;
+  impact: string;
+  capacityPar: number | null;
+  limitValue: number | null;
+  baseNumerator: number | null;
+  baseDenominator: number | null;
+  denominatorSlope: number | null;
+  hardLimitValue: number | null;
+  softLimitValue: number | null;
+  resultUnit: string | null;
 }
 
 const CAPACITY = `query OcioCapacity($anchor: ID!, $security: ID!, $asOfDate: Date!, $knowledgeDate: DateTime, $attrs: JSON, $parAttrs: [String!]) {
   investmentCapacity(anchorEntityId: $anchor, securityId: $security, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, limitKind: "HARD", probeAttributes: $attrs, probeParAttributes: $parAttrs) {
     capacityPar bindingRuleCode bindingGroup errors { message }
+    lines { ruleCode ruleName groupByValue limitDirection impact capacityPar limitValue baseNumerator baseDenominator denominatorSlope hardLimitValue softLimitValue resultUnit }
   }
 }`;
+
+/**
+ * A sleeve's engine lines as capacity readings, the shape the deal page reads (CapacityRuleList
+ * in @tapestrai/ui). The deal's one investment is in every tranche, so each rule counts them all.
+ * A line with no finite room (no limit, or the rule does not bind) is left out, as on the deal page.
+ */
+export function readingsOf(sleeveId: string, quote: CapacityQuote | undefined, trancheIds: string[], meta: Map<string, RuleMeta> | null): CapacityReading[] {
+  if (!quote) return [];
+  const group = (v: string | null) => (v && v !== '__ALL__' && v !== '__UNASSIGNED__' ? v : null);
+  return quote.lines
+    .filter((l) => l.capacityPar != null && Number.isFinite(l.capacityPar))
+    .map((l) => ({
+      fundId: sleeveId,
+      ruleCode: l.ruleCode,
+      ruleName: meta?.get(l.ruleCode)?.ruleName || l.ruleName,
+      groupValue: group(l.groupByValue),
+      groupLabel: meta?.get(l.ruleCode)?.dimension ?? null,
+      limitDirection: l.limitDirection || 'MAX',
+      trancheIds: [...trancheIds],
+      room: Math.max(0, l.capacityPar as number),
+      numerator: l.baseNumerator,
+      denominator: l.baseDenominator,
+      hardLimit: l.hardLimitValue ?? l.limitValue,
+      softLimit: l.softLimitValue,
+      resultUnit: l.resultUnit,
+      denominatorGrows: (l.denominatorSlope ?? 0) > 0,
+    }));
+}
 
 /** The most a sleeve can commit to the deal's investment before a hard limit, from the engine. */
 export async function capacityFor(host: SurfaceHost, sleeveId: string, securityId: string, closeDate: string | null): Promise<CapacityQuote> {
   const attrs = legAttributes(0, closeDate);
   delete attrs.OCIO_COMMITMENT_AMOUNT;
-  const r = await host.query<{ investmentCapacity: { capacityPar: number | null; bindingRuleCode: string | null; bindingGroup: string | null; errors: Array<{ message: string }> } }>(CAPACITY, {
+  const r = await host.query<{ investmentCapacity: { capacityPar: number | null; bindingRuleCode: string | null; bindingGroup: string | null; lines: CapacityLineRead[]; errors: Array<{ message: string }> } }>(CAPACITY, {
     anchor: sleeveId,
     security: securityId,
     asOfDate: host.asOfDate,
@@ -283,6 +332,6 @@ export async function capacityFor(host: SurfaceHost, sleeveId: string, securityI
     parAttrs: ['OCIO_COMMITMENT_AMOUNT'],
   }, 'network-only');
   const q = r.data?.investmentCapacity;
-  if (r.error || !q) return { capacity: null, bindingRule: null, bindingGroup: null, error: r.error?.message || 'No result' };
-  return { capacity: q.capacityPar, bindingRule: q.bindingRuleCode, bindingGroup: q.bindingGroup, error: q.errors?.[0]?.message ?? null };
+  if (r.error || !q) return { capacity: null, bindingRule: null, bindingGroup: null, error: r.error?.message || 'No result', lines: [] };
+  return { capacity: q.capacityPar, bindingRule: q.bindingRuleCode, bindingGroup: q.bindingGroup, error: q.errors?.[0]?.message ?? null, lines: q.lines || [] };
 }

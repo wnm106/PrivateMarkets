@@ -15,6 +15,11 @@ checked by a machine, so they hold no matter who or what writes the change.
      `group_label`),
    - a fund limit in `compliance.rule_thresholds`,
    - a client flag in `tenancy.clients` (for example `is_internal`),
+   - an attribute setting in `metadata_register.attribute_register.metadata`
+     (for example `proforma_amount` on a position attribute: a pro forma buy,
+     and the probe capacity adds, writes its par there as well as to
+     `FUNDED_PAR_AMOUNT` and `MARKET_VALUE`; `{"divide_by": "PRICE"}` writes
+     the par over the security's price instead, as `SHARES_HELD` does),
    - an id passed in by the caller.
 2. **One interpreter per concept.** Whether a position counts, which group it
    lands in, which limit applies and which rules a fund is scored on is decided
@@ -25,6 +30,10 @@ checked by a machine, so they hold no matter who or what writes the change.
    - Capacity reads the evaluator (`compliance.deal_capacity_observations`)
      and is solved by `packages/graphql/src/lib/compliance-capacity.ts`, the
      same module `investmentCapacity` uses.
+   - A pro forma buy is built by `compliance.materialize_proforma_legs`, for the
+     pro forma panel and for capacity's probe alike. Every attribute a scored
+     position rule measures must be one it fills; `npm run guard:db` checks
+     this (`scripts/guard/proforma-coverage.sql`).
    - `compliance.entity_matches_condition_set` matches a rule's conditions,
      saved or not. The evaluator reaches it through
      `entity_matches_conditions`; the editor's preview through
@@ -62,12 +71,16 @@ checked by a machine, so they hold no matter who or what writes the change.
    - `golden_master.preference_decision` picks the golden source. The value
      triggers store it; `golden_master.explain_golden_source` explains it.
    - Which data quality rule checks which record (shared, a client's own, or a
-     shared rule a client switched off) is decided by
+     shared rule a client switched off, and only where the rule's entity type is
+     on for the client, `tenancy.client_domain_on`) is decided by
      `data_quality.rule_applies_to_client`. The dashboard, `scan_rule`,
      `evaluate_dq_rule` and `load_batch_quality` call it
      ([DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md)).
    - The deal page's capacity tones breach exactly where the evaluator does
-     (`apps/web/lib/capacity-view.ts`): past the limit, never at it.
+     (`packages/ui/src/capacity/view.ts`, re-exported as
+     `apps/web/lib/capacity-view.ts`): past the limit, never at it. Its rule
+     list (`CapacityRuleList`) is drawn by the deal page and the OCIO deal page
+     alike; a surface feeds it readings from `investmentCapacity` lines.
    A new feature that needs any of these calls them. It does not copy them.
 3. **Migrations change schema and functions, not records.** Entities,
    attribute values and relationships go in `supabase/seed`. A migration that
@@ -82,7 +95,7 @@ checked by a machine, so they hold no matter who or what writes the change.
 | `npm run guard` (`scripts/guard/check-static.mjs`) | Rules 1, 3 and 4 on what changed since `master` | Claude Code Stop hook (`.claude/settings.json`), CI `guard` job |
 | `npm run lint:surfaces` | Rule 5 | CI `guard` job |
 | `npm run db:replay` (`scripts/db-replay`) | A migration that does not apply on a fresh database | CI `database` job |
-| `npm run guard:db` (`scripts/guard/check-db.ts`) | Rule 1 in every function in the database, against the real rule, client and entity codes. Also that provisional rows are read only by the functions in `provisional-readers.json`, that a function taking `p_scope` defaults it to null and checks it with `entity_instances.scope_for_caller`, and that every function reading the entity attribute tables directly is listed in `direct-reads.txt` ([PROVISIONAL_RECORDS.md](PROVISIONAL_RECORDS.md)) | CI `database` job |
+| `npm run guard:db` (`scripts/guard/check-db.ts`) | Rule 1 in every function in the database, against the real rule, client and entity codes. Also that provisional rows are read only by the functions in `provisional-readers.json`, that a function taking `p_scope` defaults it to null and checks it with `entity_instances.scope_for_caller`, and that every function reading the entity attribute tables directly is listed in `direct-reads.txt` ([PROVISIONAL_RECORDS.md](PROVISIONAL_RECORDS.md)), and that every SECURITY DEFINER function reading attribute values masks restricted ones with `golden_master.mask_restricted` or is listed in `restricted-readers.json` with a reason, and that every attribute a scored position rule measures is one a pro forma buy fills, or is listed in `proforma-coverage.json` with a reason | CI `database` job |
 | `npm run guard` (same script as rules 1, 3 and 4) | A new direct read of `entity_attribute_values`, `entity_relationships` or `master_entities` in application code, a new line in `direct-reads.txt`, or a line there that no longer matches | Claude Code Stop hook, CI `guard` job |
 | `npm run test:db` (`scripts/db-tests/capacity-parity.ts`) | Rule 2 for capacity. For every deal, fund and rule, buying exactly the room passes the evaluator and buying a little more breaches it. A parent fund equals the sum of its child funds. The scoring plan's enrollment holds. | CI `database` job |
 
@@ -115,6 +128,18 @@ CAPACITY_AS_OF=2026-11-21 npm run test:db
   shared readers and remove its line.
 - `scripts/guard/provisional-readers.json` lists the database functions that
   may read provisional rows, each with a reason.
+- `scripts/guard/restricted-readers.json` lists the SECURITY DEFINER
+  functions that read attribute values without masking them, each with why it
+  hands none back (a trigger, a writer, a count). A definer function that
+  returns values masks them instead (see
+  `supabase/migrations/20261130120000_restricted_attributes.sql`).
+- `scripts/guard/proforma-coverage.json` lists the scored position rules, by
+  rule and attribute, that measure something a pro forma buy cannot fill, each
+  with a reason. Today it holds the four CLO weighted-average rules, which sum
+  a security attribute off positions and so read nothing for the book either.
+  CI builds its database from the migrations and `001_seed_data.sql` only, so
+  a client's own rules from a seed are checked when the SQL is run against the
+  hosted database.
 - `scripts/guard/allowlist.json` is for a database function that must name a
   code, each entry with a reason. It is empty. An entry that stops matching
   fails the check, so the list cannot go stale.

@@ -332,7 +332,11 @@ An agent on the data quality screen (`/quality`, and the Data Quality tab of a r
 
 ### What it looks at
 
-For each record (up to 25 a run):
+A run decides groups of failures, not records one at a time. Before any model runs, the **Review plan** step (`get_dq_review_plan`) groups what fails in scope: one group per rule failing on one entity type, and one per required attribute missing on one type. Groups are ranked by impact: records affected, times the rule's severity (a missing required value counts as MEDIUM), times one plus how many compliance rules, calculations, reports and identifiers read the attribute (up to five). The person ticks the groups on the card (the top five by default, at most twelve); a run started by new failures takes the top five among those records.
+
+For each group the step builds an evidence pack: records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and six sample records. The agent decides each group from its pack, checks the cause on two or three samples, and proposes once for the group with `propose_group_change`: one value, narrowed with `where` when the value differs within the group (for example coupons containing "S +" are SOFR, so USD). The loop lists the records (`get_dq_group_members`) and writes one change per record, each carrying the group and the shared reasoning, so the agent never writes the records out. The grouping and ranking are in `packages/graphql/src/lib/dq-review-plan.ts`; the plan tools are in `packages/mcp-server/src/tools/dq-reviewer-tools.ts`; the group change is in `packages/worker/src/workflow/agent.ts`.
+
+On the samples it reads:
 
 | It reads | To |
 |---|---|

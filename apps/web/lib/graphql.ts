@@ -2777,6 +2777,28 @@ export const SET_CLIENT_MODULES_MUTATION = `
   }
 `;
 
+export const CLIENT_FEATURES_QUERY = `
+  query ClientFeatures($clientId: ID!) {
+    clientFeatures(clientId: $clientId) {
+      clientId
+      curated
+      canEdit
+      grants { kind code }
+      choices { kind code on }
+      workflows { code name }
+    }
+  }
+`;
+
+export const SET_CLIENT_FEATURE_MUTATION = `
+  mutation SetClientFeature($clientId: ID!, $kind: String!, $code: String!, $on: Boolean!) {
+    setClientFeature(clientId: $clientId, kind: $kind, code: $code, on: $on) {
+      success
+      errors { field message code }
+    }
+  }
+`;
+
 export const CLIENT_USERS_QUERY = `
   query ClientUsers($clientId: ID!) {
     clientUsers(clientId: $clientId) {

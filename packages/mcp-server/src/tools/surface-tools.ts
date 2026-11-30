@@ -15,13 +15,19 @@ import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
+import { pipelineManifest as ocioPipelineManifest } from '../../../../surfaces/ocio/src/pipeline-manifest';
 import { ATTR as OCIO_ATTR, loadOcio, text as ocioText } from '../../../../surfaces/ocio/src/lib/data';
 import { loadRuleMeta, loadSnapshots, rulesFromSnapshot } from '../../../../surfaces/ocio/src/lib/compliance';
 import { buildTrees } from '../../../../surfaces/ocio/src/lib/tree';
 import { summarize } from '../../../../surfaces/ocio/src/lib/summary';
 import { parseDay } from '../../../../surfaces/ocio/src/lib/format';
 import { pendingLines } from '../../../../surfaces/ocio/src/lib/pipeline';
-import { buildTabs as buildOcioTabs, TAB_INFO as OCIO_TAB_INFO } from '../../../../surfaces/ocio/src/lib/publish';
+import {
+  buildClientTabs as buildOcioTabs,
+  buildPipelineTabs as buildOcioPipelineTabs,
+  CLIENT_TAB_INFO as OCIO_TAB_INFO,
+  PIPELINE_TAB_INFO as OCIO_PIPELINE_TAB_INFO,
+} from '../../../../surfaces/ocio/src/lib/publish';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -119,7 +125,7 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
 }
 
 /**
- * The Mandate Target Manager (/s/ocio), read on the server. No surface rule opens a fund on it: it
+ * Client Management (/s/ocio), read on the server. No surface rule opens a fund on it: it
  * shows a client program or mandate sleeve, a fund with a target percent basis. Its tabs are built
  * by the surface's own builder from its own loaders, run through a server host: the OCIO book, then
  * the compliance engine's snapshot of every sleeve, as the page loads them.
@@ -147,16 +153,34 @@ registerReadableSurface(ocioManifest.code, {
     const summaries = data.funds.map((fund) => summarize(fund, data, trees, asOf, rules));
     const open = summaries.find((summary) => summary.fund.id === fundId) || null;
     // Funding plans not yet funded, for the client's sleeves or the sleeve, as the page lists them.
-    // No deal drawer is open off the page.
     const ids = open?.fund.kind === 'client' ? data.funds.filter((fund) => fund.parentId === fundId).map((fund) => fund.id) : [fundId];
-    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true, openDeal: null, pending: pendingLines(data, new Set(open ? ids : [])) });
+    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true, pending: pendingLines(data, new Set(open ? ids : [])) });
+  },
+});
+
+/**
+ * Commitment Pipeline (/s/ocio-pipeline), read on the server. A deal opens on its own deal
+ * record; the pipeline also shows it, so it is listed under alsoOn for a deal. Its tab is built
+ * by the same builder the page publishes, from the same OCIO book. A deal's allocation grid is
+ * worked out on its page, so off the page the open deal is left out and the list stands.
+ */
+registerReadableSurface(ocioPipelineManifest.code, {
+  name: ocioPipelineManifest.title,
+  tabs: OCIO_PIPELINE_TAB_INFO,
+  covers: async (supabase, entityId) => (await loadEntities(supabase, [entityId]))[0]?.domain_code === 'DEAL',
+  read: async (_supabase, _dealId, { run, asOfDate, knowledgeDate }) => {
+    const host = serverHost(run, { asOfDate, knowledgeDate });
+    const loaded = await loadOcio(host);
+    if (loaded.error || !loaded.data) throw new Error(loaded.error || 'The OCIO book came back empty.');
+    const asOf = parseDay(host.asOfDate) ?? new Date();
+    return buildOcioPipelineTabs({ data: loaded.data, asOf, openDeal: null });
   },
 });
 
 const readSurface: ToolDefinition = {
   name: 'read_surface',
   description:
-    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A record can also show on surfaces no rule opens it on (Performance for a fund, the Mandate Target Manager for a client program); the result lists them under alsoOn: read one with `surface` when the question is about what it shows. A result with found: false says what to do instead.\nTabs that can be read:\n" +
+    "Read the surface the app shows for one record (a fund, say): each tab's figures, flags and rankings, built the same way its page builds them, at the user's dates. Call it first whenever the question is about one record and it is not the page on screen: how it is doing, what stands out, risks, whether it is on plan or within limits. Use other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Find the record's id with search_entities first. Without `tabs` it returns every tab; to fit, the largest tabs show headline figures only, with each list as a row count, and the note names them. Usually that is enough to answer. Pass `tabs` only for rows a headline tab held back, one or two tabs at a time. Read each tab's purpose and howToRead before you quote its data. A record can also show on surfaces no rule opens it on (Performance for a fund, Client Management for a client program, Commitment Pipeline for a deal); the result lists them under alsoOn: read one with `surface` when the question is about what it shows. A result with found: false says what to do instead.\nTabs that can be read:\n" +
     readableSurfaceIndex(),
   category: 'domain-read',
   effect: 'read',

@@ -102,6 +102,7 @@ export function mapReview(row: Row) {
     overdue: row.status === 'OPEN' && typeof row.due_at === 'string' && Date.parse(row.due_at) < Date.now(),
     approvalsRequired: typeof row.approvals_required === 'number' ? row.approvals_required : 1,
     approvals: Array.isArray(row.approval_names) ? row.approval_names : [],
+    draft: row.draft && typeof row.draft === 'object' && !Array.isArray(row.draft) ? row.draft : {},
   };
 }
 
@@ -584,6 +585,21 @@ export const workflowResolvers = {
         return { review: mapReview(data as Row), errors: [] };
       } catch (error) {
         return { review: null, errors: [failure(error, 'DECIDE_FAILED')] };
+      }
+    },
+
+    /** Saves choices on an open review, one change or several, without deciding it. The database checks who may choose. */
+    chooseWorkflowReviewItems: async (_: unknown, args: { reviewId: string; items: unknown }, context: Context) => {
+      const items = args.items;
+      if (!items || typeof items !== 'object' || Array.isArray(items)) {
+        return { review: null, errors: [{ field: 'items', message: 'Choices are given by change id.', code: 'VALIDATION' }] };
+      }
+      try {
+        const { data, error } = await context.supabase.rpc('workflow_review_choose', { p_review_id: args.reviewId, p_items: items });
+        if (error) throw error;
+        return { review: mapReview(data as Row), errors: [] };
+      } catch (error) {
+        return { review: null, errors: [failure(error, 'CHOOSE_FAILED')] };
       }
     },
 

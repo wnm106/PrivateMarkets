@@ -637,6 +637,58 @@ describe('runAgentStep', () => {
     expect(results[1].content).toMatch(/delete_compliance_rule, which this step cannot propose/);
   });
 
+  it('writes one decision about a group as one change per record it covers', async () => {
+    const ran: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const groupSpecs = [...specs, { name: 'get_dq_group_members', description: 'List a group', inputSchema: { type: 'object', properties: {} } }];
+    const tools = {
+      names: () => new Set(groupSpecs.map((spec) => spec.name)),
+      specs: () => groupSpecs,
+      run: async (name: string, args: Record<string, unknown>) => {
+        ran.push({ name, args });
+        return {
+          group: { key: 'MISSING:POSITION_CURRENCY:POSITION', label: 'Position Currency missing', attributeCode: 'POSITION_CURRENCY', domainCode: 'POSITION' },
+          count: 3,
+          records: [{ id: 'p1', name: 'Loan 1', domainCode: 'POSITION' }, { id: 'p2', name: 'Loan 2', domainCode: 'POSITION' }, { id: 'p3', name: 'Loan 3', domainCode: 'POSITION' }],
+        };
+      },
+    };
+    const model = scripted([
+      {
+        stop: 'tools',
+        calls: [{
+          id: '1',
+          name: 'propose_group_change',
+          input: {
+            groupKey: 'MISSING:POSITION_CURRENCY:POSITION', value: 'USD', where: { attributeCode: 'COUPON', contains: 'S +' }, exceptIds: ['p3'],
+            label: 'SOFR loans are USD', confidence: 'MEDIUM', rationale: 'SOFR is a dollar rate', evidence: ['Every priced line follows its benchmark'],
+          },
+        }],
+      },
+      { stop: 'end', text: 'Decided one group.' },
+    ]);
+    const offered: string[][] = [];
+    const turn = model.turn.bind(model);
+    model.turn = async (system, toolSpecs, messages) => {
+      offered.push(toolSpecs.map((spec) => spec.name));
+      return turn(system, toolSpecs, messages);
+    };
+    const { request: built } = request({ instructions: 'Review the groups', tools: ['get_dq_group_members'], proposable: ['submit_manual_override'] });
+    const result = await runAgentStep(built, { tools, model: () => model });
+
+    expect(offered[0]).toEqual(['get_dq_group_members', 'propose_changes', 'propose_group_change']);
+    expect(ran).toEqual([{ name: 'get_dq_group_members', args: { groupKey: 'MISSING:POSITION_CURRENCY:POSITION', where: { attributeCode: 'COUPON', contains: 'S +' } } }]);
+    expect(result.items.map((item) => item.target.entityId)).toEqual(['p1', 'p2']);
+    expect(result.items[0]).toMatchObject({
+      tool: 'submit_manual_override',
+      args: { entityId: 'p1', attributeCode: 'POSITION_CURRENCY', value: 'USD' },
+      confidence: 'MEDIUM',
+      rationale: 'SOFR is a dollar rate',
+      group: { label: 'SOFR loans are USD', size: 2 },
+    });
+    const results = (model.seen[1][2] as { results: Array<{ content: string }> }).results;
+    expect(results[0].content).toMatch(/covers 2 records of Position Currency missing; 1 left out/);
+  });
+
   it('shows the reviewer only the views its step allows, and keeps them with the proposal', async () => {
     const offered: string[][] = [];
     const tools = { names: () => new Set(specs.map((spec) => spec.name)), specs: () => specs, run: async () => ({ ok: true }) };

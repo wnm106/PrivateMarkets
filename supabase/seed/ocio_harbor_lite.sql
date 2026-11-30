@@ -17,7 +17,9 @@
 --     FUND_PARENT), each commitment as a POSITION on a SECURITY, and the pipeline as DEAL,
 --     DEAL_TRANCHE and SECURITY
 --   * compliance rules OCIO_*, enrolled per sleeve through rule_thresholds
---   * the OCIO module, which grants the ocio surface and its entity types
+--   * the OCIO module, which grants its two surfaces (Client Management, ocio, and Commitment
+--     Pipeline, ocio-pipeline) and their entity types, and is the only
+--     module Harbor Lite starts with; a tenant admin turns anything else on in the app
 -- Global attributes the surface reuses are not changed: FUND_TOTAL_COMMITMENTS,
 -- INCEPTION_DATE, FUND_INVESTMENT_PERIOD_END, FUND_BASE_CURRENCY, FUND_IS_ALLOCATION_ELIGIBLE,
 -- SECURITY_LABEL, SECURITY_ISSUER_NAME, CURRENCY, TRADE_DATE, POSITION_CURRENCY, DEAL_STAGE,
@@ -239,6 +241,13 @@ BEGIN
         reference_list_code = EXCLUDED.reference_list_code, reference_list_level = EXCLUDED.reference_list_level,
         controlling_attribute_code = EXCLUDED.controlling_attribute_code, list_values = EXCLUDED.list_values,
         is_time_varying = EXCLUDED.is_time_varying, updated_at = now();
+    -- The commitment is the amount of a buy: a pro forma or capacity probe writes
+    -- its par here, so the guidelines that sum commitments see the buy
+    -- (compliance.materialize_proforma_legs reads metadata.proforma_amount).
+    UPDATE metadata_register.attribute_register
+    SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"proforma_amount": true}'::jsonb, updated_at = now()
+    WHERE attribute_code = 'OCIO_COMMITMENT_AMOUNT' AND client_id = v_client
+      AND (metadata->>'proforma_amount') IS DISTINCT FROM 'true';
 
     -- ---------- security template: Fund ----------
     -- Harbor Lite's layout for a fund interest. A security uses it when its asset
@@ -4529,33 +4538,20 @@ BEGIN
 
     -- ---------- module: the surface and the entity types it reads ----------
     INSERT INTO tenancy.module_catalog (module_code, module_name, description, display_order, domain_codes, surface_codes, workflow_codes, tool_hrefs)
-    VALUES ('ocio', 'OCIO mandate targets', 'Targets, pacing, compliance and deal allocation across client programs and mandate sleeves.', 90,
-            ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'], ARRAY['ocio'], ARRAY[]::text[], ARRAY['/s/ocio'])
+    VALUES ('ocio', 'OCIO client management and pipeline', 'Client Management (targets, pacing, commitments and compliance for each client program and mandate sleeve) and Commitment Pipeline (deal allocation across sleeves).', 90,
+            ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'], ARRAY['ocio', 'ocio-pipeline'], ARRAY[]::text[], ARRAY['/s/ocio', '/s/ocio-pipeline'])
     ON CONFLICT (module_code) DO UPDATE SET module_name = EXCLUDED.module_name, description = EXCLUDED.description,
         domain_codes = EXCLUDED.domain_codes, surface_codes = EXCLUDED.surface_codes, tool_hrefs = EXCLUDED.tool_hrefs;
 
-    INSERT INTO tenancy.client_modules (client_id, module_code) VALUES (v_client, 'ocio') ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code)
-    SELECT v_client, 'domain', unnest(ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'])
-    ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code) VALUES (v_client, 'surface', 'ocio'), (v_client, 'tool', '/s/ocio')
-    ON CONFLICT DO NOTHING;
-
-    -- Harbor Lite works across the whole catalog, not only the OCIO screen: the system's
-    -- securities, market data and deal entity types are turned on with everything in them, so
-    -- no granted type is left without the type above it (Security under Issuer).
-    INSERT INTO tenancy.client_modules (client_id, module_code)
-    SELECT v_client, m.module_code FROM tenancy.module_catalog m WHERE m.module_code IN ('securities', 'market_data', 'deals')
-    ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code)
-    SELECT v_client, g.kind, g.code
-    FROM tenancy.module_catalog m
-    CROSS JOIN LATERAL (
-        SELECT 'domain' AS kind, unnest(m.domain_codes) AS code
-        UNION ALL SELECT 'surface', unnest(m.surface_codes)
-        UNION ALL SELECT 'workflow', unnest(m.workflow_codes)
-        UNION ALL SELECT 'tool', unnest(m.tool_hrefs)
-    ) g
-    WHERE m.module_code IN ('securities', 'market_data', 'deals')
-    ON CONFLICT DO NOTHING;
+    -- Harbor Lite starts with the OCIO screen and nothing else: curated, with the ocio module
+    -- as its only module. Every Harbor Lite record is one of the module's entity types (Issuer
+    -- is there as the required parent of a Security), so no record is hidden. That is set only
+    -- the first time. Afterwards a tenant admin manages what Harbor Lite has on Admin, Clients,
+    -- Users & Roles (modules on Clients, single items on Features & Entities), and a rerun
+    -- keeps those choices; it only refreshes the grants from them.
+    IF NOT EXISTS (SELECT 1 FROM tenancy.client_modules WHERE client_id = v_client) THEN
+        UPDATE tenancy.clients SET curated_modules = TRUE WHERE id = v_client;
+        INSERT INTO tenancy.client_modules (client_id, module_code) VALUES (v_client, 'ocio') ON CONFLICT DO NOTHING;
+    END IF;
+    PERFORM tenancy.rebuild_client_grants(v_client);
 END $$;

@@ -827,6 +827,8 @@ export const DQ_REVIEW_WORKFLOW_CODE = 'DQ_REVIEW';
 
 const DQ_REVIEWER_READS = [
   ...READ_TOOLS,
+  'get_dq_review_plan',
+  'get_dq_group_members',
   'search_entities',
   'get_attribute_usage',
   'analyze_attribute_values',
@@ -852,51 +854,63 @@ export const DQ_REVIEWER_AGENT = {
   toolNames: [...DQ_REVIEWER_READS, ...DQ_REVIEWER_CHANGES],
 };
 
-const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the records this run covers, in context, and propose what would improve it.
+const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the groups this run covers, in context, and propose what would improve it.
 
-${SELECTION_RULE}
+The "Review plan" step grouped the failures before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them.
 
 The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
 
-For each record (work through at most the first 25; say how many you left):
-1. Run the data quality checks (get_data_quality_checks): the rules it fails, the required values it lacks, and the failures a person has accepted. Leave accepted failures alone.
-2. For each failing or missing value, find out how much it matters: get_attribute_usage on the attributes involved. Work on what a compliance rule, a calculation or a report reads first.
-3. Look for the right value, in this order, and keep what you find as evidence:
-   - What the sources say now (get_field_lineage): a second source that disagrees with the golden value is often the answer.
-   - The record's history (get_temporal_history): the value in earlier periods, and whether it changes over time. A value that never changes can be carried forward; a periodic figure cannot be copied from last period, though a figure far outside its usual range is a sign it is wrong.
-   - Related records (get_entity shows relationships): a position's fund, a security's issuer, a loan's borrower, a fund's manager often carry the value or bound it.
-   - Comparable records (query_data): the same attribute on records of the same type and grouping, to see whether a value is plausible.
-4. Propose the fix:
-   - A value you have established: submit_manual_override with that value, citing each source in the evidence.
-   - A value you can only estimate: the override with the value left out and asked for as a missing field, your estimate as the suggestion, and how you got it.
-   - A failure that is not a problem for this record: resolve_dq_exception with FALSE_POSITIVE only if an exception record exists; otherwise say so in the summary.
+Decide each group once, not record by record. For each group, most valuable first:
+1. Read its pack. The profile and the failing values usually show the cause: one source or mapping (an upstream problem), a rule that is wrong for these records, or values that really are missing or wrong.
+2. Check the cause on two or three of the sample records, no more: get_field_lineage for what each source sent, get_temporal_history for what the value was before, get_entity for related records (a position's fund or security, a loan's borrower). Leave accepted failures alone.
+3. Decide and propose, once for the group:
+   - A value that holds for every record in the group, or for a part you can name: propose_group_change with the value, and where to narrow it (for example coupons containing "S +" are SOFR, so USD). Use one call per value. Never list the records yourself.
+   - Records that need different values you cannot derive for the group: leave them out, and say in the summary how many and why.
+   - A single record that needs its own change: propose_changes, one change.
+   - A rule that is wrong for the group: see below. Do not also propose fixes to values the rule should not have failed.
+   - A failure that is not a problem: resolve_dq_exception with FALSE_POSITIVE only if an exception record exists; otherwise say so in the summary.
 
-Then look at the rules. Derive them from all of the data, not from the records in this run: analyze_attribute_values reads the attribute on every record of the type, with outliers, shapes, closed lists, moves since an earlier date (compareTo) and differences by group (groupBy). Look for:
+Then look at the rules. Derive them from all of the data, not from these groups: analyze_attribute_values reads the attribute on every record of the type, with outliers, shapes, closed lists, moves since an earlier date (compareTo) and differences by group (groupBy). Look for:
 - A rule that fails many records the same way, where the data is right: too strict or written wrongly.
 - A problem no rule catches: a value far outside its usual range, a value off the shape nearly every other value has, a value outside the few the attribute ever takes, a date before another it must follow, a move between periods far larger than the attribute normally makes.
-- A rule guarding a value a compliance test or a report reads (get_attribute_usage), at LOW or MEDIUM severity, that should be higher.
+- A rule guarding a value a compliance test or a report reads, at LOW or MEDIUM severity, that should be higher.
 - An attribute of this client's own, which no shared rule can know about.
-Set every bound, list or shape from the profile, and say in the rationale how many records it covers and which it would fail. Try every expression with preview_dq_rule: it runs on every record when it can and says when it fell back to a sample. Check list_dq_rules and list_dq_rule_suggestions first, so you do not repeat a rule or a suggestion that is open or was declined.
+Set every bound, list or shape from the profile, and say in the rationale how many records it covers and which it would fail. Try every expression with preview_dq_rule. Check list_dq_rules and list_dq_rule_suggestions first, so you do not repeat a rule or a suggestion that is open or was declined.
 
 How to propose a rule depends on whose it is. list_dq_rules says each rule's scope:
 - The client's own rules (scope CLIENT), and new rules that only this client needs: save_dq_rule. A reviewer in this client approves it, and it takes effect for this client's records only.
 - A shared rule (scope SHARED) that does not suit this client: set_dq_rule_for_client to switch it off here, with the reason, and save_dq_rule for the client's own version, the second depending on the first.
 - A shared rule that is wrong for everyone, or a new rule every client would want: suggest_dq_rule_change. It goes to a tenant admin and changes nothing until they accept it.
 
-Write evidence and rationale for a business reader: name the record, the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, or a record id. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
+Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, or a record id. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
 
-One proposed change per tool call. In your summary, say which records you looked at, what you fixed and how sure you are, what you could not fix and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
+In your summary, say which groups you decided and how (how many records each decision covers and how sure you are), what you left and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
 
 const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
   code: DQ_REVIEW_WORKFLOW_CODE,
   name: 'Data quality review',
   description:
-    'An agent reviews the records a run covers in context: their failing checks and missing values, where each value is used, their history, their sources and related records. It proposes remediations, and suggests new or better data quality rules for a tenant admin to accept. A person approves what is applied.',
-  inputExample: { filters: FILTERS_EXAMPLE, focus: 'Missing maturity dates on loans' },
+    'The failures in scope are grouped first (one group per rule and entity type, one per missing required attribute and type) and ranked by impact, with an evidence pack for each. An agent decides each group once, in context, and proposes one change for every record it covers; it also suggests new or better data quality rules. A person approves what is applied.',
+  inputExample: { filters: FILTERS_EXAMPLE, groups: ['MISSING:POSITION_CURRENCY:POSITION'], focus: 'Missing maturity dates on loans' },
   graph: {
     nodes: [
       startStep({ inputs: [{ key: 'focus', label: 'What to look at', type: 'text', help: 'Optional. A rule, an attribute, or a question, such as "why are NAV dates late".' }] }),
       selectRecords(220, 160),
+      {
+        id: 'plan',
+        type: 'tool',
+        label: 'Review plan',
+        position: { x: 360, y: 260 },
+        config: {
+          tool: 'get_dq_review_plan',
+          args: {
+            entityIds: '{{steps.select.entityIds}}',
+            ruleCodes: '{{input.ruleCodes}}',
+            groups: '{{input.groups}}',
+          },
+          allowWrite: false,
+        },
+      },
       {
         id: 'review_data',
         type: 'agent',
@@ -907,7 +921,7 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
           instructions: DQ_REVIEW_INSTRUCTIONS,
           tools: DQ_REVIEWER_READS,
           proposable: DQ_REVIEWER_CHANGES,
-          maxRounds: 40,
+          maxRounds: 24,
           provider: 'claude',
         },
       },
@@ -928,7 +942,8 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
     ],
     edges: [
       { id: 'e0', from: 'start', to: 'select' },
-      { id: 'e1', from: 'select', to: 'review_data' },
+      { id: 'ep', from: 'select', to: 'plan' },
+      { id: 'e1', from: 'plan', to: 'review_data' },
       { id: 'e2', from: 'review_data', to: 'review' },
       { id: 'e3', from: 'review', to: 'apply', when: 'approved' },
       { id: 'e4', from: 'review', to: 'end', when: 'rejected' },

@@ -578,7 +578,7 @@ export function homePageData(input: {
   return {
     page: 'Home',
     purpose: 'The briefing a person sees first: their analyst brief (an overview and a card per followed topic), what is waiting on them, what their agents did, and where to go next.',
-    howToRead: 'Decide items are proposals or files waiting on a call. Fix items are things that broke. Rows are ordered most urgent first, then newest.',
+    howToRead: 'Decide items are proposals or files waiting on a call. Fix items are things that broke. Rows are ordered most urgent first, then newest. Each item\'s href opens it: link its title to that href when you name it.',
     headline: input.headline,
     scope: input.scope === 'mine' ? 'Narrowed to the records this person follows or is responsible for' : 'Everything this person can see',
     waiting: input.groups
@@ -594,6 +594,7 @@ export function homePageData(input: {
             count: group.count,
             detail: group.items[0]?.detail || null,
             action: group.action,
+            href: group.href,
           })),
         }
       : null,

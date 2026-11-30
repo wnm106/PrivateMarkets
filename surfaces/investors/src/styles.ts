@@ -106,7 +106,7 @@ export const INVESTOR_CSS = `
 .inv .x-bars td:nth-child(2) { width: 30%; }
 .inv .x-bars td.num { width: 1%; text-align: right; white-space: nowrap; }
 .inv .x-bars .x-bar { height: 8px; margin: 0; border-radius: 4px; }
-.inv .x-chart { display: block; width: 100%; max-width: 980px; height: auto; }
+.inv .x-chart { display: block; }
 .inv .x-gl { stroke: var(--ink-4); stroke-width: 1; }
 .inv .x-ax { fill: var(--ink-3); font-size: 12px; }
 .inv .x-lb { fill: var(--ink); font-size: 12px; font-weight: 600; }

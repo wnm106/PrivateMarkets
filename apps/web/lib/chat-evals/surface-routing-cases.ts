@@ -34,7 +34,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Commonwealth Teachers\' Retirement',
     expectSurface: true,
     // No surface rule opens a client program on it: read_surface lists it under alsoOn.
-    surfaceName: 'Mandate Target Manager',
+    surfaceName: 'Client Management',
+  },
+  {
+    name: 'ocio pipeline',
+    question: 'For Project Lantern in the commitment pipeline, how much of our hold is staged and does it need attention?',
+    recordName: 'Project Lantern',
+    expectSurface: true,
+    // The deal opens on its own deal record; read_surface lists Commitment Pipeline under alsoOn.
+    surfaceName: 'Commitment Pipeline',
   },
   {
     name: 'many records',

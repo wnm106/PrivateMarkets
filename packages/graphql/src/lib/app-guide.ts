@@ -227,6 +227,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Select a portfolio to see its liquidity, its limits and how much room it has before each one.',
           'To change a figure, use Override amount on a cell, or Exclude from tranche or Exclude entirely for a portfolio. Then Apply adjustment.',
           'Re-run allocation asks the engine again with your adjustments. Restore saved throws away unsaved changes.',
+          'While Allocation engine running shows above the grid, the grid is dimmed and its amounts, adjustments and Commit allocation wait for the result.',
         ],
       },
       {
@@ -247,6 +248,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Target hold', meaning: 'How much of the deal we mean to keep across all our funds.' },
       { term: 'Headroom', meaning: 'How much more a fund can take before it reaches a compliance limit. A highlighted cell was stopped at that limit.' },
       { term: 'Over limit / At limit', meaning: 'The fund would be past, or within half a percent of, a limit with this allocation.' },
+      { term: 'Over capacity', meaning: 'A red cell and an Over by tag: the fund takes more than its available capital or the room under a compliance limit, usually from an override. Right-click the tag for which limit.' },
     ],
   },
   {
@@ -344,14 +346,38 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       { title: 'Find missing values', steps: ['Open Availability. Each attribute shows how many records that require it have a value.'] },
+      { title: 'Show only your records', steps: ['Turn on My Records beside View. Every figure then covers only the records you are accountable for. Turn it off to see all records.'] },
+      {
+        title: 'Resolve a source conflict',
+        steps: [
+          'Open Consensus, then open an attribute. Choose Entity under View to work record by record.',
+          'Choose Resolve on a row to see the value each source holds.',
+          'Under Keep, pick a source or Custom value, set Reason and Resolution note, then choose Keep this value.',
+          'Keeping the golden value accepts the variance. Any other value is saved as a manual override.',
+        ],
+      },
+      { title: 'Confirm a stale value', steps: ['Open Freshness, open an attribute and choose Mark received on the row.'] },
+      {
+        title: 'Decide the reviewer\'s suggestions',
+        steps: [
+          'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
+          'Open the row. Each suggestion sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
+          'Changes to rules are listed under Rule suggestions at the top of Quality.',
+          'Your choices are kept on the run\'s review. When every change has one, choose Finish review on the reviewer card. Nothing changes until then.',
+        ],
+      },
+      { title: 'Release an override', steps: ['Open Handoff, open an attribute and choose Clear override on a ready row, then Confirm clear.'] },
       { title: 'See what changed in a period', steps: ['Open Changes and set From. Comparing the prior date shows each value that moved.'] },
       {
         title: 'Ask the reviewer to look at what is failing',
         steps: [
           'The first time, choose Set up the reviewer on the Data quality reviewer card.',
+          'Under Review plan, tick the groups it should decide. A group is one rule failing on one type of record, or one required attribute missing on a type; the ones worth most come first and are ticked for you. The line beside Ask the reviewer says how many records that covers and roughly what it costs.',
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
+          'It decides each group once. A decision that covers many records shows above them as One decision for N records, with Approve all and Reject all.',
           'Choose Show reviews, then Review the proposals. Nothing changes until a person approves it.',
           'Tick Review new failures automatically to have records that begin failing reviewed after each data quality scan.',
+          'After an upgrade, choose Update the reviewer to publish its workflow again from the latest template.',
         ],
       },
       { title: 'See or change the rules', steps: ['Choose Rules.'] },
@@ -535,6 +561,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose + New Rule.',
           "Under Who this rule checks, choose This client's records only.",
+          "Choose its Domain: any entity type this client has on, a shared one or the client's own. A type that is off for the client is refused; turn it on under Admin > Clients, Users & Roles > Features & Entities first.",
           'Give it a Name and a Code, say when an exception is raised under Conditions, and choose Create rule.',
         ],
       },
@@ -581,11 +608,13 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'admin-tenancy',
     title: 'Clients, users and roles',
     paths: ['/admin/tenancy'],
-    summary: 'Who can sign in to each client, what their roles let them do, which record types and fields the client uses, and how people sign in.',
+    summary: 'Who can sign in to each client, what their roles let them do, which surfaces, tools, workflows, record types and fields the client uses, and how people sign in.',
     tasks: [
       { title: 'Give someone access', steps: ['Open Members & Roles and choose the client.', 'Choose Invite a user, enter their email and give them a role.'] },
       { title: 'Make a role for this client', steps: ['Open Members & Roles.', 'Choose New custom role for this client, name it and tick what it may do.'] },
-      { title: 'Choose which record types a client uses', steps: ['Open Entities & Fields and find the entity type.', 'Turn the type or its fields on or off for the client.'] },
+      { title: 'Choose which record types a client uses', steps: ['Open Features & Entities and find the entity type.', 'Turn the type or its fields on or off for the client.', 'A type marked Not in this client\'s modules is off for a curated client: tick it to turn it on (tenant admins).'] },
+      { title: 'Turn a surface, tool or workflow on or off', steps: ['Open Features & Entities and choose the client.', 'Find it under Surfaces, Tools or Workflows, above the entity types. Data Quality and Compliance are under Tools.', 'Tick it to turn it on, or clear it to turn it off. A client on the full catalog has everything on; choose Curated experience under Client experience on the Clients tab to turn things off.'] },
+      { title: 'Give a client a set of features at once', steps: ['Open Clients and go to Client experience.', 'Choose the client, tick Curated experience and the modules it should have, and choose Save experience. Items switched on or off one at a time on Features & Entities are kept.'] },
       { title: 'Set up single sign-on', steps: ['Open Authentication (tenant admins only).', 'Add the identity provider, such as Microsoft Entra ID, with its metadata, and list the email domains that sign in through it.'] },
       { title: 'Close a record to everyone but some people', steps: ['Open Entity Access and find the record.', 'Assign a role to it. Only that role, and people granted it, can then open the record and every child under it.'] },
     ],

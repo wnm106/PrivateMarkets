@@ -15,6 +15,7 @@
  *      values, relationships) belong in supabase/seed. A migration that must
  *      move data says why with a line: -- guard: data-migration <reason>
  *   4. An applied migration is never edited. Add a new one.
+ *   5. A chart is not stretched to fit (docs/CHARTS.md): no preserveAspectRatio="none".
  * The database check (check-db.ts) is the complete version of rule 1.
  */
 import { execFileSync } from 'node:child_process';
@@ -133,6 +134,9 @@ for (const [path, status] of changed) {
         || /\.(eq|neq)\(\s*['"](rule_code|client_code)['"]\s*,\s*['"`]/.test(text)
         || /\.in\(\s*['"](rule_code|client_code)['"]/.test(text)) {
         report(path, line, 'Behaviour keyed to a rule or client code. Read it from the rule (metadata, version) or the client record instead.');
+      }
+      if (/\.[jt]sx$/.test(path) && /preserveAspectRatio\s*[=:]\s*\{?\s*['"`]none['"`]/.test(text) && !/guard:\s*stretch-ok\s+\S/.test(text)) {
+        report(path, line, 'An SVG is stretched to fit (preserveAspectRatio="none"), which distorts its labels and lines. Draw the chart in ChartFrame from @tapestrai/ui at the size it is shown (docs/CHARTS.md).');
       }
       // A prefix, suffix or substring test on a code is the same thing: entity_code.startsWith('BENCH-').
       if (/\b(rule_?code|ruleCode|client_?code|clientCode|entity_?code|entityCode)\)?\s*\.\s*(startsWith|endsWith|includes)\(\s*['"`]/.test(text)) {

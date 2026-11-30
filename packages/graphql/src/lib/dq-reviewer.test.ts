@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, reviewerRun, reviewerWorkflow } from './dq-reviewer';
+import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, openSuggestions, reviewerRun, reviewerWorkflow } from './dq-reviewer';
 import { DQ_REVIEWER_AGENT, WORKFLOW_TEMPLATES } from './workflow-templates';
 import { isReadTool, validateGraph } from './workflow-graph';
 
@@ -66,5 +66,30 @@ describe('the data quality reviewer', () => {
     expect(coveringRun([open, done, typeOnly], { entityIds: ['x'] }, inputs)).toBeNull();
     expect(coveringRun([open, done, typeOnly], { domainCode: 'FUND' }, inputs)?.id).toBe('type');
     expect(coveringRun([open, done, typeOnly], { domainCode: 'LOAN' }, inputs)).toBeNull();
+  });
+});
+
+describe('open reviewer suggestions', () => {
+  it('lists every change of an open review with its saved choice, keyed to its record or rule', () => {
+    const { reviews, items } = openSuggestions([
+      {
+        id: 'run1',
+        reviews: [
+          {
+            id: 'rev1', status: 'OPEN', can_review: false, blocker: 'You started this run, so someone else has to review it.', created_at: 't',
+            draft: { c1: { decision: 'APPROVE' } },
+            proposal: { items: [
+              { id: 'c1', tool: 'submit_manual_override', confidence: 'MEDIUM', summary: 'Set Currency to USD', rationale: 'SOFR', evidence: ['e'], target: { label: 'Pos 1', domainCode: 'POSITION', entityId: 'p1' }, args: { entityId: 'p1', attributeCode: 'POSITION_CURRENCY', value: 'USD' } },
+              { id: 'c2', tool: 'suggest_dq_rule_change', confidence: 'HIGH', args: { kind: 'CHANGE_RULE', ruleCode: 'R1', ruleName: 'Rule 1', evidence: ['x'], observed: { sampled: 852, wouldFail: 1 } } },
+            ] },
+          },
+          { id: 'old', status: 'APPROVED', proposal: { items: [{ id: 'c9', tool: 'submit_manual_override' }] } },
+        ],
+      },
+    ]);
+    expect(reviews).toEqual([{ id: 'rev1', runId: 'run1', createdAt: 't', canReview: false, blocker: 'You started this run, so someone else has to review it.', total: 2, approved: 1, rejected: 0 }]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ itemId: 'c1', kind: 'FIX', entityId: 'p1', entityName: 'Pos 1', attributeCode: 'POSITION_CURRENCY', value: 'USD', choice: 'APPROVE', evidence: ['e'] });
+    expect(items[1]).toMatchObject({ itemId: 'c2', kind: 'RULE', entityId: null, value: null, ruleCode: 'R1', ruleKind: 'CHANGE_RULE', sampled: 852, wouldFail: 1, choice: null, evidence: ['x'] });
   });
 });

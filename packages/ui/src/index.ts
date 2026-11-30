@@ -6,3 +6,7 @@ export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '.
 export { Modal } from './components/Modal';
 export { cn } from './foundation/utils';
 export * from './foundation/tokens';
+export { ChartFrame, chartHeight, labelStride, type ChartSize, type ChartHeight, type ChartFrameProps } from './components/ChartFrame';
+export * from './capacity/view';
+export { CapacityRuleList, type CapacityDerivation, type CapacityFigure, type CapacityFundRow } from './capacity/CapacityRules';
+export { EngineRunning } from './capacity/EngineRunning';

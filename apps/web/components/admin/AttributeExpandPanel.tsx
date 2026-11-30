@@ -404,7 +404,7 @@ export function AttributeExpandPanel({
         <label><input type="checkbox" checked={form.isEditable} onChange={(e) => setForm({ ...form, isEditable: e.target.checked })} /> Editable</label>
         <label><input type="checkbox" checked={form.isVisible} onChange={(e) => setForm({ ...form, isVisible: e.target.checked })} /> Visible</label>
         {attribute.hiddenForClient && (
-          <span style={{ fontSize: '12px', color: 'var(--ink-3)' }}>Off for the client you are working in (Clients, Users &amp; Roles, Entities &amp; Fields)</span>
+          <span style={{ fontSize: '12px', color: 'var(--ink-3)' }}>Off for the client you are working in (Clients, Users &amp; Roles, Features &amp; Entities)</span>
         )}
       </div>
       {form.aggregationType === 'WEIGHTED_AVG' && (

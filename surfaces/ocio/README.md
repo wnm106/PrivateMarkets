@@ -1,5 +1,7 @@
 # Build brief: OCIO
 
+> **Two surfaces since 2026-11-30.** This package mounts **Client Management** (`/s/ocio`, `src/index.tsx`, `src/manifest.ts`): each client program and mandate sleeve with its Strategy, Region, Structure, Pacing, Commitments and Compliance tabs; and **Commitment Pipeline** (`/s/ocio-pipeline`, `src/pipeline.tsx`, `src/pipeline-manifest.ts`): the deal list and each deal's allocation page. They share `src/lib`, `src/components` and `src/styles.ts`; each publishes its own tabs from `src/lib/publish.ts` (`buildClientTabs`, `buildPipelineTabs`). An old `/s/ocio?view=pipeline` link goes to Commitment Pipeline. The brief below describes the screen as it was first built, as one surface.
+
 Written by the Surface Builder on 2026-11-23T14:51:49.847Z. Give this file to Claude Code with: _"Build the surface in `docs/surfaces/ocio/README.md`."_
 
 ## What to build

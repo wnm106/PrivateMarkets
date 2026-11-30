@@ -8,7 +8,6 @@ import { domainHref } from '@/lib/domain-routes';
 import {
   entitiesFromConflicts,
   fieldsForEntity,
-  valuesAgree,
   type ConflictRow,
   type LineageField,
   type ResolutionField,
@@ -20,11 +19,10 @@ import {
   DOMAIN_TYPES_QUERY,
   FIELD_LINEAGE_QUERY,
   REOPEN_CONSENSUS_MUTATION,
-  RESOLVE_CONSENSUS_MUTATION,
-  SUBMIT_MANUAL_OVERRIDE_MUTATION,
   graphqlMutation,
   graphqlQuery,
 } from '@/lib/graphql';
+import { DEFAULT_RESOLUTION_NOTE, RESOLUTION_REASONS, keepConsensusValue } from '@/lib/keep-consensus-value';
 import { listDisplayLabel, useAttributeDisplay, useAttributeListOptions } from '@/components/forms/AttributeValueInput';
 import { formatAttributeValue } from '@/components/detail/attribute-source';
 import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/TypeaheadSelect';
@@ -33,8 +31,6 @@ import { useTemporalStore } from '@/lib/store';
 import { usePublishViewContext } from '@/lib/view-context';
 
 type Choice = { kind: 'source'; source: string } | { kind: 'custom' };
-
-const REASONS = ['Steward decision', 'Source error', 'Confirmed against a document', 'Normalization'];
 
 function knowledgeArgument(knowledgeDate: string): string | null {
   const trimmed = knowledgeDate.trim();
@@ -79,8 +75,8 @@ export function ConflictResolution() {
   const [error, setError] = useState<string | null>(null);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState(REASONS[0]);
-  const [note, setNote] = useState('Resolved a source conflict.');
+  const [reason, setReason] = useState(RESOLUTION_REASONS[0]);
+  const [note, setNote] = useState(DEFAULT_RESOLUTION_NOTE);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -200,48 +196,20 @@ export function ConflictResolution() {
       setError('A resolution note is required.');
       return false;
     }
-    const golden = field.candidates.find((row) => row.golden);
-    // Keeping the golden value accepts the variance and writes no value. Any other
-    // value is written as a manual override first, and the variance is then accepted.
-    const keepsGolden = Boolean(golden && valuesAgree(golden.value, value));
     setBusy(field.attributeCode);
     setError(null);
-    if (!keepsGolden) {
-      const sourceName = choice.kind === 'source'
-        ? field.candidates.find((row) => row.source === choice.source)?.sourceName
-        : null;
-      const result = await graphqlMutation<{ submitManualOverride: { success: boolean; errors: Array<{ message: string }> } }>(
-        SUBMIT_MANUAL_OVERRIDE_MUTATION,
-        {
-          input: {
-            entityId,
-            attributeCode: field.attributeCode,
-            value,
-            validFrom: asOfDate,
-            overrideReason: `${reason}. ${note.trim()}${sourceName ? ` Kept ${sourceName}.` : ''}`,
-          },
-        },
-      );
-      const saveError = result.error?.message || result.data?.submitManualOverride?.errors?.[0]?.message;
-      if (saveError || !result.data?.submitManualOverride?.success) {
-        setError(saveError || `Could not keep the value for ${field.attributeName}.`);
-        setBusy(null);
-        return false;
-      }
-    }
-    const resolved = await graphqlMutation<{ resolveConsensus: { success: boolean; errors: Array<{ message: string }> } }>(
-      RESOLVE_CONSENSUS_MUTATION,
-      { input: { entityId, attributeCode: field.attributeCode, asOf: asOfDate, keptValue: value, reason, note: note.trim() } },
-    );
-    const resolveError = resolved.error?.message || resolved.data?.resolveConsensus?.errors?.[0]?.message;
-    if (resolveError || !resolved.data?.resolveConsensus?.success) {
-      setError(resolveError || `Could not accept the variance on ${field.attributeName}.`);
+    const sourceName = choice.kind === 'source'
+      ? field.candidates.find((row) => row.source === choice.source)?.sourceName ?? null
+      : null;
+    const { error: keepError, wroteOverride } = await keepConsensusValue({ entityId, field, value, sourceName, reason, note, asOf: asOfDate });
+    if (keepError) {
+      setError(keepError);
       setBusy(null);
       return false;
     }
     setSaved((current) => ({ ...current, [field.attributeCode]: value }));
     setBusy(null);
-    if (!keepsGolden) {
+    if (wroteOverride) {
       const refresh = await graphqlQuery<{ fieldLineage: LineageField[] }, { entityId: string; asOfDate: string; knowledgeDate: string | null }>(
         FIELD_LINEAGE_QUERY,
         { entityId, asOfDate, knowledgeDate: knownAt },
@@ -415,7 +383,7 @@ export function ConflictResolution() {
           <div className="audit-note">
             <label htmlFor="resolve-reason">Reason</label>
             <select id="resolve-reason" className="select" value={reason} onChange={(event) => setReason(event.target.value)} style={{ width: '100%', marginBottom: 8 }}>
-              {REASONS.map((item) => <option key={item}>{item}</option>)}
+              {RESOLUTION_REASONS.map((item) => <option key={item}>{item}</option>)}
             </select>
             <label htmlFor="resolve-note">Resolution note</label>
             <textarea id="resolve-note" value={note} onChange={(event) => setNote(event.target.value)} />

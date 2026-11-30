@@ -15,6 +15,10 @@ The tables and functions are in `supabase/migrations/20261129220000_client_dq_ru
 
 As for compliance rules, codes are unique among shared rules and within each client, and a client's rule may not take a shared rule's code (`data_quality.guard_rule_code`). Two clients can each have a rule called `OUR_NAV_CHECK`; neither can have one called `FUND_NAV_NOT_NULL` while that is a shared rule.
 
+## Which entity type a rule names
+
+A client's own rule may name any entity type that is on for that client: a shared (global) type such as FUND or POSITION, or a type the client owns. A shared rule checks every client, so it may name only a shared type. `dq_rule_save` refuses another client's type as unknown, and a type that is off for the client with a pointer to Features & Entities. The check runs only when a save sets or changes the type, so a rule whose type is later turned off can still be edited or switched off.
+
 ## Which rule checks which record
 
 One function decides it: `data_quality.rule_applies_to_client(rule, client)`.
@@ -22,10 +26,11 @@ One function decides it: `data_quality.rule_applies_to_client(rule, client)`.
 - A shared rule applies unless the client switched it off.
 - A client's rule applies to that client only.
 - A record with no client (shared reference data) is checked by shared rules only.
+- Either kind applies only where the rule's entity type is on for the client (`tenancy.client_domain_on`): the client uses the full catalog, the type is granted to it on **Admin → Clients, Users & Roles → Features & Entities**, or the client owns the type. A curated client does not see, or get checked by, rules of types it has off; turning the type back on brings them back (`20261201120000_dq_rules_follow_entity_types.sql`). A type hidden in the client's catalog is a display setting and does not change this.
 
 Every evaluator calls it: `data_quality_dashboard` (and so the record checks the assistant runs with `get_data_quality_checks`, and the daily `dq.scan`), `scan_rule` (and so `entities_failing_rule` and the per-record matcher), `evaluate_dq_rule` and `load_batch_quality`. Do not copy it; call it. See [GUARDRAILS.md](GUARDRAILS.md).
 
-A client's rule is visible to that client's members only, through the `dq_rules` read policy. The dashboard lists a shared rule unless every client the caller works in switched it off.
+A client's rule is visible to that client's members only, through the `dq_rules` read policy. The dashboard lists a rule only if it applies to at least one client the caller works in, and the rule list (`dq_rules_for_client`) leaves out rules of entity types that are off for the client.
 
 ## Where they are managed
 

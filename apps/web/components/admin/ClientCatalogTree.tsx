@@ -12,7 +12,11 @@ import {
   SET_CLIENT_TYPE_NAME_MUTATION,
   ADD_CLIENT_TYPE_WORD_MUTATION,
   REMOVE_CLIENT_TYPE_WORD_MUTATION,
+  CLIENT_FEATURES_QUERY,
+  SET_CLIENT_FEATURE_MUTATION,
 } from '@/lib/graphql';
+import type { ClientFeatures, FeatureKind } from '@/lib/client-features';
+import { ClientFeatureGroups } from '@/components/admin/ClientFeatureGroups';
 import {
   fieldLock,
   fieldOn,
@@ -112,23 +116,38 @@ export function ClientCatalogTree({
   const [usage, setUsage] = useState<Map<string, Usage>>(new Map());
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [words, setWords] = useState<Record<string, string>>({});
+  const [features, setFeatures] = useState<ClientFeatures | null>(null);
+
+  const loadFeatures = useCallback(async (clientId: string) => {
+    const result = await graphqlQuery<{ clientFeatures: ClientFeatures }>(CLIENT_FEATURES_QUERY, { clientId }, 'network-only');
+    if (result.error || !result.data?.clientFeatures) {
+      setError(plain(result.error?.message, 'The client\'s surfaces and tools could not be read.'));
+      return null;
+    }
+    setFeatures(result.data.clientFeatures);
+    return result.data.clientFeatures;
+  }, []);
 
   const load = useCallback(async (clientId: string) => {
     setTree(null);
+    setFeatures(null);
     setOpen(new Set());
     setUsage(new Map());
     setDrafts({});
     setError(null);
     if (!clientId) return;
     setLoading(true);
-    const result = await graphqlQuery<{ clientCatalogTree: CatalogTree }>(CLIENT_CATALOG_TREE_QUERY, { clientId }, 'network-only');
+    const [result] = await Promise.all([
+      graphqlQuery<{ clientCatalogTree: CatalogTree }>(CLIENT_CATALOG_TREE_QUERY, { clientId }, 'network-only'),
+      loadFeatures(clientId),
+    ]);
     if (result.error || !result.data?.clientCatalogTree) {
       setError(plain(result.error?.message, 'The client\'s catalog could not be read.'));
     } else {
       setTree(result.data.clientCatalogTree);
     }
     setLoading(false);
-  }, []);
+  }, [loadFeatures]);
 
   // A session working in one client (staff simulating it, or someone in one client) can see only
   // that client's catalog, so the tree follows it. Staff who are not simulating choose any client.
@@ -246,6 +265,38 @@ export function ClientCatalogTree({
     await setFieldsOn(loaded, fieldsToSet(loaded.fields, true), true);
   };
 
+  /**
+   * Switch one surface, tool, workflow or entity type on or off for a curated client.
+   * A surface's page link goes with it. An entity type switched on is read again so its
+   * box and badges follow.
+   */
+  const switchFeature = async (kind: FeatureKind, code: string, on: boolean) => {
+    if (!tree) return;
+    setSaving(true);
+    setError(null);
+    const items: Array<[FeatureKind, string]> = kind === 'surface' ? [[kind, code], ['tool', `/s/${code}`]] : [[kind, code]];
+    for (const [itemKind, itemCode] of items) {
+      const result = await graphqlMutation<{ setClientFeature: { success: boolean; errors: Array<{ message: string }> } }>(
+        SET_CLIENT_FEATURE_MUTATION,
+        { clientId: tree.clientId, kind: itemKind, code: itemCode, on },
+      );
+      if (result.error || !result.data?.setClientFeature?.success) {
+        setError(plain(result.data?.setClientFeature?.errors?.[0]?.message || result.error?.message, 'The change could not be saved.'));
+        break;
+      }
+    }
+    await loadFeatures(tree.clientId);
+    if (kind === 'domain') {
+      const result = await graphqlQuery<{ clientCatalogType: TreeType | null }>(
+        CLIENT_CATALOG_TYPE_QUERY,
+        { clientId: tree.clientId, domainCode: code },
+        'network-only',
+      );
+      if (result.data?.clientCatalogType) replaceType(result.data.clientCatalogType);
+    }
+    setSaving(false);
+  };
+
   const saveName = async (type: TreeType, name: string) => {
     const saved = await change(SET_CLIENT_TYPE_NAME_MUTATION, 'setClientTypeName', { domainCode: type.domainCode, displayName: name.trim() });
     if (saved) setDrafts((current) => ({ ...current, [type.domainCode]: saved.displayName || '' }));
@@ -261,6 +312,8 @@ export function ClientCatalogTree({
   const groups = useMemo(() => groupsOf(filterTypes(tree?.types || [], search)), [tree, search]);
   const who = tree?.clientName || 'this client';
   const readOnly = !tree?.canEdit;
+  const canSwitch = !!features?.canEdit && !!features?.curated;
+  const clientCode = clients.find((client) => client.id === activeClientId)?.clientCode ?? null;
 
   return (
     <div className="space-y-4">
@@ -282,7 +335,7 @@ export function ClientCatalogTree({
           )}
         </label>
         <label className="block">
-          <span className="block text-[12px] font-medium text-gray-600 mb-1">Find an entity type</span>
+          <span className="block text-[12px] font-medium text-gray-600 mb-1">Find a surface, tool or entity type</span>
           <input
             type="search"
             className="border border-gray-300 rounded px-3 py-1.5 text-[13px] min-w-[240px]"
@@ -293,10 +346,23 @@ export function ClientCatalogTree({
       </div>
 
       <p className="text-[13px] text-gray-600 max-w-3xl">
-        A ticked box is on for {who}. Clear an entity type to turn the whole type off, or open it and clear a
-        section or single fields. Turning something off only hides it from {who}&apos;s menus, lists, record pages
-        and import targets: the records and values stay stored, and calculations and compliance still read them.
+        A ticked box is on for {who}. Surfaces, tools and workflows come first, then entity types. Clear an entity
+        type to turn the whole type off, or open it and clear a section or single fields. Turning something off only
+        hides it from {who}&apos;s menus, lists, record pages and import targets: the records and values stay stored,
+        and calculations and compliance still read them.
       </p>
+      {features && !features.curated && (
+        <div className="text-[13px] text-gray-600">
+          {who} uses the full catalog, so every surface, tool and workflow is on. To turn some off, choose Curated
+          experience for {who} under Client experience on the Clients tab.
+        </div>
+      )}
+      {features?.curated && features.canEdit && (
+        <div className="text-[13px] text-gray-600">
+          {who} is curated: it has what its modules on the Clients tab give it. Any box here switches one item on or
+          off apart from those modules, and the choice is kept when the modules are saved again.
+        </div>
+      )}
 
       {error && (
         <div className="p-3 bg-red-50 border border-red-200 rounded text-[13px] text-red-800" role="alert">{error}</div>
@@ -309,10 +375,20 @@ export function ClientCatalogTree({
         <div className="text-[13px] text-gray-500 py-8">Loading {clients.find((client) => client.id === activeClientId)?.clientName || 'the client'}&apos;s catalog&hellip;</div>
       ) : !tree ? (
         !error && <div className="text-[13px] text-gray-500 py-8">Choose a client.</div>
-      ) : groups.length === 0 ? (
+      ) : groups.length === 0 && !features ? (
         <div className="text-[13px] text-gray-500 py-8">No entity type matches.</div>
       ) : (
-        <div className="border border-gray-200 rounded bg-white" role="tree" aria-label={`${who}'s entity types and fields`}>
+        <div className="border border-gray-200 rounded bg-white" role="tree" aria-label={`${who}'s surfaces, tools, workflows, entity types and fields`}>
+          {features && (
+            <ClientFeatureGroups
+              features={features}
+              clientCode={clientCode}
+              who={who}
+              search={search}
+              saving={saving}
+              onSwitch={(kind, code, on) => void switchFeature(kind, code, on)}
+            />
+          )}
           {groups.map((group) => (
             <div key={group.groupCode || 'other'} role="group" aria-label={group.groupName}>
               <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 text-[12px] font-semibold text-gray-600">
@@ -320,7 +396,7 @@ export function ClientCatalogTree({
               </div>
               {group.types.map((type) => {
                 const isOpen = open.has(type.domainCode);
-                const state = typeState(type);
+                const state = type.inModules ? typeState(type) : 'off';
                 const typeUsage = usage.get(type.domainCode) || null;
                 const unused = isOpen && type.fieldsLoaded ? unusedFieldIds(type.fields, typeUsage?.byField || null) : [];
                 const draft = drafts[type.domainCode] ?? (type.displayName || '');
@@ -337,9 +413,9 @@ export function ClientCatalogTree({
                       </button>
                       <TriCheck
                         state={state}
-                        disabled={readOnly || saving || !type.inModules}
+                        disabled={saving || (type.inModules ? readOnly : !canSwitch)}
                         label={`${shownName(type)} on for ${who}`}
-                        onChange={(on) => void setTypeOn(type, on)}
+                        onChange={(on) => void (type.inModules ? setTypeOn(type, on) : switchFeature('domain', type.domainCode, true))}
                       />
                       <button type="button" className="text-left min-w-0" onClick={() => toggleOpen(type)}>
                         <span className={`text-[13px] font-medium ${type.hidden ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{shownName(type)}</span>
@@ -349,7 +425,7 @@ export function ClientCatalogTree({
                       <span className="text-[12px] text-gray-500">{typeSummary(type)}</span>
                       {type.hidden && <span className="text-[12px] text-gray-600 bg-gray-100 rounded px-2 py-0.5">Off</span>}
                       {type.clientOwned && <span className="text-[12px] text-blue-700 bg-blue-50 rounded px-2 py-0.5">{who}&apos;s own</span>}
-                      {!type.inModules && <span className="text-[12px] text-amber-800 bg-amber-50 rounded px-2 py-0.5">Not in this client&apos;s modules</span>}
+                      {!type.inModules && <span className="text-[12px] text-amber-800 bg-amber-50 rounded px-2 py-0.5">{canSwitch ? "Not in this client's modules: tick to turn on" : "Not in this client's modules"}</span>}
                       {!type.catalogIsActive && <span className="text-[12px] text-gray-600 bg-gray-100 rounded px-2 py-0.5">Inactive in the catalog</span>}
                     </div>
 

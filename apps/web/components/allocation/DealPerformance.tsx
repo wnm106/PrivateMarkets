@@ -9,6 +9,7 @@ import { DealActualReturns } from './DealActualReturns';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { grossToNetBps, loadPerformance, performanceModel, performanceTab, type PerformanceBook, BRIDGE, PERFORMANCE_TAB, SOURCES, amountOf, leverage, millions, money, monthName, multiple, pct, points, rateLabel, type BookRow, type Tranche } from '@/lib/deal-tabs/performance';
+import { ChartFrame } from '@tapestrai/ui';
 
 export { PERFORMANCE_TAB };
 
@@ -317,15 +318,9 @@ export function DealPerformance({
 
 function ProfitChart({ points }: { points: Array<{ date: string; gross: number; net: number }> }) {
   if (points.length < 2) return null;
-  const width = 760;
-  const height = 240;
-  const pad = { l: 44, r: 16, t: 16, b: 32 };
   const max = Math.max(...points.map((point) => Math.max(point.gross, point.net)), 1);
   const top = max / 1_000_000;
   const mid = top / 2;
-  const x = (index: number) => pad.l + (index / (points.length - 1)) * (width - pad.l - pad.r);
-  const y = (value: number) => pad.t + (1 - value / 1_000_000 / top) * (height - pad.t - pad.b);
-  const path = (key: 'gross' | 'net') => points.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point[key]).toFixed(1)}`).join(' ');
   const ticks = [0, Math.floor(points.length / 2), points.length - 1];
   return (
     <div className="da-chart">
@@ -333,21 +328,32 @@ function ProfitChart({ points }: { points: Array<{ date: string; gross: number; 
         <span><i className="gross" /> Gross profit</span>
         <span><i className="net" /> Net profit</span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Cumulative gross and net profit">
-        {[0, mid, top].map((tick) => (
-          <g key={tick}>
-            <line x1={pad.l} x2={width - pad.r} y1={y(tick * 1_000_000)} y2={y(tick * 1_000_000)} stroke="#d5dde6" />
-            <text x={pad.l - 8} y={y(tick * 1_000_000) + 4} textAnchor="end" fill="#5c6b7a" fontSize="12">{tick.toFixed(1)}</text>
-          </g>
-        ))}
-        <path d={path('gross')} fill="none" stroke="#0b5d73" strokeWidth="2.5" />
-        <path d={path('net')} fill="none" stroke="#b85c74" strokeWidth="2.5" strokeDasharray="6 5" />
-        {ticks.map((index) => (
-          <text key={index} x={x(index)} y={height - 8} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} fill="#5c6b7a" fontSize="12">
-            {monthName(points[index].date)}
-          </text>
-        ))}
-      </svg>
+      {/* Drawn in pixels at the size it is shown (docs/CHARTS.md). */}
+      <ChartFrame label="Cumulative gross and net profit">
+        {({ width, height }) => {
+          const pad = { l: 44, r: 16, t: 16, b: 32 };
+          const x = (index: number) => pad.l + (index / (points.length - 1)) * (width - pad.l - pad.r);
+          const y = (value: number) => pad.t + (1 - value / 1_000_000 / top) * (height - pad.t - pad.b);
+          const path = (key: 'gross' | 'net') => points.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point[key]).toFixed(1)}`).join(' ');
+          return (
+            <>
+              {[0, mid, top].map((tick) => (
+                <g key={tick}>
+                  <line x1={pad.l} x2={width - pad.r} y1={y(tick * 1_000_000)} y2={y(tick * 1_000_000)} stroke="#d5dde6" />
+                  <text x={pad.l - 8} y={y(tick * 1_000_000) + 4} textAnchor="end" fill="#5c6b7a" fontSize="12">{tick.toFixed(1)}</text>
+                </g>
+              ))}
+              <path d={path('gross')} fill="none" stroke="#0b5d73" strokeWidth="2.5" />
+              <path d={path('net')} fill="none" stroke="#b85c74" strokeWidth="2.5" strokeDasharray="6 5" />
+              {ticks.map((index) => (
+                <text key={index} x={x(index)} y={height - 8} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} fill="#5c6b7a" fontSize="12">
+                  {monthName(points[index].date)}
+                </text>
+              ))}
+            </>
+          );
+        }}
+      </ChartFrame>
     </div>
   );
 }
