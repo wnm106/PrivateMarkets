@@ -419,7 +419,9 @@ function SuggestionRow({
           <>
             <dt>Severity</dt>
             <dd>
-              <Derived name="Severity today" how={figures.asSaved(item, item.current?.severity || '')}>{item.current?.severity}</Derived> → <Derived name="Severity suggested" how={figures.asSuggested(item, item.severity || '')}>{item.severity}</Derived>
+              <span>
+                <Derived name="Severity today" how={figures.asSaved(item, item.current?.severity || '')}>{item.current?.severity}</Derived> → <Derived name="Severity suggested" how={figures.asSuggested(item, item.severity || '')}>{item.severity}</Derived>
+              </span>
             </dd>
           </>
         )}
@@ -442,13 +444,15 @@ function SuggestionRow({
           <>
             <dt>Tried on</dt>
             <dd>
-              <Derived name="Records tried on" how={figures.trial(item, 'sampled')}>
-                {plural(item.sampled, 'record')}
-              </Derived>
-              ;{' '}
-              <Derived name="Records that would fail" how={figures.trial(item, 'wouldFail')}>
-                {item.wouldFail ?? 0} would fail
-              </Derived>
+              <span>
+                <Derived name="Records tried on" how={figures.trial(item, 'sampled')}>
+                  {plural(item.sampled, 'record')}
+                </Derived>
+                ;{' '}
+                <Derived name="Records that would fail" how={figures.trial(item, 'wouldFail')}>
+                  {item.wouldFail ?? 0} would fail
+                </Derived>
+              </span>
             </dd>
           </>
         )}
