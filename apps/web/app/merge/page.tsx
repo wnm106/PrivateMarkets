@@ -39,7 +39,6 @@ interface MergeReason {
 
 interface MergeCandidate {
   score: number;
-  crossDomain: boolean;
   ruleCode: string;
   ruleName: string;
   reasons: MergeReason[];
@@ -318,7 +317,6 @@ export default function MergePage() {
     .filter((item) => !dismissed.has(item.key))
     .map((item) => ({
       score: item.exact ? 100 : 80,
-      crossDomain: item.keep.domainCode !== item.retire.domainCode,
       ruleCode: 'CHILD_REVIEW',
       ruleName: 'Child of a merge',
       reasons: [{
@@ -345,17 +343,14 @@ export default function MergePage() {
 
   const types = useMemo(() => {
     const codes = new Set<string>();
-    for (const candidate of listed) {
-      codes.add(candidate.left.domainCode);
-      codes.add(candidate.right.domainCode);
-    }
+    for (const candidate of listed) codes.add(candidate.left.domainCode);
     return [...codes].sort();
   }, [listed]);
 
   const searched = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return listed.filter((candidate) => {
-      if (typeCode !== 'all' && candidate.left.domainCode !== typeCode && candidate.right.domainCode !== typeCode) return false;
+      if (typeCode !== 'all' && candidate.left.domainCode !== typeCode) return false;
       if (!needle) return true;
       const haystack = `${candidate.left.entityName} ${candidate.left.entityCode} ${candidate.right.entityName} ${candidate.right.entityCode}`.toLowerCase();
       return haystack.includes(needle);
@@ -526,7 +521,7 @@ export default function MergePage() {
         <div className="da-title">
           <span className="da-chip">Resolution</span>
           <h1>Possible duplicates</h1>
-          <p>Records that look like the same entity. The older record is kept.</p>
+          <p>Records of the same type that look like the same entity. The older record is kept.</p>
         </div>
         <div className="da-facts">
           <div className="da-fact big"><span>Very likely</span><strong>{counts.very}</strong></div>
@@ -647,7 +642,7 @@ export default function MergePage() {
       {showRules && (
         <div className="dup-rules">
           <p style={{ color: 'var(--ink-2)', fontSize: 13, maxWidth: 760 }}>
-            Exact keys such as LEI, tax ID, and CUSIP make a pair very likely. Differing exact keys reject the pair.
+            Only records of the same type are compared. Exact keys such as LEI, tax ID, and CUSIP make a pair very likely. Differing exact keys reject the pair.
             Name scores use Jaro-Winkler, Levenshtein, and Jaccard. Saving a rule requires a tenant admin.
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '12px 0' }}>

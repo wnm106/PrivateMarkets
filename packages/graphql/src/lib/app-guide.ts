@@ -348,7 +348,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'merge',
     title: 'Entity resolution',
     paths: ['/merge'],
-    summary: 'Records that look like the same entity, scored by how alike they are, so you can merge the true duplicates. The older record is kept.',
+    summary: 'Records of the same type that look like the same entity, scored by how alike they are, so you can merge the true duplicates. Records of different types, such as a position and its security, are never paired or merged. The older record is kept.',
     tasks: [
       {
         title: 'Merge duplicates',

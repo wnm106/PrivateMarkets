@@ -3071,7 +3071,6 @@ type MergeChildRecord {
 
 type MergeCandidate {
   score: Int!
-  crossDomain: Boolean!
   ruleCode: String!
   ruleName: String!
   reasons: [MergeReason!]!
@@ -3095,7 +3094,6 @@ type MergeFieldComparison {
 type MergePreview {
   survivor: MergeEntityRef!
   retired: MergeEntityRef!
-  crossDomain: Boolean!
   score: Int!
   ruleName: String
   reasons: [MergeReason!]!
@@ -3143,8 +3141,6 @@ input MergeCandidateFilter {
   entityId: ID
   query: String
   ruleCode: String
-  crossDomainOnly: Boolean
-  sameDomainOnly: Boolean
   limit: Int
 }
 

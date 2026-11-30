@@ -3321,7 +3321,6 @@ export const MERGE_CANDIDATES_QUERY = `
       truncated
       candidates {
         score
-        crossDomain
         ruleCode
         ruleName
         reasons { clauseCode algorithm label leftValue rightValue leftAttribute rightAttribute similarity deterministic }
@@ -3347,7 +3346,6 @@ export const MERGE_CANDIDATE_PAIRS_QUERY = `
 export const MERGE_PREVIEW_QUERY = `
   query MergePreview($survivorId: ID!, $retiredId: ID!, $ruleCode: String) {
     mergePreview(survivorId: $survivorId, retiredId: $retiredId, ruleCode: $ruleCode) {
-      crossDomain
       score
       ruleName
       relationshipsToMove

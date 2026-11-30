@@ -5,7 +5,7 @@ import { jaroWinkler, levenshteinDistance, levenshteinSimilarity, similarity } f
 
 const legalRule: MatchRule = {
   ruleCode: 'LEGAL_ENTITY',
-  ruleName: 'Legal entity across types',
+  ruleName: 'Legal entity',
   minScore: 72,
   isActive: true,
   clauses: [
@@ -102,25 +102,32 @@ describe('similarity', () => {
   });
 });
 
-describe('match rules across entity types', () => {
-  it('matches a shared LEI on an issuer and a fund even when the names differ', () => {
+describe('match rules and entity types', () => {
+  it('matches a shared LEI on two issuers even when the names differ', () => {
     const issuer = entity({
       id: 'issuer-1',
       entityName: 'Northwind Holdings',
       domainCode: 'ISSUER',
       attributes: { LEI: '549300ABC123' },
     });
-    const fund = entity({
-      id: 'fund-1',
+    const other = entity({
+      id: 'issuer-2',
       entityName: 'Northwind Capital Partners IV',
-      domainCode: 'FUND',
+      domainCode: 'ISSUER',
       attributes: { LEI: '5493-00ABC123' },
     });
-    const scored = scorePair(issuer, fund, legalRule);
+    const scored = scorePair(issuer, other, legalRule);
     expect(scored).not.toBeNull();
-    expect(scored?.crossDomain).toBe(true);
     expect(scored?.score).toBe(100);
     expect(scored?.reasons.some((reason) => reason.deterministic && reason.algorithm === 'exact')).toBe(true);
+  });
+
+  it('does not match records of different types, whatever they share', () => {
+    const security = entity({ id: 'security', entityName: 'Oakswift Holdings Ltd.', domainCode: 'SECURITY', attributes: { CUSIP: '123456AB7' } });
+    const position = entity({ id: 'position', entityName: 'Oakswift Holdings Ltd.', domainCode: 'POSITION', attributes: { CUSIP: '123456AB7' } });
+    expect(scorePair(security, position, legalRule)).toBeNull();
+    expect(findCandidates([security, position], [legalRule]).candidates).toHaveLength(0);
+    expect(findCandidates([security, position], [legalRule], { focusId: 'security' }).candidates).toHaveLength(0);
   });
 
   it('does not match funds that differ only by series number', () => {
@@ -155,36 +162,35 @@ describe('match rules across entity types', () => {
     const right = entity({
       id: 'b',
       entityName: 'Blue River Energy LLC',
-      domainCode: 'FUND',
+      domainCode: 'ISSUER',
       attributes: {},
     });
     const scored = scorePair(left, right, legalRule);
     expect(scored).not.toBeNull();
-    expect(scored?.crossDomain).toBe(true);
     expect(scored?.reasons.every((reason) => !reason.deterministic)).toBe(true);
   });
 
-  it('finds a name pair across types and keeps different clients apart', () => {
+  it('finds a name pair within a type and keeps different clients apart', () => {
     const entities = [
-      entity({ id: 'issuer', entityName: 'Northwind Capital Partners IV, L.P.', domainCode: 'ISSUER' }),
+      entity({ id: 'duplicate', entityName: 'Northwind Capital Partners IV, L.P.', domainCode: 'FUND' }),
       entity({ id: 'fund', entityName: 'Northwind Capital Partners IV', domainCode: 'FUND' }),
       entity({ id: 'other-client', entityName: 'Northwind Capital Partners IV', domainCode: 'FUND', clientId: 'client-2', attributes: { LEI: 'SAMELEI0001' } }),
       entity({ id: 'unrelated', entityName: 'Harbor Point Credit', domainCode: 'DEAL' }),
     ];
     entities[0].attributes = { LEI: 'SAMELEI0001' };
     const result = findCandidates(entities, [legalRule], { limit: 20 });
-    const pair = result.candidates.find((candidate) => candidate.leftId === 'fund' && candidate.rightId === 'issuer');
-    expect(pair?.crossDomain).toBe(true);
+    expect(result.candidates.some((candidate) => candidate.leftId === 'duplicate' && candidate.rightId === 'fund')).toBe(true);
     expect(result.candidates.some((candidate) => candidate.leftId === 'other-client' || candidate.rightId === 'other-client')).toBe(false);
     expect(result.candidates.some((candidate) => candidate.leftId === 'unrelated' || candidate.rightId === 'unrelated')).toBe(false);
   });
 
-  it('compares one entity against every other type when a focus id is set', () => {
+  it('compares one entity against the others of its type when a focus id is set', () => {
     const focus = entity({ id: 'focus', entityName: 'Widgets International', domainCode: 'ISSUER' });
-    const swapped = entity({ id: 'swapped', entityName: 'International Widgets', domainCode: 'SECURITY' });
-    const result = findCandidates([focus, swapped], [legalRule], { focusId: 'focus' });
+    const swapped = entity({ id: 'swapped', entityName: 'International Widgets', domainCode: 'ISSUER' });
+    const security = entity({ id: 'security', entityName: 'Widgets International', domainCode: 'SECURITY' });
+    const result = findCandidates([focus, swapped, security], [legalRule], { focusId: 'focus' });
     expect(result.candidates).toHaveLength(1);
-    expect(result.candidates[0].crossDomain).toBe(true);
+    expect([result.candidates[0].leftId, result.candidates[0].rightId]).toEqual(['focus', 'swapped']);
     expect(result.scannedCount).toBe(2);
   });
 
@@ -198,7 +204,7 @@ describe('match rules across entity types', () => {
     const retired = entity({
       id: 'r',
       entityName: 'Northwind Holdings',
-      domainCode: 'FUND',
+      domainCode: 'ISSUER',
       attributes: { LEI: 'AAA', TAX_ID: '12' },
     });
     const fields = compareAttributes(survivor, retired);

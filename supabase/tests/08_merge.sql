@@ -47,6 +47,18 @@ SELECT tests.expect_rows('Nothing was merged by the refused calls',
 
 -- ---------------------------------------------------------------- allowed
 SELECT tests.login('b0000000-0000-0000-0000-00000000000b');
+DO $$
+DECLARE
+    v_refusal text;
+BEGIN
+    BEGIN
+        PERFORM public.merge_entities('bbbbbbbb-0000-0000-0000-0000000000f1', 'bbbbbbbb-0000-0000-0000-0000000000a1');
+    EXCEPTION WHEN OTHERS THEN v_refusal := SQLERRM;
+    END;
+    PERFORM tests.check('B steward cannot merge an order into a fund',
+        v_refusal IS NOT DISTINCT FROM 'Only records of the same type can be merged',
+        format('refusal: %s', v_refusal));
+END $$;
 SELECT tests.expect_ok('B steward merges B-FUND-2 into B-FUND-1',
     $$SELECT public.merge_entities('bbbbbbbb-0000-0000-0000-0000000000f1', 'bbbbbbbb-0000-0000-0000-0000000000f2')$$);
 SELECT tests.owner();

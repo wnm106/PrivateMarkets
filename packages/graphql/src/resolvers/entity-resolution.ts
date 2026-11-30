@@ -5,6 +5,7 @@ import { walkEntityGraph, type GraphEdge } from '../lib/entity-resolution/graph'
 import {
   compareAttributes,
   findCandidates,
+  sameEntityType,
   scorePair,
   type MatchableEntity,
   type MatchClause,
@@ -112,7 +113,6 @@ function presentPair(
   if (!pair) return null;
   return {
     score: pair.score,
-    crossDomain: pair.crossDomain,
     ruleCode: pair.ruleCode,
     ruleName: pair.ruleName,
     reasons: pair.reasons,
@@ -328,8 +328,6 @@ export const entityResolutionResolvers = {
         focusId: filter.entityId || null,
         query: filter.query || null,
         ruleCode: filter.ruleCode || null,
-        crossDomainOnly: Boolean(filter.crossDomainOnly),
-        sameDomainOnly: Boolean(filter.sameDomainOnly),
         limit: filter.limit || 50,
       });
       if (filter.entityId && !entities.some((entity) => entity.id === filter.entityId)) {
@@ -374,6 +372,7 @@ export const entityResolutionResolvers = {
       const survivor = entities.find((entity) => entity.id === args.survivorId);
       const retired = entities.find((entity) => entity.id === args.retiredId);
       if (!survivor || !retired) throw new Error('Both entities must be active records you can read.');
+      if (!sameEntityType(survivor, retired)) throw new Error('Only records of the same type can be merged.');
       const active = rules.filter((rule) => rule.isActive && (!args.ruleCode || rule.ruleCode === args.ruleCode));
       let best = null as ReturnType<typeof scorePair>;
       for (const rule of active) {
@@ -384,7 +383,6 @@ export const entityResolutionResolvers = {
       return {
         survivor: entityRef(survivor, survivor.id),
         retired: entityRef(retired, retired.id),
-        crossDomain: survivor.domainCode.toUpperCase() !== retired.domainCode.toUpperCase(),
         score: best?.score || 0,
         ruleName: best?.ruleName || null,
         reasons: best?.reasons || [],

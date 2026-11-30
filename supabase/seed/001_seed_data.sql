@@ -128,3 +128,11 @@ WHERE NOT EXISTS (
     AND existing.domain_code = seeded.domain_code
     AND existing.template_id IS NULL
 );
+
+-- Seed: Match rules. Migration 000611 inserted LEGAL_ENTITY worded for pairs across
+-- types. Only records of the same type are compared. A rule a client renamed is left alone.
+UPDATE metadata_register.match_rules
+SET rule_name = 'Legal entity',
+    description = 'Exact legal and instrument keys, plus Jaro-Winkler, Levenshtein, and Jaccard on names, between records of the same type. A conflicting exact key rejects the pair.',
+    updated_at = NOW()
+WHERE rule_code = 'LEGAL_ENTITY' AND rule_name = 'Legal entity across types';
