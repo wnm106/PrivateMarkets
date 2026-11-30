@@ -1,0 +1,394 @@
+# Report builder: design plan
+
+Status: design agreed, 2026-11-30. The eight decisions are recorded under Decisions at the end. Phase 0 (the spike) is partly done; Phase 1 has not started.
+
+A report is a pixel-perfect document (Word, PDF), deck (PowerPoint) or workbook (Excel) that belongs to an entity type, is read against one record of that type, and is previewed as a live surface: every figure answers right-click, every worked-out figure shows its formula, and a formula edited in the preview recalculates the report at once. The same definition runs for one record (a preview) or for every record in a population (a batch), and each run is kept exactly as it was produced.
+
+## What we already have, and what this reuses
+
+| Need | Existing piece | How the report builder uses it |
+|---|---|---|
+| Read any layer of the entity tree from a record | `DataQuerySpec` in `packages/graphql/src/lib/data-query-engine.ts`: `start: CONTEXT`, `path` hops `UP`/`DOWN`, `recursive`, `lookups` (`iss.MOODYS_INDUSTRY_CODE`), metrics, `WEIGHTED_AVG`, run set-based in `reporting.grid` as the caller | The only way a report reads data. A report adds nested context (a repeat makes each row the new `CONTEXT`), nothing else |
+| Bi-temporal reads | As Of and Knowledge dates on every query | Every run records both, plus the exact knowledge instant |
+| A population of records | Certified population filters (`population-filters.ts`, `compliance.entity_matches_condition_set`) | The population a batch run covers |
+| Pinning what was signed off | `golden_master.certifications` (`docs/CERTIFICATION.md`) | A run can read at a certification's As Of and knowledge instant, and a template can require one before it publishes |
+| Right-click on values | `inspectAttribute` and `inspectDerived` on the surface host | Every bound value in the preview calls them; derived values pass their formula and inputs |
+| Formulas | `expression-library.ts` and its database catalog (`20261014132853_expression_function_library.sql`) | The report formula language extends this one evaluator. It is not a new one (`docs/GUARDRAILS.md`, one interpreter per concept) |
+| Comparison dates, measures, screens, scenarios | Narrative sections (`narrative-spec.ts`) | Same spec shapes for a report's prior-period columns and derived measures |
+| Written commentary | Narratives (`docs/NARRATIVES.md`) | A narrative section becomes a block type a report can place; the figure check and review still apply |
+| Charts at the size shown | `ChartFrame` in `@tapestrai/ui` (`docs/CHARTS.md`) | Charts are laid out in points at the frame's printed size, the same rule in a different unit |
+| Long-running work | Jobs and the worker (`docs/JOBS.md`), run-as the owner | `report.render` and `report.batch` job types |
+| Approvals and triggers | Workflows (`docs/WORKFLOWS.md`) | Review and sign-off of a run; "close certified, so run the quarterly pack" |
+| Restricted values | `restricted-values.ts`, `20261130120000_restricted_attributes.sql` | A restricted value is masked in the preview and in every output; it never reaches a file a session could not read |
+| Live Excel | `=TAP` and synced tables (`docs/EXCEL_ADDIN.md`) | An Excel output can carry `=TAP` formulas so the workbook stays live after it is sent |
+
+What we should not build on: the HTML dashboards' sandboxed frame (`DashboardFrame.tsx`, `frameRuntime.ts`). It has no access to the host, so a value inside one cannot answer right-click, and free HTML cannot be laid out the same way in Word or PowerPoint. Dashboards stay, and move onto the same bound blocks as reports. Existing ones keep working until each is rebuilt (see "Dashboards and reports" under Decisions).
+
+## The core idea: one layout, many writers
+
+Pixel-perfect across four formats fails if each format lays itself out. Word reflows text, PowerPoint does not, and a browser does neither the way the other two do. So the report builder lays the report out itself, once, and every output, including the preview, draws that one layout.
+
+```
+Report definition (template version)
+        |  bind: run every query for the subject at the run's dates
+        v
+Bound report (values, each with its source or formula)
+        |  calculate: formula graph, checks, overrides
+        v
+Calculated report
+        |  lay out: measure text with the template's fonts, paginate, split tables, repeat
+        v
+Laid-out report (pages > boxes, positions in points, every run of text broken into lines)
+        |
+        +--> Preview (React, SVG text placed by baseline, bindings live)
+        +--> PDF writer
+        +--> PowerPoint writer
+        +--> Word writer (fixed or flow mode)
+        +--> Excel writer (from the workbook model, not the page layout; see below)
+```
+
+The layout step is pure TypeScript with no React and no browser, in `packages/graphql/src/lib/report-engine/`. It lays a report out once, on the server, and the preview draws those same pages, so the page you preview is the page that prints. Text is measured with the template's own font files through `fontkit` (the shaping library `pdfkit` uses), not with the browser's text engine. Fonts are files stored with the theme and embedded in every output; nothing is fetched at render time, because a missing font silently changes every line break (we have already seen Inter fall back on the dev server).
+
+Why not lay out in headless Chromium and print? The Phase 0 spike measured both ([REPORT_BUILDER_SPIKE.md](REPORT_BUILDER_SPIKE.md), 2026-11-30). With our own layout, Word and PowerPoint drew every line where we broke it, with every baseline within 0.08pt of ours. Chromium laying out by itself broke up to 4.3% of lines differently, put page breaks in different rows, and cannot write "(continued)" into a repeated caption. The layout is our own. Three rules came out of the spike and are part of the design:
+
+- **Kerning and ligatures are off in every output**, and the engine measures without them. PowerPoint's defaults kern text of 12pt and larger unless the writer turns it off.
+- **Writers pass our line breaks and turn the application's own wrapping off.** Left to wrap by itself, PowerPoint re-broke 1.5% of lines.
+- **Each theme carries a baseline calibration for each application**, measured once by printing a calibration sheet through that application. Word puts the baseline at about 80% of an exact line height; PowerPoint varies by size and line height.
+
+The preview draws the layout as SVG text placed by its baseline, which printed identically to the PDF. Positioned HTML is up to 0.5pt off, because Chromium snaps line boxes to device pixels.
+
+### Three canvas kinds
+
+A template picks one. They are different because their outputs are different.
+
+| Canvas | Unit of layout | Primary output | Also exports to | Grows? |
+|---|---|---|---|---|
+| Document | Page (A4, Letter, legal, custom; portrait or landscape per section) | PDF, Word | PowerPoint not offered | Content flows to new pages |
+| Deck | Slide (16:9, 4:3, custom) | PowerPoint | PDF (one page per slide) | Never inside a slide; content that does not fit spills to a continuation slide or fails the check |
+| Workbook | Sheet of cells | Excel | PDF (each sheet's print area) | Rows grow; columns are fixed by the template |
+
+A template that wants both a deck and a workbook (a board deck with its backing data) is two templates in one package, run together, sharing one bound and calculated report. That keeps every figure identical in both files.
+
+## The report definition
+
+Stored as versioned JSON, validated by `report-engine` before it saves. A sketch:
+
+```ts
+interface ReportTemplate {
+  code: string;                       // QUARTERLY_FUND_PACK
+  name: string;
+  domainCode: string;                 // the entity type it belongs to: FUND
+  exposedDomains: string[];           // other types it can also run on, as narratives do
+  canvas: 'document' | 'deck' | 'workbook';
+  theme: string;                      // fonts, colors, logos, slide masters, page masters
+  parameters: ReportParameter[];      // period end, currency, share class...
+  dates: { asOf: 'PARAM' | 'CERTIFIED'; certificationProcess?: string };
+  queries: DataQuerySpec[];           // read from the subject (start: CONTEXT)
+  names: NamedFormula[];              // report-level formulas: NAV_CHANGE = NAV - prior.NAV
+  checks: Check[];                    // tie-outs: positions total = NAV on the statement
+  body: Band[];                       // the pages, slides or sheets, in order
+}
+
+type Band =
+  | { kind: 'page' | 'slide'; master: string; frames: Frame[] }         // fixed: one page or slide
+  | { kind: 'flow'; master: string; blocks: Block[] }                   // document only: blocks flow over pages
+  | { kind: 'repeat'; over: string; sort?: SortSpec; body: Band[] }     // once per row of a query
+  | { kind: 'when'; test: Expression; body: Band[] }                    // only if the test holds
+  | { kind: 'sheet'; name: string; grid: SheetGrid };                   // workbook only
+```
+
+A **frame** is a box at an exact position on a page or slide (points from the top left), holding one block. A **block** is one of: text (rich text with inline fields), field (one value), table, chart, image, narrative section, page reference, table of contents, spacer, page break.
+
+**Inline fields** are the Workiva idea that matters most. "Net asset value rose 4.2% to $412.3M" is text with two fields in it, not a sentence with numbers typed in. Each field is a binding (an attribute value or a formula), carries its format, and answers right-click like any other value.
+
+### Reaching any layer of the tree
+
+A query starts at the subject and walks the relationship graph with `path` and `lookups`, exactly as a narrative does today. Positions are read the way every client links them: a fund reaches its positions `UP` over `POSITION_FUND`, and a position looks its security and issuer `DOWN` (`docs/NARRATIVES.md`, the paragraph on how positions are read). The designer shows the relationship graph from the template's entity type as a tree, so a person picks "Fund > Positions > Security > Issuer > Moody's industry" instead of writing a path.
+
+Inside a `repeat`, each row becomes the subject for the queries in its body. A fund pack that repeats over the fund's deals runs the deal queries with `start: CONTEXT` at each deal. Repeats nest (fund > deals > tranches). The bind step collects every query a repeat needs and runs it once for all rows (one `reporting.grid` call per query, filtered to the row ids), not once per row. A report that reads 40 deals makes as many database calls as one that reads one deal.
+
+## Repeats and pagination
+
+| Case | How it is written | What the layout does |
+|---|---|---|
+| Three slides for every deal | `repeat` over the `deals` query, body of three `slide` bands | Three slides per deal, in the query's order, each with the deal as its subject |
+| A position table that spans pages for one fund and fits on one for another | A `table` block in a `flow` band | Rows are placed until the page's content area is full, then the table continues on the next page with its header repeated and "(continued)" in the caption |
+| The same table on a slide | A `table` in a frame with `overflow: 'continue'` | The slide is repeated with the next rows; the continuation slides share the slide's other frames or a lighter continuation master |
+| A table that must not split a group | `keepTogether: 'group'` on the group level | A group header and its rows move to the next page together; a group longer than a page splits with its header repeated |
+| Subtotals at a page break | `carry: 'forward'` | "Carried forward" at the foot of the page and "Brought forward" at the head of the next |
+| A cover, a landscape appendix | Bands with their own `master` | The page size, orientation, header and footer change at the band |
+| Page x of y, a table of contents, "see page 12" | `pageRef`, `toc` blocks | Laid out twice: the second pass fills page numbers once every page is placed. The table of contents reserves its own height first, so numbers never move |
+| Text that does not fit a fixed frame | `overflow: 'shrink'` with a minimum size, `'continue'`, or `'fail'` | Shrink lowers the font in steps to the minimum (never below 12px equivalent, the house rule), continue flows to a linked frame, fail marks the run. Nothing is ever clipped silently |
+| Orphans, widows, a heading left alone at a page foot | Defaults on every flow | A heading keeps with the next block; at least two lines of a paragraph on each side of a break |
+| A section only when it applies | `when` band | "Show the non-accrual page only if any position is on non-accrual" |
+| Footnotes | Footnote marks on fields or rows | Collected per page, numbered per page or per report as the theme says |
+
+An empty table is one line ("No positions on non-accrual at 30 September 2026"), the same rule surfaces follow; it is not a header over nothing.
+
+## The interactive preview
+
+The preview is a surface. It follows every surface rule in `AGENTS.md`: tabs published, values bound, acceptance measured.
+
+### What you can do in it
+
+- **Pick the subject.** A record picker scoped to the template's entity type, with As Of, Knowledge and the template's parameters. Changing any of them re-binds and re-lays out the report in place.
+- **Right-click any value.** A value read from an attribute opens its sources (`inspectAttribute`): which source won, its precedence, when it was known. A worked-out value opens how it is worked out (`inspectDerived`): the formula, each input with its own value, and the records behind an aggregate. Selecting an input opens its sources over that summary. This holds for every table cell, inline field, chart point, header and footer value.
+- **See and edit formulas.** Selecting a worked-out value shows its formula in a bar above the page, like a spreadsheet. Precedents and dependents are highlighted on the page. A person who can design the template edits the formula there; the report recalculates and re-lays out immediately, and the edit is a change to the draft template, not to the run.
+- **Drill down.** A total opens the rows behind it in the side rail; a row opens the record.
+- **Tie-outs.** Each `check` shows on the page beside the values it ties: a green tick when they agree, the difference when they do not. Checks are listed together in a Checks tab, failed first.
+- **Compare.** Pick an earlier run or an earlier As Of date; changed figures are marked on the page and listed with old and new values. Text changes show as a redline.
+- **Comment and review.** Comments anchor to a value, a block or a page, and carry through to the run's review.
+- **Override, with a reason.** A person overrides one value in this run only (decision 2). The override is listed, shown with a mark on the page, and kept in the run's audit trail. It never changes the source data.
+
+### Page layout of the builder
+
+Per `docs/NAVIGATION.md`: pick a thing in a tree, a view of it in tabs.
+
+- **Reports** page (`/reports`): tree on the left of entity type > template. The panel shows one template with tabs **Design**, **Data**, **Preview**, **Checks**, **Runs**.
+- **Design**: the canvas, with a tree of bands, pages and frames beside it (the band tree is the tree; there can be hundreds of frames). A property rail on the right that can be hidden.
+- **Data**: the template's queries, named formulas and parameters, each with a live result for the selected subject.
+- **Preview**: the laid-out report for the selected subject at the selected dates, interactive as above.
+- **Checks**: tie-outs and the run linter (below) for the selected subject.
+- **Runs**: finished runs, batch runs and their outputs, with who, when, dates and template version.
+- On a record's page, the existing Reports tab (`EntityReports.tsx`) lists report templates alongside dashboards and narratives, and opens the preview for that record.
+
+The selected template, subject, tab and selected frame are in the URL.
+
+### Publishing to the assistant
+
+The preview publishes every tab (`usePublishTabs`). Preview publishes the report's story, not its pages: each section's headline figures, the checks that fail, values that are stale or overridden. The tab builder is a plain function in `report-engine` with no React, registered as readable (`surface-reader.ts`), so `read_surface` can read a report for a record whose page is not open. A case goes in `apps/web/lib/chat-evals/surface-routing-cases.ts`.
+
+## The formula language
+
+Report formulas extend the expression library, so a function means the same thing in a calculated attribute, a data quality rule and a report.
+
+- **References**: an attribute of the subject (`NAV`), of a lookup (`iss.RATING`), a query column (`positions.MARKET_VALUE`), a named formula (`NAV_CHANGE`), a parameter (`@PERIOD_END`), a comparison (`prior.NAV`, `yearAgo.NAV`), a cell in a workbook (`Summary!C7`).
+- **Aggregates over a query**: `SUM(positions.MARKET_VALUE)`, `WAVG(positions.SPREAD, positions.MARKET_VALUE)`, `COUNT(positions WHERE NON_ACCRUAL)`, `TOPN(...)`, `SHARE(...)`.
+- **Graph**: the engine builds the dependency graph across the whole report, refuses cycles at save, and recalculates only what an edit touches. A missing input makes the result null and the field shows the template's "not available" text, counted on the Checks tab.
+- **Rounding**: values are rounded only for display, and a table can be set to "foot to the rounded total", which places the rounding difference on its largest row and lists that adjustment, so a printed column always adds up.
+
+Today there are several evaluators (`narrative-spec.ts`, `calc-engine.ts`, `statement-book.ts`, `dq-expression.ts`, `expression-library.ts`). Phase 1 makes `expression-library` the one the report builder calls and does not add another. Folding the others into it is a separate piece of work, noted here so it is not forgotten.
+
+## The four writers
+
+| Output | Library (all MIT) | How it is written | What a person can do with the file |
+|---|---|---|---|
+| PDF | `pdfkit` (with `fontkit`), `pdf-lib` (already a dependency) to merge, bookmark and encrypt | Every box drawn at its laid-out position; text placed line by line as broken by the layout; fonts embedded and subset | Read and print. Tagged PDF for accessibility; PDF/A-2b for archive when the theme asks for it |
+| PowerPoint | `pptxgenjs`, or direct OOXML where it falls short | Each slide on the theme's slide master; each frame a shape at its exact position; text as editable text boxes; charts as native PowerPoint charts with their data embedded, so they stay editable | Edit text, restyle a chart, present |
+| Word | `docx` | **Fixed** mode: each page its own section, frames as anchored text boxes and tables at exact positions, identical to the PDF. **Flow** mode: headings, paragraphs and tables in reading order with the theme's styles, so the person can edit and Word reflows; pagination then belongs to Word | Fixed: annotate, light edits. Flow: rewrite and extend |
+| Excel | `exceljs` | From the workbook model: sheets, styles, number formats, merged cells, freeze panes, outline groups, print areas, named ranges, native charts. Formulas are written as real Excel formulas with their calculated values cached, so the file opens with numbers and stays live. Bound values can be written as `=TAP(...)` so the add-in refreshes them | Recalculate, extend, refresh from Tapestry |
+
+The `xlsx` package at 0.18.5 that the import code uses is only for reading. It does not write styles, and that version has a published prototype-pollution advisory; the report writer does not use it.
+
+The PDF is the reference: every other output is checked against it (below).
+
+### Starting from a client's own files
+
+Most clients arrive with a PowerPoint master, a Word letterhead and an Excel model they already send. The theme imports them:
+
+- A `.potx` or `.pptx`: its slide masters and layouts become the theme's slide masters, with their placeholders as frames to bind.
+- A `.dotx` or `.docx`: its page size, margins, header, footer and styles become a page master and text styles.
+- An `.xlsx`: its sheets, styles and layout become a workbook grid, and a person marks the cells to bind.
+- Fonts that the files use are uploaded with the theme. A font the client cannot license to us is substituted and the substitution is shown on the Checks tab, because it changes line breaks.
+
+## Running reports
+
+### One record (preview and single runs)
+
+The preview is bound, calculated and laid out on the server, and the browser draws the pages it gets back. Laying out the 4-page investor report takes about 130 ms, so a designer's formula edit comes back in well under a second. The browser never measures text, so it needs no font files and cannot break a line differently. **Run** sends the same request to the worker (`report.render`), which produces the chosen outputs, stores them and records the run. A single run finishes in seconds; the browser follows its progress.
+
+### A population (batch runs)
+
+**Run for population** picks a population filter on the template's entity type (or all records of the type, or a hand-picked list). The worker:
+
+1. Resolves the population at the run's As Of and knowledge instant, and stores the member list with the run, so a batch is reproducible even if the filter later changes.
+2. Binds the whole population a slice at a time (one query per slice, about 50 records), not one record at a time. A 30,000-row import once restarted the hosted database; reads this wide need the same care, and each slice gets a case in `scripts/perf/cases.ts`.
+3. Lays out and writes each record's outputs concurrently (`WORKER_CONCURRENCY`), stores each as it finishes, and keeps going when one record fails. A failed record can be run again on its own.
+4. Produces, as the template asks: one file per record, one combined file (a book with a table of contents and a bookmark per record), and a zip.
+
+### Reproducibility
+
+A run stores: the template version, the engine version, the As Of date, the exact knowledge instant (or the certification it read at), the parameters, the population members, every bound and calculated value with its source reference (the run's figure ledger), every override with who and why, the check results, and the output files with their hashes. Re-opening a run shows those values, not today's. Re-rendering a run (to fix a typo in the theme, say) reads at the stored knowledge instant and compares the figures with the ledger; any that differ are listed, the same backstop certification uses.
+
+### Gating on certification and data quality
+
+- A template can require a certification (`dates.asOf: 'CERTIFIED'`, `certificationProcess: 'FUND_CLOSE'`). It then reads at the certified dates, and a record whose period is not certified is held with that reason instead of being run on uncertified numbers.
+- Before a run is final, a preflight lists bound values that are stale, come from a low-precedence source, fail a data quality rule, or have an open conflict. The template says which of these warn and which hold the run.
+
+## Review, approval and distribution
+
+- **Status**: Draft > In review > Approved > Distributed, with Reopened. Each step is recorded with who and when. An approved run is immutable; changing it means a new run that supersedes it.
+- **Workflow**: review and approval run through the workflow engine, so a quarterly pack can be a workflow step with assignees, due dates and reminders (`workflow.reviews_due`), and a trigger can start the batch when the close is certified.
+- **Sign-off by section**: a template can name an owner per section (performance, portfolio, compliance); the run is approved when every section is.
+- **Distribution**: to the investor portal (`/portal`), by email (`notify.deliver`), to a client's SFTP or document store. Recipients come from the subject's relationships (an investor's contacts) or a list on the template. Each recipient's file can be watermarked with their name.
+- **Bursting**: one investor statement per commitment, each to its own investor, is a population run whose subject is the commitment. The recipient is read from the subject, so one investor never receives another's file.
+- **Schedules**: a template can be put on a job schedule (quarterly, month-end plus five business days) or a workflow trigger.
+
+## Security
+
+- Every read runs as the caller, or in the worker as the run's owner (job run-as), so row-level security and tenancy apply to every query.
+- A run records the client it read. It refuses to run while its owner is in support mode on another client, unless the run says it is for that client. In the example reports, a support-mode session silently read the wrong client's records.
+- Every lookup a template uses returns the related record's id (`sec.entity_id`), so a value from a related record opens that record's sources. Records are never matched by name.
+- **Audience scope.** A report for an outside audience (an LP letter) can be marked so its queries may only reach records related to the subject, checked at save and at run. Otherwise a person who can see every fund could send one LP another LP's positions.
+- Restricted values are masked in the preview, the figure ledger and every file, unless the run's owner can read them and the template allows them in output. The assistant is never told them.
+- Output files sit in a private `reports` storage bucket under the client, reached by signed links that expire, the way documents are.
+- PDFs for outside audiences can be password protected and marked no-copy; every download is logged.
+
+## Formatting and locale
+
+- Number formats from the attribute, overridable per field: scale ($M, $K), decimals, negative style (parentheses, minus, red), percent and basis points, multiples.
+- Currency: the reporting currency is a parameter; values in another currency are converted at a named FX rate and date, and the rate used is footnoted automatically.
+- Dates and numbers by locale; labels in several languages with the template's text kept per language.
+- Automatic as-of and source footers ("Source: administrator NAV, as of 30 September 2026, known 14 October 2026").
+
+## Checking a run: the run linter
+
+The surface acceptance script measures a screen. The run linter measures a report, on every run, and its results are on the Checks tab and stored with the run:
+
+- Text shrunk below the template's minimum, or overflowing a frame with `overflow: 'fail'`.
+- A font substituted, or a glyph missing from the font.
+- A table split leaving a header alone, or a group split against `keepTogether`.
+- An empty page, an empty slide, a continuation slide with fewer than the minimum rows.
+- Images below print resolution at their printed size.
+- Values not available, overridden, stale or failing data quality.
+- Failed tie-outs.
+- **Output fidelity**: each output is rendered to images (PDF pages directly; PowerPoint and Word converted with LibreOffice in the worker) and compared with the PDF page by page. A difference above the threshold is listed with the page. This is the only way "pixel perfect" is measured rather than claimed.
+
+Templates also get golden-file tests in CI: a template rendered against seeded records and compared with stored page images.
+
+## The assistant and MCP
+
+- The preview publishes its tabs and is readable off its page (above).
+- MCP tools: `list_report_templates`, `get_report_template`, `preview_report` (bound and calculated figures for a record, no files), `run_report`, `list_report_runs`, `get_report_run` (figures, checks, links). Saving a template needs the designer role.
+- A narrative section placed in a report is written by the narrative engine with its verification, and its figures are checked against the report's own figure ledger as well.
+- Designing with the assistant: "Build a quarterly LP pack for this fund like last year's PDF" proposes a template (bands, queries, bindings) in the draft, which a person reviews in Design. The assistant never publishes a template.
+- Every page gets its guide in `app-guide.ts` (`docs/APP_GUIDE.md`); every MCP tool its description.
+
+## Data model
+
+New schema `reporting` (tables reached only through functions, as `docs` and `ops` are):
+
+| Table | Holds |
+|---|---|
+| `report_themes` | Fonts (as stored files), colors, logos, page masters, slide masters, text styles, imported source files |
+| `report_templates` | Code, name, entity type, exposed types, canvas, current draft and published version |
+| `report_template_versions` | The definition JSON per version, who saved it, a change note. Append-only |
+| `report_runs` | Template version, engine version, subject or population, dates, knowledge instant, certification id, parameters, status, owner, batch id |
+| `report_run_members` | For a batch: each record, its status, error, outputs |
+| `report_run_values` | The figure ledger: binding key, value, formatted value, source reference or formula and inputs |
+| `report_run_overrides` | Value, previous value, who, when, reason |
+| `report_run_checks` | Tie-outs, preflight and linter results |
+| `report_run_outputs` | Format, storage path, hash, size, page count |
+| `report_comments` | Anchored comments on a template or a run |
+| `report_distributions` | Recipient, channel, sent at, opened at |
+
+Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/GUARDRAILS.md`). No template, client or entity is named in code.
+
+## Code layout
+
+| Part | Where |
+|---|---|
+| Engine: definition types and validation, formulas, bindings, checks, interpreter, layout, typesetter, theme, formats | `packages/graphql/src/lib/report-engine/` (pure, tested). It sits beside the narrative spec, not in a package of its own, because the GraphQL package calls it and it uses the expression library that lives there |
+| Formula text | `packages/graphql/src/lib/expression-text.ts`: the one parser, shared with calculated attributes; report formulas turn on dotted names and comparisons |
+| Writers | `report-engine/pdf.ts` now; `pptx.ts`, `docx.ts`, `xlsx.ts` in their phases. Node only, imported by path |
+| Fonts | `report-engine/fonts-node.ts`: the house theme uses IBM Plex Sans (open licence), the app's own typeface |
+| Shipped templates | `report-engine/templates/*.json`: definitions are data; they reach the database as seed records |
+| Bind (queries for a subject or a slice of a population) | `packages/graphql/src/lib/report-bind.ts`, calling `data-query-engine` |
+| GraphQL | `packages/graphql/src/resolvers/reports.ts`, added to `typeDefs.ts` by hand (it is hand-edited) |
+| Jobs | `report.render`, `report.batch` in `job-types.ts` and the worker |
+| Preview canvas and designer | `apps/web/components/reports/` (`ReportCanvas`, `ReportDesigner`, `FormulaBar`, `ChecksPanel`) |
+| Pages | `apps/web/app/reports/` and the record page's Reports tab |
+| MCP tools | `packages/mcp-server/src/tools/report-tools.ts` |
+
+## Phases
+
+| Phase | Delivers | Done when |
+|---|---|---|
+| 0. Spikes (2 weeks) | Layout engine versus Chromium on three real client reports; fontkit measurement matching PowerPoint and Word line breaks; `pptxgenjs` and `docx` fixed-position fidelity; LibreOffice comparison in the worker | A written decision on the layout engine, with page-image diffs. **Partly done** ([REPORT_BUILDER_SPIKE.md](REPORT_BUILDER_SPIKE.md)). Done so far:<br>- The engine decision.<br>- Fixed-position fidelity.<br>- Three example templates run on hosted data: an IC deck for 12 deals, an investor report, and a schedule of investments, with every figure bound and an interactive preview.<br>- Calibration checked on reports it wasn't fitted to.<br><br>Still open: client fonts and font embedding, native tables and charts, Excel, Office for Mac, writing on a Linux worker, inline fields one by one, and formula editing in the preview |
+| 1. Document to PDF, interactive | The shared layer dashboards also use: definition, bind with nested repeats, bindings, the formula graph, checks. Then document layout with flowing tables and page masters, the PDF writer, a preview with right-click, a formula bar for designers and drill-down, and single runs stored with the figure ledger | A real quarterly fund report previews against any fund, every value answers right-click, and the PDF matches the preview |
+| 1b. Dashboards on the shared layer | Dashboards as surfaces built from the same queries, bindings and formulas, with scrolling sections, filters, sorting and drill; "Make a report from this dashboard" with its "Left out or changed" list; existing HTML dashboards rebuilt one at a time | A dashboard's every value answers right-click, and a report made from it shows the same figures |
+| 2. Decks | Slide canvas, continuation slides, slide master import, native charts, PowerPoint writer | "Three slides per deal" and a position table over continuation slides, matching the PDF |
+| 3. Population runs | Batch job, slices, books, zips, per-record retry, certification and preflight gating | A pack for every fund in a population, with perf cases and no hosted database strain |
+| 4. Workbooks | Workbook canvas, Excel writer with live formulas, `=TAP` option, sheet-per-row repeats | An Excel backing book whose formulas recalculate in Excel to the same figures |
+| 5. Word | Fixed and flow writers, letterhead import | A Word file matching the PDF (fixed) and one a person can edit (flow) |
+| 6. Review and distribution | Statuses, workflow steps, section sign-off, portal, email, bursting, watermarks, schedules | An LP statement run sent to each investor through the portal, approved first |
+| 7. Comparisons and overrides | Run-to-run compare and redline, overrides with audit, rounding to totals | Changes since last quarter shown on the page |
+
+### Phase 1 progress
+
+Branch `report-builder-phase1`, 2026-11-30.
+
+Done:
+- **The engine** in `packages/graphql/src/lib/report-engine/`: definitions as data, validated before they are saved; formulas through the shared parser and the expression library; bindings for every figure; checks; conditions and repeats with per-row queries; document layout with the rules from the examples; and the PDF writer.
+- **One parser** for calculated attributes and report formulas (`expression-text.ts`). The web editor now uses it, and its tests pass unchanged.
+- **The investor report as a definition** (`templates/FUND_INVESTOR_REPORT.json`), run on the hosted data the examples read. For Halyard Senior Credit Fund II and Meridian DL IV: Onshore LP, every figure matches the hand-written example template: 104 and 157 figures, none different. All three statements tie, and the sections a fund has no data for switch to their quiet lines on their own.
+- **Tests** for the parser and the engine (18).
+
+Next, in order:
+1. Bind on the server, as the caller. Run each query through `report_grid`, with per-row queries batched for all rows. Read every value's winning source through a database function rather than a table read; this needs a migration, applied only with your go-ahead.
+2. The `reporting` tables (templates, versions, runs, the figure ledger, outputs) and the shipped template as seed. This is a migration too.
+3. GraphQL: templates, a preview (bind, then lay out), and a run (store the run, its figures and the PDF).
+4. The Reports area and the record page's Reports tab. The preview draws SVG pages; right-click opens the app's own sources panel; designers get a formula bar.
+5. The house checklists: the page guide, every tab published and readable off its page, an eval case, the acceptance script at 1440x900 and 1920x1080, a perf case for the bind, and the guard.
+
+Each phase meets the house checklists before it is finished: tabs published and readable, guides written, acceptance run at 1440x900 and 1920x1080, `npm run guard`, `npm run perf -- --pending` for any database change.
+
+## Things not in the request that the plan includes
+
+Listed so they can be cut deliberately rather than missed:
+
+1. Run reproducibility: template version, engine version, knowledge instant and a figure ledger kept with every run.
+2. Certification gating, and reading at the certified instant.
+3. Data quality and staleness preflight before a run is final.
+4. Tie-outs between figures on different pages, shown on the page.
+5. Rounding that foots to the printed total.
+6. Template versioning, drafts and a change history.
+7. Review, section sign-off and approval through workflows.
+8. Distribution, bursting by recipient, watermarking, schedules and triggers.
+9. Audience scope so an outside report cannot reach unrelated records.
+10. Restricted value masking in every output.
+11. Client file import: PowerPoint masters, Word letterheads, Excel models, fonts.
+12. Fonts stored with the theme, and substitutions reported.
+13. Table of contents, page references, footnotes, carried-forward subtotals, orphans and widows.
+14. Currency conversion with the rate footnoted, locale formats, multi-language labels.
+15. Native, editable charts in PowerPoint and Excel.
+16. Live Excel through cached formulas and `=TAP`.
+17. Accessibility (tagged PDF, alt text) and PDF/A for archiving.
+18. A run linter and image comparison that measure pixel fidelity.
+19. Golden-file template tests in CI.
+20. Combined books with bookmarks, and zips for batches.
+21. Run-to-run comparison and redlines.
+22. Comments anchored to values.
+23. Assistant reading, running and drafting reports over MCP.
+24. Batch reads in slices, with perf cases, so a population run does not strain the hosted database.
+
+## Decisions
+
+Decided 2026-11-30.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Word: fixed layout, flow, or both | **Both, chosen per template; fixed first.** Fixed matches the PDF and is proven by the spike. Flow follows for documents people rewrite, such as IC memos |
+| 2 | Overrides in a run | **In the run only, with a reason.** An override is marked on the page and kept in the run's audit trail. It never changes the source data |
+| 3 | Excel | **Values with real Excel formulas between them; `=TAP` is optional per template.** The file works anywhere; a template that asks for it stays live through the add-in |
+| 4 | Dashboards | **Dashboards stay, and become first-class.** See "Dashboards and reports" below |
+| 5 | Where it lives | **A top-level Reports area, plus each record's Reports tab.** The area is a tree of entity type > template, with Design, Data, Preview, Checks and Runs tabs. The record tab previews and runs that record's templates |
+| 6 | Libraries | **Open source (MIT), revisited only on a specific gap** that cannot be closed, such as native charts or Excel-identical formulas |
+| 7 | Outside distribution | **Internal first.** The first release covers preview, runs, approval and download inside the platform. The portal, email and per-investor bursting come in Phase 6 |
+| 8 | Who edits formulas in the preview | **Template designers only.** Everyone sees every formula on right-click; an edit changes the draft template |
+
+### Dashboards and reports
+
+Dashboards are interactive. They answer right-click, scroll past any page, and have sections and behaviours that a page does not allow: filters, sorting, expanding a row, drilling into a total. A report is fixed pages. The two share everything except layout:
+
+| Shared by both | Dashboard only | Report only |
+|---|---|---|
+| Queries (DataQuerySpec from the subject, along the tree) | Scrolling sections and panels that grow with their content | Pages, slides and sheets at exact positions |
+| Bindings: every value opens its sources, every worked-out figure its formula | Filters, sorting, expand and drill, chosen live by the viewer | Pagination: continued tables, repeats per row, page masters |
+| One formula language (the expression library) and its dependency graph | Live reads at the viewer's As Of and Knowledge dates | Runs kept with their figure ledger, approvals and distribution |
+| Named formulas, checks and tie-outs | Responsive layout at any window width | Word, PowerPoint, Excel and PDF |
+| The right-click inspector, and publishing every tab to the assistant | | |
+
+**A dashboard is a starting point for a report.** "Make a report from this dashboard" copies its queries, named formulas, checks and blocks into a new draft template, and the designer lays them on pages. Anything with no meaning on paper goes into a "Left out or changed" list with the draft, never dropped quietly: a live filter becomes a parameter, an expandable row becomes a repeat or a detail table, and a scrolling list becomes a paginated table.
+
+**What this changes in the build.** Today's HTML dashboards run in a sandboxed frame, so their values cannot answer right-click. Dashboards therefore move onto the same host-rendered blocks as reports, as surfaces that follow the surface rules (tabs published, every value bound, acceptance measured). Existing HTML dashboards keep working until each is rebuilt, and none is removed without being rebuilt. The shared layer is built once, in Phase 1, so dashboards and reports never get separate binding or formula code (`docs/GUARDRAILS.md`, one interpreter per concept). Dashboards on it are their own phase (1b).
