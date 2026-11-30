@@ -8,6 +8,7 @@ import { Derived } from '@/components/detail/DerivedValue';
 import { DealActualReturns } from './DealActualReturns';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { trancheKey } from '@/lib/deal-tabs/cashflow';
 import { grossToNetBps, loadPerformance, performanceModel, performanceTab, type PerformanceBook, BRIDGE, PERFORMANCE_TAB, SOURCES, amountOf, leverage, millions, money, monthName, multiple, pct, points, rateLabel, type BookRow, type Tranche } from '@/lib/deal-tabs/performance';
 
 export { PERFORMANCE_TAB };
@@ -36,6 +37,9 @@ export function DealPerformance({
   const [error, setError] = useState<string | null>(null);
 
   const debt = useMemo(() => tranches.filter((tranche) => !tranche.equityLinked), [tranches]);
+  // Reload when the tranches or their securities change, not on every allocation edit.
+  const trancheIds = trancheKey(tranches);
+  const trancheList = useMemo(() => tranches.map((tranche) => ({ id: tranche.id, securityId: tranche.securityId })), [trancheIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The records load once per deal and dates. Holds come from the grid, so an
   // allocation edit reworks the figures below without reading again.
@@ -44,7 +48,7 @@ export function DealPerformance({
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const result = await loadPerformance(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    const result = await loadPerformance(pageRun(request.signal), { dealId, tranches: trancheList, asOfDate, knowledgeDate });
     if (!request.current(result) || 'aborted' in result) return;
     if ('error' in result) {
       setError(result.error);
@@ -53,7 +57,7 @@ export function DealPerformance({
     }
     setBook(result.value);
     setLoading(false);
-  }, [latest, asOfDate, dealId, knowledgeDate]);
+  }, [latest, asOfDate, dealId, knowledgeDate, trancheList]);
 
   useEffect(() => { void load(); }, [load]);
 

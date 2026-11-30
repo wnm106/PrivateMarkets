@@ -3,13 +3,17 @@
  * (DealServicing.tsx) and the assistant's surface reader. Server-safe.
  */
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
-import { addMonths, heldShare, projectSchedule, spreadFromPricing, type ScheduleDraw } from '@tapestrai/graphql/src/lib/servicing-schedule';
+import {
+  addMonths, EMPTY_RECORDS, positionSchedule, projectDealTranches, shownRate,
+  type DealCashflowRecords, type RateBuild, type TrancheProjection,
+} from '@tapestrai/graphql/src/lib/cashflow-engine';
+import { loadCashflowRecords } from './cashflow';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
 
 /** What the Servicing tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const SERVICING_TAB = {
   label: 'Servicing',
-  purpose: 'How the facility runs after close: terms and coupon, draws on the unfunded commitments, covenants and reporting due.',
+  purpose: 'How the facility runs after close: terms and coupon, the projected cash flows of our position, draws on the unfunded commitments, covenants and reporting due.',
 };
 
 export const COVENANT_TESTS = `
@@ -107,11 +111,8 @@ export interface Report {
   due: string;
 }
 
+/** The deal's servicing status. Rate and principal terms are read by the cashflow engine from the tranche records. */
 export interface Terms {
-  indexRate: number;
-  undrawnFeeRate: number;
-  pikRate: number;
-  amortizationRate: number;
   rating: string;
   mark: number;
   markDate: string;
@@ -119,9 +120,6 @@ export interface Terms {
 
 export const BOOK = `
   query ServicingBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    draws: entities(filter: { domainCode: "AMORTIZATION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes parentRelationships { parentEntityId relationshipCode } } }
-    }
     covenants: entities(filter: { domainCode: "DEAL_COVENANT", isActive: true, hasChild: { entityId: $dealId, relationshipCode: "COVENANT_DEAL" } }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
     }
@@ -209,32 +207,31 @@ export function held(rows: BookRow[], trancheId: string): number {
 
 export interface ServicingLoad {
   terms: Terms;
-  drawNodes: Node[];
+  /** What the cashflow engine projects the tranches from. */
+  records: DealCashflowRecords;
   covenants: Covenant[];
   reports: Report[];
 }
 
-/** The deal's servicing terms, scheduled draws, covenants and reporting dates. */
-export async function loadServicing(run: Run, input: { dealId: string } & DealDates): Promise<Loaded<ServicingLoad>> {
+/** The deal's servicing status, the tranches' cashflow records, covenants and reporting dates. */
+export async function loadServicing(run: Run, input: { dealId: string; tranches: Array<{ id: string; securityId?: string | null }> } & DealDates): Promise<Loaded<ServicingLoad>> {
   const { dealId } = input;
-  const result = await run<{
-    draws: { edges: Array<{ node: Node }> };
-    covenants: { edges: Array<{ node: Node }> };
-    reports: { edges: Array<{ node: Node }> };
-    deal: { attributes: Record<string, unknown> } | null;
-  }>(BOOK, { dealId, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate });
+  const [result, records] = await Promise.all([
+    run<{
+      covenants: { edges: Array<{ node: Node }> };
+      reports: { edges: Array<{ node: Node }> };
+      deal: { attributes: Record<string, unknown> } | null;
+    }>(BOOK, { dealId, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+    loadCashflowRecords(run, { dealId, tranches: input.tranches, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+  ]);
+  if (!('value' in records)) return records;
   return outcome(result, () => {
     const attributes = result.data?.deal?.attributes || {};
     const terms: Terms = {
-      indexRate: rateOf(attributes.SERVICING_INDEX_RATE),
-      undrawnFeeRate: rateOf(attributes.SERVICING_UNDRAWN_FEE_PCT),
-      pikRate: rateOf(attributes.SERVICING_PIK_RATE),
-      amortizationRate: rateOf(attributes.SERVICING_AMORTIZATION_PCT),
       rating: text(attributes.SERVICING_RATING),
       mark: amountOf(attributes.SERVICING_MARK),
       markDate: text(attributes.SERVICING_MARK_DATE).slice(0, 10),
     };
-    const drawNodes = (result.data?.draws.edges || []).map((edge) => edge.node);
     // Only this deal's covenants and reports: the query reads the ones linked to it.
     const covenants = (result.data?.covenants.edges || [])
       .map((edge) => edge.node)
@@ -257,7 +254,7 @@ export async function loadServicing(run: Run, input: { dealId: string } & DealDa
         due: text(node.attributes.REPORT_DUE_DATE).slice(0, 10),
       }))
       .sort((a, b) => a.due.localeCompare(b.due));
-    return { terms, drawNodes, covenants, reports };
+    return { terms, records: records.value, covenants, reports };
   });
 }
 
@@ -269,29 +266,39 @@ export async function loadCovenantReadings(run: Run, input: { dealId: string; as
   return next;
 }
 
-/** What the tab draws: our draws, the payment schedule and each fund's funded and unfunded hold, for the tranches picked. */
+/** One tranche's rate on a date: the projected period that date falls in, or the first. */
+export function rateOn(projection: TrancheProjection, date: string): RateBuild | null {
+  const periods = projection.projection?.periods || [];
+  return (periods.find((period) => period.start <= date && date < period.end) || periods[0])?.rate ?? null;
+}
+
+/** What the tab draws: our draws, the projected schedule and each fund's funded and unfunded hold, for the tranches picked. */
 export function servicingView(input: {
-  drawNodes: Node[]; terms: Terms | null; tranches: Tranche[]; rows: BookRow[];
+  records: DealCashflowRecords | null; terms: Terms | null; tranches: Tranche[]; rows: BookRow[];
   closeDate?: string | null; asOfDate: string; stage?: string | null; trancheId: string;
 }) {
-  const { drawNodes, terms, tranches, rows, closeDate, asOfDate, stage, trancheId } = input;
-  // Our share of each draw comes from the grid, so an allocation edit reworks
-  // it here without reading the records again.
+  const { terms, tranches, rows, closeDate, asOfDate, stage, trancheId } = input;
+  const records = input.records || EMPTY_RECORDS;
+  const debt = tranches.filter((tranche) => !tranche.equityLinked);
+  // The engine projects each facility; our share comes from the grid, so an allocation edit
+  // reworks it here without reading the records again.
+  const projections = projectDealTranches({ closeDate, tranches: debt, held: (id) => held(rows, id), records });
+  const shareOf = new Map(projections.map((row) => [row.tranche.id, row.share]));
+
   const draws = (() => {
-    const trancheBySecurity = new Map(tranches.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-    return drawNodes
+    const trancheBySecurity = new Map(debt.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
+    return records.schedule
       .filter((node) => DRAW_TYPES.has(text(node.attributes.AMORT_TYPE)))
       .map((node): DrawRow | null => {
-        const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId;
-        const tranche = securityId ? trancheBySecurity.get(securityId) : undefined;
+        const tranche = node.parentId ? trancheBySecurity.get(node.parentId) : undefined;
         if (!tranche) return null;
         const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
         return {
           id: node.id,
           date: text(node.attributes.AMORT_DATE).slice(0, 10),
-          purpose: node.entityName,
+          purpose: node.name || 'Draw',
           amount: facility,
-          share: heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)),
+          share: facility * (shareOf.get(tranche.id) || 0),
           status: text(node.attributes.AMORT_STATUS) || 'PROJECTED',
           trancheId: tranche.id,
           trancheName: tranche.name,
@@ -301,45 +308,40 @@ export function servicingView(input: {
       .sort((a, b) => a.date.localeCompare(b.date));
   })();
 
-
-  const debt = tranches.filter((tranche) => !tranche.equityLinked);
   const selected = trancheId === 'ALL' ? debt : debt.filter((tranche) => tranche.id === trancheId);
+  const picked = projections.filter((row) => selected.some((tranche) => tranche.id === row.tranche.id));
   const fundedTranches = selected.filter((tranche) => !tranche.unfunded);
   const unfundedTranches = selected.filter((tranche) => tranche.unfunded);
   const initialFunded = fundedTranches.reduce((sum, tranche) => sum + held(rows, tranche.id), 0);
   const initialUnfunded = unfundedTranches.reduce((sum, tranche) => sum + held(rows, tranche.id), 0);
-  const spread = spreadFromPricing((fundedTranches[0] || selected[0])?.pricing);
-  const sizedDraws = draws.map((draw) => ({
-    ...draw,
-    our: draw.share,
-  }));
-  const viewDraws: ScheduleDraw[] = sizedDraws
-    .filter((draw) => !draw.trancheId || selected.some((tranche) => tranche.id === draw.trancheId))
-    .map((draw) => ({ date: draw.date, amount: draw.our, trancheId: draw.trancheId || '' }));
-
-  const schedule = (() => {
-    if (!closeDate || !terms) return null;
-    return projectSchedule({
-      closeDate,
-      asOfDate,
-      funded: stage === 'CLOSED',
-      indexRate: terms.indexRate,
-      spread,
-      undrawnFeeRate: terms.undrawnFeeRate,
-      pikRate: terms.pikRate,
-      amortizationRate: terms.amortizationRate,
-      initialFunded,
-      initialUnfunded,
-      amortizeDraws: fundedTranches.length === 0 && unfundedTranches.length > 0,
-      draws: viewDraws,
-    });
-  })();
+  const sizedDraws = draws.map((draw) => ({ ...draw, our: draw.share }));
 
   const live = stage === 'CLOSED';
+  const schedule = positionSchedule(picked, { closeDate, asOfDate, funded: live });
+
+  // Today's rate on the funded debt, weighted by our hold: index (after floor or cap) plus spread.
+  const rateDate = closeDate && closeDate > asOfDate ? closeDate : asOfDate;
+  const fundedRates = projections
+    .filter((row) => !row.tranche.unfunded && row.held > 0)
+    .map((row) => ({ name: row.tranche.name, held: row.held, build: rateOn(row, rateDate) }))
+    .filter((row): row is { name: string; held: number; build: RateBuild } => Boolean(row.build));
+  const fundedWeight = fundedRates.reduce((sum, row) => sum + row.held, 0);
+  const weighted = (pick: (build: RateBuild) => number) => (fundedWeight ? fundedRates.reduce((sum, row) => sum + pick(row.build) * row.held, 0) / fundedWeight : 0);
+  const coupon = weighted((build) => build.allIn);
+  const indexRate = weighted((build) => shownRate(build).index);
+  const spread = weighted((build) => shownRate(build).spread);
+  // Each assumption once, with the tranches it applies to; "all tranches" when it applies to every one.
+  const byLine = new Map<string, string[]>();
+  for (const row of picked) {
+    for (const line of row.projection?.assumptions || []) byLine.set(line, [...(byLine.get(line) || []), row.tranche.name]);
+  }
+  const assumptions = [...byLine].map(([line, names]) => (picked.length > 1 && names.length < picked.length ? `${names.join(', ')}: ${line}` : line));
+  const failedChecks = picked.flatMap((row) => (row.projection?.checks || []).filter((check) => !check.ok).map((check) => `${row.tranche.name}: ${check.name}. ${check.detail}`));
+  const showPik = Boolean(schedule?.months.some((month) => month.pikRate > 0));
+
   const fundCount = rows.filter((row) => row.level === 'PORTFOLIO' && debt.some((tranche) => !tranche.unfunded && (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0) > 0)).length;
   const drawnToDate = sizedDraws.filter((draw) => draw.date && draw.date <= asOfDate).reduce((sum, draw) => sum + draw.our, 0);
   const nextPayment = schedule?.payments.find((payment) => payment.date >= asOfDate) || schedule?.payments[0];
-  const coupon = (terms?.indexRate || 0) + spread;
   const horizon = closeDate ? addMonths(closeDate, 12) : '';
   const drawsInView = sizedDraws.filter((draw) => draw.date && horizon && draw.date <= horizon);
   const usage = rows
@@ -352,7 +354,21 @@ export function servicingView(input: {
       return { id: row.fundId, name: row.fundName, funded, unfunded, upcoming, remaining: Math.max(0, unfunded - upcoming) };
     })
     .filter((row) => row.funded > 0 || row.unfunded > 0);
-  return { draws, debt, selected, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, sizedDraws, viewDraws, schedule, live, fundCount, drawnToDate, nextPayment, coupon, horizon, drawsInView, usage };
+  return {
+    draws, debt, selected, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, indexRate, sizedDraws,
+    projections, picked, schedule, live, fundCount, drawnToDate, nextPayment, coupon, fundedRates, rateDate, horizon, drawsInView,
+    usage, assumptions, failedChecks, showPik, terms,
+  };
+}
+
+/** The rate build in words, for right-click and the assistant. */
+export function rateWords(build: RateBuild): string {
+  if (build.kind === 'FIXED') return `Fixed ${percent(build.allIn)}`;
+  const from = build.indexFrom === 'CURVE' ? 'forward curve' : build.indexFrom === 'FIXING' ? 'contract fixing' : build.indexFrom === 'FLAT' ? 'flat index rate' : 'no index';
+  const floor = build.floor != null ? `, floor ${percent(build.floor)}${build.floorBound ? ' (binding)' : ''}` : '';
+  const cap = build.cap != null ? `, cap ${percent(build.cap)}${build.capBound ? ' (binding)' : ''}` : '';
+  const adjustment = build.adjustment ? ` + adjustment ${percent(build.adjustment)}` : '';
+  return `Index ${percent(build.index ?? 0)} (${from})${floor}${cap}${adjustment} + spread ${percent(build.spread)} = ${percent(build.allIn)}`;
 }
 
 export type ServicingView = ReturnType<typeof servicingView>;
@@ -362,15 +378,31 @@ export function servicingTab(input: {
   view: ServicingView; terms: Terms | null; covenants: Covenant[]; readings: Record<string, CovenantReading>; reports: Report[];
 }): SurfaceTab {
   const { terms, covenants, readings, reports } = input;
-  const { coupon, drawnToDate, nextPayment, usage, sizedDraws } = input.view;
+  const { coupon, indexRate, spread, fundedRates, drawnToDate, nextPayment, usage, sizedDraws, schedule, assumptions, failedChecks, picked } = input.view;
   return {
   ...SERVICING_TAB,
-  howToRead: "Pro forma until the deal funds. funds shows funded and unfunded commitments per fund. draws are scheduled or actual, by status. covenants: calculated is the value under the deal's own definition, certificate is the borrower's reported figure, house is the same borrower under the house standard; status is Pass, Watch (inside a 10% cushion) or Breach.",
+  howToRead: "Pro forma until the deal funds. Cash flows are projected by the cashflow engine from each tranche's own terms: interest contracts first, then the security, then the tranche pricing, then the deal's servicing fields. coupon is the funded debt's cash rate today, weighted by our hold: the index (forward curve, a contract fixing, or the deal's flat index rate) after any floor or cap, plus the spread; a fixed coupon shows as spread over a zero index. assumptions lists every term the projection had to assume. payments are our share by payment date, through 25 months from close. funds shows funded and unfunded commitments per fund. draws are scheduled or actual, by status. covenants: calculated is the value under the deal's own definition, certificate is the borrower's reported figure, house is the same borrower under the house standard; status is Pass, Watch (inside a 10% cushion) or Breach.",
   data: {
     terms,
     coupon,
+    indexRate,
+    spread,
+    rates: fundedRates.map((row) => ({ tranche: row.name, held: row.held, rate: rateWords(row.build) })),
+    tranches: picked.map((row) => ({
+      tranche: row.tranche.name,
+      share: row.share,
+      maturity: row.terms?.maturityDate ?? null,
+      frequency: row.terms?.frequency ?? null,
+      dayCount: row.terms?.dayCount ?? null,
+      amortization: row.terms?.amortization.method ?? null,
+    })),
+    assumptions,
+    failedChecks,
     drawnToDate,
     nextPayment: nextPayment ? { date: nextPayment.date, total: nextPayment.total, interest: nextPayment.interest } : null,
+    payments: (schedule?.payments || []).slice(0, 12).map((payment) => ({
+      date: payment.date, interest: payment.interest, fees: payment.fees, amortization: payment.amortization, pik: payment.pik, projected: payment.projected,
+    })),
     funds: usage,
     draws: sizedDraws.slice(0, 24).map((draw) => ({
       date: draw.date,
