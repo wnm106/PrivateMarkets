@@ -32,13 +32,26 @@ export interface AttributeInspectTarget {
   onChanged?: () => void;
 }
 
+/** One record or part behind a worked-out figure. */
+export interface DerivedInspectRow {
+  label: string;
+  sub?: string;
+  value: string;
+  /** The attribute the value comes from: selecting it opens its sources. */
+  source?: AttributeInspectTarget;
+  /** How the value is worked out, when it is itself derived: selecting it opens that over this one. */
+  how?: () => DerivedInspectTarget;
+}
+
 /** A figure worked out from other values: how, and the records behind it. */
 export interface DerivedInspectTarget {
   title: string;
   value?: string;
   formula: string;
-  rows?: Array<{ label: string; sub?: string; value: string; source?: AttributeInspectTarget }>;
+  rows?: DerivedInspectRow[];
   more?: number;
+  /** Reads the records behind the figure when they were not loaded with it. */
+  load?: () => Promise<{ rows: DerivedInspectRow[]; more?: number }>;
 }
 
 /** What the assistant's sources panel is showing. Add a kind here when another action should fill it. */
@@ -189,7 +202,11 @@ export function AttributeInspectPanel() {
             <AttributeInspectBody key={`${view.target.entityId}:${view.target.attributeCode}:${view.target.asOfDate || ''}:${view.target.knowledgeDate || ''}`} target={view.target} />
           )}
           {view?.kind === 'derived' && (
-            <DerivedInspectBody derivation={view.derivation} onOpen={(target) => push({ kind: 'attribute', target })} />
+            <DerivedInspectBody
+              derivation={view.derivation}
+              onOpen={(target) => push({ kind: 'attribute', target })}
+              onOpenDerived={(derivation) => push({ kind: 'derived', derivation })}
+            />
           )}
         </div>
       </div>
@@ -197,18 +214,43 @@ export function AttributeInspectPanel() {
   );
 }
 
-/** How a figure is worked out, and the records behind it. A record's value opens its sources over this summary. */
-function DerivedInspectBody({ derivation, onOpen }: { derivation: DerivedInspectTarget; onOpen: (target: AttributeInspectTarget) => void }) {
-  const rows = derivation.rows || [];
+/**
+ * How a figure is worked out, and the records behind it. A record's value opens its sources over this
+ * summary, and a value that is itself worked out opens how, over it. Records read on demand load here.
+ */
+function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
+  derivation: DerivedInspectTarget;
+  onOpen: (target: AttributeInspectTarget) => void;
+  onOpenDerived: (derivation: DerivedInspectTarget) => void;
+}) {
+  const [loaded, setLoaded] = useState<{ for: DerivedInspectTarget; rows: DerivedInspectRow[]; more?: number; error?: string } | null>(null);
+  useEffect(() => {
+    if (!derivation.load) return undefined;
+    let cancelled = false;
+    derivation.load().then((result) => {
+      if (!cancelled) setLoaded({ for: derivation, ...result });
+    }).catch((error: unknown) => {
+      if (!cancelled) setLoaded({ for: derivation, rows: [], error: error instanceof Error ? error.message : 'Could not read the records.' });
+    });
+    return () => { cancelled = true; };
+  }, [derivation]);
+  const read = loaded && loaded.for === derivation ? loaded : null;
+  const rows = (derivation.load ? read?.rows : derivation.rows) || [];
+  const more = derivation.load ? read?.more : derivation.more;
   return (
     <div className="derived-inspect">
       <p className="derived-inspect-formula">{derivation.formula}</p>
+      {derivation.load && !read && <p className="derived-inspect-note">Reading the records…</p>}
+      {read?.error && <p className="derived-inspect-note">{read.error}</p>}
       {rows.length > 0 && (
         <table className="derived-inspect-rows">
           <tbody>
             {rows.map((row, i) => {
               const source = row.source;
-              const openSource = source ? () => onOpen({ ...source, value: source.value ?? row.value }) : undefined;
+              const how = row.how;
+              const openRow = source
+                ? () => onOpen({ ...source, value: source.value ?? row.value })
+                : how ? () => onOpenDerived(how()) : undefined;
               return (
                 <tr key={`${row.label}-${i}`}>
                   <td>
@@ -216,13 +258,13 @@ function DerivedInspectBody({ derivation, onOpen }: { derivation: DerivedInspect
                     {row.sub ? <small>{row.sub}</small> : null}
                   </td>
                   <td>
-                    {openSource ? (
+                    {openRow ? (
                       <button
                         type="button"
                         className="derived-inspect-link"
-                        title={`${source!.attributeName}: open its sources`}
-                        onClick={openSource}
-                        onContextMenu={(event) => { event.preventDefault(); openSource(); }}
+                        title={source ? `${source.attributeName}: open its sources` : `${row.label}: see how it is worked out`}
+                        onClick={openRow}
+                        onContextMenu={(event) => { event.preventDefault(); openRow(); }}
                       >
                         {row.value}
                       </button>
@@ -234,8 +276,8 @@ function DerivedInspectBody({ derivation, onOpen }: { derivation: DerivedInspect
           </tbody>
         </table>
       )}
-      {derivation.more ? <p className="derived-inspect-note">and {derivation.more} more</p> : null}
-      {rows.some((row) => row.source) && <p className="derived-inspect-note">Select a figure to see its sources. Closing it brings you back here.</p>}
+      {more ? <p className="derived-inspect-note">and {more.toLocaleString()} more</p> : null}
+      {rows.some((row) => row.source || row.how) && <p className="derived-inspect-note">Select a figure to see its sources or how it is worked out. Closing it brings you back here.</p>}
     </div>
   );
 }

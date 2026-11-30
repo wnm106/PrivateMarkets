@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InspectValue, type AttrBind } from './InspectValue';
-import { useAttributeInspect, type DerivedInspectTarget } from './AttributeInspect';
+import { useAttributeInspect, type DerivedInspectRow, type DerivedInspectTarget } from './AttributeInspect';
 
 /** How a figure with no attribute of its own is worked out, and the records behind it. */
 export interface Derivation {
@@ -117,26 +117,38 @@ export function DerivationLayer({ children }: { children: ReactNode }) {
   );
 }
 
-/** The derivation as the sources panel takes it: each bound row opens its attribute's sources. */
+/** A row as the sources panel takes it: a bound row opens its attribute's sources, a derived one how it is worked out. */
+function toPanelRow(row: DerivationRow): DerivedInspectRow {
+  const how = row.how;
+  return {
+    label: row.label,
+    sub: row.sub,
+    value: row.value,
+    source: row.bind ? {
+      entityId: row.bind.entityId,
+      entityName: row.bind.entityName,
+      domainCode: row.bind.domainCode,
+      attributeCode: row.bind.code,
+      attributeName: row.bind.name,
+      value: row.value,
+    } : undefined,
+    how: !row.bind && how ? () => toPanel(how()) : undefined,
+  };
+}
+
+/** The derivation as the sources panel takes it, with records read on demand read there. */
 function toPanel(how: Derivation): DerivedInspectTarget {
+  const load = how.load;
   return {
     title: how.title,
     value: how.value,
     formula: how.formula,
     more: how.more,
-    rows: how.rows?.map((row) => ({
-      label: row.label,
-      sub: row.sub,
-      value: row.value,
-      source: row.bind ? {
-        entityId: row.bind.entityId,
-        entityName: row.bind.entityName,
-        domainCode: row.bind.domainCode,
-        attributeCode: row.bind.code,
-        attributeName: row.bind.name,
-        value: row.value,
-      } : undefined,
-    })),
+    rows: how.rows?.map(toPanelRow),
+    load: load ? async () => {
+      const result = await load();
+      return { rows: result.rows.map(toPanelRow), more: result.more };
+    } : undefined,
   };
 }
 
