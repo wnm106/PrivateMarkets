@@ -1,6 +1,6 @@
 /** Projected gross and net returns on our allocated debt position. Amounts are dollars. Rates are decimals. */
 
-import { projectSchedule, type ScheduleDraw } from './servicing-schedule';
+import { positionSchedule, type ScheduleMonth, type TrancheProjection } from './cashflow-engine';
 
 export interface PerformanceTranche {
   id: string;
@@ -8,8 +8,11 @@ export interface PerformanceTranche {
   unfunded: boolean;
   /** Our par commitment. */
   hold: number;
+  /** Cash coupon and spread in the first full month, from the engine's rate build. */
+  coupon: number;
   spread: number;
-  draws: ScheduleDraw[];
+  /** Our share of the tranche's projected months, from close through the hold. */
+  months: ScheduleMonth[];
 }
 
 export interface PerformanceFees {
@@ -30,11 +33,6 @@ export interface PerformanceInput {
   oid: number;
   /** Exit mark as a fraction of par, such as 0.998. */
   mark: number;
-  indexRate: number;
-  undrawnFeeRate: number;
-  pikRate: number;
-  /** Quarterly principal, as a fraction of original funded par. */
-  amortizationRate: number;
   seniorLeverage: number | null;
   totalLeverage: number | null;
   fees: PerformanceFees;
@@ -145,22 +143,35 @@ function add(left: number[], right: number[]): number[] {
   return Array.from({ length: count }, (_, index) => (left[index] || 0) + (right[index] || 0));
 }
 
-function runTranche(input: PerformanceInput, tranche: PerformanceTranche, months: number): TrancheRun {
-  const schedule = projectSchedule({
-    closeDate: input.closeDate,
-    asOfDate: input.asOfDate,
-    funded: input.closed,
-    indexRate: input.indexRate,
-    spread: tranche.spread,
-    undrawnFeeRate: tranche.unfunded ? input.undrawnFeeRate : 0,
-    pikRate: input.pikRate,
-    amortizationRate: input.amortizationRate,
-    initialFunded: tranche.unfunded ? 0 : tranche.hold,
-    initialUnfunded: tranche.unfunded ? tranche.hold : 0,
-    amortizeDraws: tranche.unfunded,
-    draws: tranche.draws,
-    months,
+/** Months the model runs: close plus the hold, in whole months. */
+export function holdMonths(holdYears: number): number {
+  return Math.max(1, Math.round((holdYears > 0 ? holdYears : 3) * 12)) + 1;
+}
+
+/** Each tranche we hold, as the model reads it: the engine's projection at our share, through the hold. */
+export function performanceTranches(
+  projections: TrancheProjection[],
+  input: { closeDate: string; asOfDate: string; closed: boolean; holdYears: number },
+): PerformanceTranche[] {
+  const months = holdMonths(input.holdYears);
+  return projections.map((row) => {
+    const schedule = positionSchedule([row], { closeDate: input.closeDate, asOfDate: input.asOfDate, funded: input.closed, months });
+    const list = schedule?.months || [];
+    const first = list[1] || list[0];
+    return {
+      id: row.tranche.id,
+      name: row.tranche.name,
+      unfunded: row.tranche.unfunded,
+      hold: row.held,
+      coupon: first?.coupon ?? 0,
+      spread: first?.spread ?? 0,
+      months: list,
+    };
   });
+}
+
+function runTranche(input: PerformanceInput, tranche: PerformanceTranche): TrancheRun {
+  const schedule = { months: tranche.months };
   const cash: number[] = [];
   const dates: string[] = [];
   const incomeMonth: number[] = [];
@@ -194,7 +205,7 @@ function runTranche(input: PerformanceInput, tranche: PerformanceTranche, months
   }
   return {
     tranche,
-    coupon: input.indexRate + tranche.spread,
+    coupon: tranche.coupon,
     cash,
     dates,
     incomeMonth,
@@ -211,10 +222,10 @@ function runTranche(input: PerformanceInput, tranche: PerformanceTranche, months
 }
 
 export function projectPerformance(input: PerformanceInput): PerformanceCase | null {
-  const live = input.tranches.filter((tranche) => tranche.hold > 1);
+  const live = input.tranches.filter((tranche) => tranche.hold > 1 && tranche.months.length > 0);
   if (!input.closeDate || live.length === 0) return null;
-  const months = Math.max(1, Math.round((input.holdYears > 0 ? input.holdYears : 3) * 12)) + 1;
-  const runs = live.map((tranche) => runTranche(input, tranche, months));
+  const months = holdMonths(input.holdYears);
+  const runs = live.map((tranche) => runTranche(input, tranche));
   const dates = runs[0]?.dates || [];
   const cash = runs.reduce((sum, run) => add(sum, run.cash), [] as number[]);
   const incomeMonth = runs.reduce((sum, run) => add(sum, run.incomeMonth), [] as number[]);

@@ -8,9 +8,10 @@ import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
-import { type ScheduleMonth } from '@/lib/servicing-schedule';
+import { type DealCashflowRecords, type ScheduleMonth } from '@tapestrai/graphql/src/lib/cashflow-engine';
+import { trancheKey } from '@/lib/deal-tabs/cashflow';
 import { useLatestRequest } from '@/lib/use-latest-request';
-import { loadCovenantReadings, loadServicing, servicingTab, servicingView, DRAW_STATUS, RATING, SERVICING_TAB, covenantStatus, cushion, formatDay, millions, multiple, percent, plainMillions, thousands, type BookRow, type Covenant, type CovenantReading, type Node, type Report, type Terms, type Tranche } from '@/lib/deal-tabs/servicing';
+import { loadCovenantReadings, loadServicing, rateWords, servicingTab, servicingView, DRAW_STATUS, RATING, SERVICING_TAB, covenantStatus, cushion, formatDay, millions, multiple, percent, plainMillions, thousands, type BookRow, type Covenant, type CovenantReading, type Report, type Terms, type Tranche } from '@/lib/deal-tabs/servicing';
 
 export { SERVICING_TAB };
 
@@ -29,7 +30,7 @@ export function DealServicing({
 }) {
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
-  const [drawNodes, setDrawNodes] = useState<Node[]>([]);
+  const [records, setRecords] = useState<DealCashflowRecords | null>(null);
   const [covenants, setCovenants] = useState<Covenant[]>([]);
   const [readings, setReadings] = useState<Record<string, CovenantReading>>({});
   const [reports, setReports] = useState<Report[]>([]);
@@ -38,12 +39,15 @@ export function DealServicing({
   const [error, setError] = useState<string | null>(null);
   const [trancheId, setTrancheId] = useState('ALL');
 
+  // Reload when the tranches or their securities change, not on every allocation edit.
+  const trancheIds = trancheKey(tranches);
+  const trancheList = useMemo(() => tranches.map((tranche) => ({ id: tranche.id, securityId: tranche.securityId })), [trancheIds]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useLatestRequest();
   const load = useCallback(async () => {
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const result = await loadServicing(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    const result = await loadServicing(pageRun(request.signal), { dealId, tranches: trancheList, asOfDate, knowledgeDate });
     if (!request.current(result) || 'aborted' in result) return;
     if ('error' in result) {
       setError(result.error);
@@ -51,11 +55,11 @@ export function DealServicing({
       return;
     }
     setTerms(result.value.terms);
-    setDrawNodes(result.value.drawNodes);
+    setRecords(result.value.records);
     setCovenants(result.value.covenants);
     setReports(result.value.reports);
     setLoading(false);
-  }, [latest, asOfDate, dealId, knowledgeDate]);
+  }, [latest, asOfDate, dealId, knowledgeDate, trancheList]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -67,10 +71,10 @@ export function DealServicing({
     return () => { live = false; };
   }, [asOfDate, dealId]);
   const view = useMemo(
-    () => servicingView({ drawNodes, terms, tranches, rows, closeDate, asOfDate, stage, trancheId }),
-    [drawNodes, terms, tranches, rows, closeDate, asOfDate, stage, trancheId],
+    () => servicingView({ records, terms, tranches, rows, closeDate, asOfDate, stage, trancheId }),
+    [records, terms, tranches, rows, closeDate, asOfDate, stage, trancheId],
   );
-  const { debt, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, sizedDraws, schedule, live, fundCount, drawnToDate, nextPayment, coupon, usage } = view;
+  const { debt, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, indexRate, fundedRates, rateDate, sizedDraws, schedule, live, fundCount, drawnToDate, nextPayment, coupon, usage, assumptions, failedChecks, showPik } = view;
 
   usePublishTab('servicing', useMemo(
     () => servicingTab({ view, terms, covenants, readings, reports }),
@@ -81,15 +85,21 @@ export function DealServicing({
     label: tranche.name,
     value: millions(rows.filter((row) => row.level === 'PORTFOLIO').reduce((sum, row) => sum + (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0), 0)),
   }));
-  const paymentHow = (payment: { date: string; interest: number; fees: number; amortization: number; total: number; pik: number; projected: boolean }, what: string, value: string): Derivation => ({
+  const paymentHow = (payment: NonNullable<typeof nextPayment>, what: string, value: string): Derivation => ({
     title: `${what}, ${formatDay(payment.date, true)}`,
     value,
-    formula: `The quarter's monthly roll-forward, added up to the payment date: cash interest on the drawn balance at the index rate plus spread, the undrawn fee on undrawn commitments, and scheduled amortization. Total receipts is all three. ${payment.projected ? 'Projected.' : 'Actual.'}`,
+    formula: `Our share of each projected flow paid on this date. Interest is the balance times the period's rate times its day-count fraction; the undrawn fee is the undrawn commitment times the fee rate for the period; amortization is the principal due. Total receipts is all three; PIK is added to principal, not paid. ${payment.projected ? 'Projected.' : 'Actual.'}`,
     rows: [
-      { label: 'Interest', value: plainMillions(payment.interest) },
-      { label: 'Fees', value: plainMillions(payment.fees) },
-      { label: 'Amortization', value: plainMillions(payment.amortization) },
-      { label: 'PIK accrued', value: plainMillions(payment.pik) },
+      ...payment.lines.map((line) => ({
+        label: `${line.part}: ${line.label}`,
+        sub: [
+          line.rate ? rateWords(line.rate) : null,
+          line.yearFraction != null ? `${line.yearFraction.toFixed(4)} of a year` : null,
+          line.accrualStart ? `${formatDay(line.accrualStart)} to ${formatDay(line.accrualEnd || line.accrualStart)}` : null,
+        ].filter(Boolean).join(', ') || undefined,
+        value: plainMillions(line.amount),
+      })),
+      { label: 'Total receipts', value: plainMillions(payment.total) },
     ],
   });
   const usageHow = (row: (typeof usage)[number], what: string, value: string): Derivation => ({
@@ -129,7 +139,7 @@ export function DealServicing({
             </div>
             <div className="da-fact">
               <span>Cash coupon</span>
-              <strong>{terms ? <Derived name="Cash coupon" how={() => ({ title: 'Cash coupon', value: percent(coupon), formula: 'The index rate plus the spread, weighted by our allocation in the funded debt tranches.', rows: [{ label: 'Index rate', value: percent(terms.indexRate) }, { label: 'Spread', value: percent(spread) }] })}>{percent(coupon)}</Derived> : '—'}</strong>
+              <strong>{fundedRates.length ? <Derived name="Cash coupon" how={() => ({ title: 'Cash coupon', value: percent(coupon), formula: `Each funded debt tranche's cash rate on ${formatDay(rateDate, true)}, weighted by our allocation: the index after any floor or cap, plus the spread. A fixed coupon counts as spread over a zero index.`, rows: [{ label: 'Index rate', value: percent(indexRate) }, { label: 'Spread', value: percent(spread) }, ...fundedRates.map((row) => ({ label: row.name, sub: rateWords(row.build), value: percent(row.build.allIn) }))] })}>{percent(coupon)}</Derived> : '—'}</strong>
               <small>Weighted, funded debt</small>
             </div>
             <div className="da-fact">
@@ -151,6 +161,8 @@ export function DealServicing({
             <h2>Cash flow roll-forward</h2>
             <p>Monthly from close. Actuals are shaded, and projections start after the dashed line. Negative cash flow is cash out to the borrower.</p>
           </div>
+          {assumptions.length > 0 && <p className="da-note">Projection assumes: {assumptions.join(' ')}</p>}
+          {failedChecks.length > 0 && <p className="da-note">Check failed: {failedChecks.join(' ')}</p>}
           <div className="da-tabs" role="tablist" aria-label="Tranche" style={{ marginTop: 8 }}>
             <button type="button" className={trancheId === 'ALL' ? 'on' : ''} onClick={() => setTrancheId('ALL')}>All tranches</button>
             {debt.map((tranche) => (
@@ -159,7 +171,7 @@ export function DealServicing({
               </button>
             ))}
           </div>
-          <RollForward months={schedule.months} showPik={(terms?.pikRate || 0) > 0} />
+          <RollForward months={schedule.months} showPik={showPik} />
         </section>
       )}
 
@@ -352,16 +364,16 @@ function RollForward({ months, showPik }: { months: ScheduleMonth[]; showPik: bo
     { label: 'Principal drawdown', how: `Our share of draws dated in the month.`, pick: (month) => thousands(month.drawdown, true) },
     { label: 'Principal repayment', how: `Scheduled amortization paid in the month.`, pick: (month) => thousands(month.repayment, true) },
     { label: 'Cash', band: 'Cash', pick: () => '' },
-    { label: 'Index rate', how: `The base rate assumed for the month.`, pick: (month) => percent(month.indexRate) },
-    { label: 'Cash spread', how: `The tranche's cash spread over the index.`, pick: (month) => percent(month.spread) },
+    { label: 'Index rate', how: `The index for the accrual period, after any floor or cap: from the forward curve, a contract fixing, or the deal's flat index rate. Weighted by balance across tranches.`, pick: (month) => percent(month.indexRate) },
+    { label: 'Cash spread', how: `The tranche's cash spread over the index. A fixed coupon shows here in full.`, pick: (month) => percent(month.spread) },
     { label: 'Total cash coupon', how: `Index rate plus cash spread.`, pick: (month) => percent(month.coupon) },
-    { label: 'Cash interest', how: `Opening balance times the cash coupon, for one month.`, pick: (month) => thousands(month.cashInterest, true) },
-    { label: 'Undrawn fee', how: `Undrawn commitment times the undrawn fee rate, for one month.`, pick: (month) => thousands(month.undrawnFee, true) },
+    { label: 'Cash interest', how: `The balance times the cash coupon times the day-count fraction of the days in the month.`, pick: (month) => thousands(month.cashInterest, true) },
+    { label: 'Undrawn fee', how: `The undrawn commitment times the undrawn fee rate times the day-count fraction of the days in the month.`, pick: (month) => thousands(month.undrawnFee, true) },
     { label: 'Accrued cash', how: `Cash interest and fees accrued since the last payment.`, pick: (month) => thousands(month.accruedCash, true) },
     { label: 'Paid cash', how: `Accrued cash paid on a payment month.`, pick: (month) => thousands(month.paidCash, true), strong: true },
     { label: 'PIK', band: 'PIK', pick: () => '' },
     { label: 'PIK coupon', how: `The tranche's PIK rate.`, pick: (month) => (showPik ? percent(month.pikRate) : '—') },
-    { label: 'PIK interest', how: `Opening balance times the PIK rate, for one month.`, pick: (month) => thousands(showPik ? month.pikInterest : 0, true) },
+    { label: 'PIK interest', how: `The balance times the PIK rate times the day-count fraction of the days in the month.`, pick: (month) => thousands(showPik ? month.pikInterest : 0, true) },
     { label: 'Accrued PIK interest', how: `PIK interest accrued since the last payment.`, pick: (month) => thousands(showPik ? month.accruedPik : null, true) },
     { label: 'Capitalised PIK', how: `Accrued PIK added to principal on a payment month.`, pick: (month) => thousands(showPik ? month.capitalisedPik : 0, true) },
     { label: 'PIK payment', how: `PIK paid in cash rather than capitalised.`, pick: (month) => thousands(showPik ? month.pikPayment : 0, true) },
@@ -407,6 +419,7 @@ function RollForward({ months, showPik }: { months: ScheduleMonth[]; showPik: bo
                         { label: 'Drawdown', value: thousands(month.drawdown, true) },
                         { label: 'Repayment', value: thousands(month.repayment, true) },
                         { label: 'Cash coupon', value: percent(month.coupon) },
+                        ...month.rates.map((rate) => ({ label: rate.label, sub: rateWords(rate.build), value: percent(rate.build.allIn) })),
                         { label: 'Closing balance', value: thousands(month.closing) },
                       ],
                     })}>{line.strong ? <b>{line.pick(month)}</b> : line.pick(month)}</Derived>

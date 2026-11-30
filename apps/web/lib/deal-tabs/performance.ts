@@ -3,8 +3,9 @@
  * (DealPerformance.tsx) and the assistant's surface reader. Server-safe.
  */
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
-import { heldShare, spreadFromPricing } from '@tapestrai/graphql/src/lib/servicing-schedule';
-import { projectPerformance, type PerformanceCase, type PerformanceFees } from '@tapestrai/graphql/src/lib/deal-performance';
+import { EMPTY_RECORDS, projectDealTranches, type DealCashflowRecords } from '@tapestrai/graphql/src/lib/cashflow-engine';
+import { performanceTranches, projectPerformance, type PerformanceCase, type PerformanceFees } from '@tapestrai/graphql/src/lib/deal-performance';
+import { loadCashflowRecords } from './cashflow';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
 
 /** What the Performance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
@@ -72,9 +73,6 @@ export interface BookRow {
 
 export const BOOK = `
   query PerformanceBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    draws: entities(filter: { domainCode: "AMORTIZATION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id attributes parentRelationships { parentEntityId relationshipCode } } }
-    }
     funds: entities(filter: { domainCode: "FUND", isActive: true }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id attributes } }
     }
@@ -142,29 +140,32 @@ export function rateLabel(value: number): string {
   return `${points.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 }
 
-/** The records the tab models from: the deal's draws, each fund's fee terms and the deal's own attributes. */
+/** The records the tab models from: the tranches' cashflow records, each fund's fee terms and the deal's own attributes. */
 export interface PerformanceBook {
-  draws: Node[];
+  records: DealCashflowRecords;
   fundFees: Map<string, Record<string, unknown>>;
   attributes: Record<string, unknown>;
 }
 
-export async function loadPerformance(run: Run, input: { dealId: string } & DealDates): Promise<Loaded<PerformanceBook>> {
-  const result = await run<{
-    draws: { edges: Array<{ node: Node }> };
-    funds: { edges: Array<{ node: { id: string; attributes: Record<string, unknown> } }> };
-    deal: { attributes: Record<string, unknown> } | null;
-  }>(BOOK, { dealId: input.dealId, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate });
+export async function loadPerformance(run: Run, input: { dealId: string; tranches: Array<{ id: string; securityId?: string | null }> } & DealDates): Promise<Loaded<PerformanceBook>> {
+  const [result, records] = await Promise.all([
+    run<{
+      funds: { edges: Array<{ node: { id: string; attributes: Record<string, unknown> } }> };
+      deal: { attributes: Record<string, unknown> } | null;
+    }>(BOOK, { dealId: input.dealId, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+    loadCashflowRecords(run, { dealId: input.dealId, tranches: input.tranches, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+  ]);
+  if (!('value' in records)) return records;
   return outcome(result, () => ({
-    draws: (result.data?.draws.edges || []).map((edge) => edge.node),
+    records: records.value,
     fundFees: new Map((result.data?.funds.edges || []).map((edge) => [edge.node.id, edge.node.attributes])),
     attributes: result.data?.deal?.attributes || {},
   }));
 }
 
 /**
- * The pro forma the tab draws: projectPerformance over our hold of each debt tranche, with the
- * funds' fees blended by hold, and the servicing figures stored on the deal.
+ * The pro forma the tab draws: projectPerformance over the cashflow engine's projection of our
+ * hold of each debt tranche, with the funds' fees blended by hold.
  */
 export function performanceModel(
   book: PerformanceBook | null,
@@ -200,45 +201,23 @@ export function performanceModel(
   const markValue = amountOf(attributes.SERVICING_MARK);
   const seniorValue = amountOf(attributes.DEAL_LEVERAGE_SENIOR);
   const totalValue = amountOf(attributes.DEAL_LEVERAGE_TOTAL);
-  const trancheBySecurity = new Map(debt.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-  const draws = book.draws
-    .filter((node) => text(node.attributes.AMORT_TYPE) === 'DELAYED_DRAW' || text(node.attributes.AMORT_TYPE) === 'REVOLVER_DRAW')
-    .map((node) => {
-      const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId || '';
-      const tranche = trancheBySecurity.get(securityId);
-      const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
-      return {
-        date: text(node.attributes.AMORT_DATE).slice(0, 10),
-        amount: tranche ? heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)) : 0,
-        trancheId: tranche?.id || '',
-      };
-    })
-    .filter((draw) => draw.trancheId && draw.date);
   const oidPrice = amountOf(oid);
+  const holdYears = amountOf(attributes.DEAL_HOLD_YEARS) || 3;
+  const closed = stage === 'CLOSED';
+  const projections = closeDate
+    ? projectDealTranches({ closeDate, tranches: debt, held: (id) => held(rows, id), records: book.records || EMPTY_RECORDS })
+    : [];
   const projected = closeDate ? projectPerformance({
     closeDate,
     asOfDate,
-    closed: stage === 'CLOSED',
-    holdYears: amountOf(attributes.DEAL_HOLD_YEARS) || 3,
+    closed,
+    holdYears,
     oid: oidPrice > 0 ? oidPrice / 100 : 1,
     mark: markValue > 0 ? markValue / 100 : 1,
-    indexRate: amountOf(attributes.SERVICING_INDEX_RATE) / 100 || amountOf(attributes.DEAL_BASE_RATE) / 100,
-    undrawnFeeRate: amountOf(attributes.SERVICING_UNDRAWN_FEE_PCT) / 100,
-    pikRate: amountOf(attributes.SERVICING_PIK_RATE) / 100,
-    amortizationRate: amountOf(attributes.SERVICING_AMORTIZATION_PCT) / 100,
     seniorLeverage: seniorValue || null,
     totalLeverage: totalValue || null,
     fees: nextFees,
-    tranches: debt.map((tranche) => ({
-      id: tranche.id,
-      name: tranche.name,
-      unfunded: tranche.unfunded,
-      hold: held(rows, tranche.id),
-      spread: spreadFromPricing(tranche.pricing),
-      draws: draws
-        .filter((draw) => draw.trancheId === tranche.id)
-        .map((draw) => ({ date: draw.date, amount: draw.amount, trancheId: tranche.id })),
-    })),
+    tranches: performanceTranches(projections, { closeDate, asOfDate, closed, holdYears }),
   }) : null;
   return {
     model: projected as PerformanceCase | null,

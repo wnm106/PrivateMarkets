@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { projectPerformance } from './deal-performance';
+import { projectDealTranches } from './cashflow-engine';
+import { performanceTranches, projectPerformance } from './deal-performance';
 import { DEAL_OUTPUTS, TRANCHE_OUTPUTS, performanceValues } from './deal-performance-store';
+
+// The deal's servicing fields supply the index, undrawn fee and amortization; the engine projects each tranche.
+const projections = projectDealTranches({
+  closeDate: '2026-01-15',
+  tranches: [
+    { id: 'tranche-a', name: 'Term Loan', size: 100_000_000, holdPct: 0, pricing: 'SOFR + 550', unfunded: false, securityId: 'sec-a' },
+    { id: 'tranche-b', name: 'DDTL', size: 20_000_000, holdPct: 0, pricing: 'SOFR + 550', unfunded: true, securityId: 'sec-b' },
+  ],
+  held: (id) => (id === 'tranche-a' ? 50_000_000 : 10_000_000),
+  records: {
+    deal: { id: 'deal-1', attributes: { SERVICING_INDEX_RATE: '4.30', SERVICING_UNDRAWN_FEE_PCT: '1.00', SERVICING_AMORTIZATION_PCT: '0.25' } },
+    tranches: [],
+    securities: [{ id: 'sec-a', attributes: { MATURITY_DATE: '2031-01-15' } }, { id: 'sec-b', attributes: { MATURITY_DATE: '2031-01-15' } }],
+    contracts: [],
+    schedule: [{ id: 'draw-1', parentId: 'sec-b', attributes: { AMORT_TYPE: 'DELAYED_DRAW', AMORT_DATE: '2026-09-15', AMORT_PRINCIPAL_AMOUNT: '10000000' } }],
+    curves: [],
+    forwardRates: [],
+  },
+});
 
 const model = projectPerformance({
   closeDate: '2026-01-15',
@@ -9,17 +29,10 @@ const model = projectPerformance({
   holdYears: 3,
   oid: 0.98,
   mark: 1,
-  indexRate: 0.043,
-  undrawnFeeRate: 0.01,
-  pikRate: 0,
-  amortizationRate: 0.0025,
   seniorLeverage: 4.5,
   totalLeverage: 5.5,
   fees: { management: 0.0125, expenses: 0.0015, carry: 0.1, hurdle: 0.06 },
-  tranches: [
-    { id: 'tranche-a', name: 'Term Loan', unfunded: false, hold: 50_000_000, spread: 0.055, draws: [] },
-    { id: 'tranche-b', name: 'DDTL', unfunded: true, hold: 10_000_000, spread: 0.055, draws: [{ date: '2026-09-15', amount: 5_000_000, trancheId: 'tranche-b' }] },
-  ],
+  tranches: performanceTranches(projections, { closeDate: '2026-01-15', asOfDate: '2026-06-30', closed: false, holdYears: 3 }),
 });
 
 describe('performanceValues', () => {

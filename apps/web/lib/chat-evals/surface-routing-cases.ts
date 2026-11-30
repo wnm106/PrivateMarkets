@@ -29,6 +29,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Servicing tab's projected cash flows and rate build, from the cashflow engine.
+    name: 'deal servicing',
+    question: 'When is the next projected payment on Project Halyard, how much is it, and what rate is the term loan accruing at?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     name: 'ocio',
     question: 'Is the Commonwealth Teachers’ Retirement program on track against its mandate targets and deployment pace?',
     recordName: 'Commonwealth Teachers\' Retirement',

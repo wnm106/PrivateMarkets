@@ -97,7 +97,7 @@ const READERS: Record<string, DealTabReader> = {
   performance: {
     info: PERFORMANCE_TAB,
     read: async ({ run, dealId, dates, preview }) => {
-      const loaded = await loadPerformance(run, { dealId, ...dates });
+      const loaded = await loadPerformance(run, { dealId, tranches: preview.tranches, ...dates });
       if (!('value' in loaded)) return failed(PERFORMANCE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
       const model = performanceModel(loaded.value, {
         rows: preview.rows,
@@ -114,14 +114,14 @@ const READERS: Record<string, DealTabReader> = {
     info: SERVICING_TAB,
     read: async ({ run, dealId, dates, preview }) => {
       const [loaded, readings] = await Promise.all([
-        loadServicing(run, { dealId, ...dates }),
+        loadServicing(run, { dealId, tranches: preview.tranches, ...dates }),
         loadCovenantReadings(run, { dealId, asOfDate: dates.asOfDate }),
       ]);
       if (!('value' in loaded)) return failed(SERVICING_TAB, 'error' in loaded ? loaded.error : 'cancelled');
-      const { terms, drawNodes, covenants, reports } = loaded.value;
+      const { terms, records, covenants, reports } = loaded.value;
       // Every tranche, as the tab opens.
       const view = servicingView({
-        drawNodes, terms, tranches: preview.tranches, rows: preview.rows,
+        records, terms, tranches: preview.tranches, rows: preview.rows,
         closeDate: preview.closeDate, asOfDate: asOfOf(dates), stage: preview.stage, trancheId: 'ALL',
       });
       return servicingTab({ view, terms, covenants, readings, reports });

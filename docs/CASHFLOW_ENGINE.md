@@ -1,6 +1,6 @@
 # Cashflow projection engine: design plan
 
-Status: design agreed, 2026-11-30. Nothing is built yet. The decisions are recorded under Decisions at the end.
+Status: design agreed, 2026-11-30. Phase 1's engine is built (branch `cashflow-engine-phase1`); the `cashflow` schema is not yet. See "Phase 1 as built" under Phases. The decisions are recorded under Decisions at the end.
 
 The cashflow engine projects every future cashflow of a bond, loan, ABS or other credit instrument from its terms, and then works out what each claim on that instrument and each position in it is owed. Terms come from the contract (credit agreement and interest contracts) or from the security master, whichever ranks higher for that term. The projection reads future base rates from forward curves and applies floors, caps, coupon and reset schedules, amortization and principal schedules, unfunded and other fees, PIK elections and future contract periods. When any input changes, the instrument and every position in it are recast.
 
@@ -199,6 +199,33 @@ Golden test cases: real agent payment notices, and bonds checked against a known
 3. Distribution rules: unitranche agreements among lenders, participations, note-on-note and back-leverage netting.
 4. Pool kernel for ABS and MBS, calls and yield to worst, scenarios and stresses.
 5. Expected vs received in cash rec; fund liquidity and unfunded ladders.
+
+### Phase 1 as built (2026-11-30)
+
+| File | What it does |
+|---|---|
+| `cashflow-engine/dates.ts` | Accrual periods (front or back stubs, roll day), business-day conventions, every day count on `CONTRACT_DAY_COUNT` |
+| `cashflow-engine/rates.ts` | Curve provider (`FORWARD_CURVE` / `FORWARD_RATE`), in-advance and in-arrears index (simple average or compounded), floor and cap on the index or all-in rate, rounding, a contract's own fixing |
+| `cashflow-engine/terms.ts` | The terms resolver and `TERM_RANKING`: contract, then security, then tranche pricing label, then the deal's servicing fields. Contract periods in sequence; the last one rolls to maturity |
+| `cashflow-engine/project.ts` | One kernel for fixed bonds, floating notes and term loans with delayed draws: cash interest, undrawn fee and PIK accrued over slices split at month starts and principal dates; scheduled rows, a quarterly percent, or bullet; balloon at maturity; the two checks; the input hash |
+| `cashflow-engine/monthly.ts` | Position flows by month and by payment date, at a share of the facility |
+| `cashflow-engine/deal.ts` | `projectDealTranches`: every tranche of a deal, used by the Servicing tab, the Performance tab and the stored performance model |
+| `cashflow-engine-store.ts` | Loads the records on the server through the shared readers |
+| `apps/web/lib/deal-tabs/cashflow.ts` | Loads the same records through GraphQL for the tabs and `read_surface` |
+
+Moved earlier than planned, because the tabs needed them to replace `projectSchedule`: delayed draws, undrawn fees and PIK (Phase 2 in the plan).
+
+Left for Phase 2: the `cashflow` schema (runs, flows, dependencies, invalidations), because it needs a migration applied to the hosted database first. Until then projections run on read and are not stored; summary figures are still stored by the performance model as before. Also left: holiday calendars (weekends only), concurrent funded contracts (a later contract replaces an earlier one, and the projection says so), and the term ranking as a database table rather than `TERM_RANKING`.
+
+What changed in the figures, against `projectSchedule`:
+
+- Interest accrues by day count over actual days, not a twelfth of the annual rate each month.
+- A pricing label with no index, such as "12.0% cash", is a fixed coupon. Before, it was added to the index as a spread.
+- A label's PIK ("+ 3.0% PIK") and floor ("1.00% floor") apply. Before, PIK came only from the deal and floors were ignored.
+- The tranche's own commitment fee outranks the deal's undrawn fee.
+- Payment dates move off weekends by the business-day convention.
+- Each tranche is projected on its own terms and added up. Before, the "All tranches" view used the first funded tranche's spread for all of them.
+- A draw's share is our allocation over the tranche size, falling back to the hold percent. Before, the hold percent came first for draws only.
 
 ## Decisions
 
