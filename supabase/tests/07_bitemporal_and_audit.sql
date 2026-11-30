@@ -80,13 +80,13 @@ SELECT tests.expect_denied('A steward cannot delete value history',
     $$DELETE FROM golden_master.entity_attribute_values WHERE entity_id = 'aaaaaaaa-0000-0000-0000-0000000000f1' RETURNING 1$$);
 SELECT tests.expect_denied('A steward cannot insert a row dated in past knowledge',
     $$INSERT INTO golden_master.entity_attribute_values
-        (entity_id, attribute_id, source_id, golden_value, valid_from, precedence_rank, system_from, system_to)
-      VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
+        (entity_id, client_id, attribute_id, source_id, golden_value, valid_from, precedence_rank, system_from, system_to)
+      VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', 'aaaaaaaa-0000-0000-0000-000000000001', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
               '5', DATE '2020-01-01', 1, TIMESTAMPTZ '2020-01-01', TIMESTAMPTZ '2020-12-31') RETURNING 1$$);
 SELECT tests.expect_value('A spoofed created_by is replaced with the caller',
     $$INSERT INTO golden_master.entity_attribute_values
-        (entity_id, attribute_id, source_id, golden_value, valid_from, precedence_rank, created_by)
-      VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'INTERNAL'),
+        (entity_id, client_id, attribute_id, source_id, golden_value, valid_from, precedence_rank, created_by)
+      VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', 'aaaaaaaa-0000-0000-0000-000000000001', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'INTERNAL'),
               '7', DATE '2026-01-01', 50, 'b0000000-0000-0000-0000-00000000000c')
       RETURNING created_by$$, 'a0000000-0000-0000-0000-00000000000b');
 SELECT tests.expect_denied('A steward cannot delete a record that has history',

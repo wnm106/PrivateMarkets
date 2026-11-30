@@ -303,13 +303,14 @@ FROM (VALUES
 LEFT JOIN metadata_register.domain_templates t ON t.template_code = v.template;
 
 INSERT INTO golden_master.entity_attribute_values
-    (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
-SELECT v.entity::uuid, ar.id, s.id, v.val, v.val::numeric, DATE '2020-01-01', DATE '9999-12-31', 100
+    (entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
+SELECT me.id, me.client_id, ar.id, s.id, v.val, v.val::numeric, DATE '2020-01-01', DATE '9999-12-31', 100
 FROM (VALUES
     ('aaaaaaaa-0000-0000-0000-0000000000f1', '111'),
     ('bbbbbbbb-0000-0000-0000-0000000000f1', '987654.321'),
     ('bbbbbbbb-0000-0000-0000-0000000000f2', '5')
 ) AS v(entity, val)
+JOIN entity_instances.master_entities me ON me.id = v.entity::uuid
 CROSS JOIN metadata_register.attribute_register ar
 CROSS JOIN entity_instances.source_registry s
 WHERE ar.attribute_code = 'NAV' AND s.source_code = 'MANUAL';

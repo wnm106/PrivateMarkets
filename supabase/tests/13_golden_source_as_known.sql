@@ -9,8 +9,8 @@ SELECT tests.begin('13_golden_source_as_known');
 
 SELECT tests.owner();
 INSERT INTO golden_master.entity_attribute_values
-    (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, system_from)
-VALUES ('aaaaaaaa-0000-0000-0000-0000000000f2', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'INTERNAL'),
+    (entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, system_from)
+VALUES ('aaaaaaaa-0000-0000-0000-0000000000f2', 'aaaaaaaa-0000-0000-0000-000000000001', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'INTERNAL'),
         '50', 50, DATE '2020-01-01', DATE '9999-12-31', 100, now() - interval '2 days');
 
 CREATE FUNCTION pg_temp.nav_at(p_knowledge timestamptz) RETURNS text LANGUAGE sql AS $$
@@ -26,8 +26,8 @@ SELECT tests.expect_value('With one source, INTERNAL is golden now and as of yes
 
 -- A MANUAL value arrives now and wins.
 INSERT INTO golden_master.entity_attribute_values
-    (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
-VALUES ('aaaaaaaa-0000-0000-0000-0000000000f2', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
+    (entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
+VALUES ('aaaaaaaa-0000-0000-0000-0000000000f2', 'aaaaaaaa-0000-0000-0000-000000000001', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
         '60', 60, DATE '2020-01-01', DATE '9999-12-31', 1);
 
 SELECT tests.expect_value('The INTERNAL row was re-stamped with MANUAL as its winner',

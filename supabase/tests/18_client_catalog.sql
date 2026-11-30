@@ -108,9 +108,13 @@ SELECT tests.expect_error('Staff cannot set a name without simulating a client',
     $$SELECT public.set_client_domain_label('FUND', 'Vehicle')$$, '42501');
 SELECT tests.expect_rows('Another column of the catalog is still written through the view',
     $$UPDATE public.attribute_register SET description = 'changed' WHERE attribute_code = 'T18_OPTIONAL' RETURNING 1$$, 1);
-SELECT tests.expect_rows('A new attribute is still added through the view',
-    $$INSERT INTO public.attribute_register (attribute_code, attribute_name, data_type, domain_code)
+-- The view's attribute_name is what the session's client calls the field
+-- (20261124140000_client_catalog_tree.sql), so a field is added on the catalog table.
+SELECT tests.expect_rows('A new attribute is added on the catalog table',
+    $$INSERT INTO metadata_register.attribute_register (attribute_code, attribute_name, data_type, domain_code)
       VALUES ('T18_ADDED', 'Test added field', 'STRING', 'FUND') RETURNING 1$$, 1);
+SELECT tests.expect_value('The view reads the added field under its catalog name',
+    $$SELECT attribute_name::text FROM public.attribute_register WHERE attribute_code = 'T18_ADDED'$$, 'Test added field');
 SELECT tests.expect_error('The session''s visible flag cannot be written',
     $$UPDATE public.attribute_register SET is_visible = FALSE WHERE attribute_code = 'T18_OPTIONAL'$$, '0A000');
 SELECT tests.expect_rows('The catalog''s visible flag is written on the catalog table',

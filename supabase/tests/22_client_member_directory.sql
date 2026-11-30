@@ -28,7 +28,12 @@ SELECT tests.login('c0000000-0000-0000-0000-00000000000d');
 SELECT tests.expect_error('Someone in no client cannot list any client''s members',
     $$SELECT 1 FROM tenancy.client_member_directory('aaaaaaaa-0000-0000-0000-000000000001')$$, '42501');
 
+-- Staff powers need a second factor (20261120100000_tenancy_hardening.sql).
 SELECT tests.login('c0000000-0000-0000-0000-00000000000c');
+SELECT tests.expect_error('Platform staff without a second factor cannot list a client''s members',
+    $$SELECT 1 FROM tenancy.client_member_directory('bbbbbbbb-0000-0000-0000-000000000001')$$, '42501');
+
+SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2');
 SELECT tests.expect_rows('Platform staff list any client''s members',
     $$SELECT 1 FROM tenancy.client_member_directory('bbbbbbbb-0000-0000-0000-000000000001')$$, 3);
 

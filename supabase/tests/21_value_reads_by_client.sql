@@ -40,11 +40,16 @@ SELECT tests.expect_rows('every value row has its record''s client',
     $$SELECT 1 FROM golden_master.entity_attribute_values v JOIN entity_instances.master_entities m ON m.id = v.entity_id
       WHERE v.client_id IS DISTINCT FROM m.client_id$$, 0);
 
--- A writer that names another client is overruled by the record's.
+-- The value table is partitioned by client, so a writer names the record's client
+-- (20261128110000_partition_values_by_client.sql). Another client is refused.
+SELECT tests.expect_error('a value naming another client than its record''s is refused',
+    $$INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, client_id)
+      SELECT 'aaaaaaaa-0000-0000-0000-0000000000f2', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
+             '222', 222, DATE '2020-01-01', DATE '9999-12-31', 100, 'bbbbbbbb-0000-0000-0000-000000000001'$$);
 INSERT INTO golden_master.entity_attribute_values (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, client_id)
 SELECT 'aaaaaaaa-0000-0000-0000-0000000000f2', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
-       '222', 222, DATE '2020-01-01', DATE '9999-12-31', 100, 'bbbbbbbb-0000-0000-0000-000000000001';
-SELECT tests.expect_value('a new value takes its record''s client, not the one the writer gave',
+       '222', 222, DATE '2020-01-01', DATE '9999-12-31', 100, 'aaaaaaaa-0000-0000-0000-000000000001';
+SELECT tests.expect_value('a new value is stored under its record''s client',
     $$SELECT client_id::text FROM golden_master.entity_attribute_values WHERE entity_id = 'aaaaaaaa-0000-0000-0000-0000000000f2'$$,
     'aaaaaaaa-0000-0000-0000-000000000001');
 
