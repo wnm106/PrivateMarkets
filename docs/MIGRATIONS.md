@@ -38,6 +38,10 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 2. Apply it: `npx supabase db push` once nothing else is pending, or `npx supabase db query --linked -f <file>` followed by `npx supabase migration repair --status applied <version>`.
 3. A request through `db query --linked` is cut off after about two minutes. A migration that does more than that, such as solving a formula for every record, has to be split, or run over a direct connection with `psql`.
 
+## Applied on 2026-11-30
+
+`20261201120000_dq_rules_follow_entity_types` was applied over a direct connection (`pg` with `.env` `DATABASE_URL`; the Management API was returning 502s) in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before it ran, the script checked that `rule_applies_to_client`, `rule_visible_to_caller`, `dq_rules_for_client` and `dq_rule_save` were the definitions the rolled-back dry runs had used. It only replaces functions and adds `tenancy.client_domain_on`. Afterwards Harbor Lite (curated) listed 91 rules on its six types with rules, down from 179 on 36, and Bill McMahon (full catalog) still listed 179. It was applied ahead of `20261130120000_restricted_attributes`, `20261201090000_review_item_choices` and `20261201110000_buy_amount_attributes`, which are still pending. None of them redefines a function this one changes, so applying them later keeps it.
+
 ## Applied on 2026-11-29
 
 `20261129180000_dq_dashboard_receipts_join` was applied over a direct connection in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations`. A rolled-back run first returned the same dashboard result as the old definition for four scopes. It edits `public.data_quality_dashboard` in place, so a later redefinition has to keep the `golden_master.value_receipts` join.
