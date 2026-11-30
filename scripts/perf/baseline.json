@@ -1,10 +1,10 @@
 {
-  "recordedAt": "2026-11-28T14:46:36.530Z",
+  "recordedAt": "2026-11-30T21:57:43.451Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
     "asOf": "2026-11-28",
-    "knowledge": "2026-11-28T23:59:59Z",
+    "knowledge": "2026-11-30T23:59:59Z",
     "domainCode": "CASH_FLOW",
     "entityId": "3b8ddc9b-ebb8-46e1-9cfe-e76cffb23ff9",
     "pageIds": [
@@ -78,91 +78,92 @@
         "tranche_id": "6c22a377-148c-4451-9ef7-4da02108e1e9",
         "security_id": "2e45ac51-546c-4033-9b48-36deef529710"
       }
-    ]
+    ],
+    "cloFundId": "8f730637-ae0e-4058-bfb7-070dfbd93543"
   },
   "dataSize": {
-    "records": 4432,
-    "values": 64334,
-    "links": 5881
+    "records": 4797,
+    "values": 65892,
+    "links": 6499
   },
   "cases": {
     "readable_entity_ids": {
-      "blocks": 3126,
+      "blocks": 348,
       "temp": 0,
       "rows": 1,
-      "ms": 9
+      "ms": 6
     },
     "entity_master_page": {
-      "blocks": 7014,
+      "blocks": 1351,
       "temp": 0,
       "rows": 20,
-      "ms": 66
+      "ms": 38
     },
     "entity_master_count": {
-      "blocks": 183,
+      "blocks": 426,
       "temp": 0,
       "rows": 1,
-      "ms": 11
+      "ms": 7
     },
     "entity_master_links": {
-      "blocks": 7942,
+      "blocks": 1935,
       "temp": 0,
       "rows": 1,
-      "ms": 52
+      "ms": 32
     },
     "domain_types": {
-      "blocks": 37,
+      "blocks": 53,
       "temp": 0,
-      "rows": 64,
-      "ms": 9
+      "rows": 63,
+      "ms": 11
     },
     "domain_record_counts": {
-      "blocks": 467,
+      "blocks": 378,
       "temp": 0,
       "rows": 53,
-      "ms": 21
+      "ms": 13
     },
     "relationship_link_counts": {
-      "blocks": 16824,
+      "blocks": 2803,
       "temp": 0,
       "rows": 66,
-      "ms": 116
+      "ms": 92
     },
     "winning_attribute_values": {
-      "blocks": 260,
+      "blocks": 181,
       "temp": 0,
       "rows": 1,
-      "ms": 25
+      "ms": 12
     },
     "walk_positions_of_funds": {
-      "blocks": 6377,
+      "blocks": 801,
       "temp": 0,
       "rows": 1,
-      "ms": 29
+      "ms": 13
     },
     "deal_capacity_observations": {
-      "blocks": 337931,
+      "blocks": 317431,
       "temp": 0,
       "rows": 1,
-      "ms": 4873
+      "ms": 4254
     },
     "proforma_snapshot": {
-      "blocks": 36920,
+      "blocks": 34839,
       "temp": 0,
       "rows": 1,
-      "ms": 776
+      "ms": 664
     },
     "period_returns": {
-      "blocks": 357592,
+      "blocks": 89526,
       "temp": 0,
       "rows": 1,
-      "ms": 22702
+      "ms": 9313
     },
     "data_quality_dashboard": {
-      "blocks": 13656,
+      "blocks": 6987,
       "temp": 0,
       "rows": 1,
-      "ms": 855
+      "ms": 510
     },
     "golden_values_of_source_value": {
       "blocks": 4,
@@ -171,10 +172,16 @@
       "ms": 0
     },
     "signed_in_value_rows": {
-      "blocks": 136,
+      "blocks": 107,
       "temp": 0,
       "rows": 1,
-      "ms": 11
+      "ms": 5
+    },
+    "clo_snapshot": {
+      "blocks": 93720,
+      "temp": 0,
+      "rows": 1,
+      "ms": 1334
     }
   }
 }
