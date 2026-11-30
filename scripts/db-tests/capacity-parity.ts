@@ -18,10 +18,13 @@
  */
 import { Client } from 'pg';
 import {
+  basketCapacity,
+  exceptionBasketOf,
   solveDealObservations,
   walkRankedCapacity,
   type DealCapacityLine,
   type DealObservationRow,
+  type ExceptionBasket,
 } from '../../packages/graphql/src/lib/compliance-capacity';
 
 const AS_OF = process.env.CAPACITY_AS_OF || new Date().toISOString().slice(0, 10);
@@ -98,6 +101,15 @@ async function capacityParity(db: Client) {
     failures.push('No allocation-eligible funds: nothing was tested.');
     return;
   }
+  const { rows: versions } = await db.query(`
+    SELECT r.rule_code, v.metadata FROM compliance.rules r
+    CROSS JOIN LATERAL compliance.resolve_rule_version(r.id, $1::date, now()) v
+    WHERE v.metadata ? 'exception_basket'`, [AS_OF]);
+  const baskets = new Map<string, ExceptionBasket[]>();
+  for (const row of versions) {
+    const basket = exceptionBasketOf(row.metadata);
+    if (basket) baskets.set(row.rule_code, [...(baskets.get(row.rule_code) || []), basket]);
+  }
   for (const deal of await dealsWithLegs(db)) {
     const started = Date.now();
     // A deal is scored for its own client's funds; another client's securities are unknown there.
@@ -110,6 +122,8 @@ async function capacityParity(db: Client) {
     for (const line of lines) {
       if (line.rankSensitive && line.capacity != null && line.capacity > 0) {
         line.capacity = await walkRankedCapacity(line, (par) => observe(db, [line.fundId], [legFor(line.securityId, par)], deal.code, [line.ruleCode], true));
+      } else if (!line.rankSensitive && baskets.has(line.ruleCode)) {
+        line.capacity = await basketCapacity(line, baskets.get(line.ruleCode)!, (par) => observe(db, [line.fundId], [legFor(line.securityId, par)], deal.code, [line.ruleCode], true));
       }
     }
     let verified = 0;

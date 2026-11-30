@@ -19,7 +19,7 @@ import {
   type AllocationSleeve,
   type AllocationTranche,
 } from './allocation-engine';
-import { solveDealObservations, walkRankedCapacity, type DealCapacityLine, type DealObservationRow } from './compliance-capacity';
+import { basketCapacity, exceptionBasketOf, solveDealObservations, walkRankedCapacity, type DealCapacityLine, type DealObservationRow, type ExceptionBasket } from './compliance-capacity';
 import { cachedCapacity, capacityCacheKey, forgetOtherDealsCapacity } from './capacity-cache';
 import { knowledgeInstant } from './fund-surface';
 import { knownAt } from './known-at';
@@ -596,8 +596,9 @@ export interface CapacityLeg {
  * The room each security has on each fund, rule and group, before the hard
  * limit. compliance.deal_capacity_observations runs the evaluator on each
  * fund's book and with a $1 probe of each security; compliance-capacity.ts
- * solves the room from the two, and walks a rank band where the limit moves
- * with the buy. The deal page and securityCapacity both read capacity here.
+ * solves the room from the two, walks a rank band where the limit moves with
+ * the buy, and solves an exception basket against what is left of it. The deal
+ * page and securityCapacity both read capacity here.
  */
 export async function solveCapacityLines(supabase: SupabaseClient, args: {
   fundIds: string[];
@@ -654,7 +655,42 @@ export async function solveCapacityLines(supabase: SupabaseClient, args: {
   await inParallel(ranked, RANK_WALK_CONCURRENCY, async (line) => {
     line.capacity = await walkRankedCapacity(line, (par) => probe(line.fundId, line.securityId, line.ruleCode, par));
   });
+  const baskets = await exceptionBaskets(supabase, [...new Set(solved.map((line) => line.ruleCode))], asOf, knowledge);
+  const basketed = solved.filter((line) => !line.rankSensitive && line.capacity != null && baskets.has(line.ruleCode));
+  await inParallel(basketed, RANK_WALK_CONCURRENCY, async (line) => {
+    line.capacity = await basketCapacity(line, baskets.get(line.ruleCode)!, (par) => probe(line.fundId, line.securityId, line.ruleCode, par));
+    if (line.impact === 'blocks' && line.capacity != null && line.capacity > 0) line.impact = 'worsens';
+  });
   return solved;
+}
+
+/**
+ * The exception baskets of the versions in force, by rule code, for those of
+ * `ruleCodes` that carry one. Rules are found by their versions' metadata.
+ */
+async function exceptionBaskets(supabase: SupabaseClient, ruleCodes: string[], asOf: string, knowledge: string): Promise<Map<string, ExceptionBasket[]>> {
+  const out = new Map<string, ExceptionBasket[]>();
+  if (!ruleCodes.length) return out;
+  const compliance = supabase.schema('compliance');
+  const carrying = await compliance.from('rule_versions').select('rule_id').not('metadata->exception_basket', 'is', null);
+  if (carrying.error) throw new Error(carrying.error.message);
+  const ids = [...new Set(((carrying.data || []) as Array<{ rule_id: string }>).map((version) => version.rule_id))];
+  if (!ids.length) return out;
+  const rules = await compliance.from('rules').select('id, rule_code').in('id', ids);
+  if (rules.error) throw new Error(rules.error.message);
+  const scored = new Set(ruleCodes);
+  const codeOf = new Map(((rules.data || []) as Array<{ id: string; rule_code: string }>)
+    .filter((rule) => scored.has(rule.rule_code))
+    .map((rule) => [rule.id, rule.rule_code]));
+  if (!codeOf.size) return out;
+  const versions = await compliance.rpc('resolve_rule_versions', { p_rule_ids: [...codeOf.keys()], p_as_of_date: asOf, p_knowledge_date: knowledge });
+  if (versions.error) throw new Error(versions.error.message);
+  for (const version of (versions.data || []) as Array<{ rule_id: string; metadata: unknown }>) {
+    const basket = exceptionBasketOf(version.metadata);
+    const code = codeOf.get(version.rule_id);
+    if (basket && code) out.set(code, [...(out.get(code) || []), basket]);
+  }
+  return out;
 }
 
 /**

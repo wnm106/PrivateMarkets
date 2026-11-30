@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  basketCapacity,
+  exceptionBasketOf,
+  type DealCapacityLine,
   applyVerifiedCapacity,
   buildCapacityQuote,
   newBreachKeys,
@@ -479,5 +482,36 @@ describe('solveObservedLine base reading', () => {
 
   it('keeps the evaluator\'s own base figure when it returns one', () => {
     expect(solveObservedLine(probeFirst({ base_numerator: 100, base_denominator: 1000, base_value: 9.99 }), 's')?.baseValue).toBe(9.99);
+  });
+});
+
+describe('exception basket capacity', () => {
+  const basket = exceptionBasketOf({ exception_basket: { per_group_limit: 5, basket_limit: 25 } })!;
+  // Assets of 1000, so a group's percentage is a tenth of its par. The security's group holds nothing yet.
+  const observeWith = (others: number) => async (par: number): Promise<DealObservationRow[]> => {
+    const own = par / 10;
+    const excess = others + Math.max(0, own - 5);
+    const status = excess > 25 + 1e-9 ? 'HARD_BREACH' : 'PASS';
+    return [
+      {
+        fund_id: 'f', rule_code: 'R', group_value: 'Issuer', limit_direction: 'MAX', result_unit: 'PERCENTAGE',
+        base_numerator: 0, base_denominator: 1000, base_value: 0, base_status: 'PASS',
+        probe_numerator: par, probe_denominator: 1000, probe_value: own, probe_status: own > 5 ? status : 'PASS', probe_hard_limit: 5,
+        contributions: { s: { par, numerator: par, denominator: 0 } },
+      },
+      { fund_id: 'f', rule_code: 'R', group_value: 'Exception basket', limit_direction: 'MAX', result_unit: 'PERCENTAGE', base_status: others > 25 ? 'HARD_BREACH' : 'PASS', probe_value: excess, probe_status: status, probe_hard_limit: 25 },
+    ] as unknown as DealObservationRow[];
+  };
+  const line = { fundId: 'f', securityId: 's', ruleCode: 'R', groupValue: 'Issuer', baseNumerator: 0, baseDenominator: 1000, capacity: 50 } as unknown as DealCapacityLine;
+
+  it('lets a group pass its own limit by what the basket has left', async () => {
+    expect(await basketCapacity(line, [basket], observeWith(0))).toBeCloseTo(300);
+    expect(await basketCapacity(line, [basket], observeWith(10))).toBeCloseTo(200);
+  });
+
+  it('keeps the per-group room when the basket is full or the rule has none', async () => {
+    expect(await basketCapacity(line, [basket], observeWith(31))).toBe(50);
+    expect(await basketCapacity(line, [{ perGroupLimit: 5, basketLimit: 10 }], observeWith(0))).toBe(50);
+    expect(exceptionBasketOf({})).toBeNull();
   });
 });

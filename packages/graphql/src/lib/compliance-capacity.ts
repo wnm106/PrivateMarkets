@@ -823,3 +823,60 @@ export async function walkRankedCapacity(
   }
   return known;
 }
+
+/**
+ * An exception basket (rule metadata `exception_basket`): a group may pass
+ * `perGroupLimit` while what every such group holds above it totals no more
+ * than `basketLimit`.
+ */
+export interface ExceptionBasket {
+  perGroupLimit: number;
+  basketLimit: number;
+}
+
+/** The group compliance.evaluate_rule reports the basket's total under. */
+const BASKET_GROUP = 'Exception basket';
+
+export function exceptionBasketOf(metadata: unknown): ExceptionBasket | null {
+  const basket = (metadata as { exception_basket?: Record<string, number | string | null> } | null)?.exception_basket;
+  const perGroupLimit = asNumber(basket?.per_group_limit);
+  const basketLimit = asNumber(basket?.basket_limit);
+  return perGroupLimit == null || basketLimit == null ? null : { perGroupLimit, basketLimit };
+}
+
+/**
+ * Room on a rule with an exception basket. The closed form stops at the
+ * per-group limit, but passing it is no breach while the basket has space, so
+ * the security's group may grow to that limit plus what the other groups leave
+ * of the basket. With no space left, the closed form's room stands.
+ * `baskets` are the baskets rules of this code carry; `observeAt` is as for
+ * walkRankedCapacity. The room found is confirmed with the evaluator.
+ */
+export async function basketCapacity(
+  line: DealCapacityLine,
+  baskets: ExceptionBasket[],
+  observeAt: (par: number) => Promise<DealObservationRow[]>,
+): Promise<number | null> {
+  if (line.capacity == null) return line.capacity;
+  const here = await observeAt(1);
+  const total = here.find((row) => row.group_value === BASKET_GROUP);
+  const basket = total && baskets.find((item) => item.basketLimit === asNumber(total.probe_hard_limit));
+  const own = here.find((row) => row.group_value === line.groupValue && row.contributions && row.contributions[line.securityId]);
+  if (!total || !basket || !own) return line.capacity;
+  const excess = asNumber(total.probe_value) ?? asNumber(total.probe_numerator);
+  const figure = baseFigure(asNumber(own.probe_numerator), asNumber(own.probe_denominator), own.result_unit) ?? asNumber(own.probe_value);
+  if (excess == null || figure == null) return line.capacity;
+  const others = excess - Math.max(0, figure - basket.perGroupLimit);
+  if (others >= basket.basketLimit) return line.capacity;
+  const solved = solveObservedLine(
+    { ...own, base_numerator: line.baseNumerator, base_denominator: line.baseDenominator },
+    line.securityId,
+    basket.perGroupLimit + basket.basketLimit - others,
+  );
+  const room = solved?.capacity;
+  if (room == null) return line.capacity;
+  if (room > 0 && newHardBreach(await observeAt(room))) {
+    return searchFeasiblePar(room, async (par) => !newHardBreach(await observeAt(par)));
+  }
+  return room;
+}
