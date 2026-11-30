@@ -38,6 +38,12 @@ its most-linked record, its allocation-eligible funds and its largest deal. The
 picks are saved in the baseline so every run measures the same records. If one
 is deleted, new ones are picked; run `--update` then.
 
+The Knowledge date is not one of the saved picks: each run reads at the end of
+its own day, as a screen does by default. A date saved with the baseline falls
+into the past the next day, and a past Knowledge date looks up the golden source
+history of every value row read, which on 2026-11-29 added 17k blocks to the
+data quality dashboard with nothing changed.
+
 ## Commands
 
 ```

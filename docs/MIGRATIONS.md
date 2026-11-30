@@ -40,6 +40,10 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 ## Applied on 2026-11-29
 
+`20261129180000_dq_dashboard_receipts_join` was applied over a direct connection in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations`. A rolled-back run first returned the same dashboard result as the old definition for four scopes. It edits `public.data_quality_dashboard` in place, so a later redefinition has to keep the `golden_master.value_receipts` join.
+
+`VACUUM (FULL, ANALYZE) entity_instances.master_entities` was then run, in under a second. A large delete had left 5,149 rows in 3,106 pages (314 afterwards; indexes 4,863 to 406), which made `npm run perf` fail on the sidebar counts. Autovacuum does not give that space back, so after another mass delete compare the table's pages with its rows. It locks the table while it runs, and the lock timeout has to be set on a session connection (the pooler's port 5432, not 6543).
+
 `20261129140000_clo_diversity_term` and `supabase/seed/clo_diversity_rule.sql` were applied together through the Management API, in one transaction, and the migration was recorded in `supabase_migrations.schema_migrations`. A rolled-back dry run against the live definitions came first. The migration was first numbered `20261127130000`, but the hosted history already had `20261127130000_certified_populations`, so it was renumbered past every applied version before it ran.
 
 The migration patches `compliance.eval_clo_term` in place: it inserts the DIVERSITY kind ahead of the function's final unknown-kind error, so the live definition (which carries unmerged work, see below) keeps every other branch. Every function it calls was checked against the hosted signatures first.

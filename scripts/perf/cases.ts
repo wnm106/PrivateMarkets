@@ -187,10 +187,20 @@ export async function fixturesStillValid(db: Client, f: Fixtures): Promise<boole
   return !!row?.ok;
 }
 
+/**
+ * The end of today, so a read sees what is known now, as a screen does by
+ * default. A saved date falls into the past the next day, and a past Knowledge
+ * date takes another path (golden_source_at looks up the history of every value
+ * row), so the case would fail with nothing changed.
+ */
+export function currentKnowledge(): string {
+  return `${new Date().toISOString().slice(0, 10)}T23:59:59Z`;
+}
+
 /** Pick the inputs from the data. */
 export async function pickFixtures(db: Client): Promise<Fixtures> {
   const asOf = new Date().toISOString().slice(0, 10);
-  const knowledge = `${asOf}T23:59:59Z`;
+  const knowledge = currentKnowledge();
   // The client with the most records that has a member who can read them: a
   // client nobody signs in to (a load test, say) measures no screen.
   const pick = await one<{ client_id: string; user_id: string }>(db, `
