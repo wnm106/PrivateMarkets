@@ -430,9 +430,9 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'assistant',
     title: 'Assistant',
-    paths: ['/assistant'],
+    paths: ['/assistant', '/chat'],
     summary: 'Your conversations with the assistant and what it can reach.',
-    tasks: [{ title: 'Pick up an old conversation', steps: ['Choose it in the history. It reopens with its messages.'] }],
+    tasks: [{ title: 'Pick up an old conversation', steps: ['Choose it in the history. It reopens with its messages.'] }, { title: 'Use the assistant on its own', steps: ['Open /chat. The assistant fills the screen, on a phone or in the iOS app. Right-click or long-press a value in an answer to open its sources.'] }],
   },
   {
     id: 'workflows',
