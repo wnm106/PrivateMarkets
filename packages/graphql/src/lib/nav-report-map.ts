@@ -277,6 +277,31 @@ export interface PlannedPosition {
   fairValue: number | null;
   cells: ScheduleRow['cells'];
   page: number;
+  /** The security the position holds. A position is never loaded without one. */
+  security: PlannedSecurity;
+}
+
+/**
+ * The instrument a schedule row holds, and the company that issued it. Read from the row's own
+ * wording; a term the row does not state is left blank, never guessed.
+ */
+export interface PlannedSecurity {
+  code: string;
+  name: string;
+  issuerCode: string;
+  issuerName: string;
+  /** FIRST_LIEN, SECOND_LIEN or UNSECURED, when the asset class says so. */
+  lien: string | null;
+  /** Spread over the reference rate, in basis points. */
+  spreadBps: number | null;
+  /** All-in interest rate in percent units (8.2 for 8.20%). */
+  couponPct: number | null;
+  /** True when the row names a reference rate (floating); null when it does not say. */
+  floating: boolean | null;
+  /** True when the row says some interest is paid in kind. */
+  pik: boolean;
+  maturity: string | null;
+  currency: string;
 }
 
 export interface NavReportPlan {
@@ -311,6 +336,51 @@ export function positionCode(fundCode: string, row: Pick<ScheduleRow, 'assetClas
   const key = [row.assetClass, row.company, row.maturity || '', row.reference.replace(/\s+/g, ''), row.currency].map((part) => part.toLowerCase().trim()).join('|');
   const hash = fnv1a(key).toString(36).toUpperCase().padStart(6, '0').slice(-6);
   return `${fundCode}-${slug(row.company, 24)}-${hash}${ordinal > 1 ? `-${ordinal}` : ''}`;
+}
+
+/**
+ * A security's code: the company and a short hash of the terms that tell its tranches apart, with no fund
+ * in it, so the same tranche held by two funds is one security.
+ */
+export function securityCode(row: Pick<ScheduleRow, 'assetClass' | 'company' | 'maturity' | 'reference' | 'currency'>): string {
+  const key = [row.assetClass, row.company, row.maturity || '', row.reference.replace(/\s+/g, ''), row.currency].map((part) => part.toLowerCase().trim()).join('|');
+  const hash = fnv1a(`security|${key}`).toString(36).toUpperCase().padStart(6, '0').slice(-6);
+  return `SEC-${slug(row.company, 24)}-${hash}`;
+}
+
+/** An issuer's code from its name. The loader also matches a stored issuer by name, so a known company is not duplicated. */
+export function issuerCode(company: string): string {
+  return `ISS-${slug(company, 40)}`;
+}
+
+const percentIn = (text: string): number | null => {
+  const match = text.match(/(-?\d+(?:\.\d+)?)\s*%/);
+  return match ? Number(match[1]) : null;
+};
+
+/** The terms a schedule row states for its instrument. Wording a row does not use leaves the term blank. */
+export function securityTerms(row: Pick<ScheduleRow, 'assetClass' | 'reference' | 'rate'>): Pick<PlannedSecurity, 'lien' | 'spreadBps' | 'couponPct' | 'floating' | 'pik'> {
+  const asset = row.assetClass.toLowerCase();
+  const lien = /\bfirst[\s-]*lien|\b1st[\s-]*lien|senior secured/.test(asset) ? 'FIRST_LIEN'
+    : /\bsecond[\s-]*lien|\b2nd[\s-]*lien/.test(asset) ? 'SECOND_LIEN'
+      : /unsecured|subordinated|mezzanine/.test(asset) ? 'UNSECURED'
+        : null;
+  // "S + 4.75% (2.25% PIK)": a reference rate, a plus sign and the spread. The spread is the first percent after the plus.
+  const reference = row.reference.trim();
+  const plus = reference.indexOf('+');
+  const spread = plus >= 0 ? percentIn(reference.slice(plus + 1)) : null;
+  return {
+    lien,
+    spreadBps: spread == null ? null : Math.round(spread * 100),
+    couponPct: percentIn(row.rate),
+    floating: plus >= 0 && spread != null ? true : null,
+    pik: /\bpik\b/i.test(`${row.reference} ${row.rate}`),
+  };
+}
+
+function securityName(row: ScheduleRow): string {
+  const parts = [row.assetClass, row.reference || null, row.maturity ? `due ${row.maturity}` : null].filter(Boolean);
+  return `${row.company}${parts.length ? ` (${parts.join(', ')})` : ''}`;
 }
 
 function positionName(row: ScheduleRow, ordinal: number): string {
@@ -399,6 +469,15 @@ export function planNavReport(report: FinancialReport, chart: ChartLine[], optio
         fairValue: row.fairValue,
         cells: row.cells,
         page: row.page,
+        security: {
+          code: securityCode(row),
+          name: securityName(row),
+          issuerCode: issuerCode(row.company),
+          issuerName: row.company,
+          ...securityTerms(row),
+          maturity: row.maturity,
+          currency: row.currency,
+        },
       });
     }
   }

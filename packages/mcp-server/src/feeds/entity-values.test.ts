@@ -36,6 +36,28 @@ describe('header word versus the rest of the file', () => {
   });
 });
 
+describe('a statements file against fields other record types share', () => {
+  const shared: AttributeChoice[] = [
+    ...catalog,
+    attr('STATEMENT_PERIOD_END', 'Period End', 'DATE', 'NAV_STATEMENT'),
+    attr('CASH_AND_EQUIVALENTS_AMOUNT', 'Cash and Cash Equivalents', 'CURRENCY', 'ISSUER'),
+    attr('STATEMENT_CASH', 'Cash and equivalents', 'CURRENCY', 'STATEMENT_PERIOD'),
+    attr('PERIOD_EBITDA', 'EBITDA', 'CURRENCY', 'FINANCIAL_PERIOD'),
+    attr('STATEMENT_EBITDA', 'EBITDA', 'CURRENCY', 'STATEMENT_PERIOD'),
+  ];
+  const wide = [...headers, 'Cash and equivalents', 'EBITDA'];
+  const wideRows = [{ ...rows[0], 'Cash and equivalents': '53519091.12', EBITDA: '10550034.86' }];
+
+  it('puts every column on the statement period without a question', () => {
+    const byColumn = Object.fromEntries(suggestAssignments(wide, wideRows, shared).map((item) => [item.sourceColumn, item]));
+    expect(byColumn.Statement).toMatchObject({ role: 'identity', domainCode: 'STATEMENT_PERIOD' });
+    expect(byColumn['Period end']).toMatchObject({ domainCode: 'STATEMENT_PERIOD', attributeCode: 'STATEMENT_END' });
+    expect(byColumn['Cash and equivalents']).toMatchObject({ attributeCode: 'STATEMENT_CASH' });
+    expect(byColumn.EBITDA).toMatchObject({ attributeCode: 'STATEMENT_EBITDA' });
+    for (const column of wide.slice(2)) expect(byColumn[column].suggestion.confidence).toBeGreaterThan(0.95);
+  });
+});
+
 describe('scoring stored records', () => {
   it('is surest of an exact code, then an exact name, then a name apart from its suffix', () => {
     expect(scoreHit('HALYARD_SYSTEMS', issuer).confidence).toBe(1);

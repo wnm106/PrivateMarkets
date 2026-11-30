@@ -9,15 +9,10 @@ import { countHow } from '../lib/how';
 import { BoundOr, Derived, Empty, RecordLink, type BindTarget } from './common';
 import { GROSS_COLUMNS, Metric } from './cells';
 
-export const POSITIONS_TAB = {
-  label: 'Positions',
-  purpose: 'How each measured position has performed over the chosen period: what was put in, what came back, what it is worth and its IRR and multiple.',
-};
 
-/** The sector a position is grouped under: its issuer's SECTOR, else its deal's DEAL_SECTOR. */
-export function sectorBind(p: Position, dealName?: string): BindTarget | null {
-  if (p.sectorFrom === 'ISSUER' && p.issuerId) return { entityId: p.issuerId, entityName: p.issuerName || undefined, domainCode: 'ISSUER', code: ATTR.issuerSector, name: 'Sector' };
-  if (p.sectorFrom === 'DEAL' && p.dealId) return { entityId: p.dealId, entityName: dealName, domainCode: 'DEAL', code: ATTR.dealSector, name: 'Deal sector' };
+/** The industry a position is grouped under: its issuer's Moody's industry, the platform's registered classification. */
+export function sectorBind(p: Position, _dealName?: string): BindTarget | null {
+  if (p.sectorFrom === 'ISSUER' && p.issuerId) return { entityId: p.issuerId, entityName: p.issuerName || undefined, domainCode: 'ISSUER', code: ATTR.issuerIndustry, name: 'Industry' };
   return null;
 }
 
@@ -50,7 +45,7 @@ export function PositionsTab({ ctx }: { ctx: Ctx }) {
                 <th>Position</th>
                 <th>Fund</th>
                 <th>Deal</th>
-                <th>Sector</th>
+                <th>Industry</th>
                 {GROSS_COLUMNS.map((c) => <th key={c.k} className="num">{c.label}</th>)}
                 <th className="num">DPI</th>
               </tr>

@@ -21,6 +21,10 @@
  *    (required-parents.sql). The application refuses to create one; this
  *    catches a migration or a seed, which write rows directly.
  *
+ * 5. Every industry value is a code on the industry list
+ *    (registered-industry.sql): reports group by it, so text off the list
+ *    would be a classification nobody registered.
+ *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale.
  */
@@ -105,6 +109,15 @@ async function requiredParents(db: Client, problems: string[]) {
   return found.length;
 }
 
+async function registeredIndustry(db: Client, problems: string[]) {
+  const found = (await db.query<{ domain_code: string; entity_code: string; golden_value: string }>(read('registered-industry.sql'))).rows;
+  if (found.length) {
+    const words = [...new Set(found.map((row) => `"${row.golden_value}"`))];
+    problems.push(`${found.length} industry value(s) are not a code on the industry list (${words.slice(0, 5).join(', ')}${words.length > 5 ? ', ...' : ''}) on ${found.slice(0, 5).map((row) => row.entity_code).join(', ')}${found.length > 5 ? ', ...' : ''}. Write the Moody's industry code in the migration or seed that sets it`);
+  }
+  return found.length;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to a database built from supabase/migrations.');
@@ -113,7 +126,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems)];
   } finally {
     await db.end();
   }
@@ -122,7 +135,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires.`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list.`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

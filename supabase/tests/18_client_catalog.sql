@@ -32,8 +32,16 @@ SELECT tests.expect_value('Client A now reads its own name, and the catalog name
       FROM public.domain_types WHERE domain_code = 'FUND'$$, 'Portfolio/true');
 SELECT tests.expect_error('A second type cannot take the same name',
     $$SELECT public.set_client_domain_label('ORDER', 'portfolio')$$, '23505');
-SELECT tests.expect_error('A type cannot take another type''s catalog name',
-    $$SELECT public.set_client_domain_label('ORDER', (SELECT domain_name FROM metadata_register.domain_types WHERE domain_code = 'FUND'))$$, '23505');
+SELECT tests.expect_error('A type cannot take another type''s catalog name while that type keeps it',
+    $$SELECT public.set_client_domain_label('ORDER', (SELECT domain_name FROM metadata_register.domain_types WHERE domain_code = 'DEAL'))$$, '23505');
+-- Once a client renames a type, the old catalog name is free for that client
+-- (alias_words: the catalog name of a renamed type, unless the client uses
+-- that word for something else).
+SELECT tests.expect_value('A type may take the catalog name of a type the client renamed',
+    $$SELECT public.set_client_domain_label('ORDER', (SELECT domain_name FROM metadata_register.domain_types WHERE domain_code = 'FUND')) ->> 'display_name'$$,
+    (SELECT domain_name FROM metadata_register.domain_types WHERE domain_code = 'FUND'));
+SELECT tests.expect_value('The steward clears that name again',
+    $$SELECT (public.set_client_domain_label('ORDER', '') -> 'display_name')::text$$, 'null');
 SELECT tests.expect_error('An unknown type cannot be named',
     $$SELECT public.set_client_domain_label('NO_SUCH_TYPE', 'Thing')$$, 'P0002');
 
@@ -100,9 +108,13 @@ SELECT tests.expect_error('Staff cannot set a name without simulating a client',
     $$SELECT public.set_client_domain_label('FUND', 'Vehicle')$$, '42501');
 SELECT tests.expect_rows('Another column of the catalog is still written through the view',
     $$UPDATE public.attribute_register SET description = 'changed' WHERE attribute_code = 'T18_OPTIONAL' RETURNING 1$$, 1);
-SELECT tests.expect_rows('A new attribute is still added through the view',
-    $$INSERT INTO public.attribute_register (attribute_code, attribute_name, data_type, domain_code)
+-- The view's attribute_name is what the session's client calls the field
+-- (20261124140000_client_catalog_tree.sql), so a field is added on the catalog table.
+SELECT tests.expect_rows('A new attribute is added on the catalog table',
+    $$INSERT INTO metadata_register.attribute_register (attribute_code, attribute_name, data_type, domain_code)
       VALUES ('T18_ADDED', 'Test added field', 'STRING', 'FUND') RETURNING 1$$, 1);
+SELECT tests.expect_value('The view reads the added field under its catalog name',
+    $$SELECT attribute_name::text FROM public.attribute_register WHERE attribute_code = 'T18_ADDED'$$, 'Test added field');
 SELECT tests.expect_error('The session''s visible flag cannot be written',
     $$UPDATE public.attribute_register SET is_visible = FALSE WHERE attribute_code = 'T18_OPTIONAL'$$, '0A000');
 SELECT tests.expect_rows('The catalog''s visible flag is written on the catalog table',

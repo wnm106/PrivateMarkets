@@ -1,3 +1,5 @@
+import { FOCUS_AREAS, resolveFocus, type FocusRow } from '../lib/brief-focus';
+import { BRIEF_PERSONA_CODES, BRIEF_WINDOWS, briefPersona } from '../lib/brief-personas';
 import type { Context } from '../context';
 
 /**
@@ -32,7 +34,43 @@ export function mapSettings(row: Row | null) {
     morningHour: row?.morning_hour ?? 7,
     nextDeliveryAt: row?.next_delivery_at || null,
     followCount: Number(row?.follow_count) || 0,
+    briefPersona: briefPersona(row?.brief_persona).code,
+    briefPersonaSource: row?.brief_persona_source || 'DEFAULT',
+    briefPersonaRole: row?.brief_persona_role || null,
+    briefWindowDays: typeof row?.brief_window_days === 'number' ? row.brief_window_days : null,
   };
+}
+
+/** The caller's focus areas: their persona's, overlaid with their own rows. */
+async function briefFocusFor(context: Context, rows?: unknown) {
+  const settings = await context.supabase.rpc('assistant_settings_get');
+  if (settings.error) throw settings.error;
+  let saved = rows;
+  if (saved === undefined) {
+    const listed = await context.supabase.rpc('assistant_brief_focus_list');
+    if (listed.error) throw listed.error;
+    saved = listed.data;
+  }
+  const persona = briefPersona((settings.data as Row | null)?.brief_persona);
+  const own = (Array.isArray(saved) ? saved : []) as FocusRow[];
+  const fromPersona = new Set(persona.focus.map((item) => item.area));
+  // Every area is listed, so the page can turn on one the persona leaves off.
+  const resolved = resolveFocus(persona.focus, own);
+  const all = [...resolved, ...resolveFocus([], Object.keys(FOCUS_AREAS).filter((code) => !resolved.some((choice) => choice.area.code === code)).map((code) => ({ areaCode: code, enabled: false, pinned: false, minChangePct: null, minChangePoints: null })))];
+  return all.map((choice) => ({
+    code: choice.area.code,
+    name: choice.area.name,
+    description: choice.area.description,
+    enabled: choice.enabled,
+    pinned: choice.pinned,
+    minChangePct: Number(choice.minChangePct),
+    minChangePoints: Number(choice.minChangePoints),
+    defaultMinChangePct: choice.area.minChangePct,
+    defaultMinChangePoints: choice.area.minChangePoints,
+    surfaceTabs: choice.area.surfaceTabs,
+    sections: choice.area.sections,
+    fromPersona: fromPersona.has(choice.area.code),
+  }));
 }
 
 export function mapFollow(row: Row) {
@@ -55,6 +93,8 @@ export const assistantResolvers = {
       if (error) throw error;
       return mapSettings((data || null) as Row | null);
     },
+
+    briefFocus: async (_: unknown, __: unknown, context: Context) => briefFocusFor(context),
 
     assistantFollows: async (_: unknown, __: unknown, context: Context) => {
       const { data, error } = await context.supabase.rpc('assistant_follows_list');
@@ -81,6 +121,52 @@ export const assistantResolvers = {
         return { settings: mapSettings(data as Row), errors: [] };
       } catch (error) {
         return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+    },
+
+    saveBriefPersona: async (_: unknown, args: { persona?: string | null; windowDays?: number | null }, context: Context) => {
+      const persona = args.persona ? String(args.persona).toUpperCase() : null;
+      if (persona && !BRIEF_PERSONA_CODES.includes(persona as never)) {
+        return { settings: null, errors: [{ field: 'persona', message: 'That is not a brief persona.', code: 'VALIDATION' }] };
+      }
+      const windowDays = args.windowDays ?? null;
+      if (windowDays !== null && !(BRIEF_WINDOWS as readonly number[]).includes(windowDays)) {
+        return { settings: null, errors: [{ field: 'windowDays', message: 'A brief looks back 1, 7 or 30 days.', code: 'VALIDATION' }] };
+      }
+      try {
+        const { data, error } = await context.supabase.rpc('assistant_brief_persona_save', { p_persona: persona, p_window_days: windowDays });
+        if (error) throw error;
+        return { settings: mapSettings(data as Row), errors: [] };
+      } catch (error) {
+        return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+    },
+
+    saveBriefFocus: async (_: unknown, args: { areas: Row[] }, context: Context) => {
+      const areas = Array.isArray(args.areas) ? args.areas : [];
+      for (const area of areas) {
+        if (!FOCUS_AREAS[String(area.code)]) return { areas: null, errors: [{ field: 'code', message: `${area.code} is not a focus area.`, code: 'VALIDATION' }] };
+        for (const key of ['minChangePct', 'minChangePoints']) {
+          const value = area[key];
+          if (value !== null && value !== undefined && !(Number.isFinite(value) && value >= 0 && value <= 100)) {
+            return { areas: null, errors: [{ field: key, message: 'A threshold is between 0 and 100.', code: 'VALIDATION' }] };
+          }
+        }
+      }
+      try {
+        const rows = areas.map((area) => ({
+          areaCode: String(area.code),
+          enabled: area.enabled === true,
+          pinned: area.pinned === true,
+          // A threshold equal to the area's own is not stored, so a later change to the default reaches it.
+          minChangePct: area.minChangePct === FOCUS_AREAS[String(area.code)].minChangePct ? null : area.minChangePct ?? null,
+          minChangePoints: area.minChangePoints === FOCUS_AREAS[String(area.code)].minChangePoints ? null : area.minChangePoints ?? null,
+        }));
+        const { data, error } = await context.supabase.rpc('assistant_brief_focus_save', { p_areas: rows });
+        if (error) throw error;
+        return { areas: await briefFocusFor(context, data), errors: [] };
+      } catch (error) {
+        return { areas: null, errors: [failure(error, 'SAVE_FAILED')] };
       }
     },
 

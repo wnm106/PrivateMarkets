@@ -8,10 +8,6 @@ import { dealRows, type Ctx } from '../lib/view';
 import { BoundOr, Derived, Empty, RecordLink } from './common';
 import { Caret, GROSS_COLUMNS, Metric } from './cells';
 
-export const DEALS_TAB = {
-  label: 'Deals',
-  purpose: 'How each deal has performed across every fund that holds it, and in each fund, over the chosen period.',
-};
 
 export function DealsTab({ ctx }: { ctx: Ctx }) {
   const rows = dealRows(ctx);

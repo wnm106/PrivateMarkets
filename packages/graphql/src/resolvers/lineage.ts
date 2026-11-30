@@ -143,7 +143,7 @@ export const lineageResolvers = {
               validFrom: v.valid_from,
               validTo: v.valid_to,
               confidenceScore: v.confidence_score,
-              receivedAt: v.last_received_at || v.system_from,
+              receivedAt: v.received_at || v.last_received_at || v.system_from,
             };
           }),
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),
@@ -618,6 +618,7 @@ export const lineageResolvers = {
             if (ended >= started) {
               const { error: insertError } = await context.supabase.from('entity_attribute_values').insert({
                 entity_id: current.entity_id,
+                client_id: current.client_id,
                 attribute_id: current.attribute_id,
                 source_id: current.source_id,
                 golden_value: current.golden_value,
@@ -635,7 +636,7 @@ export const lineageResolvers = {
                 is_manual_override: current.is_manual_override,
                 override_reason: current.override_reason,
                 metadata: current.metadata,
-                last_received_at: current.last_received_at,
+                last_received_at: current.received_at || current.last_received_at,
                 created_by: context.user?.id,
               });
               if (insertError) throw insertError;

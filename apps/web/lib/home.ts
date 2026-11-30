@@ -15,7 +15,7 @@ export interface HomeModuleDef {
 export const HOME_MODULES: readonly HomeModuleDef[] = [
   { code: 'needs-you', title: 'Needs you', description: 'Reviews, files, and runs waiting on an action.' },
   { code: 'agents', title: 'Agents at work', description: 'Workflow runs in flight, and which agent is behind each.' },
-  { code: 'brief', title: 'Your brief', description: 'The latest summary from your assistant.' },
+  { code: 'brief', title: 'Your daily brief', description: "Your analyst's read on what you follow, a card per topic." },
   { code: 'following', title: 'Following', description: 'The latest change on each thing you follow.' },
   { code: 'places', title: 'Your surfaces', description: 'The surfaces and pages you work in.' },
   { code: 'data-health', title: 'Data health', description: 'Records, quality, open exceptions, and sources.' },
@@ -572,10 +572,12 @@ export function homePageData(input: {
   groups: readonly NeedsYouGroup[] | null;
   hiddenReviews: number;
   agents: string;
+  /** The morning brief as the page shows it: the overview and one line per topic card. */
+  brief?: Record<string, unknown> | null;
 }): Record<string, unknown> {
   return {
     page: 'Home',
-    purpose: 'The briefing a person sees first: what is waiting on them, what their agents did, and where to go next.',
+    purpose: 'The briefing a person sees first: their analyst brief (an overview and a card per followed topic), what is waiting on them, what their agents did, and where to go next.',
     howToRead: 'Decide items are proposals or files waiting on a call. Fix items are things that broke. Rows are ordered most urgent first, then newest.',
     headline: input.headline,
     scope: input.scope === 'mine' ? 'Narrowed to the records this person follows or is responsible for' : 'Everything this person can see',
@@ -596,5 +598,6 @@ export function homePageData(input: {
         }
       : null,
     agents: input.agents,
+    brief: input.brief ?? null,
   };
 }

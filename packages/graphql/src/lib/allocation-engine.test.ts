@@ -500,6 +500,117 @@ describe('allocation engine', () => {
     expect(cell(result, 'a', 'tl').overridden).toBe(false);
   });
 
+  it('locks a sub-portfolio override without locking its parent, and gives the residual to its siblings', () => {
+    const two = (adjustments: AllocationRequest['adjustments'] = []) => allocate({
+      tranches: [{ id: 'tl', name: 'Term Loan', size: 100, holdPct: 100, unfunded: false, instrumentType: 'LOAN' }],
+      portfolios: [
+        {
+          id: 'p', name: 'Parent', nav: 1000,
+          issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+          allowed: ['LOAN'], denyNote: '',
+          sleeves: [
+            { id: 'a', name: 'A', nav: 500, cash: 200, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+            { id: 'b', name: 'B', nav: 500, cash: 200, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+          ],
+        },
+        {
+          id: 'q', name: 'Other', nav: 1000,
+          issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+          allowed: ['LOAN'], denyNote: '',
+          sleeves: [{ id: 'q', name: 'Other', nav: 1000, cash: 400, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' }],
+        },
+      ],
+      adjustments,
+    });
+    // Pro rata: P has 400 of 800 available, so 50, split 25 / 25. Q takes 50.
+    const clean = two();
+    expect(cell(clean, 'a', 'tl').amount).toBeCloseTo(25, 2);
+    expect(cell(clean, 'q', 'tl').amount).toBeCloseTo(50, 2);
+    // A typed at 30 locks A only. P keeps its 50 from the portfolio-level fill and B takes the
+    // residual 20. Q is not touched.
+    const within = two([{ fundId: 'a', trancheId: 'tl', type: 'override', amount: 30 }]);
+    expect(cell(within, 'a', 'tl').amount).toBeCloseTo(30, 2);
+    expect(cell(within, 'a', 'tl').overridden).toBe(true);
+    expect(cell(within, 'p', 'tl').amount).toBeCloseTo(50, 2);
+    expect(cell(within, 'p', 'tl').overridden).toBe(false);
+    expect(cell(within, 'b', 'tl').amount).toBeCloseTo(20, 2);
+    expect(cell(within, 'q', 'tl').amount).toBeCloseTo(50, 2);
+    // A typed at 60, more than P's whole share: kept exactly, never scaled. P is held at 60,
+    // B has no residual, and Q takes what is left of the hold.
+    const over = two([{ fundId: 'a', trancheId: 'tl', type: 'override', amount: 60 }]);
+    expect(cell(over, 'a', 'tl').amount).toBeCloseTo(60, 2);
+    expect(cell(over, 'p', 'tl').amount).toBeCloseTo(60, 2);
+    expect(cell(over, 'b', 'tl').amount).toBeCloseTo(0, 2);
+    expect(cell(over, 'q', 'tl').amount).toBeCloseTo(40, 2);
+    expect(over.allocated).toBeCloseTo(100, 1);
+  });
+
+  it('places a parent override in full when its sub-portfolios’ caps cannot take it', () => {
+    const result = allocate({
+      tranches: [{ id: 'tl', name: 'Term Loan', size: 100, holdPct: 100, unfunded: false, instrumentType: 'LOAN' }],
+      portfolios: [{
+        id: 'p', name: 'Parent', nav: 1000,
+        issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+        allowed: ['LOAN'], denyNote: '',
+        sleeves: [
+          { id: 'a', name: 'A', nav: 500, cash: 10, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+          { id: 'b', name: 'B', nav: 500, cash: 30, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+        ],
+      }],
+      adjustments: [{ fundId: 'p', trancheId: 'tl', type: 'override', amount: 80, reason: 'IC' }],
+    });
+    expect(cell(result, 'p', 'tl').amount).toBeCloseTo(80, 2);
+    expect(cell(result, 'a', 'tl').amount + cell(result, 'b', 'tl').amount).toBeCloseTo(80, 2);
+    expect(cell(result, 'p', 'tl').imbalance).toBe(false);
+  });
+
+  it('ignores an excluded sub-portfolio completely: its capital no longer weights its parent', () => {
+    const request = (adjustments: AllocationRequest['adjustments'] = []) => allocate({
+      tranches: [{ id: 'tl', name: 'Term Loan', size: 90, holdPct: 100, unfunded: false, instrumentType: 'LOAN' }],
+      portfolios: [
+        {
+          id: 'p', name: 'Parent', nav: 1000,
+          issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+          allowed: ['LOAN'], denyNote: '',
+          sleeves: [
+            { id: 'a', name: 'A', nav: 500, cash: 100, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+            { id: 'b', name: 'B', nav: 500, cash: 200, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' },
+          ],
+        },
+        {
+          id: 'q', name: 'Other', nav: 1000,
+          issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+          allowed: ['LOAN'], denyNote: '',
+          sleeves: [{ id: 'q', name: 'Other', nav: 1000, cash: 200, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '' }],
+        },
+      ],
+      adjustments,
+    });
+    const result = request([{ fundId: 'b', trancheId: '*', type: 'exclude', reason: 'CLNT' }]);
+    // P now weighs only A's 100 against Q's 200.
+    expect(cell(result, 'b', 'tl').amount).toBe(0);
+    expect(cell(result, 'a', 'tl').amount).toBeCloseTo(30, 2);
+    expect(cell(result, 'q', 'tl').amount).toBeCloseTo(60, 2);
+  });
+
+  it('keeps redistributing a capped residual until every fund is at its cap', () => {
+    const fund = (id: string, cash: number, cap: number): AllocationPortfolio => ({
+      id, name: id, nav: 1000,
+      issuerLimit: 1, sponsorLimit: 1, unfundedLimit: 1, sponsorExposure: 0, unfundedExposure: 0,
+      allowed: ['LOAN'], denyNote: '',
+      sleeves: [{ id, name: id, nav: 1000, cash, undrawn: 0, line: 0, reserve: 0, allowed: ['LOAN'], denyNote: '', capacityPools: [] }],
+      capacityPools: [{ trancheIds: ['tl'], capacity: cap, ruleName: `${id} limit` }],
+    });
+    const result = allocate({
+      tranches: [{ id: 'tl', name: 'Term Loan', size: 100, holdPct: 100, unfunded: false, instrumentType: 'LOAN' }],
+      portfolios: [fund('x', 100, 10), fund('y', 100, 30), fund('z', 100, 1000)],
+    });
+    // 33.3 each; x stops at 10, then y stops at 30, and z takes the rest.
+    expect(cell(result, 'x', 'tl').amount).toBeCloseTo(10, 2);
+    expect(cell(result, 'y', 'tl').amount).toBeCloseTo(30, 2);
+    expect(cell(result, 'z', 'tl').amount).toBeCloseTo(60, 2);
+  });
+
   it('removes an excluded portfolio and leaves the warrant off a fund that cannot hold it', () => {
     const result = allocate(halyard([
       { fundId: 'poc', trancheId: '*', type: 'exclude', reason: 'MAND' },

@@ -52,6 +52,16 @@ describe('expressions', () => {
   it('lists the variables an expression reads', () => {
     expect(compileExpression('A / B + abs(C)').variables.sort()).toEqual(['A', 'B', 'C']);
   });
+
+  it('counts the days between two dates, so a measure can annualise over a statement\'s own period', () => {
+    expect(run('days(S, E)', { S: '2025-12-31', E: '2026-06-30' })).toBe(181);
+    expect(run('days(S, E)', { S: '2026-03-31', E: '2026-06-30T00:00:00Z' })).toBe(91);
+    expect(run('days(S, E)', { S: '2026-06-30', E: '2026-03-31' })).toBe(-91);
+    // A missing or unreadable date makes it null, and coalesce supplies the default period.
+    expect(run('days(S, E)', { E: '2026-06-30' })).toBeNull();
+    expect(run('days(S, E)', { S: 'soon', E: '2026-06-30' })).toBeNull();
+    expect(run('round(10 * 365 / coalesce(days(S, E), 91.25), 1)', { S: null, E: '2026-06-30' })).toBe(40);
+  });
 });
 
 describe('dates', () => {

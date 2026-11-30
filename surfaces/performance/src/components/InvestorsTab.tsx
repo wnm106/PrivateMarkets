@@ -8,10 +8,6 @@ import { investorRows, type Ctx } from '../lib/view';
 import { Bound, BoundOr, Derived, Empty, RecordLink } from './common';
 import { Caret, Metric } from './cells';
 
-export const INVESTORS_TAB = {
-  label: 'Investors',
-  purpose: 'How each investor has done in each fund and across all of them, net of fees and carry, from their capital account statements over the chosen period.',
-};
 
 export function InvestorsTab({ ctx }: { ctx: Ctx }) {
   const rows = investorRows(ctx);

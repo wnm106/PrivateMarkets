@@ -19,10 +19,12 @@ import { STAGE_COMPONENTS } from './stages';
  * A run worked through step by step. Every step on the run's path is listed in
  * order with what it did: the system's and the agent's steps in a line and a
  * few figures, and each decision a person makes numbered and ticked off as it
- * is done. Every step opens in place, under its own line: a decision opens its
- * screen there, and any other step shows what it was asked and what it returned.
- * The decision the run waits on is open to start with, and the steps done before
- * it are folded into one line so it sits near the top of the page.
+ * is done. Every step is a card, coloured by where it stands: done, the one the
+ * run is on, or still to come. A card opens in place: first what the step tells
+ * whoever does it, then where they act on it. A decision opens its screen there,
+ * and any other step shows what it was asked and what it returned. The decision
+ * the run waits on is open to start with, and the steps done before it are
+ * folded into one card so it sits near the top of the page.
  */
 
 function record(value: unknown): Record<string, unknown> {
@@ -129,10 +131,40 @@ const MARK: Record<CheckState, { fg: string; bg: string; line: string }> = {
   done: { fg: '#fff', bg: '#16a34a', line: '#16a34a' },
   skipped: { fg: '#475569', bg: '#e2e8f0', line: '#cbd5e1' },
   current: { fg: '#fff', bg: '#c2410c', line: '#c2410c' },
-  waiting: { fg: '#334155', bg: '#f1f5f9', line: '#94a3b8' },
+  waiting: { fg: '#fff', bg: '#2563eb', line: '#2563eb' },
   attention: { fg: '#fff', bg: '#dc2626', line: '#dc2626' },
   ahead: { fg: 'var(--ink-3)', bg: 'transparent', line: 'var(--line-strong)' },
 };
+
+/** How a step's card is coloured. The colours themselves are in globals.css, under .run-card. */
+type CardTone = 'done' | 'skipped' | 'active' | 'running' | 'waiting' | 'failed' | 'pending' | 'maybe';
+
+const ITEM_TONE: Record<CheckState, CardTone> = { done: 'done', skipped: 'skipped', current: 'active', waiting: 'waiting', attention: 'failed', ahead: 'pending' };
+const STEP_TONE: Record<StoryStep['state'], CardTone> = { done: 'done', skipped: 'skipped', running: 'running', waiting: 'waiting', failed: 'failed', ahead: 'pending' };
+
+/** Past this length an agent's instructions are folded under their title. */
+const TOLD_FOLD = 400;
+
+/** What a step tells whoever does it, at the top of its opened card. */
+function Told({ title, text, due, fold = false }: { title: string; text: string; due?: string | null; fold?: boolean }) {
+  if (!text && !due) return null;
+  return (
+    <div className="run-card-told">
+      {fold ? (
+        <details>
+          <summary className="run-card-told-title">{title}</summary>
+          <div className="run-card-told-text">{text}</div>
+        </details>
+      ) : (
+        <>
+          <div className="run-card-told-title">{title}</div>
+          {text && <div className="run-card-told-text">{text}</div>}
+        </>
+      )}
+      {due && <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-2)', marginTop: 3 }}>{due}</div>}
+    </div>
+  );
+}
 
 const KIND_WORD: Record<ChecklistItem['kind'], string> = { review: 'Review', form: 'Form', stage: 'Screen' };
 
@@ -180,33 +212,22 @@ function Parts({ progress }: { progress: CheckProgress }) {
 
 const TONE_FG: Record<FactTone, string> = { good: '#166534', warn: '#b45309', bad: '#b91c1c' };
 
-const STEP_MARK: Record<StoryStep['state'], { glyph: string; fg: string; line: string }> = {
-  done: { glyph: '✓', fg: '#16a34a', line: '#86efac' },
-  skipped: { glyph: '–', fg: '#64748b', line: '#cbd5e1' },
-  running: { glyph: '…', fg: '#0e7490', line: '#67e8f9' },
-  waiting: { glyph: '…', fg: '#64748b', line: '#cbd5e1' },
-  failed: { glyph: '!', fg: '#dc2626', line: '#fca5a5' },
-  ahead: { glyph: '', fg: 'var(--ink-4)', line: 'var(--line-strong)' },
-};
+const STEP_GLYPH: Record<StoryStep['state'], string> = { done: '✓', skipped: '–', running: '…', waiting: '…', failed: '!', ahead: '' };
 
-const rowStyle = (open: boolean, accent: string): CSSProperties => ({
-  display: 'grid',
-  gridTemplateColumns: '26px minmax(0, 1fr) auto',
-  gap: 12,
-  alignItems: 'center',
-  width: '100%',
-  boxSizing: 'border-box',
-  textAlign: 'left',
-  padding: '8px 14px',
-  border: 'none',
-  background: open ? 'var(--bg-alt, #f8fafc)' : 'transparent',
-  boxShadow: open ? `inset 3px 0 0 ${accent}` : undefined,
-  cursor: 'pointer',
-  font: 'inherit',
-  color: 'inherit',
-});
+/** The small mark at the start of a step the system or the agent does. It is filled once the step is over, and takes its card's colour. */
+function StepMark({ state }: { state: StoryStep['state'] }) {
+  const filled = state === 'done' || state === 'failed';
+  return (
+    <span
+      aria-hidden
+      style={{ width: 18, height: 18, margin: '0 4px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, lineHeight: 1, color: filled ? '#fff' : 'var(--card-ink)', background: filled ? 'var(--card-edge)' : 'var(--surface)', border: `1.5px ${state === 'ahead' ? 'dashed' : 'solid'} var(--card-edge)`, boxSizing: 'border-box' }}
+    >
+      {STEP_GLYPH[state]}
+    </span>
+  );
+}
 
-/** The arrow at the end of a row: it points down when the step is open. */
+/** The arrow at the end of a card's line: it points down when the step is open. */
 function Chevron({ open }: { open: boolean }) {
   return (
     <span aria-hidden className="run-step-open" style={{ fontWeight: 700, display: 'inline-block', transform: open ? 'rotate(90deg)' : undefined, transition: 'transform .15s' }}>
@@ -217,30 +238,39 @@ function Chevron({ open }: { open: boolean }) {
 
 /** The line of a step the system or the agent does on its own: its name, what it did, how long it took. It opens in place to show the rest. */
 function OwnStepRow({ step, open, onToggle }: { step: StoryStep; open: boolean; onToggle(): void }) {
-  const mark = STEP_MARK[step.state];
   const ahead = step.state === 'ahead';
   const took = durationText(step.seconds);
+  const standing = ahead
+    ? step.certain
+      ? 'Still to run'
+      : 'Only on some choices'
+    : step.state === 'done'
+      ? took ? `Done · ${took}` : 'Done'
+      : step.state === 'skipped'
+        ? 'Passed'
+        : step.state === 'running'
+          ? 'Running now'
+          : step.state === 'waiting'
+            ? 'Waiting'
+            : 'Failed';
   return (
     <button
       type="button"
-      className="run-step"
+      className="run-card-head"
       aria-expanded={open}
       aria-label={`${step.label}: ${step.state === 'done' ? 'done' : ahead ? 'still to run' : step.state}. ${open ? 'Close it.' : ahead ? 'Open to see what it will do.' : 'Open to see what it did.'}`}
       onClick={onToggle}
-      style={rowStyle(open, 'var(--accent)')}
     >
-      <span aria-hidden style={{ width: 18, height: 18, margin: '0 4px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: mark.fg, border: `1.5px ${ahead ? 'dashed' : 'solid'} ${mark.line}`, boxSizing: 'border-box' }}>
-        {mark.glyph}
-      </span>
+      <StepMark state={step.state} />
       <span style={{ minWidth: 0, display: 'flex', gap: 8, alignItems: 'baseline' }}>
-        <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', color: ahead ? 'var(--ink-3)' : 'var(--ink)' }}>{step.label}</span>
-        {step.kind === 'agent' && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#6d28d9', background: '#f3e8ff', padding: '0 6px', borderRadius: 999 }}>Agent</span>}
+        <span style={{ fontSize: 13.5, fontWeight: ahead ? 500 : 600, whiteSpace: 'nowrap', color: ahead ? 'var(--ink-2)' : 'var(--ink)' }}>{step.label}</span>
+        {step.kind === 'agent' && <span style={{ fontSize: 12, fontWeight: 700, color: '#6d28d9', background: '#f3e8ff', padding: '0 7px', borderRadius: 999 }}>Agent</span>}
         {/* One line, cut short. The whole of it, its figures and its trouble are in the step once it is open. */}
         {step.did && !open && <span style={{ minWidth: 0, flex: 1, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: step.state === 'failed' ? '#b91c1c' : 'var(--ink-3)' }}>{step.did}</span>}
-        {step.trouble && !open && <span title={step.trouble} style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309', whiteSpace: 'nowrap' }}>Retried</span>}
+        {step.trouble && !open && <span title={step.trouble} style={{ fontSize: 12, fontWeight: 700, color: '#b45309', whiteSpace: 'nowrap' }}>Retried</span>}
       </span>
-      <span style={{ fontSize: 11.5, color: 'var(--ink-4)', whiteSpace: 'nowrap', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-        {ahead ? (step.certain ? 'Still to run' : 'Only on some choices') : took}
+      <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+        <span className="run-card-standing">{standing}</span>
         <Chevron open={open} />
       </span>
     </button>
@@ -409,13 +439,8 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
     const Screen = STAGE_COMPONENTS[stage.screen];
     return (
       <div style={{ display: 'grid', gap: 10 }}>
-        {(stage.instructions || (stage.status === 'OPEN' && dueText(stage.dueAt))) && (
-          <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: 0 }}>
-            {stage.instructions}
-            {stage.status === 'OPEN' && dueText(stage.dueAt) ? <b style={{ marginLeft: 8, color: 'var(--ink-2)' }}>{dueText(stage.dueAt)}</b> : null}
-          </p>
-        )}
-        {error && <div role="alert" style={{ color: 'var(--red)', fontSize: 13 }}>{error}</div>}
+        <Told title={stage.status !== 'OPEN' ? 'What was asked' : stage.canAct ? 'What to do' : 'What is being asked'} text={stage.instructions || ''} due={stage.status === 'OPEN' ? dueText(stage.dueAt) : null} />
+        {error &&<div role="alert" style={{ color: 'var(--red)', fontSize: 13 }}>{error}</div>}
         {stage.status !== 'OPEN' ? (
           <div style={{ fontSize: 13, color: 'var(--ink-2)', display: 'grid', gap: 8 }}>
             <span>
@@ -482,15 +507,24 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
     [openKey, run, checklist],
   );
 
-  const body: CSSProperties = { padding: '6px 14px 16px', borderTop: '1px dashed var(--line)', background: 'var(--surface)' };
+  /** What the design tells whoever does a step: the person a decision goes to, or the agent. */
+  function toldOf(nodeId: string): string {
+    const told = record(run.graph?.nodes.find((node) => node.id === nodeId)?.config).instructions;
+    return typeof told === 'string' ? told.trim() : '';
+  }
 
-  /** A step opened in place, for a step with no screen of its own: what it was asked, what it returned, its history. */
+  /** A step opened in place, for a step with no screen of its own: what it is told, what it was asked, what it returned, its history. */
   function opened(nodeId: string) {
     const detail = details.get(nodeId);
     if (!detail) return null;
+    const told = toldOf(nodeId);
+    const ran = detail.state !== 'ahead';
+    const title = detail.kind === 'agent' ? (ran ? 'What the agent was told' : 'What the agent will be told') : detail.kind === 'human' ? (ran ? 'What was asked' : 'What it will ask') : 'What this step is told';
     return (
-      <div style={{ ...body, display: 'grid', gap: 12 }}>
-        <StepPane step={detail} backLabel="Close" onBack={() => toggle(nodeId)} />
+      <div className="run-card-body">
+        <Told title={title} text={told} fold={detail.kind === 'agent' && told.length > TOLD_FOLD} />
+        {/* The instructions are at the top of the card, whole, so the pane does not repeat them cut short. */}
+        <StepPane embedded step={told ? { ...detail, asked: detail.asked.filter((field) => !field.label.endsWith(' is told')) } : detail} />
         {nodeId === openFromId && !finished && <OpenItems items={story.open} from={story.openFrom} finished={false} inStep />}
       </div>
     );
@@ -500,15 +534,15 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
     const hasScreen = reachable(item);
     const open = isOpen(item.nodeId);
     const counted = progressText(item.progress);
-    const accent = item.state === 'current' ? '#c2410c' : 'var(--accent)';
     const facts = story.steps.find((step) => step.nodeId === item.nodeId)?.facts || [];
     const standing = item.state === 'current' ? 'Your move' : item.state === 'waiting' ? item.note.split('. ')[0] : item.note;
+    const tone: CardTone = item.state === 'ahead' && item.number === null ? 'maybe' : ITEM_TONE[item.state];
     return (
-      <li key={item.nodeId} aria-current={item.state === 'current' ? 'step' : undefined} style={{ borderTop: '1px solid var(--line)', boxShadow: open ? `inset 3px 0 0 ${accent}` : undefined }}>
-        <button type="button" className="run-step" style={{ ...rowStyle(open, accent), padding: '10px 14px' }} onClick={() => toggle(item.nodeId)} aria-expanded={open}>
+      <li key={item.nodeId} className="run-card" data-tone={tone} aria-current={item.state === 'current' ? 'step' : undefined}>
+        <button type="button" className="run-card-head" onClick={() => toggle(item.nodeId)} aria-expanded={open}>
           <Marker item={item} />
           <span style={{ minWidth: 0 }}>
-            <span style={{ display: 'block', fontSize: 13.5, fontWeight: item.state === 'current' ? 600 : 500, color: item.state === 'ahead' ? 'var(--ink-2)' : 'var(--ink)' }}>{item.label}</span>
+            <span style={{ display: 'block', fontSize: 13.5, fontWeight: item.state === 'ahead' ? 500 : 600, color: item.state === 'ahead' ? 'var(--ink-2)' : 'var(--ink)' }}>{item.label}</span>
             <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)', marginTop: 1 }}>
               {item.number !== null ? `Decision ${item.number}${checklist.total > 1 ? ` of ${checklist.total}` : ''}` : 'Decision'} · {item.detail}
               {counted && item.state === 'current' ? ` · ${counted}` : ''}
@@ -519,17 +553,18 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
               ))}
             </span>
           </span>
-          <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', display: 'inline-flex', gap: 8, alignItems: 'center', color: item.state === 'current' ? '#c2410c' : item.state === 'attention' ? '#b91c1c' : item.state === 'done' ? '#166534' : 'var(--ink-3)' }}>
-            {standing}
+          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+            <span className="run-card-standing">{standing}</span>
             <Chevron open={open} />
           </span>
         </button>
-        {/* A decision the run has reached opens its own screen, here, under its line. An open one stays in place when its line is closed, so choices made on it and not yet applied are kept. */}
+        {/* A decision the run has reached opens its own screen, here, in its card. An open one stays in place when its card is closed, so choices made on it and not yet applied are kept. */}
         {hasScreen && (open || item.state === 'current') && (
-          <div hidden={!open} style={{ ...body, paddingTop: 12 }}>
-            {item.state === 'current' && item.progress && (
-              <div style={{ marginBottom: 10 }}>
-                <Parts progress={item.progress} />
+          <div hidden={!open} className="run-card-body">
+            {item.state === 'current' && (item.progress?.parts || []).length > 0 && (
+              <div className="run-card-told">
+                <div className="run-card-told-title">What is left on this decision</div>
+                <Parts progress={item.progress!} />
               </div>
             )}
             {pane(item)}
@@ -589,21 +624,21 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
         </div>
 
         {loaded && (story.steps.length > 0 || offPath.length > 0) && (
-          <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          <ol className="run-cards">
             {story.steps.map((step) => {
               const item = byNode.get(step.nodeId);
               if (item) return decisionRow(item);
               if (!showAll) return null;
               const fold = folds && earlier[0]?.nodeId === step.nodeId && (
-                <li key="earlier" style={{ borderTop: '1px solid var(--line)' }}>
-                  <button type="button" className="run-step" aria-expanded={unfolded} onClick={() => setUnfolded((current) => !current)} style={rowStyle(false, 'var(--accent)')}>
-                    <span aria-hidden style={{ width: 18, height: 18, margin: '0 4px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: STEP_MARK.done.fg, border: `1.5px solid ${STEP_MARK.done.line}`, boxSizing: 'border-box' }}>✓</span>
+                <li key="earlier" className="run-card" data-tone="done">
+                  <button type="button" className="run-card-head" aria-expanded={unfolded} onClick={() => setUnfolded((current) => !current)}>
+                    <StepMark state="done" />
                     <span style={{ minWidth: 0, fontSize: 12.5, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      <span style={{ fontWeight: 600, color: 'var(--ink-2)' }}>{earlier.length} steps done before this decision</span>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' }}>{earlier.length} steps done before this decision</span>
                       {unfolded ? '' : `: ${earlier.map((entry) => entry.label).join(', ')}`}
                     </span>
-                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--entity-link)', whiteSpace: 'nowrap', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                      {unfolded ? 'Fold them away' : 'Show them'}
+                    <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                      <span className="run-card-standing">{unfolded ? 'Fold them away' : 'Show them'}</span>
                       <Chevron open={unfolded} />
                     </span>
                   </button>
@@ -612,7 +647,7 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
               if (folded.has(step.nodeId)) return fold || null;
               const open = isOpen(step.nodeId);
               const line = (
-                <li key={step.nodeId} style={{ borderTop: '1px solid var(--line)', boxShadow: open ? 'inset 3px 0 0 var(--accent)' : undefined }}>
+                <li key={step.nodeId} className="run-card" data-tone={step.state === 'ahead' && !step.certain ? 'maybe' : STEP_TONE[step.state]}>
                   <OwnStepRow step={step} open={open} onToggle={() => toggle(step.nodeId)} />
                   {open && opened(step.nodeId)}
                 </li>

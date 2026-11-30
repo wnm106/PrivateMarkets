@@ -16,6 +16,8 @@
  */
 
 import { overlayTemporalAttributes } from './temporal-attributes';
+import { populationRows } from './condition-rows';
+import { loadCertifiedPopulation } from './population-filters';
 
 export type DataQueryAggregation =
   | 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'COUNT' | 'COUNT_DISTINCT' | 'WEIGHTED_AVG';
@@ -41,7 +43,7 @@ export interface DataQueryHop {
 
 /**
  * A lookup exposes attributes of a RELATED entity on every row, addressed as "<alias>.<ATTRIBUTE>"
- * (e.g. "sec.INDUSTRY", "iss.RATING", "sec.entity_name") in select / filters / groupBy / orderBy / metrics.
+ * (e.g. "iss.MOODYS_INDUSTRY_CODE", "iss.RATING", "sec.entity_name") in select / filters / groupBy / orderBy / metrics.
  * Lookups can be chained with `from`. If several related entities exist, the one with the lowest
  * entity_code is used (so keep lookups to-one, e.g. position -> security -> issuer).
  */
@@ -103,6 +105,11 @@ export interface DataQuerySpec {
   orderBy?: Array<{ field: string; dir?: 'asc' | 'desc' }>;
   limit?: number;
   /**
+   * Code of a certified population (see lib/population-filters.ts). Only its members are read.
+   * Needs the entity type the population is for to be the type read.
+   */
+  population?: string;
+  /**
    * Presentation hint: render this query as an interactive host data grid
    * (paging, filtering, grouping with summary rows) instead of passing rows into the HTML.
    */
@@ -132,6 +139,8 @@ export interface DataQueryResult {
   truncated: boolean;
   /** Summary row over all matched entities, using each attribute's aggregation type (row mode). */
   summary?: Record<string, any> | null;
+  /** The certified population the rows were limited to. */
+  population?: { code: string; name: string; definition: string };
   error?: string;
 }
 
@@ -169,7 +178,7 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
   "start": "CONTEXT" | "DOMAIN",        // CONTEXT = start at the entity being viewed; DOMAIN = all entities of domainCode
   "domainCode": "POSITION",             // DOMAIN: optional. Omit it to cover every entity type. CONTEXT: keep only this entity type at the end of the path
   "path": [                             // optional relationship traversal (CONTEXT or DOMAIN start)
-    { "direction": "DOWN",              // DOWN = to children, UP = to parents
+    { "direction": "UP",                // DOWN = to children, UP = to parents (a position is the parent of its fund)
       "relationshipCode": "POSITION_FUND", // optional, omit for any relationship
       "domainCode": "POSITION",         // optional target type filter
       "recursive": false, "maxDepth": 5,
@@ -177,15 +186,15 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
   ],
   "includeAnchor": false,               // also include the starting entity
   "lookups": [                          // optional: expose attributes of RELATED entities as "<alias>.<ATTRIBUTE>"
-    { "alias": "sec", "direction": "UP", "relationshipCode": "POSITION_SECURITY", "domainCode": "SECURITY", "label": "Security" },
-    { "alias": "iss", "from": "sec", "direction": "UP", "relationshipCode": "SECURITY_ISSUER", "domainCode": "ISSUER", "label": "Issuer" }  // chained
+    { "alias": "sec", "direction": "DOWN", "relationshipCode": "POSITION_SECURITY", "domainCode": "SECURITY", "label": "Security" },
+    { "alias": "iss", "from": "sec", "direction": "DOWN", "relationshipCode": "SECURITY_ISSUER", "domainCode": "ISSUER", "label": "Issuer" }  // chained
   ],
   "filters": [                          // AND-ed
     { "field": "STATUS", "op": "eq", "value": "ACTIVE" },
-    { "field": "INDUSTRY", "op": "in", "param": "industries" },   // bound to a user filter input
+    { "field": "iss.MOODYS_INDUSTRY_CODE", "op": "in", "param": "industries" },   // bound to a user filter input
     { "field": "MARKET_VALUE", "op": "gte", "param": "minValue", "value": 0 } // value = default
   ],
-  "groupBy": ["INDUSTRY"],              // optional -> aggregate mode (any attribute)
+  "groupBy": ["iss.MOODYS_INDUSTRY_CODE"], // optional -> aggregate mode (any attribute). A borrower's industry is its issuer's Moody's industry
   "metrics": [                          // optional -> aggregate mode
     { "alias": "total_mv", "agg": "SUM", "field": "MARKET_VALUE" },
     { "alias": "n", "agg": "COUNT" },
@@ -198,8 +207,8 @@ A data query is a JSON object. A dashboard/narrative holds an array of them.
 }
 
 Fields: either a built-in (entity_code, entity_name, domain_code), an attribute_code of the entities being queried, or - with "lookups" -
-a RELATED entity's attribute as "<alias>.<ATTRIBUTE_CODE>" (e.g. "sec.INDUSTRY", "iss.RATING", "sec.entity_name"). Related fields work everywhere a
-field does: select, filters, groupBy (grouping positions by their security's industry), orderBy, metrics, and in the grid UI. Lookups should be to-one
+a RELATED entity's attribute as "<alias>.<ATTRIBUTE_CODE>" (e.g. "iss.MOODYS_INDUSTRY_CODE", "iss.RATING", "sec.entity_name"). Related fields work everywhere a
+field does: select, filters, groupBy (grouping positions by their issuer's industry), orderBy, metrics, and in the grid UI. Lookups should be to-one
 relationships (each row has one security / one issuer); with several related entities the lowest entity_code is used. Lookups are resolved as of the as-of date.
 Operators: eq neq gt gte lt lte in nin contains startsWith between isNull notNull searchAny.
 searchAny matches the value against entity code, entity name, and every selected attribute (OR). The field may be entity_code.
@@ -228,6 +237,8 @@ export interface GridRequest {
   asOfDate?: string | null;
   knowledgeDate?: string | null;
   filters?: Array<{ field: string; op: DataQueryOperator; value?: any }>;
+  /** Rule-condition rows (snake_case); only records the matcher selects are read. */
+  populationConditions?: Array<Record<string, unknown>>;
   columns?: string[];
   sort?: Array<{ field: string; dir?: 'asc' | 'desc' }>;
   groupBy?: string[];
@@ -470,6 +481,18 @@ async function runOne(
   catalogCache: Map<string, any[]>
 ): Promise<DataQueryResult> {
   const req = specToGridRequest(spec, anchorRow?.entity_id ?? null, params, asOfDate, knowledgeDate);
+  // A certified population narrows the records read. Its conditions are matched by the database.
+  let population: { code: string; name: string; definition: string } | undefined;
+  if (spec.population) {
+    const found = await loadCertifiedPopulation(supabase, spec.population);
+    const lastHop = (spec.path || [])[(spec.path || []).length - 1];
+    const read = spec.domainCode || lastHop?.domainCode;
+    if (read && found.domainCode !== read) {
+      throw new Error(`Population ${found.populationCode} is for ${found.domainCode} records, not ${read}.`);
+    }
+    req.populationConditions = populationRows(found.conditions);
+    population = { code: found.populationCode, name: found.name, definition: found.definition };
+  }
   const isAggregate = !!req.flat;
 
   // Row mode without an explicit select: identifiers + the first attributes of the entity type.
@@ -492,6 +515,7 @@ async function runOne(
     return {
       key: spec.key,
       label: spec.label,
+      population,
       mode: 'aggregate',
       columns: names.map((name, i) => ({
         name,
@@ -508,6 +532,7 @@ async function runOne(
   return {
     key: spec.key,
     label: spec.label,
+    population,
     mode: 'rows',
     columns: names.map((name) => ({ name, type: guessType(rows.map((r) => r[name])) })),
     rows,
@@ -562,6 +587,10 @@ export function validateDataQueries(specs: any): string[] {
       if (m.agg !== 'COUNT' && m.agg !== 'COUNT_DISTINCT' && !m.field) errors.push(`${where}.metrics[${j}]: field required for ${m.agg}`);
       if (m.agg === 'WEIGHTED_AVG' && !m.weightField) errors.push(`${where}.metrics[${j}]: weightField required`);
     });
+    if (s.population != null) {
+      if (typeof s.population !== 'string' || !s.population.trim()) errors.push(`${where}: "population" must be a population code`);
+      else if (!s.domainCode) errors.push(`${where}: "population" needs domainCode, the entity type the population is for`);
+    }
     (s.filters || []).forEach((f: any, j: number) => {
       if (!f.field || !f.op) errors.push(`${where}.filters[${j}]: field and op required`);
     });
@@ -579,6 +608,7 @@ export function summarizeResultsForLLM(response: DataQueryResponse, maxRowsPerQu
     out[key] = {
       label: r.label,
       mode: r.mode,
+      population: r.population,
       columns: r.columns.map((c) => c.name),
       matchedEntities: r.matched,
       totalRows: r.total,

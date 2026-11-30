@@ -467,9 +467,11 @@ export function LoadReview({
     return buckets;
   }, [assignments, baselines, decisionKeys, plan.steps]);
 
-  const columnSummary = pending.length === 0
-    ? `${assignments.length} column${assignments.length === 1 ? '' : 's'}, all confirmed.`
-    : `${assignments.length} column${assignments.length === 1 ? '' : 's'}. We’re confident about ${confident}; ${pending.length} need${pending.length === 1 ? 's' : ''} your decision.`;
+  const columnSummary = pending.length > 0
+    ? `${assignments.length} column${assignments.length === 1 ? '' : 's'}. We’re confident about ${confident}; ${pending.length} need${pending.length === 1 ? 's' : ''} your decision.`
+    : orphans.length > 0
+      ? `${assignments.length} column${assignments.length === 1 ? '' : 's'} placed. ${describeOrphans(orphans)}. Use Change to map a column to that record’s code or name.`
+      : `${assignments.length} column${assignments.length === 1 ? '' : 's'}, all placed. Check them below and use Change on any that is wrong.`;
 
   return (
     <div className={guided ? "load-review load-review-guided" : "load-review"}>

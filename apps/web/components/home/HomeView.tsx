@@ -5,6 +5,7 @@ import { usePublishPageData } from '@/lib/view-context';
 import { HomeComposer } from '@/components/home/HomeComposer';
 import { HOME_SCOPE_KEY, UNIVERSE_QUERY, isNarrowed, narrowNeedsYou, parseScope, universeLabel, type HomeScope, type Universe } from '@/lib/home-universe';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goToSignIn } from '@/components/layout/UserMenu';
 import { browserSessionIsActive } from '@/lib/auth-token';
@@ -30,14 +31,13 @@ import {
   type HomeUser,
 } from '@/lib/home';
 import { DataHealthModule } from './DataHealthModule';
+import { BRIEF_PARAM, BriefModule, LEVEL_PARAM, briefPageData, useBrief } from './BriefModule';
 import {
-  BriefView,
   FocusTiles,
   FollowingModule,
   NeedsYouQueue,
   PlacesModule,
   SetupCard,
-  useBrief,
   useNeedsYou,
   type HomeFollow,
 } from './HomeModules';
@@ -119,7 +119,30 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
       // Not remembered. The page still switches.
     }
   };
-  const { brief, problem: briefProblem } = useBrief();
+  const { brief, doc: briefDoc, problem: briefProblem, writing: briefWriting, writeProblem: briefWriteProblem, writeNow: writeBriefNow } = useBrief();
+  // The open brief topic is in the URL.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const openTopic = searchParams.get(BRIEF_PARAM);
+  const openLevel = searchParams.get(LEVEL_PARAM);
+  const openBriefLevel = (level: string | null) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (level) params.set(LEVEL_PARAM, level);
+    else params.delete(LEVEL_PARAM);
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+  };
+  const openBriefTopic = (key: string | null) => {
+    const params = new URLSearchParams(searchParams.toString());
+    // A new topic opens on its fund summary.
+    params.delete(LEVEL_PARAM);
+    if (key) params.set(BRIEF_PARAM, key);
+    else params.delete(BRIEF_PARAM);
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+    if (key) document.getElementById('brief')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
 
   useEffect(() => {
     setNow(new Date());
@@ -198,6 +221,7 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
       groups: allGroups,
       hiddenReviews: narrowed ? needsYou?.hiddenReviews ?? 0 : 0,
       agents: agentLine(agents.board),
+      brief: briefPageData(brief, briefDoc, openTopic, openLevel),
     }),
   );
 
@@ -265,7 +289,8 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
   ) : null;
 
   const railModules = (['agents', 'following', 'data-health'] as const).filter((code) => shows(code) && !(needsSetup && code === 'following'));
-  const mainModules = (['needs-you', 'brief'] as const).filter((code) => shows(code) && !(needsSetup && code === 'brief'));
+  const mainModules = (['needs-you'] as const).filter((code) => shows(code));
+  const showBrief = shows('brief') && !needsSetup;
   const waitingCount = allGroups?.length ?? 0;
 
   return (
@@ -374,6 +399,25 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
         </section>
       )}
 
+      {/* The brief leads the page: the analyst's read, then a card per topic. */}
+      {showBrief &&
+        panel(
+          'brief',
+          <BriefModule
+            brief={brief}
+            doc={briefDoc}
+            problem={briefProblem}
+            writing={briefWriting}
+            writeProblem={briefWriteProblem}
+            onWriteNow={() => void writeBriefNow()}
+            openKey={openTopic}
+            onOpen={openBriefTopic}
+            openLevel={openLevel}
+            onOpenLevel={openBriefLevel}
+          />,
+          { id: 'brief', title: 'Your daily brief', className: 'hx-panel-lead' },
+        )}
+
       <HomeComposer summary={summary} onStarted={() => setRunsStarted((count) => count + 1)} />
 
       {shows('places') && (
@@ -416,11 +460,6 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                   <SetupCard hasFollows={false} briefOn={false} hasPins={layout?.pinnedPlaces != null} />
                 </section>
               )}
-              {mainModules.includes('brief') &&
-                panel(
-                  'brief',
-                  briefProblem ? <div className="home-empty">{briefProblem}</div> : brief ? <BriefView brief={brief} /> : <div className="home-empty">Loading your brief…</div>,
-                )}
             </div>
           )}
           {railModules.length > 0 && (

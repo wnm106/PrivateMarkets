@@ -31,7 +31,10 @@ describe('query_data', () => {
     expect(QUERY_DATA_GUIDE).toContain('get_model_map');
     expect(QUERY_DATA_GUIDE).toContain('WEIGHTED_AVG');
     expect(QUERY_DATA_GUIDE).toContain('fund.entity_name');
-    expect(QUERY_DATA_GUIDE).toContain('iss.INDUSTRY');
+    // Industry is the issuer's registered Moody's industry, and a position looks its security and issuer DOWN.
+    expect(QUERY_DATA_GUIDE).toContain('iss.MOODYS_INDUSTRY_CODE');
+    expect(QUERY_DATA_GUIDE).not.toMatch(/iss\.INDUSTRY\b|sec\.INDUSTRY/);
+    expect(QUERY_DATA_GUIDE).toContain('"alias":"sec","direction":"DOWN","relationshipCode":"POSITION_SECURITY"');
     expect(QUERY_DATA_GUIDE).toContain('Finish the question');
     expect(QUERY_DATA_GUIDE).toContain('POSITION_ALLOCATION_SYSTEM_AMOUNT');
     expect(QUERY_DATA_GUIDE).toContain('every row carries that row\'s amount');

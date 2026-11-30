@@ -32,15 +32,32 @@ export interface AttributeInspectTarget {
   onChanged?: () => void;
 }
 
+/** A figure worked out from other values: how, and the records behind it. */
+export interface DerivedInspectTarget {
+  title: string;
+  value?: string;
+  formula: string;
+  rows?: Array<{ label: string; sub?: string; value: string; source?: AttributeInspectTarget }>;
+  more?: number;
+}
+
 /** What the assistant's sources panel is showing. Add a kind here when another action should fill it. */
-export type DetailDrawerView = {
-  kind: 'attribute';
-  target: AttributeInspectTarget;
-};
+export type DetailDrawerView =
+  | { kind: 'attribute'; target: AttributeInspectTarget }
+  | { kind: 'derived'; derivation: DerivedInspectTarget };
 
 interface DetailDrawerApi {
+  /** The view on top: what the panel shows now. */
   view: DetailDrawerView | null;
+  /** The view under it, that closing the top one returns to. */
+  under: DetailDrawerView | null;
+  /** Show a view in place of everything open. */
   open: (view: DetailDrawerView) => void;
+  /** Show a view over the current one; closing it returns there. */
+  push: (view: DetailDrawerView) => void;
+  /** Close the top view: back to the one under it, or close the panel. */
+  back: () => void;
+  /** Close the panel and everything in it. */
   close: () => void;
 }
 
@@ -48,7 +65,7 @@ const DetailDrawerContext = createContext<DetailDrawerApi | null>(null);
 
 export function useDetailDrawer(): DetailDrawerApi {
   const api = useContext(DetailDrawerContext);
-  if (!api) return { view: null, open: () => undefined, close: () => undefined };
+  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined };
   return api;
 }
 
@@ -57,24 +74,29 @@ export function useAttributeInspect() {
   const open = useCallback((target: AttributeInspectTarget) => {
     drawer.open({ kind: 'attribute', target });
   }, [drawer]);
-  return { open };
+  const openDerived = useCallback((derivation: DerivedInspectTarget) => {
+    drawer.open({ kind: 'derived', derivation });
+  }, [drawer]);
+  return { open, openDerived };
 }
 
 export function AttributeInspectProvider({ children }: { children: React.ReactNode }) {
-  const [view, setView] = useState<DetailDrawerView | null>(null);
+  const [stack, setStack] = useState<DetailDrawerView[]>([]);
   const setChatOpen = useTemporalStore((state) => state.setChatOpen);
   const closeTimer = useRef<number | null>(null);
   useEffect(() => () => {
     if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
   }, []);
-  const open = useCallback((next: DetailDrawerView) => {
+  const show = useCallback((next: (current: DetailDrawerView[]) => DetailDrawerView[]) => {
     if (closeTimer.current != null) {
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-    setView(next);
+    setStack(next);
     setChatOpen(true);
   }, [setChatOpen]);
+  const open = useCallback((next: DetailDrawerView) => show(() => [next]), [show]);
+  const push = useCallback((next: DetailDrawerView) => show((current) => [...current, next]), [show]);
   // Closing the details collapses the dock. The view stays until the width
   // animation has finished, so the conversation never shows underneath.
   const close = useCallback(() => {
@@ -82,10 +104,16 @@ export function AttributeInspectProvider({ children }: { children: React.ReactNo
     if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(() => {
       closeTimer.current = null;
-      setView(null);
+      setStack([]);
     }, 420);
   }, [setChatOpen]);
-  const api = useMemo(() => ({ view, open, close }), [view, open, close]);
+  const back = useCallback(() => {
+    if (stack.length > 1) setStack((current) => current.slice(0, -1));
+    else close();
+  }, [stack.length, close]);
+  const view = stack.length ? stack[stack.length - 1] : null;
+  const under = stack.length > 1 ? stack[stack.length - 2] : null;
+  const api = useMemo(() => ({ view, under, open, push, back, close }), [view, under, open, push, back, close]);
   return (
     <DetailDrawerContext.Provider value={api}>
       {children}
@@ -93,9 +121,14 @@ export function AttributeInspectProvider({ children }: { children: React.ReactNo
   );
 }
 
+function viewTitle(view: DetailDrawerView | null): string {
+  if (!view) return '';
+  return view.kind === 'attribute' ? view.target.attributeName : view.derivation.title;
+}
+
 /** Details for a right-clicked value. Fills the assistant dock on its own. */
 export function AttributeInspectPanel() {
-  const { view, close } = useDetailDrawer();
+  const { view, under, back, push } = useDetailDrawer();
   const pageAsOf = useTemporalStore((state) => state.asOfDate);
   const pageKnowledge = useTemporalStore((state) => state.knowledgeDate);
 
@@ -105,28 +138,35 @@ export function AttributeInspectPanel() {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      close();
+      back();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view, close]);
+  }, [view, back]);
 
-  const title = view?.kind === 'attribute' ? view.target.attributeName : '';
+  const title = viewTitle(view);
   const subtitle = view?.kind === 'attribute'
     ? `${view.target.entityName || 'Record'}${view.target.attributeCode ? ` · ${view.target.attributeCode}` : ''}`
-    : '';
+    : view?.kind === 'derived' ? view.derivation.value || '' : '';
+  const underTitle = viewTitle(under);
 
   return (
     <section
       className="chat-inspect"
       aria-hidden={!view}
       inert={!view ? true : undefined}
-      aria-label={title ? `${title} sources` : 'Sources'}
+      aria-label={title ? `${title} ${view?.kind === 'derived' ? 'worked out' : 'sources'}` : 'Sources'}
     >
       <div className="chat-inspect-sheet">
         <div className="chat-inspect-head">
           <div className="chat-inspect-copy">
-            <div className="chat-inspect-kicker">Sources</div>
+            {under ? (
+              <button type="button" className="chat-inspect-back" onClick={back} title={`Back to ${underTitle}`}>
+                ‹ {underTitle}
+              </button>
+            ) : (
+              <div className="chat-inspect-kicker">{view?.kind === 'derived' ? 'How this is worked out' : 'Sources'}</div>
+            )}
             <div className="chat-inspect-title">{title || 'Sources'}</div>
             {subtitle && <div className="chat-inspect-sub">{subtitle}</div>}
           </div>
@@ -140,7 +180,7 @@ export function AttributeInspectPanel() {
               knowledgeDate={view.target.knowledgeDate || pageKnowledge}
             />
           )}
-          <button type="button" className="chat-icon-btn" onClick={close} aria-label="Close sources">
+          <button type="button" className="chat-icon-btn" onClick={back} aria-label={under ? `Close, back to ${underTitle}` : 'Close sources'}>
             ✕
           </button>
         </div>
@@ -148,9 +188,55 @@ export function AttributeInspectPanel() {
           {view?.kind === 'attribute' && (
             <AttributeInspectBody key={`${view.target.entityId}:${view.target.attributeCode}:${view.target.asOfDate || ''}:${view.target.knowledgeDate || ''}`} target={view.target} />
           )}
+          {view?.kind === 'derived' && (
+            <DerivedInspectBody derivation={view.derivation} onOpen={(target) => push({ kind: 'attribute', target })} />
+          )}
         </div>
       </div>
     </section>
+  );
+}
+
+/** How a figure is worked out, and the records behind it. A record's value opens its sources over this summary. */
+function DerivedInspectBody({ derivation, onOpen }: { derivation: DerivedInspectTarget; onOpen: (target: AttributeInspectTarget) => void }) {
+  const rows = derivation.rows || [];
+  return (
+    <div className="derived-inspect">
+      <p className="derived-inspect-formula">{derivation.formula}</p>
+      {rows.length > 0 && (
+        <table className="derived-inspect-rows">
+          <tbody>
+            {rows.map((row, i) => {
+              const source = row.source;
+              const openSource = source ? () => onOpen({ ...source, value: source.value ?? row.value }) : undefined;
+              return (
+                <tr key={`${row.label}-${i}`}>
+                  <td>
+                    {row.label}
+                    {row.sub ? <small>{row.sub}</small> : null}
+                  </td>
+                  <td>
+                    {openSource ? (
+                      <button
+                        type="button"
+                        className="derived-inspect-link"
+                        title={`${source!.attributeName}: open its sources`}
+                        onClick={openSource}
+                        onContextMenu={(event) => { event.preventDefault(); openSource(); }}
+                      >
+                        {row.value}
+                      </button>
+                    ) : row.value}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {derivation.more ? <p className="derived-inspect-note">and {derivation.more} more</p> : null}
+      {rows.some((row) => row.source) && <p className="derived-inspect-note">Select a figure to see its sources. Closing it brings you back here.</p>}
+    </div>
   );
 }
 

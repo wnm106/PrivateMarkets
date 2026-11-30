@@ -22,6 +22,7 @@ import {
 } from '@/lib/graphql';
 import { EntityRoleAccess, type AccessGrant } from '@/components/security/EntityRoleAccess';
 import { ClientAuthentication } from '@/components/admin/ClientAuthentication';
+import { ClientCatalogTree } from '@/components/admin/ClientCatalogTree';
 import { experienceLabel, ModuleChoices, type ClientModuleOption } from '@/components/admin/ClientExperience';
 
 interface Client {
@@ -64,7 +65,7 @@ interface SessionAccess {
   canManageEntityAccess: boolean;
 }
 
-type Tab = 'clients' | 'members' | 'authentication' | 'entity-access';
+type Tab = 'clients' | 'members' | 'catalog' | 'authentication' | 'entity-access';
 
 export default function TenancyAdminPage() {
   const [tab, setTab] = useState<Tab>('clients');
@@ -117,6 +118,7 @@ export default function TenancyAdminPage() {
         {([
           ['clients', 'Clients'],
           ['members', 'Members & Roles'],
+          ['catalog', 'Entities & Fields'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
         ] as [Tab, string][]).map(([key, label]) => (
@@ -140,6 +142,12 @@ export default function TenancyAdminPage() {
           selectedClientId={selectedClientId}
           onSelectClient={setSelectedClientId}
           onError={setError}
+        />
+      ) : tab === 'catalog' ? (
+        <ClientCatalogTree
+          clients={clients}
+          selectedClientId={selectedClientId}
+          onSelectClient={setSelectedClientId}
         />
       ) : tab === 'authentication' ? (
         <ClientAuthentication

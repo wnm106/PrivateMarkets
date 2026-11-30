@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
-import { attributeDisplayKind, editorFieldValue, editorInputMode, editorInputType, referenceTarget, type AttributeDisplay } from '@/lib/attribute-display';
+import { attributeDisplayKind, editorFieldValue, editorInputMode, editorInputType, isNumericKind, referenceTarget, sanitizeNumericInput, settleNumericInput, type AttributeDisplay } from '@/lib/attribute-display';
 import { EntityReferencePicker } from '@/components/forms/EntityReferencePicker';
 import { useRecordValues } from '@/components/forms/RecordValues';
 import { fillAncestors, optionsAtLevel, optionsUnder, outsideParent, type TreeField, type TreeOption } from '@/lib/list-tree';
@@ -501,6 +501,7 @@ export function AttributeValueInput({
   const kind = attributeDisplayKind(meta);
   const shown = editorFieldValue(value, meta, focused);
   const inputType = editorInputType(kind);
+  const numeric = isNumericKind(kind);
 
   return (
     <input
@@ -523,9 +524,13 @@ export function AttributeValueInput({
       }}
       onBlur={() => {
         setFocused(false);
+        if (numeric) {
+          const settled = settleNumericInput(value);
+          if (settled !== value) onChange(settled);
+        }
         onBlur?.();
       }}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => onChange(numeric ? sanitizeNumericInput(event.target.value, kind, meta) : event.target.value)}
     />
   );
 }

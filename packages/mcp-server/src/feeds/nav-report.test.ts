@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NavReportPlan } from '@tapestrai/graphql/src/lib/nav-report-map';
-import { comparableName, holdsFor, type FundResolution } from './nav-report';
+import { comparableName, holdsFor, positionTable, type FundResolution } from './nav-report';
 
 const fund = { id: 'F1', entity_code: 'EX-BDC', entity_name: 'Example BDC' };
 const found: FundResolution = { fund, matchedBy: 'report', note: 'The report is for Example BDC.', choices: [] };
@@ -86,5 +86,39 @@ describe('comparableName', () => {
     expect(comparableName('T. Rowe Price OHA Select Private Credit Fund')).toBe(comparableName('T Rowe Price  OHA Select Private Credit Fund'));
     expect(comparableName('Smith & Co.')).toBe(comparableName('smith and co'));
     expect(comparableName('Example BDC')).not.toBe(comparableName('Example BDC II'));
+  });
+});
+
+describe('positionTable', () => {
+  const security = { code: 'SEC-ACME-ABC123', name: 'Acme (First Lien Debt)', issuerCode: 'ISS-ACME', issuerName: 'Acme', lien: 'FIRST_LIEN', spreadBps: 450, couponPct: 8.2, floating: true, pik: false, maturity: '2031-08-15', currency: '' };
+  const position = {
+    code: 'EX-BDC-ACME-XYZ789', name: 'Acme (First Lien Debt)', assetClass: 'First Lien Debt', industry: 'High Tech', company: 'Acme',
+    coupon: 'S + 4.50%, 8.20%', maturity: '2031-08-15', currency: '', par: 100, cost: 99, fairValue: 98,
+    cells: { company: null, par: null, cost: null, fairValue: null }, page: 1, security,
+  };
+
+  it('loads each holding with its issuer and security, linked the way every reader expects', () => {
+    const { map, table } = positionTable(plan({ positions: [position] }), fund, []);
+    expect(map.domains.map((domain) => domain.domainCode)).toEqual(['ISSUER', 'SECURITY', 'POSITION']);
+    const byCode = Object.fromEntries(map.domains.map((domain) => [domain.domainCode, domain]));
+    expect(byCode.SECURITY.parents).toEqual([{ column: 'Issuer code', parentDomainCode: 'ISSUER', relationshipCode: 'SECURITY_ISSUER' }]);
+    expect(byCode.POSITION.parents.map((parent) => [parent.parentDomainCode, parent.relationshipCode])).toEqual([
+      ['FUND', 'POSITION_FUND'], ['SECURITY', 'POSITION_SECURITY'],
+    ]);
+    expect(table.rows[0]).toMatchObject({
+      'Issuer code': 'ISS-ACME', 'Security code': 'SEC-ACME-ABC123', 'Fund code': 'EX-BDC',
+      Lien: 'FIRST_LIEN', 'Spread (bps)': '450', 'Interest rate (%)': '8.2', 'Fixed rate': 'false', 'Pays in kind': 'false', Maturity: '2031-08-15',
+    });
+    // The report's industry wording goes onto the issuer's Moody's industry, and only if it is on the list.
+    expect(byCode.ISSUER.attributes).toEqual([{ column: 'Industry', attributeCode: 'MOODYS_INDUSTRY_CODE', onlyListed: true }]);
+    expect(table.rows[0].Industry).toBe('High Tech');
+    expect(JSON.stringify(map)).not.toMatch(/"SECTOR"|"INDUSTRY"/);
+    expect(table.locations![0]).toHaveLength(table.headers.length);
+  });
+
+  it('leaves terms blank when the row does not state them', () => {
+    const equity = { ...position, assetClass: 'Common Stocks', coupon: '', security: { ...security, lien: null, spreadBps: null, couponPct: null, floating: null, pik: false } };
+    const { table } = positionTable(plan({ positions: [equity] }), fund, []);
+    expect(table.rows[0]).toMatchObject({ Lien: '', 'Spread (bps)': '', 'Interest rate (%)': '', 'Fixed rate': '', 'Pays in kind': '' });
   });
 });

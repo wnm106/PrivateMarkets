@@ -30,15 +30,35 @@ checked by a machine, so they hold no matter who or what writes the change.
      `entity_matches_conditions`; the editor's preview through
      `compliance.preview_population`. A result's contributors and their
      amounts come from `compliance.result_contributor_values`.
+   - A population (which records a view or an agent's question covers) is a
+     `public.population_filters` row whose conditions are matched by
+     `compliance.entity_matches_condition_set`, reached through
+     `reporting.grid`'s `populationConditions`. The MCP serves the certified
+     ones (`list_populations`, `get_population`, `population` in `query_data`);
+     an administrator certifies, and the database withdraws the certification
+     when the definition changes. An agent does not rebuild a population as
+     its own filter.
    - Whether a record may exist without a parent is decided by
      `packages/graphql/src/lib/required-parents.ts`. A relationship type marked
      `is_required` means a record of its first entity type must be linked to a
      record of its second; `required_unless_attribute_code` names a boolean
      attribute that lifts it. The create API, the import framework, the feed
-     loader and the assistant's create tool all call it before they write. A
-     migration or a seed writes rows directly, so `npm run guard:db` runs
+     loader and the assistant's create tool all call it before they write. The
+     feed loader also refuses a map that has no column for a parent its record
+     type requires (it loads none of that type), and a row that matches a stored
+     record but leaves a required parent blank. A position needs its fund and its
+     security, a security its issuer. A link that ended still counts: a sold
+     position keeps its fund link with an end date. A migration or a seed writes
+     rows directly, so `npm run guard:db` runs
      `scripts/guard/required-parents.sql` and fails on a record with no
      required parent.
+   - A borrower's industry is the issuer's `MOODYS_INDUSTRY_CODE`, read through
+     `packages/graphql/src/lib/industry.ts` (`INDUSTRY_ATTRIBUTE`,
+     `industryLabel`). Reports, surfaces and the assistant group by it and show
+     its list label; a value off the list reads as unclassified. A feed column
+     that fills it sets `onlyListed`, so off-list wording is refused, not stored
+     as typed, and `npm run guard:db` runs `scripts/guard/registered-industry.sql`,
+     which fails on a stored value that is not a list code.
    - `golden_master.preference_decision` picks the golden source. The value
      triggers store it; `golden_master.explain_golden_source` explains it.
    - The deal page's capacity tones breach exactly where the evaluator does

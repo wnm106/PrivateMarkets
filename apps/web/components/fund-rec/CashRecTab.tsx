@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { domainHref } from '@/lib/domain-routes';
 import { cashMoney, cashTypeLabel, clearingAdjustment, moveCashRule, type AdjustmentSide, type CashRec, type CashRule } from '@/lib/cash-rec';
 import type { RecBind } from '@/lib/fund-rec';
-import { RecBit, RecCell } from './RecInspect';
+import { RecBit, RecCell, RecFact, RecLabel, joinSources } from './RecInspect';
 
 /** The stored attribute a cash figure is read from, for the right-click sources panel. */
 function src(entityId: string, entityName: string, domainCode: string, code: string, name: string, dataType = ''): RecBind[] {
@@ -18,6 +18,22 @@ const txnSrc = (txn: { id: string; description?: string | null; code: string }, 
 const flowSrc = (flow: { id: string; positionName?: string | null; name: string }, code: string, name: string, dataType = '') => (
   src(flow.id, flow.positionName || flow.name, 'CASH_FLOW', code, name, dataType)
 );
+
+/** At most this many records behind a worked figure, so the sources menu stays readable. */
+const MAX_SOURCES = 60;
+
+/** The records a total, count or difference is worked from: each one's amount. */
+function amountsOf(
+  txns: Array<{ id: string; description?: string | null; code: string }>,
+  flows: Array<{ id: string; positionName?: string | null; name: string }> = [],
+  ...more: RecBind[][]
+): RecBind[] {
+  return joinSources(
+    ...txns.map((txn) => txnSrc(txn, 'BANK_TXN_AMOUNT', 'Amount', 'CURRENCY')),
+    ...flows.map((flow) => flowSrc(flow, 'AMOUNT', 'Amount', 'CURRENCY')),
+    ...more,
+  ).slice(0, MAX_SOURCES);
+}
 
 type StatusFilter = 'ALL' | 'OPEN' | 'PROPOSED' | 'APPROVED';
 
@@ -148,6 +164,23 @@ export function CashRecTab({
   const txnCount = cash.transactions.length;
   const completion = txnCount ? Math.round((summary.approvedCount / txnCount) * 100) : 0;
 
+  const openTxns = cash.transactions.filter((txn) => txn.status === 'OPEN');
+  const openFlows = cash.flows.filter((flow) => flow.status === 'OPEN');
+  const matchedTxns = cash.transactions.filter((txn) => txn.status !== 'OPEN');
+  const matchedFlows = cash.flows.filter((flow) => flow.status !== 'OPEN');
+  const adjustmentSources = (side: AdjustmentSide) => cash.adjustments.filter((item) => item.side === side)
+    .map((item) => src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_AMOUNT', 'Amount', 'CURRENCY'));
+  const positionTiedSources = amountsOf([], cash.flows, ...adjustmentSources('POSITION'));
+  const bankTiedSources = amountsOf(cash.transactions, [], ...adjustmentSources('BANK'));
+  /** A side with no adjustments shows zero: it opens the records that side ties on, which nothing adjusts. */
+  const sideAdjustments = (side: AdjustmentSide) => {
+    const posted = adjustmentSources(side);
+    if (posted.length) return joinSources(...posted);
+    return side === 'BANK' ? amountsOf(cash.transactions) : amountsOf([], cash.flows);
+  };
+  const residualSources = joinSources(positionTiedSources, bankTiedSources).slice(0, MAX_SOURCES);
+  const pairSources = (txn: { id: string; description?: string | null; code: string; flowIds: string[] }) => amountsOf([txn], txn.flowIds.flatMap((id) => flowById.get(id) ?? []));
+
   const move = (ruleId: string, direction: -1 | 1) => {
     const next = moveCashRule(cash.rules, ruleId, direction);
     if (next !== cash.rules && next.map((rule) => rule.id).join() !== cash.rules.map((rule) => rule.id).join()) {
@@ -159,15 +192,15 @@ export function CashRecTab({
     <div className="cr">
       <div className="da-ribbon" aria-label="Cash reconciliation summary">
         <div className="da-facts five cr-facts">
-          <div className="da-fact"><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></div>
-          <div className="da-fact"><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></div>
-          <div className="da-fact"><span>Pending review</span><strong className={summary.proposedCount ? 'warn' : ''}>{summary.proposedCount}</strong><small>{summary.proposedCount ? `${cashMoney(proposedAmount)} proposed by rules` : 'Nothing waiting'}</small></div>
-          <div className="da-fact">
+          <RecFact className="da-fact" sources={amountsOf(openTxns)} display={String(summary.openTxnCount)}><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf([], openFlows)} display={String(summary.openFlowCount)}><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf(proposals.map((row) => row.txn), proposals.flatMap((row) => row.flows))} display={String(summary.proposedCount)}><span>Pending review</span><strong className={summary.proposedCount ? 'warn' : ''}>{summary.proposedCount}</strong><small>{summary.proposedCount ? `${cashMoney(proposedAmount)} proposed by rules` : 'Nothing waiting'}</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf(matchedTxns.length ? matchedTxns : cash.transactions)} display={`${completion}%`}>
             <span>Completion</span><strong>{completion}%</strong>
             <div className="da-bar"><i style={{ width: `${completion}%` }} /></div>
             <small>{summary.approvedCount} of {txnCount} bank transactions approved</small>
-          </div>
-          <div className="da-fact"><span>Tie-out</span><strong className={summary.tied ? 'up' : 'dn'}>{summary.tied ? 'Tied' : cashMoney(summary.residual)}</strong><small>{summary.tied ? 'Position book equals the bank' : 'Position book minus bank'}</small></div>
+          </RecFact>
+          <RecFact className="da-fact" sources={residualSources} display={summary.tied ? 'Tied' : cashMoney(summary.residual)}><span>Tie-out</span><strong className={summary.tied ? 'up' : 'dn'}>{summary.tied ? 'Tied' : cashMoney(summary.residual)}</strong><small>{summary.tied ? 'Position book equals the bank' : 'Position book minus bank'}</small></RecFact>
         </div>
       </div>
 
@@ -181,9 +214,9 @@ export function CashRecTab({
           {selected ? (
             <>
               <span className="cr-pickname"><b>{selected.description || selected.code}</b><small>{selected.date} · {selected.accountName}</small></span>
-              <span className="cr-pickfig">Bank<b>{cashMoney(selected.amount)}</b></span>
-              <span className="cr-pickfig">{checked.length} cash flow{checked.length === 1 ? '' : 's'}<b>{cashMoney(checkedAmount)}</b></span>
-              <span className="cr-pickfig">Difference<b className={Math.abs(pairGap) < 0.01 ? 'zero' : 'neg'}>{cashMoney(pairGap)}</b></span>
+              <RecBit className="cr-pickfig" sources={amountsOf([selected])} display={cashMoney(selected.amount)}>Bank<b>{cashMoney(selected.amount)}</b></RecBit>
+              <RecBit className="cr-pickfig" sources={amountsOf([], checked.flatMap((id) => flowById.get(id) ?? []))} display={cashMoney(checkedAmount)}>{checked.length} cash flow{checked.length === 1 ? '' : 's'}<b>{cashMoney(checkedAmount)}</b></RecBit>
+              <RecBit className="cr-pickfig" sources={amountsOf([selected], checked.flatMap((id) => flowById.get(id) ?? []))} display={cashMoney(pairGap)}>Difference<b className={Math.abs(pairGap) < 0.01 ? 'zero' : 'neg'}>{cashMoney(pairGap)}</b></RecBit>
               <span className="cr-pickacts">
                 {canApprove && <button type="button" className="btn btn-sm btn-primary" onClick={() => void onApprove(selected.id)}>Approve match</button>}
                 {canPair && <button type="button" className="btn btn-sm btn-primary" onClick={() => void onPair(selected.id, checked)}>Pair {checked.length} cash flow{checked.length === 1 ? '' : 's'}</button>}
@@ -202,7 +235,7 @@ export function CashRecTab({
       <div className="cr-work">
         <section className="cr-panel bank" aria-label="Bank transactions">
           <header className="cr-phead">
-            <h2>Bank transactions</h2><i className="cr-n">{visibleTxns.length}</i>
+            <h2>Bank transactions</h2><RecBit className="cr-n" sources={amountsOf(visibleTxns)} display={String(visibleTxns.length)}>{visibleTxns.length}</RecBit>
             <div className="cr-tools">
               <select value={accountId} aria-label="Account" onChange={(event) => setAccountId(event.target.value)}>
                 <option value="">All accounts</option>
@@ -225,7 +258,7 @@ export function CashRecTab({
                       <RecCell sources={txnSrc(txn, 'BANK_TXN_DESCRIPTION', 'Description')} display={txn.description || txn.code}><Link href={`${domainHref('BANK_TRANSACTION')}/${txn.id}`} onClick={(event) => event.stopPropagation()}>{txn.description || txn.code}</Link><small>{txn.accountName}{txn.counterparty ? <RecBit sources={txnSrc(txn, 'BANK_TXN_COUNTERPARTY', 'Counterparty')} display={txn.counterparty}>{` · ${txn.counterparty}`}</RecBit> : ''}</small></RecCell>
                       <RecCell className="num" sources={txnSrc(txn, 'BANK_TXN_AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(txn.amount)}>{cashMoney(txn.amount)}</RecCell>
                       <td><span className={`da-st ${tone(txn.status)}`}>{txn.ruleName || 'Open'}</span></td>
-                      <td className={`num ${txn.variance == null ? 'muted' : Math.abs(gap) < 0.01 ? 'zero' : 'neg'}`}>{cashMoney(gap)}</td>
+                      <RecCell className={`num ${txn.variance == null ? 'muted' : Math.abs(gap) < 0.01 ? 'zero' : 'neg'}`} sources={pairSources(txn)} display={cashMoney(gap)}>{cashMoney(gap)}</RecCell>
                     </tr>
                   );
                 })}
@@ -234,16 +267,16 @@ export function CashRecTab({
             </table>
           </div>
           <footer className="cr-pfoot">
-            <div><span>Items</span><b>{visibleTxns.length}</b></div>
-            <div><span>Matched</span><b>{visibleTxns.filter((txn) => txn.status !== 'OPEN').length}</b></div>
-            <div className="end"><span>Open balance</span><b>{cashMoney(total(visibleTxns.filter((txn) => txn.status === 'OPEN')))}</b></div>
-            <div><span>Total</span><b>{cashMoney(total(visibleTxns))}</b></div>
+            <FootFig label="Items" sources={amountsOf(visibleTxns)} value={String(visibleTxns.length)} />
+            <FootFig label="Matched" sources={amountsOf(visibleTxns.filter((txn) => txn.status !== 'OPEN'))} value={String(visibleTxns.filter((txn) => txn.status !== 'OPEN').length)} />
+            <FootFig className="end" label="Open balance" sources={amountsOf(visibleTxns.filter((txn) => txn.status === 'OPEN'))} value={cashMoney(total(visibleTxns.filter((txn) => txn.status === 'OPEN')))} />
+            <FootFig label="Total" sources={amountsOf(visibleTxns)} value={cashMoney(total(visibleTxns))} />
           </footer>
         </section>
 
         <section className="cr-panel flows" aria-label="Positional cash flows">
           <header className="cr-phead">
-            <h2>Positional cash flows</h2><i className="cr-n">{visibleFlows.length}</i>
+            <h2>Positional cash flows</h2><RecBit className="cr-n" sources={amountsOf([], visibleFlows)} display={String(visibleFlows.length)}>{visibleFlows.length}</RecBit>
             <div className="cr-tools">
               <input type="search" value={flowSearch} placeholder="Search" aria-label="Search cash flows" onChange={(event) => setFlowSearch(event.target.value)} />
             </div>
@@ -279,10 +312,10 @@ export function CashRecTab({
             </table>
           </div>
           <footer className="cr-pfoot">
-            <div><span>Items</span><b>{visibleFlows.length}</b></div>
-            <div><span>Matched</span><b>{visibleFlows.filter((flow) => flow.status !== 'OPEN').length}</b></div>
-            <div className="end"><span>Open balance</span><b>{cashMoney(total(visibleFlows.filter((flow) => flow.status === 'OPEN')))}</b></div>
-            <div><span>Total</span><b>{cashMoney(total(visibleFlows))}</b></div>
+            <FootFig label="Items" sources={amountsOf([], visibleFlows)} value={String(visibleFlows.length)} />
+            <FootFig label="Matched" sources={amountsOf([], visibleFlows.filter((flow) => flow.status !== 'OPEN'))} value={String(visibleFlows.filter((flow) => flow.status !== 'OPEN').length)} />
+            <FootFig className="end" label="Open balance" sources={amountsOf([], visibleFlows.filter((flow) => flow.status === 'OPEN'))} value={cashMoney(total(visibleFlows.filter((flow) => flow.status === 'OPEN')))} />
+            <FootFig label="Total" sources={amountsOf([], visibleFlows)} value={cashMoney(total(visibleFlows))} />
           </footer>
         </section>
       </div>
@@ -291,7 +324,7 @@ export function CashRecTab({
         <header className="cr-phead">
           <h2>Review tray</h2>
           <span className={`da-st ${proposals.length ? 'near' : 'ok'}`}>{proposals.length ? `${proposals.length} match${proposals.length === 1 ? '' : 'es'} pending approval` : 'Nothing pending'}</span>
-          {proposals.length > 0 && <span className="cr-ready">{cashMoney(proposedAmount)} ready to settle</span>}
+          {proposals.length > 0 && <RecBit className="cr-ready" sources={amountsOf(proposals.map((row) => row.txn))} display={cashMoney(proposedAmount)}>{cashMoney(proposedAmount)} ready to settle</RecBit>}
           <div className="cr-tools">
             <button type="button" className="btn btn-sm btn-primary" disabled={locked || !proposals.length} onClick={() => void approveAll()}>{approvingAll ? 'Approving…' : 'Approve all'}</button>
           </div>
@@ -319,7 +352,7 @@ export function CashRecTab({
                       <RecCell sources={flowSrc(flow, 'CASHFLOW_TYPE', 'Type')} display={cashTypeLabel(flow.type)}><span className={`cr-type ${typeTone(flow.type)}`}>{cashTypeLabel(flow.type)}</span></RecCell>
                       <RecCell className="date" sources={flowSrc(flow, 'CASHFLOW_DATE', 'Date', 'DATE')} display={flow.date}>{flow.date}</RecCell>
                       <RecCell className="num" sources={flowSrc(flow, 'AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(flow.amount)}>{cashMoney(flow.amount)}</RecCell>
-                      {span > 0 && <td rowSpan={span} className={`num ${Math.abs(match.variance) < 0.01 ? 'zero' : 'neg'}`}>{cashMoney(match.variance)}</td>}
+                      {span > 0 && <RecCell rowSpan={span} className={`num ${Math.abs(match.variance) < 0.01 ? 'zero' : 'neg'}`} sources={amountsOf([txn], flows)} display={cashMoney(match.variance)}>{cashMoney(match.variance)}</RecCell>}
                     </tr>
                   );
                 }))}
@@ -335,7 +368,7 @@ export function CashRecTab({
         <section className="cr-panel" aria-label="Tie-out">
           <header className="cr-phead">
             <h2>Tie-out</h2>
-            <span className={`da-st ${summary.tied ? 'ok' : 'breach'}`}>{summary.tied ? 'Tied' : `${cashMoney(summary.residual)} apart`}</span>
+            <RecBit className={`da-st ${summary.tied ? 'ok' : 'breach'}`} sources={residualSources} display={summary.tied ? 'Tied' : `${cashMoney(summary.residual)} apart`}>{summary.tied ? 'Tied' : `${cashMoney(summary.residual)} apart`}</RecBit>
           </header>
           <div className="cr-body">
             <p className="da-note">Positional cash plus position adjustments equals bank activity plus bank adjustments.</p>
@@ -344,10 +377,10 @@ export function CashRecTab({
                 <tr><th /><th className="num">Position book</th><th className="num">Bank</th></tr>
               </thead>
               <tbody>
-                <tr><td>Cash in the period</td><td className="num">{cashMoney(summary.positionTotal)}</td><td className="num">{cashMoney(summary.bankTotal)}</td></tr>
-                <tr><td>Matched</td><td className="num">{cashMoney(summary.matchedFlowAmount)}</td><td className="num">{cashMoney(summary.matchedBankAmount)}</td></tr>
-                <tr><td>Adjustments</td><td className="num">{cashMoney(summary.positionAdjustments)}</td><td className="num">{cashMoney(summary.bankAdjustments)}</td></tr>
-                <tr className="net"><td>Tied balance</td><td className="num">{cashMoney(summary.positionTied)}</td><td className="num">{cashMoney(summary.bankTied)}</td></tr>
+                <tr><td>Cash in the period</td><TieFig sources={amountsOf([], cash.flows)} value={summary.positionTotal} /><TieFig sources={amountsOf(cash.transactions)} value={summary.bankTotal} /></tr>
+                <tr><td>Matched</td><TieFig sources={amountsOf([], matchedFlows)} value={summary.matchedFlowAmount} /><TieFig sources={amountsOf(matchedTxns)} value={summary.matchedBankAmount} /></tr>
+                <tr><td>Adjustments</td><TieFig sources={sideAdjustments('POSITION')} value={summary.positionAdjustments} /><TieFig sources={sideAdjustments('BANK')} value={summary.bankAdjustments} /></tr>
+                <tr className="net"><td>Tied balance</td><TieFig sources={positionTiedSources} value={summary.positionTied} /><TieFig sources={bankTiedSources} value={summary.bankTied} /></tr>
               </tbody>
             </table>
             {cash.adjustments.length > 0 && (
@@ -362,7 +395,7 @@ export function CashRecTab({
                 </tbody>
               </table>
             )}
-            <AdjustmentForm key={`${cash.periodEnd}:${summary.residual}:${cash.adjustments.length}`} busy={locked} clearing={clearing} onAdjust={onAdjust} />
+            <AdjustmentForm key={`${cash.periodEnd}:${summary.residual}:${cash.adjustments.length}`} busy={locked} clearing={clearing} sources={residualSources} onAdjust={onAdjust} />
           </div>
         </section>
 
@@ -378,7 +411,7 @@ export function CashRecTab({
             <tbody>
               {cash.rules.map((rule, index) => (
                 <tr key={rule.id} className={rule.enabled ? '' : 'approved'}>
-                  <td className="date">{index + 1}</td>
+                  <th scope="row" className="date">{index + 1}</th>
                   <td>{rule.name}<small>{ruleDetail(rule)}</small></td>
                   <td>{rule.dateDays ? `${rule.dateDays} business day${rule.dateDays === 1 ? '' : 's'}` : 'Same date'}{rule.amountTolerance > 0.01 ? ` · ${cashMoney(rule.amountTolerance)}` : ''}</td>
                   <td><input type="checkbox" checked={rule.enabled} disabled={locked} aria-label={`${rule.name} enabled`} onChange={(event) => {
@@ -398,6 +431,17 @@ export function CashRecTab({
   );
 }
 
+/** A footer total: the label, and the figure, which opens the records it adds up. */
+function FootFig({ label, value, sources, className }: { label: string; value: string; sources: RecBind[]; className?: string }) {
+  return <RecFact className={className} sources={sources} display={value}><span>{label}</span><b>{value}</b></RecFact>;
+}
+
+/** A tie-out figure, which opens the records it adds up. */
+function TieFig({ value, sources }: { value: number; sources: RecBind[] }) {
+  const text = cashMoney(value);
+  return <RecCell className="num" sources={sources} display={text}>{text}</RecCell>;
+}
+
 function ruleDetail(rule: CashRule): string {
   if (rule.kind === 'EXACT') return 'Same date and the same amount to the cent.';
   if (rule.kind === 'DATE_DELAY') return 'Same amount, and the dates are business days apart.';
@@ -409,10 +453,12 @@ function ruleDetail(rule: CashRule): string {
 }
 
 function AdjustmentForm({
-  busy, clearing, onAdjust,
+  busy, clearing, sources, onAdjust,
 }: {
   busy: boolean;
   clearing: { amount: number; side: AdjustmentSide } | null;
+  /** What the clearing amount is worked from: both sides of the tie-out. */
+  sources: RecBind[];
   onAdjust: (amount: number, side: AdjustmentSide, reason: string) => Promise<void>;
 }) {
   const [amount, setAmount] = useState(clearing ? String(clearing.amount) : '');
@@ -421,7 +467,7 @@ function AdjustmentForm({
   return (
     <form className="da-editor cr-adjust" onSubmit={(event) => { event.preventDefault(); void onAdjust(Number(amount), side, reason); }}>
       <p className="da-note">{clearing ? `Post ${cashMoney(clearing.amount)} to the ${clearing.side === 'BANK' ? 'bank' : 'position book'} to tie this period.` : 'The books tie. Post another adjustment if a later item needs one.'}</p>
-      <label className="amt">Amount <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
+      <RecLabel className="amt" sources={sources} display={amount}>Amount <input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></RecLabel>
       <label className="side">Side <select value={side} onChange={(event) => setSide(event.target.value as AdjustmentSide)}><option value="BANK">Bank</option><option value="POSITION">Position book</option></select></label>
       <label className="why">Reason <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why this amount ties the books" /></label>
       <button type="submit" className="btn btn-sm" disabled={busy}>Post adjustment</button>

@@ -8,7 +8,27 @@ This is required for every surface, existing and new. Read `docs/SURFACE_TABS.md
 - Each tab publishes `label`, `purpose` and `data`, plus `howToRead` where a term, level or sign could be misread. `data` is the story the tab tells, derived the way the tab derives it, not raw records.
 - Use `usePublishTabs` (one load feeds every tab), or `usePublishTab` with `useWarmTabs` (each tab loads its own data), from `apps/web/lib/view-context.ts`. A surface built on the SDK calls `host.usePublishTabs`.
 - A tab that has not loaded publishes `data: null`. Build tab data from the same variables the tab draws, with the user's As Of and Knowledge dates applied.
+- The assistant must also read the surface when its page is not open (`read_surface`). A new surface, a new tab and every change to what a tab shows go through the one tab builder the page publishes, registered as readable; never a second copy. Add or update its case in `apps/web/lib/chat-evals/surface-routing-cases.ts`.
 - Do not finish a surface change until each tab is published and the checklist in `docs/SURFACE_TABS.md` is met. If you cannot meet it, say which tab is missing and why. Do not skip it silently.
+
+## Every page carries its training guide
+
+Read `docs/APP_GUIDE.md` before you add a page or change its controls.
+
+- A new page gets a guide in `packages/graphql/src/lib/app-guide.ts`, or an existing guide's `paths` covers it. The Guide panel shows it and the assistant answers "how do I…" from it.
+- Steps name controls exactly as the screen labels them. When you rename, move or remove a control, update the guide in the same change.
+- Tab guidance comes from each tab's published `purpose` and `howToRead`; do not repeat it in the guide.
+- Document every feature you build where it lives, so the assistant can explain it: a mounted surface in its manifest's `guide` (required by the SDK type), a named agent by its "What it does" and charter, an assistant tool by its `description`. The table in `docs/APP_GUIDE.md` lists each.
+- `npm run guard` refuses a new page with no guide, and `app-guide.test.ts` checks every page. Do not finish with either failing.
+
+## Navigation: pick a thing in a tree, pick a view of it in tabs
+
+This is required for every screen, existing and new. Read `docs/NAVIGATION.md` before you add a screen or add content to one, and follow it.
+
+- Items that nest, or more than about eight peers, are chosen from a tree beside the panel. One item's separate facets are tabs. A panel shows one subject.
+- Place new content by the steps in "Where a new piece of content goes": into the tab whose question it answers, as a new tab, as a tree level for children, or on the other thing's own page. Never append it at the bottom of a page, and never nest an unrelated section under another heading.
+- No more than four headed sections stacked in one panel. The selected tree item and the open tab are in the URL.
+- If new content fits none of the steps, ask where it goes before you build it.
 
 ## Surfaces: every value answers right-click, and done is measured
 
@@ -18,6 +38,14 @@ This is required for every surface, existing and new. Read "What every value and
 - Nothing is clipped, cut off or below 12px, an empty row is not a row of empty boxes, and the surface has one stylesheet with each class defined once.
 - When you build from a Surface Builder brief, ask the questions it lists before you build, use its attribute codes, and keep a "Left out or changed" list. Do not drop a control or a binding quietly.
 - Do not report a surface as done from reading your code. Open it in the browser, run the acceptance script on every tab at 1440x900 and 1920x1080, and hand back the results. If a line fails, say which and why.
+
+## Performance: measure before you push database changes
+
+Read `docs/PERFORMANCE_TESTS.md` before changing a migration, a database function, or a store or resolver that calls one.
+
+- Run `npm run perf -- --pending` before you finish. It measures buffers touched (not time) on the hosted database, signed in, in a rolled-back transaction, before and after this branch's unapplied migrations.
+- Do not finish a change that makes a case fail. If the rise is intended, or comes from data growth on a path the branch does not touch, re-record with `npm run perf -- --update`, commit the baseline, and say why.
+- A new slow call, or a fix for one, gets a case in `scripts/perf/cases.ts`.
 
 ## Guardrails: one engine for every client
 

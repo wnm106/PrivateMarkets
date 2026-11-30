@@ -9,6 +9,10 @@ import { rulesFromSnapshot, type SnapshotLine } from '@surfaces/ocio/src/lib/com
 import { knowledgeArg, shapeData, targetChanges } from '@surfaces/ocio/src/lib/data';
 import { summarize } from '@surfaces/ocio/src/lib/summary';
 import { buildTabs } from '@surfaces/ocio/src/lib/publish';
+import { attestState, standingOf } from '@surfaces/ocio/src/lib/eligibility';
+import { bookLines } from '@surfaces/ocio/src/lib/data';
+import { cannotApprove, cannotCancel, directionOf, positionCode } from '@surfaces/ocio/src/lib/trades';
+import { dealViews, pendingLines } from '@surfaces/ocio/src/lib/pipeline';
 
 const tax: Taxonomy = {
   strategy: [
@@ -39,6 +43,7 @@ function commitment(id: string, sleeveId: string, amount: number, date: string, 
     tags: { cat: 'PRIMARY', ac: 'PE', st, sub: null, rg: 'NA', ty: null, det: null },
     investmentType: 'Primary Fund', market: 'US', country: 'None', geo: 'US', sector: 'Industrials', fundSize: null, firstTime: false,
     relationship: 'Third Party', listed: false, fof: false, vintage: date.slice(0, 4),
+    securityCode: `SEC-${id}`, holdingId: id, trade: null, isNew: true,
   };
 }
 
@@ -191,6 +196,72 @@ describe('OCIO sharing ratios', () => {
     assert.equal(capped.rows[0].binding, 'LIMIT');
   });
 
+  describe('two-level allocation', () => {
+    // Clients c1 (sleeves a, b) and c2 (sleeve x). Paces 3 : 1 : 2.
+    const setup = (caps: Record<string, number | null> = {}, excluded: string[] = []) => {
+      const a = fund('a', { parentId: 'c1' });
+      const b = fund('b', { parentId: 'c1' });
+      const x = fund('x', { parentId: 'c2' });
+      a.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 300_000_000 };
+      b.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 100_000_000 };
+      x.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 200_000_000 };
+      const funds = [a, b, x];
+      return funds.map((f) => ({
+        fund: f,
+        profile: profileFor(f, deal, funds, [], trees, asOf, excluded.includes(f.id) || excluded.includes(f.parentId || '')),
+        engineCap: caps[f.id] ?? null,
+        bindingRule: caps[f.id] != null ? 'LIMIT' : null,
+        headroom: null,
+      }));
+    };
+    const total = (r: ReturnType<typeof runAllocation>, id: string) => Math.round(r.rows.find((row) => row.fund.id === id)!.total);
+    const client = (r: ReturnType<typeof runAllocation>, id: string) => Math.round(r.parents.find((p) => p.id === id)!.total);
+
+    it('allocates to clients by their sleeves’ pace, then to the sleeves', () => {
+      const r = runAllocation(deal, setup(), {});
+      assert.equal(client(r, 'c1'), 20_000_000);
+      assert.equal(client(r, 'c2'), 10_000_000);
+      assert.equal(total(r, 'a'), 15_000_000);
+      assert.equal(total(r, 'b'), 5_000_000);
+    });
+
+    it('gives a capped sleeve’s remainder to its sibling first, then to other clients once the client is full', () => {
+      const sibling = runAllocation(deal, setup({ a: 10_000_000 }), {});
+      assert.equal(total(sibling, 'a'), 10_000_000);
+      assert.equal(total(sibling, 'b'), 10_000_000);
+      assert.equal(total(sibling, 'x'), 10_000_000);
+      const full = runAllocation(deal, setup({ a: 5_000_000, b: 5_000_000 }), {});
+      assert.equal(client(full, 'c1'), 10_000_000);
+      assert.equal(total(full, 'x'), 20_000_000);
+      assert.equal(Math.round(full.allocated), 30_000_000);
+    });
+
+    it('locks a typed sleeve without locking its client: the client keeps its share and its other sleeves take the rest', () => {
+      const r = runAllocation(deal, setup(), { b: { 0: 12_000_000 } });
+      assert.equal(total(r, 'b'), 12_000_000);
+      assert.equal(client(r, 'c1'), 20_000_000);
+      assert.equal(total(r, 'a'), 8_000_000);
+      assert.equal(total(r, 'x'), 10_000_000);
+      // Typed above the client's whole share: the client is held at it and the excess comes off c2.
+      const over = runAllocation(deal, setup(), { b: { 0: 25_000_000 } });
+      assert.equal(client(over, 'c1'), 25_000_000);
+      assert.equal(total(over, 'a'), 0);
+      assert.equal(total(over, 'x'), 5_000_000);
+    });
+
+    it('keeps a typed client amount, takes it off the hold and reallocates the other clients', () => {
+      const top = runAllocation(deal, setup(), { c2: { 0: 3_000_000 } });
+      assert.equal(total(top, 'x'), 3_000_000);
+      assert.equal(client(top, 'c1'), 27_000_000);
+    });
+
+    it('ignores an excluded client and its sleeves completely, including what was typed for them', () => {
+      const r = runAllocation(deal, setup({}, ['c1']), { a: { 0: 5_000_000 } });
+      assert.equal(total(r, 'a'), 0);
+      assert.equal(total(r, 'x'), 30_000_000);
+    });
+  });
+
   it('leaves out a sleeve with no target for the profile', () => {
     const p = profileFor(fund('c'), deal, [fund('c')], [], trees, asOf, false);
     assert.equal(p.eligible, false);
@@ -227,10 +298,10 @@ describe('OCIO knowledge date', () => {
 });
 
 describe('OCIO tabs for the assistant', () => {
-  const keys = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance', 'overview', 'pipeline'];
+  const keys = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance', 'pipeline'];
 
   it('publishes every tab with null data before anything loads', () => {
-    const tabs = buildTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), complianceLoaded: false });
+    const tabs = buildTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), complianceLoaded: false, openDeal: null, pending: [] });
     assert.deepEqual(Object.keys(tabs).sort(), [...keys].sort());
     for (const k of keys) {
       assert.equal(tabs[k as keyof typeof tabs].data, null);
@@ -242,12 +313,150 @@ describe('OCIO tabs for the assistant', () => {
     const client = fund('client', { kind: 'client', parentId: null });
     const a = fund('a');
     a.matrix.strategy['PRIMARY'] = { usd: 500_000_000 };
-    const data: OcioData = { funds: [client, a], commitments: [commitment('c1', 'a', 50_000_000, '2025-03-01')], deals: [], taxonomy: tax, stages: [] };
+    const data: OcioData = { funds: [client, a], holdings: [], commitments: [commitment('c1', 'a', 50_000_000, '2025-03-01')], deals: [], taxonomy: tax, stages: [] };
     const asOf = new Date(2026, 5, 30);
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
-    const tabs = buildTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false });
+    const tabs = buildTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, openDeal: null, pending: [] });
     for (const k of keys.filter((x) => x !== 'compliance')) assert.ok(tabs[k as keyof typeof tabs].data, k);
     assert.equal(tabs.compliance.data, null);
     assert.equal((tabs.strategy.data as { targetsAssigned: number }).targetsAssigned, 1);
+  });
+});
+
+describe('OCIO deal standing and attestations', () => {
+  const deal = (plans: Deal['plans'] = []): Deal => ({
+    ...commitment('d', 'none', 0, '2026-12-01'), id: 'deal', code: 'D', name: 'Deal', stage: 'ALLOCATION', close: '2026-12-01', description: null, size: 1e9,
+    tranches: [{ id: 't1', name: 'Commitment', hold: 30_000_000, size: 1e9, rank: 1 }], plans,
+  } as Deal);
+  const plan = (over: Partial<Deal['plans'][number]> = {}): Deal['plans'][number] => ({
+    id: 'p1', name: 'Deal · a', fundId: 'a', dealId: 'deal', amount: 10_000_000, ratio: 50, status: 'DRAFT', contractual: null, esg: null, strategyReview: null,
+    tradeDate: null, direction: null, positionId: null, ...over,
+  });
+  const asOf = new Date(2026, 10, 1);
+  const targeted = () => { const a = fund('a'); a.matrix.strategy['PRIMARY/PE/BUYOUT'] = { usd: 300_000_000 }; return a; };
+  const profile = (f: Fund) => profileFor(f, deal(), [f], [], trees, asOf, false);
+  const none = { contractual: null, esg: null, strategyReview: null };
+
+  it('reads each attestation as cleared, pending, not taken or failed', () => {
+    assert.equal(attestState('contractual', 'Cleared'), 'ok');
+    assert.equal(attestState('strategyReview', 'N/A'), 'ok');
+    assert.equal(attestState('esg', 'Pending'), 'pending');
+    assert.equal(attestState('esg', null), 'missing');
+    assert.equal(attestState('contractual', 'Restricted'), 'fail');
+  });
+
+  it('puts a sleeve with no target for the profile out of mandate', () => {
+    const r = standingOf({ allocationEligible: true, profile: profile(fund('a')), quote: undefined, headroom: null, attest: none });
+    assert.equal(r.standing, 'out');
+    assert.deepEqual(r.reasons, ['No target for this profile']);
+  });
+
+  it('keeps a sleeve with pending attestations eligible and lists them as awaiting', () => {
+    const r = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 5e6, bindingRule: 'R', bindingGroup: null, error: null }, headroom: null, attest: { ...none, contractual: 'Cleared', esg: 'Pending' } });
+    assert.equal(r.standing, 'eligible');
+    assert.deepEqual(r.awaiting, ['ESG questionnaire', 'Investment strategy questionnaire']);
+  });
+
+  it('constrains a sleeve the engine gives no capacity, or whose attestation failed', () => {
+    const noRoom = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: { capacity: 0, bindingRule: 'ISSUER_CAP', bindingGroup: null, error: null }, headroom: null, attest: none });
+    assert.equal(noRoom.standing, 'constrained');
+    assert.match(noRoom.reasons[0], /ISSUER_CAP/);
+    const failed = standingOf({ allocationEligible: true, profile: profile(targeted()), quote: undefined, headroom: null, attest: { ...none, esg: 'Non-compliant' } });
+    assert.equal(failed.standing, 'constrained');
+    assert.deepEqual(failed.failed, ['ESG questionnaire']);
+  });
+
+  it('lists unfunded plans as pending commitments and flags a live deal with an open attestation', () => {
+    const data: OcioData = { funds: [fund('a')], holdings: [], commitments: [], deals: [deal([plan(), plan({ id: 'p2', fundId: 'b' }), plan({ id: 'p3', status: 'FUNDED' })])], taxonomy: tax, stages: [] };
+    const lines = pendingLines(data, new Set(['a']));
+    assert.deepEqual(lines.map((l) => l.id), ['p1']);
+    assert.equal(lines[0].amount, 10_000_000);
+    assert.equal(lines[0].pending?.deal.id, 'deal');
+    const [v] = dealViews(data, asOf);
+    assert.equal(v.openAttestations, 2);
+    assert.equal(v.needsAttention, true);
+  });
+
+  it('publishes pending commitments and the open deal’s standings', () => {
+    const a = targeted();
+    const data: OcioData = { funds: [fund('client', { kind: 'client', parentId: null }), a], holdings: [], commitments: [], deals: [deal([plan({ esg: 'Pending' })])], taxonomy: tax, stages: [] };
+    const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
+    const pending = pendingLines(data, new Set(['a']));
+    const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], allocation: 30_000_000, plan: 'DRAFT' }] };
+    const tabs = buildTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, openDeal, pending });
+    const c = tabs.commitments.data as { pendingCount: number; pending: Array<{ attestations: Record<string, string> }> };
+    assert.equal(c.pendingCount, 1);
+    assert.equal(c.pending[0].attestations.ESG, 'Pending');
+    assert.equal(c.pending[0].attestations.Contractual, 'not taken');
+    const p = tabs.pipeline.data as { openDeal: { standings: { eligible: number; awaitingAttestation: number } } };
+    assert.equal(p.openDeal.standings.eligible, 1);
+    assert.equal(p.openDeal.standings.awaitingAttestation, 1);
+  });
+});
+
+describe('OCIO trades on positions', () => {
+  const plan = (over: Partial<Deal['plans'][number]>): Deal['plans'][number] => ({
+    id: 'p', name: 'Deal · a', fundId: 'a', dealId: 'deal', amount: 0, ratio: null, status: 'ISSUED', contractual: 'Cleared', esg: 'Compliant', strategyReview: 'Pass',
+    tradeDate: '2026-06-01', direction: 'Increase', positionId: 'h1', ...over,
+  });
+
+  it('splits a holding into its own amount and its trades, which add up to it', () => {
+    const holding = commitment('h1', 'a', 15_000_000, '2024-01-10');
+    const lines = bookLines([holding], [plan({ id: 'up', amount: 5_000_000 })], '2026-11-01');
+    assert.deepEqual(lines.map((l) => [l.id, l.amount, l.date, l.isNew]), [['up', 5_000_000, '2026-06-01', false], ['h1', 10_000_000, '2024-01-10', true]]);
+    assert.equal(lines.reduce((s, l) => s + l.amount, 0), 15_000_000);
+  });
+
+  it('leaves out withdrawn, cancelled and future trades, and counts a sold holding as no investment', () => {
+    const holding = commitment('h1', 'a', 0, '2024-01-10');
+    const lines = bookLines([holding], [
+      plan({ id: 'buy', amount: 10_000_000, direction: 'Buy', tradeDate: '2024-01-10' }),
+      plan({ id: 'sale', amount: -10_000_000, direction: 'Sale', tradeDate: '2026-05-01' }),
+      plan({ id: 'gone', amount: 3_000_000, status: 'CANCELLED' }),
+      plan({ id: 'later', amount: 7_000_000, tradeDate: '2027-01-01' }),
+    ], '2026-11-01');
+    assert.deepEqual(lines.map((l) => l.id).sort(), ['buy', 'sale']);
+    const a = actualMap(lines, 'strategy');
+    assert.equal(a['PRIMARY'].usd, 0);
+    assert.equal(a['PRIMARY'].n, 0);
+    const p = pacingOf(fund('a'), lines, new Date(2026, 10, 1));
+    assert.equal(p.count, 1);
+    assert.equal(p.rows.find((r) => r.year === 2026)?.deployed, -10_000_000);
+  });
+
+  it('names the trade by what it does to the holding', () => {
+    assert.equal(directionOf(0, 10), 'Buy');
+    assert.equal(directionOf(20, 5), 'Increase');
+    assert.equal(directionOf(20, -5), 'Decrease');
+    assert.equal(directionOf(20, -20), 'Sale');
+    assert.equal(positionCode({ code: 'ocio-ctr-pe' }, 'ocio-sec-h1'), 'OCIO-POS-OCIO-CTR-PE-OCIO-SEC-H1');
+  });
+
+  it('approves only a draft with an amount and every attestation cleared', () => {
+    assert.equal(cannotApprove(plan({ status: 'DRAFT', amount: 1 })), null);
+    assert.match(cannotApprove(plan({ status: 'DRAFT', amount: 1, esg: 'Pending' }))!, /ESG/);
+    assert.match(cannotApprove(plan({ status: 'DRAFT', amount: 0 }))!, /Stage an amount/);
+    assert.match(cannotApprove(plan({ status: 'APPROVED', amount: 1 }))!, /draft/);
+  });
+
+  it('cancels only an unbooked trade that no later trade on the position follows', () => {
+    const first = plan({ id: 'first', tradeDate: '2026-01-01' });
+    const second = plan({ id: 'second', tradeDate: '2026-02-01' });
+    assert.match(cannotCancel(first, [first, second])!, /later trade/);
+    assert.equal(cannotCancel(second, [first, second]), null);
+    assert.match(cannotCancel(plan({ status: 'FUNDED' }), [])!, /sale or decrease/);
+    assert.match(cannotCancel(plan({ status: 'DRAFT' }), [])!, /traded/);
+  });
+
+  it('keeps a cancelled deal out of attention and counts withdrawn plans as nothing staged', () => {
+    const d = {
+      ...commitment('d', 'none', 0, '2026-12-01'), id: 'deal', code: 'D', name: 'Deal', stage: 'CANCELLED', close: '2026-12-01', description: null, size: 1e9,
+      tranches: [{ id: 't1', name: 'Commitment', hold: 30_000_000, size: 1e9, rank: 1 }],
+      plans: [plan({ id: 'w', status: 'WITHDRAWN', amount: 10_000_000, positionId: null }), plan({ id: 't', status: 'ISSUED', amount: 5_000_000 })],
+    } as Deal;
+    const [v] = dealViews({ funds: [], holdings: [], commitments: [], deals: [d], taxonomy: tax, stages: [] }, new Date(2026, 10, 1));
+    assert.equal(v.cancelled, true);
+    assert.equal(v.staged, 5_000_000);
+    assert.equal(v.needsAttention, false);
   });
 });

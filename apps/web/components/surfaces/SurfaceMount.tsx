@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { SurfaceFocus, SurfaceHost } from '@tapestrai/surface-sdk';
+import type { SurfaceFocus, SurfaceHost, SurfaceSubject } from '@tapestrai/surface-sdk';
 import { SurfaceHostProvider } from '@tapestrai/surface-sdk/react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { findSurface } from '@/lib/surface-registry';
@@ -10,11 +10,16 @@ import { useSurfaceNav } from '@/lib/surface-nav';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { SurfaceGrid } from '@/components/surfaces/SurfaceGrid';
 
 interface SurfaceMountProps {
   code: string;
   clientCode: string | null;
   permissions: string[];
+  /** The record the surface is mounted for, when a record's page hands the record to it. */
+  subject?: SurfaceSubject | null;
+  /** Where it is mounted. Defaults to /s/<code>; a record's page passes its own path. */
+  basePath?: string;
 }
 
 /** URL query parameter on the surface's own page, as a hook. */
@@ -53,13 +58,13 @@ function useHostFocus(focus: SurfaceFocus | null) {
 }
 
 /** Loads a registered surface and gives it the host API. The only bridge between platform and surface. */
-export function SurfaceMount({ code, clientCode, permissions }: SurfaceMountProps) {
+export function SurfaceMount({ code, clientCode, permissions, subject = null, basePath }: SurfaceMountProps) {
   const router = useRouter();
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [Component, setComponent] = useState<ComponentType | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const openInspect = useAttributeInspect().open;
+  const { open: openInspect, openDerived } = useAttributeInspect();
 
   useEffect(() => {
     let cancelled = false;
@@ -78,14 +83,18 @@ export function SurfaceMount({ code, clientCode, permissions }: SurfaceMountProp
   // The server page hands over a new array on every render; key on its contents so the
   // host object (and anything keyed on it) stays stable.
   const permissionKey = permissions.join('|');
+  const subjectId = subject?.entityId ?? null;
+  const subjectDomain = subject?.domainCode ?? null;
+  const mountedAt = basePath || `/s/${code}`;
 
   const host = useMemo<SurfaceHost>(
     () => ({
+      subject: subjectId && subjectDomain ? { entityId: subjectId, domainCode: subjectDomain } : null,
       clientCode,
       permissions: permissionKey ? permissionKey.split('|') : [],
       asOfDate,
       knowledgeDate,
-      basePath: `/s/${code}`,
+      basePath: mountedAt,
       navigate: (path, options) => (options?.replace ? router.replace(path) : router.push(path)),
       useQueryParam: useHostQueryParam,
       query: (document, variables, policy) => graphqlQuery(document, variables ?? {}, policy) as never,
@@ -95,8 +104,10 @@ export function SurfaceMount({ code, clientCode, permissions }: SurfaceMountProp
       usePublishTabs,
       usePublishFocus: useHostFocus,
       inspectAttribute: (target) => openInspect(target),
+      inspectDerived: (derivation) => openDerived(derivation),
+      Grid: SurfaceGrid as SurfaceHost['Grid'],
     }),
-    [clientCode, permissionKey, asOfDate, knowledgeDate, code, router, openInspect],
+    [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, router, openInspect, openDerived],
   );
 
   if (error) return <div className="xp-error">{error}</div>;

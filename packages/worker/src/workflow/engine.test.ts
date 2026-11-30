@@ -597,6 +597,40 @@ describe('runAgentStep', () => {
     expect(results[2].content).toMatch(/Recorded 1 change.*delete_compliance_rule, which this step cannot propose/);
   });
 
+  it('asks for the model and effort the step chose', async () => {
+    const tools = { names: () => new Set<string>(), specs: () => specs, run: async () => ({}) };
+    const asked: unknown[] = [];
+    const pick = (choice: unknown) => (asked.push(choice), scripted([{ stop: 'end', text: 'Done.' }]));
+    await runAgentStep(request({ instructions: 'Sort them', provider: 'claude', model: 'claude-haiku-5-5', effort: 'low' }).request, { tools, model: pick });
+    await runAgentStep(request({ instructions: 'Brief', provider: 'gemini' }).request, { tools, model: pick });
+    // A step saved before steps could name a model has only a provider, or nothing.
+    await runAgentStep(request({ instructions: 'Old step' }).request, { tools, model: pick });
+    expect(asked).toEqual([
+      { provider: 'claude', model: 'claude-haiku-5-5', effort: 'low' },
+      { provider: 'gemini', model: null, effort: null },
+      { provider: 'claude', model: null, effort: null },
+    ]);
+  });
+
+  it('writes its summary at the round limit, keeping the tools where the model needs them unchanged', async () => {
+    const tools = { names: () => new Set(specs.map((spec) => spec.name)), specs: () => specs, run: async () => ({ ok: true }) };
+    const offeredAtTheEnd = async (fixedTools: boolean) => {
+      const model = scripted([{ stop: 'tools', calls: [{ id: '1', name: 'get_entity', input: {} }] }, { stop: 'end', text: 'Ran out of rounds.' }]);
+      model.fixedTools = fixedTools;
+      const offered: string[][] = [];
+      const turn = model.turn.bind(model);
+      model.turn = async (system, toolSpecs, messages) => {
+        offered.push(toolSpecs.map((spec) => spec.name));
+        return turn(system, toolSpecs, messages);
+      };
+      const result = await runAgentStep(request({ instructions: 'Look', tools: ['get_entity'], maxRounds: 1 }).request, { tools, model: () => model });
+      expect(result.summary).toBe('Ran out of rounds.');
+      return offered[1];
+    };
+    expect(await offeredAtTheEnd(false)).toEqual([]);
+    expect(await offeredAtTheEnd(true)).toEqual(['get_entity', 'propose_changes']);
+  });
+
   it('continues from its checkpoint after a restart', async () => {
     const tools = { names: () => new Set<string>(), specs: () => specs, run: async () => ({}) };
     const model = scripted([{ stop: 'end', text: 'Done.' }]);

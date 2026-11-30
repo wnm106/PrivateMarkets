@@ -36,7 +36,42 @@ export const ATTR = {
   planAmount: 'OCIO_ALLOCATION_AMOUNT',
   planRatio: 'OCIO_SHARING_RATIO',
   planStatus: 'FUNDING_STATUS',
+  planTradeDate: 'OCIO_PLAN_TRADE_DATE',
+  planDirection: 'OCIO_TRADE_DIRECTION',
+  hypothetical: 'POSITION_IS_HYPOTHETICAL',
 } as const;
+
+/**
+ * Where a funding plan stands. Pending plans are proposals; traded and booked plans are trades
+ * on a position; withdrawn and cancelled plans are kept for the record and count for nothing.
+ */
+export const PLAN = {
+  draft: 'DRAFT',
+  approved: 'APPROVED',
+  traded: 'ISSUED',
+  booked: 'FUNDED',
+  withdrawn: 'WITHDRAWN',
+  cancelled: 'CANCELLED',
+} as const;
+export const PLAN_LABEL: Record<string, string> = {
+  DRAFT: 'Draft', APPROVED: 'Approved', ISSUED: 'Traded', FUNDED: 'Booked', WITHDRAWN: 'Withdrawn', CANCELLED: 'Cancelled',
+};
+export const isPendingPlan = (status: string | null) => !status || status === PLAN.draft || status === PLAN.approved;
+export const isTradePlan = (status: string | null) => status === PLAN.traded || status === PLAN.booked;
+export const isClosedPlan = (status: string | null) => status === PLAN.withdrawn || status === PLAN.cancelled;
+/** A deal that will not close. */
+export const DEAL_CANCELLED = 'CANCELLED';
+
+/**
+ * The deal-specific attestations. A booked commitment (POSITION) and a pending one
+ * (DEAL_FUNDING_PLAN) each carry all three, under their own codes.
+ */
+export const ATTEST = [
+  { key: 'contractual', label: 'Contractual restriction review', short: 'Contractual', position: 'OCIO_CONTRACTUAL_REVIEW', plan: 'OCIO_PLAN_CONTRACTUAL_REVIEW', values: ['Cleared', 'Pending', 'Restricted'], ok: ['Cleared'], fail: ['Restricted'] },
+  { key: 'esg', label: 'ESG questionnaire', short: 'ESG', position: 'OCIO_ESG_REVIEW', plan: 'OCIO_PLAN_ESG_REVIEW', values: ['Compliant', 'Pending', 'Non-compliant'], ok: ['Compliant'], fail: ['Non-compliant'] },
+  { key: 'strategyReview', label: 'Investment strategy questionnaire', short: 'Strategy', position: 'OCIO_STRATEGY_REVIEW', plan: 'OCIO_PLAN_STRATEGY_REVIEW', values: ['Pass', 'N/A', 'Pending', 'Fail'], ok: ['Pass', 'N/A'], fail: ['Fail'] },
+] as const;
+export type AttestKey = (typeof ATTEST)[number]['key'];
 
 /** The allocation target record: one per fund, hierarchy and level. */
 export const TARGET = {
@@ -74,6 +109,7 @@ export const REL = {
   trancheSecurity: 'TRANCHE_SECURITY',
   planDeal: 'FUNDING_DEAL',
   planFund: 'FUNDING_FUND',
+  planPosition: 'FUNDING_POSITION',
 } as const;
 
 /** The Harbor Lite tree lists the classification attributes draw from. */
@@ -203,6 +239,7 @@ function securityFacts(row: Row): SecurityFacts {
   const a = row.attributes || {};
   return {
     securityId: row.id,
+    securityCode: row.entityCode,
     asset: text(a, ATTR.asset) || row.entityName,
     manager: text(a, ATTR.manager) || '',
     tags: {
@@ -235,7 +272,41 @@ function taxValues(rowList: ListRow | null): TaxValue[] {
     .map((v) => ({ code: v.valueCode, label: v.valueLabel, parent: v.parentValueCode ?? null, level: v.level ?? 1 }));
 }
 
-export function shapeData(d: QueryShape): OcioData {
+/**
+ * Split each holding into the lines the book counts: its committed trades on their trade dates,
+ * and whatever its amount holds beyond them on the position's own date. A trade dated after the
+ * As Of date is left out, as the position's amount on that date does not include it yet.
+ */
+export function bookLines(holdings: Commitment[], plans: FundingPlan[], asOf: string | null): Commitment[] {
+  const byPosition = new Map<string, FundingPlan[]>();
+  for (const p of plans) {
+    if (!p.positionId || !isTradePlan(p.status) || p.amount == null) continue;
+    if (asOf && p.tradeDate && p.tradeDate > asOf) continue;
+    byPosition.set(p.positionId, [...(byPosition.get(p.positionId) || []), p]);
+  }
+  const out: Commitment[] = [];
+  for (const h of holdings) {
+    const trades = (byPosition.get(h.id) || []).sort((x, y) => (x.tradeDate || '').localeCompare(y.tradeDate || ''));
+    const rest = h.amount - trades.reduce((s, t) => s + (t.amount || 0), 0);
+    const opened = trades.some((t) => t.direction === 'Buy');
+    if (Math.abs(rest) > 0.5) out.push({ ...h, amount: rest, holdingId: h.id, trade: null, isNew: !opened });
+    for (const t of trades) {
+      out.push({
+        ...h,
+        id: t.id,
+        amount: t.amount || 0,
+        date: t.tradeDate || h.date,
+        holdingId: h.id,
+        trade: t,
+        isNew: t.direction === 'Buy',
+        contractual: t.contractual, esg: t.esg, strategyReview: t.strategyReview,
+      });
+    }
+  }
+  return out.sort((x, y) => y.date.localeCompare(x.date));
+}
+
+export function shapeData(d: QueryShape, asOf: string | null = null): OcioData {
   const edges = (e: Edges | undefined) => (e?.edges || []).map((x) => x.node);
 
   const fundRows = edges(d.funds).filter((r) => text(r.attributes, ATTR.basis) != null);
@@ -288,8 +359,10 @@ export function shapeData(d: QueryShape): OcioData {
 
   const securities = new Map(edges(d.securities).map((r) => [r.id, r]));
   const sleeveIds = new Set(funds.filter((f) => f.kind === 'sleeve').map((f) => f.id));
-  const commitments: Commitment[] = [];
+  const holdings: Commitment[] = [];
   for (const r of edges(d.positions)) {
+    // A simulated position counts only in its own scenario, never in the book.
+    if (bool(r.attributes || {}, ATTR.hypothetical)) continue;
     const sleeveId = relTo(r, REL.positionFund, 'child');
     const amount = num(r.attributes, ATTR.amount);
     if (!sleeveId || !sleeveIds.has(sleeveId) || amount == null) continue;
@@ -297,7 +370,7 @@ export function shapeData(d: QueryShape): OcioData {
     const sec = secId ? securities.get(secId) : undefined;
     if (!sec) continue;
     const a = r.attributes || {};
-    commitments.push({
+    holdings.push({
       ...securityFacts(sec),
       id: r.id,
       code: r.entityCode,
@@ -308,12 +381,14 @@ export function shapeData(d: QueryShape): OcioData {
       currency: text(a, 'POSITION_CURRENCY'),
       allocationYear: text(a, ATTR.allocationYear),
       followOn: bool(a, 'OCIO_IS_FOLLOW_ON'),
-      contractual: text(a, 'OCIO_CONTRACTUAL_REVIEW'),
-      esg: text(a, 'OCIO_ESG_REVIEW'),
-      strategyReview: text(a, 'OCIO_STRATEGY_REVIEW'),
+      contractual: text(a, ATTEST[0].position),
+      esg: text(a, ATTEST[1].position),
+      strategyReview: text(a, ATTEST[2].position),
+      holdingId: r.id,
+      trade: null,
+      isNew: true,
     });
   }
-  commitments.sort((x, y) => y.date.localeCompare(x.date));
 
   const tranchesByDeal = new Map<string, Array<DealTranche & { securityId: string | null }>>();
   for (const r of edges(d.tranches)) {
@@ -327,7 +402,12 @@ export function shapeData(d: QueryShape): OcioData {
     const dealId = relTo(r, REL.planDeal, 'child');
     const fundId = relTo(r, REL.planFund, 'child');
     if (!dealId || !fundId || !sleeveIds.has(fundId)) continue;
-    const p: FundingPlan = { id: r.id, name: r.entityName, fundId, amount: num(r.attributes, ATTR.planAmount), ratio: num(r.attributes, ATTR.planRatio), status: text(r.attributes, ATTR.planStatus) };
+    const a = r.attributes || {};
+    const p: FundingPlan = {
+      id: r.id, name: r.entityName, fundId, dealId, amount: num(a, ATTR.planAmount), ratio: num(a, ATTR.planRatio), status: text(a, ATTR.planStatus),
+      contractual: text(a, ATTEST[0].plan), esg: text(a, ATTEST[1].plan), strategyReview: text(a, ATTEST[2].plan),
+      tradeDate: text(a, ATTR.planTradeDate), direction: text(a, ATTR.planDirection), positionId: relTo(r, REL.planPosition, 'child'),
+    };
     plansByDeal.set(dealId, [...(plansByDeal.get(dealId) || []), p]);
   }
   const deals: Deal[] = [];
@@ -359,7 +439,8 @@ export function shapeData(d: QueryShape): OcioData {
   const taxonomy: Taxonomy = { strategy, structure, region, labels };
   const stages: StageDef[] = taxValues(d.stageList).map((v) => ({ code: v.code, label: v.label }));
   deals.sort((x, y) => (x.close || '').localeCompare(y.close || ''));
-  return { funds: ordered, commitments, deals, taxonomy, stages };
+  const commitments = bookLines(holdings, [...plansByDeal.values()].flat(), asOf);
+  return { funds: ordered, holdings, commitments, deals, taxonomy, stages };
 }
 
 export async function loadOcio(host: SurfaceHost): Promise<{ data: OcioData | null; error: string | null }> {
@@ -373,7 +454,7 @@ export async function loadOcio(host: SurfaceHost): Promise<{ data: OcioData | nu
     if (!result.data) return { data: null, error: 'No data came back.' };
     Object.assign(merged, result.data);
   }
-  return { data: shapeData(merged as QueryShape), error: null };
+  return { data: shapeData(merged as QueryShape, host.asOfDate), error: null };
 }
 
 // ---------- writes ----------
@@ -413,11 +494,21 @@ const sourceIds = new Map<string, string>();
  * platform has no empty manual entry, so removing a target removes its source values, and
  * the history before that date stays.
  */
-async function clearAttribute(host: SurfaceHost, entityId: string, attributeCode: string): Promise<string | null> {
+/** Every source holding a value for each attribute of a record, at the user's dates. */
+export async function valueSources(host: SurfaceHost, entityId: string): Promise<{ byAttribute: Map<string, Array<{ source: string; value: string }>>; error: string | null }> {
   const lineage = await host.query<{ fieldLineage: Array<{ attributeCode: string; competingValues: Array<{ source: string; value: string | null }> }> }>(
     LINEAGE, { entityId, asOfDate: host.asOfDate, knowledgeDate: knowledgeArg(host.knowledgeDate) }, 'network-only');
-  if (lineage.error) return lineage.error.message;
-  const held = lineage.data?.fieldLineage.find((f) => f.attributeCode === attributeCode)?.competingValues.filter((v) => v.value != null && v.value !== '') || [];
+  const byAttribute = new Map<string, Array<{ source: string; value: string }>>();
+  for (const f of lineage.data?.fieldLineage || []) {
+    byAttribute.set(f.attributeCode, f.competingValues.filter((v): v is { source: string; value: string } => v.value != null && v.value !== ''));
+  }
+  return { byAttribute, error: lineage.error?.message || null };
+}
+
+export async function clearAttribute(host: SurfaceHost, entityId: string, attributeCode: string): Promise<string | null> {
+  const lineage = await valueSources(host, entityId);
+  if (lineage.error) return lineage.error;
+  const held = lineage.byAttribute.get(attributeCode) || [];
   for (const code of new Set(held.map((v) => v.source))) {
     let sourceId = sourceIds.get(code);
     if (!sourceId) {
@@ -578,4 +669,94 @@ export async function createSleeve(host: SurfaceHost, client: Fund, sleeve: NewS
     if (error) problems.push(`${code}: ${error}`);
   }
   return { id, error: problems.length ? `The sleeve was created, but some values were not saved. ${problems.join('; ')}` : null };
+}
+
+// ---------- funding plans: a sleeve's pending commitment to a deal ----------
+
+const CREATE_PLAN = `mutation OcioStagePlan($input: CreateEntityInput!) {
+  createEntity(input: $input) { entity { id } errors { message } }
+}`;
+
+/**
+ * Make a draft funding plan for one sleeve and one deal: the pending commitment the
+ * attestations and the agreement hang on. Nothing is booked until it is approved.
+ */
+export async function createPlan(
+  host: SurfaceHost,
+  deal: Pick<Deal, 'id' | 'code' | 'name'>,
+  fund: Pick<Fund, 'id' | 'code' | 'name'>,
+  values: Record<string, string>,
+): Promise<{ id: string | null; error: string | null }> {
+  const r = await host.mutate<{ createEntity: { entity: { id: string } | null; errors: Array<{ message: string }> } }>(CREATE_PLAN, {
+    input: {
+      entityCode: `OCIO-PLAN-${deal.code}-${fund.code}-${Date.now().toString(36)}`.toUpperCase(),
+      entityName: `${deal.name} · ${fund.name}`,
+      domainCode: 'DEAL_FUNDING_PLAN',
+      templateCode: 'DEAL_FUNDING_PLAN_STANDARD',
+      description: 'Proposed OCIO allocation, pending review.',
+      attributes: { [ATTR.planStatus]: 'DRAFT', ...values },
+      childRelationships: [
+        { parentEntityId: deal.id, childEntityId: deal.id, relationshipType: 'Funding plan for deal', relationshipCode: REL.planDeal, isPrimary: true, validFrom: host.asOfDate },
+        { parentEntityId: fund.id, childEntityId: fund.id, relationshipType: 'Funding plan for fund', relationshipCode: REL.planFund, isPrimary: true, validFrom: host.asOfDate },
+      ],
+    },
+  });
+  const id = r.data?.createEntity.entity?.id ?? null;
+  const failed = r.error?.message || r.data?.createEntity.errors?.[0]?.message;
+  return { id, error: id && !failed ? null : failed || 'The funding plan was not created.' };
+}
+
+// ---------- agreements: the LPA or co-invest agreement behind a deal ----------
+
+export interface AgreementLink { entityId: string; entityName: string; role: string }
+export interface Agreement {
+  id: string;
+  title: string;
+  typeName: string;
+  fileName: string;
+  documentDate: string | null;
+  status: string;
+  entities: AgreementLink[];
+}
+
+/** What a document is to the record it is linked to. Free text on the link; AGREEMENT for these. */
+export const AGREEMENT_ROLE = 'AGREEMENT';
+
+const DOC_FIELDS = 'id title typeName fileName documentDate status entities { entityId entityName role }';
+const DOCS_FOR = `query OcioAgreements($entityId: ID, $first: Int) { documents(entityId: $entityId, first: $first) { ${DOC_FIELDS} } }`;
+const UPDATE_DOC = `mutation OcioLinkAgreement($input: UpdateDocumentInput!) { updateDocument(input: $input) { document { ${DOC_FIELDS} } errors { message } } }`;
+
+/** The documents linked to each record asked for, by record. One request per record. */
+export async function loadAgreements(host: SurfaceHost, entityIds: string[]): Promise<{ byEntity: Record<string, Agreement[]>; error: string | null }> {
+  const byEntity: Record<string, Agreement[]> = {};
+  let error: string | null = null;
+  await Promise.all(entityIds.map(async (entityId) => {
+    const r = await host.query<{ documents: Agreement[] }>(DOCS_FOR, { entityId, first: 50 }, 'network-only');
+    if (r.error) error = r.error.message;
+    byEntity[entityId] = r.data?.documents || [];
+  }));
+  return { byEntity, error };
+}
+
+/** Documents a person can pick to link: the most recent first. */
+export async function loadDocuments(host: SurfaceHost): Promise<{ list: Agreement[]; error: string | null }> {
+  const r = await host.query<{ documents: Agreement[] }>(DOCS_FOR, { entityId: null, first: 200 }, 'network-only');
+  return { list: r.data?.documents || [], error: r.error?.message || null };
+}
+
+/**
+ * Link a document to a record, or unlink it. The API replaces a document's links as a set, so
+ * the links it already has are sent back with the change.
+ */
+export async function setAgreementLink(host: SurfaceHost, doc: Agreement, entityId: string, linked: boolean): Promise<{ doc: Agreement | null; error: string | null }> {
+  const others = doc.entities.filter((e) => e.entityId !== entityId).map((e) => ({ entityId: e.entityId, role: e.role }));
+  const entities = linked ? [...others, { entityId, role: AGREEMENT_ROLE }] : others;
+  const r = await host.mutate<{ updateDocument: { document: Agreement | null; errors: Array<{ message: string }> } }>(UPDATE_DOC, { input: { id: doc.id, entities } });
+  const failed = r.error?.message || r.data?.updateDocument.errors?.[0]?.message;
+  return { doc: r.data?.updateDocument.document ?? null, error: failed || null };
+}
+
+/** Set one attestation on a position or a plan, or clear it when the value is empty. */
+export async function saveAttestation(host: SurfaceHost, entityId: string, attributeCode: string, value: string, reason: string): Promise<string | null> {
+  return value ? writeAttribute(host, entityId, attributeCode, value, reason.slice(0, 900)) : clearAttribute(host, entityId, attributeCode);
 }

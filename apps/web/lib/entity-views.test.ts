@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { VIEW_ROW_RECORDS, nextLookupAlias, viewGridField, viewGridRequest, viewRows, withoutLookup } from './entity-views';
+import { VIEW_ROW_KEY, VIEW_ROW_RECORDS, nextLookupAlias, viewCellOwner, viewGridField, viewGridRequest, viewRows, withoutLookup } from './entity-views';
+import { numericValue, recordAggFuncs } from './grid-aggregation';
 
 const view = {
   domainCode: 'POSITION',
@@ -25,37 +26,60 @@ describe('entity views', () => {
     assert.equal(viewGridField({ field: 'r1.PRICE', source: 'WSO' }), 'r1.PRICE@WSO');
   });
 
-  it('asks the grid for each related column both ways round', () => {
+  it('asks the grid for a row for every related record, linked either way round', () => {
     const request = viewGridRequest(view, { asOfDate: '2026-11-21', knowledgeDate: '2026-11-22' });
     assert.deepEqual(request.columns, [
       'MARKET_VALUE', 'r1.PRICE@BLOOMBERG', 'r1.PRICE', 'r2.RATING',
-      'r1_alt.PRICE@BLOOMBERG', 'r1_alt.PRICE', 'r2_alt.RATING',
-      'r1.entity_id', 'r1.entity_name', 'r1_alt.entity_id', 'r1_alt.entity_name',
-      'r2.entity_id', 'r2.entity_name', 'r2_alt.entity_id', 'r2_alt.entity_name',
+      'r1.entity_id', 'r1.entity_name', 'r2.entity_id', 'r2.entity_name',
     ]);
-    assert.deepEqual(request.lookups.map((l) => `${l.alias}:${l.direction}`), ['r1:UP', 'r2:UP', 'r1_alt:DOWN', 'r2_alt:DOWN']);
+    assert.deepEqual(request.lookups.map((l) => `${l.alias}:${l.direction}:${l.each}`), ['r1:BOTH:true', 'r2:BOTH:true']);
     assert.equal(request.asOfDate, '2026-11-21');
     assert.deepEqual(request.sort, [{ field: 'r1.PRICE@BLOOMBERG', dir: 'desc' }]);
   });
 
-  it('takes a related value from whichever side has it', () => {
-    const [row] = viewRows([{ entity_id: 'p1', entity_name: 'Pos', 'r1.PRICE@BLOOMBERG': null, 'r1_alt.PRICE@BLOOMBERG': 101, 'r1.PRICE': 100 }], view);
-    assert.equal(row['r1.PRICE@BLOOMBERG'], 101);
-    assert.equal(row['r1.PRICE'], 100);
-    assert.equal(row['r2.RATING'], null);
+  it('keeps the direction of a lookup back to the same type', () => {
+    const request = viewGridRequest({
+      domainCode: 'FUND',
+      lookups: [{ alias: 'p', direction: 'UP', domainCode: 'FUND' }],
+      columns: [{ field: 'p.entity_name' }],
+      sort: [],
+    }, {});
+    assert.equal(request.lookups[0].direction, 'UP');
+    assert.deepEqual(request.columns, ['p.entity_name', 'p.entity_id']);
+  });
+
+  it('gives each related record of a record its own row', () => {
+    const rows = viewRows([
+      { entity_id: 'p1', 'r1.entity_id': 's1', 'r1.entity_name': 'Sec One', 'r1.PRICE': 100 },
+      { entity_id: 'p1', 'r1.entity_id': 's2', 'r1.entity_name': 'Sec Two', 'r1.PRICE': 101 },
+    ], view);
+    assert.notEqual(rows[0][VIEW_ROW_KEY], rows[1][VIEW_ROW_KEY]);
+    assert.equal(rows[0]['r2.RATING'], null);
   });
 
   it('notes the related record each value came from', () => {
     const [row] = viewRows([{
-      entity_id: 'p1',
-      'r1.entity_id': 's1', 'r1.entity_name': 'Sec One',
-      'r1_alt.entity_id': 's2', 'r1_alt.entity_name': 'Sec Two',
-      'r1.PRICE@BLOOMBERG': null, 'r1_alt.PRICE@BLOOMBERG': 101, 'r1.PRICE': 100,
+      entity_id: 'p1', 'r1.entity_id': 's1', 'r1.entity_name': 'Sec One', 'r1.PRICE': 100,
     }], view);
     const records = row[VIEW_ROW_RECORDS] as Record<string, { id: string; name: string }>;
     assert.deepEqual(records['r1.PRICE'], { id: 's1', name: 'Sec One' });
-    assert.deepEqual(records['r1.PRICE@BLOOMBERG'], { id: 's2', name: 'Sec Two' });
     assert.equal(records['r2.RATING'], undefined);
+    assert.equal(viewCellOwner(row, 'r1.PRICE'), 's1');
+    assert.equal(viewCellOwner(row, 'MARKET_VALUE'), 'p1');
+  });
+
+  it('totals a repeated record once', () => {
+    const rows = viewRows([
+      { entity_id: 'p1', MARKET_VALUE: 10, 'r1.entity_id': 's1', 'r1.PRICE': 100 },
+      { entity_id: 'p1', MARKET_VALUE: 10, 'r1.entity_id': 's2', 'r1.PRICE': 50 },
+      { entity_id: 'p2', MARKET_VALUE: 5, 'r1.entity_id': 's1', 'r1.PRICE': 100 },
+    ], view);
+    const funcs = recordAggFuncs(viewCellOwner, (data, field) => numericValue(data[field]));
+    const group = { childrenAfterFilter: [{ group: true, childrenAfterFilter: rows.map((data) => ({ data })) }] };
+    const of = (field: string) => ({ column: { getColId: () => field }, rowNode: group });
+    assert.equal(funcs.sum(of('MARKET_VALUE')), 15);
+    assert.equal(funcs.count(of('MARKET_VALUE')), 2);
+    assert.equal(funcs.avg(of('r1.PRICE')), 75);
   });
 
   it('removes a related entity with what hangs off it', () => {
@@ -95,5 +119,16 @@ describe('related entities a view can reach', () => {
     const used = pruneLookups({ ...chained.view, columns: [{ field: `${chained.alias}.RATING` }] });
     assert.deepEqual(used.lookups.map((l: any) => l.alias), [first.alias, chained.alias]);
     assert.deepEqual(pruneLookups({ ...chained.view, columns: [] }).lookups, []);
+  });
+});
+
+describe('viewGridRequest population filter', () => {
+  const view = { domainCode: 'FUND', columns: [{ field: 'entity_name' }], lookups: [], sort: [] };
+  it('leaves populationConditions out when there is no filter', () => {
+    assert.equal('populationConditions' in viewGridRequest(view, {}), false);
+  });
+  it('sends the conditions it is given', () => {
+    const rows = [{ attributeCode: 'STATUS', operator: 'equals', value: 'ACTIVE' }];
+    assert.deepEqual(viewGridRequest(view, {}, 10000, rows).populationConditions, rows);
   });
 });

@@ -6,7 +6,7 @@ import { fmtDate, fmtUsd, fmtX, monthYear, parseMeasure } from '../lib/format';
 import { velocityTone } from '../lib/pacing';
 import type { FundSummary } from '../lib/summary';
 import { fundBind, yearTargetBind } from '../lib/binds';
-import { committedHow, complianceHow, cumVelocityHow, deployedHow, investmentsHow, runRateHow, targetCountHow, velocityHow } from '../lib/how';
+import { committedHow, complianceHow, deployedHow, investmentsHow, velocityHow } from '../lib/how';
 import { Bound, Derived, InlineEdit } from './common';
 
 const VEL_TONE: Record<string, string> = { bad: 'breach', warn: 'near', ok: 'ok', ahead: 'ok', '': 'na' };
@@ -24,26 +24,15 @@ export function Rail({ summaries, selected, asOf, editable, onSelect, onAdd }: {
       <h2>Clients &amp; mandates</h2>
       {summaries.map((s) => {
         const f = s.fund;
-        const breaches = s.counts ? s.counts.breach + s.counts.soft : null;
         const [tone] = velocityTone(s.pacing.ytdVelocity);
         return (
           <button key={f.id} className={`x-ent ${f.kind === 'client' ? 'client' : 'mandate'}`} aria-current={selected === f.id} onClick={() => onSelect(f.id)}>
             <span className="x-entline">
               <b>{f.name}</b>
-              <Derived name="Targets assigned" how={() => targetCountHow(s)}><span className="cr-n">{s.targetCount}</span></Derived>
-              {breaches != null && breaches > 0 && (
-                <Derived name="Compliance breaches" how={() => complianceHow(s)}><span className="da-st breach">{breaches}</span></Derived>
-              )}
             </span>
             <span className="x-entsub">
               <Bound {...fundBind.program(f)} value={fmtUsd(f.programUsd)}>{fmtUsd(f.programUsd) || '—'}</Bound>
-              <Derived name="Investments made" how={() => investmentsHow(s)}>{s.pacing.count} inv</Derived>
               <Derived name="Pacing velocity this year" how={() => velocityHow(s, asOf)}><span className={`da-st ${VEL_TONE[tone]}`}>{fmtX(s.pacing.ytdVelocity)}</span></Derived>
-              <span className="x-lens" title={`Strategy: ${s.targets.strategy} · Region: ${s.targets.region} · Structure: ${s.targets.structure}`}>
-                <i className={s.targets.strategy ? 'on' : ''} />
-                <i className={s.targets.region ? 'on' : ''} />
-                <i className={s.targets.structure ? 'on' : ''} />
-              </span>
             </span>
           </button>
         );
@@ -72,7 +61,6 @@ export function Ribbon({ s, asOf, onCompliance, editable, onBasis, onCopy, onEdi
   const P = s.pacing;
   const c = P.current;
   const [vt, vl] = velocityTone(P.ytdVelocity);
-  const [ct, cl] = velocityTone(P.cumVelocity);
   const pctCommitted = f.programUsd ? P.cumDeployed / f.programUsd : null;
   const fill = c && c.target ? Math.min(1, (c.deployed ?? 0) / c.target) : 0;
   const mark = c && c.target ? Math.min(1, (c.targetToDate ?? 0) / c.target) : 0;
@@ -113,32 +101,21 @@ export function Ribbon({ s, asOf, onCompliance, editable, onBasis, onCopy, onEdi
         </div>
         <div className="da-fact x-wide">
           <span>{year} deployment vs target</span>
-          <strong>
-            <Derived name={`${year} deployment`} how={() => deployedHow(s, year)}>{fmtUsd(c?.deployed || 0) || '$0'}</Derived>{' '}
-            <small>/ {c?.override
-              ? <Bound {...yearTargetBind(f, c.year)} value={fmtUsd(c.target)}>{fmtUsd(c.target) || '—'}</Bound>
-              : <InlineEdit bind={fundBind.annual(f)} shown={fmtUsd(c?.target ?? f.annual)} editable={editable && f.annual === c?.target} parse={dollars} placeholder="e.g. 70M" onCommit={(v) => onEdit({ annual: v }, `OCIO: annual deployment target set to ${fmtUsd(v)}`)} />}
-            </small>
+          <strong className="x-pace">
+            <span>
+              <Derived name={`${year} deployment`} how={() => deployedHow(s, year)}>{fmtUsd(c?.deployed || 0) || '$0'}</Derived>{' '}
+              <small>/ {c?.override
+                ? <Bound {...yearTargetBind(f, c.year)} value={fmtUsd(c.target)}>{fmtUsd(c.target) || '—'}</Bound>
+                : <InlineEdit bind={fundBind.annual(f)} shown={fmtUsd(c?.target ?? f.annual)} editable={editable && f.annual === c?.target} parse={dollars} placeholder="e.g. 70M" onCommit={(v) => onEdit({ annual: v }, `OCIO: annual deployment target set to ${fmtUsd(v)}`)} />}
+              </small>
+            </span>
+            <Derived name="Pacing velocity this year" how={() => velocityHow(s, asOf)}><span className={`da-st ${VEL_TONE[vt]}`} title="Deployed so far this year against the time-weighted target">{fmtX(P.ytdVelocity)} {vl}</span></Derived>
           </strong>
           <div className="fs-track" title={`Bar: deployed against the ${year} target. Marker: where pacing says you should be by ${fmtDate(asOf)}`}>
             <i style={{ width: `${(fill * 100).toFixed(1)}%` }} />
             <b style={{ left: `${(mark * 100).toFixed(1)}%` }} />
           </div>
           <small>{c && c.target ? `${Math.round(((c.deployed ?? 0) / c.target) * 100)}% of annual · ${fmtUsd(c.targetToDate) || '$0'} expected to date` : 'No annual target set'}</small>
-        </div>
-        <div className="da-fact">
-          <span>Pacing velocity</span>
-          <strong className={vt === 'bad' ? 'dn' : 'up'}>
-            <Derived name="Pacing velocity this year" how={() => velocityHow(s, asOf)}>{fmtX(P.ytdVelocity)} <span className={`da-st ${VEL_TONE[vt]}`}>{vl}</span></Derived>
-          </strong>
-          <small>YTD vs time-weighted target</small>
-        </div>
-        <div className="da-fact">
-          <span>Since inception</span>
-          <strong className={ct === 'bad' ? 'dn' : 'up'} title={cl}>
-            <Derived name="Velocity since inception" how={() => cumVelocityHow(s)}>{fmtX(P.cumVelocity)}</Derived>
-          </strong>
-          <small>{fmtUsd(P.cumDeployed) || '$0'} vs {fmtUsd(P.cumTarget) || '$0'}</small>
         </div>
         <div className="da-fact x-clk" role="button" tabIndex={0} title="Open the compliance tab" onClick={onCompliance} onKeyDown={(e) => { if (e.key === 'Enter') onCompliance(); }}>
           <span>Compliance</span>
@@ -154,11 +131,6 @@ export function Ribbon({ s, asOf, onCompliance, editable, onBasis, onCopy, onEdi
           ) : (
             <><strong>…</strong><small>Scoring the rules</small></>
           )}
-        </div>
-        <div className="da-fact">
-          <span>Run-rate (LTM)</span>
-          <strong><Derived name="Run-rate, last 12 months" how={() => runRateHow(s)}>{fmtUsd(P.ltm) || '$0'}<small>/yr</small></Derived></strong>
-          <small>{P.remaining != null ? `${fmtUsd(P.remaining) || '$0'} left${P.yearsAtRunRate != null ? ` · ≈${P.yearsAtRunRate.toFixed(1)} yrs at this pace` : ''}` : 'No program size'}</small>
         </div>
       </div>
     </header>

@@ -106,6 +106,18 @@ export interface NarrativeParameter {
   default?: unknown;
 }
 
+export interface NarrativeReviewSettings {
+  /**
+   * The reviewer checks the report's load-bearing figures against the data with read-only tools before it
+   * judges the report, so a wrong number is caught even when it traces to something in the evidence.
+   */
+  agentic?: boolean;
+  /** Most tool rounds the reviewer may take checking figures. */
+  maxRounds?: number;
+  /** The reviewer also judges the writing against the narrative's voice: answer first, plain, every figure with its "so what". */
+  language?: boolean;
+}
+
 export interface NarrativeSpec {
   narrativeName?: string;
   description?: string;
@@ -119,6 +131,8 @@ export interface NarrativeSpec {
   allowExternalSearch?: boolean;
   parameters?: NarrativeParameter[];
   sections?: NarrativeSection[];
+  /** How a finished report is reviewed. Stored in the template's metadata. */
+  review?: NarrativeReviewSettings;
   /** Legacy single-section form. Used only when `sections` is empty. */
   instructions?: string;
   dataQueries?: DataQuerySpec[];
@@ -138,6 +152,7 @@ export const DEFAULT_RULES: string[] = [
   'Cite every external claim with its source and publication date. A claim with no source is left out.',
   'Computed screens, scenarios, and measures are authoritative. Quote them; do not recompute or contradict them.',
   'Never assign a status, rating, or classification (Performing, Watchlist, Tailwind, High severity) unless the evidence contains the field it comes from. Without one, write "data not available". The absence of a bad signal is not evidence of a good one.',
+  'A borrower\'s industry is its issuer\'s Moody\'s industry (MOODYS_INDUSTRY_CODE), the platform\'s registered classification, written as the category\'s name. Never classify a borrower yourself, infer an industry from a name, or group by another field that looks like an industry (SECTOR, INDUSTRY, a security or position field). A borrower with none on file is unclassified.',
   'Match records by id or by following relationships, never by name. If a lookup returns several records with the same name, say so and do not use any of them as the record you wanted. A value found on a same-named record is not a value of this one.',
   'Do not invent facts about the manager or the fund: no strategy description, no activity that is "underway", no team actions, no reasons a figure is missing. Describe the strategy only from data. Propose actions as "Recommended:", never as already happening, unless the evidence shows they are.',
   'Do not pad. If the evidence does not support a block, leave it out and state the gap in the section\'s opening. No placeholder rows ("Contributor 1"), no empty charts, no all-"data not available" rows, and no filler about what the report will cover. Open with the finding.',
@@ -274,7 +289,17 @@ function tokenize(src: string): Tok[] {
   return out;
 }
 
-const FUNCTIONS = new Set(['abs', 'min', 'max', 'round', 'coalesce', 'if', 'isnull']);
+const FUNCTIONS = new Set(['abs', 'min', 'max', 'round', 'coalesce', 'if', 'isnull', 'days']);
+
+const DAY_MS = 86_400_000;
+/** A YYYY-MM-DD date (a timestamp's date part is used) as days since the epoch, or null. */
+function dayNumber(v: ExprValue): number | null {
+  if (typeof v !== 'string') return null;
+  const m = v.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(t) ? Math.round(t / DAY_MS) : null;
+}
 
 function parse(src: string): Node {
   const toks = tokenize(src);
@@ -355,6 +380,8 @@ function evalNode(n: Node, vars: Record<string, unknown>): ExprValue {
         case 'if': return args[0] ? (args[1] ?? null) : (args[2] ?? null);
         case 'abs': { const x = asNumber(args[0]); return x === null ? null : Math.abs(x); }
         case 'round': { const x = asNumber(args[0]); const d = asNumber(args[1] ?? 0) ?? 0; return x === null ? null : Math.round(x * 10 ** d) / 10 ** d; }
+        // days(from, to): whole days from one date to another, so a measure can annualise by a statement's own period.
+        case 'days': { const a = dayNumber(args[0]); const b = dayNumber(args[1] ?? null); return a === null || b === null ? null : b - a; }
         default: {
           const nums = args.map(asNumber);
           if (nums.some((x) => x === null)) return null;

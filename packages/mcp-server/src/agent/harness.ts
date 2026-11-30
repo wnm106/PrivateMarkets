@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { geminiKey } from '../feeds/model';
 import { priceUsage, type PriceCatalog, type PricedUsage } from './pricing';
-import { extractUsage, redactSecrets } from './usage';
+import { extractUsage, redactSecrets, withThinkingShown } from './usage';
 
 export type AgentProvider = 'gemini' | 'claude' | 'openai';
 
@@ -458,7 +458,7 @@ async function defaultExecute(call: AgentCall): Promise<unknown> {
     return providerFetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(call.model)}:generateContent`,
       key ? { 'x-goog-api-key': key } : {},
-      call.body,
+      withThinkingShown('gemini', call.body),
       call.signal,
       fetchImpl,
     );
@@ -471,7 +471,7 @@ async function defaultExecute(call: AgentCall): Promise<unknown> {
   }
   const key = call.apiKey || process.env.ANTHROPIC_API_KEY || '';
   if (!key) throw new Error('No Anthropic key is set.');
-  const body = call.body && typeof call.body === 'object' ? { ...(call.body as Record<string, unknown>), model: call.model } : { model: call.model };
+  const body = call.body && typeof call.body === 'object' ? { ...(withThinkingShown('claude', call.body) as Record<string, unknown>), model: call.model } : { model: call.model };
   return providerFetch(
     'https://api.anthropic.com/v1/messages',
     { 'x-api-key': key, 'anthropic-version': '2023-06-01' },

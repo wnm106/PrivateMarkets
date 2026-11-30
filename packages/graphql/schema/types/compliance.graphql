@@ -427,6 +427,9 @@ type DeleteComplianceThresholdResult {
 type DealComplianceScore {
   rules: [ComplianceFundRule!]!
   results: [ComplianceEvaluationResult!]!
+  # The results that count one of this deal's positions: the rules the deal moves.
+  # The other results are the fund as it stands, which the deal does not change.
+  dealResultIds: [ID!]!
   errors: [MutationError!]!
 }
 
@@ -472,6 +475,39 @@ type ComplianceContributor {
   # Share of the numerator total, 0 to 100.
   sharePercent: Float
   values: JSON!
+}
+
+# The records behind one amount of a compliance result (compliance.result_line_records).
+type ComplianceLineRecord {
+  entityId: ID!
+  entityCode: String!
+  entityName: String
+  domainCode: String
+  # The record the value is read from, when it is not the record itself
+  # (a weighted average reads a position's security). Null when the same.
+  subjectId: ID
+  subjectCode: String
+  subjectName: String
+  subjectDomainCode: String
+  attributeCode: String
+  value: Float
+  # The weight of a weighted average.
+  weight: Float
+  # What the record adds to the amount, signed. Null for a highest, lowest or
+  # an excess over a cap, which no one record makes up.
+  contribution: Float
+  # Share of the amount, 0 to 100.
+  sharePercent: Float
+}
+
+type ComplianceLineRecords {
+  resultId: ID!
+  side: String!
+  lineOrder: Int!
+  total: Int!
+  # Sum of the records' contributions.
+  contributionTotal: Float
+  rows: [ComplianceLineRecord!]!
 }
 
 type ComplianceResultContributors {
@@ -533,6 +569,48 @@ type ComplianceCapacity {
   bindingRuleCode: String
   bindingGroup: String
   lines: [ComplianceCapacityLine!]!
+  errors: [MutationError!]!
+}
+
+# A security an API caller named, as found.
+type SecurityCapacitySecurity {
+  id: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+}
+
+# One fund's capacity for the security. scored is false when no rule is
+# scored for the fund (compliance.deal_score_plans); such a fund is not run.
+# capacityPar null on a scored fund means no rule caps the buy.
+type SecurityCapacityFund {
+  fundId: ID!
+  fundCode: String!
+  fundName: String!
+  parentFundId: ID
+  scored: Boolean!
+  ruleCodes: [String!]!
+  capacityPar: Float
+  bindingRuleCode: String
+  bindingGroup: String
+  lines: [ComplianceCapacityLine!]!
+  # Null when every fund was read in one batched call.
+  elapsedMs: Int
+  errors: [MutationError!]!
+}
+
+type SecurityCapacityReport {
+  query: String!
+  security: SecurityCapacitySecurity
+  otherMatches: [SecurityCapacitySecurity!]!
+  asOfDate: Date!
+  knowledgeDate: DateTime!
+  limitKind: String!
+  # BATCHED (hard limit: every fund read together, as the deal page reads it)
+  # or PER_FUND (soft limit: investmentCapacity for each fund).
+  method: String!
+  funds: [SecurityCapacityFund!]!
+  elapsedMs: Int!
   errors: [MutationError!]!
 }
 
@@ -679,6 +757,8 @@ input EvaluateComplianceRuleInput {
   entityId: ID
   # Proforma: add this deal's proposed positions to the booked book.
   scenarioCode: String
+  # Score every fund, whether or not it has a threshold yet (the rule page's test).
+  allFunds: Boolean
 }
 
 # Draft filter drill-down: which records of a domain qualify before the rule is saved.

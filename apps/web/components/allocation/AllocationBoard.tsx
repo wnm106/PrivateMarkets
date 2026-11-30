@@ -2,22 +2,28 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
 import { IcMemo, MEMO_TAB } from './IcMemo';
 import { COMPLIANCE_TAB, ComplianceGaugeList, DealCompliance, useDealComplianceScore } from './DealCompliance';
 import { DealHypoPanel, HYPO_HOW_TO_READ, hypoTabData, useDealHypo } from './DealHypo';
-import { CapacityRules, formatReading } from './CapacityRules';
-import { standingsForFund, type CapacityReading } from '@/lib/capacity-view';
+import { CapacityRules } from './CapacityRules';
+import { type CapacityReading } from '@/lib/capacity-view';
+import { allocationTab, headroomRulesOf, heldByHeadroom, PREVIEW, sizedKeys, type Adjustment, type Cell, type Preview, type Row, type Tranche } from '@/lib/deal-tabs/allocation';
 import { DealSyndicate, SYNDICATE_TAB } from './DealSyndicate';
 import { CLOSING_TAB, DealClosing } from './DealClosing';
 import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
-import { DEAL_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
+import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
+import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
+import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
+import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, isOmitted, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
@@ -46,8 +52,10 @@ export function allocationFigures(preview: { allocated: number; unallocated: num
 }
 import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
 
+
 /** Each deal tab the page can show, as the assistant is told of it before it loads. */
 const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
+  capStructure: CAP_STRUCTURE_TAB,
   memo: MEMO_TAB,
   syndicate: SYNDICATE_TAB,
   closing: CLOSING_TAB,
@@ -55,7 +63,29 @@ const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
   financials: FINANCIALS_TAB,
   performance: PERFORMANCE_TAB,
   compliance: COMPLIANCE_TAB,
+  collateral: COLLATERAL_TAB,
+  borrowingBase: BORROWING_BASE_TAB,
 };
+
+/**
+ * The tabs every deal has, drawn only when the surface cannot be read. Until it answers, only
+ * Allocation is drawn, so a tab the deal does not get never flashes up.
+ */
+const FALLBACK_PAGES: Array<{ slotCode: string; slotName: string; status: string; decision: string; panelKey: string | null }> = [
+  { slotCode: 'CAPITAL', slotName: 'Allocation', status: 'RENDERED', decision: '', panelKey: 'capital' },
+  { slotCode: 'CAPITAL_STRUCTURE', slotName: 'Capital structure', status: 'RENDERED', decision: '', panelKey: 'capStructure' },
+  { slotCode: 'MEMO', slotName: 'IC memo', status: 'RENDERED', decision: '', panelKey: 'memo' },
+  { slotCode: 'COMPLIANCE', slotName: 'Compliance', status: 'RENDERED', decision: '', panelKey: 'compliance' },
+  { slotCode: 'SYNDICATE', slotName: 'Syndicate', status: 'RENDERED', decision: '', panelKey: 'syndicate' },
+  { slotCode: 'FUNDING', slotName: 'Funding', status: 'RENDERED', decision: '', panelKey: null },
+  { slotCode: 'CLOSING', slotName: 'Closing', status: 'RENDERED', decision: '', panelKey: 'closing' },
+  { slotCode: 'SERVICING', slotName: 'Servicing', status: 'RENDERED', decision: '', panelKey: 'servicing' },
+  { slotCode: 'FINANCIALS', slotName: 'Financials', status: 'RENDERED', decision: '', panelKey: 'financials' },
+  { slotCode: 'PERFORMANCE', slotName: 'Performance', status: 'RENDERED', decision: '', panelKey: 'performance' },
+];
+
+/** The tabs every deal has, for when the surface has not resolved. A conditional tab waits for it. */
+const FALLBACK_KEYS = [...DEAL_PANEL_KEYS].filter((key) => !DEAL_CONDITIONAL_PANEL_KEYS.has(key));
 
 const REASONS = [
   ['LIQ', 'Liquidity or reserve constraint'],
@@ -93,112 +123,6 @@ const COLOR: Record<string, string> = {
   WARRANT: '#7452A6',
   PREFERRED_EQUITY: '#9A5B2E',
 };
-
-interface Cell {
-  trancheId: string;
-  eligible: boolean;
-  amount: number;
-  systemAmount: number;
-  capReason?: string | null;
-  imbalance?: boolean;
-  exclusionKind?: string | null;
-  exclusionText?: string | null;
-  overridden: boolean;
-  reasonCode?: string | null;
-}
-
-interface Row {
-  fundId: string;
-  fundName: string;
-  parentFundId?: string | null;
-  level: string;
-  availableCapital: number;
-  nav: number;
-  total: number;
-  cash?: number;
-  undrawn?: number;
-  line?: number;
-  reserve?: number;
-  issuerLimit?: number | null;
-  sponsorLimit?: number | null;
-  unfundedLimit?: number | null;
-  cells: Cell[];
-}
-
-interface Tranche {
-  id: string;
-  name: string;
-  label?: string | null;
-  size: number;
-  holdPct: number;
-  targetAmount: number;
-  allocated: number;
-  unfunded: boolean;
-  instrumentType: string;
-  rank?: number | null;
-  pricing?: string | null;
-  callProtection?: string | null;
-  equityLinked?: boolean | null;
-  coverage?: string | null;
-  tickingFee?: string | null;
-  status?: string | null;
-  securityId?: string | null;
-}
-
-interface Adjustment {
-  fundId: string;
-  trancheId: string;
-  type: string;
-  amount?: number | null;
-  reason?: string | null;
-  note?: string | null;
-  /** Set by a parent or sibling edit. The user did not type this cell. */
-  derived?: boolean;
-  /** A saved position shown as it was saved. Clearing the allocation recomputes it. */
-  saved?: boolean;
-}
-
-interface Preview {
-  dealName: string;
-  description?: string | null;
-  stage?: string | null;
-  strategy?: string | null;
-  borrower?: string | null;
-  borrowerId?: string | null;
-  sponsor?: string | null;
-  sponsorId?: string | null;
-  pricing?: string | null;
-  oid?: string | null;
-  leverage?: string | null;
-  maturity?: string | null;
-  closeDate?: string | null;
-  facilitySize: number;
-  targetHold: number;
-  allocated: number;
-  unallocated: number;
-  tranches: Tranche[];
-  rows: Row[];
-  adjustments: Adjustment[];
-  capacities: CapacityReading[];
-  errors: Array<{ message: string }>;
-}
-
-const PREVIEW = `
-  query PreviewAllocation($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
-    previewAllocation(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
-      dealName description stage strategy borrower borrowerId sponsor sponsorId pricing oid leverage maturity closeDate
-      facilitySize targetHold allocated unallocated
-      tranches { id name label size holdPct targetAmount allocated unfunded instrumentType rank pricing callProtection equityLinked coverage tickingFee status securityId }
-      rows {
-        fundId fundName parentFundId level availableCapital nav total cash undrawn line reserve issuerLimit sponsorLimit unfundedLimit
-        cells { trancheId eligible amount systemAmount capReason imbalance exclusionKind exclusionText overridden reasonCode }
-      }
-      adjustments { fundId trancheId type amount reason note saved }
-      capacities { fundId ruleCode ruleName groupValue groupLabel limitDirection trancheIds room numerator denominator hardLimit softLimit resultUnit denominatorGrows }
-      errors { message }
-    }
-  }
-`;
 
 const COMMIT = `
   mutation CommitAllocation($dealId: ID!, $asOfDate: Date, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
@@ -273,6 +197,7 @@ function EditableValue({
       <button
         type="button"
         className={bind ? 'field-edit attr-inspectable' : 'field-edit'}
+        data-attr={bind?.code}
         title={bind ? 'Right-click to view sources' : undefined}
         onClick={() => setEditing(true)}
         onContextMenu={bind ? (event) => inspect(event, bind, value) : undefined}
@@ -299,6 +224,9 @@ function EditableValue({
   );
 }
 
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase'] as const;
+type DealTabKey = typeof DEAL_TAB_KEYS[number];
+
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
   const userKnowledge = useTemporalStore((state) => state.knowledgeDate);
   // A certified allocation reads at its certification: the As Of date and the
@@ -311,6 +239,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [holds, setHolds] = useState<Record<string, number>>({});
   const [baselineHolds, setBaselineHolds] = useState<Record<string, number>>({});
   const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
+  // The saved book's amounts, overrides and exclusions, as last read, so Restore saved can put them back.
+  const [baselineAdjustments, setBaselineAdjustments] = useState<Adjustment[]>([]);
   const [seeded, setSeeded] = useState(false);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -320,37 +250,49 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ fundId: string; trancheId: string; amount: string; reason: string; note: string; type: 'override' | 'exclude' } | null>(null);
-  const [tab, setTab] = useState<'capital' | 'memo' | 'compliance' | 'syndicate' | 'closing' | 'servicing' | 'financials' | 'performance'>('capital');
+  // The open tab is in the URL (?tab=compliance), so a reload or a shared link opens it.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const askedTab = searchParams.get('tab');
+  const [tab, setOpenTab] = useState<DealTabKey>(askedTab && (DEAL_TAB_KEYS as readonly string[]).includes(askedTab) ? (askedTab as DealTabKey) : 'capital');
+  const setTab = useCallback((next: DealTabKey) => {
+    setOpenTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'capital') params.delete('tab'); else params.set('tab', next);
+    const text = params.toString();
+    // History API, not router.replace: Next keeps useSearchParams in sync without re-rendering the page on the server.
+    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+  }, [pathname]);
   // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
-  const [scoreBaseline, setScoreBaseline] = useState<string | null>(null);
-  const scoreNow = `${JSON.stringify(holds)}|${JSON.stringify(adjustments)}`;
-  const liveScore = scoreBaseline != null && scoreNow !== scoreBaseline;
-  useEffect(() => {
-    if (!seeded || scoreBaseline != null) return;
-    setScoreBaseline(scoreNow);
-  }, [seeded, scoreBaseline, scoreNow]);
+  // Raised after each commit, so the saved allocation is scored again in the background.
+  const [scoreVersion, setScoreVersion] = useState(0);
   const complianceScore = useDealComplianceScore({
     dealId,
     asOfDate,
     knowledgeDate: scope.pinned ? knowledgeDate : null,
     holds,
     adjustments,
-    enabled: scope.ready,
-    live: liveScore,
+    // The saved allocation is scored once the grid is up, and never holds it or the other tabs.
+    // Edits are not scored: a Hypo run tests them, and a commit scores what was saved.
+    enabled: scope.ready && seeded,
+    version: scoreVersion,
   });
-  const releaseTabs = seeded && (Boolean(complianceScore.board) || !complianceScore.loading);
-  const live = useLiveSurface('DEAL_PIPELINE', releaseTabs ? dealId : '');
+  // Which tabs the deal has is decided at once. Their panels warm once the grid is up.
+  const releaseTabs = seeded;
+  const live = useLiveSurface('DEAL_PIPELINE', dealId);
+  // The surface has answered, or failed and the fallback tabs stand in.
+  const surfaceSettled = live.pages.length > 0 || Boolean(live.error);
   const warmKeys = useMemo(() => {
-    if (!releaseTabs) return [];
+    if (!releaseTabs || !surfaceSettled) return [];
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key !== 'capital');
-  }, [live.pages, releaseTabs]);
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital');
+  }, [live.pages, releaseTabs, surfaceSettled]);
   const warmed = useWarmTabs(warmKeys, tab);
   // Every tab is published from the start, as not loaded (docs/SURFACE_TABS.md rule 4).
   // Each tab's own entry replaces its placeholder once it has loaded.
   const shownKeys = useMemo(() => {
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : [...DEAL_PANEL_KEYS]).filter((key) => key in DEAL_TAB_INFO);
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key in DEAL_TAB_INFO);
   }, [live.pages]);
   usePublishTabs(useMemo(
     () => Object.fromEntries(shownKeys.map((key) => [key, { ...DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
@@ -358,6 +300,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   ));
   // A full before-and-after test of every rule is a Hypo run the user starts. It never saves the allocation.
   const hypo = useDealHypo({ dealId, asOfDate, holds, adjustments });
+  // A cell the engine stopped at a compliance limit names that rule in capReason.
+  // Any other cap (available capital) is not compliance headroom.
+  const headroomRules = useMemo(() => headroomRulesOf(preview), [preview]);
+  const heldBy = (cell: Cell) => heldByHeadroom(headroomRules, cell);
   const complianceFunds = useMemo(() => (preview?.rows || []).map((row) => ({
     fundId: row.fundId,
     fundName: row.fundName,
@@ -374,6 +320,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     }
   }, [live.pages, tab]);
 
+  const skipSeededPreview = useRef(true);
   const load = useCallback(async (local: { holds: Record<string, number>; adjustments: Adjustment[] } | null) => {
     const id = ++requestId.current;
     setLoading(true);
@@ -406,9 +353,12 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       for (const tranche of data.tranches) nextHolds[tranche.id] = tranche.holdPct;
       setHolds(nextHolds);
       setBaselineHolds(nextHolds);
-      setAdjustments((data.adjustments || []).map((item) => (item.saved ? { ...item, derived: true } : item)));
+      setAdjustments(data.adjustments || []);
+      setBaselineAdjustments(data.adjustments || []);
       setExpanded(new Set(data.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => row.fundId)));
       setSelected(data.rows[0]?.fundId || null);
+      // Reading the saved book previewed it, so it needs no second preview.
+      skipSeededPreview.current = true;
       setSeeded(true);
     }
     setLoading(false);
@@ -420,18 +370,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     if (previewGate.current === key) return;
     // Read the certification first, so the first preview reads at the right dates.
     if (!scope.ready) return;
-    // Score first. The preview reads the same positions, and together they
-    // push the score past the database statement cap.
-    if (complianceScore.loading && !complianceScore.board) return;
     previewGate.current = key;
     void load(null);
-  }, [load, dealId, asOfDate, knowledgeDate, scope.ready, complianceScore.loading, complianceScore.board]);
+  }, [load, dealId, asOfDate, knowledgeDate, scope.ready]);
 
-  const skipSeededPreview = useRef(true);
   useEffect(() => {
     if (!seeded) return;
-    // The first preview already loaded the saved book. Scoring it again, and
-    // previewing it again, was a second full pass over the same funds.
+    // Reading the saved book already previewed it: on open, after a commit, or at new dates.
+    // Previewing it again was a second full pass over the same funds.
     if (skipSeededPreview.current) {
       skipSeededPreview.current = false;
       return;
@@ -465,6 +411,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       return;
     }
     setBaselineHolds({ ...holds });
+    setScoreVersion((version) => version + 1);
     setNotice('Allocation saved.');
     // Read the saved book back, so what is on screen is what can be certified.
     void load(null);
@@ -473,18 +420,37 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const applyGridAmount = (row: Row, trancheId: string, amount: number) => {
     if (!preview) return;
     if (locked) { setError(LOCKED); return; }
-    setAdjustments((current) => adjustmentsForAmount(current, preview.rows, row, trancheId, amount));
+    setAdjustments((current) => adjustmentsForAmount(current, row, trancheId, amount));
     setError(null);
     setSelected(row.fundId);
   };
 
-  const resetAllocation = () => {
+  // Re-run is the same engine pass: saved amounts are released, overrides and exclusions kept.
+  const rerunAllocation = () => {
     if (locked) { setError(LOCKED); return; }
-    setHolds(baselineHolds);
+    setAdjustments((current) => current.filter((item) => !item.saved));
+    setEdit(null);
+    setError(null);
+    setNotice('Allocation re-run. Overrides and exclusions were kept; every other amount was reallocated. Commit allocation to replace the saved one.');
+  };
+
+  // Restore puts the saved allocation back: its holds, amounts, overrides and exclusions.
+  const restoreSaved = () => {
+    if (locked) { setError(LOCKED); return; }
+    setHolds({ ...baselineHolds });
+    setAdjustments(baselineAdjustments);
+    setEdit(null);
+    setError(null);
+    setNotice('Saved allocation restored. Nothing changed on screen is kept.');
+  };
+
+  // Clear wipes the slate: no saved amount, override or exclusion is kept.
+  const clearAllocation = () => {
+    if (locked) { setError(LOCKED); return; }
     setAdjustments([]);
     setEdit(null);
     setError(null);
-    setNotice('Allocation recalculated from the engine. Commit allocation to replace the saved one.');
+    setNotice('Allocation cleared. Every override and exclusion was removed and the engine allocated from scratch. Commit allocation to replace the saved one.');
   };
 
   const title = preview?.dealName || dealName || 'Allocation';
@@ -503,9 +469,19 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const holdsMatchBaseline = tranches.every((tranche) => (
     Math.abs((holds[tranche.id] ?? tranche.holdPct) - (baselineHolds[tranche.id] ?? tranche.holdPct)) < 1e-6
   ));
-  const allocationDirty = adjustments.length > 0 || !holdsMatchBaseline;
   // Only the saved book can be certified: no hold or amount changed on screen.
   const matchesSaved = holdsMatchBaseline && adjustments.every((item) => item.saved);
+  const adjustmentKey = (list: Adjustment[]) => list
+    .map((item) => `${item.fundId}|${item.trancheId}|${item.type}|${item.amount ?? ''}|${item.saved ? 1 : 0}`)
+    .sort()
+    .join(';');
+  // What is on screen differs from the saved allocation.
+  const differsFromSaved = !holdsMatchBaseline || adjustmentKey(adjustments) !== adjustmentKey(baselineAdjustments);
+  // A deal never committed comes back with no saved amounts: the engine's proposal can be committed as it is.
+  const hasSavedAllocation = baselineAdjustments.some((item) => item.saved);
+  const canCommit = differsFromSaved || !hasSavedAllocation;
+  // The score covers the saved allocation; say so while the grid has edits it does not include.
+  const scoreView = { ...complianceScore, edited: differsFromSaved };
   const certifyAllocation = async () => {
     if (!preview) return;
     const blocked = certifyBlockedBy(userKnowledge);
@@ -570,7 +546,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
 
   const leverageParts = (preview?.leverage || '').split('/').map((part) => part.replace(/x/gi, '').trim());
   const tabLabel = ({
-    capital: 'Capital structure',
+    capital: 'Allocation',
+    capStructure: 'Capital structure',
     memo: 'IC memo',
     compliance: 'Compliance',
     syndicate: 'Syndicate',
@@ -578,6 +555,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     servicing: 'Servicing',
     financials: 'Financials',
     performance: 'Performance',
+    collateral: 'Collateral',
+    borrowingBase: 'Borrowing base',
   } as const)[tab];
   usePublishViewContext({
     activity: 'viewing',
@@ -605,68 +584,90 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       unallocated: preview?.unallocated ?? null,
     },
   });
-  usePublishTab('capital', {
-    label: 'Capital',
-    purpose: 'How the deal\'s hold is allocated across our funds, by tranche: the allocation grid, liquidity and the portfolio detail.',
-    howToRead: 'This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. A full test of every rule is the Compliance tab\'s Hypo run.',
-    data: preview ? {
-    certification: scope.certification
-      ? {
-        certifiedBy: scope.certification.certifiedBy, certifiedAt: scope.certification.certifiedAt,
-        asOfDate: scope.certification.asOfDate, knowledgeAt: scope.certification.knowledgeAt, version: scope.certification.version,
-        showing: scope.pinned ? 'the certified allocation, as known at knowledgeAt' : 'current data, not the certified allocation',
-      }
-      : null,
-    tranches: tranches.map((tranche) => ({
-      name: tranche.name,
-      size: tranche.size,
-      holdPct: holds[tranche.id] ?? tranche.holdPct,
-      targetAmount: tranche.targetAmount,
-      allocated: tranche.allocated,
-      unfunded: tranche.unfunded,
-      pricing: tranche.pricing || null,
-    })),
-    portfolios: preview.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => {
-      const cells = (item: typeof row) => item.cells.map((cell) => ({
-        trancheId: cell.trancheId,
-        eligible: cell.eligible,
-        amount: cell.amount,
-        capReason: cell.capReason || null,
-        exclusion: cell.eligible ? null : cell.exclusionText || cell.exclusionKind || null,
-      }));
-      const rules = (fundId: string) => standingsForFund(fundId, preview.capacities || [], preview.rows).slice(0, 12).map((item) => ({
-        rule: item.reading.ruleName,
-        group: item.reading.groupValue || null,
-        heldBy: item.ownerId ? preview.rows.find((other) => other.fundId === item.ownerId)?.fundName || null : null,
-        now: formatReading(item.current, item.reading.resultUnit),
-        withDeal: formatReading(item.proForma, item.reading.resultUnit),
-        limit: formatReading(item.reading.hardLimit, item.reading.resultUnit),
-        room: item.reading.room,
-        allocatedHere: item.used,
-        status: item.label,
-      }));
-      return {
-        portfolio: row.fundName,
-        availableCapital: row.availableCapital,
-        total: row.total,
-        complianceRules: rules(row.fundId),
-        tranches: cells(row),
-        subPortfolios: preview.rows.filter((item) => item.parentFundId === row.fundId).map((item) => ({
-          subPortfolio: item.fundName,
-          availableCapital: item.availableCapital,
-          total: item.total,
-          complianceRules: rules(item.fundId),
-          tranches: cells(item),
-        })),
-      };
-    }),
-    } : null,
-  });
+  usePublishTab('capital', useMemo(
+    () => allocationTab({ preview, holds, board: complianceScore.board, funds: complianceFunds, certification: scope.certification, pinned: scope.pinned }),
+    [preview, holds, complianceScore.board, complianceFunds, scope.certification, scope.pinned],
+  ));
   const dealBind = (code: string, name: string) => attrBind(dealId, 'DEAL', code, name, title);
   const trancheBind = (tranche: Tranche, code: string, name: string) => attrBind(tranche.id, 'DEAL_TRANCHE', code, name, tranche.name);
+  const holdOf = (tranche: Tranche) => holds[tranche.id] ?? tranche.holdPct;
+  const holdBind = (tranche: Tranche) => trancheBind(tranche, 'TRANCHE_HOLD_PCT', 'Our Hold');
+  const blendedHow = (): Derivation => ({
+    title: 'Our hold, blended across tranches',
+    value: `${Math.round(blended)}%`,
+    formula: `Each tranche's size times our hold of it, added up, over the facility of ${millions(facility)}. Changes not yet committed are included. Drag to set every tranche at once.`,
+    rows: tranches.map((tranche) => ({ label: tranche.label || tranche.name, sub: `${millions(tranche.size)} tranche`, value: `${holdOf(tranche).toFixed(1)}%`, bind: holdBind(tranche) })),
+  });
+  const targetHow = (tranche: Tranche): Derivation => ({
+    title: `Our hold of the ${tranche.name}`,
+    value: millions(tranche.size * holdOf(tranche) / 100),
+    formula: `The tranche size of ${millions(tranche.size)} times our hold of ${holdOf(tranche).toFixed(1)}%. Type or drag here to set the hold.`,
+    rows: [
+      { label: 'Tranche size', value: millions(tranche.size), bind: trancheBind(tranche, 'TRANCHE_SIZE', 'Tranche Size') },
+      { label: 'Our hold', value: `${holdOf(tranche).toFixed(1)}%`, bind: holdBind(tranche) },
+    ],
+  });
+  const cellHow = (row: Row, cell: Cell): Derivation => {
+    const tranche = tranches.find((item) => item.id === cell.trancheId);
+    const name = tranche?.label || tranche?.name || 'tranche';
+    const peers = row.level === 'PORTFOLIO' ? 'portfolios' : 'sub-portfolios';
+    return {
+      title: `${row.fundName}, ${name}`,
+      value: plain(cell.amount),
+      formula: cell.overridden
+        ? `A manual override${cell.reasonCode ? ` (${cell.reasonCode})` : ''}. The engine would place ${plain(cell.systemAmount)}; the difference is spread across the other eligible ${peers}.`
+        : Math.abs(cell.amount - cell.systemAmount) > 1
+          ? `The saved allocation. Run fresh, the engine would place ${plain(cell.systemAmount)}; re-run the allocation or change any amount to release it.`
+        : cell.capReason
+          ? `The engine's share of our hold, capped by ${cell.capReason}. Uncapped, our hold is spread across the eligible ${peers} in proportion to available capital.`
+          : `Our hold of the ${name} spread across the eligible ${peers} in proportion to available capital. Type an amount to override it.`,
+      rows: [
+        ...(tranche ? [{ label: `Our hold of the ${name}`, value: plain(tranche.targetAmount), bind: holdBind(tranche) }] : []),
+        { label: `${row.fundName} available capital`, value: plain(row.availableCapital), bind: attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName) },
+        { label: 'Engine amount', value: plain(cell.systemAmount) },
+      ],
+    };
+  };
+  const rowTotalHow = (row: Row): Derivation => ({
+    title: `${row.fundName}, total allocation`,
+    value: plain(row.total),
+    formula: `${row.fundName}'s amount in each tranche, added up${facility ? `. It is ${(row.total / facility * 100).toFixed(1)}% of the ${millions(facility)} facility` : ''}.`,
+    rows: row.cells.filter((cell) => cell.eligible).map((cell) => ({ label: tranches.find((item) => item.id === cell.trancheId)?.name || 'Tranche', value: plain(cell.amount) })),
+  });
+  const footHow = (kind: 'allocated' | 'target' | 'unallocated', tranche: Tranche | null): Derivation => {
+    const portfolios = (preview?.rows || []).filter((row) => row.level === 'PORTFOLIO');
+    const amountIn = (row: Row) => (tranche ? row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0 : row.total);
+    const allocatedValue = tranche ? tranche.allocated : preview?.allocated || 0;
+    const targetValue = tranche ? tranche.targetAmount : preview?.targetHold || 0;
+    const what = tranche ? `the ${tranche.name}` : 'every tranche';
+    if (kind === 'target') {
+      return {
+        title: `Target hold, ${tranche ? tranche.name : 'all tranches'}`,
+        value: plain(targetValue),
+        formula: tranche ? 'The tranche size times our hold of it.' : 'Each tranche\'s size times our hold of it, added up.',
+        rows: (tranche ? [tranche] : tranches).map((item) => ({ label: item.label || item.name, sub: `${millions(item.size)} at ${holdOf(item).toFixed(1)}%`, value: plain(item.targetAmount), bind: holdBind(item) })),
+      };
+    }
+    if (kind === 'unallocated') {
+      return {
+        title: `Unallocated, ${tranche ? tranche.name : 'all tranches'}`,
+        value: plain(targetValue - allocatedValue),
+        formula: `Our target hold of ${what} less what the portfolios are allocated.`,
+        rows: [{ label: 'Target hold', value: plain(targetValue) }, { label: 'Allocated', value: plain(allocatedValue) }],
+      };
+    }
+    return {
+      title: `Allocated, ${tranche ? tranche.name : 'all tranches'}`,
+      value: plain(allocatedValue),
+      formula: `Each portfolio's amount in ${what}, added up. Sub-portfolios sum to their portfolio and are not counted again.`,
+      rows: portfolios.slice(0, 12).map((row) => ({ label: row.fundName, value: plain(amountIn(row)) })),
+      more: Math.max(0, portfolios.length - 12),
+    };
+  };
 
   return (
     <SurfaceDatesProvider value={scope.dates}>
+    <>
     <div className="da">
       <header className="da-ribbon">
         <div className="da-title">
@@ -713,8 +714,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
           </div>
         </div>
         <div className="da-holdbox">
-          <div className="da-holdtop"><span>Our hold, blended across tranches</span><b>{Math.round(blended)}%</b></div>
-          <input type="range" min={0} max={100} value={Math.round(blended)} aria-label="Set our hold for every tranche" onChange={(event) => setAllHolds(Number(event.target.value))} />
+          <div className="da-holdtop"><span>Our hold, blended across tranches</span><b><Derived name="Blended hold" how={blendedHow}>{Math.round(blended)}%</Derived></b></div>
+          <Derived name="Blended hold" how={blendedHow} className="da-rangewrap"><input type="range" min={0} max={100} value={Math.round(blended)} aria-label="Set our hold for every tranche" onChange={(event) => setAllHolds(Number(event.target.value))} /></Derived>
           <p>Drag to set every tranche at once. Set each tranche on its own in the cards below.</p>
           <div className="da-bar"><i style={{ width: `${facility && preview ? Math.min(100, preview.allocated / preview.targetHold * 100) : 0}%` }} /></div>
           <p>{preview ? `Allocated ${millions(preview.allocated)} of ${millions(preview.targetHold)}` : ''}</p>
@@ -722,17 +723,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       </header>
 
       <div className="da-tabs" role="tablist">
-        {(live.pages.length > 0 ? live.pages : [
-          { slotCode: 'CAPITAL', slotName: 'Capital structure', status: 'RENDERED', decision: '', panelKey: 'capital' },
-          { slotCode: 'MEMO', slotName: 'IC memo', status: 'RENDERED', decision: '', panelKey: 'memo' },
-          { slotCode: 'COMPLIANCE', slotName: 'Compliance', status: 'RENDERED', decision: '', panelKey: 'compliance' },
-          { slotCode: 'SYNDICATE', slotName: 'Syndicate', status: 'RENDERED', decision: '', panelKey: 'syndicate' },
-          { slotCode: 'FUNDING', slotName: 'Funding', status: 'RENDERED', decision: '', panelKey: null },
-          { slotCode: 'CLOSING', slotName: 'Closing', status: 'RENDERED', decision: '', panelKey: 'closing' },
-          { slotCode: 'SERVICING', slotName: 'Servicing', status: 'RENDERED', decision: '', panelKey: 'servicing' },
-          { slotCode: 'FINANCIALS', slotName: 'Financials', status: 'RENDERED', decision: '', panelKey: 'financials' },
-          { slotCode: 'PERFORMANCE', slotName: 'Performance', status: 'RENDERED', decision: '', panelKey: 'performance' },
-        ]).map((page) => {
+        {(live.pages.length > 0 ? live.pages : surfaceSettled ? FALLBACK_PAGES : FALLBACK_PAGES.slice(0, 1)).filter((page) => !isOmitted(page)).map((page) => {
           const key = mountedPanel(page, DEAL_PANEL_KEYS);
           const open = Boolean(key);
           return (
@@ -763,6 +754,19 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             preview={preview}
             onOpenCapital={() => setTab('capital')}
             onChanged={() => { void load({ holds, adjustments }); }}
+          />
+        </div>
+      )}
+
+      {warmed.has('capStructure') && preview && (
+        <div hidden={tab !== 'capStructure'}>
+          <DealCapitalStructure
+            dealId={dealId}
+            dealName={title}
+            borrowerId={preview.borrowerId}
+            borrowerName={preview.borrower}
+            tranches={preview.tranches}
+            holds={holds}
           />
         </div>
       )}
@@ -800,6 +804,18 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
+      {warmed.has('collateral') && preview && (
+        <div hidden={tab !== 'collateral'}>
+          <DealCollateral dealId={dealId} dealName={title} />
+        </div>
+      )}
+
+      {warmed.has('borrowingBase') && preview && (
+        <div hidden={tab !== 'borrowingBase'}>
+          <DealBorrowingBase dealId={dealId} dealName={title} />
+        </div>
+      )}
+
       {warmed.has('financials') && preview && (
         <div hidden={tab !== 'financials'}>
           <DealFinancials borrowerId={preview.borrowerId} borrowerName={preview.borrower} />
@@ -828,7 +844,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             holds={holds}
             adjustments={adjustments}
             funds={complianceFunds}
-            score={complianceScore}
+            score={scoreView}
             hypoRun={hypoTabData(hypo, complianceFunds)}
             hypoHowToRead={HYPO_HOW_TO_READ}
           />
@@ -840,8 +856,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         <>
           <section className="da-sec">
             <div className="da-sechead">
-              <h2>Capital structure</h2>
-              <p>Securities in order of seniority. A striped segment is unfunded at close and drawn on demand.</p>
+              <h2>Tranches</h2>
+              <p>The tranches we are allocating, in order of seniority. The whole cap stack, with leverage and attachment points, is on the Capital structure tab. A striped segment is unfunded at close and drawn on demand.</p>
             </div>
             <div className="da-axis"><span>Most senior</span><span>Least senior</span></div>
             <div className="da-stack">
@@ -849,7 +865,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                 const segment = (
                   <>
                     <b>{tranche.label || tranche.name}</b>
-                    <span>{millions(tranche.size)}{tranche.equityLinked ? ', Equity-linked' : ''}</span>
+                    <span><Bound bind={trancheBind(tranche, 'TRANCHE_SIZE', 'Tranche Size')} value={String(tranche.size)}>{millions(tranche.size)}</Bound>{tranche.equityLinked ? ', Equity-linked' : ''}</span>
                   </>
                 );
                 return tranche.securityId ? (
@@ -870,9 +886,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                 const placed = preview.rows.filter((row) => row.level === 'PORTFOLIO' && (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0) > 1000).length;
                 return (
                   <article key={tranche.id} className="da-card" style={{ borderTopColor: COLOR[tranche.instrumentType] || '#0B5D73' }}>
-                    <h3>{tranche.securityId ? <Link href={`${domainHref('SECURITY')}/${tranche.securityId}`}>{tranche.name}</Link> : tranche.name}</h3>
-                    <div className="da-rank">{tranche.equityLinked ? 'Equity-linked, junior to all debt' : tranche.unfunded ? '1st lien senior secured' : '1st lien senior secured'}</div>
-                    <div className="da-size"><InspectValue bind={trancheBind(tranche, 'TRANCHE_SIZE', 'Tranche Size')} value={tranche.size}>{millions(tranche.size)}</InspectValue> <small>{tranche.status}</small></div>
+                    <div className="da-cardhead">
+                      <h3>{tranche.securityId ? <Link href={`${domainHref('SECURITY')}/${tranche.securityId}`}>{tranche.name}</Link> : tranche.name}</h3>
+                      <span className="da-rank">{tranche.equityLinked ? 'Equity-linked, junior to all debt' : '1st lien senior secured'}</span>
+                      <span className="da-size"><InspectValue bind={trancheBind(tranche, 'TRANCHE_SIZE', 'Tranche Size')} value={tranche.size}>{millions(tranche.size)}</InspectValue> <small>{tranche.status}</small></span>
+                    </div>
                     <dl>
                       {tranche.pricing && <><dt>Pricing</dt><dd><InspectValue bind={trancheBind(tranche, 'TRANCHE_PRICING', 'Pricing')} value={tranche.pricing}>{tranche.pricing}</InspectValue></dd></>}
                       {tranche.tickingFee && <><dt>Ticking fee</dt><dd><InspectValue bind={trancheBind(tranche, 'TRANCHE_TICKING_FEE_PCT', 'Ticking Fee')} value={tranche.tickingFee}>{tranche.tickingFee}</InspectValue></dd></>}
@@ -880,17 +898,21 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                       {tranche.callProtection && <><dt>Call protection</dt><dd><InspectValue bind={trancheBind(tranche, 'TRANCHE_CALL_PROTECTION', 'Call Protection')} value={tranche.callProtection}>{tranche.callProtection}</InspectValue></dd></>}
                     </dl>
                     <div className="da-holdblock">
-                    <label>
-                      Our hold of this tranche
-                      <span><input type="number" min={0} max={tranche.size / 1_000_000} step={0.25} value={(target / 1_000_000).toFixed(2)} onChange={(event) => {
-                        const next = Number(event.target.value);
-                        if (Number.isFinite(next)) changeHolds((current) => ({ ...current, [tranche.id]: Math.min(100, Math.max(0, next * 1_000_000 / tranche.size * 100)) }));
-                      }} /> $M</span>
-                    </label>
-                    <input type="range" min={0} max={100} value={Math.round(hold)} aria-label={`Our hold of the ${tranche.name}`} onChange={(event) => changeHolds((current) => ({ ...current, [tranche.id]: Number(event.target.value) }))} />
-                    <div className="da-cardmeta"><span>{hold.toFixed(0)}% of tranche</span><span>{tranche.targetAmount ? `${Math.round(tranche.allocated / tranche.targetAmount * 100)}% allocated` : ''}</span></div>
+                    <div className="da-holdrow">
+                      <label>
+                        Our hold
+                        <span><Derived name={`Our hold of the ${tranche.name}`} how={() => targetHow(tranche)}><input type="number" min={0} max={tranche.size / 1_000_000} step={0.25} value={(target / 1_000_000).toFixed(2)} onChange={(event) => {
+                          const next = Number(event.target.value);
+                          if (Number.isFinite(next)) changeHolds((current) => ({ ...current, [tranche.id]: Math.min(100, Math.max(0, next * 1_000_000 / tranche.size * 100)) }));
+                        }} /></Derived> $M</span>
+                      </label>
+                      <Bound bind={holdBind(tranche)} value={String(hold)}><input type="range" min={0} max={100} value={Math.round(hold)} aria-label={`Our hold of the ${tranche.name}`} onChange={(event) => changeHolds((current) => ({ ...current, [tranche.id]: Number(event.target.value) }))} /></Bound>
+                    </div>
                     <div className="da-bar"><i style={{ width: `${tranche.targetAmount ? Math.min(100, tranche.allocated / tranche.targetAmount * 100) : 0}%`, background: COLOR[tranche.instrumentType] || '#0B5D73' }} /></div>
-                    <p>{millions(tranche.allocated)} placed across {placed} portfolios</p>
+                    <div className="da-cardmeta">
+                      <span>{hold.toFixed(0)}% of tranche, {millions(tranche.allocated)} placed across {placed} portfolios</span>
+                      <span>{tranche.targetAmount ? `${Math.round(tranche.allocated / tranche.targetAmount * 100)}% allocated` : ''}</span>
+                    </div>
                     </div>
                   </article>
                 );
@@ -907,13 +929,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
               <div className="page-actions">
                 <button type="button" className="btn" onClick={() => setExpanded(new Set(preview.rows.filter((row) => row.level === 'PORTFOLIO').map((row) => row.fundId)))}>Expand all</button>
                 <button type="button" className="btn" onClick={() => setExpanded(new Set())}>Collapse all</button>
-                <button type="button" className="btn" disabled={locked || !allocationDirty} onClick={resetAllocation}>Reset allocation</button>
-                <button type="button" className="btn" disabled={locked || !adjustments.length} onClick={() => setAdjustments([])}>Clear adjustments</button>
+                <button type="button" className="btn" disabled={locked || !differsFromSaved} title="Put back the saved allocation: its holds, amounts, overrides and exclusions" onClick={restoreSaved}>Restore saved</button>
+                <button type="button" className="btn" disabled={locked || loading} title="Run the engine again, keeping every override and exclusion" onClick={rerunAllocation}>Re-run allocation</button>
+                <button type="button" className="btn" disabled={locked || !adjustments.length} title="Remove every override and exclusion and allocate from scratch" onClick={clearAllocation}>Clear allocation</button>
                 {locked ? (
                   <ReopenButton label="Reopen allocation" disabled={saving || !scope.ready} onReopen={reopenAllocation} />
                 ) : (
                   <>
-                    <button type="button" className="btn btn-primary" disabled={saving || !scope.ready} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
+                    <button type="button" className="btn btn-primary" disabled={saving || !scope.ready || !canCommit} title={canCommit ? undefined : 'Nothing to commit: the grid shows the saved allocation'} onClick={() => { void commit(); }}>{saving ? 'Saving…' : 'Commit allocation'}</button>
                     <button
                       type="button"
                       className="btn"
@@ -925,6 +948,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                 )}
               </div>
             </div>
+            {/* Outside .da-main: that is a two-column grid (the grid, then the panel). */}
+            {preview.rows.some((row) => row.cells.some((cell) => cell.eligible && heldBy(cell))) && (
+              <p className="da-gridkey"><i aria-hidden="true" /> Held by headroom: the engine stopped this amount at the room left under a compliance limit. Hover a cell for the rule.</p>
+            )}
             <div className="da-main">
               <div className="da-gridwrap">
                 <table className="da-grid">
@@ -936,13 +963,13 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                         <th key={tranche.id} className="num da-tcol" style={{ borderTopColor: COLOR[tranche.instrumentType] || '#0B5D73' }}>
                           <span>{tranche.label || tranche.name}</span>
                           <span className="da-colhold">
-                            <input type="number" min={0} step={0.25} value={((tranche.size * (holds[tranche.id] ?? tranche.holdPct) / 100) / 1_000_000).toFixed(2)} aria-label={`Our hold of the ${tranche.name}`} onChange={(event) => {
+                            <Derived name={`Our hold of the ${tranche.name}`} how={() => targetHow(tranche)}><input type="number" min={0} step={0.25} value={((tranche.size * (holds[tranche.id] ?? tranche.holdPct) / 100) / 1_000_000).toFixed(2)} aria-label={`Our hold of the ${tranche.name}`} onChange={(event) => {
                               const next = Number(event.target.value);
                               if (Number.isFinite(next)) changeHolds((current) => ({ ...current, [tranche.id]: Math.min(100, next * 1_000_000 / tranche.size * 100) }));
-                            }} />
+                            }} /></Derived>
                             of {plain(tranche.size)}
                           </span>
-                          <input type="range" min={0} max={100} value={Math.round(holds[tranche.id] ?? tranche.holdPct)} onChange={(event) => changeHolds((current) => ({ ...current, [tranche.id]: Number(event.target.value) }))} />
+                          <Bound bind={holdBind(tranche)} value={String(holds[tranche.id] ?? tranche.holdPct)}><input type="range" min={0} max={100} value={Math.round(holds[tranche.id] ?? tranche.holdPct)} aria-label={`Our hold of the ${tranche.name}, percent`} onChange={(event) => changeHolds((current) => ({ ...current, [tranche.id]: Number(event.target.value) }))} /></Bound>
                         </th>
                       ))}
                       <th rowSpan={2} className="num">Total allocation</th>
@@ -974,22 +1001,24 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                           </td>
                           <td className="num"><b><InspectValue bind={attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName)} value={row.availableCapital}>{plain(row.availableCapital)}</InspectValue></b><small>{row.availableCapital ? `${Math.round(row.total / row.availableCapital * 100)}% used` : ''}</small></td>
                           {row.cells.map((cell) => (
-                            <td key={cell.trancheId} className={`num ${cell.eligible ? 'act' : 'na'} ${cell.overridden ? 'ovr' : ''} ${cell.imbalance ? 'mismatch' : ''}`} onClick={() => setSelected(row.fundId)}>
+                            <td key={cell.trancheId} className={`num ${cell.eligible ? 'act' : 'na'} ${cell.overridden ? 'ovr' : ''} ${cell.imbalance ? 'mismatch' : ''} ${cell.eligible && heldBy(cell) ? 'held' : ''}`} title={cell.eligible && heldBy(cell) ? `Held at the room left under ${heldBy(cell)}` : undefined} onClick={() => setSelected(row.fundId)}>
                               {cell.eligible ? (
                                 <>
-                                  <AmountEdit
-                                    amount={cell.amount}
-                                    label={`${row.fundName} ${tranches.find((tranche) => tranche.id === cell.trancheId)?.name || 'tranche'} allocation`}
-                                    onCommit={(next) => applyGridAmount(row, cell.trancheId, next)}
-                                  />
-                                  <small>{cell.imbalance ? 'Children do not sum to this amount' : cell.overridden ? `Override ${cell.reasonCode || ''}` : `${preview.targetHold ? (cell.amount / (tranches.find((tranche) => tranche.id === cell.trancheId)?.targetAmount || 1) * 100).toFixed(1) : 0}% of hold`}</small>
+                                  <Derived name={`${row.fundName} allocation`} how={() => cellHow(row, cell)}>
+                                    <AmountEdit
+                                      amount={cell.amount}
+                                      label={`${row.fundName} ${tranches.find((tranche) => tranche.id === cell.trancheId)?.name || 'tranche'} allocation`}
+                                      onCommit={(next) => applyGridAmount(row, cell.trancheId, next)}
+                                    />
+                                  </Derived>
+                                  <small>{cell.imbalance ? 'Children do not sum to this amount' : cell.overridden ? `Override ${cell.reasonCode || ''}` : heldBy(cell) ? 'Held by headroom' : `${preview.targetHold ? (cell.amount / (tranches.find((tranche) => tranche.id === cell.trancheId)?.targetAmount || 1) * 100).toFixed(1) : 0}% of hold`}</small>
                                 </>
                               ) : (
                                 <span className="da-natag" title={cell.exclusionText || undefined}>{ineligibleLabel(cell.exclusionKind)}</span>
                               )}
                             </td>
                           ))}
-                          <td className="num"><b>{plain(row.total)}</b><small>{facility ? `${(row.total / facility * 100).toFixed(1)}% of facility` : ''}</small></td>
+                          <td className="num"><b><Derived name={`${row.fundName} total`} how={() => rowTotalHow(row)}>{plain(row.total)}</Derived></b><small>{facility ? `${(row.total / facility * 100).toFixed(1)}% of facility` : ''}</small></td>
                         </tr>
                       );
                     })}
@@ -998,20 +1027,20 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                     <tr>
                       <td>Allocated</td>
                       <td />
-                      {tranches.map((tranche) => <td key={tranche.id} className="num">{plain(tranche.allocated)}</td>)}
-                      <td className="num">{plain(preview.allocated)}</td>
+                      {tranches.map((tranche) => <td key={tranche.id} className="num"><Derived name="Allocated" how={() => footHow('allocated', tranche)}>{plain(tranche.allocated)}</Derived></td>)}
+                      <td className="num"><Derived name="Allocated" how={() => footHow('allocated', null)}>{plain(preview.allocated)}</Derived></td>
                     </tr>
                     <tr>
                       <td>Target hold</td>
                       <td />
-                      {tranches.map((tranche) => <td key={tranche.id} className="num">{plain(tranche.targetAmount)}</td>)}
-                      <td className="num">{plain(preview.targetHold)}</td>
+                      {tranches.map((tranche) => <td key={tranche.id} className="num"><Derived name="Target hold" how={() => footHow('target', tranche)}>{plain(tranche.targetAmount)}</Derived></td>)}
+                      <td className="num"><Derived name="Target hold" how={() => footHow('target', null)}>{plain(preview.targetHold)}</Derived></td>
                     </tr>
                     <tr>
                       <td>Unallocated</td>
                       <td />
-                      {tranches.map((tranche) => <td key={tranche.id} className="num">{plain(tranche.targetAmount - tranche.allocated)}</td>)}
-                      <td className="num">{plain(preview.unallocated)}</td>
+                      {tranches.map((tranche) => <td key={tranche.id} className="num"><Derived name="Unallocated" how={() => footHow('unallocated', tranche)}>{plain(tranche.targetAmount - tranche.allocated)}</Derived></td>)}
+                      <td className="num"><Derived name="Unallocated" how={() => footHow('unallocated', null)}>{plain(preview.unallocated)}</Derived></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1037,7 +1066,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                     onChange={setEdit}
                     onCancel={() => setEdit(null)}
                     readings={preview.capacities || []}
-                    compliance={complianceScore}
+                    compliance={scoreView}
                     funds={preview.rows}
                     onOpenHypo={() => { setTab('compliance'); if (!hypo.running) hypo.start(); }}
                     onApply={() => {
@@ -1048,8 +1077,9 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                       const amount = Number(edit.amount) * 1_000_000;
                       if (edit.type === 'override' && !Number.isFinite(amount)) { setError('Enter an amount.'); return; }
                       setError(null);
+                      // An explicit override or exclusion releases the saved amounts, so everyone else is reallocated.
                       setAdjustments((current) => [
-                        ...current.filter((item) => !(item.fundId === edit.fundId && item.trancheId === edit.trancheId)),
+                        ...current.filter((item) => !item.saved && !(item.fundId === edit.fundId && item.trancheId === edit.trancheId)),
                         { fundId: edit.fundId, trancheId: edit.trancheId, type: edit.type, amount: edit.type === 'override' ? amount : null, reason: edit.reason || null, note: edit.note },
                       ]);
                       setEdit(null);
@@ -1062,6 +1092,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </>
       )}
     </div>
+    </>
     </SurfaceDatesProvider>
   );
 }
@@ -1099,70 +1130,16 @@ function AmountEdit({ amount, label, onCommit }: { amount: number; label: string
   );
 }
 
-function userOverride(adjustments: Adjustment[], fundId: string, trancheId: string): Adjustment | undefined {
-  return adjustments.find((item) => !item.derived && item.type === 'override' && item.fundId === fundId && item.trancheId === trancheId);
-}
-
-function shareAmounts(total: number, weights: number[]): number[] {
-  if (!weights.length) return [];
-  const safe = weights.map((weight) => Math.max(0, weight));
-  const weight = safe.reduce((sum, value) => sum + value, 0);
-  const raw = weight > 0
-    ? safe.map((value) => total * value / weight)
-    : safe.map(() => total / safe.length);
-  const cents = Math.round(total * 100);
-  const floors = raw.map((value) => Math.floor(value * 100 + 1e-9));
-  let remainder = cents - floors.reduce((sum, value) => sum + value, 0);
-  const order = raw.map((value, index) => [index, value * 100 - floors[index]] as [number, number])
-    .sort((left, right) => right[1] - left[1]);
-  for (let index = 0; index < order.length && remainder > 0; index += 1) {
-    floors[order[index][0]] += 1;
-    remainder -= 1;
-  }
-  return floors.map((value) => value / 100);
-}
-
-function adjustmentsForAmount(
-  current: Adjustment[],
-  rows: Row[],
-  row: Row,
-  trancheId: string,
-  amount: number,
-): Adjustment[] {
-  const cellAmount = (fund: Row) => fund.cells.find((cell) => cell.trancheId === trancheId)?.amount || 0;
-  const drop = (fundIds: string[]) => current.filter((item) => !(item.trancheId === trancheId && fundIds.includes(item.fundId)));
-
-  if (row.level === 'PORTFOLIO') {
-    const children = rows.filter((item) => item.parentFundId === row.fundId && item.cells.some((cell) => cell.trancheId === trancheId && cell.eligible));
-    const shares = shareAmounts(amount, children.map(cellAmount));
-    const next = drop([row.fundId, ...children.map((child) => child.fundId)]);
-    next.push({ fundId: row.fundId, trancheId, type: 'override', amount, reason: null, note: null });
-    children.forEach((child, index) => {
-      next.push({ fundId: child.fundId, trancheId, type: 'override', amount: shares[index], reason: null, note: null, derived: true });
-    });
-    return next;
-  }
-
-  const siblings = rows.filter((item) => item.parentFundId === row.parentFundId);
-  const parent = rows.find((item) => item.fundId === row.parentFundId);
-  const parentAmount = parent ? cellAmount(parent) : 0;
-  const eligible = siblings.filter((item) => item.cells.some((cell) => cell.trancheId === trancheId && cell.eligible));
-  const locked = eligible.filter((item) => item.fundId === row.fundId || userOverride(current, item.fundId, trancheId));
-  const unlocked = eligible.filter((item) => !locked.includes(item));
-  const lockedSum = locked.reduce((sum, item) => sum + (item.fundId === row.fundId ? amount : (userOverride(current, item.fundId, trancheId)?.amount || 0)), 0);
-  const shares = shareAmounts(Math.max(0, parentAmount - lockedSum), unlocked.map(cellAmount));
-  const next = drop(eligible.map((item) => item.fundId));
-  locked.forEach((item) => {
-    if (item.fundId === row.fundId) next.push({ fundId: row.fundId, trancheId, type: 'override', amount, reason: null, note: null });
-    else {
-      const existing = userOverride(current, item.fundId, trancheId);
-      if (existing) next.push(existing);
-    }
-  });
-  unlocked.forEach((item, index) => {
-    next.push({ fundId: item.fundId, trancheId, type: 'override', amount: shares[index], reason: null, note: null, derived: true });
-  });
-  return next;
+/**
+ * A typed amount is an override on that one cell. Saved amounts are not overrides, so
+ * they stop pinning the grid and the engine reallocates every cell not overridden.
+ */
+function adjustmentsForAmount(current: Adjustment[], row: Row, trancheId: string, amount: number): Adjustment[] {
+  const existing = current.find((item) => !item.saved && item.fundId === row.fundId && item.trancheId === trancheId);
+  return [
+    ...current.filter((item) => !item.saved && !(item.fundId === row.fundId && item.trancheId === trancheId)),
+    { fundId: row.fundId, trancheId, type: 'override', amount, reason: existing?.reason ?? null, note: existing?.note ?? null },
+  ];
 }
 
 function ineligibleLabel(kind?: string | null): string {
@@ -1240,6 +1217,8 @@ function FundPanel({
 }) {
   const sleeve = row.level === 'SLEEVE';
   const share = allocated ? row.total / allocated : 0;
+  // The rules the capacity list already shows with their figure now and with the deal.
+  const sized = sizedKeys(row.fundId, readings, rows);
   const used = row.availableCapital ? row.total / row.availableCapital : 0;
   const liquidity = limitStatus(row.total, row.availableCapital);
 
@@ -1272,7 +1251,12 @@ function FundPanel({
             </div>
           </div>
         )}
-        <div className="da-big">{millions(row.total)}</div>
+        <div className="da-big"><Derived name={`${row.fundName} total`} how={() => ({
+          title: `${row.fundName}, total allocation`,
+          value: millions(row.total),
+          formula: `${row.fundName}'s amount in each tranche, added up. It is ${(share * 100).toFixed(1)}% of the ${plain(allocated)} allocated${facility ? ` and ${(row.total / facility * 100).toFixed(1)}% of the ${plain(facility)} facility` : ''}.`,
+          rows: tranches.map((tranche) => ({ label: tranche.label || tranche.name, value: plain(row.cells.find((item) => item.trancheId === tranche.id)?.amount || 0) })),
+        })}>{millions(row.total)}</Derived></div>
         <p className="da-note">{(share * 100).toFixed(1)}% of the allocated hold, {facility ? `${(row.total / facility * 100).toFixed(1)}% of the facility` : ''}</p>
       </div>
       <section>
@@ -1297,8 +1281,29 @@ function FundPanel({
                         </span>
                       </div>
                     </td>
-                    <td className="num">{plain(cell?.amount || 0)}</td>
-                    <td className={`num ${delta > 50_000 ? 'up' : delta < -50_000 ? 'dn' : ''}`}>{cell?.eligible ? (Math.abs(delta) < 50_000 ? '0.00' : `${delta > 0 ? '+' : ''}${plain(delta)}`) : 'n/a'}</td>
+                    <td className="num"><Derived name={`${tranche.name} amount`} how={() => ({
+                      title: `${row.fundName}, ${tranche.label || tranche.name}`,
+                      value: plain(cell?.amount || 0),
+                      formula: cell ? splitNote(cell, delta, sleeve) : 'Not in this tranche.',
+                      rows: [
+                        { label: 'Engine amount', value: plain(cell?.systemAmount || 0) },
+                        { label: 'Available capital', value: plain(row.availableCapital), bind: attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName) },
+                      ],
+                    })}>{plain(cell?.amount || 0)}</Derived></td>
+                    <td className={`num ${delta > 50_000 ? 'up' : delta < -50_000 ? 'dn' : ''}`}>{cell?.eligible ? (
+                      <Derived name={`${tranche.name} against pro-rata`} how={() => ({
+                        title: `${row.fundName}, ${tranche.label || tranche.name} against pro-rata`,
+                        value: Math.abs(delta) < 50_000 ? '0.00' : plain(delta),
+                        formula: sleeve
+                          ? 'The amount less this sub-portfolio\'s pro-rata share of its portfolio\'s amount in the tranche: its available capital over its sibling sub-portfolios\' available capital. Differences under 0.05 show as 0.00.'
+                          : 'The amount less this portfolio\'s pro-rata share of our hold of the tranche: its available capital over every portfolio\'s available capital. Differences under 0.05 show as 0.00.',
+                        rows: [
+                          { label: 'Amount', value: plain(cell?.amount || 0) },
+                          { label: 'Pro-rata share', value: plain(base) },
+                          { label: 'Available capital', value: plain(row.availableCapital), bind: attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName) },
+                        ],
+                      })}>{Math.abs(delta) < 50_000 ? '0.00' : `${delta > 0 ? '+' : ''}${plain(delta)}`}</Derived>
+                    ) : 'n/a'}</td>
                   </tr>
                   {open && edit && (
                     <tr key={`${tranche.id}-edit`}><td colSpan={3}>
@@ -1347,19 +1352,37 @@ function FundPanel({
             <tr><td>Credit line headroom</td><td><InspectValue bind={attrBind(row.fundId, 'FUND', 'FUND_CREDIT_LINE_HEADROOM', 'Credit Line Headroom', row.fundName)} value={row.line}>{plain(row.line || 0)}</InspectValue></td></tr>
             <tr><td>Reserved for pipeline</td><td><InspectValue bind={attrBind(row.fundId, 'FUND', 'FUND_PIPELINE_RESERVE', 'Pipeline Reserve', row.fundName)} value={row.reserve}>{plain(row.reserve || 0)}</InspectValue></td></tr>
             <tr><td><b>Available capital</b></td><td><b><InspectValue bind={attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName)} value={row.availableCapital}>{plain(row.availableCapital)}</InspectValue></b></td></tr>
-            <tr><td>Used by this deal</td><td>{plain(row.total)} ({Math.round(used * 100)}%)</td></tr>
-            <tr><td>Remaining after deal</td><td>{plain(Math.max(0, row.availableCapital - row.total))}</td></tr>
+            <tr><td>Used by this deal</td><td><Derived name="Used by this deal" how={() => ({
+              title: `${row.fundName}, used by this deal`,
+              value: `${plain(row.total)} (${Math.round(used * 100)}%)`,
+              formula: 'The fund\'s total allocation on this deal, and its share of the fund\'s available capital.',
+              rows: [
+                { label: 'Total allocation', value: plain(row.total) },
+                { label: 'Available capital', value: plain(row.availableCapital), bind: attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName) },
+              ],
+            })}>{plain(row.total)} ({Math.round(used * 100)}%)</Derived></td></tr>
+            <tr><td>Remaining after deal</td><td><Derived name="Remaining after deal" how={() => ({
+              title: `${row.fundName}, remaining after this deal`,
+              value: plain(Math.max(0, row.availableCapital - row.total)),
+              formula: 'Available capital less the total allocation on this deal, never below zero.',
+              rows: [
+                { label: 'Available capital', value: plain(row.availableCapital), bind: attrBind(row.fundId, 'FUND', 'FUND_AVAILABLE_CAPITAL', 'Available Capital', row.fundName) },
+                { label: 'Total allocation', value: plain(row.total) },
+              ],
+            })}>{plain(Math.max(0, row.availableCapital - row.total))}</Derived></td></tr>
           </tbody>
         </table>
         <div className={`da-gauge ${liquidity.kind}`}><i style={{ width: `${Math.min(100, liquidity.ratio * 100)}%` }} /></div>
       </section>
       <section>
-        <h4>Compliance capacity</h4>
-        <CapacityRules fundId={row.fundId} readings={readings} rows={rows} onOpenHypo={onOpenHypo} />
+        <h4>Compliance with this allocation</h4>
+        <CapacityRules fundId={row.fundId} readings={readings} rows={rows} tranches={tranches} onOpenHypo={onOpenHypo}>
+          <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} part="moved" sized={sized} />
+        </CapacityRules>
       </section>
       <section>
-        <h4>Compliance rules, pro forma</h4>
-        <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} />
+        <h4>Already outside the limit, not changed by this deal</h4>
+        <ComplianceGaugeList fundId={row.fundId} funds={funds} score={compliance} part="outside" />
       </section>
     </>
   );

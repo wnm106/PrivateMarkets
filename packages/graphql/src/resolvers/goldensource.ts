@@ -1,5 +1,6 @@
 ﻿import { Context } from "../context";
 import { ok } from '../lib/db-result';
+import { evaluateRules } from "../lib/surface-composition/resolve";
 
 /** The tiers of golden_master.preference_decision, in the order it tries them. */
 const DECISION_TIERS = ["MANUAL_OVERRIDE", "CALCULATED", "TEMPLATE_SEQUENCE", "ATTRIBUTE_SEQUENCE", "DATA_SOURCE_SEQUENCE"];
@@ -56,7 +57,7 @@ export const goldenSourceResolvers = {
         resolutionVersion: data.resolution_version,
         resolvedAt: data.resolved_at,
         competingValues: data.competing_values || [],
-        isStale: receiptIsStale(data.last_received_at || data.system_from, data.source_registry?.source_code),
+        isStale: receiptIsStale(data.received_at || data.last_received_at || data.system_from, data.source_registry?.source_code),
       };
     },
 
@@ -80,7 +81,7 @@ export const goldenSourceResolvers = {
         resolutionVersion: row.resolution_version,
         resolvedAt: row.resolved_at,
         competingValues: row.competing_values || [],
-        isStale: receiptIsStale(row.last_received_at || row.system_from, row.source_registry?.source_code),
+        isStale: receiptIsStale(row.received_at || row.last_received_at || row.system_from, row.source_registry?.source_code),
       }));
     },
 
@@ -263,12 +264,7 @@ async function qualifyTemplate(
   for (const template of templates) {
     const rules = template.applicability_rules;
     if (!rules || !rules.conditions || rules.conditions.length === 0) continue;
-    const logic = rules.logic || "AND";
-    const conditions = rules.conditions;
-    let matches = false;
-    if (logic === "AND") matches = conditions.every((cond: any) => evaluateApplicabilityCondition(cond, attributesByCode));
-    else matches = conditions.some((cond: any) => evaluateApplicabilityCondition(cond, attributesByCode));
-    if (matches) {
+    if (evaluateRules(rules, attributesByCode).matched) {
       const { data: updated, error: updateError } = await context.supabase
         .from("master_entities").update({ template_id: template.id }).eq("id", entityId).select("id");
       if (updateError) throw updateError;
@@ -278,17 +274,4 @@ async function qualifyTemplate(
     }
   }
   return { templateId: null, templateCode: null, matched: false };
-}
-
-function evaluateApplicabilityCondition(cond: any, attributesByCode: Record<string, any>): boolean {
-  const actualValue = attributesByCode[cond.attributeCode];
-  switch (cond.operator) {
-    case "equals": return actualValue === cond.value;
-    case "not_equals": return actualValue !== cond.value;
-    case "in": return Array.isArray(cond.value) && cond.value.includes(actualValue);
-    case "not_in": return Array.isArray(cond.value) && !cond.value.includes(actualValue);
-    case "is_null": return !actualValue;
-    case "is_not_null": return !!actualValue;
-    default: return false;
-  }
 }

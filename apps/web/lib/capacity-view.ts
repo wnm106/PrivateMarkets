@@ -44,6 +44,14 @@ export interface CapacityStanding {
   label: string;
   currentTone: CapacityTone;
   currentLabel: string;
+  /**
+   * A limit set on some of a portfolio's sub-portfolios, shown on the
+   * portfolio. It binds that sub-portfolio only: the portfolio's other
+   * sub-portfolios may still take the security.
+   */
+  sleeveOnly: boolean;
+  /** A limit of 0 set on every sub-portfolio of the portfolio: the portfolio may not hold it at all. */
+  everySleeve: boolean;
 }
 
 function scale(unit?: string | null): number {
@@ -143,6 +151,8 @@ export function standing(reading: CapacityReading, used: number, ownerId: string
     label: after.label,
     currentTone: now.tone,
     currentLabel: now.label,
+    sleeveOnly: false,
+    everySleeve: false,
   };
 }
 
@@ -163,6 +173,11 @@ const TONE_RANK: Record<CapacityTone, number> = { breach: 0, blocked: 1, near: 2
  * The fund's own readings, then its sleeves' readings for rules the fund has
  * none of, as the deal surface shows a limit set only on a sleeve. The
  * tightest come first.
+ *
+ * A sleeve's limit binds that sleeve, not the portfolio. A limit of 0 on some
+ * sleeves reads as theirs ("Sub-portfolio only", after every limit that binds
+ * the portfolio), since the other sleeves may still take the security. Only a
+ * limit of 0 on every sleeve reads as the portfolio's own "Not permitted".
  */
 export function standingsForFund(
   fundId: string,
@@ -174,11 +189,99 @@ export function standingsForFund(
   const covered = new Set(own.map((reading) => reading.ruleCode));
   const sleeves = new Set(funds.filter((fund) => fund.parentFundId === fundId && fund.fundId !== fundId).map((fund) => fund.fundId));
   const extra = readings.filter((reading) => sleeves.has(reading.fundId) && !covered.has(reading.ruleCode));
+  const key = (reading: CapacityReading) => `${reading.ruleCode}|${reading.groupValue ?? ''}`;
+  const bannedIn = new Map<string, Set<string>>();
+  for (const reading of extra) {
+    if (!isProhibition(reading)) continue;
+    const set = bannedIn.get(key(reading)) || new Set<string>();
+    set.add(reading.fundId);
+    bannedIn.set(key(reading), set);
+  }
+  const shown = new Set<string>();
+  const fromSleeves: CapacityStanding[] = [];
+  for (const reading of extra) {
+    const item = standing(reading, usedBy(byId.get(reading.fundId), reading.trancheIds), reading.fundId);
+    if (!isProhibition(reading)) {
+      fromSleeves.push({ ...item, sleeveOnly: true });
+      continue;
+    }
+    if ((bannedIn.get(key(reading))?.size ?? 0) >= sleeves.size) {
+      // Banned on every sleeve: the portfolio cannot hold it. Shown once.
+      if (shown.has(key(reading))) continue;
+      shown.add(key(reading));
+      const used = [...sleeves].reduce((total, id) => total + usedBy(byId.get(id), reading.trancheIds), 0);
+      fromSleeves.push({ ...standing(reading, used), everySleeve: true });
+      continue;
+    }
+    fromSleeves.push({ ...item, sleeveOnly: true, tone: item.tone === 'breach' ? 'breach' : 'na', label: item.tone === 'breach' ? item.label : 'Sub-portfolio only' });
+  }
   return [
     ...own.map((reading) => standing(reading, usedBy(byId.get(fundId), reading.trancheIds))),
-    ...extra.map((reading) => standing(reading, usedBy(byId.get(reading.fundId), reading.trancheIds), reading.fundId)),
+    ...fromSleeves,
   ].sort((left, right) => (
     TONE_RANK[left.tone] - TONE_RANK[right.tone]
+    || Number(left.sleeveOnly) - Number(right.sleeveOnly)
     || (right.utilisation ?? 0) - (left.utilisation ?? 0)
   ));
+}
+
+export interface RoomLine {
+  standing: CapacityStanding;
+  /** Room before this allocation. */
+  room: number;
+  /** What this allocation places in the tranches the rule counts. */
+  used: number;
+  /** Room left after this allocation. Negative when the allocation goes past the limit. */
+  left: number;
+  /** The tranches the rule counts, when it does not count every tranche the fund is offered. */
+  partialTrancheIds: string[] | null;
+}
+
+export interface TightestRoom extends RoomLine {
+  /**
+   * Limits that count only some tranches and leave less room than the
+   * headline: each caps those tranches, not the fund. Tightest first, one per
+   * set of tranches.
+   */
+  trancheCaps: RoomLine[];
+}
+
+/**
+ * The most constraining headroom for a fund: the least room before this
+ * allocation, across the limits that bind the fund and count every tranche it
+ * is offered. That is the most the fund can be allocated on this deal,
+ * whatever the grid places now. A limit that counts only some tranches (an
+ * unfunded-commitment limit on the revolver) caps those tranches instead, and
+ * is listed under the headline when it is tighter. When no limit counts every
+ * tranche, the tightest one is the headline. A limit of 0 (a ban, which
+ * always has no room) and a limit set on one sub-portfolio only (which does
+ * not cap the portfolio) are left out; they are listed on their own. Null
+ * when no limit gives room.
+ */
+export function tightestRoom(standings: CapacityStanding[], offeredTrancheIds: string[]): TightestRoom | null {
+  const lines: RoomLine[] = [];
+  for (const item of standings) {
+    if (item.sleeveOnly || isProhibition(item.reading) || !Number.isFinite(item.reading.room)) continue;
+    const room = Math.max(0, item.reading.room);
+    const counted = new Set(item.reading.trancheIds);
+    const partial = offeredTrancheIds.length > 0 && offeredTrancheIds.some((id) => !counted.has(id));
+    lines.push({ standing: item, room, used: item.used, left: room - item.used, partialTrancheIds: partial ? offeredTrancheIds.filter((id) => counted.has(id)) : null });
+  }
+  const tightest = (list: RoomLine[]) => [...list].sort((left, right) => left.room - right.room || left.left - right.left)[0] || null;
+  const whole = lines.filter((line) => !line.partialTrancheIds);
+  const head = tightest(whole.length ? whole : lines);
+  if (!head) return null;
+  const caps = new Map<string, RoomLine>();
+  for (const line of lines) {
+    if (line === head || !line.partialTrancheIds || line.room >= head.room) continue;
+    const key = [...line.partialTrancheIds].sort().join(',');
+    const known = caps.get(key);
+    if (!known || line.room < known.room) caps.set(key, line);
+  }
+  return { ...head, trancheCaps: [...caps.values()].sort((left, right) => left.room - right.room) };
+}
+
+/** The bans that bind the fund itself: a limit of 0 on it, or on every sub-portfolio. */
+export function fundBans(standings: CapacityStanding[]): CapacityStanding[] {
+  return standings.filter((item) => isProhibition(item.reading) && !item.sleeveOnly);
 }

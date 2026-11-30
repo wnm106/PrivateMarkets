@@ -6,8 +6,10 @@ import { assistantBriefHandler, assistantSweepHandler, assistantWatchHandler, wo
 import { documentProcessHandler } from './documents';
 import { emailScreenHandler, scannerFromEnv } from './email';
 import { connectionCheckHandler, feedCheckHandler, feedPollHandler } from './feeds';
+import { loadPromoteHandler, loadStageHandler } from './loads';
 import { JobError, type JobHandler, type JobRun } from './worker';
-import { engineDeps, workflowAdvanceHandler, workflowStartHandler, workflowTriggersHandler } from './workflow/handlers';
+import { workflowTools } from './workflow/tools';
+import { briefWriterDeps, engineDeps, toolEnv, workflowAdvanceHandler, workflowStartHandler, workflowTriggersHandler } from './workflow/handlers';
 
 /**
  * One handler per job type in packages/graphql/src/lib/job-types.ts.
@@ -247,6 +249,8 @@ export function scoped(supabase: SupabaseClient, handler: JobHandler): JobHandle
 }
 
 export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandler> {
+  // One set of tools: workflow steps and the morning brief share the service-account sessions.
+  const tools = workflowTools(supabase, toolEnv());
   const handlers: Record<string, JobHandler> = {
     'dq.scan': dqScanHandler(supabase),
     'stale.scan': staleScanHandler(supabase),
@@ -257,15 +261,17 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'feed.check': feedCheckHandler({ supabase }),
     'connection.check': connectionCheckHandler({ supabase, http: connectorOptions() }),
     'assistant.sweep': assistantSweepHandler(supabase),
-    'assistant.brief': assistantBriefHandler(supabase),
+    'assistant.brief': assistantBriefHandler(supabase, briefWriterDeps(tools)),
     'assistant.watch': assistantWatchHandler(supabase),
     'workflow.reviews_due': workflowReviewsDueHandler(supabase),
     'notify.deliver': notifyDeliverHandler(supabase),
     'document.process': documentProcessHandler(supabase),
     'email.screen': emailScreenHandler({ supabase, scan: scannerFromEnv(), requireScan: process.env.EMAIL_REQUIRE_SCAN === 'true' }),
-    'workflow.advance': workflowAdvanceHandler(engineDeps(supabase)),
+    'workflow.advance': workflowAdvanceHandler(engineDeps(supabase, tools)),
     'workflow.start': workflowStartHandler(supabase),
     'workflow.triggers': workflowTriggersHandler(supabase),
+    'load.stage': loadStageHandler(supabase),
+    'load.promote': loadPromoteHandler(supabase),
   };
   return Object.fromEntries(Object.entries(handlers).map(([code, handler]) => [code, scoped(supabase, handler)]));
 }

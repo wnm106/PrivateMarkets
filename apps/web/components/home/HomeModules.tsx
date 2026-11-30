@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
-import { markdownToHtml } from '@/lib/markdown';
 import { cardOrder } from '@/lib/home-decisions';
 import { DecisionCards } from '@/components/home/DecisionCards';
 import {
@@ -352,89 +351,6 @@ export function NeedsYouQueue({
   );
 }
 
-
-// ---------------------------------------------------------------------------
-// Your brief
-// ---------------------------------------------------------------------------
-
-export interface Brief {
-  available: boolean;
-  enabled: boolean;
-  preset: string;
-  nextDeliveryAt: string | null;
-  conversationId: string | null;
-  content: string | null;
-  deliveredAt: string | null;
-  followCount: number;
-}
-
-export function useBrief(): { brief: Brief | null; problem: string | null } {
-  const [brief, setBrief] = useState<Brief | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    graphqlQuery<{ homeBrief: Brief }>(
-      `query { homeBrief { available enabled preset nextDeliveryAt conversationId content deliveredAt followCount } }`,
-      {},
-      'network-only',
-    ).then((result) => {
-      if (cancelled) return;
-      if (result.data?.homeBrief) setBrief(result.data.homeBrief);
-      else setProblem(result.error?.message || 'Your brief could not be loaded.');
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return { brief, problem };
-}
-
-const BRIEF_PREVIEW_CHARS = 900;
-
-export function BriefView({ brief }: { brief: Brief }) {
-  const [expanded, setExpanded] = useState(false);
-  const content = brief.content || '';
-  const long = content.length > BRIEF_PREVIEW_CHARS;
-  // The renderer knows three heading levels. Deeper ones are shown as the third.
-  const html = useMemo(() => (content ? markdownToHtml(content.replace(/^#{4,}\s/gm, '### ')) : ''), [content]);
-
-  if (!brief.available) return <div className="home-empty">Choose one client to see your brief.</div>;
-
-  if (!brief.enabled && !content) {
-    return (
-      <div className="home-cta">
-        <p>Your assistant can watch the records and feeds you care about and send you a summary each morning.</p>
-        <Link href="/assistant" className="btn btn-sm btn-primary">Set up your brief</Link>
-      </div>
-    );
-  }
-
-  return (
-    <div className="home-brief">
-      <div className="home-brief-meta">
-        {brief.deliveredAt ? <>Delivered {relativeTime(brief.deliveredAt)}</> : 'No brief yet'}
-        {brief.enabled && brief.nextDeliveryAt && <> · next {relativeTime(brief.nextDeliveryAt)}</>}
-        {!brief.enabled && <> · paused</>}
-        {' · '}
-        {brief.followCount} followed
-      </div>
-      {content ? (
-        <>
-          <div className={`home-brief-body${long && !expanded ? ' is-clipped' : ''}`}>
-            <div className="markdown-content" dangerouslySetInnerHTML={{ __html: html }} />
-          </div>
-          {long && (
-            <button type="button" className="home-link-button" onClick={() => setExpanded((value) => !value)}>
-              {expanded ? 'Show less' : 'Read the whole brief'}
-            </button>
-          )}
-        </>
-      ) : (
-        <div className="home-empty">Nothing you follow has changed since you turned the assistant on.</div>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Setup: shown in place of an empty brief and an empty follow list

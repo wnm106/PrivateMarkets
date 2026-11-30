@@ -134,6 +134,32 @@ function openai(data: Record<string, unknown>): ExtractedUsage {
   };
 }
 
+/**
+ * The request body, asking the provider to send the thinking text back.
+ *
+ * Gemini sends thought parts only when `includeThoughts` is set. Current Claude
+ * models send empty thinking blocks unless `display` is "summarized". Without
+ * these the audit row has thinking tokens and no thinking. A caller that turned
+ * thinking off, or chose a display, keeps its choice.
+ */
+export function withThinkingShown(provider: string, body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const request = body as Record<string, unknown>;
+  if (provider === 'gemini') {
+    const generation = record(request.generationConfig);
+    const thinking = record(generation.thinkingConfig);
+    if (thinking.thinkingBudget === 0 || thinking.includeThoughts !== undefined) return body;
+    return { ...request, generationConfig: { ...generation, thinkingConfig: { ...thinking, includeThoughts: true } } };
+  }
+  if (provider === 'claude') {
+    const thinking = record(request.thinking);
+    if (thinking.type !== 'adaptive' && thinking.type !== 'enabled') return body;
+    if (thinking.display !== undefined) return body;
+    return { ...request, thinking: { ...thinking, display: 'summarized' } };
+  }
+  return body;
+}
+
 export function extractUsage(provider: string, data: unknown): ExtractedUsage {
   const body = record(data);
   if (provider === 'claude') return claude(body);

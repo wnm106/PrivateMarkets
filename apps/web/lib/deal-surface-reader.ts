@@ -1,0 +1,219 @@
+/**
+ * The deal page, read on the server for the assistant (docs/SURFACE_TABS.md).
+ *
+ * The page loads the allocation preview once and hands its tranches and grid to the tabs; each
+ * tab then loads what it shows. This reader does the same with the same modules
+ * (lib/deal-tabs): the preview, then each tab the deal's surface rules render, each run through
+ * that tab's own loader and story, as the caller.
+ *
+ * The tabs' modules live with the page, in the web app, and have no React and no '@/' imports,
+ * so packages/mcp-server/src/tools/surface-tools.ts imports this file and every caller of
+ * read_surface (the chat route, the MCP server, the worker's morning brief) can read the deal page.
+ */
+import { createClient } from '@supabase/supabase-js';
+import { registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
+import { queryRunnerFor } from '@tapestrai/graphql/src/lib/run-as-caller';
+import type { DealDates, Run, SurfaceTab } from './deal-tabs/common';
+import { ALLOCATION_TAB, allocationTab, loadPreview, type Preview } from './deal-tabs/allocation';
+import { loadSyndicate, SYNDICATE_TAB, syndicateBook, syndicateTab } from './deal-tabs/syndicate';
+import { CLOSING_TAB, closingFigures, closingTab, loadClosing } from './deal-tabs/closing';
+import { grossToNetBps, loadPerformance, PERFORMANCE_TAB, performanceModel, performanceTab } from './deal-tabs/performance';
+import { loadCovenantReadings, loadServicing, SERVICING_TAB, servicingTab, servicingView } from './deal-tabs/servicing';
+import { CAP_STRUCTURE_TAB, capStructureTab, capStructureView, loadCapitalStructure } from './deal-tabs/capital-structure';
+import { FINANCIALS_TAB, financialsTab, financialsView, loadFinancials } from './deal-tabs/financials';
+import { COLLATERAL_TAB, collateralTab, collateralView, loadCollateral } from './deal-tabs/collateral';
+import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingBase } from './deal-tabs/borrowing-base';
+import { COMPLIANCE_TAB, complianceTab, complianceView, loadComplianceScore } from './deal-tabs/compliance';
+import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
+
+/**
+ * The service-role client the GraphQL route gives its context (app/api/graphql/route.ts), so a
+ * resolver that checks the caller and then reads with it (deal compliance scoring) answers here
+ * as it does on the page. Null when the key is not configured.
+ */
+function routeServiceClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  return url && key ? createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) : null;
+}
+
+/** The As Of date the tab works from: the user's, or today, as the page's date store defaults. */
+const asOfOf = (dates: DealDates) => dates.asOfDate || new Date().toISOString().slice(0, 10);
+
+interface TabRead {
+  run: Run;
+  dealId: string;
+  dates: DealDates;
+  preview: Preview;
+  /** The saved allocation's compliance score, run once per read and shared by the tabs that show it. */
+  score: () => ReturnType<typeof loadComplianceScore>;
+}
+
+interface DealTabReader {
+  info: { label: string; purpose: string };
+  read: (input: TabRead) => Promise<SurfaceTab>;
+}
+
+const failed = (info: DealTabReader['info'], error: string): SurfaceTab => ({ ...info, data: { note: `This tab could not be read: ${error}` } });
+
+/** Each deal tab that can be read here, by panel key. */
+const READERS: Record<string, DealTabReader> = {
+  memo: {
+    info: MEMO_TAB,
+    read: async ({ run, dealId, dates }) => {
+      const loaded = await loadMemo(run, { dealId, ...dates });
+      if (!('value' in loaded)) return failed(MEMO_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      // The first section, as the memo opens.
+      return memoTab(loaded.value, SECTIONS[0][0]);
+    },
+  },
+  capital: {
+    info: ALLOCATION_TAB,
+    read: async ({ preview, score }) => {
+      const scored = await score();
+      const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
+      // The saved allocation and current data. A certified allocation is shown on the page under its
+      // certification; that is not read here, and the tab says so through certification: null.
+      return allocationTab({ preview, holds: {}, board: 'value' in scored ? scored.value : null, funds, certification: null, pinned: false });
+    },
+  },
+  syndicate: {
+    info: SYNDICATE_TAB,
+    read: async ({ run, dealId, dates, preview }) => {
+      const loaded = await loadSyndicate(run, { dealId, ...dates });
+      if (!('value' in loaded)) return failed(SYNDICATE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      return syndicateTab(syndicateBook({ tranches: preview.tranches, rows: preview.rows, ...loaded.value }), loaded.value.status);
+    },
+  },
+  closing: {
+    info: CLOSING_TAB,
+    read: async ({ run, dealId, dates, preview }) => {
+      const loaded = await loadClosing(run, { dealId, ...dates });
+      if (!('value' in loaded)) return failed(CLOSING_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      const figures = closingFigures({ conditions: loaded.value.conditions, flows: loaded.value.flows, closeDate: preview.closeDate, asOfDate: asOfOf(dates) });
+      return closingTab({ ...loaded.value, closeDate: preview.closeDate, figures });
+    },
+  },
+  performance: {
+    info: PERFORMANCE_TAB,
+    read: async ({ run, dealId, dates, preview }) => {
+      const loaded = await loadPerformance(run, { dealId, ...dates });
+      if (!('value' in loaded)) return failed(PERFORMANCE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      const model = performanceModel(loaded.value, {
+        rows: preview.rows,
+        debt: preview.tranches.filter((tranche) => !tranche.equityLinked),
+        asOfDate: asOfOf(dates),
+        closeDate: preview.closeDate,
+        oid: preview.oid,
+        stage: preview.stage,
+      });
+      return performanceTab({ ...model, spreadBps: grossToNetBps(model.model) });
+    },
+  },
+  servicing: {
+    info: SERVICING_TAB,
+    read: async ({ run, dealId, dates, preview }) => {
+      const [loaded, readings] = await Promise.all([
+        loadServicing(run, { dealId, ...dates }),
+        loadCovenantReadings(run, { dealId, asOfDate: dates.asOfDate }),
+      ]);
+      if (!('value' in loaded)) return failed(SERVICING_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      const { terms, drawNodes, covenants, reports } = loaded.value;
+      // Every tranche, as the tab opens.
+      const view = servicingView({
+        drawNodes, terms, tranches: preview.tranches, rows: preview.rows,
+        closeDate: preview.closeDate, asOfDate: asOfOf(dates), stage: preview.stage, trancheId: 'ALL',
+      });
+      return servicingTab({ view, terms, covenants, readings, reports });
+    },
+  },
+  capStructure: {
+    info: CAP_STRUCTURE_TAB,
+    read: async ({ run, dates, preview }) => {
+      const loaded = preview.borrowerId ? await loadCapitalStructure(run, { borrowerId: preview.borrowerId, ...dates }) : { value: null };
+      if (loaded == null || !('value' in loaded)) return failed(CAP_STRUCTURE_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
+      // Drawn amounts at the default period, as the tab opens.
+      const view = capStructureView(loaded.value, { basis: 'drawn', picked: null, asOfDate: asOfOf(dates), tranches: preview.tranches });
+      return capStructureTab({ borrowerId: preview.borrowerId, borrowerName: preview.borrower, loading: false, loaded: loaded.value, basis: 'drawn', holds: {}, view });
+    },
+  },
+  financials: {
+    info: FINANCIALS_TAB,
+    read: async ({ run, dates, preview }) => {
+      const loaded = await loadFinancials(run, { borrowerId: preview.borrowerId, ...dates });
+      if (loaded == null || !('value' in loaded)) return failed(FINANCIALS_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
+      // Quarters and every section, as the tab opens.
+      const view = financialsView({ ...loaded.value, asOfDate: asOfOf(dates), grain: 'quarter', section: 'all' });
+      return financialsTab({ view, loading: false, borrowerName: preview.borrower, grain: 'quarter', layoutName: loaded.value.layoutName });
+    },
+  },
+  collateral: {
+    info: COLLATERAL_TAB,
+    read: async ({ run, dealId, dates }) => {
+      const loaded = await loadCollateral(run, { dealId, ...dates });
+      if (loaded == null || !('value' in loaded)) return failed(COLLATERAL_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
+      const { pool, noType } = loaded.value;
+      return collateralTab({ loading: false, pool, noType, view: collateralView(pool), asOfDate: asOfOf(dates) });
+    },
+  },
+  compliance: {
+    info: COMPLIANCE_TAB,
+    read: async ({ preview, score }) => {
+      // The saved allocation, scored as the board scores it. Nothing is staged or written.
+      const loaded = await score();
+      if (!('value' in loaded)) return failed(COMPLIANCE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
+      // The first portfolio, with no filter, sorted by utilisation, as the tab opens.
+      const selectedId = funds.find((fund) => fund.level === 'PORTFOLIO')?.fundId || funds[0]?.fundId || null;
+      const view = complianceView({ board: loaded.value, funds, selectedId, query: '', category: 'ALL', bucket: 'all', sort: 'utilisation' });
+      return complianceTab({ view });
+    },
+  },
+  borrowingBase: {
+    info: BORROWING_BASE_TAB,
+    read: async ({ run, dealId, dates }) => {
+      // Stored results only. The tab scores a deal with none at these dates; that is a write, so not here.
+      const loaded = await loadBorrowingBase(run, { dealId, ...dates, stored: true });
+      if (loaded == null || !('value' in loaded)) return failed(BORROWING_BASE_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
+      const { rules, byRule } = loaded.value;
+      const tab = borrowingBaseTab({ loading: false, view: borrowingBaseView(rules, byRule), rules, asOfDate: asOfOf(dates) });
+      return byRule.size === 0 && rules.length > 0
+        ? { ...tab, data: { ...tab.data, note: 'The deal has no borrowing base results scored at these dates. Opening the tab scores it.' } }
+        : tab;
+    },
+  },
+};
+
+/** What every deal tab the page can show is, for read_surface's description. */
+export const DEAL_TAB_INFO = Object.fromEntries(Object.entries(READERS).map(([key, reader]) => [key, reader.info]));
+
+/**
+ * Every deal tab in `open` (only those in `requested` when tabs were named), read through `run`:
+ * the board's preview once, then each tab's own loader and story.
+ */
+export async function readDealTabs(
+  run: Run,
+  dealId: string,
+  request: { open: ReadonlySet<string>; requested: ReadonlySet<string> | null } & DealDates,
+): Promise<Record<string, SurfaceTab>> {
+  const dates = { asOfDate: request.asOfDate, knowledgeDate: request.knowledgeDate };
+  const preview = await loadPreview(run, { dealId, ...dates });
+  if (!('value' in preview)) throw new Error('error' in preview ? preview.error : 'Could not preview the allocation');
+  // The tabs the deal's surface rules render; only the ones asked for when tabs were named.
+  const keys = [...request.open].filter((key) => !request.requested || request.requested.has(key));
+  let scoring: ReturnType<typeof loadComplianceScore> | null = null;
+  const score = () => (scoring ??= loadComplianceScore(run, { dealId, ...dates }));
+  const tabs = await Promise.all(keys.map(async (key): Promise<[string, SurfaceTab]> => {
+    const reader = READERS[key];
+    if (!reader) return [key, { label: key, purpose: 'A deal tab not yet readable off the page.', data: { note: 'This tab is read on the deal page only, for now.' } }];
+    return [key, await reader.read({ run, dealId, dates, preview: preview.value, score })];
+  }));
+  return Object.fromEntries(tabs);
+}
+
+registerReadableSurface('DEAL_PIPELINE', {
+  name: 'Deal page',
+  tabs: DEAL_TAB_INFO,
+  // The caller's own client, with the service role the GraphQL route also has.
+  read: async (supabase, dealId, request) => readDealTabs(queryRunnerFor(supabase, routeServiceClient()), dealId, request),
+});

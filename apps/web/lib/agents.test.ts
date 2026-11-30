@@ -35,6 +35,8 @@ describe('agents', () => {
     const draft = emptyAgentDraft('c-1');
     assert.match(agentDraftProblem(draft) || '', /name/);
     draft.name = ' Cash matcher ';
+    assert.match(agentDraftProblem(draft) || '', /what the agent does/);
+    draft.description = ' Matches bank lines to expected cash. ';
     assert.match(agentDraftProblem(draft) || '', /code/);
     draft.code = 'cash_matcher';
     assert.equal(agentDraftProblem(draft), null);
@@ -43,7 +45,7 @@ describe('agents', () => {
       clientId: 'c-1',
       code: 'CASH_MATCHER',
       name: 'Cash matcher',
-      description: null,
+      description: 'Matches bank lines to expected cash.',
       charter: '',
       activityCodes: [],
       domainCodes: [],
