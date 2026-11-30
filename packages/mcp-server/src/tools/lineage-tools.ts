@@ -1,5 +1,6 @@
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
+import { attachValueSources } from '@tapestrai/graphql/src/lib/value-sources';
 
 const getFieldLineage: ToolDefinition = {
   name: 'get_field_lineage',
@@ -17,26 +18,20 @@ const getFieldLineage: ToolDefinition = {
   execute: async (args, supabase) => {
     const asOf = args.asOfDate || new Date().toISOString().split('T')[0];
 
-    let query = supabase
+    const { data, error } = await supabase
       .from('entity_attribute_values')
-      .select(`
-        *,
-        attribute_register!inner(attribute_code, attribute_name, data_type),
-        source_registry!inner(source_code, source_name, precedence_rank)
-      `)
+      .select('*')
       .eq('entity_id', args.entityId)
       .lte('valid_from', asOf)
       .gte('valid_to', asOf)
       .eq('system_to', '9999-12-31 23:59:59')
       .order('precedence_rank', { ascending: true });
-
-    const { data, error } = await query;
     if (error) throw error;
 
     // Group by attribute
     const byAttribute = new Map<string, any[]>();
-    (data || []).forEach((row: any) => {
-      const code = row.attribute_register.attribute_code;
+    (await attachValueSources(supabase as any, data || [])).forEach((row: any) => {
+      const code = row.attribute_code;
       if (args.attributeCode && code !== args.attributeCode) return;
       if (!byAttribute.has(code)) byAttribute.set(code, []);
       byAttribute.get(code)!.push(row);
@@ -46,13 +41,13 @@ const getFieldLineage: ToolDefinition = {
       const winningRecord = values.find(v => v.golden_value !== null && v.golden_value !== undefined && v.golden_value !== '') || values[0];
       return {
         attributeCode: code,
-        attributeName: winningRecord.attribute_register.attribute_name,
-        dataType: winningRecord.attribute_register.data_type,
+        attributeName: winningRecord.attribute_name,
+        dataType: winningRecord.data_type,
         goldenValue: winningRecord.golden_value,
         resolutionRule: winningRecord.resolution_rule_applied,
         competingValues: values.map((v: any) => ({
-          source: v.source_registry.source_code,
-          sourceName: v.source_registry.source_name,
+          source: v.source_code,
+          sourceName: v.source_name,
           value: v.golden_value,
           precedenceRank: v.precedence_rank,
           validFrom: v.valid_from,
@@ -90,7 +85,7 @@ const getTemporalHistory: ToolDefinition = {
 
     const { data, error } = await supabase
       .from('entity_attribute_values')
-      .select(`*, source_registry!inner(source_code, source_name)`)
+      .select('*')
       .eq('entity_id', args.entityId)
       .eq('attribute_id', attrDef.id)
       .lte('valid_from', args.toDate)
@@ -99,7 +94,7 @@ const getTemporalHistory: ToolDefinition = {
 
     if (error) throw error;
 
-    return (data || []).map((row: any) => ({
+    return (await attachValueSources(supabase as any, data || [])).map((row: any) => ({
       value: row.golden_value,
       numericValue: row.golden_value_numeric,
       dateValue: row.golden_value_date,
@@ -107,8 +102,8 @@ const getTemporalHistory: ToolDefinition = {
       validTo: row.valid_to,
       systemFrom: row.system_from,
       systemTo: row.system_to,
-      source: row.source_registry.source_code,
-      sourceName: row.source_registry.source_name,
+      source: row.source_code,
+      sourceName: row.source_name,
       isOverride: row.is_manual_override,
       overrideReason: row.override_reason,
     }));
