@@ -14055,6 +14055,13 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .atr-panel .atr-inline { margin: 4px 0 0 4px; padding: 2px 10px; }
 
 /* Data quality reviewer (components/quality/DqReviewerPanel.tsx). Nothing here is below 12px. */
+/* It opens from the page header's Reviewer button, in the place of the cards' results. */
+.dq-reviewer-slot[hidden], .dq-toolbar .dq-field[hidden] { display: none; }
+.dq-reviewer-slot .dqr-card { margin: 0; }
+.dq-reviewer-btn { display: inline-flex; align-items: center; gap: 8px; }
+.dq-reviewer-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dq-reviewer-count { padding: 0 8px; line-height: 16px; border-radius: 999px; background: #fdf0dc; color: var(--amber); font-size: 12px; font-weight: 600; }
+.dq-reviewer-btn[aria-pressed="true"] .dq-reviewer-count { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .dqr-card { display: grid; gap: 12px; margin: 16px 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-left: 4px solid var(--accent-2); border-radius: 8px; font-size: 13px; }
 .dqr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .dqr-title-block { flex: 1 1 420px; min-width: 0; }

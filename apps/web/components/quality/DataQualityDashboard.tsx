@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
-import { Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { AVAILABILITY_TARGET, QUALITY_TARGET, dqFigures, staleBind, valueBind, valueMovement, type Dimension, type DqFigures } from '@/lib/dq-derivations';
 import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
 import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-reviewer';
+import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
+import { resolveEntityRefs } from '@/lib/entity-reference';
 import { DqReviewerPanel } from './DqReviewerPanel';
 import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
 import { fixesFor, forRule, indexSuggestions, splitFixes, suggestionsSummary, undecided, withChoice, type Suggestion } from '@/lib/dq-suggestions';
@@ -27,13 +29,16 @@ import { DEFAULT_RESOLUTION_NOTE, RESOLUTION_REASONS, keepConsensusValue } from 
 import { compareScores, knowledgeArgument, scoreFromWeights, type ScoreWeights } from '@/lib/dq-scores';
 import { displayValue, domainLabel, formatDay, formatPercent, parseIso, type AvailabilityDetailData, type ConsensusConflict, type Dashboard, type EntityRef, type MeasureShift, type OverrideMatch, type QualityEntity, type StaleAttribute, type StaleReport } from '@/lib/dq-model';
 
-type Section = 'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus';
+/** What the panel below the cards shows: one card's results, or the reviewer (opened from the page header). */
+type Section = 'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus' | 'reviewer';
 type Period = 'day' | 'week' | 'month' | 'quarter' | 'custom';
 /** Which rows a list shows: failing ones, ones with a reviewer suggestion, or all. */
 type RowScope = 'exceptions' | 'suggested' | 'all';
 
 const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
+/** How the reviewer's counts are worked out, for the header's waiting count. */
+const reviewerCounts = reviewerFigures(resolveEntityRefs);
 
 function slicePage<T>(items: readonly T[], page: number) {
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
@@ -464,6 +469,7 @@ export function DataQualityDashboard({
   const [rowScope, setRowScope] = useState<RowScope>('exceptions');
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
   const [reviewerError, setReviewerError] = useState('');
+  const waitingReviews = useMemo(() => reviewer?.runs.filter((run) => run.waitingForReview) ?? [], [reviewer]);
   const [savingChoices, setSavingChoices] = useState<Set<string>>(new Set());
   const [staleDays, setStaleDays] = useState(STALE_AFTER_DAYS);
   const [staleReport, setStaleReport] = useState<StaleReport | null>(null);
@@ -570,7 +576,7 @@ export function DataQualityDashboard({
   });
 
   useEffect(() => {
-    if (view === 'entities' && section !== 'freshness' && section !== 'consensus') setEntitiesNeeded(true);
+    if (view === 'entities' && section !== 'freshness' && section !== 'consensus' && section !== 'reviewer') setEntitiesNeeded(true);
   }, [view, section]);
 
   useEffect(() => {
@@ -732,11 +738,16 @@ export function DataQualityDashboard({
     pump();
   }, [domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken, staleDays, entitiesNeeded]);
 
+  // The last card's results. Opening the reviewer keeps that card's open rule, so the
+  // reviewer's plan starts from it, and coming back to the card finds it still open.
+  const lastResults = useRef<Exclude<Section, 'reviewer'>>('availability');
+  if (section !== 'reviewer') lastResults.current = section;
+  const resultsSection = lastResults.current;
   useEffect(() => {
     setOpenKey(null);
     setDetailLimit(DETAIL_PAGE);
     setEntityPages({});
-  }, [domainCode, mine, fromDate, toDate, section, view]);
+  }, [domainCode, mine, fromDate, toDate, resultsSection, view]);
 
   useEffect(() => {
     setToDate(asOfDate);
@@ -935,8 +946,8 @@ export function DataQualityDashboard({
     return options;
   }, [domainCatalog, knownDomains, fixedDomain]);
 
+  // Right-click opens how a figure is worked out in the assistant's panel, as on every page.
   return (
-    <DerivationLayer>
     <SuggestionsProvider value={suggestionsApi}>
     <ChangedContext.Provider value={refresh}>
     <div className="view-fade da dq-dash">
@@ -949,6 +960,20 @@ export function DataQualityDashboard({
               <span>{comparing ? 'Comparing' : 'Refreshing'}</span>
             </div>
           )}
+          <button
+            type="button"
+            className="btn dq-reviewer-btn"
+            aria-pressed={section === 'reviewer'}
+            title={section === 'reviewer' ? 'Back to the results of the card you had open' : 'Ask the data quality reviewer to look at what is on screen, and decide what it proposed'}
+            onClick={() => setSection(section === 'reviewer' ? lastResults.current : 'reviewer')}
+          >
+            Reviewer
+            {waitingReviews.length > 0 && (
+              <Derived name="Reviews waiting" className="dq-reviewer-count" how={reviewerCounts.waitingReviews(waitingReviews)}>
+                {waitingReviews.length.toLocaleString()} waiting
+              </Derived>
+            )}
+          </button>
           <Link href="/quality/rules" className="btn">Rules</Link>
         </div>
       </div>
@@ -1012,7 +1037,7 @@ export function DataQualityDashboard({
             }}
           />
         </div>
-        <div className="dq-field">
+        <div className="dq-field" hidden={section === 'reviewer'}>
           <label>View</label>
           <div className="dq-seg" role="group" aria-label="Dashboard view">
             <button type="button" className={view === 'measures' ? 'active' : ''} onClick={() => setView('measures')}>{section === 'quality' ? 'Rule' : 'Attribute'}</button>
@@ -1203,18 +1228,21 @@ export function DataQualityDashboard({
         </button>
       </div>
 
-      <DqReviewerPanel
-        domainCode={domainCode || null}
-        entityId={entityId || null}
-        openRule={openRule ?? null}
-        rules={dashboard?.quality ?? null}
-        reviewer={reviewer}
-        loadError={reviewerError}
-        onReviewer={setReviewer}
-        reload={loadReviewer}
-      />
+      {/* Always mounted, so it publishes its tab and follows a running review while a card's results are shown. */}
+      <div className="dq-reviewer-slot" hidden={section !== 'reviewer'}>
+        <DqReviewerPanel
+          domainCode={domainCode || null}
+          entityId={entityId || null}
+          openRule={openRule ?? null}
+          rules={dashboard?.quality ?? null}
+          reviewer={reviewer}
+          loadError={reviewerError}
+          onReviewer={setReviewer}
+          reload={loadReviewer}
+        />
+      </div>
 
-      {noneMine ? (
+      {section === 'reviewer' ? null : noneMine ? (
         <section className="dq-panel">
           <div className="dq-empty">
             No {domainCode ? `${domainLabel(domainCode)} ` : ''}records are yours for data quality, so there is nothing to score. Assignments for Data quality, or for every activity, are made on the{' '}
@@ -2035,7 +2063,6 @@ export function DataQualityDashboard({
     </div>
     </ChangedContext.Provider>
     </SuggestionsProvider>
-    </DerivationLayer>
   );
 }
 

@@ -366,7 +366,7 @@ A tenant admin decides suggestions on the data quality screen: accept for every 
 
 ### On the screen
 
-The reviewer card sits under the six measures.
+The reviewer opens from **Reviewer** in the page header, beside **Rules**, which shows how many reviews are waiting. It takes the place of the cards' results, so each card still leads straight to its own results; choosing Reviewer again, or any card, goes back. It stays mounted while hidden, so it keeps publishing its tab and following a running review.
 
 - **Set up the reviewer** creates the client's `DQ_REVIEWER` agent if there is none (or adds the tools a newer template uses to the client's own), and saves and publishes `DQ_REVIEW` from its template. It needs `agent.manage` and `workflow.manage`.
 - **Ask the reviewer** starts a run on what is on screen (`askDqReviewer`):
@@ -382,8 +382,8 @@ The reviewer card sits under the six measures.
 
 Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
 
-- A count, share, score or age opens a pop-up that says how it is worked out and lists what is behind it.
-- In that pop-up, each record's value is bound to its attribute.
+- A count, share, score or age opens the assistant's panel, beside the page, saying how it is worked out and listing what is behind it. Records the figure did not load with it are read there.
+- In that panel, each record's value opens its attribute's sources, and a value that is itself worked out opens how, over it; closing it comes back.
 - A value read from an attribute (a failing value, a golden or source value, a stale value) opens that attribute's sources.
 
 How the card's figures are worked out is in `apps/web/lib/dq-reviewer-derivations.ts`; the rest of the screen's are in `apps/web/lib/dq-derivations.ts`.

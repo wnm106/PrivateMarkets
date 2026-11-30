@@ -371,7 +371,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
           'Open the row. Each suggestion sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
           'Changes to rules are listed under Rule suggestions at the top of Quality.',
-          'Your choices are kept on the run\'s review. When every change has one, choose Finish review on the reviewer card. Nothing changes until then.',
+          'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
         ],
       },
       { title: 'Release an override', steps: ['Open Handoff, open an attribute and choose Clear override on a ready row, then Confirm clear.'] },
@@ -379,7 +379,8 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Ask the reviewer to look at what is failing',
         steps: [
-          'The first time, choose Set up the reviewer on the Data quality reviewer card.',
+          'Choose Reviewer at the top of the page, beside Rules. It shows how many reviews are waiting, and opens the reviewer in place of the cards\' results; choose it again, or any card, to go back.',
+          'The first time, choose Set up the reviewer.',
           'Under Review plan, tick the groups it should decide. A group is one rule failing on one type of record, or one required attribute missing on a type; the ones worth most come first and are ticked for you. The line beside Ask the reviewer says how many records that covers and roughly what it costs.',
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
           'It decides each group once. A decision that covers many records shows above them as One decision for N records, with Approve all and Reject all.',
