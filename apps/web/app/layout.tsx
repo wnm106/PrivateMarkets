@@ -1,7 +1,8 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter, IBM_Plex_Mono } from 'next/font/google';
 import { AppChrome } from '@/components/layout/AppChrome';
 import { AuthSync } from '@/components/auth/AuthSync';
+import { LongPress } from '@/components/layout/LongPress';
 import { loadAppNav } from '@/lib/surface-access-server';
 import 'katex/dist/katex.min.css';
 import '../styles/globals.css';
@@ -26,6 +27,14 @@ export const metadata: Metadata = {
   description: 'Bi-temporal financial Master Data Management platform for private markets investments',
 };
 
+// viewportFit 'cover' lets the page reach under the iPhone's notch and home bar;
+// .app-frame pads itself back in with the safe-area insets.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
+
 export default async function RootLayout({
   children,
 }: {
@@ -36,6 +45,7 @@ export default async function RootLayout({
     <html lang="en" className={`${inter.variable} ${ibmPlexMono.variable}`}>
       <body>
         <AuthSync />
+        <LongPress />
         <AppChrome surfaceLinks={nav.surfaceLinks} enabledToolHrefs={nav.enabledToolHrefs}>{children}</AppChrome>
       </body>
     </html>

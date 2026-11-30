@@ -4,6 +4,7 @@ import { CLIENT_ADMIN_PERMISSIONS, isPlatformAdminPath } from '@/lib/admin-acces
 import { loginPath, NEXT_PATH_COOKIE, nextPathFromCookie, safeNextPath } from '@/lib/safe-next-path';
 import { isPublicPath } from '@/lib/public-paths';
 import { forgetDecision, rememberDecision, sessionKey, wasRecentlyAllowed } from '@/lib/sign-in-cache';
+import { NATIVE_HOME, nativeShellMode, shellShowsPath } from '@/lib/native-shell';
 import { readSignInDecision, REFUSED_SIGN_IN, signInStanding, UNCHECKED_SIGN_IN, uncheckedSignInAction, type SignInDecision } from '@/lib/sign-in-gate';
 
 // Which pages a signed-out visitor may open is in lib/public-paths.ts, shared with the signed-out gate.
@@ -212,6 +213,14 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(redirectUrl);
       }
     }
+  }
+
+  // On an iPhone the iOS app shows the assistant only; on an iPad, everything
+  // (lib/native-shell.ts). Any other page the iPhone app asks for, such as home
+  // after signing in, is the chat. The checks above run first.
+  const shellMode = nativeShellMode(request.headers.get('user-agent'));
+  if (user && shellMode && !isApiOrAsset && !isPublic && !shellShowsPath(pathname, shellMode)) {
+    return redirectTo(NATIVE_HOME);
   }
 
   // Admin tools are limited to tenant admins and client administrators.
