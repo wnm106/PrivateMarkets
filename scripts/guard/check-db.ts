@@ -40,7 +40,7 @@
  *    and attribute, each with a reason.
  *
  * An entry in any list that no longer matches fails the check, so no list can
- * go stale.
+ * go stale. A pro forma coverage entry is judged only where its rule is scored.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -155,6 +155,11 @@ async function proformaCoverage(db: Client, problems: string[]) {
   const key = (rule: string, attribute: string) => `${rule}|${attribute}`;
   const allowedKeys = new Set(allowed.map((item) => key(item.rule, item.attribute)));
   const found = new Set(rows.map((row) => key(row.rule_code, row.attribute_code)));
+  // A rule is scored only where a threshold applies it to a fund, and those rows are
+  // often seed data. An entry for a rule this database does not score cannot be judged.
+  const scored = new Set((await db.query<{ rule_code: string }>(
+    'SELECT r.rule_code FROM compliance.rules r WHERE EXISTS (SELECT 1 FROM compliance.rule_thresholds t WHERE t.rule_id = r.id AND t.applies)',
+  )).rows.map((row) => row.rule_code));
   for (const row of rows) {
     if (allowedKeys.has(key(row.rule_code, row.attribute_code))) continue;
     const who = row.client_code ? ` (${row.client_code})` : '';
@@ -164,7 +169,7 @@ async function proformaCoverage(db: Client, problems: string[]) {
   }
   for (const item of allowed) {
     if (!item.reason) problems.push(`proforma-coverage.json entry ${item.rule} ${item.attribute} has no reason`);
-    if (!found.has(key(item.rule, item.attribute))) problems.push(`proforma-coverage.json entry ${item.rule} ${item.attribute} no longer matches; remove it`);
+    if (scored.has(item.rule) && !found.has(key(item.rule, item.attribute))) problems.push(`proforma-coverage.json entry ${item.rule} ${item.attribute} no longer matches; remove it`);
   }
   return allowed.length;
 }
