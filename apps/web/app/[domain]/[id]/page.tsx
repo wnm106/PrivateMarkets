@@ -15,6 +15,7 @@ import { useTemporalStore } from '@/lib/store';
 import { entityViewFocus, usePublishViewContext } from '@/lib/view-context';
 import { RECORD_EXPERIENCES_QUERY, type RecordExperience } from '@/lib/experience';
 import { RunWorkflowButton } from '@/components/workflows/RunWorkflowButton';
+import { useRecordSurfaceHref } from '@/components/layout/RecordWindow';
 import type { EntityData, ConflictData, SourceContributionData, ActivityData } from '@/components/detail/types';
 import type { AttributeSectionOrder } from '@/lib/attribute-layout';
 import { recordTemplateLayout, type RecordTemplate } from '@/lib/record-template-layout';
@@ -444,6 +445,9 @@ export default function DynamicEntityDetailPage() {
 
   usePublishViewContext(entity ? entityViewFocus(entity) : null);
 
+  // The type's surface has its own button above the page, so it is not offered twice.
+  const recordSurface = useRecordSurfaceHref(entity?.domainCode, entity?.id);
+
   useEffect(() => {
     if (!entity?.id || !entity.domainCode) return;
     let cancelled = false;
@@ -512,10 +516,10 @@ export default function DynamicEntityDetailPage() {
       {(
         <div className="xp-jump">
           <RunWorkflowButton record={{ id: entity.id, entityCode: entity.entityCode, entityName: entity.entityName, domainCode: entity.domainCode }} />
-          {domain === 'funds' && (
+          {domain === 'funds' && recordSurface !== `/funds/${entity.id}/overview` && (
             <Link href={`/funds/${id}/overview`} className="btn btn-primary">Fund surface</Link>
           )}
-          {workingView && (
+          {workingView && workingView.href !== recordSurface && (
             <Link href={workingView.href} className="btn">Open {workingView.name}</Link>
           )}
         </div>

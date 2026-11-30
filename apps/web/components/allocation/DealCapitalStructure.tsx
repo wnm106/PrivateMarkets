@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { pageRun } from '@/lib/deal-tabs/page-run';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
@@ -207,7 +208,7 @@ export function DealCapitalStructure({
               <h2>{borrowerName || 'Borrower'} capital structure</h2>
               <p>
                 Struck at the end of each statement period. {projected(view.end) ? 'This period is after the As Of date, so it is projected.' : 'Reported period.'}
-                {' '}<Link href={`${domainHref('CAPITAL_STRUCTURE')}/${view.structureId}`}>Open the record</Link>
+                {' '}<Link href={recordViewHref('CAPITAL_STRUCTURE', view.structureId)}>Open the record</Link>
               </p>
             </div>
             <div className="cs-controls">

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { sources, type SourceKey } from '@/lib/data';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import {
   entitiesFromConflicts,
   fieldsForEntity,
@@ -282,7 +283,7 @@ export function ConflictResolution() {
     if (refresh.data?.fieldLineage) setLineage(refresh.data.fieldLineage);
   };
 
-  const recordHref = selected?.domainCode ? `${domainHref(selected.domainCode)}/${selected.id}` : '/quality';
+  const recordHref = selected?.domainCode ? recordViewHref(selected.domainCode, selected.id) : '/quality';
   const nextEntity = selected ? entities[entities.findIndex((entity) => entity.id === selected.id) + 1] : undefined;
 
   return (

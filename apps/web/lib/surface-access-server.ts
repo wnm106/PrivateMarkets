@@ -2,7 +2,8 @@ import { cache } from 'react';
 import { supabaseServerClient } from '@/lib/supabase-server';
 import { OPEN_SCOPE, parseModuleScope, moduleAllowsSurface, type ModuleScope } from '@/lib/client-modules';
 import { SURFACES } from '@/lib/surface-registry';
-import { surfaceNavLinks, type SurfaceNavLink } from '@/lib/surface-links';
+import { eligibleManifests, surfaceNavLinks, type SurfaceNavLink } from '@/lib/surface-links';
+import { openableRecordSurfaces, type RecordSurfaceLink } from '@/lib/record-surfaces';
 
 export interface SurfaceUser {
   clientCode: string | null;
@@ -58,19 +59,32 @@ export const loadModuleScope = cache(async (): Promise<ModuleScope> => {
   return parseModuleScope(data);
 });
 
+/** Record surfaces for this session. A missing function leaves every record on its own page. */
+const loadRecordSurfaceRows = cache(async (): Promise<RecordSurfaceLink[]> => {
+  const { supabase, user } = await signedInClient();
+  if (!user) return [];
+  const { data, error } = await supabase.rpc('record_surfaces_effective');
+  if (error || !Array.isArray(data)) return [];
+  return (data as Array<{ domain_code: string; surface_name: string; surface_url: string }>)
+    .map((row) => ({ domainCode: row.domain_code, surfaceName: row.surface_name, surfaceUrl: row.surface_url }));
+});
+
 export interface AppNav {
   surfaceLinks: SurfaceNavLink[];
   /** Null when the session uses the full catalog. */
   enabledToolHrefs: string[] | null;
+  /** Entity types whose records open on a surface the caller may open. */
+  recordSurfaces: RecordSurfaceLink[];
 }
 
 /** Mounted surfaces and tools this caller may open. Empty surfaces when signed out. */
 export const loadAppNav = cache(async (): Promise<AppNav> => {
-  const [user, scope] = await Promise.all([loadSurfaceUser(), loadModuleScope()]);
-  if (!user) return { surfaceLinks: [], enabledToolHrefs: null };
+  const [user, scope, rows] = await Promise.all([loadSurfaceUser(), loadModuleScope(), loadRecordSurfaceRows()]);
+  if (!user) return { surfaceLinks: [], enabledToolHrefs: null, recordSurfaces: [] };
   const manifests = SURFACES.map((entry) => entry.manifest).filter((manifest) => moduleAllowsSurface(scope, manifest.code));
   return {
     surfaceLinks: surfaceNavLinks(manifests, user),
     enabledToolHrefs: scope.restricted ? [...scope.tools] : null,
+    recordSurfaces: openableRecordSurfaces(rows, eligibleManifests(manifests, user).map((manifest) => manifest.code)),
   };
 });

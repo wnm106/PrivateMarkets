@@ -151,6 +151,7 @@ type Query {
   surfaceCatalog(surfaceCode: String!): SurfaceCatalog
   resolveSurface(surfaceCode: String!, profileCode: String, entityId: ID, entityCode: String, facts: JSON): SurfaceResolution
   entitySurface(entityId: ID, entityCode: String): SurfaceResolution
+  recordSurfaces: [RecordSurface!]!
   reconciliationDefinitions(domainCode: String): [ReconciliationDefinition!]!
   reconciliationRuns(status: String, first: Int): [ReconciliationRun!]!
   reconciliationRun(id: ID!): ReconciliationRun
@@ -158,6 +159,8 @@ type Query {
 
 type Mutation {
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
+  saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
+  removeRecordSurface(clientId: ID, domainCode: String!): Boolean!
 
   # Generic entity mutations
   createEntity(input: CreateEntityInput!): CreateEntityResult!

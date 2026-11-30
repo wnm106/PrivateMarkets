@@ -9387,6 +9387,214 @@ button.sidebar-logo:hover {
   margin: -6px 0 14px;
 }
 
+/* A record's two sides: its surface and the record page (components/layout/RecordWindow.tsx). */
+.record-switch {
+  display: flex;
+  /* The page column must not squeeze it: overflow below lets it shrink to nothing. */
+  flex: none;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 10px auto;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.record-switch a {
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.record-switch a[aria-current='page'] {
+  color: #fff;
+  background: var(--accent);
+}
+
+.record-switch a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -4px;
+}
+
+/* Admin, Record surfaces: entity types in a tree, the chosen one's setting beside it. */
+.rs-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.rs-split {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.rs-pane {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  max-height: calc(100vh - 170px);
+  overflow: auto;
+}
+
+.rs-search {
+  width: calc(100% - 16px);
+  margin: 8px;
+}
+
+.rs-tree,
+.rs-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rs-group {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.rs-type {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 24px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rs-type small {
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: right;
+}
+
+.rs-type:hover {
+  background: var(--bg-alt);
+}
+
+.rs-type[aria-selected='true'] {
+  background: var(--accent-light);
+  font-weight: 600;
+}
+
+.rs-none {
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.rs-detail {
+  padding: 16px;
+  max-width: 720px;
+}
+
+.rs-detail h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.rs-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.rs-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.rs-option input {
+  margin-top: 3px;
+}
+
+.rs-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.rs-option small {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.rs-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.rs-fields label {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.rs-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.rs-problem {
+  margin: 0;
+  font-size: 12px;
+  color: var(--red);
+}
+
+.rs-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .rs-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rs-pane {
+    max-height: 360px;
+  }
+
+  .rs-detail {
+    max-height: none;
+  }
+}
+
 .xp-canvas {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));

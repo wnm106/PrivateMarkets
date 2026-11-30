@@ -20,7 +20,7 @@ import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUAL
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
 import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/TypeaheadSelect';
 import { STALE_AFTER_DAYS, formatReceipt } from '@/lib/receipt-freshness';
-import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { nestDomainLinks, type DomainNavItem } from '@/lib/domain-nav';
 import { AttributeValueInput } from '@/components/forms/AttributeValueInput';
 import { groupByEntityType, splitChangesByEntityType, splitRulesByEntityType } from '@/lib/dq-groups';
@@ -215,7 +215,7 @@ function barColor(value: number | null) {
 }
 
 function entityHref(domainCode: string, id: string) {
-  return `${domainHref(domainCode)}/${id}`;
+  return recordViewHref(domainCode, id);
 }
 
 function severityClass(severity: string) {

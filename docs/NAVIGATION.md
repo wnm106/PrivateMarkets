@@ -8,6 +8,7 @@ Every screen is organised the same way: **pick a thing, then pick a view of it**
 |---|---|---|---|
 | App sidebar | An area of the app (Deals, Funds, Admin) | `AppSidebar` | The host |
 | Tree (left rail) | One item among many that nest: entity type → entity, portfolio → fund, rule group → rule, folder → document | A tree with `role="tree"` | The left column of the page |
+| Record buttons | The record's surface or its record page, for a type with a surface set on Admin, Record surfaces | `RecordWindow` (the host draws it; a page adds nothing) | Above the page |
 | Tabs | One facet of the chosen item: Allocation, Capital structure, Compliance, Documents | `da-tabs` with `role="tablist"` | Above the panel |
 | Panel | Nothing. It shows one subject: a summary first, then the table, grid or form | — | The main column |
 | Side rail (optional) | Nothing. Context for the same selection, which can be hidden | — | The right column |

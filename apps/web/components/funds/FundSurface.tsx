@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import Link from 'next/link';
 import { EVALUATE_COMPLIANCE_RULE_MUTATION, graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION, UPSERT_COMPLIANCE_THRESHOLD_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { FUND_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
@@ -543,7 +544,7 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Investment period</span>
-          <h1><Link href={`${domainHref('FUND')}/${fund.fundId}`}>{fund.fundName}</Link></h1>
+          <h1><Link href={recordViewHref('FUND', fund.fundId)}>{fund.fundName}</Link></h1>
           <p>
             <Src bind={ofFund('FUND_STRATEGY', 'Strategy')} value={fund.strategyLabel}>
               <select aria-label="Strategy" value={fund.strategyCode} onChange={(event) => { void save(fund.fundId, 'FUND_STRATEGY', event.target.value); }}>

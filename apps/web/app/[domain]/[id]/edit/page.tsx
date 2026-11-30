@@ -55,11 +55,11 @@ export default function EditEntityPage() {
 
   const handleSave = () => {
     console.log('Saving entity:', formData);
-    router.push(`/${domain}/${id}`);
+    router.push(`/${domain}/${id}?view=record`);
   };
 
   const handleCancel = () => {
-    router.push(`/${domain}/${id}`);
+    router.push(`/${domain}/${id}?view=record`);
   };
 
   const selectedTemplate = templates.find(t => t.code === formData.template);
@@ -73,7 +73,7 @@ export default function EditEntityPage() {
         <span className="sep">›</span>
         <Link href={`/${domain}`} className="crumb-link">{domainConfig.name}</Link>
         <span className="sep">›</span>
-        <Link href={`/${domain}/${id}`} className="crumb-link">{id}</Link>
+        <Link href={`/${domain}/${id}?view=record`} className="crumb-link">{id}</Link>
         <span className="sep">›</span>
         <span className="crumb-current">Edit</span>
       </div>
@@ -369,7 +369,7 @@ export default function EditEntityPage() {
       {/* Footer */}
       <div className="builder-footer">
         <div className="left">
-          <Link href={`/${domain}/${id}`}>
+          <Link href={`/${domain}/${id}?view=record`}>
             <button className="btn">← Back to Entity</button>
           </Link>
         </div>

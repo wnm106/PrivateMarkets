@@ -46,7 +46,7 @@ export default async function RootLayout({
       <body>
         <AuthSync />
         <LongPress />
-        <AppChrome surfaceLinks={nav.surfaceLinks} enabledToolHrefs={nav.enabledToolHrefs}>{children}</AppChrome>
+        <AppChrome surfaceLinks={nav.surfaceLinks} enabledToolHrefs={nav.enabledToolHrefs} recordSurfaces={nav.recordSurfaces}>{children}</AppChrome>
       </body>
     </html>
   );
