@@ -1,159 +1,177 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { entityRefHref, useEntityRef } from '@/lib/entity-reference';
-import { InspectValue, attrBind } from './InspectValue';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { InspectValue, type AttrBind } from './InspectValue';
+import { useAttributeInspect, type DerivedInspectTarget } from './AttributeInspect';
+
+/** How a figure with no attribute of its own is worked out, and the records behind it. */
+export interface Derivation {
+  title: string;
+  /** The figure as shown. */
+  value?: string;
+  /** One or two sentences: what is added up, divided or tested. */
+  formula: string;
+  rows?: DerivationRow[];
+  /** How many more records count beyond the rows listed. */
+  more?: number;
+  /** Reads the records behind the figure when they were not loaded with it. */
+  load?: () => Promise<{ rows: DerivationRow[]; more?: number }>;
+}
+
+export interface DerivationRow {
+  label: string;
+  sub?: string;
+  value: string;
+  /** The attribute the row's value comes from. */
+  bind?: AttrBind | null;
+  /** How the row's value is worked out, when it is itself derived. */
+  how?: () => Derivation;
+}
+
+type Show = (how: Derivation, x: number, y: number) => void;
+const DerivationContext = createContext<Show | null>(null);
+const POP_WIDTH = 380;
 
 /**
- * A figure worked out from other values: a count, a total, a share, a status.
- * Right-click (or the context-menu key, or Shift+F10) opens a panel that says
- * how it is worked out and lists the records behind it. Each record's value is
- * bound to its attribute, so right-clicking it there opens its sources. A value
- * that comes straight from an attribute uses InspectValue instead.
+ * Shows "how this is worked out" in a pop-up by the figure instead of the assistant's sources panel.
+ * Only for a modal dialog, which the panel would sit behind. Everywhere else, leave it out.
  */
+export function DerivationLayer({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState<{ how: Derivation; x: number; y: number } | null>(null);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const show = useCallback<Show>((how, x, y) => setOpen({ how, x, y }), []);
+  const [loaded, setLoaded] = useState<{ how: Derivation; rows: DerivationRow[]; more?: number; error?: string } | null>(null);
+  const how = open?.how;
 
-export interface DerivedRecord {
-  /** The record, when the figure is about records. Its name and page are looked up from the id when not given. */
-  entityId?: string | null;
-  label?: string;
-  href?: string;
-  domainCode?: string | null;
-  /** A value on the record that the figure reads, bound to its attribute when attributeCode is given. */
-  value?: string | null;
-  attributeCode?: string | null;
-  attributeName?: string | null;
-  /** A short note beside the record, such as why it is counted. */
-  note?: string | null;
+  useEffect(() => {
+    if (!how?.load) return undefined;
+    let cancelled = false;
+    how.load().then((result) => {
+      if (!cancelled) setLoaded({ how, ...result });
+    }).catch((error: unknown) => {
+      if (!cancelled) setLoaded({ how, rows: [], error: error instanceof Error ? error.message : 'Could not read the records.' });
+    });
+    return () => { cancelled = true; };
+  }, [how]);
+
+  const read = loaded && loaded.how === how ? loaded : null;
+  const rows = how?.load ? read?.rows : how?.rows;
+  const more = how?.load ? read?.more : how?.more;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(null); };
+    const onDown = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(null); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onDown);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown); };
+  }, [open]);
+
+  const place = useMemo(() => {
+    if (!open || typeof window === 'undefined') return undefined;
+    const left = Math.max(8, Math.min(open.x, window.innerWidth - POP_WIDTH - 12));
+    const below = open.y < window.innerHeight * 0.55;
+    return below
+      ? { left, top: open.y + 6, maxHeight: window.innerHeight - open.y - 18 }
+      : { left, bottom: window.innerHeight - open.y + 6, maxHeight: open.y - 18 };
+  }, [open]);
+
+  return (
+    <DerivationContext.Provider value={show}>
+      {children}
+      {open && (
+        <div className="cb-pop" role="dialog" aria-label={`How ${open.how.title} is worked out`} ref={ref} style={place}>
+          <div className="cb-pophead">
+            <div>
+              <small>How this is worked out</small>
+              <b>{open.how.title}{open.how.value ? <span> {open.how.value}</span> : null}</b>
+            </div>
+            <button type="button" className="btn btn-sm" aria-label="Close" onClick={() => setOpen(null)}>Close</button>
+          </div>
+          <p>{open.how.formula}</p>
+          {open.how.load && !read && <p className="cb-popmore">Reading the records…</p>}
+          {read?.error && <p className="cb-popmore">{read.error}</p>}
+          {rows && rows.length > 0 && (
+            <table className="cb-poprows">
+              <tbody>
+                {rows.map((row, index) => (
+                  <tr key={`${row.label}-${index}`}>
+                    <td>{row.label}{row.sub ? <small>{row.sub}</small> : null}</td>
+                    {/* The source panel opens beside the page, so this one gets out of its way. */}
+                    <td onContextMenuCapture={row.bind ? () => setOpen(null) : undefined}>
+                      {row.bind
+                        ? <InspectValue bind={row.bind} value={row.value}>{row.value}</InspectValue>
+                        : row.how ? <Derived name={row.label} how={row.how}>{row.value}</Derived> : row.value}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {more ? <p className="cb-popmore">and {more.toLocaleString()} more</p> : null}
+          {rows?.some((row) => row.bind) && <p className="cb-popmore">Right-click a value above for its sources.</p>}
+          {rows?.some((row) => !row.bind && row.how) && <p className="cb-popmore">Right-click a figure above for how it is worked out.</p>}
+        </div>
+      )}
+    </DerivationContext.Provider>
+  );
 }
 
-export interface DerivedExplanation {
-  /** What the figure is, in a few words: "Fixes proposed". */
-  title: string;
-  /** How it is worked out, in a sentence: "The changes this run proposed to records, not to rules." */
-  formula: string;
-  records?: DerivedRecord[];
-  /** How many records there are in all, when the list is cut short. */
-  total?: number;
-  note?: string;
+/** The derivation as the sources panel takes it: each bound row opens its attribute's sources. */
+function toPanel(how: Derivation): DerivedInspectTarget {
+  return {
+    title: how.title,
+    value: how.value,
+    formula: how.formula,
+    more: how.more,
+    rows: how.rows?.map((row) => ({
+      label: row.label,
+      sub: row.sub,
+      value: row.value,
+      source: row.bind ? {
+        entityId: row.bind.entityId,
+        entityName: row.bind.entityName,
+        domainCode: row.bind.domainCode,
+        attributeCode: row.bind.code,
+        attributeName: row.bind.name,
+        value: row.value,
+      } : undefined,
+    })),
+  };
 }
 
-const LIST_LIMIT = 50;
-
-export function DerivedValue({ explain, children, className, focusable = true }: {
-  explain: DerivedExplanation;
+/**
+ * A figure worked out from other values. Right-click opens how, and the records behind it, in the
+ * assistant's sources panel; inside a DerivationLayer it opens in a pop-up instead.
+ */
+export function Derived({ name, how, children, className }: {
+  name: string;
+  /** Built when asked for, so a grid does not work out every cell's records up front. */
+  how: () => Derivation;
   children: ReactNode;
   className?: string;
-  /** False inside a button or link, which is the keyboard target already: the value answers right-click only. */
-  focusable?: boolean;
 }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const anchor = useRef<HTMLSpanElement | null>(null);
-  const panelId = useId();
-
-  const openAt = (x: number, y: number) => setAt({ x: Math.min(x, window.innerWidth - 380), y: Math.min(y, window.innerHeight - 120) });
-  const onContextMenu = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    openAt(event.clientX, event.clientY);
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey) || event.key === 'Enter') {
-      event.preventDefault();
-      const box = anchor.current?.getBoundingClientRect();
-      openAt(box ? box.left : 40, box ? box.bottom + 4 : 40);
-    }
-  };
-
+  const show = useContext(DerivationContext);
+  const { openDerived } = useAttributeInspect();
   return (
-    <>
-      <span
-        ref={anchor}
-        className={`derived-value${className ? ` ${className}` : ''}`}
-        data-derived={explain.title}
-        {...(focusable
-          ? { tabIndex: 0, role: 'button', 'aria-haspopup': 'dialog' as const, 'aria-expanded': Boolean(at), 'aria-controls': at ? panelId : undefined, onKeyDown }
-          : {})}
-        title="Right-click to see how this is worked out"
-        onContextMenu={onContextMenu}
-      >
-        {children}
-      </span>
-      {at && <DerivedPanel id={panelId} explain={explain} at={at} onClose={() => { setAt(null); anchor.current?.focus(); }} />}
-    </>
-  );
-}
-
-function DerivedPanel({ id, explain, at, onClose }: { id: string; explain: DerivedExplanation; at: { x: number; y: number }; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    panel.current?.focus();
-    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    const onDown = (event: globalThis.MouseEvent) => {
-      // A right-click inside the panel opens a record's sources; only a click outside closes it.
-      if (panel.current && !panel.current.contains(event.target as Node) && !(event.target as HTMLElement)?.closest?.('.attr-inspect-panel, [data-inspect-panel]')) onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [onClose]);
-  const records = explain.records || [];
-  const shown = records.slice(0, LIST_LIMIT);
-  const total = explain.total ?? records.length;
-  return (
-    <div
-      ref={panel}
-      id={id}
-      className="derived-panel"
-      role="dialog"
-      aria-label={`How ${explain.title} is worked out`}
-      tabIndex={-1}
-      style={{ left: Math.max(8, at.x), top: Math.max(8, at.y) }}
+    <span
+      className={`cb-derived${className ? ` ${className}` : ''}`}
+      title={`${name}: right-click to see how it is worked out`}
+      data-derived={name}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (show) show(how(), event.clientX, event.clientY);
+        else openDerived(toPanel(how()));
+      }}
     >
-      <div className="derived-panel-head">
-        <strong>{explain.title}</strong>
-        <button type="button" className="derived-panel-close" aria-label="Close" onClick={onClose}>×</button>
-      </div>
-      <p className="derived-panel-formula">{explain.formula}</p>
-      {shown.length > 0 && (
-        <ul className="derived-panel-records">
-          {shown.map((record, index) => (
-            <DerivedRecordRow key={`${record.entityId || record.label || ''}:${index}`} record={record} />
-          ))}
-        </ul>
-      )}
-      {total > shown.length && <p className="derived-panel-note">Showing {shown.length} of {total}.</p>}
-      {explain.note && <p className="derived-panel-note">{explain.note}</p>}
-      {shown.length === 0 && !explain.note && <p className="derived-panel-note">No records are behind this figure.</p>}
-    </div>
+      {children}
+    </span>
   );
 }
 
-function DerivedRecordRow({ record }: { record: DerivedRecord }) {
-  // A record named by id only is looked up for its name, type and page.
-  const ref = useEntityRef(record.entityId && (!record.label || !record.domainCode) ? record.entityId : null);
-  const label = record.label || ref?.entityName || ref?.entityCode || (ref === undefined && record.entityId ? 'Loading…' : record.entityId || '');
-  const domainCode = record.domainCode || ref?.domainCode || '';
-  const href = record.href || (record.entityId && domainCode ? entityRefHref({ id: record.entityId, entityName: label, entityCode: ref?.entityCode || '', domainCode }) : undefined);
-  const bind = record.entityId && record.attributeCode ? attrBind(record.entityId, domainCode, record.attributeCode, record.attributeName || record.attributeCode, label) : null;
-  return (
-    <li>
-      {href ? <Link href={href}>{label}</Link> : <span>{label}</span>}
-      {record.value != null && record.value !== '' && (
-        <>
-          {' '}
-          <InspectValue bind={bind} value={record.value}>
-            <span className="derived-panel-value">
-              {record.attributeName || record.attributeCode ? `${record.attributeName || record.attributeCode}: ` : ''}
-              {record.value}
-            </span>
-          </InspectValue>
-        </>
-      )}
-      {record.note && <span className="derived-panel-record-note"> · {record.note}</span>}
-    </li>
-  );
+/** A value bound to its attribute, marked for the page's checks. */
+export function Bound({ bind, value, children }: { bind: AttrBind | null; value?: string; children: ReactNode }) {
+  if (!bind) return <>{children}</>;
+  return <span data-attr={bind.code}><InspectValue bind={bind} value={value}>{children}</InspectValue></span>;
 }

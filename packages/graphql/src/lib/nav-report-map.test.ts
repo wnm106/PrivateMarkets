@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FinancialReport, ReportLine, ReportStatement, ReportStatementKind } from './import-intake/financial-report';
-import { chartFromAttributes, mapStatement, monthsBetween, normalizeReportLabel, planNavReport, positionCode, type ChartLine } from './nav-report-map';
+import { chartFromAttributes, issuerCode, mapStatement, monthsBetween, normalizeReportLabel, planNavReport, positionCode, securityCode, securityTerms, type ChartLine } from './nav-report-map';
 
 /** The chart exactly as the migration writes it, so the rules tested are the rules shipped. */
 function migrationChart(): ChartLine[] {
@@ -250,5 +250,44 @@ describe('planNavReport', () => {
     expect(monthsBetween('2025-12-31', '2026-06-30')).toBe(6);
     expect(monthsBetween('2026-03-31', '2026-06-30')).toBe(3);
     expect(monthsBetween('2025-12-31', '2026-12-31')).toBe(12);
+  });
+});
+
+describe('the security and issuer of each holding', () => {
+  it('gives every planned position the security it holds and that security\'s issuer', () => {
+    const plan = planNavReport(bdc, chart, { fundCode: 'EX-BDC' });
+    const row = bdc.schedules[0].rows[0];
+    expect(plan.positions[0].security).toMatchObject({
+      code: securityCode(row),
+      issuerCode: issuerCode(row.company),
+      issuerName: row.company,
+      lien: 'FIRST_LIEN',
+      spreadBps: 500,
+      couponPct: 8.66,
+      floating: true,
+      pik: false,
+    });
+    // Two tranches with the same terms are two positions in one security.
+    expect(plan.positions[1].security.code).toBe(plan.positions[0].security.code);
+  });
+
+  it('codes a security without the fund, so two funds holding one tranche share it', () => {
+    const row = { assetClass: 'First Lien Debt', company: 'Acme Holdings, LLC', maturity: '2031-08-15', reference: 'S + 4.50%', currency: '' };
+    expect(securityCode(row)).toMatch(/^SEC-ACME-HOLDINGS-LLC-[0-9A-Z]{6}$/);
+    expect(securityCode(row)).toBe(securityCode({ ...row, reference: 'S +4.50%' }));
+    expect(securityCode(row)).not.toBe(securityCode({ ...row, maturity: '2030-08-15' }));
+    expect(positionCode('FUND-A', row, 1)).not.toBe(positionCode('FUND-B', row, 1));
+    expect(issuerCode('Acme Holdings, LLC')).toBe('ISS-ACME-HOLDINGS-LLC');
+  });
+
+  it('reads lien, spread, rate and PIK from the row\'s own wording, and leaves the rest blank', () => {
+    expect(securityTerms({ assetClass: 'First Lien Debt', reference: 'S + 4.75% (2.25% PIK)', rate: '8.48%' }))
+      .toEqual({ lien: 'FIRST_LIEN', spreadBps: 475, couponPct: 8.48, floating: true, pik: true });
+    expect(securityTerms({ assetClass: 'Second Lien Debt', reference: 'S + 7.00%', rate: '11.32%' }))
+      .toMatchObject({ lien: 'SECOND_LIEN', spreadBps: 700, pik: false });
+    expect(securityTerms({ assetClass: 'Common Stocks', reference: '', rate: '' }))
+      .toEqual({ lien: null, spreadBps: null, couponPct: null, floating: null, pik: false });
+    expect(securityTerms({ assetClass: 'Asset Backed Securities', reference: '', rate: '9.50%' }))
+      .toEqual({ lien: null, spreadBps: null, couponPct: 9.5, floating: null, pik: false });
   });
 });

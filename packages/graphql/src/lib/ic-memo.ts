@@ -5,12 +5,13 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { attributeListLabels, INDUSTRY_ATTRIBUTE, industryLabel, industryLabels } from './industry';
 import { knowledgeInstant } from './fund-surface';
 import { knownAt } from './known-at';
 
 const CODES = [
   'DEAL_MEMO_STATUS', 'DEAL_TEAM', 'DEAL_IC_DATE', 'DEAL_SECTOR', 'DEAL_BASE_RATE', 'DEAL_HOLD_YEARS',
-  'DEAL_EXPECTED_MOIC', 'DEAL_BLENDED_GROSS_IRR', 'DEAL_RECOMMENDATION', 'SECTOR',
+  'DEAL_EXPECTED_MOIC', 'DEAL_BLENDED_GROSS_IRR', 'DEAL_RECOMMENDATION', INDUSTRY_ATTRIBUTE,
   'MEMO_POINT_KIND', 'MEMO_POINT_TITLE', 'MEMO_POINT_BODY', 'MEMO_POINT_ORDER',
   'CAPITAL_SIDE', 'CAPITAL_LABEL', 'CAPITAL_AMOUNT', 'CAPITAL_ORDER',
   'PERIOD_LABEL', 'PERIOD_BASIS', 'PERIOD_ORDER', 'PERIOD_REVENUE', 'PERIOD_EBITDA', 'PERIOD_EBITDA_MARGIN',
@@ -228,7 +229,11 @@ export async function loadIcMemo(
   const entityIds = [dealId, issuerId, ...points, ...capital, ...periods, ...approvals, ...items, ...tranches]
     .map((row) => (typeof row === 'string' ? row : row.id))
     .filter(Boolean);
-  const values = await valuesFor(supabase, entityIds, defs, asOf, knowledge);
+  const [values, industries, dealSectors] = await Promise.all([
+    valuesFor(supabase, entityIds, defs, asOf, knowledge),
+    industryLabels(supabase),
+    attributeListLabels(supabase, 'DEAL_SECTOR'),
+  ]);
   const value = (id: string, code: string) => read(values, id, defs, code);
 
   return {
@@ -238,7 +243,8 @@ export async function loadIcMemo(
     memoStatus: text(value(dealId, 'DEAL_MEMO_STATUS')) || 'DRAFT',
     team: text(value(dealId, 'DEAL_TEAM')),
     icDate: text(value(dealId, 'DEAL_IC_DATE')),
-    sector: text(value(dealId, 'DEAL_SECTOR')) || text(value(issuerId, 'SECTOR')),
+    // The borrower's registered industry; for a deal with no issuer yet, the deal's own sector when it is on its list. Never typed text.
+    sector: industryLabel(industries, text(value(issuerId, INDUSTRY_ATTRIBUTE))) || industryLabel(dealSectors, text(value(dealId, 'DEAL_SECTOR'))) || '',
     baseRate: numeric(value(dealId, 'DEAL_BASE_RATE')),
     holdYears: numeric(value(dealId, 'DEAL_HOLD_YEARS')),
     expectedMoic: numeric(value(dealId, 'DEAL_EXPECTED_MOIC')),

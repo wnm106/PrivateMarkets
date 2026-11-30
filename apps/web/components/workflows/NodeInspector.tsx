@@ -5,6 +5,8 @@ import { REVIEW_VIEWS } from '@tapestrai/graphql/src/lib/workflow-views';
 import { CONDITION_OPS, isReadTool, nodeTypeDef, outcomesOf, upstreamOf, type WorkflowEdge, type WorkflowGraph, type WorkflowNode } from '@tapestrai/graphql/src/lib/workflow-graph';
 import { ReviewerPicker } from '@/components/workflows/ReviewerPicker';
 import { STAGE_SCREENS, stageScreen } from '@tapestrai/graphql/src/lib/workflow-screens';
+import { EFFORTS, EFFORT_LABEL, WORKFLOW_MODELS, stepModel, workflowModel } from '@tapestrai/graphql/src/lib/workflow-models';
+import { DEFAULT_PRICES, formatUsd, priceFor } from '@tapestrai/mcp-server/src/agent/pricing';
 import { kindOf, parseObject, type ToolOption, type WorkflowProblem } from '@/lib/workflows';
 import { graphqlQuery } from '@/lib/graphql';
 import { RESPONSIBILITY_CHOICES_QUERY, type ResponsibilityChoices } from '@/lib/responsibilities';
@@ -24,6 +26,33 @@ function Field({ name, help, children }: { name: string; help?: string; children
       {help && <span style={hint}>{help}</span>}
     </label>
   );
+}
+
+/** A model's list rates per million tokens, as the picker shows them. */
+function ratesOf(modelId: string): string {
+  const price = priceFor(modelId, DEFAULT_PRICES);
+  return `${formatUsd(price.inputPerMillion)} in, ${formatUsd(price.outputPerMillion)} out`;
+}
+
+/** The picker's value for a step: its provider, then the model it names, blank for the worker's default. */
+function modelValue(config: Record<string, unknown>): string {
+  const chosen = stepModel(config);
+  return `${chosen.provider}|${chosen.model || ''}`;
+}
+
+/** What the chosen model is for and what it costs, under the picker. */
+function modelHelp(config: Record<string, unknown>): string {
+  const chosen = stepModel(config);
+  const known = workflowModel(chosen.model);
+  if (known) {
+    const price = priceFor(known.id, DEFAULT_PRICES);
+    const long = price.longPromptOver ? ` Above ${price.longPromptOver.toLocaleString('en-US')} prompt tokens: ${formatUsd(price.longInputPerMillion ?? price.inputPerMillion)} in, ${formatUsd(price.longOutputPerMillion ?? price.outputPerMillion)} out.` : '';
+    return `${known.use} Per million tokens: ${ratesOf(known.id)}.${long}`;
+  }
+  if (chosen.model) return 'Choose a model from the list.';
+  return chosen.provider === 'gemini'
+    ? 'Runs on the model the worker uses for Gemini. Choose a model to fix what this step costs.'
+    : 'Runs on the model set for the worker (WORKFLOW_AGENT_MODEL, or Claude Opus 5.5). Choose a model to fix what this step costs.';
 }
 
 const OP_LABEL: Record<string, string> = {
@@ -119,6 +148,8 @@ export function NodeInspector({ graph, node, tools, problems, readOnly, clientId
   const [activities, setActivities] = useState<ResponsibilityChoices['activities']>([]);
   const isReview = node.type === 'review';
   const isAgent = node.type === 'agent';
+  const chosenModel = stepModel(config);
+  const takesEffort = workflowModel(chosenModel.model)?.effort ?? chosenModel.provider === 'claude';
   const [agents, setAgents] = useState<Agent[]>([]);
 
   // The named agents an agent step can run as.
@@ -426,14 +457,42 @@ export function NodeInspector({ graph, node, tools, problems, readOnly, clientId
               })}
             </div>
           </Field>
+          <Field name="Model" help={modelHelp(config)}>
+            <select
+              className="text-input"
+              style={full}
+              value={modelValue(config)}
+              onChange={(event) => {
+                const [provider, model = ''] = event.target.value.split('|');
+                // A model that takes no effort setting does not keep one.
+                set({ provider, model, ...(model && !workflowModel(model)?.effort ? { effort: '' } : {}) });
+              }}
+            >
+              {chosenModel.model && !workflowModel(chosenModel.model) && <option value={modelValue(config)}>{chosenModel.model} (not a model this step can run on)</option>}
+              <optgroup label="Claude">
+                <option value="claude|">Worker default (Claude)</option>
+                {WORKFLOW_MODELS.filter((model) => model.provider === 'claude').map((model) => (
+                  <option key={model.id} value={`claude|${model.id}`}>{model.label} · {ratesOf(model.id)}</option>
+                ))}
+              </optgroup>
+              <optgroup label="Gemini">
+                <option value="gemini|">Worker default (Gemini)</option>
+                {WORKFLOW_MODELS.filter((model) => model.provider === 'gemini').map((model) => (
+                  <option key={model.id} value={`gemini|${model.id}`}>{model.label} · {ratesOf(model.id)}</option>
+                ))}
+              </optgroup>
+            </select>
+          </Field>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <Field name="Model">
-              <select className="text-input" style={full} value={String(config.provider || 'claude')} onChange={(event) => set({ provider: event.target.value })}>
-                <option value="claude">Claude</option>
-                <option value="gemini">Gemini</option>
+            <Field name="Thinking effort" help={takesEffort ? 'Lower costs less and finishes sooner. Higher reads and checks more.' : 'This model has no effort setting.'}>
+              <select className="text-input" style={full} disabled={!takesEffort} value={takesEffort ? chosenModel.effort || '' : ''} onChange={(event) => set({ effort: event.target.value })}>
+                <option value="">Worker default</option>
+                {EFFORTS.map((effort) => (
+                  <option key={effort} value={effort}>{EFFORT_LABEL[effort]}</option>
+                ))}
               </select>
             </Field>
-            <Field name="Most tool rounds">
+            <Field name="Most tool rounds" help="Each round is one more model call.">
               <input className="text-input" type="number" min={1} max={60} style={full} value={Number(config.maxRounds) || 24} onChange={(event) => set({ maxRounds: Number(event.target.value) })} />
             </Field>
           </div>

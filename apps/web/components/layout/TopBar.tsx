@@ -2,13 +2,14 @@
 
 import { useTemporalStore } from '@/lib/store';
 import { useSurfaceNavStore } from '@/lib/surface-nav';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { AsOfDatePicker } from './AsOfDatePicker';
+import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
+import { GuideButton } from './GuidePanel';
 
 const CRUMB_LABELS: Record<string, string> = {
   funds: 'Funds',
@@ -64,8 +65,10 @@ export function TopBar() {
     ? [{ href: '/', label: 'Master Data' }, { href: '/', label: 'Overview' }]
     : [
         { href: '/', label: 'Master Data' },
-        ...pathname.split('/').filter(Boolean).reduce<Array<{ href: string; label: string }>>((items, segment) => {
-          const prev = items.length ? items[items.length - 1].href : '';
+        ...pathname.split('/').filter(Boolean).reduce<Array<{ href: string; label: string }>>((items, segment, index) => {
+          const prev = index === 0 ? '' : `/${pathname.split('/').filter(Boolean).slice(0, index).join('/')}`;
+          // /s/<surface>: "s" is part of the address, not a page, so it gets no crumb.
+          if (index === 0 && segment === 's') return items;
           items.push({ href: `${prev}/${segment}`, label: crumbLabel(segment) });
           return items;
         }, []),
@@ -91,6 +94,7 @@ export function TopBar() {
       </nav>
       <GlobalSearch />
       <div className="topbar-right">
+        <GuideButton />
         <TasksButton />
         <AsOfDatePicker />
         <div className={`status-pill ${live ? '' : 'is-historical'}`}>
@@ -103,15 +107,7 @@ export function TopBar() {
           aria-expanded={chatOpen}
           title={chatOpen ? 'Close assistant' : 'Open assistant'}
         >
-          <Image
-            className="chat-launcher-avatar"
-            src="/tapestraichat-icon.png"
-            alt=""
-            width={26}
-            height={26}
-            unoptimized
-          />
-          <span className="chat-launcher-label">Chat</span>
+          <ChatIcon className="chat-launcher-avatar" size={18} />
         </button>
       </div>
     </div>

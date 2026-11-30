@@ -36,7 +36,6 @@ async function main() {
       .eq('domain_code', domain)
       .eq('is_active', true)
       .limit(1);
-    if (domain === 'FUND') entityQuery = entityQuery.eq('entity_code', 'BENCH-FUND-004');
     const { data: entity, error } = await entityQuery.maybeSingle();
     if (error) throw error;
     if (!entity) {

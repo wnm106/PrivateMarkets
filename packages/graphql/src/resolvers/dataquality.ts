@@ -7,6 +7,11 @@ function dq(context: Context) {
 
 const AVAILABILITY_LISTS = new Set(['missingEntities', 'resolvedEntities', 'introducedEntities']);
 
+/** "My records": sent only when asked for, so a read of every record is unchanged. */
+function mineArg(mine: boolean | null | undefined) {
+  return mine ? { p_mine: true } : {};
+}
+
 /** Field names selected under a selection set, following fragments. */
 function selectedFields(set: SelectionSetNode | undefined, info: GraphQLResolveInfo, out = new Map<string, SelectionSetNode | undefined>()) {
   for (const selection of set?.selections || []) {
@@ -88,7 +93,7 @@ export const dataQualityResolvers = {
 
     staleAttributes: async (
       _: any,
-      args: { domainCode?: string | null; olderThanDays?: number | null; asOfDate?: string | null; knowledgeDate?: string | null; entityId?: string | null },
+      args: { domainCode?: string | null; olderThanDays?: number | null; asOfDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null },
       context: Context,
     ) => {
       const olderThanDays = Math.min(Math.max(args.olderThanDays ?? 30, 1), 3650);
@@ -98,6 +103,7 @@ export const dataQualityResolvers = {
         p_as_of_date: args.asOfDate || null,
         p_knowledge_date: args.knowledgeDate || null,
         p_entity_id: args.entityId || null,
+        ...mineArg(args.mine),
       });
       if (error) throw error;
       const report = (data || {}) as {
@@ -114,7 +120,7 @@ export const dataQualityResolvers = {
       };
     },
 
-    dataQualityDashboard: async (_: any, args: { domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null }, context: Context, info: GraphQLResolveInfo) => {
+    dataQualityDashboard: async (_: any, args: { domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context, info: GraphQLResolveInfo) => {
       const { data, error } = await context.supabase.rpc('data_quality_dashboard', {
         p_domain_code: args.domainCode || null,
         p_from_date: args.fromDate || null,
@@ -122,6 +128,7 @@ export const dataQualityResolvers = {
         p_knowledge_date: args.knowledgeDate || null,
         p_entity_id: args.entityId || null,
         p_sections: dashboardSections(info),
+        ...mineArg(args.mine),
       });
       if (error) throw error;
       return data;
@@ -129,7 +136,7 @@ export const dataQualityResolvers = {
 
     dqAvailabilityDetail: async (
       _: any,
-      args: { attributeCode: string; domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null },
+      args: { attributeCode: string; domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null },
       context: Context,
     ) => {
       const { data, error } = await context.supabase.rpc('dq_availability_detail', {
@@ -139,6 +146,7 @@ export const dataQualityResolvers = {
         p_to_date: args.toDate || null,
         p_knowledge_date: args.knowledgeDate || null,
         p_entity_id: args.entityId || null,
+        ...mineArg(args.mine),
       });
       if (error) throw error;
       const detail = (data || {}) as { missingEntities?: unknown[]; resolvedEntities?: unknown[]; introducedEntities?: unknown[] };
@@ -317,6 +325,40 @@ export const dataQualityResolvers = {
       } catch (error: any) {
         return { success: false, exceptionId: null, errors: [{ field: '', message: error.message, code: 'DISPOSITION_FAILED' }] };
       }
+    },
+
+    resolveConsensus: async (_: any, args: { input: { entityId: string; attributeCode: string; asOf?: string | null; keptValue: string; reason?: string | null; note: string } }, context: Context) => {
+      const { input } = args;
+      if (!String(input.note || '').trim()) {
+        return { success: false, resolutionId: null, acceptedCount: 0, errors: [{ field: 'note', message: 'A resolution note is required.', code: 'NOTE_REQUIRED' }] };
+      }
+      // data_quality.resolve_consensus reads the field's disagreements from the dashboard itself.
+      const { data, error } = await dq(context).rpc('resolve_consensus', {
+        p_entity_id: input.entityId,
+        p_attribute_code: input.attributeCode,
+        p_as_of: input.asOf || new Date().toISOString().slice(0, 10),
+        p_kept_value: input.keptValue,
+        p_reason: input.reason || null,
+        p_note: input.note,
+      });
+      if (error) {
+        return { success: false, resolutionId: null, acceptedCount: 0, errors: [{ field: '', message: error.message, code: error.code === '40001' ? 'GOLDEN_CHANGED' : 'RESOLVE_FAILED' }] };
+      }
+      const result = (data || {}) as { resolutionId?: string | null; acceptedCount?: number };
+      return { success: true, resolutionId: result.resolutionId ?? null, acceptedCount: result.acceptedCount ?? 0, errors: [] };
+    },
+
+    reopenConsensus: async (_: any, args: { input: { entityId: string; attributeCode: string; asOf?: string | null } }, context: Context) => {
+      const { input } = args;
+      const { data, error } = await dq(context).rpc('reopen_consensus', {
+        p_entity_id: input.entityId,
+        p_attribute_code: input.attributeCode,
+        p_as_of: input.asOf || new Date().toISOString().slice(0, 10),
+      });
+      if (error) {
+        return { success: false, reopenedCount: 0, errors: [{ field: '', message: error.message, code: 'REOPEN_FAILED' }] };
+      }
+      return { success: true, reopenedCount: Number(data) || 0, errors: [] };
     },
 
     resolveDQException: async (_: any, args: { input: any }, context: Context) => {

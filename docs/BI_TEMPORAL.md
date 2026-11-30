@@ -154,6 +154,16 @@ CREATE INDEX idx_eav_current ON entity_attribute_values (entity_id, attribute_id
     AND system_to = '9999-12-31 23:59:59';
 ```
 
+## Partitions by client
+
+Since `20261128110000_partition_values_by_client.sql`, `golden_master.entity_attribute_values` is partitioned by `client_id`: one partition `golden_master.eav_<client id without dashes>` per client.
+
+- **Client setup makes it.** A trigger on `tenancy.clients` calls `golden_master.ensure_value_partitions(client_id)` when a client is inserted. There is no default partition, so a value for a client without one is refused.
+- **Every insert names its client.** Postgres picks the partition before any trigger runs, so a writer must pass `client_id`: `entity_instances.record_client_id(entity_id)` in SQL, or the record's `client_id` in application code. `enforce_attribute_value_client` refuses a value whose client is not its record's.
+- **Readers bound the client.** The read policy bounds `client_id` by the caller's lowest and highest client, so a signed-in read touches only those partitions. Definer and backend readers are not narrowed by it, so they name the client themselves (`20261128110000`, `20261128120000`): `golden_master.winning_attribute_values` and the set readers bound it by the clients of the records asked for; one-record readers add `client_id = (SELECT entity_instances.record_client_id(<record>))`; a per-row lookup adds `client_id = entity_instances.record_client_id(<outer record>)`, which Postgres prunes per row; a function that already has a client (a batch's, a trigger's) compares to it. A new function that reads values by record id does the same. The SECURITY INVOKER one-record helpers a page calls many times (`golden_numeric`, `golden_date`, `golden_literal`, `attribute_text`, `shown_date`) are left to the read policy: an extra lookup per call cost more than it saved.
+- **Rows move only when a record changes client.** The value triggers handle the move: the `zzz_` triggers mark it, skip the insert-time checks on the destination and keep receipts. Current and past knowledge share a partition: an as-of read can be answered by any of them, and splitting them made each lookup probe three partitions.
+- **Rollback.** `apps/web/scripts/unpartition-values.sql` swaps back to `golden_master.entity_attribute_values_unpartitioned` while that table exists.
+
 ## Use Cases in Private Markets
 
 ### NAV Restatement

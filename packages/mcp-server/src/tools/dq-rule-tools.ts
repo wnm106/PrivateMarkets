@@ -9,7 +9,7 @@ import { profileAttribute, type ProfiledValue } from '../lib/attribute-profile';
  * changes it) or a client's own (people with dq.manage there change it). A
  * client can switch a shared rule off for its own records. Who may do what is
  * decided by the database (dq_rule_save, dq_rule_set_for_client); see
- * supabase/migrations/20261129160000_client_dq_rules.sql.
+ * supabase/migrations/20261129220000_client_dq_rules.sql.
  *
  * A rule expression is a predicate that is TRUE for the records that FAIL.
  * Rules are derived from every record (analyze_attribute_values) and tried on every

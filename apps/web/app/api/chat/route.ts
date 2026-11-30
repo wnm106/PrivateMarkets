@@ -6,6 +6,7 @@ import { loadExternalServers } from '@tapestrai/mcp-server/src/external/load';
 import { serviceClient } from '@/lib/assistant-connections-server';
 import { buildExternalToolset, ConfirmationRequired, externalServersPrompt, type ExternalToolset } from '@tapestrai/mcp-server/src/external/toolset';
 import { holdAction, type HeldAction } from '@/lib/held-actions';
+import type { ChangeSummary } from '@tapestrai/mcp-server/src/lib/types';
 import { NARRATIVE_COMPOSE_GUIDE } from '@tapestrai/mcp-server/src/lib/narrative-guide';
 import { formatLessons, lessonFromRow, matchLessons } from '@tapestrai/mcp-server/src/lib/chat-lessons';
 import { getContextProfile, isCategoryAllowed } from '@tapestrai/mcp-server/src/lib/context-profiles';
@@ -35,10 +36,11 @@ import {
   MAX_INLINE_TEXT_CHARS,
   isImage,
 } from '@/lib/chat-attachments';
-import { chatVoiceInstruction } from '@/lib/chat-voice';
+import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
 import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
+import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -166,11 +168,46 @@ async function loadAttachments(
   return resolved;
 }
 
+/**
+ * How a change is proposed. The person confirms it from a card, so they must be
+ * able to follow it without knowing the data model, and see all of it at once.
+ */
+const PROPOSING_CHANGES = `\n\n## Proposing changes\n- Propose everything the request needs in this one reply. Call every change before you answer; each is held and shown together. Never propose the first and wait for it to be confirmed before proposing the rest.\n- Write for a business user. Use names, not record codes, attribute codes, tool names, ids or JSON.\n- Say what will be set up, how any figure will be calculated, where each term came from, and anything you assumed or could not set up.\n- Set a thing up whole: if it is tested or calculated, its calculation is part of the same request.`;
+
+function heldNote(serverName: string): string {
+  return `Not run. The user is shown this change${serverName === 'Tapestry' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
+}
+
 /** House vocabulary. It applies on every page, with or without the screen data. */
 /** How the chat panel renders links and formulas, so answers use forms it can show and route. */
 const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
 
 const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. A sub-portfolio is a sleeve of a portfolio, linked to it by FUND_PARENT, and its sub-portfolios sum to it. A fund with no children is its own portfolio.\n- Report allocations, positions, exposure and holdings by portfolio unless the user asks for sub-portfolios or a breakdown. Positions and proposed allocations are stored at the sub-portfolio level, so roll them up to the parent through FUND_PARENT before reporting, and never list a sub-portfolio as if it were a portfolio or add it to its parent's total.\n- When you roll up, you may name the sub-portfolios under each portfolio in a short parenthetical if it helps.`;
+
+/**
+ * Where an answer about one record comes from. A record's surface is the story the app
+ * tells about it, so the assistant reads that before it rebuilds one from attributes.
+ */
+const WHERE_ANSWERS_COME_FROM = `\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
+
+/**
+ * Explaining the app. The training guide is the same text the Guide panel shows the
+ * person (packages/graphql/src/lib/app-guide.ts), so the assistant and the page never
+ * describe a control differently.
+ */
+const HELPING_WITH_THE_APP = `\n\n## Helping with the app\n- A question about "this page", "here", "this screen", "this tab" or a control or term without a page named is about the page on screen. Answer it from that page's guide under Training guide below and from the open tab's purpose and howToRead in the screen data. Do not call get_app_guide for the page on screen, and do not answer from another page's guide.\n- For another page, or a topic the page on screen does not cover, call get_app_guide with the user's words as topic (or the page's path). For what a named agent does, call list_agents.\n- Give the steps in order and name the controls as the guide names them. Link another page with a markdown link when the guide gives its path.\n- Do not describe a button, menu or setting the guide does not name. If the guide does not cover it, say so and say what it does cover.\n- When it helps, remind them they can right-click any value to see where it comes from.`;
+
+/** The training guide for the page on screen, plus the basics that apply everywhere. */
+function pageGuideBlock(context: Record<string, any> | null | undefined): string {
+  const path = context && typeof context.path === 'string' ? context.path : '';
+  const openTab = context && typeof context.openTab === 'string' ? context.openTab : '';
+  const guide = guideForPath(path);
+  const where = `${path}${openTab ? `, with the ${openTab} tab open` : ''}`;
+  const forPage = guide
+    ? `The page on screen (${where}) is "${guide.title}". This is its guide:\n${guideAsText(guide)}\n\n`
+    : path ? `No guide is written for the page on screen (${where}). Explain it from the screen data, and say the guide does not cover it.\n\n` : '';
+  return `\n\n## Training guide\n${forPage}Everywhere in the app:\n${guideAsText(BASICS_GUIDE)}`;
+}
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -187,6 +224,8 @@ function withGlobalDates(
   const next = { ...(args || {}) };
   if (!context || typeof context !== 'object') return next;
   const accepted = toolRegistry.argumentNames(toolName);
+  // A guide search ranks the page the person is on first.
+  if (accepted.has('currentPath') && !next.currentPath && typeof context.path === 'string') next.currentPath = context.path;
   const asOf = typeof context.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.asOfDate) ? context.asOfDate.slice(0, 10) : '';
   if (asOf && accepted.has('asOfDate') && !next.asOfDate) next.asOfDate = asOf;
   const known = typeof context.knowledgeDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.knowledgeDate) ? context.knowledgeDate.slice(0, 10) : '';
@@ -251,7 +290,7 @@ export async function POST(request: NextRequest) {
     const auth = await authenticate(request);
     if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 
-    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, voice, skill: requestedSkill, skillState: clientSkillState } = await request.json();
+    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = await request.json();
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
 
     if (!geminiApiKey) {
@@ -358,7 +397,15 @@ export async function POST(request: NextRequest) {
       : null;
 
     const profile = getContextProfile(skill?.toolContext ?? toolContext);
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(voice) + DOMAIN_GLOSSARY + LINKS_AND_FORMULAS + screenContextBlock(context);
+    // How the assistant speaks, and what this person has told it about themselves, are
+    // kept on their profile so they follow them to any browser.
+    const { data: chatPrefs } = await auth.supabase
+      .schema('tenancy')
+      .from('profiles')
+      .select('chat_voice, chat_instructions')
+      .eq('id', auth.userId)
+      .maybeSingle();
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context);
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {
@@ -420,6 +467,9 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         console.error('[Chat API] Could not load assistant connections:', error);
       }
+    }
+    if (tools.some((tool) => toolRegistry.effectOf(tool.name) === 'write')) {
+      systemInstruction += PROPOSING_CHANGES;
     }
     if (tools.some((tool) => tool.name === 'query_data')) {
       systemInstruction += QUERY_DATA_GUIDE;
@@ -524,6 +574,8 @@ export async function POST(request: NextRequest) {
         const { name } = call.functionCall;
         const args = withGlobalDates(name, call.functionCall.args, context);
         executedCalls.push({ name, args: args || {} });
+        /** A Tapestry change in the person's words, for its confirmation card. */
+        let summary: ChangeSummary | undefined;
 
         // A model that re-requests an identical call gains nothing, so serve the
         // cached outcome instead of spending another round on it.
@@ -551,6 +603,8 @@ export async function POST(request: NextRequest) {
           // A tool that changes live records, rules or settings is never run by the model:
           // it is held like an outside write, and runs only on the person's Confirm.
           if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
+            // Checked and worded before it is held: a call that cannot be made is not offered.
+            summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase)) ?? undefined;
             throw new ConfirmationRequired(name, 'Tapestry', 'internal');
           }
           const value = externalToolset?.has(name)
@@ -565,7 +619,7 @@ export async function POST(request: NextRequest) {
           if (error instanceof ConfirmationRequired && clientId) {
             let held: HeldAction | null = null;
             try {
-              held = holdAction({ name, args: args || {}, serverName: error.serverName, tool: error.tool, kind: error.kind }, { userId: auth.userId, clientId });
+              held = holdAction({ name, args: args || {}, serverName: error.serverName, tool: error.tool, kind: error.kind, summary }, { userId: auth.userId, clientId });
             } catch (holdError) {
               console.error('[Chat API] Could not hold a change for confirmation:', holdError);
             }
@@ -575,7 +629,8 @@ export async function POST(request: NextRequest) {
                   ok: true,
                   value: {
                     status: 'awaiting_user_confirmation',
-                    note: `Not run. The user is shown this exact ${error.tool} call in ${error.serverName} with a Confirm button below your reply, and it runs only if they press it. Say in one or two sentences what it will change and ask them to confirm below. Do not call it again and do not say it is done.`,
+                    note: heldNote(error.serverName),
+                    ...(summary ? { shownToUser: summary } : {}),
                   },
                 }
               : { ok: false, error: `${error.tool} could not be held for confirmation, so it was not run. Tell the user.` };

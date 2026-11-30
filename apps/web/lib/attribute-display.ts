@@ -84,6 +84,40 @@ export function editorFieldValue(value: string, meta: AttributeDisplay | null | 
   return raw;
 }
 
+/** Whether a field takes only a number. */
+export function isNumericKind(kind: DisplayKind): boolean {
+  return NUMERIC_KINDS.has(kind);
+}
+
+/**
+ * What a numeric control lets through. Digits, one decimal point and a leading minus only;
+ * grouping commas, currency marks, units and letters belong to the display mask, never to the
+ * value. A pasted "1,234.50" or "$1,234.50" arrives as 1234.50. Decimals stop at the
+ * attribute's precision (currency defaults to 2, an integer takes none).
+ */
+export function sanitizeNumericInput(text: string, kind: DisplayKind, meta?: AttributeDisplay | null): string {
+  if (!NUMERIC_KINDS.has(kind)) return text;
+  const negative = /^\s*[-−(]/.test(text);
+  let cleaned = text.replace(/[^0-9.]/g, '');
+  if (kind === 'integer') cleaned = cleaned.replace(/\..*$/, '');
+  const dot = cleaned.indexOf('.');
+  if (dot >= 0) cleaned = cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, '');
+  const precision = meta?.numericPrecision;
+  const limit = kind === 'integer' ? 0 : precision != null && !Number.isNaN(precision) ? Math.max(0, precision) : kind === 'currency' ? 2 : null;
+  if (limit !== null && dot >= 0) cleaned = cleaned.slice(0, dot + 1 + limit);
+  return negative && cleaned !== '' ? `-${cleaned}` : cleaned;
+}
+
+/** A finished number: no dangling point or sign, no leading zeros beyond one. */
+export function settleNumericInput(text: string): string {
+  if (!/\d/.test(text)) return '';
+  const negative = text.startsWith('-');
+  let body = text.replace(/^-/, '').replace(/\.$/, '');
+  body = body.replace(/^0+(?=\d)/, '');
+  if (body.startsWith('.')) body = `0${body}`;
+  return negative && Number(body) !== 0 ? `-${body}` : body;
+}
+
 export function inputStepFor(kind: DisplayKind): string | undefined {
   if (kind === 'integer') return '1';
   if (kind === 'currency' || kind === 'percentage' || kind === 'number') return 'any';

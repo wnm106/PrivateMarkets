@@ -168,7 +168,9 @@ DECLARE
     v_msg text;
 BEGIN
     BEGIN
-        EXECUTE format('WITH q AS (%s) SELECT count(*) FROM q', p_sql) INTO v_count;
+        -- MATERIALIZED: when inlined, count(*) lets the planner drop an unused
+        -- STABLE call, so a function the caller may not EXECUTE yields a row.
+        EXECUTE format('WITH q AS MATERIALIZED (%s) SELECT count(*) FROM q', p_sql) INTO v_count;
     EXCEPTION WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
     END;
@@ -301,13 +303,14 @@ FROM (VALUES
 LEFT JOIN metadata_register.domain_templates t ON t.template_code = v.template;
 
 INSERT INTO golden_master.entity_attribute_values
-    (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
-SELECT v.entity::uuid, ar.id, s.id, v.val, v.val::numeric, DATE '2020-01-01', DATE '9999-12-31', 100
+    (entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank)
+SELECT me.id, me.client_id, ar.id, s.id, v.val, v.val::numeric, DATE '2020-01-01', DATE '9999-12-31', 100
 FROM (VALUES
     ('aaaaaaaa-0000-0000-0000-0000000000f1', '111'),
     ('bbbbbbbb-0000-0000-0000-0000000000f1', '987654.321'),
     ('bbbbbbbb-0000-0000-0000-0000000000f2', '5')
 ) AS v(entity, val)
+JOIN entity_instances.master_entities me ON me.id = v.entity::uuid
 CROSS JOIN metadata_register.attribute_register ar
 CROSS JOIN entity_instances.source_registry s
 WHERE ar.attribute_code = 'NAV' AND s.source_code = 'MANUAL';

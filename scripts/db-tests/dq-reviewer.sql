@@ -1,7 +1,7 @@
 -- The data quality reviewer's rule suggestions and attribute usage.
 -- Run by scripts/db-tests/dq-reviewer.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20261129140000_dq_reviewer.sql.
+-- See supabase/migrations/20261129210000_dq_reviewer.sql.
 BEGIN;
 DO $$
 DECLARE

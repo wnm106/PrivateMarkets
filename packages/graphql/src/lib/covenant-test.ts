@@ -66,6 +66,8 @@ export interface CovenantTest {
   numerator: number | null;
   denominator: number | null;
   stored: number | null;
+  /** What Recalculate would store for the as-of date. */
+  recalculated: number | null;
   manualOverride: boolean;
   stale: boolean;
   status: CovenantStatus;
@@ -129,12 +131,33 @@ export function covenantStatus(direction: string | null, level: number | null, v
   return cushion != null && cushion < WATCH_CUSHION ? 'WATCH' : 'PASS';
 }
 
-/** The stored golden value is behind when it differs from what the definition gives now. A manual override is never behind. */
-export function isStale(stored: number | null, value: number | null, manualOverride: boolean): boolean {
+/** The stored value is behind when Recalculate would change it. A manual override is never behind. */
+export function isStale(stored: number | null, recalculated: number | null, manualOverride: boolean): boolean {
   if (manualOverride) return false;
-  if (stored == null || value == null) return stored !== value;
-  const scale = Math.max(1, Math.abs(value));
-  return Math.abs(stored - value) > scale * 1e-9;
+  if (stored == null || recalculated == null) return stored !== recalculated;
+  const scale = Math.max(1, Math.abs(recalculated));
+  return Math.abs(stored - recalculated) > scale * 1e-9;
+}
+
+/** A covenant figure as the Test tab prints it: millions for an amount, a multiple otherwise. */
+export function covenantFigureText(value: number | null | undefined, unit: string | null, digits?: number): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (unit !== 'CURRENCY') return `${value.toFixed(digits ?? 2)}x`;
+  const places = digits ?? 1;
+  const body = Math.abs(value / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+  return value < 0 ? `($${body}M)` : `$${body}M`;
+}
+
+/**
+ * Two figures that differ, printed with enough decimals that they read
+ * differently. Used where the page says one no longer matches the other.
+ */
+export function covenantFiguresApart(first: number | null, second: number | null, unit: string | null): [string, string] {
+  // Six decimals of a million is a whole dollar; eight is past what a ratio is worked to.
+  const most = unit === 'CURRENCY' ? 8 : 10;
+  let digits = unit === 'CURRENCY' ? 1 : 2;
+  while (digits < most && covenantFigureText(first, unit, digits) === covenantFigureText(second, unit, digits)) digits += 1;
+  return [covenantFigureText(first, unit, digits), covenantFigureText(second, unit, digits)];
 }
 
 export function mapCovenantComponent(row: Row): CovenantComponentResult {
@@ -165,6 +188,8 @@ export function mapCovenantTest(row: Row): CovenantTest {
   const level = num(row.level);
   const value = num(row.value);
   const stored = num(row.stored);
+  // A database without recalculated answers with the value it evaluated.
+  const recalculated = row.recalculated === undefined ? value : num(row.recalculated);
   const testDate = day(row.testDate);
   const firstTest = day(row.firstTest);
   const reported = rows(row.reported).map((item) => ({
@@ -198,8 +223,9 @@ export function mapCovenantTest(row: Row): CovenantTest {
     numerator: num(row.numerator),
     denominator: num(row.denominator),
     stored,
+    recalculated,
     manualOverride,
-    stale: isStale(stored, value, manualOverride),
+    stale: isStale(stored, recalculated, manualOverride),
     status: covenantStatus(direction, level, value),
     cushion: covenantCushion(direction, level, value),
     house: num(row.house),

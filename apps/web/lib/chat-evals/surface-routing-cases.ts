@@ -1,0 +1,44 @@
+import type { SurfaceRoutingCase } from './surface-routing';
+
+/**
+ * The questions the surface routing eval asks, each from the home page. Records are named as
+ * they are on the hosted project's client with data (BILL_MCMahON). Change them here when the
+ * data changes; the runner resolves each name to its id and fails a case whose record is gone.
+ */
+export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
+  {
+    name: 'fund',
+    question: 'What stands out on Halyard Senior Credit Fund II right now? Any liquidity or concentration concerns?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Fund surface',
+  },
+  {
+    name: 'clo',
+    question: 'Anything worrying on Granite Peak CLO 2023-1?',
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
+    name: 'deal',
+    question: 'How is syndication going on Project Halyard? How much is still to place?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    // The deal's surface definition (DEAL_PIPELINE), as surface_definitions names it.
+    surfaceName: 'Deal record',
+  },
+  {
+    name: 'ocio',
+    question: 'Is the Commonwealth Teachers’ Retirement program on track against its mandate targets and deployment pace?',
+    recordName: 'Commonwealth Teachers\' Retirement',
+    expectSurface: true,
+    // No surface rule opens a client program on it: read_surface lists it under alsoOn.
+    surfaceName: 'Mandate Target Manager',
+  },
+  {
+    name: 'many records',
+    question: 'How many active funds do we have, by strategy?',
+    expectSurface: false,
+  },
+];

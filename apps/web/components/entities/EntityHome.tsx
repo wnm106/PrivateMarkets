@@ -160,6 +160,7 @@ export function EntityHome({
             onSelect={setSelected}
             publishAs="records"
             publishLabel="Records"
+            followable
           />
         </div>
       )}

@@ -22,8 +22,12 @@ import { registerSpecialistTools } from './tools/specialist-tools';
 import { registerComplianceTools } from './tools/compliance-tools';
 import { registerReportingTools } from './tools/reporting-tools';
 import { registerQueryTools } from './tools/query-data';
+import { registerPopulationTools } from './tools/population-tools';
 import { registerNarrativeTools } from './tools/narrative-tools';
 import { registerExternalIdTools } from './tools/external-id-tools';
+import { registerCovenantTools } from './tools/covenant-tools';
+import { registerSurfaceTools } from './tools/surface-tools';
+import { registerGuideTools } from './tools/guide-tools';
 import { SERVER_INSTRUCTIONS } from './lib/narrative-guide';
 import { ToolRegistry } from './lib/tool-registry';
 import type { ToolEffect } from './lib/types';
@@ -52,8 +56,12 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerComplianceTools(registry);
   registerReportingTools(registry);
   registerQueryTools(registry);
+  registerPopulationTools(registry);
   registerNarrativeTools(registry);
   registerExternalIdTools(registry);
+  registerCovenantTools(registry);
+  registerSurfaceTools(registry);
+  registerGuideTools(registry);
   return registry;
 }
 

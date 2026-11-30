@@ -8,7 +8,7 @@ export interface Env {
   ENVIRONMENT: string;
 }
 
-const yoga = createYoga<{ env: Env }>({
+const yoga = createYoga<{ env: Env; ctx?: { waitUntil(promise: Promise<unknown>): void } }>({
   schema,
   graphqlEndpoint: '/graphql',
   landingPage: false,
@@ -18,11 +18,13 @@ const yoga = createYoga<{ env: Env }>({
   // The same rule as the web route: resolver messages pass, the database's own text does not.
   maskedErrors: { maskError: (error: unknown, message: string) => maskGraphqlError(error, message) },
   // The caller's own JWT, so row security applies. See packages/graphql/src/request-context.ts.
-  context: ({ request, env }) =>
+  context: ({ request, env, ctx }) =>
     createRequestContext(request, {
       supabaseUrl: env.SUPABASE_URL,
       supabaseAnonKey: env.SUPABASE_ANON_KEY,
       supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+      // Work a resolver hands off runs after the response, kept alive by the Worker.
+      runAfter: ctx ? (task) => ctx.waitUntil(task()) : undefined,
     }),
 });
 

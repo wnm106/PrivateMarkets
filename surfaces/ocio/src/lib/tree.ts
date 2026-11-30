@@ -218,13 +218,22 @@ export function tagKeys(tags: Commitment['tags'], lens: Lens): string[] {
 
 export type Actuals = Record<string, { usd: number; n: number }>;
 
+/**
+ * Dollars and investments at each level. Dollars add up every line, trades included, so a sale
+ * takes its amount off. An investment is a holding still held: its lines add up to more than zero.
+ */
 export function actualMap(list: Commitment[], lens: Lens): Actuals {
   const m: Actuals = {};
+  const held = new Map<string, number>();
+  for (const c of list) held.set(c.holdingId, (held.get(c.holdingId) || 0) + c.amount);
+  const counted = new Map<string, Set<string>>();
   for (const c of list) {
     for (const k of tagKeys(c.tags, lens)) {
       const a = m[k] || (m[k] = { usd: 0, n: 0 });
       a.usd += c.amount;
-      a.n += 1;
+      const seen = counted.get(k) || new Set<string>();
+      if (!seen.has(c.holdingId) && (held.get(c.holdingId) || 0) > 0.5) { seen.add(c.holdingId); a.n += 1; }
+      counted.set(k, seen);
     }
   }
   return m;

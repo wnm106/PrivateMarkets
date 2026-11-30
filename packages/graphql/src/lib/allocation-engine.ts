@@ -6,10 +6,23 @@
  * security is capped at the lowest remaining capacity of the rules that
  * security would make worse, and securities that share a rule share that
  * rule's capacity. The residual of a capped tranche is shared again across
- * the portfolios that are still eligible and still under their capacity.
- * Sleeve amounts are filled inside the portfolio total. Manual overrides
- * lock a cell. Exclusions remove a fund and the amount moves to whoever is
- * still eligible.
+ * the portfolios that are still eligible and still under their capacity, and
+ * again until nothing is left or every portfolio is at its cap.
+ *
+ * Allocation runs at the portfolio level first, then each portfolio's amount
+ * is sub-allocated to its sleeves the same way, by sleeve available capital
+ * and sleeve caps. What a sleeve's caps leave unplaced goes back up to be
+ * shared across the other portfolios.
+ *
+ * An override is an amount a user typed. It is kept exactly and taken off the
+ * total to allocate; everyone else is reallocated. A sleeve override locks
+ * that sleeve only: its parent's amount still comes from the portfolio-level
+ * fill, and the parent's other sleeves share the residual. When a parent's
+ * sleeve overrides add up to more than its share, the parent is held at their
+ * sum and the excess comes off the other portfolios. A saved amount (saved: true) is
+ * shown as saved, but it is not an override: callers drop saved amounts to
+ * re-run. Exclusions remove a fund entirely, as if it had no capacity: its
+ * capital weights nothing and its share moves to whoever is still eligible.
  *
  * Money is in one unit throughout. Two-decimal rounding uses largest
  * remainder so sleeve amounts add up to the portfolio amount.
@@ -178,6 +191,8 @@ interface FillPool {
 interface FillInput {
   targets: number[];
   weight: number[];
+  /** Per participant and tranche, when the weight differs by tranche. */
+  weightPerTranche?: number[][];
   capTotal: number[];
   capPerTranche: number[][];
   eligible: boolean[][];
@@ -209,20 +224,21 @@ function fill(input: FillInput): FillResult {
       if (remainingTarget[tranche] < 1e-7) continue;
       const participants: number[] = [];
       let weight = 0;
+      const weightOf = (index: number) => input.weightPerTranche?.[index]?.[tranche] ?? input.weight[index];
       for (let index = 0; index < count; index += 1) {
         if (
           input.eligible[index][tranche]
           && remainingCap[index] > 1e-7
           && remainingPerTranche[index][tranche] > 1e-7
-          && input.weight[index] > 0
+          && weightOf(index) > 0
         ) {
           participants.push(index);
-          weight += input.weight[index];
+          weight += weightOf(index);
         }
       }
       if (!participants.length) continue;
       for (const index of participants) {
-        let amount = remainingTarget[tranche] * input.weight[index] / weight;
+        let amount = remainingTarget[tranche] * weightOf(index) / weight;
         if (amount > remainingPerTranche[index][tranche]) {
           amount = remainingPerTranche[index][tranche];
           flagPerTranche[index][tranche] = true;
@@ -462,7 +478,10 @@ function compute(request: AllocationRequest, adjustments: AllocationAdjustment[]
     return { value: Math.max(0, tightest.value), why: tightest.why };
   };
 
-  const totalAvailable = sum(portfolios.map(portfolioAvailable));
+  // An excluded sub-portfolio is ignored completely: its capital neither weights nor sizes its parent.
+  const activeAvailable = (portfolio: AllocationPortfolio) => sum(portfolio.sleeves
+    .filter((sleeve) => sleeve.id === portfolio.id || !exclusion(sleeve.id, '*'))
+    .map(sleeveAvailable));
   const locks = portfolios.map(() => tranches.map(() => null as number | null));
   portfolios.forEach((portfolio, portfolioIndex) => {
     tranches.forEach((tranche, trancheIndex) => {
@@ -470,12 +489,35 @@ function compute(request: AllocationRequest, adjustments: AllocationAdjustment[]
       if (cell && portfolioEligible(portfolio, trancheIndex) && cell.amount != null) locks[portfolioIndex][trancheIndex] = cell.amount;
     });
   });
+  // A sub-portfolio override locks that sub-portfolio's amount, not its parent's. The parent's
+  // amount comes from the portfolio-level fill as if nothing were typed below it, and its other
+  // sub-portfolios share the residual. Only when the overrides add up to more than that share
+  // is the parent held at their sum (a floor), and the excess comes off the other portfolios.
+  const childOverride = (portfolio: AllocationPortfolio, sleeve: AllocationSleeve, trancheIndex: number): number | null => {
+    if (sleeve.id === portfolio.id) return null;
+    const cell = override(sleeve.id, tranches[trancheIndex].id);
+    return cell && cell.amount != null && sleeveEligible(portfolio, sleeve, trancheIndex) ? cell.amount : null;
+  };
+  const childLocked = portfolios.map((portfolio) => tranches.map((_, trancheIndex) => (
+    sum(portfolio.sleeves.map((sleeve) => childOverride(portfolio, sleeve, trancheIndex) ?? 0))
+  )));
+  const floored = portfolios.map(() => tranches.map(() => false));
+  // A portfolio is weighted by the capital of the sub-portfolios that may take each tranche:
+  // an excluded or ineligible sub-portfolio adds nothing to its share. An overridden one still counts.
+  const eligibleWeight = portfolios.map((portfolio) => tranches.map((_, trancheIndex) => sum(portfolio.sleeves
+    .filter((sleeve) => sleeveEligible(portfolio, sleeve, trancheIndex))
+    .map((sleeve) => Math.max(0, sleeveAvailable(sleeve))))));
+  /** What a portfolio holds of a tranche outside the fill: its override, or its children's when they floor it. */
+  const committed = (portfolioIndex: number, trancheIndex: number) => (
+    locks[portfolioIndex][trancheIndex]
+    ?? (floored[portfolioIndex][trancheIndex] ? childLocked[portfolioIndex][trancheIndex] : 0)
+  );
 
   const unfundedSize = sum(tranches.filter((tranche) => tranche.unfunded).map((tranche) => tranche.size)) || 1;
   const trancheIds = tranches.map((tranche) => tranche.id);
   const compliance = portfolios.some((portfolio) => Array.isArray(portfolio.capacityPools));
   const compliancePlan = compliance
-    ? portfolios.map((portfolio) => resolveComplianceCaps(portfolio.capacityPools ?? [], trancheIds, portfolioAvailable(portfolio)))
+    ? portfolios.map((portfolio) => resolveComplianceCaps(portfolio.capacityPools ?? [], trancheIds, activeAvailable(portfolio)))
     : null;
   const sleevePlan = compliance
     ? portfolios.map((portfolio) => portfolio.sleeves.map((sleeve) => resolveComplianceCaps(
@@ -499,61 +541,55 @@ function compute(request: AllocationRequest, adjustments: AllocationAdjustment[]
   let sleeveFills: Array<FillResult & { locks: Array<Array<number | null>> }> = [];
   let portfolioAmounts: number[][] = [];
 
-  for (let pass = 0; pass < 12; pass += 1) {
-    const lockedByTranche = tranches.map((_, trancheIndex) => sum(portfolios.map((_, portfolioIndex) => locks[portfolioIndex][trancheIndex] || 0)));
-    const lockedByPortfolio = portfolios.map((_, portfolioIndex) => sum(tranches.map((_, trancheIndex) => locks[portfolioIndex][trancheIndex] || 0)));
+  // Each raise to a floor costs a pass, so the limit leaves room for every cell to be raised once.
+  for (let pass = 0; pass < 12 + portfolios.length * tranches.length; pass += 1) {
+    const committedByPortfolio = portfolios.map((_, portfolioIndex) => tranches.map((_, trancheIndex) => committed(portfolioIndex, trancheIndex)));
+    const lockedByTranche = tranches.map((_, trancheIndex) => sum(committedByPortfolio.map((row) => row[trancheIndex])));
+    const lockedByPortfolio = committedByPortfolio.map((row) => sum(row));
     portfolioFill = fill({
       targets: targets.map((target, trancheIndex) => Math.max(0, target - lockedByTranche[trancheIndex])),
-      weight: portfolios.map(portfolioAvailable),
+      weight: portfolios.map(activeAvailable),
+      weightPerTranche: eligibleWeight,
       capTotal: portfolios.map((portfolio, portfolioIndex) => Math.max(0, (
         compliancePlan ? compliancePlan[portfolioIndex].capTotal : portfolioCap(portfolio).value
       ) - lockedByPortfolio[portfolioIndex])),
       capPerTranche,
-      pools: compliancePlan?.map((plan, portfolioIndex) => poolsAfterLocks(plan.pools, locks[portfolioIndex])),
+      pools: compliancePlan?.map((plan, portfolioIndex) => poolsAfterLocks(plan.pools, committedByPortfolio[portfolioIndex])),
       capWhy,
       eligible: portfolios.map((portfolio, portfolioIndex) => tranches.map((_, trancheIndex) => (
-        portfolioEligible(portfolio, trancheIndex) && locks[portfolioIndex][trancheIndex] === null
+        portfolioEligible(portfolio, trancheIndex)
+        && locks[portfolioIndex][trancheIndex] === null
+        && !floored[portfolioIndex][trancheIndex]
       ))),
     });
+    // A share smaller than the sub-portfolio overrides under it is raised to their sum, and the fill runs again.
+    let raised = false;
+    portfolios.forEach((_, portfolioIndex) => tranches.forEach((_, trancheIndex) => {
+      if (locks[portfolioIndex][trancheIndex] !== null || floored[portfolioIndex][trancheIndex]) return;
+      if (childLocked[portfolioIndex][trancheIndex] > portfolioFill!.alloc[portfolioIndex][trancheIndex] + 1e-6) {
+        floored[portfolioIndex][trancheIndex] = true;
+        raised = true;
+      }
+    }));
+    if (raised) continue;
     portfolioAmounts = portfolios.map((portfolio, portfolioIndex) => tranches.map((_, trancheIndex) => (
-      locks[portfolioIndex][trancheIndex] !== null ? locks[portfolioIndex][trancheIndex] as number : portfolioFill!.alloc[portfolioIndex][trancheIndex]
+      locks[portfolioIndex][trancheIndex] !== null
+        ? locks[portfolioIndex][trancheIndex] as number
+        : floored[portfolioIndex][trancheIndex]
+          ? childLocked[portfolioIndex][trancheIndex]
+          : portfolioFill!.alloc[portfolioIndex][trancheIndex]
     )));
 
     sleeveFills = portfolios.map((portfolio, portfolioIndex) => {
+      // Overridden children keep the amount that was typed, never scaled. When they miss a
+      // parent override, the gap is reported on the parent instead of being scaled away.
       const sleeveLocks = portfolio.sleeves.map((sleeve) => tranches.map((tranche, trancheIndex) => {
-        const cell = override(sleeve.id, tranche.id);
-        return cell && sleeveEligible(portfolio, sleeve, trancheIndex) && cell.amount != null ? cell.amount : null;
+        if (sleeve.id === portfolio.id) {
+          const cell = override(sleeve.id, tranche.id);
+          return cell && sleeveEligible(portfolio, sleeve, trancheIndex) && cell.amount != null ? cell.amount : null;
+        }
+        return childOverride(portfolio, sleeve, trancheIndex);
       }));
-      tranches.forEach((_, trancheIndex) => {
-        const eligibleIndexes = portfolio.sleeves
-          .map((sleeve, sleeveIndex) => sleeveIndex)
-          .filter((sleeveIndex) => sleeveEligible(portfolio, portfolio.sleeves[sleeveIndex], trancheIndex));
-        const allLocked = eligibleIndexes.length > 0
-          && eligibleIndexes.every((sleeveIndex) => sleeveLocks[sleeveIndex][trancheIndex] !== null);
-        const locked = sum(sleeveLocks.map((row) => row[trancheIndex] || 0));
-        // Overridden children keep the amount that was typed. When every child is
-        // overridden, a gap against the parent is reported instead of being scaled away.
-        if (!allLocked && locked > portfolioAmounts[portfolioIndex][trancheIndex] + 1e-9 && locked > 0) {
-          const scale = portfolioAmounts[portfolioIndex][trancheIndex] / locked;
-          sleeveLocks.forEach((row) => {
-            if (row[trancheIndex] !== null) row[trancheIndex] = (row[trancheIndex] as number) * scale;
-          });
-        }
-      });
-      tranches.forEach((tranche, trancheIndex) => {
-        if (locks[portfolioIndex][trancheIndex] === null) return;
-        const locked = sum(sleeveLocks.map((row) => row[trancheIndex] || 0));
-        const remainder = Math.max(0, portfolioAmounts[portfolioIndex][trancheIndex] - locked);
-        const open = portfolio.sleeves
-          .map((sleeve, sleeveIndex) => sleeveIndex)
-          .filter((sleeveIndex) => sleeveEligible(portfolio, portfolio.sleeves[sleeveIndex], trancheIndex) && sleeveLocks[sleeveIndex][trancheIndex] === null);
-        const weight = sum(open.map((sleeveIndex) => sleeveAvailable(portfolio.sleeves[sleeveIndex])));
-        if (weight > 0) {
-          open.forEach((sleeveIndex) => {
-            sleeveLocks[sleeveIndex][trancheIndex] = remainder * sleeveAvailable(portfolio.sleeves[sleeveIndex]) / weight;
-          });
-        }
-      });
       const lockedByTranche = tranches.map((_, trancheIndex) => sum(sleeveLocks.map((row) => row[trancheIndex] || 0)));
       const lockedBySleeve = sleeveLocks.map((row) => sum(row.map((value) => value || 0)));
       const sleeveCaps = sleevePlan?.[portfolioIndex];
@@ -570,6 +606,23 @@ function compute(request: AllocationRequest, adjustments: AllocationAdjustment[]
         eligible: portfolio.sleeves.map((sleeve, sleeveIndex) => tranches.map((_, trancheIndex) => (
           sleeveEligible(portfolio, sleeve, trancheIndex) && sleeveLocks[sleeveIndex][trancheIndex] === null
         ))),
+      });
+      // A parent override is placed in full. What its children's caps cannot take is shared
+      // across the children not overridden, by available capital, and the score shows the breach.
+      tranches.forEach((_, trancheIndex) => {
+        if (locks[portfolioIndex][trancheIndex] === null) return;
+        const leftover = result.left[trancheIndex];
+        if (leftover <= 1e-6) return;
+        const open = portfolio.sleeves
+          .map((sleeve, sleeveIndex) => sleeveIndex)
+          .filter((sleeveIndex) => sleeveEligible(portfolio, portfolio.sleeves[sleeveIndex], trancheIndex) && sleeveLocks[sleeveIndex][trancheIndex] === null);
+        const weight = sum(open.map((sleeveIndex) => Math.max(0, sleeveAvailable(portfolio.sleeves[sleeveIndex]))));
+        if (!open.length) return;
+        open.forEach((sleeveIndex) => {
+          const share = weight > 0 ? Math.max(0, sleeveAvailable(portfolio.sleeves[sleeveIndex])) / weight : 1 / open.length;
+          result.alloc[sleeveIndex][trancheIndex] += leftover * share;
+        });
+        result.left[trancheIndex] = 0;
       });
       return { ...result, locks: sleeveLocks };
     });
@@ -679,24 +732,17 @@ function compute(request: AllocationRequest, adjustments: AllocationAdjustment[]
         row[trancheIndex] = row[trancheIndex] / 100;
       });
     });
-    const amounts = tranches.map((_, trancheIndex) => {
-      const sleeveSum = sum(sleeveAmounts.map((row) => row[trancheIndex]));
-      const eligibleIndexes = portfolio.sleeves
-        .map((sleeve, sleeveIndex) => sleeveIndex)
-        .filter((sleeveIndex) => sleeveEligible(portfolio, portfolio.sleeves[sleeveIndex], trancheIndex));
-      const allLocked = eligibleIndexes.length > 0
-        && eligibleIndexes.every((sleeveIndex) => sleeveFills[portfolioIndex].locks[sleeveIndex][trancheIndex] !== null);
-      return allLocked ? portfolioAmounts[portfolioIndex][trancheIndex] : sleeveSum;
-    });
-    const imbalance = tranches.map((_, trancheIndex) => {
-      const sleeveSum = sum(sleeveAmounts.map((row) => row[trancheIndex]));
-      const eligibleIndexes = portfolio.sleeves
-        .map((sleeve, sleeveIndex) => sleeveIndex)
-        .filter((sleeveIndex) => sleeveEligible(portfolio, portfolio.sleeves[sleeveIndex], trancheIndex));
-      const allLocked = eligibleIndexes.length > 0
-        && eligibleIndexes.every((sleeveIndex) => sleeveFills[portfolioIndex].locks[sleeveIndex][trancheIndex] !== null);
-      return allLocked && Math.abs(sleeveSum - portfolioAmounts[portfolioIndex][trancheIndex]) > 0.01;
-    });
+    // An overridden parent shows the amount typed; any other parent is the sum of its children.
+    const parentLocked = (trancheIndex: number) => locks[portfolioIndex][trancheIndex] !== null;
+    const amounts = tranches.map((_, trancheIndex) => (
+      parentLocked(trancheIndex)
+        ? portfolioAmounts[portfolioIndex][trancheIndex]
+        : sum(sleeveAmounts.map((row) => row[trancheIndex]))
+    ));
+    const imbalance = tranches.map((_, trancheIndex) => (
+      parentLocked(trancheIndex)
+      && Math.abs(sum(sleeveAmounts.map((row) => row[trancheIndex])) - portfolioAmounts[portfolioIndex][trancheIndex]) > 0.01
+    ));
     const eligible = tranches.map((_, trancheIndex) => portfolioEligible(portfolio, trancheIndex));
     const cap = portfolioCap(portfolio);
     rows.set(portfolio.id, {

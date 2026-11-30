@@ -9,7 +9,7 @@ A data quality rule says when a record fails: an expression that is TRUE for a f
 
 A client makes its own rules for attributes of its own schema, which no shared rule knows about, and for a tolerance that differs from everyone else's. To loosen or tighten a shared rule for itself, a client switches the shared rule off for its own records, with a reason, and makes its own version.
 
-The tables and functions are in `supabase/migrations/20261129160000_client_dq_rules.sql`.
+The tables and functions are in `supabase/migrations/20261129220000_client_dq_rules.sql`.
 
 ## Codes
 

@@ -8,4 +8,15 @@ export const manifest: SurfaceManifest = {
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
   domains: ['DEAL'],
+  guide: {
+    summary: "Where every deal sits in its life cycle, across strategies: its stage, size, our target hold, what is allocated and when it is due to close.",
+    tasks: [
+      { title: "Open a deal", steps: ["Choose the deal to open its allocation and its other tabs."] },
+      { title: "Focus on what needs attention", steps: ["Filter by stage, or to Needs attention, and use Group by.", "Switch between List and Timeline. Expand all and Collapse all open or close the groups."] },
+    ],
+    terms: [
+      { term: "Our target hold", meaning: "How much of the facility we mean to keep across our funds." },
+      { term: "Allocated", meaning: "How much of the hold is placed in our funds so far." },
+    ],
+  },
 };

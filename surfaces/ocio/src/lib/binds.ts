@@ -4,7 +4,7 @@ import type { Band, Commitment, Deal, Fund, Lens, TargetScope } from './types';
 import { targetKey } from './types';
 import type { Measure } from './format';
 import type { Suf, TreeNode } from './tree';
-import { ATTR, TARGET, TARGET_ATTR } from './data';
+import { ATTEST, ATTR, TARGET, TARGET_ATTR, type AttestKey } from './data';
 
 const onFund = (f: Pick<Fund, 'id' | 'name'>, code: string, name: string): BindTarget => ({ entityId: f.id, entityName: f.name, domainCode: 'FUND', code, name });
 
@@ -66,9 +66,17 @@ export const commitmentBind = {
   date: (c: Commitment) => onPosition(c, ATTR.tradeDate, 'Commit date'),
   allocationYear: (c: Commitment) => onPosition(c, ATTR.allocationYear, 'Allocation tranche'),
   currency: (c: Commitment) => onPosition(c, 'POSITION_CURRENCY', 'Commitment currency'),
-  contractual: (c: Commitment) => onPosition(c, 'OCIO_CONTRACTUAL_REVIEW', 'Contractual review'),
-  esg: (c: Commitment) => onPosition(c, 'OCIO_ESG_REVIEW', 'ESG questionnaire'),
-  strategyReview: (c: Commitment) => onPosition(c, 'OCIO_STRATEGY_REVIEW', 'Strategy questionnaire'),
+  contractual: (c: Commitment) => attestBind.position(c, 'contractual'),
+  esg: (c: Commitment) => attestBind.position(c, 'esg'),
+  strategyReview: (c: Commitment) => attestBind.position(c, 'strategyReview'),
+};
+
+const attestDef = (key: AttestKey) => ATTEST.find((a) => a.key === key)!;
+
+/** One attestation: on the booked position, or on the pending funding plan. */
+export const attestBind = {
+  position: (c: Pick<Commitment, 'id' | 'name'>, key: AttestKey): BindTarget => onPosition(c, attestDef(key).position, attestDef(key).label),
+  plan: (p: { id: string; name: string }, key: AttestKey): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: attestDef(key).plan, name: attestDef(key).label }),
 };
 
 /** Classification and security-master fields live on the underlying investment. */
@@ -110,4 +118,6 @@ export const planBind = {
   amount: (p: { id: string; name: string }): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: ATTR.planAmount, name: 'Allocation amount' }),
   ratio: (p: { id: string; name: string }): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: ATTR.planRatio, name: 'Sharing ratio' }),
   status: (p: { id: string; name: string }): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: ATTR.planStatus, name: 'Funding status' }),
+  tradeDate: (p: { id: string; name: string }): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: ATTR.planTradeDate, name: 'Trade date' }),
+  direction: (p: { id: string; name: string }): BindTarget => ({ entityId: p.id, entityName: p.name, domainCode: 'DEAL_FUNDING_PLAN', code: ATTR.planDirection, name: 'Trade direction' }),
 };

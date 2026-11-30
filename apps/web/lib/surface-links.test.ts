@@ -8,12 +8,14 @@ const deal: SurfaceManifest = {
   title: 'Deal Pipeline',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
+  guide: { summary: 'Test surface.', tasks: [] },
 };
 const fund: SurfaceManifest = {
   code: 'fund-index',
   title: 'Fund surface',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
+  guide: { summary: 'Test surface.', tasks: [] },
   clients: ['ACME'],
 };
 
@@ -40,9 +42,17 @@ describe('surface nav links', () => {
     assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
   });
 
-  it('shows every surface to a tenant admin', () => {
-    const links = surfaceNavLinks([deal, fund], { clientCode: null, permissions: [], isTenantAdmin: true });
-    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline', 'fund-index']);
+  it('hides a surface limited to another client from a tenant admin', () => {
+    const links = surfaceNavLinks([deal, fund], { clientCode: 'OTHER', permissions: [], isTenantAdmin: true });
+    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
+    const noClient = surfaceNavLinks([deal, fund], { clientCode: null, permissions: [], isTenantAdmin: true });
+    assert.deepEqual(noClient.map((link) => link.code), ['deal-pipeline']);
+  });
+
+  it('leaves out a surface that is not listed', () => {
+    const unlisted: SurfaceManifest = { ...deal, code: 'clo', title: 'CLO Manager', listed: false };
+    const links = surfaceNavLinks([deal, unlisted], { clientCode: 'ACME', permissions: [] });
+    assert.deepEqual(links.map((link) => link.code), ['deal-pipeline']);
   });
 
   it('takes replaced pages out of tools', () => {

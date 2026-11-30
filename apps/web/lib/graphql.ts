@@ -225,6 +225,27 @@ export const SUBMIT_MANUAL_OVERRIDE_MUTATION = `
   }
 `;
 
+export const RESOLVE_CONSENSUS_MUTATION = `
+  mutation ResolveConsensus($input: ResolveConsensusInput!) {
+    resolveConsensus(input: $input) {
+      success
+      resolutionId
+      acceptedCount
+      errors { field message code }
+    }
+  }
+`;
+
+export const REOPEN_CONSENSUS_MUTATION = `
+  mutation ReopenConsensus($input: ReopenConsensusInput!) {
+    reopenConsensus(input: $input) {
+      success
+      reopenedCount
+      errors { field message code }
+    }
+  }
+`;
+
 export const CLEAR_MANUAL_OVERRIDE_MUTATION = `
   mutation ClearManualOverride($input: ClearManualOverrideInput!) {
     clearManualOverride(input: $input) {
@@ -302,6 +323,7 @@ export const ATTRIBUTE_REGISTER_QUERY = `
       isVisible
       catalogIsVisible
       hiddenForClient
+      catalogName
       isDerived
       derivationFormula
       isTimeVarying
@@ -803,6 +825,8 @@ export const DOMAIN_CATALOG_QUERY = `
       catalogName
       description
       isActive
+      catalogIsActive
+      hiddenForClient
       clientId
       clientName
       isCore
@@ -1725,8 +1749,8 @@ export const TRIGGER_DATA_LOADER_MUTATION = `
 `;
 
 export const STALE_ATTRIBUTES_QUERY = `
-  query StaleAttributes($domainCode: String, $olderThanDays: Int, $asOfDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    staleAttributes(domainCode: $domainCode, olderThanDays: $olderThanDays, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query StaleAttributes($domainCode: String, $olderThanDays: Int, $asOfDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    staleAttributes(domainCode: $domainCode, olderThanDays: $olderThanDays, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       olderThanDays
       asOfDate
       count
@@ -1769,8 +1793,8 @@ export const DQ_RECORD_SCORE_QUERY = `
 // Counts and failing records load first. The per-record list is added only when the Entity view asks for it,
 // and the records behind a required attribute are fetched when its row is opened.
 const dataQualityDashboardQuery = (entityRows: string) => `
-  query DataQualityDashboard($domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    dataQualityDashboard(domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query DataQualityDashboard($domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    dataQualityDashboard(domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       fromDate
       toDate
       domains
@@ -1811,6 +1835,10 @@ const dataQualityDashboardQuery = (entityRows: string) => `
         sourceCode
         sourceName
         value
+        resolvedAt
+        resolvedValue
+        resolutionNote
+        newSinceResolved
       }
       summary {
         entityCount
@@ -1931,8 +1959,8 @@ export const DATA_QUALITY_DASHBOARD_QUERY = dataQualityDashboardQuery('');
 export const DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY = dataQualityDashboardQuery(DATA_QUALITY_ENTITY_ROWS);
 
 export const DQ_AVAILABILITY_DETAIL_QUERY = `
-  query DQAvailabilityDetail($attributeCode: String!, $domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID) {
-    dqAvailabilityDetail(attributeCode: $attributeCode, domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId) {
+  query DQAvailabilityDetail($attributeCode: String!, $domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    dqAvailabilityDetail(attributeCode: $attributeCode, domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
       missingEntities { id entityCode entityName domainCode }
       resolvedEntities { id entityCode entityName domainCode previousValue currentValue }
       introducedEntities { id entityCode entityName domainCode previousValue currentValue }
@@ -2527,6 +2555,26 @@ export const COMPLIANCE_RESULT_CONTRIBUTORS_QUERY = `
   }
 `;
 
+export const COMPLIANCE_RESULT_EXPLANATION_QUERY = `
+  query ComplianceResultExplanation($resultId: ID!) {
+    complianceResultExplanation(resultId: $resultId)
+  }
+`;
+
+export const COMPLIANCE_RESULT_LINE_RECORDS_QUERY = `
+  query ComplianceResultLineRecords($resultId: ID!, $side: String!, $lineOrder: Int!) {
+    complianceResultLineRecords(resultId: $resultId, side: $side, lineOrder: $lineOrder) {
+      total
+      contributionTotal
+      rows {
+        entityId entityCode entityName domainCode
+        subjectId subjectCode subjectName subjectDomainCode
+        attributeCode value weight contribution sharePercent
+      }
+    }
+  }
+`;
+
 export const COMPLIANCE_EVALUATION_RUNS_QUERY = `
   query ComplianceEvaluationRuns($ruleId: ID, $first: Int) {
     complianceEvaluationRuns(ruleId: $ruleId, first: $first) {
@@ -2554,6 +2602,8 @@ export const ME_QUERY = `
       id
       email
       displayName
+      chatVoice
+      chatInstructions
       isTenantAdmin
       canAccessAdmin
       canManageEntityAccess
@@ -2604,77 +2654,116 @@ export const CLIENT_MODULE_CATALOG_QUERY = `
   }
 `;
 
-const CLIENT_CATALOG_SETTINGS_FIELDS = `
-  clientId
-  clientName
-  canEdit
+const CLIENT_CATALOG_TYPE_FIELDS = `
   domainCode
   catalogName
   displayName
-  recordCount
-  aliases {
-    id
-    label
-    shared
-  }
+  hidden
+  catalogIsActive
+  clientOwned
+  inModules
+  groupCode
+  groupName
+  groupOrder
+  displayOrder
+  parentDomainCode
+  fieldCount
+  hiddenFieldCount
+  renamedFieldCount
+  fieldsLoaded
+  aliases { id label shared }
+  sections { sectionName displayOrder }
   fields {
     attributeId
     attributeCode
-    attributeName
-    displaySection
+    catalogName
+    displayName
+    sectionName
+    sortOrder
     isRequired
     isDerived
     catalogIsVisible
     hidden
-    recordsWithValue
   }
 `;
 
-// What the client this session is working in calls an entity type, and the fields it hides.
-export const CLIENT_CATALOG_SETTINGS_QUERY = `
-  query ClientCatalogSettings($domainCode: String!) {
+// One client's entity types, without each type's fields. Open a type with CLIENT_CATALOG_TYPE_QUERY.
+export const CLIENT_CATALOG_TREE_QUERY = `
+  query ClientCatalogTree($clientId: ID!) {
+    clientCatalogTree(clientId: $clientId) {
+      clientId
+      clientName
+      canEdit
+      sessionClient
+      types { ${CLIENT_CATALOG_TYPE_FIELDS} }
+    }
+  }
+`;
+
+export const CLIENT_CATALOG_TYPE_QUERY = `
+  query ClientCatalogType($clientId: ID!, $domainCode: String!) {
+    clientCatalogType(clientId: $clientId, domainCode: $domainCode) { ${CLIENT_CATALOG_TYPE_FIELDS} }
+  }
+`;
+
+// How many records of one entity type hold a value in each field, for the client the session is working in.
+export const CLIENT_FIELD_USAGE_QUERY = `
+  query ClientFieldUsage($domainCode: String!) {
     clientCatalogSettings(domainCode: $domainCode) {
-      ${CLIENT_CATALOG_SETTINGS_FIELDS}
+      recordCount
+      fields { attributeId recordsWithValue }
     }
   }
 `;
 
-export const SET_CLIENT_ENTITY_TYPE_NAME_MUTATION = `
-  mutation SetClientEntityTypeName($domainCode: String!, $displayName: String) {
-    setClientEntityTypeName(domainCode: $domainCode, displayName: $displayName) {
-      success
-      errors { field message code }
-      settings { ${CLIENT_CATALOG_SETTINGS_FIELDS} }
-    }
+export const SESSION_CATALOG_CLIENT_QUERY = `
+  query SessionCatalogClient {
+    sessionCatalogClient { clientId clientName canEdit }
+  }
+`;
+
+const CLIENT_CATALOG_TYPE_RESULT = `
+  success
+  errors { field message code }
+  type { ${CLIENT_CATALOG_TYPE_FIELDS} }
+`;
+
+export const SET_CLIENT_TYPE_HIDDEN_MUTATION = `
+  mutation SetClientTypeHidden($clientId: ID!, $domainCode: String!, $hidden: Boolean!) {
+    setClientTypeHidden(clientId: $clientId, domainCode: $domainCode, hidden: $hidden) { ${CLIENT_CATALOG_TYPE_RESULT} }
   }
 `;
 
 export const SET_CLIENT_FIELDS_HIDDEN_MUTATION = `
-  mutation SetClientFieldsHidden($domainCode: String!, $attributeIds: [ID!]!, $hidden: Boolean!) {
-    setClientFieldsHidden(domainCode: $domainCode, attributeIds: $attributeIds, hidden: $hidden) {
-      success
-      errors { field message code }
-      settings { ${CLIENT_CATALOG_SETTINGS_FIELDS} }
-    }
+  mutation SetClientFieldsHidden($clientId: ID!, $domainCode: String!, $attributeIds: [ID!]!, $hidden: Boolean!) {
+    setClientFieldsHidden(clientId: $clientId, domainCode: $domainCode, attributeIds: $attributeIds, hidden: $hidden) { ${CLIENT_CATALOG_TYPE_RESULT} }
   }
 `;
 
-export const ADD_CLIENT_ENTITY_TYPE_ALIAS_MUTATION = `
-  mutation AddClientEntityTypeAlias($domainCode: String!, $label: String!) {
-    addClientEntityTypeAlias(domainCode: $domainCode, label: $label) {
-      success
-      errors { field message code }
-      settings { ${CLIENT_CATALOG_SETTINGS_FIELDS} }
-    }
+export const SET_CLIENT_TYPE_NAME_MUTATION = `
+  mutation SetClientTypeName($clientId: ID!, $domainCode: String!, $displayName: String) {
+    setClientTypeName(clientId: $clientId, domainCode: $domainCode, displayName: $displayName) { ${CLIENT_CATALOG_TYPE_RESULT} }
   }
 `;
 
-export const REMOVE_CLIENT_ENTITY_TYPE_ALIAS_MUTATION = `
-  mutation RemoveClientEntityTypeAlias($domainCode: String!, $aliasId: ID!) {
-    removeClientEntityTypeAlias(domainCode: $domainCode, aliasId: $aliasId) {
+export const ADD_CLIENT_TYPE_WORD_MUTATION = `
+  mutation AddClientTypeWord($clientId: ID!, $domainCode: String!, $label: String!) {
+    addClientTypeWord(clientId: $clientId, domainCode: $domainCode, label: $label) { ${CLIENT_CATALOG_TYPE_RESULT} }
+  }
+`;
+
+export const REMOVE_CLIENT_TYPE_WORD_MUTATION = `
+  mutation RemoveClientTypeWord($clientId: ID!, $domainCode: String!, $aliasId: ID!) {
+    removeClientTypeWord(clientId: $clientId, domainCode: $domainCode, aliasId: $aliasId) { ${CLIENT_CATALOG_TYPE_RESULT} }
+  }
+`;
+
+// What the client the session is working in calls one field. A blank name clears it.
+export const SET_CLIENT_FIELD_NAME_MUTATION = `
+  mutation SetClientFieldName($attributeId: ID!, $displayName: String) {
+    setClientFieldName(attributeId: $attributeId, displayName: $displayName) {
       success
       errors { field message code }
-      settings { ${CLIENT_CATALOG_SETTINGS_FIELDS} }
     }
   }
 `;
@@ -2904,6 +2993,12 @@ export const STOP_IMPERSONATION_MUTATION = `
   }
 `;
 
+export const RESUME_LAST_CLIENT_MUTATION = `
+  mutation ResumeLastClient {
+    resumeLastClient { success resumed clientId errors { field message code } }
+  }
+`;
+
 export const UPDATE_PROFILE_MUTATION = `
   mutation UpdateProfile($input: UpdateProfileInput!) {
     updateProfile(input: $input) {
@@ -2912,6 +3007,8 @@ export const UPDATE_PROFILE_MUTATION = `
         id
         email
         displayName
+        chatVoice
+        chatInstructions
         isTenantAdmin
       }
       errors { field message code }

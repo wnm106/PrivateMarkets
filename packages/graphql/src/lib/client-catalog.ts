@@ -1,11 +1,11 @@
 /**
- * What one client calls an entity type, and which shared fields it hides.
+ * What one client calls an entity type and a field, and what it turns off.
  *
- * The database decides both (supabase/migrations/20261124120000): the public
- * views give the session its client's names and hidden fields, and
- * `client_catalog_settings`, `set_client_domain_label` and
- * `set_client_attributes_hidden` read and change them. This module only shapes
- * what the settings screen shows.
+ * The database decides all of it (supabase/migrations/20261124120000, ...130000
+ * and ...140000): the public views give a session its client's names, hidden
+ * fields and turned-off entity types, `client_catalog_tree` reads one client's
+ * settings as a tree, and the `client_set_*` functions change them. This module
+ * only shapes what the screens show.
  */
 import type { GridRequest } from './data-query-engine';
 
@@ -53,6 +53,12 @@ export interface ClientCatalogField {
 /** How many fields one grid request counts. Each is a column of the pivot. */
 export const USAGE_BATCH = 100;
 
+function aliasRows(value: unknown): ClientCatalogRow['aliases'] {
+  return (Array.isArray(value) ? value : [])
+    .filter((alias: any) => alias?.id && alias?.label)
+    .map((alias: any) => ({ id: String(alias.id), label: String(alias.label), client: alias.client === true }));
+}
+
 export function parseSettingsRow(value: unknown): ClientCatalogRow {
   const row = (typeof value === 'string' ? JSON.parse(value) : value) as Partial<ClientCatalogRow> | null;
   if (!row || typeof row !== 'object' || !row.domain_code) {
@@ -65,9 +71,7 @@ export function parseSettingsRow(value: unknown): ClientCatalogRow {
     catalog_name: String(row.catalog_name ?? row.domain_code),
     display_name: row.display_name ? String(row.display_name) : null,
     hidden_attribute_ids: Array.isArray(row.hidden_attribute_ids) ? row.hidden_attribute_ids.map(String) : [],
-    aliases: (Array.isArray(row.aliases) ? row.aliases : [])
-      .filter((alias: any) => alias?.id && alias?.label)
-      .map((alias: any) => ({ id: String(alias.id), label: String(alias.label), client: alias.client === true })),
+    aliases: aliasRows(row.aliases),
   };
 }
 
@@ -104,8 +108,8 @@ export function usageCounts(rows: ReadonlyArray<Record<string, unknown> | null |
 }
 
 /**
- * The fields of one entity type as the settings screen lists them: by section,
- * then by name. `usage` is null when the counts could not be read.
+ * The fields of one entity type with how many records hold a value: by
+ * section, then by name. `usage` is null when the counts could not be read.
  */
 export function shapeFields(
   attributes: ReadonlyArray<Record<string, any>>,
@@ -127,6 +131,114 @@ export function shapeFields(
     }))
     .sort((a, b) =>
       a.displaySection.localeCompare(b.displaySection) || a.attributeName.localeCompare(b.attributeName));
+}
+
+// ---------------------------------------------------------------------------
+// One client's catalog as a tree
+// ---------------------------------------------------------------------------
+
+export interface ClientCatalogTreeField {
+  attributeId: string;
+  attributeCode: string;
+  catalogName: string;
+  /** What the client calls the field, when it has its own name. */
+  displayName: string | null;
+  sectionName: string;
+  sortOrder: number;
+  isRequired: boolean;
+  isDerived: boolean;
+  catalogIsVisible: boolean;
+  hidden: boolean;
+}
+
+export interface ClientCatalogTreeType {
+  domainCode: string;
+  catalogName: string;
+  displayName: string | null;
+  /** The client turned the whole type off. */
+  hidden: boolean;
+  catalogIsActive: boolean;
+  clientOwned: boolean;
+  /** False when a curated client's modules do not include the type. */
+  inModules: boolean;
+  groupCode: string | null;
+  groupName: string | null;
+  groupOrder: number;
+  displayOrder: number;
+  parentDomainCode: string | null;
+  fieldCount: number;
+  hiddenFieldCount: number;
+  renamedFieldCount: number;
+  /** False in the whole-tree list, which leaves sections and fields out. */
+  fieldsLoaded: boolean;
+  aliases: ClientTypeAlias[];
+  sections: Array<{ sectionName: string; displayOrder: number }>;
+  fields: ClientCatalogTreeField[];
+}
+
+export interface ClientCatalogTreeRow {
+  clientId: string;
+  canEdit: boolean;
+  sessionClient: boolean;
+  types: ClientCatalogTreeType[];
+}
+
+function int(value: unknown): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.trunc(number) : 0;
+}
+
+export function shapeTreeType(row: Record<string, any>): ClientCatalogTreeType {
+  return {
+    domainCode: String(row.domain_code),
+    catalogName: String(row.catalog_name ?? row.domain_code),
+    displayName: row.display_name ? String(row.display_name) : null,
+    hidden: row.hidden === true,
+    catalogIsActive: row.catalog_is_active !== false,
+    clientOwned: row.client_owned === true,
+    inModules: row.in_modules !== false,
+    groupCode: row.group_code ? String(row.group_code) : null,
+    groupName: row.group_name ? String(row.group_name) : null,
+    groupOrder: int(row.group_order),
+    displayOrder: int(row.display_order),
+    parentDomainCode: row.parent_domain_code ? String(row.parent_domain_code) : null,
+    fieldCount: int(row.field_count),
+    hiddenFieldCount: int(row.hidden_field_count),
+    renamedFieldCount: int(row.renamed_field_count),
+    fieldsLoaded: row.fields_loaded === true,
+    aliases: shapeAliases(aliasRows(row.aliases)),
+    sections: (Array.isArray(row.sections) ? row.sections : [])
+      .filter((section: any) => section?.section_name)
+      .map((section: any) => ({ sectionName: String(section.section_name), displayOrder: int(section.display_order) })),
+    fields: (Array.isArray(row.fields) ? row.fields : [])
+      .filter((field: any) => field?.attribute_id)
+      .map((field: any) => ({
+        attributeId: String(field.attribute_id),
+        attributeCode: String(field.attribute_code),
+        catalogName: String(field.catalog_name ?? field.attribute_code),
+        displayName: field.display_name ? String(field.display_name) : null,
+        sectionName: String(field.section_name || 'General'),
+        sortOrder: int(field.sort_order),
+        isRequired: field.is_required === true,
+        isDerived: field.is_derived === true,
+        catalogIsVisible: field.catalog_is_visible !== false,
+        hidden: field.hidden === true,
+      })),
+  };
+}
+
+/** The answer of public.client_catalog_tree. */
+export function parseTree(value: unknown): ClientCatalogTreeRow {
+  const row = (typeof value === 'string' ? JSON.parse(value) : value) as Record<string, any> | null;
+  if (!row || typeof row !== 'object' || !row.client_id) {
+    throw new Error('The client\'s catalog could not be read.');
+  }
+  return {
+    clientId: String(row.client_id),
+    canEdit: row.can_edit === true,
+    sessionClient: row.session_client === true,
+    types: (Array.isArray(row.types) ? row.types : []).filter((type: any) => type?.domain_code).map(shapeTreeType),
+  };
 }
 
 /** A database refusal in the words the screen shows. */

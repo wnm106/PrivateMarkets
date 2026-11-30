@@ -1,0 +1,81 @@
+# Performance tests
+
+`npm run perf` measures the calls that were slow before, and the ones the app
+makes most, on the hosted database, signed in as a real member. It fails when
+one of them now does noticeably more work than its baseline in
+`scripts/perf/baseline.json`.
+
+## What it measures, and why not time
+
+The hosted database is small and shared, and the same query can take 0.3s or
+30s minutes apart. So the check counts **buffers touched** (shared hit + read,
+from `EXPLAIN (ANALYZE, BUFFERS)`). That count depends on the plan and the data,
+not on load: repeated runs agree to within a fraction of a percent, while their
+times differ by 40% or more. A slower plan, a lost index, row security decided
+per row, or a function that now loops all touch more buffers. Time is shown for
+reference only.
+
+A case fails when it touches more than 25% (and more than 200 blocks) above
+its baseline, or when it starts spilling to disk.
+
+Every case runs inside one transaction that is rolled back, with
+`statement_timeout` 120s and `lock_timeout` 3s. Signed-in cases set
+`request.jwt.claims` and `SET LOCAL ROLE authenticated`, so row security
+applies as it does for a person. This is how the bugs in 20261123190000 were
+found: as the backend, they did not show.
+
+## The cases
+
+See `scripts/perf/cases.ts`. Each one says the screen or past slowdown it
+guards: the record list page and its count, one record's relationship arrays,
+`readable_entity_ids`, schema-table policies, sidebar counts, attribute
+values, the fund relationship walk, deal capacity, pro forma, period returns
+and the data quality dashboard.
+
+Inputs are picked from the data, never named in code: the client with the most
+records that has a member who can read them, that member, its largest domain,
+its most-linked record, its allocation-eligible funds and its largest deal. The
+picks are saved in the baseline so every run measures the same records. If one
+is deleted, new ones are picked; run `--update` then.
+
+## Commands
+
+```
+npm run perf                       # compare with the baseline
+npm run perf -- --pending          # also apply this branch's unapplied migrations, compare before and after
+npm run perf -- --apply file.sql   # before and after a candidate SQL change
+npm run perf -- --only proforma_snapshot,period_returns
+npm run perf -- --update           # record a new baseline (after an intended change, or data growth)
+```
+
+`--pending` and `--apply` judge the change against figures from the same run,
+on the same data, so data growth since the baseline does not count against
+it. The migrations are applied inside the rolled-back transaction, so nothing
+is written. Applying one still takes its locks until the run ends. Replacing a
+function locks nothing the app waits on. An index, view, policy, trigger or
+`ALTER TABLE` blocks the app's reads or writes of that table for the rest of the
+run. So when a pending file has one of those, the before and after pass is
+skipped unless you pass `--allow-locks`. Then use `--only` with the cases the
+file touches, at a quiet moment, to keep the lock short.
+
+A full run takes about two minutes. `period_returns` and deal capacity take
+most of it.
+
+## When it runs
+
+- **Before a push**, when the branch changes `supabase/migrations`,
+  `packages/graphql/src/lib`, `packages/graphql/src/resolvers` or
+  `scripts/perf`: `.githooks/pre-push` runs `npm run perf -- --pending`. Turn it
+  on once per clone with `git config core.hooksPath .githooks`. Skip one push
+  with `SKIP_PERF=1 git push`.
+- **CI does not run it**: CI has no hosted credentials, and its database is
+  built from migrations with only the sample book, too small to show a plan
+  going wrong.
+
+## Keeping the baseline honest
+
+The hosted data grows, and the counts grow with it. When a case fails, look at
+the data sizes the run prints next to the baseline's. If the records grew and
+nothing in the branch touches that path, re-record the baseline with
+`--update` and commit it. If the branch touches it, `--pending` shows whether
+the branch is the cause.

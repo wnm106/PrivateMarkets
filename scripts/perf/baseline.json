@@ -1,0 +1,180 @@
+{
+  "recordedAt": "2026-11-28T14:46:36.530Z",
+  "fixtures": {
+    "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
+    "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
+    "asOf": "2026-11-28",
+    "knowledge": "2026-11-28T23:59:59Z",
+    "domainCode": "CASH_FLOW",
+    "entityId": "3b8ddc9b-ebb8-46e1-9cfe-e76cffb23ff9",
+    "pageIds": [
+      "d157188c-3cf1-4c6a-8884-6cc93a146bd6",
+      "fbd84705-d33b-4eb2-a7a2-e8eea0e80429",
+      "7a51dafe-1b15-4ff1-ba1d-daa33ff00ddc",
+      "2a6300fc-b5ef-4413-8872-3de33f2552e7",
+      "c02c53fb-50cc-4a6f-b421-6bb6cc4cf710",
+      "f2debee8-4fcc-4614-bcb3-22b6cd9155ef",
+      "47a51e7c-012b-4b16-beff-5d2502586d02",
+      "dc26c373-c2aa-488d-aac0-ffea1c8dc29b",
+      "33efcadd-3ba6-470c-b1c3-a69746883fd2",
+      "4854e1d3-9457-4086-8597-d329a3e855a2",
+      "6476dc16-3eb9-465a-b9d2-e3541c9d656d",
+      "18701835-4a66-4dd7-8e7f-3aced94cecb5",
+      "05503e0f-1929-4a9e-aee1-4e418c3920a2",
+      "5baf10e2-d079-43cf-833c-fb3074ea4bf4",
+      "0e47b3da-9f3c-4413-8874-c51e7f1d5698",
+      "1ec7ee49-bf87-49bd-899b-648a7684c06d",
+      "97191f9c-2c01-4479-89cb-6c326cec4119",
+      "4f850e89-2e1d-4753-8420-ede6f4df98e5",
+      "5c1acdf3-028c-4258-ab81-9f45449e8755",
+      "530d4d1e-bf0e-4707-8c37-23a83e0d7dff"
+    ],
+    "pageAttributeIds": [
+      "0d925d01-b0c3-4cdc-a291-04ea9ee4a9ad",
+      "1685012d-076e-460a-919e-9e758e22ece8",
+      "36d1cde3-9e24-4178-9019-7f5fcf60dd6f",
+      "47339248-f9f7-4d2e-a25d-81825615d7a7",
+      "f3b34949-90c0-4152-bf4f-a1cfd871c8a1"
+    ],
+    "fundIds": [
+      "9dd3f4aa-d607-4d97-bd84-2db72f1860fc",
+      "a2de10fb-0a28-459a-b933-966e0f35eac3",
+      "9b48396b-860d-42e2-85f1-1604027e4b83",
+      "fa4c3b49-c732-4bde-bba4-0a3d8e0c89c7",
+      "457c5726-909f-46c6-bd7e-c96a72c92f1c",
+      "4acaed62-9e1d-4ea6-bb13-b097a8beb030",
+      "364cd168-1ecd-4606-812a-3cef48fc94a9",
+      "b831c950-e7d4-4d26-87d4-84d3855b6fea",
+      "f68963ec-b04d-45c2-b449-a2133801ba44",
+      "b44a4e88-b66e-4b9f-a831-71c6973dd8c7",
+      "302554ff-3753-4fda-9615-2f71bf0a109f",
+      "75e58d62-4217-497b-bb2f-884cd0900b4d",
+      "9c7f47e7-6f16-45cf-ab03-339ec0d082f6"
+    ],
+    "anchorFundId": "9dd3f4aa-d607-4d97-bd84-2db72f1860fc",
+    "dealCode": "HALY-DEAL-HALYARD",
+    "dealIds": [
+      "01efe515-0682-455c-8932-606914a0e81b",
+      "6c22a377-148c-4451-9ef7-4da02108e1e9",
+      "9dc88dad-58c6-48ca-9ec2-2b51842c1f8d",
+      "ecd834fd-26bf-48cb-9c4c-b1badf347137"
+    ],
+    "legs": [
+      {
+        "par": 1000000,
+        "unfunded": true,
+        "tranche_id": "ecd834fd-26bf-48cb-9c4c-b1badf347137",
+        "security_id": "43aaa31b-440e-439d-9b6e-8de35c641639"
+      },
+      {
+        "par": 1000000,
+        "unfunded": false,
+        "tranche_id": "9dc88dad-58c6-48ca-9ec2-2b51842c1f8d",
+        "security_id": "4c0e3762-f20d-49ff-b3b3-aa87a9b56be6"
+      },
+      {
+        "par": 1000000,
+        "unfunded": false,
+        "tranche_id": "6c22a377-148c-4451-9ef7-4da02108e1e9",
+        "security_id": "2e45ac51-546c-4033-9b48-36deef529710"
+      }
+    ]
+  },
+  "dataSize": {
+    "records": 4432,
+    "values": 64334,
+    "links": 5881
+  },
+  "cases": {
+    "readable_entity_ids": {
+      "blocks": 3126,
+      "temp": 0,
+      "rows": 1,
+      "ms": 9
+    },
+    "entity_master_page": {
+      "blocks": 7014,
+      "temp": 0,
+      "rows": 20,
+      "ms": 66
+    },
+    "entity_master_count": {
+      "blocks": 183,
+      "temp": 0,
+      "rows": 1,
+      "ms": 11
+    },
+    "entity_master_links": {
+      "blocks": 7942,
+      "temp": 0,
+      "rows": 1,
+      "ms": 52
+    },
+    "domain_types": {
+      "blocks": 37,
+      "temp": 0,
+      "rows": 64,
+      "ms": 9
+    },
+    "domain_record_counts": {
+      "blocks": 467,
+      "temp": 0,
+      "rows": 53,
+      "ms": 21
+    },
+    "relationship_link_counts": {
+      "blocks": 16824,
+      "temp": 0,
+      "rows": 66,
+      "ms": 116
+    },
+    "winning_attribute_values": {
+      "blocks": 260,
+      "temp": 0,
+      "rows": 1,
+      "ms": 25
+    },
+    "walk_positions_of_funds": {
+      "blocks": 6377,
+      "temp": 0,
+      "rows": 1,
+      "ms": 29
+    },
+    "deal_capacity_observations": {
+      "blocks": 337931,
+      "temp": 0,
+      "rows": 1,
+      "ms": 4873
+    },
+    "proforma_snapshot": {
+      "blocks": 36920,
+      "temp": 0,
+      "rows": 1,
+      "ms": 776
+    },
+    "period_returns": {
+      "blocks": 357592,
+      "temp": 0,
+      "rows": 1,
+      "ms": 22702
+    },
+    "data_quality_dashboard": {
+      "blocks": 13656,
+      "temp": 0,
+      "rows": 1,
+      "ms": 855
+    },
+    "golden_values_of_source_value": {
+      "blocks": 4,
+      "temp": 0,
+      "rows": 1,
+      "ms": 0
+    },
+    "signed_in_value_rows": {
+      "blocks": 136,
+      "temp": 0,
+      "rows": 1,
+      "ms": 11
+    }
+  }
+}

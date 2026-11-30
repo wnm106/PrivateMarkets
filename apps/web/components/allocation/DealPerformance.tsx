@@ -1,150 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
-import { attributeText } from '@/lib/experience';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
-import { heldShare, spreadFromPricing } from '@/lib/servicing-schedule';
 import { attrBind, InspectValue } from '@/components/detail/InspectValue';
+import { Derived } from '@/components/detail/DerivedValue';
 import { DealActualReturns } from './DealActualReturns';
-import { projectPerformance, type PerformanceCase, type PerformanceFees } from '@/lib/deal-performance';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { grossToNetBps, loadPerformance, performanceModel, performanceTab, type PerformanceBook, BRIDGE, PERFORMANCE_TAB, SOURCES, amountOf, leverage, millions, money, monthName, multiple, pct, points, rateLabel, type BookRow, type Tranche } from '@/lib/deal-tabs/performance';
 
-/** What the Performance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
-export const PERFORMANCE_TAB = {
-  label: 'Performance',
-  purpose: 'Projected returns on our allocated position, gross to net, from the servicing cash flows, plus the actual returns once the deal has funded.',
-};
-
-/** Stored attribute behind each line of the gross-to-net bridge. */
-const BRIDGE: Record<string, { amount: string; irr?: string; moic?: string }> = {
-  'Gross profit': { amount: 'DEAL_GROSS_PROFIT', irr: 'DEAL_GROSS_IRR', moic: 'DEAL_GROSS_MOIC' },
-  'Management fee': { amount: 'DEAL_MGMT_FEE_AMOUNT' },
-  'Fund expenses': { amount: 'DEAL_FUND_EXPENSE_AMOUNT' },
-  'Incentive fee': { amount: 'DEAL_INCENTIVE_FEE_AMOUNT' },
-  'Net profit to investors': { amount: 'DEAL_NET_PROFIT', irr: 'DEAL_NET_IRR', moic: 'DEAL_NET_MOIC' },
-};
-
-/** Stored attribute behind each line of the return sources table. */
-const SOURCES: Record<string, string> = {
-  'Cash interest and undrawn fees': 'DEAL_INCOME_CASH',
-  'PIK interest': 'DEAL_INCOME_PIK',
-  'OID and upfront fees': 'DEAL_INCOME_OID',
-  'Mark-to-market and equity kicker': 'DEAL_INCOME_MARK',
-  'Total gross profit': 'DEAL_GROSS_PROFIT',
-};
-
-const RATING: Record<string, string> = {
-  R1: '1 Exceptional',
-  R2: '2 Performing',
-  R3: '3 Watch',
-  R4: '4 Special mention',
-  R5: '5 Default',
-};
-
-interface Rel {
-  parentEntityId?: string | null;
-  childEntityId?: string | null;
-  relationshipCode: string;
-}
-
-interface Node {
-  id: string;
-  attributes: Record<string, unknown>;
-  parentRelationships?: Rel[];
-  childRelationships?: Rel[];
-}
-
-interface Tranche {
-  id: string;
-  name: string;
-  size: number;
-  holdPct: number;
-  securityId?: string | null;
-  pricing?: string | null;
-  unfunded: boolean;
-  equityLinked?: boolean | null;
-}
-
-interface BookRow {
-  fundId: string;
-  fundName: string;
-  level: string;
-  cells: Array<{ trancheId: string; amount: number }>;
-}
-
-const BOOK = `
-  query PerformanceBook($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    draws: entities(filter: { domainCode: "AMORTIZATION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id attributes parentRelationships { parentEntityId relationshipCode } } }
-    }
-    funds: entities(filter: { domainCode: "FUND", isActive: true }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id attributes } }
-    }
-    deal: entity(id: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { attributes }
-  }
-`;
-
-function text(raw: unknown): string {
-  return attributeText(raw).trim();
-}
-
-function amountOf(raw: unknown): number {
-  const value = Number(text(raw).replace(/[$,]/g, ''));
-  return Number.isFinite(value) ? value : 0;
-}
-
-function held(rows: BookRow[], trancheId: string): number {
-  return rows
-    .filter((row) => row.level === 'PORTFOLIO')
-    .reduce((sum, row) => sum + (row.cells.find((cell) => cell.trancheId === trancheId)?.amount || 0), 0);
-}
-
-function millions(value: number, digits = 1): string {
-  const scaled = value / 1_000_000;
-  const body = Math.abs(scaled).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return scaled < 0 ? `($${body}M)` : `$${body}M`;
-}
-
-function money(value: number, digits = 2): string {
-  const scaled = value / 1_000_000;
-  const body = Math.abs(scaled).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return scaled < 0 ? `(${body})` : body;
-}
-
-function pct(value: number | null, digits = 1): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${(value * 100).toFixed(digits)}%`;
-}
-
-function multiple(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(2)}x`;
-}
-
-function points(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${(value * 100).toFixed(2)} pts`;
-}
-
-function leverage(from: number | null, to: number | null): string {
-  if (from == null && to == null) return '—';
-  const left = from == null ? '—' : `${from.toFixed(1)}x`;
-  const right = to == null ? '—' : `${to.toFixed(1)}x`;
-  return `${left} to ${right}`;
-}
-
-function monthName(iso: string): string {
-  const [year, month] = iso.slice(0, 10).split('-').map(Number);
-  const name = new Date(Date.UTC(year || 1970, (month || 1) - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `${name} ${year}`;
-}
-
-function rateLabel(value: number): string {
-  const points = value * 100;
-  return `${points.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
-}
+export { PERFORMANCE_TAB };
 
 export function DealPerformance({
   dealId,
@@ -165,150 +31,61 @@ export function DealPerformance({
 }) {
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
-  const [model, setModel] = useState<PerformanceCase | null>(null);
-  const [fees, setFees] = useState<PerformanceFees>({ management: 0, expenses: 0, carry: 0, hurdle: 0 });
-  const [rating, setRating] = useState('');
-  const [mark, setMark] = useState<number | null>(null);
-  const [loss, setLoss] = useState(0);
-  const [nonAccrual, setNonAccrual] = useState(false);
-  const [senior, setSenior] = useState<number | null>(null);
+  const [book, setBook] = useState<PerformanceBook | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const debt = useMemo(() => tranches.filter((tranche) => !tranche.equityLinked), [tranches]);
 
+  // The records load once per deal and dates. Holds come from the grid, so an
+  // allocation edit reworks the figures below without reading again.
   const latest = useLatestRequest();
   const load = useCallback(async () => {
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const result = await graphqlQuery<{
-      draws: { edges: Array<{ node: Node }> };
-      funds: { edges: Array<{ node: { id: string; attributes: Record<string, unknown> } }> };
-      deal: { attributes: Record<string, unknown> } | null;
-    }>(BOOK, { dealId, asOfDate, knowledgeDate }, 'network-only', request.signal);
-    if (!request.current(result)) return;
-    if (result.error?.message) {
-      setError(result.error.message);
+    const result = await loadPerformance(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    if (!request.current(result) || 'aborted' in result) return;
+    if ('error' in result) {
+      setError(result.error);
       setLoading(false);
       return;
     }
-    const attributes = result.data?.deal?.attributes || {};
-    const fundFees = new Map((result.data?.funds.edges || []).map((edge) => [edge.node.id, edge.node.attributes]));
-    const portfolios = rows.filter((row) => row.level === 'PORTFOLIO');
-    let weight = 0;
-    const blended = { management: 0, expenses: 0, carry: 0, hurdle: 0 };
-    portfolios.forEach((row) => {
-      const hold = debt.reduce((sum, tranche) => sum + (row.cells.find((cell) => cell.trancheId === tranche.id)?.amount || 0), 0);
-      const raw = fundFees.get(row.fundId);
-      if (!raw || hold <= 0) return;
-      weight += hold;
-      blended.management += hold * amountOf(raw.FUND_MGMT_FEE_PCT);
-      blended.expenses += hold * amountOf(raw.FUND_EXPENSE_PCT);
-      blended.carry += hold * amountOf(raw.FUND_CARRY_PCT);
-      blended.hurdle += hold * amountOf(raw.FUND_HURDLE_PCT);
-    });
-    const nextFees: PerformanceFees = weight
-      ? {
-          management: blended.management / weight / 100,
-          expenses: blended.expenses / weight / 100,
-          carry: blended.carry / weight / 100,
-          hurdle: blended.hurdle / weight / 100,
-        }
-      : { management: 0, expenses: 0, carry: 0, hurdle: 0 };
-    setFees(nextFees);
-    const ratingCode = text(attributes.SERVICING_RATING);
-    setRating(RATING[ratingCode] || ratingCode);
-    const markValue = amountOf(attributes.SERVICING_MARK);
-    setMark(markValue || null);
-    setLoss(amountOf(attributes.SERVICING_REALIZED_LOSS));
-    setNonAccrual(text(attributes.SERVICING_NON_ACCRUAL).toLowerCase() === 'true');
-    const seniorValue = amountOf(attributes.DEAL_LEVERAGE_SENIOR);
-    const totalValue = amountOf(attributes.DEAL_LEVERAGE_TOTAL);
-    setSenior(seniorValue || null);
-    const trancheBySecurity = new Map(debt.filter((tranche) => tranche.securityId).map((tranche) => [tranche.securityId as string, tranche]));
-    const draws = (result.data?.draws.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => text(node.attributes.AMORT_TYPE) === 'DELAYED_DRAW' || text(node.attributes.AMORT_TYPE) === 'REVOLVER_DRAW')
-      .map((node) => {
-        const securityId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'SECURITY_AMORTIZATION')?.parentEntityId || '';
-        const tranche = trancheBySecurity.get(securityId);
-        const facility = amountOf(node.attributes.AMORT_PRINCIPAL_AMOUNT);
-        return {
-          date: text(node.attributes.AMORT_DATE).slice(0, 10),
-          amount: tranche ? heldShare(facility, tranche.holdPct, tranche.size, held(rows, tranche.id)) : 0,
-          trancheId: tranche?.id || '',
-        };
-      })
-      .filter((draw) => draw.trancheId && draw.date);
-    const oidPrice = amountOf(oid);
-    const projected = closeDate ? projectPerformance({
-      closeDate,
-      asOfDate,
-      closed: stage === 'CLOSED',
-      holdYears: amountOf(attributes.DEAL_HOLD_YEARS) || 3,
-      oid: oidPrice > 0 ? oidPrice / 100 : 1,
-      mark: markValue > 0 ? markValue / 100 : 1,
-      indexRate: amountOf(attributes.SERVICING_INDEX_RATE) / 100 || amountOf(attributes.DEAL_BASE_RATE) / 100,
-      undrawnFeeRate: amountOf(attributes.SERVICING_UNDRAWN_FEE_PCT) / 100,
-      pikRate: amountOf(attributes.SERVICING_PIK_RATE) / 100,
-      amortizationRate: amountOf(attributes.SERVICING_AMORTIZATION_PCT) / 100,
-      seniorLeverage: seniorValue || null,
-      totalLeverage: totalValue || null,
-      fees: nextFees,
-      tranches: debt.map((tranche) => ({
-        id: tranche.id,
-        name: tranche.name,
-        unfunded: tranche.unfunded,
-        hold: held(rows, tranche.id),
-        spread: spreadFromPricing(tranche.pricing),
-        draws: draws
-          .filter((draw) => draw.trancheId === tranche.id)
-          .map((draw) => ({ date: draw.date, amount: draw.amount, trancheId: tranche.id })),
-      })),
-    }) : null;
-    setModel(projected);
+    setBook(result.value);
     setLoading(false);
-  }, [latest, asOfDate, closeDate, dealId, debt, knowledgeDate, oid, rows, stage]);
+  }, [latest, asOfDate, dealId, knowledgeDate]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const spreadBps = model?.grossIrr != null && model.netIrr != null ? Math.round((model.grossIrr - model.netIrr) * 10000) : null;
+  const { model, fees, rating, mark, loss, nonAccrual, senior } = useMemo(
+    () => performanceModel(book, { rows, debt, asOfDate, closeDate, oid, stage }),
+    [book, asOfDate, closeDate, debt, oid, rows, stage],
+  );
+
+  const spreadBps = grossToNetBps(model);
   const fundedLeverage = senior;
   // Every modelled figure is stored on the deal or the tranche by the server model. These point a shown value at it.
   const D = (code: string, name: string) => attrBind(dealId, 'DEAL', code, name, borrowerName);
   const T = (row: { id: string; name: string }, code: string, name: string) => attrBind(row.id, 'DEAL_TRANCHE', code, name, row.name);
 
-  usePublishTab('performance', {
-    ...PERFORMANCE_TAB,
-    howToRead: 'Pro forma until the deal closes. bridge walks gross profit down to net profit to investors through fees and expenses. tranches show returns by debt tranche.',
-    data: model ? {
-      grossIrr: model.grossIrr,
-      netIrr: model.netIrr,
-      grossMoic: model.grossMoic,
-      netMoic: model.netMoic,
-      grossProfit: model.grossProfit,
-      netProfit: model.netProfit,
-      invested: model.invested,
-      dpi: model.dpi,
-      cashYield: model.cashYield,
-      fees,
-      rating,
-      mark,
-      loss,
-      nonAccrual,
-      senior,
-      spreadBps,
-      tranches: model.tranches.map((row) => ({
-        name: row.name,
-        position: row.position,
-        coupon: row.coupon,
-        profit: row.profit,
-        irr: row.irr,
-        moic: row.moic,
-      })),
-      bridge: model.bridge.map((row) => ({ label: row.label, amount: row.amount, irr: row.irr, moic: row.moic })),
-    } : null,
+  usePublishTab('performance', useMemo(
+    () => performanceTab({ model, fees, rating, mark, loss, nonAccrual, senior, spreadBps }),
+    [model, fees, rating, mark, loss, nonAccrual, senior, spreadBps],
+  ));
+
+  const bridgeHow = (row: { label: string; amount: number; shareOfGross: number | null; irr: number | null; moic: number | null; net?: boolean }, shown: string) => ({
+    title: row.label,
+    value: shown,
+    formula: row.net
+      ? 'Gross profit less the management fee, fund expenses and incentive fee. IRR and MOIC are worked out on the cash flows after those fees.'
+      : `Worked out by the performance model from the deal's projected cash flows and the fund's fee terms. Share of gross is this line over gross profit.`,
+    rows: (model?.bridge || []).map((line) => ({ label: line.label, value: money(line.amount) })),
+  });
+  const sourceHow = (row: { label: string; amount: number; shareOfProfit: number | null; onInvested: number | null }, shown: string) => ({
+    title: row.label,
+    value: shown,
+    formula: `Profit from this source, as a share of the deal's gross profit and of the capital invested${model ? ` (${money(model.invested)})` : ''}.`,
+    rows: (model?.sources || []).map((line) => ({ label: line.label, value: money(line.amount) })),
   });
 
   return (
@@ -431,7 +208,10 @@ export function DealPerformance({
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_PROFIT', 'Gross Profit')} value={model.grossProfit}>{money(model.grossProfit)}</InspectValue></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_IRR', 'Gross IRR')} value={model.grossIrr}>{pct(model.grossIrr)}</InspectValue></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_MOIC', 'Gross MOIC')} value={model.grossMoic}>{multiple(model.grossMoic)}</InspectValue></td>
-                    <td>100%</td>
+                    <td><Derived name="Share of deal profit" how={() => ({
+                      title: 'Share of deal profit', value: '100%', formula: `Every tranche's share of the deal's gross profit, added up.`,
+                      rows: model.tranches.map((row) => ({ label: row.name, value: pct(row.share, 0), bind: T(row, 'TRANCHE_PROFIT_SHARE', 'Share of Deal Profit') })),
+                    })}>100%</Derived></td>
                     <td className="num"><InspectValue bind={D('DEAL_GROSS_IRR', 'Gross IRR')} value={model.grossIrr}>{points(model.grossIrr)}</InspectValue></td>
                   </tr>
                 </tfoot>
@@ -451,10 +231,16 @@ export function DealPerformance({
                     {model.bridge.map((row) => (
                       <tr key={row.label} className={row.net ? 'net' : ''}>
                         <td>{row.label === 'Management fee' ? `Management fee (${rateLabel(fees.management)} on invested)` : row.label === 'Fund expenses' ? `Fund expenses (${rateLabel(fees.expenses)})` : row.label === 'Incentive fee' ? `Incentive fee (${rateLabel(fees.carry)} over ${rateLabel(fees.hurdle)} hurdle)` : row.label}</td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label] ? D(BRIDGE[row.label].amount, row.label) : null} value={row.amount}>{money(row.amount)}</InspectValue></td>
-                        <td className="num">{row.shareOfGross == null ? '—' : `${(row.shareOfGross * 100).toFixed(1)}%`}</td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label]?.irr ? D(BRIDGE[row.label].irr as string, row.net ? 'Net IRR' : 'Gross IRR') : null} value={row.irr}>{row.irr == null ? '' : pct(row.irr)}</InspectValue></td>
-                        <td className="num"><InspectValue bind={BRIDGE[row.label]?.moic ? D(BRIDGE[row.label].moic as string, row.net ? 'Net TVPI' : 'Gross MOIC') : null} value={row.moic}>{row.moic == null ? '' : multiple(row.moic)}</InspectValue></td>
+                        <td className="num">{BRIDGE[row.label]
+                          ? <InspectValue bind={D(BRIDGE[row.label].amount, row.label)} value={row.amount}>{money(row.amount)}</InspectValue>
+                          : <Derived name={row.label} how={() => bridgeHow(row, money(row.amount))}>{money(row.amount)}</Derived>}</td>
+                        <td className="num">{row.shareOfGross == null ? '—' : <Derived name={`${row.label} share of gross`} how={() => bridgeHow(row, `${((row.shareOfGross as number) * 100).toFixed(1)}%`)}>{`${(row.shareOfGross * 100).toFixed(1)}%`}</Derived>}</td>
+                        <td className="num">{row.irr == null ? '' : BRIDGE[row.label]?.irr
+                          ? <InspectValue bind={D(BRIDGE[row.label].irr as string, row.net ? 'Net IRR' : 'Gross IRR')} value={row.irr}>{pct(row.irr)}</InspectValue>
+                          : <Derived name={`${row.label} IRR`} how={() => bridgeHow(row, pct(row.irr))}>{pct(row.irr)}</Derived>}</td>
+                        <td className="num">{row.moic == null ? '' : BRIDGE[row.label]?.moic
+                          ? <InspectValue bind={D(BRIDGE[row.label].moic as string, row.net ? 'Net TVPI' : 'Gross MOIC')} value={row.moic}>{multiple(row.moic)}</InspectValue>
+                          : <Derived name={`${row.label} MOIC`} how={() => bridgeHow(row, multiple(row.moic))}>{multiple(row.moic)}</Derived>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -472,9 +258,11 @@ export function DealPerformance({
                     {model.sources.map((row, index) => (
                       <tr key={row.label} className={index === model.sources.length - 1 ? 'net' : ''}>
                         <td>{row.label}</td>
-                        <td className="num"><InspectValue bind={SOURCES[row.label] ? D(SOURCES[row.label], row.label) : null} value={row.amount}>{money(row.amount)}</InspectValue></td>
-                        <td className="num">{row.shareOfProfit == null ? '—' : `${Math.round(row.shareOfProfit * 100)}%`}</td>
-                        <td className="num">{pct(row.onInvested, 2)}</td>
+                        <td className="num">{SOURCES[row.label]
+                          ? <InspectValue bind={D(SOURCES[row.label], row.label)} value={row.amount}>{money(row.amount)}</InspectValue>
+                          : <Derived name={row.label} how={() => sourceHow(row, money(row.amount))}>{money(row.amount)}</Derived>}</td>
+                        <td className="num">{row.shareOfProfit == null ? '—' : <Derived name={`${row.label} share of profit`} how={() => sourceHow(row, `${Math.round((row.shareOfProfit as number) * 100)}%`)}>{`${Math.round(row.shareOfProfit * 100)}%`}</Derived>}</td>
+                        <td className="num"><Derived name={`${row.label} on invested`} how={() => sourceHow(row, pct(row.onInvested, 2))}>{pct(row.onInvested, 2)}</Derived></td>
                       </tr>
                     ))}
                   </tbody>

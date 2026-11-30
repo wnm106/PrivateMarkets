@@ -69,7 +69,7 @@ export interface Position {
   issuerId: string | null;
   issuerName: string | null;
   sector: string | null;
-  sectorFrom: 'ISSUER' | 'DEAL' | null;
+  sectorFrom: 'ISSUER' | null;
   flows: CashFlow[];
   marks: Array<{ date: string; value: number | null }>;
 }
@@ -118,7 +118,8 @@ export const ATTR = {
   marketValue: 'MARKET_VALUE',
   flowAmount: 'CASHFLOW_INVESTOR_AMOUNT',
   flowDate: 'CASHFLOW_DATE',
-  issuerSector: 'SECTOR',
+  /** A position's industry: its issuer's Moody's industry, the platform's registered classification. */
+  issuerIndustry: 'MOODYS_INDUSTRY_CODE',
   dealSector: 'DEAL_SECTOR',
   vintage: 'FUND_VINTAGE',
   strategy: 'FUND_STRATEGY',

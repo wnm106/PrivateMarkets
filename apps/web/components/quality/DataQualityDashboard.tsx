@@ -1,14 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
+import { Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
+import { AVAILABILITY_TARGET, QUALITY_TARGET, dqFigures, staleBind, valueBind, valueMovement, type Dimension, type DqFigures } from '@/lib/dq-derivations';
 import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
 import { REVIEWER_TAB_INFO } from '@/lib/dq-reviewer';
 import { DqReviewerPanel } from './DqReviewerPanel';
-import { DerivedValue, type DerivedExplanation } from '@/components/detail/DerivedValue';
-import { InspectValue, attrBind } from '@/components/detail/InspectValue';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
@@ -19,203 +20,10 @@ import { nestDomainLinks, type DomainNavItem } from '@/lib/domain-nav';
 import { AttributeValueInput } from '@/components/forms/AttributeValueInput';
 import { groupByEntityType, splitChangesByEntityType, splitRulesByEntityType } from '@/lib/dq-groups';
 import { compareScores, knowledgeArgument, scoreFromWeights, type ScoreWeights } from '@/lib/dq-scores';
+import { displayValue, domainLabel, formatDay, formatPercent, parseIso, type AvailabilityDetailData, type ConsensusConflict, type Dashboard, type EntityRef, type MeasureShift, type OverrideMatch, type QualityEntity, type StaleAttribute, type StaleReport } from '@/lib/dq-model';
 
 type Section = 'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus';
 type Period = 'day' | 'week' | 'month' | 'quarter' | 'custom';
-
-interface EntityRef {
-  id: string;
-  entityCode: string;
-  entityName: string;
-  domainCode: string;
-}
-
-interface MeasureShift extends EntityRef {
-  previousValue: string | null;
-  currentValue: string | null;
-}
-
-interface AvailabilityDetailData {
-  missingEntities: EntityRef[];
-  resolvedEntities: MeasureShift[];
-  introducedEntities: MeasureShift[];
-}
-
-interface ConsensusConflict {
-  id: string;
-  entityCode: string;
-  entityName: string;
-  domainCode: string;
-  attributeCode: string;
-  attributeName: string;
-  goldenSourceCode: string;
-  goldenSourceName: string;
-  goldenValue: string | null;
-  sourceCode: string;
-  sourceName: string;
-  value: string | null;
-}
-
-interface StaleAttribute {
-  entityId: string;
-  entityCode: string;
-  entityName: string;
-  domainCode: string;
-  attributeCode: string;
-  attributeName: string;
-  sourceCode: string;
-  sourceName: string;
-  value: string | null;
-  receivedAt: string;
-  ageDays: number;
-}
-
-interface StaleReport {
-  olderThanDays: number;
-  asOfDate: string;
-  count: number;
-  attributes: StaleAttribute[];
-}
-
-interface OverrideMatch extends EntityRef {
-  attributeCode: string;
-  attributeName: string;
-  overrideValue: string;
-  overrideReason: string | null;
-  prioritySourceCode: string | null;
-  prioritySourceName: string | null;
-  priorityValue: string | null;
-  ready: boolean;
-}
-
-interface Dashboard {
-  fromDate: string;
-  toDate: string;
-  domains: string[];
-  summary: {
-    entityCount: number;
-    requiredSlots: number;
-    populatedSlots: number;
-    missingSlots: number;
-    entitiesMissingRequired: number;
-    availabilityPercent: number | null;
-    rulesEvaluated: number;
-    passingChecks: number;
-    failingChecks: number;
-    entitiesFailingRules: number;
-    qualityPercent: number | null;
-    changedAttributeCount: number;
-    changedEntityCount: number;
-    attributeChangeCount: number;
-    clearEntityCount: number;
-    availabilityResolvedCount: number;
-    availabilityIntroducedCount: number;
-    qualityResolvedCount: number;
-    qualityIntroducedCount: number;
-    overrideMatchCount: number;
-  };
-  availability: Array<{
-    attributeCode: string;
-    attributeName: string;
-    domainCode: string | null;
-    requiredCount: number;
-    missingCount: number;
-    availabilityPercent: number | null;
-    resolvedCount: number;
-    introducedCount: number;
-  }>;
-  quality: Array<{
-    ruleId: string;
-    ruleCode: string;
-    ruleName: string;
-    ruleType: string;
-    severity: string;
-    domainCode: string | null;
-    ruleExpression: string;
-    ruleDescription: string | null;
-    attributeCode: string | null;
-    attributeName: string | null;
-    evaluated: boolean;
-    evaluationMessage: string | null;
-    entityCount: number;
-    failingCount: number;
-    passingCount: number;
-    acceptedCount: number;
-    failingEntities: Array<EntityRef & { attributeCode: string | null; attributeName: string | null; message: string | null; actualValue: string | null }>;
-    acceptedEntities: Array<EntityRef & { status: string; notes: string | null }>;
-    resolvedCount: number;
-    introducedCount: number;
-    resolvedEntities: MeasureShift[];
-    introducedEntities: MeasureShift[];
-  }>;
-  overrideMatches: OverrideMatch[];
-  scores: ScoreWeights | null;
-  entityTypeScores: Array<ScoreWeights & { domainCode: string | null; entityCount: number }> | null;
-  consensusConflicts: ConsensusConflict[];
-  trajectory: Array<{
-    attributeCode: string;
-    attributeName: string;
-    domainCode: string | null;
-    changeCount: number;
-    changes: Array<EntityRef & { previousValue: string | null; currentValue: string | null }>;
-  }>;
-  /** Loaded only once the Entity view has been opened. */
-  entities?: Array<{
-    id: string;
-    entityCode: string;
-    entityName: string;
-    domainCode: string;
-    requiredCount: number;
-    missingCount: number;
-    availabilityPercent: number | null;
-    missingAttributes: Array<{ attributeCode: string; attributeName: string }>;
-    ruleCount: number;
-    failingRuleCount: number;
-    qualityPercent: number | null;
-    failingRules: Array<{
-      ruleId: string;
-      ruleCode: string;
-      ruleName: string;
-      severity: string;
-      attributeCode: string | null;
-      attributeName: string | null;
-      message: string | null;
-      actualValue: string | null;
-    }>;
-    acceptedRules: Array<{
-      ruleId: string;
-      ruleCode: string;
-      ruleName: string;
-      severity: string;
-      attributeCode: string | null;
-      attributeName: string | null;
-      status: string;
-      notes: string | null;
-    }>;
-    changeCount: number;
-    changes: Array<{
-      attributeCode: string;
-      attributeName: string;
-      previousValue: string | null;
-      currentValue: string | null;
-    }>;
-    availabilityResolvedCount: number;
-    availabilityIntroducedCount: number;
-    qualityResolvedCount: number;
-    qualityIntroducedCount: number;
-    overrideMatchCount: number;
-    overrideCount: number;
-    availabilityPassing: number;
-    availabilityApplicable: number;
-    qualityPassing: number;
-    qualityApplicable: number;
-    freshnessPassing: number;
-    freshnessApplicable: number;
-    consensusPassing: number;
-    consensusApplicable: number;
-    waivedChecks: number;
-  }>;
-}
 
 const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
@@ -236,11 +44,6 @@ function isoDate(date: Date) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function parseIso(iso: string) {
-  const [year, month, day] = iso.split('-').map(Number);
-  return new Date(year, (month || 1) - 1, day || 1);
-}
-
 function shiftBack(toIso: string, period: Exclude<Period, 'custom'>) {
   const date = parseIso(toIso);
   if (period === 'day') date.setDate(date.getDate() - 1);
@@ -258,33 +61,57 @@ function qualityError(message: string | undefined, fallback: string) {
   return text || fallback;
 }
 
-function formatDay(iso: string) {
-  return parseIso(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+/** Re-reads the dashboard after a value is changed from its source panel. */
+const ChangedContext = createContext<(() => void) | undefined>(undefined);
+
+/** A value that comes from an attribute. Right-click opens its sources. */
+function Value({ bind, value, children }: { bind: AttrBind; value?: string | number | null; children: ReactNode }) {
+  const changed = useContext(ChangedContext);
+  return <InspectValue bind={bind} value={value} onChanged={changed}>{children}</InspectValue>;
 }
 
-function domainLabel(code?: string | null) {
-  if (!code) return '—';
-  return code.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+/** An input that writes an attribute. Right-click opens its sources, unless it is already being typed in. */
+function BoundInput({ bind, children }: { bind: AttrBind; children: ReactNode }) {
+  const open = useInspectBind(useContext(ChangedContext));
+  return (
+    <span
+      className="attr-inspectable dq-input"
+      data-attr={bind.code}
+      title="Right-click to view sources"
+      onMouseDown={(event) => {
+        // A right press would put the cursor in the box before the menu is asked for.
+        if (event.button === 2 && event.target !== document.activeElement) event.preventDefault();
+      }}
+      onContextMenu={(event) => {
+        if (event.target instanceof HTMLInputElement && event.target === document.activeElement) return;
+        open(event, bind);
+      }}
+    >
+      {children}
+    </span>
+  );
 }
 
-function TypeHead({ code, count, singular, plural, score }: { code: string; count: number; singular: string; plural?: string; score?: number | null }) {
+function TypeHead({ code, count, singular, plural, score, scoreHow, countHow }: {
+  code: string;
+  count: number;
+  singular: string;
+  plural?: string;
+  score?: number | null;
+  scoreHow: () => Derivation;
+  countHow: () => Derivation;
+}) {
   const noun = count === 1 ? singular : (plural ?? `${singular}s`);
   return (
     <div className="dq-type-head">
       <h2>{code ? domainLabel(code) : 'All types'}</h2>
       <span className="dq-type-meta">
         {score !== undefined && (
-          <strong className="dq-type-score">
-            <DerivedValue explain={{ title: `${code ? domainLabel(code) : 'All types'}: type score`, formula: 'The weighted share of availability, quality, freshness and consensus checks passing for every record of this type, not only those listed.' }}>
-              {formatPercent(score)} type score
-            </DerivedValue>
-          </strong>
+          <Derived name="Type score" how={scoreHow}>
+            <strong className="dq-type-score" title="Score for the records of this type that are covered here">{formatPercent(score)} type score</strong>
+          </Derived>
         )}
-        <span>
-          <DerivedValue explain={{ title: `${code ? domainLabel(code) : 'All types'}: ${plural ?? `${singular}s`} listed`, formula: `The ${plural ?? `${singular}s`} of this type listed below for the section and filters chosen.` }}>
-            {count.toLocaleString()} {noun}
-          </DerivedValue>
-        </span>
+        <Derived name={`${noun} listed`} how={countHow}><span>{count.toLocaleString()} {noun}</span></Derived>
       </span>
     </div>
   );
@@ -303,21 +130,32 @@ function GroupPager({ page, pageCount, onPage }: { page: number; pageCount: numb
   );
 }
 
-function formatPercent(value: number | null | undefined) {
-  if (value == null || Number.isNaN(value)) return '—';
-  if (value > 0 && value < 100 && value >= 99.95) return '99.9%';
-  const rounded = Math.round(value * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
-}
+const SCORE_DIMENSIONS: Array<[Dimension, string]> = [
+  ['availability', 'Availability'],
+  ['quality', 'Quality'],
+  ['freshness', 'Freshness'],
+  ['consensus', 'Consensus'],
+];
 
 function scoreLine(weights: ScoreWeights) {
   const score = scoreFromWeights(weights);
-  return [
-    ['Availability', score.availability],
-    ['Quality', score.quality],
-    ['Freshness', score.freshness],
-    ['Consensus', score.consensus],
-  ].map(([label, value]) => `${label} ${formatPercent(value as number | null)}`).join(' · ');
+  return SCORE_DIMENSIONS.map(([key, label]) => `${label} ${formatPercent(score[key])}`).join(' · ');
+}
+
+/** One record's four dimensions, each opening what it was checked on. */
+function RecordScoreLine({ entity, figures }: { entity: QualityEntity; figures: DqFigures }) {
+  const score = scoreFromWeights(entity);
+  return (
+    <span className="dq-sub">
+      {SCORE_DIMENSIONS.map(([key, label], index) => (
+        <span key={key}>
+          {index > 0 ? ' · ' : ''}
+          {label}{' '}
+          <Derived name={`${label} of ${entity.entityName}`} how={figures.dimension(score.weights, key, entity.entityName, { entity })}>{formatPercent(score[key])}</Derived>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function RefreshMark() {
@@ -331,7 +169,8 @@ function RefreshMark() {
   );
 }
 
-function PillarHead({ label, tone, refreshing }: { label: string; tone: 'attention' | 'success' | 'quiet'; refreshing?: boolean }) {
+function PillarHead({ label, tone, refreshing, rule }: { label: string; tone: 'attention' | 'success' | 'quiet'; refreshing?: boolean; /** When the pillar reads Success, in words. */ rule?: string }) {
+  const word = tone === 'success' ? 'Success' : 'Attention';
   return (
     <div className="pillar-top">
       <div className="pillar-lbl">{label}</div>
@@ -340,13 +179,20 @@ function PillarHead({ label, tone, refreshing }: { label: string; tone: 'attenti
       ) : tone === 'quiet' ? (
         <span className="pillar-dot" aria-hidden />
       ) : (
-        <span className={`pillar-chip ${tone}`}>
-          <span className="pillar-chip-mark" aria-hidden />
-          {tone === 'success' ? 'Success' : 'Attention'}
-        </span>
+        <Derived name={`${label} status`} how={() => ({ title: `${label} status`, value: word, formula: rule || '' })}>
+          <span className={`pillar-chip ${tone}`}>
+            <span className="pillar-chip-mark" aria-hidden />
+            {word}
+          </span>
+        </Derived>
       )}
     </div>
   );
+}
+
+/** A figure that is only bound once it has been read. Until then it shows as it is. */
+function Figure({ name, how, children }: { name: string; how: (() => Derivation) | false | null | undefined; children: ReactNode }) {
+  return how ? <Derived name={name} how={how}>{children}</Derived> : <span>{children}</span>;
 }
 
 function barColor(value: number | null) {
@@ -358,24 +204,6 @@ function barColor(value: number | null) {
 
 function entityHref(domainCode: string, id: string) {
   return `${domainHref(domainCode)}/${id}`;
-}
-
-/** A value read from one attribute of one record: right-click opens its sources. */
-function BoundValue({ entityId, domainCode, attributeCode, attributeName, entityName, value }: {
-  entityId: string | null | undefined;
-  domainCode: string | null | undefined;
-  attributeCode: string | null | undefined;
-  attributeName?: string | null;
-  entityName?: string | null;
-  value: string | null | undefined;
-}) {
-  const bind = attributeCode ? attrBind(entityId, domainCode || '', attributeCode, attributeName || attributeCode, entityName) : null;
-  return <InspectValue bind={bind} value={value ?? null}>{displayValue(value)}</InspectValue>;
-}
-
-function displayValue(value: string | null | undefined) {
-  if (value == null || value === '') return '—';
-  return value;
 }
 
 function severityClass(severity: string) {
@@ -414,9 +242,13 @@ function publishedScore(weights: ScoreWeights | null | undefined) {
 }
 
 /** Who the dashboard covers, in words. */
-function qualityScope(scope: { domainCode: string; entityId?: string }) {
-  return scope.entityId ? 'this record' : scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
+function qualityScope(scope: { domainCode: string; entityId?: string; mine?: boolean }) {
+  if (scope.entityId) return 'this record';
+  if (scope.mine) return scope.domainCode ? `the ${scope.domainCode} records the user is accountable for` : 'the records the user is accountable for';
+  return scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
 }
+
+const MINE_READING = 'My records is selected: every figure is limited to the records the user is accountable for under Data quality (the nearest assignment names them, on the record, a record above it, or its entity type). The firm score here is the score of those records, not of the firm.';
 
 /** The name, purpose and reading notes of each tab, published whether or not the dashboard has loaded. */
 function qualityTabInfo(where: string) {
@@ -471,11 +303,14 @@ export function unopenedQualityTabs(scope: { domainCode: string; entityId?: stri
 function qualityTabs(
   dashboard: Dashboard | null,
   stale: StaleReport | null,
-  scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string },
+  scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string; mine?: boolean },
 ): Record<string, TabPayload> {
   const where = qualityScope(scope);
   const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
-  const info = qualityTabInfo(where);
+  const base = qualityTabInfo(where);
+  const info = !scope.mine
+    ? base
+    : (Object.fromEntries(Object.entries(base).map(([key, tab]) => [key, { ...tab, howToRead: `${MINE_READING} ${tab.howToRead}` }])) as typeof base);
   // The freshness tab loads on its own, so it can publish before the dashboard does.
   const freshness = stale ? {
     scope: where, asOfDate: stale.asOfDate, olderThanDays: stale.olderThanDays, staleValues: stale.count,
@@ -599,6 +434,8 @@ export function DataQualityDashboard({
   const [toDate, setToDate] = useState(today);
   const [fromDate, setFromDate] = useState(shiftBack(today, 'day'));
   const [domainCode, setDomainCode] = useState(fixedDomain || '');
+  /** "My records": only the records the signed-in person is accountable for. Never on one record's dashboard. */
+  const [mine, setMine] = useState(false);
   const [knownDomains, setKnownDomains] = useState<string[]>([]);
   const [domainCatalog, setDomainCatalog] = useState<DomainNavItem[]>([]);
   const [section, setSection] = useState<Section>('availability');
@@ -627,8 +464,9 @@ export function DataQualityDashboard({
     kind: 'data-quality',
     label: openRule?.ruleName || (domainCode ? `${domainCode} data quality` : 'Data quality'),
     domainCode: domainCode || undefined,
-    summary: `${section}, ${view}, ${fromDate} to ${toDate}`,
+    summary: `${mine ? 'my records, ' : ''}${section}, ${view}, ${fromDate} to ${toDate}`,
     snapshot: {
+      records: mine ? 'my records' : 'all records',
       section,
       view,
       period,
@@ -694,8 +532,8 @@ export function DataQualityDashboard({
     return () => { cancelled = true; };
   }, []);
 
-  const refreshJob = useRef({ domainCode, entityId, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded });
-  refreshJob.current = { domainCode, entityId, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded };
+  const refreshJob = useRef({ domainCode, entityId, mine, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded });
+  refreshJob.current = { domainCode, entityId, mine, fromDate, toDate, knownAt, staleDays, refreshToken, entitiesNeeded };
   const refreshPump = useRef(false);
   const refreshApplied = useRef('');
   const refreshAlive = useRef(true);
@@ -723,7 +561,7 @@ export function DataQualityDashboard({
             setLoading(true);
             setComparing(false);
             const [dashboardResult, staleResult] = await Promise.all([
-              graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null }>(
+              graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
                 dashboardQuery,
                 {
                   domainCode: job.domainCode || null,
@@ -731,10 +569,11 @@ export function DataQualityDashboard({
                   toDate: job.toDate,
                   knowledgeDate: job.knownAt,
                   entityId: job.entityId || null,
+                  mine: job.mine,
                 },
                 'network-only',
               ),
-              graphqlQuery<{ staleAttributes: StaleReport }, { domainCode: string | null; olderThanDays: number; asOfDate: string; knowledgeDate: string | null; entityId: string | null }>(
+              graphqlQuery<{ staleAttributes: StaleReport }, { domainCode: string | null; olderThanDays: number; asOfDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
                 STALE_ATTRIBUTES_QUERY,
                 {
                   domainCode: job.domainCode || null,
@@ -742,6 +581,7 @@ export function DataQualityDashboard({
                   asOfDate: job.toDate,
                   knowledgeDate: job.knownAt,
                   entityId: job.entityId || null,
+                  mine: job.mine,
                 },
                 'network-only',
               ),
@@ -772,7 +612,7 @@ export function DataQualityDashboard({
               return;
             }
             setComparing(true);
-            const compared = await graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null }>(
+            const compared = await graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
               dashboardQuery,
               {
                 domainCode: job.domainCode || null,
@@ -780,6 +620,7 @@ export function DataQualityDashboard({
                 toDate: job.toDate,
                 knowledgeDate: job.knownAt,
                 entityId: job.entityId || null,
+                mine: job.mine,
               },
               'network-only',
             );
@@ -806,13 +647,13 @@ export function DataQualityDashboard({
     };
 
     pump();
-  }, [domainCode, entityId, fromDate, toDate, knownAt, refreshToken, staleDays, entitiesNeeded]);
+  }, [domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken, staleDays, entitiesNeeded]);
 
   useEffect(() => {
     setOpenKey(null);
     setDetailLimit(DETAIL_PAGE);
     setEntityPages({});
-  }, [domainCode, fromDate, toDate, section, view]);
+  }, [domainCode, mine, fromDate, toDate, section, view]);
 
   useEffect(() => {
     setToDate(asOfDate);
@@ -826,7 +667,16 @@ export function DataQualityDashboard({
     setFromDate(shiftBack(asOfDate, next));
   };
 
+  const chooseRecords = (next: boolean) => {
+    if (next === mine) return;
+    // Figures for one choice must not show, or be published, under the other while the next load runs.
+    setDashboard(null);
+    setStaleReport(null);
+    setMine(next);
+  };
+
   const summary = dashboard?.summary;
+  const noneMine = mine && !loading && dashboard?.summary.entityCount === 0;
   const scopeScore = useMemo(() => (dashboard?.scores ? scoreFromWeights(dashboard.scores) : null), [dashboard]);
   const typeScoreCards = useMemo(() => (
     [...(dashboard?.entityTypeScores ?? [])]
@@ -839,7 +689,7 @@ export function DataQualityDashboard({
       .sort((a, b) => compareScores({ score: a.scored.score, label: a.label }, { score: b.scored.score, label: b.label }))
   ), [dashboard]);
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId }));
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }));
   const filteredEntities = useMemo(() => {
     const rows = (dashboard?.entities ?? []).filter((entity) => {
       if (section === 'availability') return entity.missingCount > 0 || entity.availabilityResolvedCount > 0 || entity.availabilityIntroducedCount > 0;
@@ -945,6 +795,34 @@ export function DataQualityDashboard({
     setOpenKey((current) => (current === key ? null : key));
   };
 
+  const refresh = () => setRefreshToken((token) => token + 1);
+  const readAvailability = async (attributeCode: string, rowDomain: string | null) => {
+    const result = await graphqlQuery<{ dqAvailabilityDetail: AvailabilityDetailData }>(
+      DQ_AVAILABILITY_DETAIL_QUERY,
+      { attributeCode, domainCode: rowDomain || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null, mine },
+      'network-only',
+    );
+    if (result.error || !result.data?.dqAvailabilityDetail) {
+      throw new Error(qualityError(result.error?.message, 'Could not load the entities for this attribute.'));
+    }
+    return result.data.dqAvailabilityDetail;
+  };
+  // What each figure opens on right-click, read from the same load the figure is drawn from.
+  const figures = dqFigures({ dashboard, stale: staleReport, fromDate, toDate, readAvailability });
+  const typeScoreHow = (code: string) => figures.score(typeScoreByCode.get(code)?.weights, `${code ? domainLabel(code) : 'All types'} type score`, { domain: code || undefined });
+  const typeCountHow = <T,>(title: string, items: readonly T[], formula: string, row: (item: T) => { label: string; value: string; how: () => Derivation }) =>
+    () => figures.listed(title, items.length.toLocaleString(), formula, items, row);
+  const entityCountHow = (code: string, items: readonly QualityEntity[]) => typeCountHow(
+    `${code ? domainLabel(code) : 'All types'}: records`, items, 'Records of this type listed here, with each record’s score.',
+    (entity) => ({ label: entity.entityName, value: formatPercent(scoreFromWeights(entity).score), how: figures.score(entity, entity.entityName, { entity }) }),
+  );
+  const shownHow = (count: number, formula: string) => figures.stated('Records shown', count.toLocaleString(), formula);
+  const staleShown = staleReport && staleReport.count > staleReport.attributes.length && (
+    <>
+      {' '}Showing the <Derived name="Values shown" how={figures.stated('Values shown', staleReport.attributes.length.toLocaleString(), 'The load reads the oldest values only, up to this many.')}>{staleReport.attributes.length.toLocaleString()}</Derived> oldest of <Derived name="Stale values" how={figures.staleCount}>{staleReport.count.toLocaleString()}</Derived>.
+    </>
+  );
+
   const domainOptions = useMemo(() => {
     const catalog = domainCatalog.length > 0
       ? domainCatalog
@@ -973,56 +851,10 @@ export function DataQualityDashboard({
     return options;
   }, [domainCatalog, knownDomains, fixedDomain]);
 
-  // What each headline figure is worked out from, for right-click.
-  const pillarExplain: Record<'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus', DerivedExplanation> = {
-    availability: {
-      title: 'Availability',
-      formula: summary
-        ? `Required values that have a value: ${summary.populatedSlots.toLocaleString()} of ${summary.requiredSlots.toLocaleString()} on ${formatDay(toDate)}. Required attributes come from each record's template.`
-        : 'Required values that have a value, out of all required values.',
-      records: (dashboard?.availability ?? []).filter((row) => row.missingCount > 0).map((row) => ({ label: row.attributeName, note: `${row.missingCount.toLocaleString()} of ${row.requiredCount.toLocaleString()} missing` })),
-      note: 'Open an attribute below to see the records missing it.',
-    },
-    quality: {
-      title: 'Quality',
-      formula: summary
-        ? `Rule checks passing out of rule checks run on ${formatDay(toDate)}. ${summary.failingChecks.toLocaleString()} checks fail. A failure someone accepted counts as passing.`
-        : 'Rule checks passing out of rule checks run.',
-      records: (dashboard?.quality ?? []).filter((rule) => rule.failingCount > 0).map((rule) => ({ label: rule.ruleName, note: `${rule.failingCount.toLocaleString()} of ${rule.entityCount.toLocaleString()} failing` })),
-    },
-    trajectory: {
-      title: 'Values changed',
-      formula: `Attribute values that differ between ${formatDay(fromDate)} and ${formatDay(toDate)}.`,
-      records: (dashboard?.trajectory ?? []).map((row) => ({ label: row.attributeName, note: `${row.changeCount.toLocaleString()} changed` })),
-    },
-    handoff: {
-      title: 'Overrides ready to release',
-      formula: `Manual overrides whose priority source now sends the same value, as of ${formatDay(toDate)}, so the manual value can be cleared.`,
-      records: (dashboard?.overrideMatches ?? []).filter((match) => match.ready).map((match) => ({
-        entityId: match.id, label: match.entityName, domainCode: match.domainCode, value: match.overrideValue, attributeCode: match.attributeCode, attributeName: match.attributeName,
-        note: match.prioritySourceName ? `${match.prioritySourceName} sends the same` : undefined,
-      })),
-    },
-    freshness: {
-      title: 'Stale values',
-      formula: staleReport ? `Prevailing values whose source has not sent them in ${staleReport.olderThanDays} days, as of ${formatDay(staleReport.asOfDate)}.` : 'Prevailing values whose source has not sent them recently.',
-      records: (staleReport?.attributes ?? []).map((row) => ({
-        entityId: row.entityId, label: row.entityName, domainCode: row.domainCode, value: row.value, attributeCode: row.attributeCode, attributeName: row.attributeName,
-        note: `${row.ageDays} days since ${row.sourceName} sent it`,
-      })),
-    },
-    consensus: {
-      title: 'Values that disagree with the golden source',
-      formula: `Active source values that differ from the golden value of the same attribute, as of ${formatDay(toDate)}.`,
-      records: consensusRows.map((row) => ({
-        entityId: row.id, label: row.entityName, domainCode: row.domainCode, value: row.goldenValue, attributeCode: row.attributeCode, attributeName: row.attributeName,
-        note: `${row.sourceName} has ${displayValue(row.value)}`,
-      })),
-    },
-  };
-
   return (
-    <div className="view-fade da">
+    <DerivationLayer>
+    <ChangedContext.Provider value={refresh}>
+    <div className="view-fade da dq-dash">
       <div className="da-sechead">
         <p>{comparing ? `Comparing ${formatDay(fromDate)} to ${formatDay(toDate)}` : `As of ${formatDay(toDate)}`}</p>
         <div className="page-actions">
@@ -1102,22 +934,25 @@ export function DataQualityDashboard({
             <button type="button" className={view === 'entities' ? 'active' : ''} onClick={() => setView('entities')}>Entity</button>
           </div>
         </div>
+        {!entityId && (
+          <div className="dq-field dq-mine">
+            <div className="dq-seg">
+              <button
+                type="button"
+                className={mine ? 'active' : ''}
+                aria-pressed={mine}
+                title={mine ? 'Showing only the records you are accountable for. Click to show all records.' : 'Show only the records you are accountable for.'}
+                onClick={() => chooseRecords(!mine)}
+              >
+                My Records
+              </button>
+            </div>
+          </div>
+        )}
         <div className="dq-score">
           <div className="da-holdtop">
             <span>Score</span>
-            <b>
-              <DerivedValue
-                explain={{
-                  title: 'Score',
-                  formula: scopeScore
-                    ? `The weighted share of checks passing for ${qualityScope({ domainCode, entityId })}: ${scoreLine(scopeScore.weights)}.`
-                    : 'The weighted share of availability, quality, freshness and consensus checks passing.',
-                  records: Object.entries(pillarExplain).map(([, explain]) => ({ label: explain.title, note: explain.formula })),
-                }}
-              >
-                {loading && !scopeScore ? '—' : formatPercent(scopeScore?.score)}
-              </DerivedValue>
-            </b>
+            <b><Figure name="Score" how={scopeScore && figures.score(scopeScore.weights, 'Score of the records covered')}>{loading && !scopeScore ? '—' : formatPercent(scopeScore?.score)}</Figure></b>
           </div>
           <div
             className="da-bar"
@@ -1142,16 +977,28 @@ export function DataQualityDashboard({
           aria-pressed={section === 'availability'}
           onClick={() => setSection('availability')}
         >
-          <PillarHead label="Availability" refreshing={loading} tone={!summary ? 'quiet' : (summary.availabilityPercent ?? 0) >= 99.5 ? 'success' : 'attention'} />
+          <PillarHead label="Availability" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.availabilityPercent ?? 0) >= AVAILABILITY_TARGET ? 'success' : 'attention'} rule={`Success when availability is at least ${AVAILABILITY_TARGET}%. It is ${formatPercent(summary?.availabilityPercent)}.`} />
           <div className="pillar-val">
-            <span>
-              <DerivedValue focusable={false} explain={pillarExplain.availability}>{loading && !summary ? '…' : formatPercent(summary?.availabilityPercent)}</DerivedValue>
-            </span>
-            {summary && <DirectionMark up={summary.availabilityResolvedCount} down={summary.availabilityIntroducedCount} pending={comparing} upLabel="filled in" downLabel="now missing" />}
+            <Figure name="Availability" how={summary && figures.availabilityPercent}>{loading && !summary ? '…' : formatPercent(summary?.availabilityPercent)}</Figure>
+            {summary && (
+              <Derived name="Availability change" how={figures.stated('Availability change', `${summary.availabilityResolvedCount.toLocaleString()} filled in, ${summary.availabilityIntroducedCount.toLocaleString()} now missing`, `Required values filled in since ${formatDay(fromDate)} against those that went blank. The arrow points the way most went.`)}>
+                <DirectionMark up={summary.availabilityResolvedCount} down={summary.availabilityIntroducedCount} pending={comparing} upLabel="filled in" downLabel="now missing" />
+              </Derived>
+            )}
           </div>
           <div className="pillar-sub">required attributes populated</div>
           <div className="pillar-det">
-            {summary ? `${summary.populatedSlots.toLocaleString()} of ${summary.requiredSlots.toLocaleString()} required values${comparing ? ' · comparing the prior date' : ` · ${summary.availabilityResolvedCount.toLocaleString()} filled in · ${summary.availabilityIntroducedCount.toLocaleString()} now missing`}` : 'Loading required attributes'}
+            {summary ? (
+              <>
+                <Derived name="Populated" how={figures.populated}>{summary.populatedSlots.toLocaleString()}</Derived> of <Derived name="Required" how={figures.required}>{summary.requiredSlots.toLocaleString()}</Derived> required values
+                {comparing ? ' · comparing the prior date' : (
+                  <>
+                    {' · '}<Derived name="Filled in" how={figures.filledIn}>{summary.availabilityResolvedCount.toLocaleString()}</Derived> filled in
+                    {' · '}<Derived name="Now missing" how={figures.nowMissing}>{summary.availabilityIntroducedCount.toLocaleString()}</Derived> now missing
+                  </>
+                )}
+              </>
+            ) : 'Loading required attributes'}
           </div>
         </button>
         <button
@@ -1161,16 +1008,28 @@ export function DataQualityDashboard({
           aria-pressed={section === 'quality'}
           onClick={() => setSection('quality')}
         >
-          <PillarHead label="Quality" refreshing={loading} tone={!summary ? 'quiet' : (summary.qualityPercent ?? 0) >= 99 ? 'success' : 'attention'} />
+          <PillarHead label="Quality" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.qualityPercent ?? 0) >= QUALITY_TARGET ? 'success' : 'attention'} rule={`Success when quality is at least ${QUALITY_TARGET}%. It is ${formatPercent(summary?.qualityPercent)}.`} />
           <div className="pillar-val">
-            <span>
-              <DerivedValue focusable={false} explain={pillarExplain.quality}>{loading && !summary ? '…' : formatPercent(summary?.qualityPercent)}</DerivedValue>
-            </span>
-            {summary && <DirectionMark up={summary.qualityResolvedCount} down={summary.qualityIntroducedCount} pending={comparing} upLabel="now passing" downLabel="now failing" />}
+            <Figure name="Quality" how={summary && figures.qualityPercent}>{loading && !summary ? '…' : formatPercent(summary?.qualityPercent)}</Figure>
+            {summary && (
+              <Derived name="Quality change" how={figures.stated('Quality change', `${summary.qualityResolvedCount.toLocaleString()} now passing, ${summary.qualityIntroducedCount.toLocaleString()} now failing`, `Checks that started passing since ${formatDay(fromDate)} against those that started failing. The arrow points the way most went.`)}>
+                <DirectionMark up={summary.qualityResolvedCount} down={summary.qualityIntroducedCount} pending={comparing} upLabel="now passing" downLabel="now failing" />
+              </Derived>
+            )}
           </div>
           <div className="pillar-sub">rule checks passing</div>
           <div className="pillar-det">
-            {summary ? `${summary.failingChecks.toLocaleString()} failing${comparing ? ' · comparing the prior date' : ` · ${summary.qualityResolvedCount.toLocaleString()} now passing · ${summary.qualityIntroducedCount.toLocaleString()} now failing`}` : 'Loading rules'}
+            {summary ? (
+              <>
+                <Derived name="Failing checks" how={figures.failingChecks}>{summary.failingChecks.toLocaleString()}</Derived> failing
+                {comparing ? ' · comparing the prior date' : (
+                  <>
+                    {' · '}<Derived name="Now passing" how={figures.nowPassing}>{summary.qualityResolvedCount.toLocaleString()}</Derived> now passing
+                    {' · '}<Derived name="Now failing" how={figures.nowFailing}>{summary.qualityIntroducedCount.toLocaleString()}</Derived> now failing
+                  </>
+                )}
+              </>
+            ) : 'Loading rules'}
           </div>
         </button>
         <button
@@ -1182,15 +1041,23 @@ export function DataQualityDashboard({
         >
           <PillarHead label="Trajectory" refreshing={loading || comparing} tone="quiet" />
           <div className="pillar-val">
-            <span>
-              <DerivedValue focusable={false} explain={pillarExplain.trajectory}>{(loading && !summary) || comparing ? '…' : (summary?.attributeChangeCount ?? 0).toLocaleString()}</DerivedValue>
-            </span>
-            {summary && !comparing && <ValueDirection changes={(dashboard?.trajectory ?? []).flatMap((row) => row.changes)} />}
+            <Figure name="Values changed" how={summary && !comparing && figures.valuesChanged}>{(loading && !summary) || comparing ? '…' : (summary?.attributeChangeCount ?? 0).toLocaleString()}</Figure>
+            {summary && !comparing && (
+              <Derived name="Direction of change" how={figures.movement('Direction of change', allChanges(dashboard))}>
+                <ValueDirection changes={(dashboard?.trajectory ?? []).flatMap((row) => row.changes)} />
+              </Derived>
+            )}
             {comparing && <DirectionArrow direction="wait" label="Comparing the prior date" />}
           </div>
           <div className="pillar-sub">attribute values changed</div>
           <div className="pillar-det">
-            {comparing ? `Comparing ${formatDay(fromDate)} to ${formatDay(toDate)}` : summary ? `${summary.changedEntityCount.toLocaleString()} entities · ${summary.changedAttributeCount.toLocaleString()} attributes · ${formatDay(fromDate)} to ${formatDay(toDate)}` : 'Comparing periods'}
+            {comparing ? `Comparing ${formatDay(fromDate)} to ${formatDay(toDate)}` : summary ? (
+              <>
+                <Derived name="Records changed" how={figures.recordsChanged}>{summary.changedEntityCount.toLocaleString()}</Derived> entities
+                {' · '}<Derived name="Attributes changed" how={figures.attributesChanged}>{summary.changedAttributeCount.toLocaleString()}</Derived> attributes
+                {' · '}{formatDay(fromDate)} to {formatDay(toDate)}
+              </>
+            ) : 'Comparing periods'}
           </div>
         </button>
         <button
@@ -1202,7 +1069,7 @@ export function DataQualityDashboard({
         >
           <PillarHead label="Handoff" refreshing={loading} tone="quiet" />
           <div className="pillar-val">
-            <DerivedValue focusable={false} explain={pillarExplain.handoff}>{loading && !summary ? '…' : (summary?.overrideMatchCount ?? 0).toLocaleString()}</DerivedValue>
+            <Figure name="Overrides ready" how={summary && figures.readyOverrides}>{loading && !summary ? '…' : (summary?.overrideMatchCount ?? 0).toLocaleString()}</Figure>
           </div>
           <div className="pillar-sub">overrides ready to release</div>
           <div className="pillar-det">
@@ -1216,9 +1083,9 @@ export function DataQualityDashboard({
           aria-pressed={section === 'freshness'}
           onClick={() => setSection('freshness')}
         >
-          <PillarHead label="Freshness" refreshing={loading} tone={!staleReport ? 'quiet' : staleReport.count > 0 ? 'attention' : 'success'} />
+          <PillarHead label="Freshness" refreshing={loading} tone={!staleReport || noneMine ? 'quiet' : staleReport.count > 0 ? 'attention' : 'success'} rule={`Success when no prevailing value is stale. Stale values: ${(staleReport?.count ?? 0).toLocaleString()}.`} />
           <div className="pillar-val">
-            <DerivedValue focusable={false} explain={pillarExplain.freshness}>{loading && !staleReport ? '…' : (staleReport?.count ?? 0).toLocaleString()}</DerivedValue>
+            <Figure name="Stale values" how={staleReport && figures.staleCount}>{loading && !staleReport ? '…' : (staleReport?.count ?? 0).toLocaleString()}</Figure>
           </div>
           <div className="pillar-sub">stale prevailing values</div>
           <div className="pillar-det">
@@ -1236,14 +1103,14 @@ export function DataQualityDashboard({
           aria-pressed={section === 'consensus'}
           onClick={() => setSection('consensus')}
         >
-          <PillarHead label="Consensus" refreshing={loading} tone={!dashboard ? 'quiet' : consensusRows.length > 0 ? 'attention' : 'success'} />
+          <PillarHead label="Consensus" refreshing={loading} tone={!dashboard || noneMine ? 'quiet' : consensusRows.length > 0 ? 'attention' : 'success'} rule={`Success when no value disagrees with the golden source. Disagreements: ${consensusRows.length.toLocaleString()}.`} />
           <div className="pillar-val">
-            <DerivedValue focusable={false} explain={pillarExplain.consensus}>{loading && !dashboard ? '…' : consensusRows.length.toLocaleString()}</DerivedValue>
+            <Figure name="Disagreements" how={dashboard && figures.conflictCount}>{loading && !dashboard ? '…' : consensusRows.length.toLocaleString()}</Figure>
           </div>
           <div className="pillar-sub">values disagree with the golden source</div>
           <div className="pillar-det">
             {scopeScore
-              ? `${formatPercent(scopeScore.consensus)} of attributes with a second active value agree`
+              ? <><Derived name="Share that agree" how={figures.consensusShare}>{formatPercent(scopeScore.consensus)}</Derived> of attributes with a second active value agree</>
               : `Comparing sources as of ${formatDay(toDate)}`}
           </div>
         </button>
@@ -1256,6 +1123,15 @@ export function DataQualityDashboard({
         rules={dashboard?.quality ?? null}
       />
 
+      {noneMine ? (
+        <section className="dq-panel">
+          <div className="dq-empty">
+            No {domainCode ? `${domainLabel(domainCode)} ` : ''}records are yours for data quality, so there is nothing to score. Assignments for Data quality, or for every activity, are made on the{' '}
+            <Link href="/admin/responsibilities">Responsibilities</Link> page.
+          </div>
+        </section>
+      ) : (
+        <>
       {view === 'measures' && section === 'availability' && (
         <section className="dq-panel">
           <div className="dq-head">
@@ -1278,7 +1154,7 @@ export function DataQualityDashboard({
           )}
           {availabilityGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.items, 'The required attributes listed for this type, with their availability.', (row) => ({ label: row.attributeName, value: formatPercent(row.availabilityPercent), how: figures.attributePercent(row) }))} />
               <div className="dq-grid dq-avail">
                 <div />
                 <div>Attribute</div>
@@ -1298,32 +1174,24 @@ export function DataQualityDashboard({
                     {row.attributeName}
                     {comparing && <span className="dq-sub">Comparing the prior date</span>}
                   </span>
-                  <span className="dq-num">
-                    <DerivedValue focusable={false} explain={{ title: `${row.attributeName}: required`, formula: `Records whose template requires ${row.attributeName}, in scope on ${formatDay(toDate)}.`, note: 'Open the row for the records missing it.' }}>
-                      {row.requiredCount.toLocaleString()}
-                    </DerivedValue>
-                  </span>
-                  <span className="dq-num" style={{ color: row.missingCount ? 'var(--red)' : 'var(--green)' }}>
-                    <DerivedValue focusable={false} explain={{ title: `${row.attributeName}: missing`, formula: `Records that require ${row.attributeName} and have no value for it on ${formatDay(toDate)}.`, note: 'Open the row for the records.' }}>
-                      {row.missingCount.toLocaleString()}
-                    </DerivedValue>
-                  </span>
-                  <DirectionMark up={row.resolvedCount} down={row.introducedCount} pending={comparing} upLabel="filled in" downLabel="now missing" />
-                  <span className="qm-bar-wrap">
+                  <Derived name="Required" className="dq-num" how={figures.attributeRequired(row)}>{row.requiredCount.toLocaleString()}</Derived>
+                  <Derived name="Missing" className={`dq-num ${row.missingCount ? 'dq-bad' : 'dq-good'}`} how={figures.attributeMissing(row)}>{row.missingCount.toLocaleString()}</Derived>
+                  <Derived name="Change" how={figures.attributeChange(row)}>
+                    <DirectionMark up={row.resolvedCount} down={row.introducedCount} pending={comparing} upLabel="filled in" downLabel="now missing" />
+                  </Derived>
+                  <Derived name="Availability" className="qm-bar-wrap" how={figures.attributePercent(row)}>
                     <span className="qm-bar"><span style={{ background: barColor(row.availabilityPercent), width: `${row.availabilityPercent ?? 0}%` }} /></span>
-                    <span className="qm-pct">
-                      <DerivedValue focusable={false} explain={{ title: `${row.attributeName}: available`, formula: `Records with a value, out of the ${row.requiredCount.toLocaleString()} that require it: ${(row.requiredCount - row.missingCount).toLocaleString()} have one.` }}>
-                        {formatPercent(row.availabilityPercent)}
-                      </DerivedValue>
-                    </span>
-                  </span>
+                    <span className="qm-pct">{formatPercent(row.availabilityPercent)}</span>
+                  </Derived>
                 </button>
                 {open && (
                   <AvailabilityDetail
+                    figures={figures}
                     attributeCode={row.attributeCode}
                     attributeName={row.attributeName}
                     domainCode={row.domainCode}
                     entityId={entityId}
+                    mine={mine}
                     fromDate={fromDate}
                     toDate={toDate}
                     knownAt={knownAt}
@@ -1363,7 +1231,7 @@ export function DataQualityDashboard({
           )}
           {qualityGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="rule" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.items.length} singular="rule" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Rules listed', group.items, 'The rules listed for this type, with the records failing each.', (rule) => ({ label: rule.ruleName, value: `${rule.failingCount.toLocaleString()} failing`, how: figures.ruleFailing(rule) }))} />
               <div className="dq-grid dq-qual">
                 <div />
                 <div>Rule</div>
@@ -1383,33 +1251,14 @@ export function DataQualityDashboard({
                     {rule.ruleName}
                     {comparing && <span className="dq-sub">Comparing the prior date</span>}
                   </span>
-                  <span><span className={`sev-dot ${severityClass(rule.severity)}`} />{rule.severity}</span>
-                  <span className="dq-num" title={rule.checkedKnown === false ? 'This rule covers more than one entity type, so the checked total stays with the whole book.' : undefined}>
-                    {rule.checkedKnown === false ? '—' : (
-                      <DerivedValue focusable={false} explain={{ title: `${rule.ruleName}: checked`, formula: `Records this rule checks in scope: ${rule.failingCount.toLocaleString()} fail, ${rule.passingCount.toLocaleString()} pass, ${rule.acceptedCount.toLocaleString()} failures accepted.` }}>
-                        {rule.entityCount.toLocaleString()}
-                      </DerivedValue>
-                    )}
-                  </span>
-                  <span className="dq-num" style={{ color: rule.failingCount ? 'var(--red)' : 'var(--green)' }}>
-                    {rule.evaluated ? (
-                      <DerivedValue
-                        focusable={false}
-                        explain={{
-                          title: `${rule.ruleName}: failing`,
-                          formula: `Records the rule marks as failing on ${formatDay(toDate)}, leaving out failures someone accepted. It fails when: ${rule.ruleExpression}`,
-                          records: rule.failingEntities.map((entity) => ({
-                            entityId: entity.id, label: entity.entityName, domainCode: entity.domainCode, value: entity.actualValue,
-                            attributeCode: entity.attributeCode || rule.attributeCode, attributeName: entity.attributeName || rule.attributeName,
-                          })),
-                          total: rule.failingCount,
-                        }}
-                      >
-                        {rule.failingCount.toLocaleString()}
-                      </DerivedValue>
-                    ) : '—'}
-                  </span>
-                  <DirectionMark up={rule.resolvedCount} down={rule.introducedCount} pending={comparing} upLabel="now passing" downLabel="now failing" />
+                  <Derived name="Severity" how={figures.ruleSeverity(rule)}><span className={`sev-dot ${severityClass(rule.severity)}`} />{rule.severity}</Derived>
+                  <Derived name="Checked" className="dq-num" how={figures.ruleChecked(rule)}>{rule.checkedKnown === false ? '—' : rule.entityCount.toLocaleString()}</Derived>
+                  <Derived name="Failing" className={`dq-num ${rule.failingCount ? 'dq-bad' : 'dq-good'}`} how={figures.ruleFailing(rule)}>
+                    {rule.evaluated ? rule.failingCount.toLocaleString() : '—'}
+                  </Derived>
+                  <Derived name="Change" how={figures.ruleChange(rule)}>
+                    <DirectionMark up={rule.resolvedCount} down={rule.introducedCount} pending={comparing} upLabel="now passing" downLabel="now failing" />
+                  </Derived>
                 </button>
                 {open && (
                   <div className="dq-detail">
@@ -1428,14 +1277,16 @@ export function DataQualityDashboard({
                         {rule.failingEntities.slice(0, detailLimit).map((entity) => (
                           <ExceptionRow
                             key={entity.id}
-                            entityId={entity.id}
+                            record={entity}
                             ruleId={rule.ruleId}
                             ruleName={entity.entityName}
                             severity={rule.severity}
+                            severityHow={figures.ruleSeverity(rule)}
                             attributeCode={entity.attributeCode || rule.attributeCode}
+                            attributeName={entity.attributeName || rule.attributeName}
+                            actualHow={figures.actualValue(rule.ruleName, displayValue(entity.actualValue), entity.message)}
                             actualValue={entity.actualValue}
                             asOf={toDate}
-                            domainCode={entity.domainCode}
                             href={entityHref(entity.domainCode, entity.id)}
                             onDone={() => setRefreshToken((token) => token + 1)}
                           />
@@ -1444,9 +1295,9 @@ export function DataQualityDashboard({
                           <div className="ex-grid ex-row" key={entity.id}>
                             <div>
                               <Link href={entityHref(entity.domainCode, entity.id)} className="ex-rule">{entity.entityName}</Link>
-                              <div className="dq-sub">{entity.status === 'FALSE_POSITIVE' ? 'Not an issue' : 'Waived'}</div>
+                              <Disposition record={entity.entityName} rule={rule.ruleName} status={entity.status} notes={entity.notes} />
                             </div>
-                            <div className="dq-sub">{entity.notes || '—'}</div>
+                            <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={entity.notes} />
                             <div>
                               <button type="button" className="btn btn-sm" onClick={() => reopenRule(entity.id, rule.ruleId, toDate, () => setRefreshToken((token) => token + 1))}>Reopen</button>
                             </div>
@@ -1461,7 +1312,9 @@ export function DataQualityDashboard({
                       </div>
                     )}
                     <ShiftTables
-                      attribute={{ code: rule.attributeCode, name: rule.attributeName }}
+                      attribute={rule.attributeCode ? { code: rule.attributeCode, name: rule.attributeName || rule.attributeCode } : null}
+                      ruleName={rule.ruleName}
+                      figures={figures}
                       resolved={rule.resolvedEntities}
                       introduced={rule.introducedEntities}
                       fromDate={fromDate}
@@ -1492,7 +1345,7 @@ export function DataQualityDashboard({
           {!comparing && dashboard && trajectoryGroups.length === 0 && <div className="dq-empty">No attribute values changed in this period.</div>}
           {trajectoryGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes changed', group.items, 'The attributes of this type with a changed value.', (row) => ({ label: row.attributeName, value: `${row.changeCount.toLocaleString()} changed`, how: figures.attributeChanged(row) }))} />
               <div className="dq-grid dq-traj">
                 <div />
                 <div>Attribute</div>
@@ -1509,28 +1362,19 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {row.attributeName}
                   </span>
-                  <span className="dq-num">
-                    <DerivedValue
-                      focusable={false}
-                      explain={{
-                        title: `${row.attributeName}: changed`,
-                        formula: `Records whose ${row.attributeName} on ${formatDay(toDate)} differs from ${formatDay(fromDate)}. Each shows today's value.`,
-                        records: row.changes.map((change) => ({ entityId: change.id, label: change.entityName, domainCode: change.domainCode, value: change.currentValue, attributeCode: row.attributeCode, attributeName: row.attributeName, note: `was ${displayValue(change.previousValue)}` })),
-                        total: row.changeCount,
-                      }}
-                    >
-                      {row.changeCount.toLocaleString()}
-                    </DerivedValue>
-                  </span>
-                  <ValueDirection changes={row.changes} />
+                  <Derived name="Records changed" className="dq-num" how={figures.attributeChanged(row)}>{row.changeCount.toLocaleString()}</Derived>
+                  <Derived name="Direction" how={figures.movement(`${row.attributeName}: direction`, row.changes.map((change) => ({ attributeCode: row.attributeCode, attributeName: row.attributeName, record: change, change })))}>
+                    <ValueDirection changes={row.changes} />
+                  </Derived>
                 </button>
                 {open && (
                   <div className="dq-detail">
                     <AppGrid
                       rows={row.changes.slice(0, detailLimit)}
-                      columns={trajectoryChangeColumns(fromDate, toDate, { code: row.attributeCode, name: row.attributeName })}
+                      columns={trajectoryChangeColumns(fromDate, toDate, row, figures)}
                       getRowId={(change) => change.id}
-                      autoHeight
+                      {...gridHeight(Math.min(row.changes.length, detailLimit))}
+                      suppressContextMenu
                       autoRowHeight
                       emptyMessage="No changes."
                     />
@@ -1572,7 +1416,7 @@ export function DataQualityDashboard({
           )}
           {handoffGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with an override shown here.', (attribute) => ({ label: attribute.attributeName, value: attribute.matches.length.toLocaleString(), how: figures.overrides(attribute.attributeName, attribute.matches, 'Manual overrides on this attribute.') }))} />
               <div className="dq-grid dq-hand-attr">
                 <div />
                 <div>Attribute</div>
@@ -1589,18 +1433,9 @@ export function DataQualityDashboard({
                     {attribute.attributeName}
                   </span>
                   <span className="dq-num">
-                    <DerivedValue
-                      focusable={false}
-                      explain={{
-                        title: `${attribute.attributeName}: ${handoffScope === 'all' ? 'overrides' : 'ready to release'}`,
-                        formula: handoffScope === 'all' ? `Manual overrides of ${attribute.attributeName}.` : `Manual overrides of ${attribute.attributeName} whose priority source now sends the same value.`,
-                        records: attribute.matches.map((match) => ({ entityId: match.id, label: match.entityName, domainCode: match.domainCode, value: match.overrideValue, attributeCode: match.attributeCode, attributeName: match.attributeName })),
-                      }}
-                    >
-                      {attribute.matches.length.toLocaleString()}
-                    </DerivedValue>
+                    <Derived name="Overrides" how={figures.overrides(`${attribute.attributeName}: ${handoffScope === 'ready' ? 'ready' : 'overrides'}`, attribute.matches, handoffScope === 'ready' ? 'Manual overrides on this attribute that match the priority source.' : 'Manual overrides in effect on this attribute.')}>{attribute.matches.length.toLocaleString()}</Derived>
                     {handoffScope === 'all' && (
-                      <span className="dq-sub">{attribute.matches.filter((match) => match.ready).length.toLocaleString()} ready</span>
+                      <Derived name="Ready" className="dq-sub" how={figures.overrides(`${attribute.attributeName}: ready`, attribute.matches.filter((match) => match.ready), 'Manual overrides on this attribute that match the priority source.')}>{attribute.matches.filter((match) => match.ready).length.toLocaleString()} ready</Derived>
                     )}
                   </span>
                 </button>
@@ -1622,6 +1457,7 @@ export function DataQualityDashboard({
                         <HandoffMatch
                           key={matchKey}
                           match={match}
+                          statusHow={figures.matchStatus(match)}
                           open={openKey === matchKey}
                           asOf={toDate}
                           showStatus={handoffScope === 'all'}
@@ -1652,9 +1488,7 @@ export function DataQualityDashboard({
               <div className="qm-title">Stale values by attribute</div>
               <p>
                 The winning source last delivered these values more than {staleDays} days ago. Reloading the same value still counts as received. Calculated values are left out.
-                {staleReport && staleReport.count > staleReport.attributes.length
-                  ? ` Showing the ${staleReport.attributes.length} oldest of ${staleReport.count.toLocaleString()}.`
-                  : ''}
+                {staleShown}
               </p>
             </div>
             <div className="dq-field">
@@ -1673,7 +1507,7 @@ export function DataQualityDashboard({
           )}
           {freshnessGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a stale value.', (attribute) => ({ label: attribute.attributeName, value: `${attribute.rows.length.toLocaleString()} stale`, how: figures.staleList(attribute.attributeName, attribute.rows) }))} />
               <div className="dq-grid dq-fresh">
                 <div />
                 <div>Attribute</div>
@@ -1690,16 +1524,14 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {attribute.attributeName}
                   </span>
-                  <span className="dq-num">
-                    <DerivedValue focusable={false} explain={staleExplain(`${attribute.attributeName}: stale values`, attribute.rows)}>{attribute.rows.length.toLocaleString()}</DerivedValue>
-                  </span>
-                  <span className="dq-num">
-                    <DerivedValue focusable={false} explain={staleExplain(`${attribute.attributeName}: oldest`, attribute.rows, true)}>{oldestAge(attribute.rows)}d</DerivedValue>
-                  </span>
+                  <Derived name="Stale" className="dq-num" how={figures.staleList(`${attribute.attributeName}: stale`, attribute.rows)}>{attribute.rows.length.toLocaleString()}</Derived>
+                  <Derived name="Oldest" className="dq-num" how={figures.oldest(`${attribute.attributeName}: oldest`, attribute.rows)}>{oldestAge(attribute.rows)}d</Derived>
                 </button>
                 {open && (
                   <StaleTable
                     rows={attribute.rows}
+                    asOf={toDate}
+                    figures={figures}
                     limit={detailLimit}
                     showEntity
                     onMore={() => setDetailLimit((count) => count + DETAIL_PAGE)}
@@ -1721,10 +1553,8 @@ export function DataQualityDashboard({
               <div className="qm-title">Stale values by entity</div>
               <p>
                 Entities whose prevailing source last delivered a value more than {staleDays} days ago. Reloading the same value still counts as received. Calculated values are left out.
-                {staleReport && staleReport.count > staleReport.attributes.length
-                  ? ` Showing the ${staleReport.attributes.length} oldest of ${staleReport.count.toLocaleString()}.`
-                  : ''}
-                {staleReport ? ` ${freshnessEntities.length.toLocaleString()} shown.` : ''}
+                {staleShown}
+                {staleReport && <>{' '}<Derived name="Records shown" how={shownHow(freshnessEntities.length, 'Records with a stale value that match the search.')}>{freshnessEntities.length.toLocaleString()}</Derived> shown.</>}
               </p>
             </div>
             <div className="dq-head-tools">
@@ -1756,7 +1586,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(group.code));
             return (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a stale value.', (entity) => ({ label: entity.entityName, value: `${entity.rows.length.toLocaleString()} stale`, how: figures.staleList(entity.entityName, entity.rows) }))} />
               <div className="dq-grid dq-fresh">
                 <div />
                 <div>Entity</div>
@@ -1773,16 +1603,14 @@ export function DataQualityDashboard({
                   <span className="dq-name">
                     {entity.entityName}
                   </span>
-                  <span className="dq-num">
-                    <DerivedValue focusable={false} explain={staleExplain(`${entity.entityName}: stale values`, entity.rows)}>{entity.rows.length.toLocaleString()}</DerivedValue>
-                  </span>
-                  <span className="dq-num">
-                    <DerivedValue focusable={false} explain={staleExplain(`${entity.entityName}: oldest`, entity.rows, true)}>{oldestAge(entity.rows)}d</DerivedValue>
-                  </span>
+                  <Derived name="Stale" className="dq-num" how={figures.staleList(`${entity.entityName}: stale`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
+                  <Derived name="Oldest" className="dq-num" how={figures.oldest(`${entity.entityName}: oldest`, entity.rows)}>{oldestAge(entity.rows)}d</Derived>
                 </button>
                 {open && (
                   <StaleTable
                     rows={entity.rows}
+                    asOf={toDate}
+                    figures={figures}
                     limit={detailLimit}
                     showAttribute
                     entityHref={entityHref(entity.domainCode, entity.entityId)}
@@ -1825,7 +1653,7 @@ export function DataQualityDashboard({
           )}
           {consensusGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a disagreement.', (attribute) => ({ label: attribute.attributeName, value: attribute.rows.length.toLocaleString(), how: figures.conflictList(attribute.attributeName, attribute.rows) }))} />
               <div className="dq-grid dq-hand-attr">
                 <div />
                 <div>Attribute</div>
@@ -1839,13 +1667,12 @@ export function DataQualityDashboard({
                     <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(key)}>
                       <span>{open ? '▾' : '▸'}</span>
                       <span className="dq-name">{attribute.attributeName}</span>
-                      <span className="dq-num">
-                        <DerivedValue focusable={false} explain={conflictExplain(`${attribute.attributeName}: disagreements`, attribute.rows)}>{attribute.rows.length.toLocaleString()}</DerivedValue>
-                      </span>
+                      <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${attribute.attributeName}: conflicts`, attribute.rows)}>{attribute.rows.length.toLocaleString()}</Derived>
                     </button>
                     {open && (
                       <ConflictTable
                         rows={attribute.rows}
+                        asOf={toDate}
                         limit={detailLimit}
                         showEntity
                         onMore={() => setDetailLimit((count) => count + DETAIL_PAGE)}
@@ -1866,7 +1693,7 @@ export function DataQualityDashboard({
               <div className="qm-title">Consensus by entity</div>
               <p>
                 Records whose golden source disagrees with another active value as of {formatDay(toDate)}.
-                {dashboard ? ` ${consensusEntities.length.toLocaleString()} shown.` : ''}
+                {dashboard && <>{' '}<Derived name="Records shown" how={shownHow(consensusEntities.length, 'Records with a disagreement that match the search.')}>{consensusEntities.length.toLocaleString()}</Derived> shown.</>}
               </p>
             </div>
             <input
@@ -1887,7 +1714,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(group.code));
             return (
               <div className="dq-type" key={group.code || 'all'}>
-                <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} />
+                <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a disagreement.', (entity) => ({ label: entity.entityName, value: entity.rows.length.toLocaleString(), how: figures.conflictList(entity.entityName, entity.rows) }))} />
                 <div className="dq-grid dq-hand-attr">
                   <div />
                   <div>Entity</div>
@@ -1901,13 +1728,12 @@ export function DataQualityDashboard({
                       <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(key)}>
                         <span>{open ? '▾' : '▸'}</span>
                         <span className="dq-name">{entity.entityName}</span>
-                        <span className="dq-num">
-                          <DerivedValue focusable={false} explain={conflictExplain(`${entity.entityName}: disagreements`, entity.rows)}>{entity.rows.length.toLocaleString()}</DerivedValue>
-                        </span>
+                        <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${entity.entityName}: conflicts`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                       </button>
                       {open && (
                         <ConflictTable
                           rows={entity.rows}
+                          asOf={toDate}
                           limit={detailLimit}
                           showAttribute
                           onMore={() => setDetailLimit((count) => count + DETAIL_PAGE)}
@@ -1934,7 +1760,7 @@ export function DataQualityDashboard({
                 {section === 'trajectory' && `Entities whose values changed between ${formatDay(fromDate)} and ${formatDay(toDate)}.`}
                 {section === 'handoff' && handoffScope === 'ready' && `Entities whose manual override matches the priority source as of ${formatDay(toDate)}.`}
                 {section === 'handoff' && handoffScope === 'all' && `Entities with a manual override in effect as of ${formatDay(toDate)}.`}
-                {summary ? ` ${filteredEntities.length.toLocaleString()} shown.` : ''}
+                {summary && <>{' '}<Derived name="Records shown" how={shownHow(filteredEntities.length, 'Records with something to show on this pillar that match the search.')}>{filteredEntities.length.toLocaleString()}</Derived> shown.</>}
               </p>
             </div>
             <div className="dq-head-tools">
@@ -1966,7 +1792,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(`ent-${group.code}`));
             return (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} />
+              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={entityCountHow(group.code, group.items)} />
               <div className={`dq-grid ${section === 'handoff' ? 'dq-ent-hand' : 'dq-ent-one'}`}>
                 <div />
                 <div>Entity</div>
@@ -1985,84 +1811,46 @@ export function DataQualityDashboard({
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name">
                     {entity.entityName}
-                    <span className="dq-sub">{scoreLine(entity)}</span>
+                    <RecordScoreLine entity={entity} figures={figures} />
                   </span>
-                  <span className="dq-num">{formatPercent(scoreFromWeights(entity).score)}</span>
+                  <Derived name="Score" className="dq-num" how={figures.score(entity, entity.entityName, { entity })}>{formatPercent(scoreFromWeights(entity).score)}</Derived>
                   {section === 'handoff' && (
                     <span className="dq-num">
-                      <DerivedValue
-                        focusable={false}
-                        explain={{
-                          title: `${entity.entityName}: ${handoffScope === 'all' ? 'overrides' : 'overrides ready to release'}`,
-                          formula: handoffScope === 'all' ? 'Manual overrides on this record.' : 'Manual overrides on this record whose priority source now sends the same value.',
-                          records: (dashboard?.overrideMatches || []).filter((match) => match.id === entity.id && (handoffScope === 'all' || match.ready)).map((match) => ({
-                            entityId: entity.id, label: match.attributeName, domainCode: entity.domainCode, value: match.overrideValue, attributeCode: match.attributeCode, attributeName: match.attributeName,
-                          })),
-                        }}
-                      >
-                        {(handoffScope === 'all' ? entity.overrideCount : entity.overrideMatchCount).toLocaleString()}
-                      </DerivedValue>
+                      <Derived name="Overrides" how={figures.overrides(`${entity.entityName}: ${handoffScope === 'all' ? 'overrides' : 'ready'}`, recordMatches(dashboard, entity.id, handoffScope), handoffScope === 'all' ? 'Manual overrides in effect on this record.' : 'Manual overrides on this record that match the priority source.')}>{(handoffScope === 'all' ? entity.overrideCount : entity.overrideMatchCount).toLocaleString()}</Derived>
                       {handoffScope === 'all' && entity.overrideMatchCount > 0 && (
-                        <span className="dq-sub">{entity.overrideMatchCount.toLocaleString()} ready</span>
+                        <Derived name="Ready" className="dq-sub" how={figures.overrides(`${entity.entityName}: ready`, recordMatches(dashboard, entity.id, 'ready'), 'Manual overrides on this record that match the priority source.')}>{entity.overrideMatchCount.toLocaleString()} ready</Derived>
                       )}
                     </span>
                   )}
                   {section === 'availability' && (
-                    <span className="dq-num">
-                      {entity.requiredCount === 0 ? '—' : (
-                        <DerivedValue focusable={false} explain={{ title: `${entity.entityName}: missing`, formula: `Required attributes with no value on ${formatDay(toDate)}, of ${entity.requiredCount} its template requires.`, records: entity.missingAttributes.map((attribute) => ({ label: attribute.attributeName })) }}>
-                          {entity.missingCount} missing
-                        </DerivedValue>
-                      )}
-                    </span>
+                    <Derived name="Missing" className="dq-num" how={figures.dimension(entity, 'availability', entity.entityName, { entity })}>{entity.requiredCount === 0 ? '—' : `${entity.missingCount} missing`}</Derived>
                   )}
                   {section === 'quality' && (
-                    <span className="dq-num">
-                      {entity.ruleCount === 0 ? '—' : (
-                        <DerivedValue
-                          focusable={false}
-                          explain={{
-                            title: `${entity.entityName}: failing`,
-                            formula: `Rules this record fails on ${formatDay(toDate)}, of ${entity.ruleCount} that check it.`,
-                            records: entity.failingRules.map((rule) => ({ entityId: entity.id, label: rule.ruleName, domainCode: entity.domainCode, value: rule.actualValue, attributeCode: rule.attributeCode, attributeName: rule.attributeName })),
-                          }}
-                        >
-                          {entity.failingRuleCount} failing
-                        </DerivedValue>
-                      )}
-                    </span>
+                    <Derived name="Failing" className="dq-num" how={figures.dimension(entity, 'quality', entity.entityName, { entity })}>{entity.ruleCount === 0 ? '—' : `${entity.failingRuleCount} failing`}</Derived>
                   )}
                   {section === 'trajectory' && (
-                    <span className="dq-num">
-                      <DerivedValue
-                        focusable={false}
-                        explain={{
-                          title: `${entity.entityName}: changed`,
-                          formula: `Attributes whose value on ${formatDay(toDate)} differs from ${formatDay(fromDate)}.`,
-                          records: entity.changes.map((change) => ({ entityId: entity.id, label: change.attributeName, domainCode: entity.domainCode, value: change.currentValue, attributeCode: change.attributeCode, attributeName: change.attributeName, note: `was ${displayValue(change.previousValue)}` })),
-                        }}
-                      >
-                        {entity.changeCount.toLocaleString()}
-                      </DerivedValue>
-                    </span>
+                    <Derived name="Changes" className="dq-num" how={figures.movement(`${entity.entityName}: values changed`, entity.changes.map((change) => ({ attributeCode: change.attributeCode, attributeName: change.attributeName, record: entity, change })))}>{entity.changeCount.toLocaleString()}</Derived>
                   )}
                 </button>
                 {open && section === 'handoff' && (
                   <div className="dq-detail">
-                    {(dashboard?.overrideMatches || []).filter((match) => match.id === entity.id && (handoffScope === 'all' || match.ready)).map((match) => (
+                    {recordMatches(dashboard, entity.id, handoffScope).map((match) => {
+                      const bind = valueBind(match, match.attributeCode, match.attributeName, toDate);
+                      return (
                       <div className="dq-case" key={match.attributeCode}>
                         <div>
                           <strong>{match.attributeName}</strong>
                           <span className="dq-sub">
-                            {handoffScope === 'all' ? `${handoffStatusLabel(match)} · ` : ''}
+                            {handoffScope === 'all' && <><Derived name="Status" how={figures.matchStatus(match)}>{handoffStatusLabel(match)}</Derived> · </>}
                             {match.prioritySourceName
-                              ? `${match.prioritySourceName} has ${displayValue(match.priorityValue)}`
+                              ? <><Value bind={bind}>{match.prioritySourceName}</Value> has <Value bind={bind} value={match.priorityValue}>{displayValue(match.priorityValue)}</Value></>
                               : 'No other source'}
-                            {handoffScope === 'all' ? ` · override ${displayValue(match.overrideValue)}` : ''}
+                            {handoffScope === 'all' && <> · override <Value bind={bind} value={match.overrideValue}>{displayValue(match.overrideValue)}</Value></>}
                           </span>
                         </div>
                         <HandoffSources
-                          entityId={match.id}
+                          record={match}
+                          attributeName={match.attributeName}
                           attributeCode={match.attributeCode}
                           asOf={toDate}
                           prioritySourceCode={match.prioritySourceCode}
@@ -2076,7 +1864,8 @@ export function DataQualityDashboard({
                           />
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
                 {open && section === 'availability' && (
@@ -2089,7 +1878,7 @@ export function DataQualityDashboard({
                           <div className="dq-check-name">{attribute.attributeName}</div>
                         </div>
                         <ResolveForm
-                          entityId={entity.id}
+                          record={entity}
                           attributeCode={attribute.attributeCode}
                           attributeName={attribute.attributeName}
                           actualValue=""
@@ -2103,6 +1892,7 @@ export function DataQualityDashboard({
                 {open && section === 'quality' && (
                   <ExceptionBoard
                     entity={entity}
+                    figures={figures}
                     asOf={toDate}
                     onDone={() => setRefreshToken((token) => token + 1)}
                   />
@@ -2114,9 +1904,10 @@ export function DataQualityDashboard({
                     ) : (
                       <AppGrid
                         rows={entity.changes}
-                        columns={entityChangeColumns(fromDate, toDate, { id: entity.id, domainCode: entity.domainCode, name: entity.entityName })}
+                        columns={entityChangeColumns(fromDate, toDate, entity, figures)}
                         getRowId={(change) => change.attributeCode}
-                        autoHeight
+                        {...gridHeight(entity.changes.length)}
+                        suppressContextMenu
                         emptyMessage="No changes."
                       />
                     )}
@@ -2132,7 +1923,11 @@ export function DataQualityDashboard({
           })}
         </section>
       )}
+        </>
+      )}
     </div>
+    </ChangedContext.Provider>
+    </DerivationLayer>
   );
 }
 
@@ -2140,31 +1935,42 @@ function isBranchOpen(openKey: string | null, key: string) {
   return openKey === key || (openKey?.startsWith(`${key}::`) ?? false);
 }
 
-/** How a count or age of stale values is worked out, with the values behind it. */
-function staleExplain(title: string, rows: StaleAttribute[], oldest = false): DerivedExplanation {
-  const sorted = [...rows].sort((a, b) => b.ageDays - a.ageDays);
-  return {
-    title,
-    formula: oldest
-      ? 'Days since the source last sent the oldest of these values.'
-      : 'Prevailing values whose source has not sent them within the chosen number of days.',
-    records: (oldest ? sorted.slice(0, 1) : sorted).map((row) => ({
-      entityId: row.entityId, label: row.entityName, domainCode: row.domainCode, value: row.value, attributeCode: row.attributeCode, attributeName: row.attributeName,
-      note: `${row.ageDays} days since ${row.sourceName} sent it`,
-    })),
-  };
+/** Every changed value, with the attribute and record it belongs to. */
+function allChanges(dashboard: Dashboard | null) {
+  return (dashboard?.trajectory ?? []).flatMap((row) => row.changes.map((change) => ({ attributeCode: row.attributeCode, attributeName: row.attributeName, record: change, change })));
 }
 
-/** How a count of disagreements with the golden source is worked out, with the values behind it. */
-function conflictExplain(title: string, rows: ConsensusConflict[]): DerivedExplanation {
-  return {
-    title,
-    formula: 'Active source values that differ from the golden value of the same attribute. Each shows the golden value; the note says what the other source has.',
-    records: rows.map((row) => ({
-      entityId: row.id, label: row.entityName, domainCode: row.domainCode, value: row.goldenValue, attributeCode: row.attributeCode, attributeName: row.attributeName,
-      note: `${row.sourceName} has ${displayValue(row.value)}`,
-    })),
-  };
+/** The overrides one record shows under the chosen scope. */
+function recordMatches(dashboard: Dashboard | null, recordId: string, scope: 'ready' | 'all') {
+  return (dashboard?.overrideMatches ?? []).filter((match) => match.id === recordId && (scope === 'all' || match.ready));
+}
+
+/** A short grid grows with its rows. A longer one scrolls in its own frame, so its header stays in view. */
+function gridHeight(rows: number) {
+  return rows > 8 ? { autoHeight: false, height: 460 } : { autoHeight: true };
+}
+
+/** A grid cell holding one attribute's value. */
+function cell(bind: AttrBind, text: string) {
+  return <Value bind={bind} value={text}>{text}</Value>;
+}
+
+/** What a person decided about a failure, and the reason they gave. */
+function Disposition({ record, rule, status, notes }: { record: string; rule: string; status: string; notes: string | null }) {
+  const word = status === 'FALSE_POSITIVE' ? 'Not an issue' : 'Waived';
+  return (
+    <div className="dq-sub">
+      <Derived name="Decision" how={() => ({ title: `${record}: ${rule}`, value: word, formula: notes ? `A person marked this failure ${word.toLowerCase()}: ${notes}` : `A person marked this failure ${word.toLowerCase()}. No reason was recorded.` })}>{word}</Derived>
+    </div>
+  );
+}
+
+function DispositionNote({ record, rule, notes }: { record: string; rule: string; notes: string | null }) {
+  return (
+    <div className="dq-sub">
+      <Derived name="Reason" how={() => ({ title: `${record}: ${rule}`, value: notes || '—', formula: 'The reason recorded when the failure was waived or marked as not an issue.' })}>{notes || '—'}</Derived>
+    </div>
+  );
 }
 
 function oldestAge(rows: Array<{ ageDays: number }>) {
@@ -2207,12 +2013,14 @@ function conflictKey(row: ConsensusConflict) {
 
 function ConflictTable({
   rows,
+  asOf,
   limit,
   showEntity,
   showAttribute,
   onMore,
 }: {
   rows: ConsensusConflict[];
+  asOf: string;
   limit: number;
   showEntity?: boolean;
   showAttribute?: boolean;
@@ -2238,27 +2046,23 @@ function ConflictTable({
     if (showAttribute) {
       defs.push({ field: 'attributeName', headerName: 'Attribute', flex: 1.1, minWidth: 150 });
     }
+    const bound = (params: any) => cell(valueBind(params.data, params.data.attributeCode, params.data.attributeName, asOf), params.value);
     defs.push(
-      { field: 'goldenSourceName', headerName: 'Golden source', minWidth: 140, flex: 1 },
-      {
-        colId: 'golden', headerName: 'Golden value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.goldenValue),
-        cellRenderer: (params: any) => params.data ? <BoundValue entityId={params.data.id} domainCode={params.data.domainCode} attributeCode={params.data.attributeCode} attributeName={params.data.attributeName} entityName={params.data.entityName} value={params.data.goldenValue} /> : null,
-      },
-      { field: 'sourceName', headerName: 'Other source', minWidth: 140, flex: 1 },
-      {
-        colId: 'other', headerName: 'Other value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value),
-        cellRenderer: (params: any) => params.data ? <BoundValue entityId={params.data.id} domainCode={params.data.domainCode} attributeCode={params.data.attributeCode} attributeName={params.data.attributeName} entityName={params.data.entityName} value={params.data.value} /> : null,
-      },
+      { field: 'goldenSourceName', headerName: 'Golden source', minWidth: 140, flex: 1, cellRenderer: bound },
+      { colId: 'golden', headerName: 'Golden value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.goldenValue), cellRenderer: bound },
+      { field: 'sourceName', headerName: 'Other source', minWidth: 140, flex: 1, cellRenderer: bound },
+      { colId: 'other', headerName: 'Other value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value), cellRenderer: bound },
     );
     return defs;
-  }, [showAttribute, showEntity]);
+  }, [asOf, showAttribute, showEntity]);
   return (
     <div className="dq-detail">
       <AppGrid
         rows={rows.slice(0, limit)}
         columns={columns}
         getRowId={(row) => conflictKey(row)}
-        autoHeight
+        {...gridHeight(Math.min(rows.length, limit))}
+        suppressContextMenu
         autoRowHeight
         emptyMessage="No conflicts."
       />
@@ -2293,6 +2097,8 @@ function groupStaleByEntity(rows: StaleAttribute[]) {
 
 function StaleTable({
   rows,
+  asOf,
+  figures,
   limit,
   showEntity,
   showAttribute,
@@ -2301,6 +2107,8 @@ function StaleTable({
   onConfirmed,
 }: {
   rows: StaleAttribute[];
+  asOf: string;
+  figures: DqFigures;
   limit: number;
   showEntity?: boolean;
   showAttribute?: boolean;
@@ -2334,17 +2142,16 @@ function StaleTable({
         cellRenderer: (params: any) => <div>{params.data.attributeName}</div>,
       });
     }
+    const bound = (params: any) => cell(staleBind(params.data, asOf), params.value);
     defs.push(
-      { field: 'sourceName', headerName: 'Source', minWidth: 140, flex: 1 },
-      {
-        colId: 'value', headerName: 'Value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value),
-        cellRenderer: (params: any) => params.data ? <BoundValue entityId={params.data.entityId} domainCode={params.data.domainCode} attributeCode={params.data.attributeCode} attributeName={params.data.attributeName} entityName={params.data.entityName} value={params.data.value} /> : null,
-      },
+      { field: 'sourceName', headerName: 'Source', minWidth: 140, flex: 1, cellRenderer: bound },
+      { colId: 'value', headerName: 'Value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value), cellRenderer: bound },
       {
         colId: 'received',
         headerName: 'Last received',
         minWidth: 170,
         valueGetter: (params) => formatReceipt(params.data?.receivedAt),
+        cellRenderer: bound,
       },
       {
         colId: 'age',
@@ -2353,6 +2160,7 @@ function StaleTable({
         minWidth: 96,
         cellStyle: { color: 'var(--ink-3)' },
         valueGetter: (params) => (params.data ? `${params.data.ageDays}d ago` : ''),
+        cellRenderer: (params: any) => <Derived name="Age" how={figures.staleAge(params.data)}>{params.value}</Derived>,
         comparator: (_left, _right, nodeA, nodeB) => (nodeA?.data?.ageDays ?? 0) - (nodeB?.data?.ageDays ?? 0),
       },
       {
@@ -2365,7 +2173,9 @@ function StaleTable({
       },
     );
     return defs;
-  }, [onConfirmed, showAttribute, showEntity]);
+    // figures is rebuilt on every draw; the columns only change with what it was read from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asOf, onConfirmed, showAttribute, showEntity]);
   return (
     <div className="dq-detail">
       {recordHref && <div><Link href={recordHref}>Open entity</Link></div>}
@@ -2373,7 +2183,8 @@ function StaleTable({
         rows={rows.slice(0, limit)}
         columns={columns}
         getRowId={(row) => `${row.entityId}-${row.attributeCode}`}
-        autoHeight
+        {...gridHeight(Math.min(rows.length, limit))}
+        suppressContextMenu
         getRowHeight={() => 48}
         emptyMessage="No stale values."
       />
@@ -2455,49 +2266,40 @@ function DirectionMark({
 }
 
 function ValueDirection({ changes }: { changes: Array<{ previousValue: string | null; currentValue: string | null }> }) {
-  let up = 0;
-  let down = 0;
-  let other = 0;
-  for (const change of changes) {
-    const previous = Number(String(change.previousValue ?? '').replace(/,/g, ''));
-    const current = Number(String(change.currentValue ?? '').replace(/,/g, ''));
-    if (Number.isFinite(previous) && Number.isFinite(current) && previous !== current) {
-      if (current > previous) up += 1;
-      else down += 1;
-    } else if ((change.previousValue || '') !== (change.currentValue || '')) {
-      other += 1;
-    }
-  }
-  if (up > down) return <DirectionArrow direction="up" label={`${up.toLocaleString()} increased, ${down.toLocaleString()} decreased`} />;
-  if (down > up) return <DirectionArrow direction="down" label={`${down.toLocaleString()} decreased, ${up.toLocaleString()} increased`} />;
-  if (up || down) return <DirectionArrow direction="flat" label={`${up.toLocaleString()} increased, ${down.toLocaleString()} decreased`} />;
-  if (other) return <DirectionArrow direction="flat" label={`${other.toLocaleString()} values changed`} />;
-  return <DirectionArrow direction="flat" label="No change" />;
+  const moved = valueMovement(changes);
+  return <DirectionArrow direction={moved.direction} label={moved.label} />;
 }
 
 function ShiftTables({
+  attribute,
+  ruleName,
+  figures,
   resolved,
   introduced,
   fromDate,
   toDate,
   limit,
   onMore,
-  attribute,
 }: {
+  /** The attribute the values belong to. Null for a rule that reads more than one. */
+  attribute: { code: string; name: string } | null;
+  ruleName?: string;
+  figures: DqFigures;
   resolved: MeasureShift[];
   introduced: MeasureShift[];
   fromDate: string;
   toDate: string;
   limit: number;
   onMore: () => void;
-  /** The attribute the values are of, so each opens its sources. */
-  attribute?: { code: string | null; name: string | null } | null;
 }) {
   if (resolved.length === 0 && introduced.length === 0) return null;
   const rows = [
     ...resolved.map((row) => ({ ...row, kind: 'Resolved' as const })),
     ...introduced.map((row) => ({ ...row, kind: 'Introduced' as const })),
   ];
+  const shiftCell = (date: string) => (params: any) => (attribute
+    ? cell(valueBind(params.data, attribute.code, attribute.name, date), params.value)
+    : <Derived name="Value" how={figures.actualValue(ruleName || 'Rule', params.value, null)}>{params.value}</Derived>);
   return (
     <div>
       <div className="dq-section-title">Since {formatDay(fromDate)}</div>
@@ -2509,6 +2311,9 @@ function ShiftTables({
             headerName: 'Movement',
             width: 140,
             cellStyle: (params) => ({ color: params.value === 'Resolved' ? 'var(--green)' : 'var(--amber)' }),
+            cellRenderer: (params: any) => (
+              <Derived name="Movement" how={figures.stated(`${params.data.entityName}: ${params.value}`, params.value, params.value === 'Resolved' ? `A gap or failure on ${formatDay(fromDate)} that is gone on ${formatDay(toDate)}.` : `Present or passing on ${formatDay(fromDate)} and not on ${formatDay(toDate)}.`)}>{params.value}</Derived>
+            ),
           },
           {
             colId: 'entity',
@@ -2522,17 +2327,12 @@ function ShiftTables({
               </div>
             ),
           },
-          {
-            colId: 'from', headerName: formatDay(fromDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.previousValue),
-            cellRenderer: (params: any) => params.data ? <BoundValue entityId={params.data.id} domainCode={params.data.domainCode} attributeCode={attribute?.code} attributeName={attribute?.name} entityName={params.data.entityName} value={params.data.previousValue} /> : null,
-          },
-          {
-            colId: 'to', headerName: formatDay(toDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.currentValue),
-            cellRenderer: (params: any) => params.data ? <BoundValue entityId={params.data.id} domainCode={params.data.domainCode} attributeCode={attribute?.code} attributeName={attribute?.name} entityName={params.data.entityName} value={params.data.currentValue} /> : null,
-          },
+          { colId: 'from', headerName: formatDay(fromDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.previousValue), cellRenderer: shiftCell(fromDate) },
+          { colId: 'to', headerName: formatDay(toDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.currentValue), cellRenderer: shiftCell(toDate) },
         ]}
         getRowId={(row) => `${row.kind}-${row.id}`}
-        autoHeight
+        {...gridHeight(Math.min(rows.length, limit))}
+        suppressContextMenu
         autoRowHeight
         emptyMessage="No movement."
       />
@@ -2591,6 +2391,7 @@ function HandoffScopeToggle({
 
 function HandoffMatch({
   match,
+  statusHow,
   open,
   asOf,
   showStatus,
@@ -2598,12 +2399,14 @@ function HandoffMatch({
   onDone,
 }: {
   match: OverrideMatch;
+  statusHow: () => Derivation;
   open: boolean;
   asOf: string;
   showStatus: boolean;
   onToggle: () => void;
   onDone: () => void;
 }) {
+  const bind = valueBind(match, match.attributeCode, match.attributeName, asOf);
   return (
     <div className="dq-line">
       <div
@@ -2620,25 +2423,19 @@ function HandoffMatch({
         }}
       >
         <span>{open ? '▾' : '▸'}</span>
-        {showStatus && <span className={handoffStatusClass(match)}>{handoffStatusLabel(match)}</span>}
+        {showStatus && <Derived name="Status" className={handoffStatusClass(match)} how={statusHow}>{handoffStatusLabel(match)}</Derived>}
         <span className="dq-name">
           <Link href={entityHref(match.domainCode, match.id)} onClick={(event) => event.stopPropagation()}>{match.entityName}</Link>
         </span>
         <span className="dq-name">
           {match.attributeName}
-          {match.overrideReason && <span className="dq-sub">{match.overrideReason}</span>}
+          {match.overrideReason && <span className="dq-sub"><Value bind={bind} value={match.overrideValue}>{match.overrideReason}</Value></span>}
         </span>
         <span>
-          {match.prioritySourceName || 'No other source'}
+          <Value bind={bind}>{match.prioritySourceName || 'No other source'}</Value>
         </span>
-        <span className="dq-num">
-          <BoundValue entityId={match.id} domainCode={match.domainCode} attributeCode={match.attributeCode} attributeName={match.attributeName} entityName={match.entityName} value={showStatus ? match.overrideValue : match.priorityValue} />
-        </span>
-        {showStatus && (
-          <span className="dq-num">
-            <BoundValue entityId={match.id} domainCode={match.domainCode} attributeCode={match.attributeCode} attributeName={match.attributeName} entityName={match.entityName} value={match.priorityValue} />
-          </span>
-        )}
+        <span className="dq-num"><Value bind={bind} value={showStatus ? match.overrideValue : match.priorityValue}>{displayValue(showStatus ? match.overrideValue : match.priorityValue)}</Value></span>
+        {showStatus && <span className="dq-num"><Value bind={bind} value={match.priorityValue}>{displayValue(match.priorityValue)}</Value></span>}
         <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
           {match.ready && (
             <ClearOverrideButton
@@ -2653,7 +2450,8 @@ function HandoffMatch({
       {open && (
         <div className="dq-detail">
           <HandoffSources
-            entityId={match.id}
+            record={match}
+            attributeName={match.attributeName}
             attributeCode={match.attributeCode}
             asOf={asOf}
             prioritySourceCode={match.prioritySourceCode}
@@ -2675,16 +2473,19 @@ interface LineageSource {
 }
 
 function HandoffSources({
-  entityId,
+  record,
+  attributeName,
   attributeCode,
   asOf,
   prioritySourceCode,
 }: {
-  entityId: string;
+  record: EntityRef;
+  attributeName: string;
   attributeCode: string;
   asOf: string;
   prioritySourceCode: string | null;
 }) {
+  const entityId = record.id;
   const [rows, setRows] = useState<LineageSource[] | null>(null);
   const [rule, setRule] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2719,9 +2520,12 @@ function HandoffSources({
   if (!rows) return <div className="dq-empty">Loading source values…</div>;
   if (rows.length === 0) return <div className="dq-empty">No source values are stored for this attribute.</div>;
 
+  const bind = valueBind(record, attributeCode, attributeName, asOf);
+  const bound = (content: ReactNode, value?: string | null) => <Value bind={bind} value={value}>{content}</Value>;
+
   return (
     <div className="sa-drilldown">
-      {rule && <p className="dq-sub">{rule}</p>}
+      {rule && <p className="dq-sub">{bound(rule)}</p>}
       <div className="sa-drill-table dq-source-table">
         <div className="sa-drill-thead">
           <div className="sa-drill-th" />
@@ -2737,21 +2541,15 @@ function HandoffSources({
           const hasValue = row.value != null && row.value !== '';
           return (
             <div key={`${row.source}-${index}`} className={`sa-drill-trow ${manual ? 'winner' : 'eligible'}`}>
-              <div className="sa-drill-td sa-drill-row-num">{index + 1}</div>
-              <div className="sa-drill-td">{row.sourceName || row.source}</div>
-              <div className="sa-drill-td sa-drill-value">
-                {hasValue ? (
-                  <DerivedValue explain={{ title: `${row.sourceName || row.source}: value sent`, formula: `What ${row.sourceName || row.source} sent for this attribute as of ${formatDay(asOf)}. The golden value is chosen among these by precedence.`, records: [{ entityId, attributeCode, value: row.value }] }}>
-                    {displayValue(row.value)}
-                  </DerivedValue>
-                ) : '—'}
-              </div>
-              <div className="sa-drill-td">{row.precedenceRank}</div>
-              <div className="sa-drill-td">{row.validFrom || '—'}</div>
+              <div className="sa-drill-td sa-drill-row-num">{bound(index + 1)}</div>
+              <div className="sa-drill-td">{bound(row.sourceName || row.source)}</div>
+              <div className="sa-drill-td sa-drill-value">{bound(hasValue ? displayValue(row.value) : '—', row.value)}</div>
+              <div className="sa-drill-td">{bound(row.precedenceRank)}</div>
+              <div className="sa-drill-td">{bound(row.validFrom || '—')}</div>
               <div className="sa-drill-td sa-drill-status">
-                {manual && <span className="sa-status-badge winner">Override</span>}
-                {priority && <span className="sa-status-badge eligible">Priority source</span>}
-                {!manual && !priority && hasValue && <span className="sa-status-badge no-data">Other source</span>}
+                {manual && bound(<span className="sa-status-badge winner">Override</span>)}
+                {priority && bound(<span className="sa-status-badge eligible">Priority source</span>)}
+                {!manual && !priority && hasValue && bound(<span className="sa-status-badge no-data">Other source</span>)}
               </div>
             </div>
           );
@@ -2820,14 +2618,18 @@ function isCritical(severity: string) {
   return key === 'CRITICAL' || key === 'HIGH';
 }
 
-type QualityEntity = NonNullable<Dashboard['entities']>[number];
-
-function ExceptionBoard({ entity, asOf, onDone }: { entity: QualityEntity; asOf: string; onDone: () => void }) {
+function ExceptionBoard({ entity, figures, asOf, onDone }: { entity: QualityEntity; figures: DqFigures; asOf: string; onDone: () => void }) {
   const [tab, setTab] = useState<'open' | 'resolved' | 'all'>('open');
   const openRules = [...entity.failingRules].sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || a.ruleName.localeCompare(b.ruleName));
   const resolvedRules = entity.acceptedRules ?? [];
-  const critical = openRules.filter((rule) => isCritical(rule.severity)).length;
-  const warning = openRules.length - critical;
+  const criticalRules = openRules.filter((rule) => isCritical(rule.severity));
+  const warningRules = openRules.filter((rule) => !isCritical(rule.severity));
+  const critical = criticalRules.length;
+  const warning = warningRules.length;
+  const count = (title: string, formula: string, rules: Array<{ ruleName: string; severity: string }>) => () => figures.listed(
+    `${entity.entityName}: ${title}`, rules.length.toLocaleString(), formula, rules,
+    (rule) => ({ label: rule.ruleName, value: rule.severity, how: figures.ruleSeverity(rule) }),
+  );
   const rows = tab === 'resolved' ? [] : openRules;
   const resolved = tab === 'open' ? [] : resolvedRules;
 
@@ -2838,9 +2640,9 @@ function ExceptionBoard({ entity, asOf, onDone }: { entity: QualityEntity; asOf:
           <div className="ex-title">{entity.entityName}</div>
         </div>
         <div className="ex-pills">
-          <span className="ex-pill critical">{critical} critical</span>
-          <span className="ex-pill warning">{warning} warning</span>
-          <span className="ex-pill resolved">{resolvedRules.length} resolved</span>
+          <Derived name="Critical" className="ex-pill critical" how={count('critical', 'Rules this record fails with a severity of critical or high.', criticalRules)}>{critical} critical</Derived>
+          <Derived name="Warning" className="ex-pill warning" how={count('warning', 'Rules this record fails with any other severity.', warningRules)}>{warning} warning</Derived>
+          <Derived name="Resolved" className="ex-pill resolved" how={count('resolved', 'Failures a person waived or marked as not an issue.', resolvedRules)}>{resolvedRules.length} resolved</Derived>
         </div>
       </div>
       <div className="ex-tabs">
@@ -2862,11 +2664,14 @@ function ExceptionBoard({ entity, asOf, onDone }: { entity: QualityEntity; asOf:
       {rows.map((rule) => (
         <ExceptionRow
           key={rule.ruleId}
-          entityId={entity.id}
+          record={entity}
           ruleId={rule.ruleId}
           ruleName={rule.ruleName}
           severity={rule.severity}
+          severityHow={figures.ruleSeverity(rule)}
           attributeCode={rule.attributeCode}
+          attributeName={rule.attributeName}
+          actualHow={figures.actualValue(rule.ruleName, displayValue(rule.actualValue), rule.message)}
           actualValue={rule.actualValue}
           asOf={asOf}
           onDone={onDone}
@@ -2875,12 +2680,12 @@ function ExceptionBoard({ entity, asOf, onDone }: { entity: QualityEntity; asOf:
       {resolved.map((rule) => (
         <div className="ex-grid ex-row" key={rule.ruleId}>
           <div>
-            <span className={`sev-dot ${isCritical(rule.severity) ? 'sev-high' : 'sev-med'}`} />
+            <Derived name="Severity" how={figures.ruleSeverity(rule)}><span className={`sev-dot ${isCritical(rule.severity) ? 'sev-high' : 'sev-med'}`} /></Derived>
             <span className="ex-rule">{rule.ruleName}</span>
           </div>
           <div>
-            <div className="dq-sub">{rule.status === 'FALSE_POSITIVE' ? 'Not an issue' : 'Waived'}</div>
-            <div className="dq-sub">{rule.notes || '—'}</div>
+            <Disposition record={entity.entityName} rule={rule.ruleName} status={rule.status} notes={rule.notes} />
+            <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={rule.notes} />
           </div>
           <div>
             <button type="button" className="btn btn-sm" onClick={() => reopenRule(entity.id, rule.ruleId, asOf, onDone)}>Reopen</button>
@@ -2890,6 +2695,11 @@ function ExceptionBoard({ entity, asOf, onDone }: { entity: QualityEntity; asOf:
       <div className="ex-foot">Edits stay in the row until you save. Waive and Not an issue ask for a short reason and are kept with the exception.</div>
     </div>
   );
+}
+
+/** A rule that reads more than one attribute has no single source for its box. */
+function MaybeBoundInput({ bind, children }: { bind: AttrBind | null; children: ReactNode }) {
+  return bind ? <BoundInput bind={bind}>{children}</BoundInput> : <span className="dq-input">{children}</span>;
 }
 
 async function reopenRule(entityId: string, ruleId: string, asOf: string, onDone: () => void) {
@@ -2902,15 +2712,17 @@ async function reopenRule(entityId: string, ruleId: string, asOf: string, onDone
   onDone();
 }
 
-function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, actualValue, asOf, href, onDone, domainCode }: {
-  entityId: string;
-  /** The record's type, so its value can open the attribute's sources. */
-  domainCode?: string | null;
+function ExceptionRow({ record, ruleId, ruleName, severity, severityHow, attributeCode, attributeName, actualValue, actualHow, asOf, href, onDone }: {
+  record: { id: string; entityName: string; domainCode: string };
   ruleId: string;
   ruleName: string;
   severity: string;
+  severityHow: () => Derivation;
   attributeCode: string | null;
+  attributeName: string | null;
   actualValue: string | null;
+  /** Explains the actual value when no single attribute holds it. */
+  actualHow: () => Derivation;
   asOf: string;
   href?: string;
   onDone: () => void;
@@ -2920,6 +2732,8 @@ function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, act
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const entityId = record.id;
+  const bind = attributeCode ? valueBind(record, attributeCode, attributeName || attributeCode, asOf) : null;
 
   const save = async () => {
     if (!attributeCode || !value.trim()) {
@@ -2977,11 +2791,13 @@ function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, act
   return (
     <div className="ex-grid ex-row">
       <div>
-        <span className={`sev-dot ${isCritical(severity) ? 'sev-high' : 'sev-med'}`} />
+        <Derived name="Severity" how={severityHow}><span className={`sev-dot ${isCritical(severity) ? 'sev-high' : 'sev-med'}`} /></Derived>
         {href ? <Link href={href} className="ex-rule">{ruleName}</Link> : <span className="ex-rule">{ruleName}</span>}
       </div>
       <div className="ex-actual">
-        <BoundValue entityId={entityId} domainCode={domainCode} attributeCode={attributeCode} entityName={ruleName} value={actualValue} />
+        {bind
+          ? <Value bind={bind} value={actualValue}>{displayValue(actualValue)}</Value>
+          : <Derived name="Actual value" how={actualHow}>{displayValue(actualValue)}</Derived>}
       </div>
       <div className="ex-edit">
         {prompt ? (
@@ -2998,14 +2814,16 @@ function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, act
           </>
         ) : (
           <>
-            <AttributeValueInput
-              attributeCode={attributeCode}
-              className="text-input"
-              value={value}
-              placeholder="Enter a corrected value"
-              onChange={setValue}
-              ariaLabel={`Corrected value for ${ruleName}`}
-            />
+            <MaybeBoundInput bind={bind}>
+              <AttributeValueInput
+                attributeCode={attributeCode}
+                className="text-input"
+                value={value}
+                placeholder="Enter a corrected value"
+                onChange={setValue}
+                ariaLabel={`Corrected value for ${ruleName}`}
+              />
+            </MaybeBoundInput>
             <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
             <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setPrompt('WAIVED'); setMessage(null); }}>Waive</button>
             <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setPrompt('FALSE_POSITIVE'); setMessage(null); }}>Not an issue</button>
@@ -3017,11 +2835,13 @@ function ExceptionRow({ entityId, ruleId, ruleName, severity, attributeCode, act
   );
 }
 
-function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId, fromDate, toDate, knownAt, refreshToken, limit, onMore, onDone }: {
+function AvailabilityDetail({ figures, attributeCode, attributeName, domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken, limit, onMore, onDone }: {
+  figures: DqFigures;
   attributeCode: string;
   attributeName: string;
   domainCode: string | null;
   entityId?: string;
+  mine: boolean;
   fromDate: string;
   toDate: string;
   knownAt: string | null;
@@ -3038,7 +2858,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
     setError(null);
     graphqlQuery<{ dqAvailabilityDetail: AvailabilityDetailData }>(
       DQ_AVAILABILITY_DETAIL_QUERY,
-      { attributeCode, domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null },
+      { attributeCode, domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null, mine },
       'network-only',
       controller.signal,
     ).then((result) => {
@@ -3050,7 +2870,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
       setDetail(result.data.dqAvailabilityDetail);
     });
     return () => controller.abort();
-  }, [attributeCode, domainCode, entityId, fromDate, toDate, knownAt, refreshToken]);
+  }, [attributeCode, domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken]);
 
   if (error) return <div className="dq-detail"><div className="dq-error">{error}</div></div>;
   if (!detail) return <div className="dq-detail"><div className="dq-empty">Loading entities…</div></div>;
@@ -3060,6 +2880,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
         <div className="dq-empty">Every entity that requires this attribute has a value.</div>
       ) : (
         <EntityTable
+          figures={figures}
           rows={detail.missingEntities}
           limit={limit}
           attributeCode={attributeCode}
@@ -3071,6 +2892,7 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
       )}
       <ShiftTables
         attribute={{ code: attributeCode, name: attributeName }}
+        figures={figures}
         resolved={detail.resolvedEntities}
         introduced={detail.introducedEntities}
         fromDate={fromDate}
@@ -3082,7 +2904,8 @@ function AvailabilityDetail({ attributeCode, attributeName, domainCode, entityId
   );
 }
 
-function EntityTable({ rows, limit, attributeCode, attributeName, asOf, onDone, onMore }: {
+function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf, onDone, onMore }: {
+  figures: DqFigures;
   rows: EntityRef[];
   limit: number;
   attributeCode: string;
@@ -3102,6 +2925,10 @@ function EntityTable({ rows, limit, attributeCode, attributeName, asOf, onDone, 
   const shown = matching.slice(0, limit);
   const selectedMatching = matching.filter((entity) => selected.has(entity.id));
   const allSelected = matching.length > 0 && selectedMatching.length === matching.length;
+  const blankList = (title: string, records: EntityRef[], formula: string) => () => figures.listed(
+    title, records.length.toLocaleString(), formula, records,
+    (record) => ({ label: record.entityName, sub: 'Required and blank', value: 'Blank', bind: valueBind(record, attributeCode, attributeName, asOf) }),
+  );
 
   const toggleOne = (id: string) => {
     setSelected((current) => {
@@ -3173,17 +3000,19 @@ function EntityTable({ rows, limit, attributeCode, attributeName, asOf, onDone, 
         />
         <label className="dq-bulk-all">
           <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={matching.length === 0} />
-          Select all{needle ? ' matching' : ''} ({matching.length.toLocaleString()})
+          <span>Select all{needle ? ' matching' : ''} (<Derived name="Records without a value" how={blankList(`${attributeName}: records without a value`, matching, 'Records that require this attribute and have no value.')}>{matching.length.toLocaleString()}</Derived>)</span>
         </label>
         {selectedMatching.length > 0 && (
           <div className="dq-bulk-apply">
-            <AttributeValueInput
-              attributeCode={attributeCode}
-              className="select"
-              value={bulkValue}
-              onChange={setBulkValue}
-              ariaLabel={`Set ${attributeName} for selected`}
-            />
+            <Derived name="Value for the selected records" className="dq-input" how={blankList(`${attributeName}: selected records`, selectedMatching, 'The value entered here is saved as a correction on each selected record.')}>
+              <AttributeValueInput
+                attributeCode={attributeCode}
+                className="select"
+                value={bulkValue}
+                onChange={setBulkValue}
+                ariaLabel={`Set ${attributeName} for selected`}
+              />
+            </Derived>
             <button type="button" className="btn btn-sm btn-primary" disabled={bulkBusy || !bulkValue.trim()} onClick={saveSelected}>
               {bulkBusy ? 'Saving…' : `Save ${selectedMatching.length.toLocaleString()} correction${selectedMatching.length === 1 ? '' : 's'}`}
             </button>
@@ -3204,10 +3033,10 @@ function EntityTable({ rows, limit, attributeCode, attributeName, asOf, onDone, 
           <input type="checkbox" checked={selected.has(entity.id)} onChange={() => toggleOne(entity.id)} aria-label={`Select ${entity.entityName}`} />
           <span className="dq-fix-name">
             <Link href={entityHref(entity.domainCode, entity.id)}>{entity.entityName}</Link>
-            <span className="dq-sub">Required and blank</span>
+            <span className="dq-sub"><Value bind={valueBind(entity, attributeCode, attributeName, asOf)}>Required and blank</Value></span>
           </span>
           <ResolveForm
-            entityId={entity.id}
+            record={entity}
             attributeCode={attributeCode}
             attributeName={attributeName}
             actualValue=""
@@ -3223,8 +3052,8 @@ function EntityTable({ rows, limit, attributeCode, attributeName, asOf, onDone, 
   );
 }
 
-function ResolveForm({ entityId, ruleId, attributeCode, attributeName, actualValue, asOf, reopenOnly, onDone }: {
-  entityId: string;
+function ResolveForm({ record, ruleId, attributeCode, attributeName, actualValue, asOf, reopenOnly, onDone }: {
+  record: { id: string; entityName: string; domainCode: string };
   ruleId?: string;
   attributeCode: string | null;
   attributeName: string | null;
@@ -3237,6 +3066,7 @@ function ResolveForm({ entityId, ruleId, attributeCode, attributeName, actualVal
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const entityId = record.id;
 
   const correct = async () => {
     if (!attributeCode) return;
@@ -3301,13 +3131,15 @@ function ResolveForm({ entityId, ruleId, attributeCode, attributeName, actualVal
     <div className="dq-resolve">
       {attributeCode && (
         <label>
-          <AttributeValueInput
-            attributeCode={attributeCode}
-            className="select"
-            value={value}
-            onChange={setValue}
-            ariaLabel={`Corrected ${attributeName || attributeCode}`}
-          />
+          <BoundInput bind={valueBind(record, attributeCode, attributeName || attributeCode, asOf)}>
+            <AttributeValueInput
+              attributeCode={attributeCode}
+              className="select"
+              value={value}
+              onChange={setValue}
+              ariaLabel={`Corrected ${attributeName || attributeCode}`}
+            />
+          </BoundInput>
         </label>
       )}
       <button type="button" className="btn btn-sm btn-primary" disabled={busy !== null || !attributeCode} onClick={correct}>
@@ -3328,9 +3160,42 @@ function ResolveForm({ entityId, ruleId, attributeCode, attributeName, actualVal
   );
 }
 
-function trajectoryChangeColumns(fromDate: string, toDate: string, attribute?: { code: string; name: string }): ColDef[] {
-  const bound = (key: 'previousValue' | 'currentValue') => (params: any) =>
-    params.data ? <BoundValue entityId={params.data.id} domainCode={params.data.domainCode} attributeCode={attribute?.code} attributeName={attribute?.name} entityName={params.data.entityName} value={params.data[key]} /> : null;
+function directionColumn(figures: DqFigures, attributeOf: (data: any) => { attributeCode: string; attributeName: string; record: EntityRef | QualityEntity }): ColDef {
+  return {
+    colId: 'direction',
+    headerName: '',
+    width: 90,
+    sortable: false,
+    filter: false,
+    cellRenderer: (params: any) => (
+      <Derived name="Direction" how={figures.movement(`${attributeOf(params.data).record.entityName}: ${attributeOf(params.data).attributeName}`, [{ ...attributeOf(params.data), change: params.data }])}>
+        <ValueDirection changes={[params.data]} />
+      </Derived>
+    ),
+  };
+}
+
+/** The earlier and later value of one attribute, each opening its sources on its own date. */
+function changeColumns(fromDate: string, toDate: string, attributeOf: (data: any) => { attributeCode: string; attributeName: string; record: EntityRef | QualityEntity }): ColDef[] {
+  const column = (colId: string, date: string, read: (data: any) => string | null | undefined): ColDef => ({
+    colId,
+    headerName: formatDay(date),
+    minWidth: 130,
+    cellClass: 'dq-num',
+    valueGetter: (params) => displayValue(read(params.data)),
+    cellRenderer: (params: any) => {
+      const attribute = attributeOf(params.data);
+      return cell(valueBind(attribute.record, attribute.attributeCode, attribute.attributeName, date), params.value);
+    },
+  });
+  return [
+    column('from', fromDate, (data) => data?.previousValue),
+    column('to', toDate, (data) => data?.currentValue),
+  ];
+}
+
+function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { attributeCode: string; attributeName: string }, figures: DqFigures): ColDef[] {
+  const attributeOf = (data: any) => ({ attributeCode: attribute.attributeCode, attributeName: attribute.attributeName, record: data as EntityRef });
   return [
     {
       colId: 'entity',
@@ -3343,19 +3208,16 @@ function trajectoryChangeColumns(fromDate: string, toDate: string, attribute?: {
         </div>
       ),
     },
-    { colId: 'from', headerName: formatDay(fromDate), minWidth: 130, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.previousValue), cellRenderer: bound('previousValue') },
-    { colId: 'to', headerName: formatDay(toDate), minWidth: 130, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.currentValue), cellRenderer: bound('currentValue') },
-    { colId: 'direction', headerName: '', width: 90, sortable: false, filter: false, cellRenderer: (params: any) => <ValueDirection changes={[params.data]} /> },
+    ...changeColumns(fromDate, toDate, attributeOf),
+    directionColumn(figures, attributeOf),
   ];
 }
 
-function entityChangeColumns(fromDate: string, toDate: string, entity?: { id: string; domainCode: string; name: string }): ColDef[] {
-  const bound = (key: 'previousValue' | 'currentValue') => (params: any) =>
-    params.data ? <BoundValue entityId={entity?.id} domainCode={entity?.domainCode} attributeCode={params.data.attributeCode} attributeName={params.data.attributeName} entityName={entity?.name} value={params.data[key]} /> : null;
+function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEntity, figures: DqFigures): ColDef[] {
+  const attributeOf = (data: any) => ({ attributeCode: data.attributeCode as string, attributeName: data.attributeName as string, record: entity });
   return [
     { field: 'attributeName', headerName: 'Attribute', flex: 1, minWidth: 160 },
-    { colId: 'from', headerName: formatDay(fromDate), minWidth: 130, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.previousValue), cellRenderer: bound('previousValue') },
-    { colId: 'to', headerName: formatDay(toDate), minWidth: 130, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.currentValue), cellRenderer: bound('currentValue') },
-    { colId: 'direction', headerName: '', width: 90, sortable: false, filter: false, cellRenderer: (params: any) => <ValueDirection changes={[params.data]} /> },
+    ...changeColumns(fromDate, toDate, attributeOf),
+    directionColumn(figures, attributeOf),
   ];
 }

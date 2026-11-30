@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { handSignInToShell, isNativeShell, signInRedirectTo } from '@/lib/native-shell';
 import { nextPathCookie } from '@/lib/safe-next-path';
 import { sessionStoreCookie, type SessionStore } from '@/lib/session-store';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
@@ -36,7 +37,9 @@ export function SignInForm({
   // The callback path itself has to match the allow list. A query string on
   // redirectTo is dropped, and Supabase then sends the browser to the site
   // root, so the destination travels in a cookie instead.
-  const redirectTo = () => `${window.location.origin}/auth/callback`;
+  // Inside the iOS app the identity provider returns to the app instead (lib/native-shell.ts).
+  const redirectTo = () => signInRedirectTo(window.location.origin, navigator.userAgent);
+  const inShell = () => isNativeShell(navigator.userAgent);
 
   const discover = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -110,23 +113,27 @@ export function SignInForm({
       }
       const { data, error: ssoError } = await supabase.auth.signInWithSSO({
         domain: method.domain,
-        options: { redirectTo: redirectTo() },
+        // In the app, the address goes to the system sign-in sheet, not this web view.
+        options: { redirectTo: redirectTo(), skipBrowserRedirect: inShell() },
       });
       if (ssoError || !data?.url) {
         setError(ssoError?.message || 'SAML sign-in could not be started.');
         setLoading(null);
         return;
       }
-      window.location.assign(data.url);
+      if (!handSignInToShell(data.url)) window.location.assign(data.url);
+      setLoading(null);
       return;
     }
 
     // Custom OIDC identifiers are created per client (`custom:domain`) and are
     // not part of the built-in provider union.
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+    const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: (method.protocol === 'azure' ? 'azure' : method.identifier || 'azure') as 'azure',
       options: {
         redirectTo: redirectTo(),
+        // In the app, the address goes to the system sign-in sheet, not this web view.
+        skipBrowserRedirect: inShell(),
         scopes: 'email openid profile',
         queryParams: {
           ...(method.domain ? { domain_hint: method.domain } : {}),
@@ -136,6 +143,11 @@ export function SignInForm({
     });
     if (oauthError) {
       setError(oauthError.message);
+      setLoading(null);
+      return;
+    }
+    if (inShell()) {
+      if (!oauthData?.url || !handSignInToShell(oauthData.url)) setError('Single sign-on could not be started.');
       setLoading(null);
     }
   };

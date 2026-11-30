@@ -91,7 +91,8 @@ export function BatchChecks({
       {quality && (
         <>
           <p className="load-sub" style={{ margin: 0 }}>
-            {countOf(quality.ruleCount, 'rule')} run on {countOf(quality.recordCount, 'record')}:{' '}
+            {countOf(quality.ruleCount, 'rule')} run on {countOf(quality.recordCount, 'record')} this batch adds or changes
+            {(quality.unchangedRecords || 0) > 0 && <> ({countOf(quality.unchangedRecords || 0, 'unchanged record')} not checked again)</>}:{' '}
             <b style={quality.summary.newFailures ? { color: '#b42318' } : undefined}>{countOf(quality.summary.newFailures, 'new failure')}</b>
             {blocking > 0 && <> ({blocking.toLocaleString()} critical)</>}, {quality.summary.existingFailures.toLocaleString()} already failing today,{' '}
             {quality.summary.cleared.toLocaleString()} cleared by this batch, {countOf(quality.summary.missingRequired, 'required value')} missing.

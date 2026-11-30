@@ -1,7 +1,7 @@
 -- Data quality rules a client owns, and shared rules a client switches off.
 -- Run by scripts/db-tests/client-dq-rules.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20261129160000_client_dq_rules.sql.
+-- See supabase/migrations/20261129220000_client_dq_rules.sql.
 BEGIN;
 DO $$
 DECLARE

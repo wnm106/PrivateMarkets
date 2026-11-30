@@ -69,6 +69,34 @@ describe('conflict resolution', () => {
     assert.equal(fields[0].rule, 'Manual, then Bloomberg');
   });
 
+  it('leaves out a field the score does not list, such as an accepted variance', () => {
+    const lineage: LineageField[] = [{
+      attributeCode: 'SPREAD',
+      attributeName: 'Spread (bps)',
+      currentValue: '150',
+      resolutionRule: null,
+      competingValues: [
+        { source: 'MANUAL', sourceName: 'Manual Entry', value: '150', precedenceRank: 1 },
+        { source: 'BLOOMBERG', sourceName: 'Bloomberg', value: '175', precedenceRank: 2 },
+      ],
+    }];
+    assert.equal(fieldsForEntity(lineage, []).length, 0);
+  });
+
+  it('says what reopened an accepted variance', () => {
+    const fields = fieldsForEntity([], [
+      { ...spread, resolvedAt: '2026-11-25T17:00:00Z', resolvedValue: '150', resolutionNote: 'Agreed with the agent.', newSinceResolved: false },
+      { ...spread, sourceCode: 'WSO', sourceName: 'WSO', value: '160', resolvedAt: '2026-11-25T17:00:00Z', resolvedValue: '150', resolutionNote: 'Agreed with the agent.', newSinceResolved: true },
+    ]);
+    assert.deepEqual(fields[0].reopened, {
+      resolvedAt: '2026-11-25T17:00:00Z',
+      resolvedValue: '150',
+      note: 'Agreed with the agent.',
+      changedSources: ['WSO'],
+    });
+    assert.equal(fieldsForEntity([], [spread])[0].reopened, null);
+  });
+
   it('uses the score rows when lineage has not loaded that field', () => {
     const fields = fieldsForEntity([], [spread, { ...spread, sourceCode: 'WSO', sourceName: 'WSO', value: '160' }]);
     assert.equal(fields.length, 1);

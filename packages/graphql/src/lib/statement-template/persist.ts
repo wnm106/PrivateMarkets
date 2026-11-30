@@ -240,7 +240,8 @@ async function ensureAttributes(
 
   for (const [code, spec] of wanted) {
     if (ids.has(code)) continue;
-    const { data, error: insertError } = await supabase.from('attribute_register').insert({
+    // The catalog table: the public view's attribute_name is what the session's client calls the field.
+    const { data, error: insertError } = await supabase.schema('metadata_register').from('attribute_register').insert({
       attribute_code: code,
       attribute_name: spec.name.slice(0, 200),
       data_type: spec.dataType,

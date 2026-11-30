@@ -122,13 +122,11 @@ export function mergeOnReadLineage<T extends OnReadLineage>(rows: T[], reads: On
   return [...byCode.values()];
 }
 
-export async function fillBlankOnReadAttributes(
-  supabase: RpcClient,
+/** Fill the record's blank attributes from its on-read values (loadOnReadValues). */
+export function fillBlankOnReadAttributes(
   entity: { id: string; attributes?: Record<string, unknown> },
-  asOf?: string | null,
-  knowledge?: string | null,
-): Promise<void> {
-  const reads = await loadOnReadValues(supabase, entity.id, asOf, knowledge);
+  reads: OnReadValue[],
+): void {
   if (!reads.length) return;
   const attributes = entity.attributes || {};
   for (const read of reads) {

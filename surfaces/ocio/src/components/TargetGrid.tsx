@@ -4,7 +4,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { Commitment, Fund, Lens, OcioData, TargetMatrix } from '../lib/types';
 import { MEASURES, fmtMeasure, fmtPct, fmtUsd, parseMeasure, type Measure } from '../lib/format';
 import {
-  LENS_INFO, actualMap, band, childSums, comparatorOf, countBelow, effPct, effUsd, hasTarget, measureStatus, nodeLabel, tagKeys, walk, withCell, worstStatus,
+  LENS_INFO, actualMap, band, childSums, comparatorOf, countBelow, effUsd, hasTarget, measureStatus, nodeLabel, tagKeys, walk, withCell, worstStatus,
   type Actuals, type Suf, type TreeNode, type Trees,
 } from '../lib/tree';
 import { cellBind, commitmentBind, fundBind, shownTargetBind, targetBind } from '../lib/binds';
@@ -60,8 +60,8 @@ function Cell({ k, value, placeholder, disabled, target, label, onCommit, col, b
       setBad(false);
     }
   };
-  // An implied value (≈) or a typed one fills the box; an empty min or max stays a quiet hint.
-  const quiet = !target && shown === '' && !placeholder.startsWith('≈');
+  // An implied value (≈) or a typed one fills the box; an empty box shows only while its row is pointed at or typed in.
+  const quiet = shown === '' && !placeholder.startsWith('≈');
   return (
     <input
       className={`${target ? 'tgt' : 'mm'}${quiet ? ' quiet' : ''}`}
@@ -102,13 +102,16 @@ function commitmentRows(rows: Commitment[]): Pick<Derivation, 'rows' | 'more'> {
   };
 }
 
-export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: {
+export function TargetGrid({ fund, lens, data, trees, list, editable, rollUps, onRollUps, onEdit }: {
   fund: Fund;
   lens: Lens;
   data: OcioData;
   trees: Trees;
   list: Commitment[];
   editable: boolean;
+  /** Whether the two comparison columns are shown: how the next level adds up, and the client's (or the sleeves') target. */
+  rollUps: boolean;
+  onRollUps: (show: boolean) => void;
   onEdit: (edit: TargetEdit) => void;
 }) {
   const root = trees.roots[lens];
@@ -121,6 +124,9 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
   const info = LENS_INFO[lens];
   const client = fund.kind === 'sleeve' ? data.funds.find((f) => f.id === fund.parentId) ?? null : null;
   const sleeves = fund.kind === 'client' ? data.funds.filter((s) => s.parentId === fund.id) : [];
+  const parents = useMemo(() => { const keys: string[] = []; walk(root, (n) => { if (n.children.length) keys.push(n.key); }); return keys; }, [root]);
+  const allOpen = parents.every((k) => open.has(k));
+  const anyTarget = Object.values(fund.matrix[lens]).some(hasTarget);
 
   const rows = useMemo(() => {
     const out: TreeNode[] = [];
@@ -190,12 +196,11 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
       <div className="da-toolbar">
         <input className="pipe-search" type="search" placeholder="Find a level, e.g. Mid Cap" aria-label="Find a level" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label><input type="checkbox" checked={assignedOnly} onChange={(e) => setAssignedOnly(e.target.checked)} /> Assigned only</label>
-        <button className="btn btn-sm" onClick={() => { const all = new Set<string>(); walk(root, (n) => { if (n.children.length) all.add(n.key); }); setOpen(all); }}>Expand all</button>
-        <button className="btn btn-sm" onClick={() => setOpen(new Set(['']))}>Collapse</button>
-        <span className="da-note">$ in millions unless you type K or B · Tab across min / target / max · Enter moves down · {pctNote} · right-click any figure for its sources</span>
+        <label title="Show how the next level's targets add up, and the client's target for the same level (or the sleeves' total, on a client)"><input type="checkbox" checked={rollUps} onChange={(e) => onRollUps(e.target.checked)} /> Roll-ups</label>
+        <button className="btn btn-sm" onClick={() => setOpen(new Set(allOpen ? [''] : parents))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
       </div>
       <div className="da-gridwrap x-gridwrap">
-        <table className="da-grid x-grid">
+        <table className={`da-grid x-grid${rollUps ? ' x-roll' : ''}${anyTarget ? '' : ' x-none'}`}>
           <thead>
             <tr>
               <th className="x-namecol">{info.path}</th>
@@ -205,8 +210,8 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
                   <div className="x-mh"><i>Min</i><i>Target</i><i>Max</i></div>
                 </th>
               ))}
-              <th className="num" title="Sum of the next level's targets compared with this row">Children Σ</th>
-              <th className="num" title={fund.kind === 'client' ? 'Total of the sleeves’ dollar targets' : 'This client’s macro target for the same level'}>{fund.kind === 'client' ? 'Σ Sleeves' : 'Client target'}</th>
+              {rollUps && <th className="num x-rollcol" title="Sum of the next level's targets compared with this row">Children Σ</th>}
+              {rollUps && <th className="num x-rollcol" title={fund.kind === 'client' ? 'Total of the sleeves’ dollar targets' : 'This client’s macro target for the same level'}>{fund.kind === 'client' ? 'Σ Sleeves' : 'Client target'}</th>}
               <th className="x-clearcol" aria-label="Clear" />
             </tr>
           </thead>
@@ -235,7 +240,6 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
                       {n.children.length
                         ? <button className="da-caret" aria-expanded={open.has(n.key)} aria-label={`${open.has(n.key) ? 'Collapse' : 'Expand'} ${n.name}`} onClick={() => toggle(n.key)}>{open.has(n.key) ? '▾' : '▸'}</button>
                         : <span className="x-sp" />}
-                      <span className="cr-type other">{n.tag}</span>
                       <b>{n.name}</b>
                       {below > 0 && <span className="cr-n" title={`${below} targets below`}>{below} below</span>}
                       {worst.cls !== 'none' && <Dot cls={worst.cls} title={worst.text} />}
@@ -302,7 +306,7 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
                       </td>
                     );
                   })}
-                  <td className="num">
+                  {rollUps && <td className="num">
                     <div className="x-sum">
                       {sums.map((s) => (
                         <Derived
@@ -324,8 +328,8 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
                         </Derived>
                       ))}
                     </div>
-                  </td>
-                  <td className="num x-cmp">
+                  </td>}
+                  {rollUps && <td className="num x-cmp">
                     {!cmp ? <span className="x-nil">·</span>
                       : fund.kind === 'client'
                         ? (
@@ -348,7 +352,7 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
                             {cmp.n != null && <> · <BoundIf bind={n.depth === 0 ? fundBind.count(client) : targetBind(client, lens, n.key, 'n')} value={`${cmp.n}`}>{cmp.n}#</BoundIf></>}
                           </>
                         )}
-                  </td>
+                  </td>}
                   <td className="x-clearcol">
                     {has && editable && <button className="btn btn-sm" title="Clear targets on this row" aria-label={`Clear ${n.name} targets`} onClick={() => clearRow(n)}>×</button>}
                   </td>
@@ -358,6 +362,13 @@ export function TargetGrid({ fund, lens, data, trees, list, editable, onEdit }: 
           </tbody>
         </table>
       </div>
+      <p className="x-legend">
+        <span><Dot cls="in" />In range or at target</span>
+        <span><Dot cls="under" />Building toward a target</span>
+        <span><Dot cls="below" />Below a minimum</span>
+        <span><Dot cls="above" />Above a maximum or over target</span>
+        <span className="x-keys">$ in millions unless you type K or B · {pctNote} · Tab across min, target and max · Enter moves down · right-click any figure for its sources</span>
+      </p>
     </section>
   );
 }
@@ -380,43 +391,37 @@ export function AssignedTargets({ fund, trees, list, onOpen, onHide }: { fund: F
               <span>{LENS_INFO[lens].label}</span>
               <small>{nodes.length} target{nodes.length === 1 ? '' : 's'}</small>
             </button>
-            <p className="da-note">{LENS_INFO[lens].path}</p>
             {nodes.length === 0 && <p className="da-note">No targets yet.</p>}
-            {nodes.map((n) => {
-              const t = fund.matrix[lens][n.key] || {};
-              const w = worstStatus(fund, lens, n, A);
-              const u = effUsd(fund, lens, n);
-              const pc = effPct(fund, lens, n);
-              // Each figure opens the value that was entered: its own attribute, or the one it is implied by.
-              const values = [
-                t.usd != null ? { text: fmtUsd(t.usd), bind: targetBind(fund, lens, n.key, 'usd') } : u != null ? { text: `≈${fmtUsd(u)}`, bind: shownTargetBind(fund, lens, n.key, 'usd') } : null,
-                t.pct != null ? { text: fmtPct(t.pct), bind: targetBind(fund, lens, n.key, 'pct') } : pc != null ? { text: `≈${fmtPct(pc)}`, bind: shownTargetBind(fund, lens, n.key, 'pct') } : null,
-                t.n != null ? { text: `${t.n}#`, bind: targetBind(fund, lens, n.key, 'n') } : null,
-              ].filter((v): v is { text: string; bind: BindTarget | null } => v != null);
-              const ranges = [
-                t.usdMin != null || t.usdMax != null ? { text: `${fmtUsd(t.usdMin) || '…'}–${fmtUsd(t.usdMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.usdMin != null ? 'usdMin' : 'usdMax') } : null,
-                t.nMin != null || t.nMax != null ? { text: `${t.nMin ?? '…'}–${t.nMax ?? '…'}#`, bind: targetBind(fund, lens, n.key, t.nMin != null ? 'nMin' : 'nMax') } : null,
-                t.pctMin != null || t.pctMax != null ? { text: `${fmtPct(t.pctMin) || '…'}–${fmtPct(t.pctMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.pctMin != null ? 'pctMin' : 'pctMax') } : null,
-              ].filter((v): v is { text: string; bind: BindTarget | null } => v != null);
-              return (
-                <div key={n.key} className="x-srow" style={{ paddingLeft: (n.depth - 1) * 10 }} title={nodeLabel(n)}>
-                  <button className="x-sname" onClick={() => onOpen(lens)}><Dot cls={w.cls === 'none' ? '' : w.cls} title={w.text} />{n.name}</button>
-                  <span className="x-vals">
-                    {values.map((v, i) => <BoundIf key={i} bind={v.bind} value={v.text} className={v.text.startsWith('≈') ? 'x-imp' : 'x-typed'}>{v.text}</BoundIf>)}
-                  </span>
-                  {ranges.length > 0 && <span className="x-rgl">range {ranges.map((v, i) => <span key={i}>{i > 0 ? ' · ' : ''}<BoundIf bind={v.bind} value={v.text}>{v.text}</BoundIf></span>)}</span>}
-                </div>
-              );
-            })}
+            {nodes.length > 0 && (
+              <div className="x-stable">
+                <span className="x-shead" />
+                <span className="x-shead">$</span>
+                <span className="x-shead">%</span>
+                <span className="x-shead">#</span>
+                {nodes.map((n) => {
+                  const t = fund.matrix[lens][n.key] || {};
+                  const w = worstStatus(fund, lens, n, A);
+                  // One column per kind: the target, or the range when that kind has only a minimum or a maximum. Each opens its own attribute.
+                  const cells: Array<{ text: string; bind: BindTarget | null } | null> = [
+                    t.usd != null ? { text: fmtUsd(t.usd), bind: targetBind(fund, lens, n.key, 'usd') }
+                      : t.usdMin != null || t.usdMax != null ? { text: `${fmtUsd(t.usdMin) || '…'}–${fmtUsd(t.usdMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.usdMin != null ? 'usdMin' : 'usdMax') } : null,
+                    t.pct != null ? { text: fmtPct(t.pct), bind: targetBind(fund, lens, n.key, 'pct') }
+                      : t.pctMin != null || t.pctMax != null ? { text: `${fmtPct(t.pctMin) || '…'}–${fmtPct(t.pctMax) || '…'}`, bind: targetBind(fund, lens, n.key, t.pctMin != null ? 'pctMin' : 'pctMax') } : null,
+                    t.n != null ? { text: `${t.n}`, bind: targetBind(fund, lens, n.key, 'n') }
+                      : t.nMin != null || t.nMax != null ? { text: `${t.nMin ?? '…'}–${t.nMax ?? '…'}`, bind: targetBind(fund, lens, n.key, t.nMin != null ? 'nMin' : 'nMax') } : null,
+                  ];
+                  return (
+                    <div key={n.key} className="x-srow">
+                      <button className="x-sname" style={{ paddingLeft: (n.depth - 1) * 10 }} title={nodeLabel(n)} onClick={() => onOpen(lens)}><Dot cls={w.cls === 'none' ? '' : w.cls} title={w.text} />{n.name}</button>
+                      {cells.map((v, i) => <span key={i} className="x-sval">{v &&<BoundIf bind={v.bind} value={v.text}>{v.text}</BoundIf>}</span>)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         );
       })}
-      <div className="x-legend">
-        <span><Dot cls="in" />In range or at target</span>
-        <span><Dot cls="under" />Building toward a target</span>
-        <span><Dot cls="below" />Below a minimum</span>
-        <span><Dot cls="above" />Above a maximum or over target</span>
-      </div>
     </aside>
   );
 }

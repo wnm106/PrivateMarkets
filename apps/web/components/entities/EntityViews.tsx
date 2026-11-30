@@ -17,9 +17,22 @@ import {
 import { columnSearchFilterParams } from '@/lib/grid-filters';
 import { domainLabel } from '@/lib/parent-entities';
 import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
-import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue } from '@/lib/grid-aggregation';
+import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
 import { usePublishTab } from '@/lib/view-context';
+import type { ComplianceCondition } from '@/components/forms/ComplianceRuleForm';
+import {
+  CERTIFY_POPULATION_FILTER_MUTATION,
+  DELETE_POPULATION_FILTER_MUTATION,
+  WITHDRAW_POPULATION_CERTIFICATION_MUTATION,
+  POPULATION_FILTERS_QUERY,
+  SAVE_POPULATION_FILTER_MUTATION,
+  conditionsToInput,
+  filterSummary,
+  type PopulationConditionInput,
+  type PopulationFilter,
+} from '@/lib/population-filters';
+import { ViewFilterPanel } from './ViewFilterPanel';
 import {
   DELETE_ENTITY_VIEW_MUTATION,
   ENTITY_VIEWS_QUERY,
@@ -31,9 +44,11 @@ import {
   findLookup,
   pruneLookups,
   relatedEntities,
+  viewCellOwner,
   viewGridField,
   viewGridRequest,
   viewRows,
+  VIEW_ROW_KEY,
   VIEW_ROW_RECORDS,
   type EntityView,
   type EntityViewColumn,
@@ -93,6 +108,9 @@ function formatValue(value: unknown, dataType?: string): string {
   return formatAttributeDisplay(text, { dataType }) || text;
 }
 
+/** A record with several related records has several rows; totals count its values once. */
+const VIEW_AGG_FUNCS = recordAggFuncs(viewCellOwner, (data, field) => numericValue(data?.[field]));
+
 function emptyDraft(domainCode: string): EntityViewDraft {
   return {
     id: null,
@@ -102,6 +120,7 @@ function emptyDraft(domainCode: string): EntityViewDraft {
     columns: [{ field: 'entity_name' }],
     lookups: [],
     sort: [],
+    filterId: null,
   };
 }
 
@@ -123,6 +142,13 @@ export function EntityViews({
   const [draft, setDraft] = useState<EntityViewDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // ---- population filters: saved ones, the one in use, and a temporary change to it ----
+  const [filters, setFilters] = useState<PopulationFilter[]>([]);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [activeFilterId, setActiveFilterId] = useState<string | null>(null);
+  /** Conditions edited for this visit only. Null means the saved filter, as saved. */
+  const [working, setWorking] = useState<ComplianceCondition[] | null>(null);
 
   const [sources, setSources] = useState<Source[]>([]);
   const [relTypes, setRelTypes] = useState<ViewRelationshipType[]>([]);
@@ -188,6 +214,97 @@ export function EntityViews({
   }, []);
 
   const selected = useMemo(() => views.find((view) => view.id === selectedId) || null, [views, selectedId]);
+
+  const loadFilters = useCallback(async () => {
+    const res = await graphqlQuery<{ populationFilters: PopulationFilter[] }, { domainCode: string }>(
+      POPULATION_FILTERS_QUERY, { domainCode }, 'network-only',
+    );
+    if (res.error) {
+      setFilterError(/populationFilters|population_filters/i.test(errorText(res.error))
+        ? 'Filters are not set up on this database yet. Apply migration 20261125090000_population_filters.sql.'
+        : errorText(res.error));
+      setFilters([]);
+    } else {
+      setFilters(res.data?.populationFilters || []);
+      setFilterError(null);
+    }
+  }, [domainCode]);
+  useEffect(() => { void loadFilters(); }, [loadFilters]);
+
+  // Opening a view starts from the filter it was saved with, and drops any temporary change.
+  useEffect(() => {
+    setActiveFilterId(selected?.filterId ?? null);
+    setWorking(null);
+    // Only a different view resets the filter, not a re-read of the same one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
+
+  const savedFilter = useMemo(() => filters.find((filter) => filter.id === activeFilterId) || null, [filters, activeFilterId]);
+  /** What narrows the records now: the temporary conditions if there are any, else the saved filter. */
+  const populationConditions = useMemo<PopulationConditionInput[]>(
+    () => (working ? conditionsToInput(working) : savedFilter?.conditions ?? []),
+    [working, savedFilter],
+  );
+
+  const saveFilter = async ({ id, name, populationCode, description, conditions }: { id: string | null; name: string; populationCode?: string | null; description?: string | null; conditions: PopulationConditionInput[] }) => {
+    setFilterError(null);
+    const res = await graphqlMutation<
+      { savePopulationFilter: { filter: PopulationFilter | null; errors: Array<{ message: string }> } },
+      { id: string | null; input: any }
+    >(SAVE_POPULATION_FILTER_MUTATION, { id, input: { domainCode, filterName: name, populationCode: populationCode || null, description: description || null, conditions } });
+    const message = errorText(res.error) || res.data?.savePopulationFilter.errors.map((e) => e.message).join(' ');
+    const savedRow = res.data?.savePopulationFilter.filter;
+    if (message || !savedRow) {
+      setFilterError(message || 'Could not save the filter.');
+      return null;
+    }
+    setFilters((current) => [...current.filter((item) => item.id !== savedRow.id), savedRow].sort((a, b) => a.filterName.localeCompare(b.filterName)));
+    setActiveFilterId(savedRow.id);
+    setWorking(null);
+    return savedRow.id;
+  };
+
+  const replaceFilter = (row: PopulationFilter) => setFilters((current) => current.map((item) => (item.id === row.id ? row : item)));
+
+  /** Set the code and description the assistant reads, then certify. The database allows only administrators. */
+  const certifyFilter = async ({ filter, populationCode, description, note }: { filter: PopulationFilter; populationCode: string; description: string; note: string }) => {
+    setFilterError(null);
+    const saved = await saveFilter({ id: filter.id, name: filter.filterName, populationCode, description, conditions: filter.conditions });
+    if (!saved) return false;
+    const res = await graphqlMutation<
+      { certifyPopulationFilter: { filter: PopulationFilter | null; errors: Array<{ message: string }> } },
+      { id: string; note: string | null }
+    >(CERTIFY_POPULATION_FILTER_MUTATION, { id: filter.id, note: note || null });
+    const message = errorText(res.error) || res.data?.certifyPopulationFilter.errors.map((e) => e.message).join(' ');
+    const row = res.data?.certifyPopulationFilter.filter;
+    if (message || !row) { setFilterError(message || 'Could not certify the filter.'); return false; }
+    replaceFilter(row);
+    return true;
+  };
+
+  const withdrawFilter = async (id: string) => {
+    setFilterError(null);
+    const res = await graphqlMutation<
+      { withdrawPopulationCertification: { filter: PopulationFilter | null; errors: Array<{ message: string }> } },
+      { id: string }
+    >(WITHDRAW_POPULATION_CERTIFICATION_MUTATION, { id });
+    const message = errorText(res.error) || res.data?.withdrawPopulationCertification.errors.map((e) => e.message).join(' ');
+    const row = res.data?.withdrawPopulationCertification.filter;
+    if (message || !row) { setFilterError(message || 'Could not withdraw the certification.'); return; }
+    replaceFilter(row);
+  };
+
+  const deleteFilter = async (id: string) => {
+    const res = await graphqlMutation<{ deletePopulationFilter: { success: boolean; errors: Array<{ message: string }> } }, { id: string }>(
+      DELETE_POPULATION_FILTER_MUTATION, { id },
+    );
+    const message = errorText(res.error) || res.data?.deletePopulationFilter.errors.map((e) => e.message).join(' ');
+    if (message) { setFilterError(message); return; }
+    setFilters((current) => current.filter((item) => item.id !== id));
+    setViews((current) => current.map((view) => (view.filterId === id ? { ...view, filterId: null } : view)));
+    setActiveFilterId(null);
+    setWorking(null);
+  };
   const shown: EntityViewDraft | null = draft || selected;
 
   // Attribute lists for this entity type and every related type the shown view reaches.
@@ -264,7 +381,7 @@ export function EntityViews({
   const gridView: EntityViewDraft | null = draft ? null : selected;
 
   const requestKey = gridView && gridView.columns.length
-    ? JSON.stringify(viewGridRequest(gridView, { asOfDate, knowledgeDate }))
+    ? JSON.stringify(viewGridRequest(gridView, { asOfDate, knowledgeDate }, 10000, populationConditions))
     : '';
 
   useEffect(() => {
@@ -331,6 +448,7 @@ export function EntityViews({
           attributeAggregation(attr?.aggregationType, attr?.dataType),
           (data) => numericValue(data?.[field]),
           weightField ? (data) => numericValue(data?.[weightField]) : null,
+          (params) => recordRows(params, viewCellOwner),
         )
         : undefined;
       return {
@@ -396,19 +514,30 @@ export function EntityViews({
     });
   };
 
+  // The table has a row for each related record, so its rows can outnumber its records.
+  const records = useMemo(() => new Set(rows.map((row) => row.entity_id)).size, [rows]);
+
   // ---- assistant ----
   usePublishTab('views', {
     label: 'Views',
     purpose: `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, and can read a named source instead of the golden value.`,
-    howToRead: 'Each column header names the attribute; a source in brackets means the column shows the value that source supplied, otherwise it is the golden value. A related record column shows one related record per row. matched is every record of this type; rows is the first part of them, with blanks left out.',
     data: viewsReady && (!gridView || !loading) ? {
       views: views.map((view) => view.viewName),
       open: shown ? (shown.viewName || 'Unsaved view') : null,
       editing: Boolean(draft),
       columns: shown ? shown.columns.map((column) => ({ header: headerOf(shown, column), attribute: pathOf(shown, column), source: sourceName(column.source), lockedLeft: Boolean(column.pinned) })) : [],
+      filter: {
+        saved: savedFilter?.filterName ?? null,
+        certified: Boolean(savedFilter?.certifiedAt),
+        populationCode: savedFilter?.populationCode ?? null,
+        changedForThisVisit: Boolean(working),
+        asks: filterSummary(populationConditions),
+        conditions: populationConditions.length,
+      },
       matched,
       shown: rows.length,
-      error: gridError || viewsError || null,
+      records,
+      error:gridError || viewsError || null,
       rows: gridView ? rows.slice(0, 60).map((row) => Object.fromEntries(
         gridView.columns
           .map((column) => [headerOf(gridView, column), displayValue(gridView, column, row[viewGridField(column)]) || null])
@@ -562,6 +691,7 @@ export function EntityViews({
         columns: draft.columns,
         lookups: pruneLookups(draft).lookups,
         sort: draft.sort.filter((item) => keys.has(item.field)),
+        filterId: draft.filterId || null,
         ...(draft.displayOrder != null ? { displayOrder: draft.displayOrder } : {}),
       },
     });
@@ -577,6 +707,8 @@ export function EntityViews({
     setViews((current) => [...current.filter((view) => view.id !== savedView.id), savedView]
       .sort((a, b) => (a.displayOrder - b.displayOrder) || a.viewName.localeCompare(b.viewName)));
     setSelectedId(savedView.id);
+    setActiveFilterId(savedView.filterId ?? null);
+    setWorking(null);
     setViewsError(null);
     setDraft(null);
   };
@@ -633,10 +765,27 @@ export function EntityViews({
         )}
         <div className="entity-views-count">
           {gridView ? <>Showing <strong>{loading ? '…' : rows.length.toLocaleString()}</strong> of {loading ? '…' : matched.toLocaleString()}</> : null}
+          {gridView && !loading && records < rows.length ? <> rows for <strong>{records.toLocaleString()}</strong> {records === 1 ? 'record' : 'records'}</> : null}
         </div>
       </div>
 
       {viewsError && <div className="attr-table-error">{viewsError}</div>}
+
+      {!draft && selected && (
+        <ViewFilterPanel
+          domainCode={domainCode}
+          filters={filters}
+          savedId={activeFilterId}
+          onPickSaved={setActiveFilterId}
+          working={working}
+          onWorking={setWorking}
+          onSave={saveFilter}
+          onDeleteSaved={(id) => { void deleteFilter(id); }}
+          onCertify={certifyFilter}
+          onWithdraw={(id) => { void withdrawFilter(id); }}
+          error={filterError}
+        />
+      )}
 
       {draft && (
         <div className="entity-views-editor">
@@ -644,6 +793,17 @@ export function EntityViews({
             <label className="entity-views-field grow">
               <span>Name</span>
               <input className="xp-input" value={draft.viewName} placeholder="e.g. Prices by source" onChange={(event) => update({ viewName: event.target.value })} />
+            </label>
+            <label className="entity-views-field">
+              <span>Opens with filter</span>
+              <select
+                className="xp-input"
+                value={draft.filterId || ''}
+                onChange={(event) => update({ filterId: event.target.value || null })}
+              >
+                <option value="">No filter</option>
+                {filters.map((filter) => <option key={filter.id} value={filter.id}>{filter.filterName}</option>)}
+              </select>
             </label>
             <label className="entity-views-field">
               <span>Sort by</span>
@@ -707,7 +867,7 @@ export function EntityViews({
             <div className="entity-views-attributes">
               <h4>{focus.length ? [entityName(domainCode), ...focus.map(entityName)].join(' > ') : entityName(domainCode)} attributes</h4>
               <input className="xp-input" value={attrSearch} placeholder="Find an attribute" aria-label="Find an attribute" onChange={(event) => setAttrSearch(event.target.value)} />
-              {focus.length > 0 && <p className="entity-views-hint">Each row shows one related {entityName(focusDomain).toLowerCase()} record.</p>}
+              {focus.length > 0 && <p className="entity-views-hint">The table has a row for every related {entityName(focusDomain).toLowerCase()} record.</p>}
               <ul className="entity-views-attr-list">
                 {!attrsByDomain[focusDomain] && <li className="entity-views-hint">Loading attributes...</li>}
                 {attrsByDomain[focusDomain] && focusAttrs.length === 0 && <li className="entity-views-hint">No attribute matches.</li>}
@@ -813,7 +973,8 @@ export function EntityViews({
           <AppGrid
             rows={rows}
             columns={columnDefs}
-            getRowId={(row) => String(row.entity_id || row.entity_code)}
+            getRowId={(row) => String(row[VIEW_ROW_KEY])}
+            aggFuncs={VIEW_AGG_FUNCS}
             autoHeight={false}
             height="100%"
             loading={loading && rows.length === 0}

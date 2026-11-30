@@ -5,17 +5,10 @@
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book } from './data';
 import { contextFor, dealRows, familyRows, investorRows, metricsData, positionRows, sectorRows, spread, type Ctx } from './view';
-import { ADHOC_TAB, adhocRows, GROUP_BY, STANDARD_PERIODS, type AdhocSpec } from '../components/AdhocTab';
-import { FUNDS_TAB } from '../components/FundsTab';
-import { POSITIONS_TAB } from '../components/PositionsTab';
-import { DEALS_TAB } from '../components/DealsTab';
-import { INVESTORS_TAB } from '../components/InvestorsTab';
+import { adhocRows, GROUP_BY, STANDARD_PERIODS, type AdhocSpec } from './adhoc';
+import { TAB_INFO, type TabKey } from './tab-info';
 
-export type TabKey = 'funds' | 'positions' | 'deals' | 'investors' | 'adhoc';
-export const TABS: TabKey[] = ['funds', 'positions', 'deals', 'investors', 'adhoc'];
-export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
-  funds: FUNDS_TAB, positions: POSITIONS_TAB, deals: DEALS_TAB, investors: INVESTORS_TAB, adhoc: ADHOC_TAB,
-};
+export { TAB_INFO, TABS, type TabKey } from './tab-info';
 
 const TERMS = 'Rates are annualised XIRR in decimals (0.12 is 12%); multiples are times money put in. Gross is asset level, pooled from position cash flows (investor amounts, money out negative) and market values. Net is investor level, pooled from quarterly capital account statements, so it is after fees, expenses and carry. Paid in is the opening value plus money out; MOIC and TVPI are distributions plus value over paid in; DPI is distributions over paid in; RVPI is value over paid in. A period opens with each position’s market value (or each account’s closing balance) on its start day, counted as money put in. Each row pools its own records; nothing is averaged. Positions with a value but nothing put in during the period are left out and counted as excluded.';
 
@@ -128,20 +121,26 @@ function adhocData(book: Book, spec: AdhocSpec, base: Book) {
   };
 }
 
-export function buildTabs(input: { book: Book | null; windowKey: string; adhoc: { book: Book | null; spec: AdhocSpec; stale: boolean } }): Record<TabKey, SurfaceTabPayload> {
+/**
+ * Every tab's payload. `scope`, when the book was measured over fewer than every fund (read_surface
+ * reads it for one fund's family), says what was measured; each tab then carries it as measuredOver,
+ * and the "firm" totals are that scope's. The page measures the whole firm and leaves it out.
+ */
+export function buildTabs(input: { book: Book | null; windowKey: string; adhoc: { book: Book | null; spec: AdhocSpec; stale: boolean }; scope?: string }): Record<TabKey, SurfaceTabPayload> {
   const { book } = input;
   const w = book?.windows.find((x) => x.key === input.windowKey) ?? book?.windows[0];
   const ctx = book && w ? contextFor(book, w) : null;
-  const common = book ? { firmTotalsByPeriod: totals(book) } : {};
+  const scoped = input.scope ? { measuredOver: input.scope } : {};
+  const common = book ? { ...scoped, firmTotalsByPeriod: totals(book) } : {};
   return {
     funds: { ...TAB_INFO.funds, howToRead: `${TERMS} A family is a fund and its parallel vehicles (feeders, sleeves, SMAs); its row pools every vehicle. Gross to net is gross IRR less net IRR. Reported net IRR is the fund's own FUND_NET_IRR attribute, in percent.`, data: ctx ? { ...common, ...fundsData(ctx) } : null },
-    positions: { ...TAB_INFO.positions, howToRead: `${TERMS} A position is measured when it has a cash flow or sits on a deal tranche. Sector is the issuer's SECTOR, or the deal's DEAL_SECTOR when the issuer has none.`, data: ctx ? positionsData(ctx) : null },
-    deals: { ...TAB_INFO.deals, howToRead: `${TERMS} A deal's row pools every measured position on its tranches, in every fund; each fund row pools that fund's positions only. Deals are gross only.`, data: ctx ? dealsData(ctx) : null },
-    investors: { ...TAB_INFO.investors, howToRead: `${TERMS} Each quarterly statement's contributions and distributions are dated at its period end. Commitment, NAV and unfunded are from the last statement on or before the period end.`, data: ctx ? investorsData(ctx) : null },
+    positions: { ...TAB_INFO.positions, howToRead: `${TERMS} A position is measured when it has a cash flow or sits on a deal tranche. Industry is the issuer's Moody's industry (MOODYS_INDUSTRY_CODE), the platform's registered classification; a position whose issuer has none on its list is Unclassified.`, data: ctx ? { ...scoped, ...positionsData(ctx) } : null },
+    deals: { ...TAB_INFO.deals, howToRead: `${TERMS} A deal's row pools every measured position on its tranches, in every fund; each fund row pools that fund's positions only. Deals are gross only.`, data: ctx ? { ...scoped, ...dealsData(ctx) } : null },
+    investors: { ...TAB_INFO.investors, howToRead: `${TERMS} Each quarterly statement's contributions and distributions are dated at its period end. Commitment, NAV and unfunded are from the last statement on or before the period end.`, data: ctx ? { ...scoped, ...investorsData(ctx) } : null },
     adhoc: {
       ...TAB_INFO.adhoc,
       howToRead: `${TERMS} Include and exclude filters apply to positions. Capital accounts are held by fund, not by deal or sector, so a deal or sector filter leaves net figures out.${input.adhoc.stale ? ' The person has changed the selection but not measured it yet; the figures are for the selection described.' : ''}`,
-      data: book && input.adhoc.book ? adhocData(input.adhoc.book, input.adhoc.spec, book) : null,
+      data: book && input.adhoc.book ? { ...scoped, ...adhocData(input.adhoc.book, input.adhoc.spec, book) } : null,
     },
   };
 }

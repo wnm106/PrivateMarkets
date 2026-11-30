@@ -121,7 +121,20 @@ type SurfaceResolution {
   templateCode: String
   note: String
   facts: [SurfaceFact!]!
+  """Mounted surface (surfaces/<code>) the record opens on instead of this page, from the first handoff that qualified. Null when none did."""
+  mountSurfaceCode: String
+  """Every handoff on the surface, with why it did or did not qualify."""
+  handoffs: [HandoffQualification!]!
   experiences: [ExperienceQualification!]!
   pages: [PageResolution!]!
   components: [ComponentResolution!]!
+}
+
+type HandoffQualification {
+  code: String!
+  name: String!
+  targetSurfaceCode: String!
+  """QUALIFIED, SUPERSEDED or NOT_QUALIFIED."""
+  status: String!
+  ruleTrace: String!
 }

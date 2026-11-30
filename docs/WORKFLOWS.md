@@ -28,8 +28,8 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
-| Data quality reviewer | `supabase/migrations/20261129140000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
-| Track record and autonomy | `supabase/migrations/20261129120000_agent_track_record_and_autonomy.sql`, `apps/web/components/agents/AgentTrackRecordPanel.tsx` | How people decided each agent's changes, what reviewers corrected (told to the agent), and the autonomy an agent earns. See [What an agent learns, and the autonomy it earns](#what-an-agent-learns-and-the-autonomy-it-earns) |
+| Data quality reviewer | `supabase/migrations/20261129210000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
+| Track record and autonomy | `supabase/migrations/20261129200000_agent_track_record_and_autonomy.sql`, `apps/web/components/agents/AgentTrackRecordPanel.tsx` | How people decided each agent's changes, what reviewers corrected (told to the agent), and the autonomy an agent earns. See [What an agent learns, and the autonomy it earns](#what-an-agent-learns-and-the-autonomy-it-earns) |
 | Tables and functions | `supabase/migrations/20261116120000_workflows.sql` | `ops.workflows`, `workflow_versions`, `workflow_runs`, `workflow_steps`, `workflow_events`, `workflow_reviews`, reached only through the `workflow_*` functions |
 | Record filters | `packages/graphql/src/lib/workflow-filters.ts`, `packages/mcp-server/src/tools/selection-tools.ts` | The filters a run is started with, and the step that turns them into the records it works on |
 | Blocks | `packages/graphql/src/lib/workflow-blocks.ts` | Steps that belong together, added to a workflow as one: the file import |
@@ -38,6 +38,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Templates | `packages/graphql/src/lib/workflow-templates.ts` | Starting points offered by New workflow |
 | Engine | `packages/worker/src/workflow/engine.ts` | Walks a run through its graph, one recorded step at a time |
 | Agent step | `packages/worker/src/workflow/agent.ts`, `claude.ts`, `gemini.ts` | The model loop and the two providers |
+| Models | `packages/graphql/src/lib/workflow-models.ts`, `packages/mcp-server/src/agent/pricing.ts` | The models an agent step can choose, how a step says which, and what each costs |
 | Tools | `packages/worker/src/workflow/tools.ts` | The chat assistant's tools, run as a person |
 | Borrower tools | `packages/mcp-server/src/tools/borrower-tools.ts`, `packages/graphql/src/lib/borrower-financials.ts`, `borrower-financials-store.ts` | Reading a borrower's statements, trends, covenants and certificate values, and recording a certificate value and the quarter's review notes |
 | Reconciliation tools | `packages/mcp-server/src/tools/rec-tools.ts`, `packages/graphql/src/lib/rec-digest.ts`, `rec-actions.ts` | Reading a fund's NAV, position, and cash reconciliation, and recording decisions, cash pairs, adjustments, and notes |
@@ -58,8 +59,10 @@ Workflows run on the job worker. See [JOBS.md](JOBS.md) for running it. On top o
 | `LLAMA_CLOUD_API_KEY` | Reading a scan, a picture or a Word file in a file step | See [Reading a whole file](#reading-a-whole-file) |
 | `VOYAGE_API_KEY` | Searching a file's words by meaning | Without it `search_documents` finds by words only. See [DOCUMENTS.md](DOCUMENTS.md) |
 | `GEMINI_API_KEY` | Agent steps set to Gemini | |
-| `WORKFLOW_AGENT_MODEL` | Optional | Default `claude-opus-5-5` |
-| `WORKFLOW_AGENT_EFFORT` | Optional | `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `IMPORT_POOR_FIT_SHARE` | Optional | The share of a file's columns that must find a home before the file counts as fitting. Default `0.5`. Set on the web app. See [A file that does not fit](#a-file-that-does-not-fit) |
+| `WORKFLOW_AGENT_MODEL` | Optional | The model for a Claude agent step that names none. Default `claude-opus-5-5`. See [Which model a step runs on](#which-model-a-step-runs-on) |
+| `WORKFLOW_AGENT_EFFORT` | Optional | The thinking effort for a Claude agent step that sets none: `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `AGENT_MODEL_PRICES` | Optional | A JSON object of rates by model name, replacing the built-in ones a call is costed with. See `packages/mcp-server/src/agent/pricing.ts` |
 
 A worker with no model key still runs workflows that have no agent step.
 
@@ -190,6 +193,42 @@ The step can limit which changes may be proposed ("Changes it can propose").
 Fund reconciliation's reconciling step may show the two reconciliation views, and Borrower financials' reviewing step the borrower view. A reconciliation view's component is in `apps/web/components/workflows/review-sections/RecSections.tsx`, and the borrower view's in `FinSections.tsx`.
 
 **Required fields are checked by the engine, not left to the agent.** When a change creates a record, the engine reads what that record's template requires. Each required attribute the agent did not supply becomes a question on the change, marked "required for this type of record".
+
+### Which model a step runs on
+
+Each agent step chooses its own model and how hard it thinks, under **Model** and **Thinking effort** in the step's settings. A workflow can put a cheap model on the steps that sort and look up, and a stronger one on the steps a person signs off on.
+
+| Model | `model` | Use it for | Per million tokens, in / out |
+|---|---|---|---|
+| Claude Haiku 5.5 | `claude-haiku-5-5` | Sorting, matching and short lookups with a few tools | $0.10 / $0.50, and $0.50 / $2.50 once a prompt passes 100,000 tokens |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | Everyday agent work: reading records across several tools and proposing routine changes | $2 / $10 |
+| Claude Opus 5.5 | `claude-opus-5-5` | Work that takes judgement: explaining breaks, testing covenants | $4 / $20 |
+| Claude Fable 5.2 | `claude-fable-5-2` | The steps the others get wrong | $8 / $40 |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Briefs and reports that propose nothing | $0.15 / $0.60 |
+
+The rates are Anthropic's and Google's list rates as built in to `pricing.ts`; `AGENT_MODEL_PRICES` replaces them.
+
+In a step's settings:
+
+| Setting | Values | Left blank |
+|---|---|---|
+| `provider` | `claude`, `gemini` | `claude` |
+| `model` | An id from the table | The worker's default for the provider: `WORKFLOW_AGENT_MODEL` (or `claude-opus-5-5`) for Claude, `GEMINI_MODEL` (or `gemini-3.8-flash`) for Gemini |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max`. Claude models only | `WORKFLOW_AGENT_EFFORT`, or `high` |
+
+- A step that names a model runs on that model's provider, whatever `provider` says.
+- A workflow saved before steps could name a model has neither setting, and runs as it always did.
+- A model or an effort that is not on these lists stops the workflow being published, so a misspelt model is caught in the editor and not halfway through a run.
+- The templates name no model. Set one on a step after you make a workflow from a template.
+
+Things to know before moving a step to another model:
+
+- **Effort is the first thing to try.** A lower effort on the same model reads and checks less and costs less. Try that before a smaller model.
+- **Haiku has no fallback.** When Opus, Sonnet or Fable declines a request, the API runs it again on another model and the step goes on. A step on Haiku that is declined fails, and says why.
+- **Fable 5.2 needs 30-day data retention.** An Anthropic organization set to keep no data cannot call it, and the step fails with the API's message.
+- **A run keeps its version**, so changing a step's model changes new runs only, once the version is published.
+
+What a step cost is on the run's page: open the step, and "As it happened" gives its model calls, the model, and the cost. A step on a cheap model often costs less than a cent, and is shown to a hundredth of a cent. Admin, Agent usage adds the same calls up under Models, Agents and Subjects, where each workflow run is a subject.
 
 ### Data quality checks
 
@@ -339,10 +378,11 @@ The reviewer card sits under the six measures.
 
 Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
 
-- A count, share, score or age opens a panel that says how it is worked out and lists the records behind it.
-- In that panel, each record's value is bound to its attribute.
-- A value read from an attribute (a failing value, a proposed fix, a golden or source value, a stale value) opens that attribute's sources.
-- The keyboard opens the same panel with the context-menu key or Shift+F10.
+- A count, share, score or age opens a pop-up that says how it is worked out and lists what is behind it.
+- In that pop-up, each record's value is bound to its attribute.
+- A value read from an attribute (a failing value, a golden or source value, a stale value) opens that attribute's sources.
+
+How the card's figures are worked out is in `apps/web/lib/dq-reviewer-derivations.ts`; the rest of the screen's are in `apps/web/lib/dq-derivations.ts`.
 
 The card is published to the assistant as the tab "Data quality: Reviewer" (`reviewerTab` in `apps/web/lib/dq-reviewer.ts`).
 
@@ -634,8 +674,8 @@ Later steps read what the person left as `{{steps.<step>.result.<key>}}`, and ea
 |---|---|---|---|
 | Receive a file (`load.receive`) | What the run expects, the files stored in Load data with those naming the run's records first and where each stands (not loaded yet, loaded on a date, failed), an upload control, and the chosen file as it is | `received`, `none` | Received: the file is still stored |
 | Choose the record a file is about (`intake.record`) | A stored file beside the records of one type it resembles, best first, with how surely each was found, and a search of all records of the type | `chosen`, `none` | Chosen: the record is a stored record of the type |
-| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
-| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
+| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search. A file that does not fit the record types there are is offered a record type of its own | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
+| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run. A file that does not fit is offered a record type of its own here too | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
 | Check staged values (`load.quality`) | A staged batch with its data quality checks, and corrections | `approved`, `discarded` | Approved: the batch is still staged, and no critical check fails because of it unless a reason was given. Approving needs `load.promote` |
 | Check a filed report (`nav.report`) | A stored 10-Q or annual report the run held: why it was held, the fund to choose when the report names none on file, and how it maps onto the fund's NAV statement: each line at both dates and the report lines behind it, the lines left out and why, the schedule of investments, the report's own checks, and a trial load | `confirmed`, `abandoned` | Confirmed: the report has a fund and maps onto the NAV statement at its period end |
 
@@ -646,6 +686,17 @@ A stage that was left with a file shows that file again whenever its decision is
 **The engine checks, not the page.** When a person leaves a stage, the engine asks a read-only tool whether what the screen requires is true. If it is not, the stage is handed back to the person with the reason, and the run waits on it again. So a stage cannot be passed by calling the API directly.
 
 A permission a screen names for an outcome is held on the stage when it opens, and the database refuses that outcome from anyone who lacks it. This is how the person who approves a batch must hold `load.promote`, while the fixed step that then promotes it runs as the client's service account like any other step.
+
+### A file that does not fit
+
+Columns are matched one at a time, so two columns of a file can land on a record type the rest of the file has nothing to do with. The Understand and Map screens also look at the file as a whole (`packages/mcp-server/src/feeds/record-type-fit.ts`).
+
+- **Fit.** Of the columns that hold values, how many found somewhere to go. A column a person chose to leave out is decided and is not counted. A file fits poorly when under half its columns are placed (`IMPORT_POOR_FIT_SHARE`) and at least three are not.
+- **What is offered.** A record type made from the file's own columns: the ones with nowhere to go, and the ones matched to a record type the file does not identify, since those would not load either. Columns on a record type the file does identify stay where they are. The column that differs on nearly every row is offered as the identifier, a column called name or description as the name, and the rest as fields whose type is read from the values. A code made of digits stays text.
+- **What the person does.** Names the record type, changes any column's use, field name or type, and confirms, or keeps the mapping as it is. Nothing is created before that.
+- **What is created.** The record type, its standard template and its fields, for the client, by the same code the Data Specialist uses (`materialize`). A field's code carries the record type's code in front, so a field called Amount here is not another type's Amount. The file's columns are then pointed at the new record type. No values are loaded. Adding needs permission to change the client's schema (`can_write_schema_row`).
+
+The names come from the file's headers and its sheet or file name. A model does not name them.
 
 ### Where a value was read
 
@@ -674,7 +725,7 @@ Every run opens as a list of its steps with the decisions it needs from people n
 
 A way out of a step that goes straight to End (Abandoned, Rejected, a Condition that ends the run) stops the run; it is not counted as another route. Steps every route reaches are numbered even after an undecided choice. A run with no review, form or stage on its path says it needs no decisions.
 
-**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table and the record it is about; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
+**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table, the record it is about and, for a file that does not fit, whether to add a record type; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
 
 A review walks its changes one at a time, flagged ones first, and a change comes up only after the changes it depends on are decided.
 

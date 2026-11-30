@@ -10,7 +10,8 @@ import { recommendFieldMappings, MappingRecommendation, FieldMapping } from './f
 import { validateIdentifierMappings, validateIdentifierValues, IdentifierValidationResult } from './identifier-validator';
 import { generateImportPlan, validateImportPlan, planToBatches, ImportPlan, ImportBatch } from './relationship-analyzer';
 import { writeGoldenValue } from '../golden-write';
-import { ok } from '../db-result';
+import { DbError } from '../db-result';
+import { sharedOrClientFilter } from '../input-guards';
 import { RequiredParentError, loadRequiredParentRules, requiredParentMessage, unmetRequiredParents } from '../required-parents';
 
 export interface ImportMap {
@@ -92,12 +93,15 @@ export interface DomainImportResult {
 }
 
 /**
- * Analyze an import map without executing it
+ * Analyze an import map for one client: the fields, words, templates and
+ * relationship types offered are the shared ones and that client's own.
  */
 export async function analyzeImportMap(
   importMap: ImportMap,
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  clientId: string
 ): Promise<ImportMapAnalysis> {
+  if (!clientId) throw new Error('Choose the client these records are for before analyzing an import.');
   const startTime = Date.now();
 
   // 1. Parse the source data
@@ -130,6 +134,7 @@ export async function analyzeImportMap(
       {
         templateCode: domainMapping.templateCode,
         existingMappings: domainMapping.fieldMappings,
+        clientId,
       }
     );
     recommendations.push(recommendation);
@@ -155,7 +160,7 @@ export async function analyzeImportMap(
 
   if (domainMappings.length > 1) {
     const domainCodes = domainMappings.map(d => d.domainCode);
-    importPlan = await generateImportPlan(domainCodes, supabase);
+    importPlan = await generateImportPlan(domainCodes, supabase, clientId);
     importBatches = planToBatches(importPlan);
   }
 
@@ -202,19 +207,26 @@ export async function analyzeImportMap(
 }
 
 /**
- * Execute an import map
+ * Execute an import map into one client.
+ *
+ * clientId is the client the records belong to. Codes are unique per client, so
+ * every create carries it and every lookup by code reads only that client's
+ * records. The caller resolves it (resolveEntityClientId, or the MCP session's
+ * one client); the importer never guesses it.
  */
 export async function executeImportMap(
   importMap: ImportMap,
   supabase: SupabaseClient,
+  clientId: string,
   userId?: string
 ): Promise<ImportExecutionResult> {
+  if (!clientId) throw new Error('Choose the client these records are for before importing.');
   const startTime = Date.now();
   const executionId = generateExecutionId();
   const importMapId = importMap.id || generateImportMapId();
 
   // Analyze first
-  const analysis = await analyzeImportMap(importMap, supabase);
+  const analysis = await analyzeImportMap(importMap, supabase, clientId);
 
   // Check if validation passes
   if (!analysis.overallValidation.isValid && !importMap.options?.skipValidation) {
@@ -290,6 +302,7 @@ export async function executeImportMap(
         recommendation.mappings,
         domainMapping.relationshipMappings,
         supabase,
+        clientId,
         userId,
         importMap.options
       );
@@ -353,6 +366,7 @@ async function importDomainRecords(
   mappings: FieldMapping[],
   relationshipMappings: RelationshipMapping[] | undefined,
   supabase: SupabaseClient,
+  clientId: string,
   userId?: string,
   options?: ImportOptions
 ): Promise<DomainImportResult> {
@@ -369,7 +383,7 @@ async function importDomainRecords(
     const batch = records.slice(i, i + batchSize);
 
     // The parents this entity type must have. A row that cannot be linked to one is not created.
-    const requiredParents = await loadRequiredParentRules(supabase, domainCode);
+    const requiredParents = await loadRequiredParentRules(supabase, domainCode, clientId);
     for (const record of batch) {
       try {
         // Map source fields to target attributes
@@ -386,23 +400,18 @@ async function importDomainRecords(
         const entityCode = generateEntityCode(domainCode, identity.attributes, mappings);
         const entityName = identity.entityName || identity.attributes['name'] || entityCode;
 
-        // Check if entity already exists
-        const { data: existing } = ok(await supabase
-          .from('master_entities')
-          .select('id')
-          .eq('entity_code', entityCode)
-          .eq('domain_code', domainCode)
-          .maybeSingle());
+        // Check if the entity already exists in this client. Another client may use the same code.
+        const existing = await findEntityByCode(supabase, clientId, domainCode, entityCode);
 
         if (existing) {
           // Update existing entity
-          await updateEntityAttributes(existing.id, identity.attributes, supabase, userId);
+          await updateEntityAttributes(existing.id, identity.attributes, supabase, userId, clientId);
           await saveEntityAliases(supabase, existing.id, identity.aliases);
           recordsUpdated++;
         } else {
           // Find the row's parents before anything is written, so a row with no required
           // parent is refused instead of leaving a record with nothing above it.
-          const parents = await resolveRecordParents(record, relationshipMappings || [], supabase);
+          const parents = await resolveRecordParents(record, relationshipMappings || [], supabase, clientId);
           const unmet = unmetRequiredParents(requiredParents, parents.map((parent) => parent.domainCode), identity.attributes);
           if (unmet.length) {
             throw new RequiredParentError(`${entityCode} was not created. ${requiredParentMessage(domainCode, unmet)} Map a column to it, and load it first.`, unmet);
@@ -415,6 +424,7 @@ async function importDomainRecords(
               entity_code: entityCode,
               entity_name: entityName,
               domain_code: domainCode,
+              client_id: clientId,
               created_by: userId,
             })
             .select()
@@ -423,7 +433,7 @@ async function importDomainRecords(
           if (entityError) throw entityError;
 
           // Insert attributes
-          await insertEntityAttributes(entity.id, identity.attributes, supabase, userId);
+          await insertEntityAttributes(entity.id, entity.client_id, identity.attributes, supabase, userId);
           await saveEntityAliases(supabase, entity.id, identity.aliases);
 
           // Insert relationships if defined
@@ -485,6 +495,7 @@ function generateEntityCode(
  */
 async function insertEntityAttributes(
   entityId: string,
+  clientId: string,
   attributes: Record<string, any>,
   supabase: SupabaseClient,
   userId?: string
@@ -492,12 +503,15 @@ async function insertEntityAttributes(
   let normalizedCount = 0;
   const unmappedValues: string[] = [];
 
-  // Pre-fetch attribute metadata including reference list codes
+  // Pre-fetch attribute metadata including reference list codes. Only the shared
+  // fields and the client's own: a value is never written to another client's field.
   const attrCodes = Object.keys(attributes);
-  const { data: attrDefs, error: attrError } = await supabase
+  let attrQuery = supabase
     .from('attribute_register')
     .select('attribute_code, id, default_precedence_rank, reference_list_code, data_type')
     .in('attribute_code', attrCodes);
+  if (clientId) attrQuery = attrQuery.or(sharedOrClientFilter(clientId));
+  const { data: attrDefs, error: attrError } = await attrQuery;
   if (attrError) throw attrError;
 
   const attrMap = new Map((attrDefs || []).map((a: any) => [a.attribute_code, a]));
@@ -540,6 +554,7 @@ async function insertEntityAttributes(
     // A refused write must fail the record, not count it as created.
     const { error: insertError } = await supabase.from('entity_attribute_values').insert({
       entity_id: entityId,
+      client_id: clientId,
       attribute_id: attr.id,
       source_id: source.id,
       golden_value: typeof value === 'string' ? value : null,
@@ -562,17 +577,21 @@ export async function updateEntityAttributes(
   entityId: string,
   attributes: Record<string, any>,
   supabase: SupabaseClient,
-  userId?: string
+  userId?: string,
+  clientId?: string
 ): Promise<{ normalized: number; unmapped: string[] }> {
   let normalizedCount = 0;
   const unmappedValues: string[] = [];
 
-  // Pre-fetch attribute metadata including reference list codes
+  // Pre-fetch attribute metadata including reference list codes. Only the shared
+  // fields and the client's own: a value is never written to another client's field.
   const attrCodes = Object.keys(attributes);
-  const { data: attrDefs, error: attrError } = await supabase
+  let attrQuery = supabase
     .from('attribute_register')
     .select('attribute_code, id, default_precedence_rank, reference_list_code')
     .in('attribute_code', attrCodes);
+  if (clientId) attrQuery = attrQuery.or(sharedOrClientFilter(clientId));
+  const { data: attrDefs, error: attrError } = await attrQuery;
   if (attrError) throw attrError;
 
   const attrMap = new Map((attrDefs || []).map((a: any) => [a.attribute_code, a]));
@@ -643,24 +662,52 @@ interface ResolvedParent {
 async function resolveRecordParents(
   record: Record<string, any>,
   relationshipMappings: RelationshipMapping[],
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  clientId: string
 ): Promise<ResolvedParent[]> {
   const parents: ResolvedParent[] = [];
   for (const relMapping of relationshipMappings) {
     const parentKeyValue = record[relMapping.parentKeyField];
     if (!parentKeyValue) continue;
 
-    // Find parent entity by key
-    const { data: parentEntity } = ok(await supabase
-      .from('master_entities')
-      .select('id')
-      .eq('domain_code', relMapping.parentDomainCode)
-      .eq('entity_code', `${relMapping.parentDomainCode}-${String(parentKeyValue).toUpperCase()}`)
-      .maybeSingle());
+    // Find the parent by key, in the same client as the child.
+    const parentEntity = await findEntityByCode(
+      supabase,
+      clientId,
+      relMapping.parentDomainCode,
+      `${relMapping.parentDomainCode}-${String(parentKeyValue).toUpperCase()}`
+    );
 
     if (parentEntity) parents.push({ id: parentEntity.id, domainCode: relMapping.parentDomainCode, relationshipCode: relMapping.relationshipCode });
   }
   return parents;
+}
+
+/**
+ * The record with this code in one client. Codes are unique per client
+ * (UNIQUE (client_id, entity_code)), so the client filter is what makes this one row.
+ *
+ * Not maybeSingle(): for more than one row it answers PGRST116, which ok() reads as
+ * "no row", and the importer would then create a duplicate. A failed read throws,
+ * and so does a second match.
+ */
+export async function findEntityByCode(
+  supabase: SupabaseClient,
+  clientId: string,
+  domainCode: string,
+  entityCode: string
+): Promise<{ id: string } | null> {
+  const { data, error } = await supabase
+    .from('master_entities')
+    .select('id')
+    .eq('client_id', clientId)
+    .eq('entity_code', entityCode)
+    .eq('domain_code', domainCode)
+    .limit(2);
+  if (error) throw new DbError(error.code, error.message || 'The database refused the request.');
+  const rows = (data || []) as { id: string }[];
+  if (rows.length > 1) throw new Error(`More than one ${domainCode} record has the code ${entityCode} in this client. Nothing was written for it.`);
+  return rows[0] ?? null;
 }
 
 async function insertEntityRelationships(

@@ -153,8 +153,14 @@ export interface PerformanceRun {
 }
 
 /** Gather the model's inputs from the entity model and run it on the committed allocation. */
-export async function runDealPerformance(supabase: SupabaseClient, dealId: string, asOfInput?: string | null): Promise<PerformanceRun> {
-  const draft = await loadAllocationDraft(supabase, dealId, asOfInput, null, null);
+export async function runDealPerformance(
+  supabase: SupabaseClient,
+  dealId: string,
+  asOfInput?: string | null,
+  /** The caller's user id: the capacity the allocation page already read is reused. */
+  capacityCacheScope?: string | null,
+): Promise<PerformanceRun> {
+  const draft = await loadAllocationDraft(supabase, dealId, asOfInput, null, null, null, capacityCacheScope);
   const preview = previewFromDraft(draft);
   const asOf = draft.asOf;
   const debt = preview.tranches.filter((tranche) => !draft.faces[tranche.id]?.equityLinked);
@@ -258,10 +264,10 @@ export async function storeDealPerformance(
   supabase: SupabaseClient,
   dealId: string,
   asOfInput: string | null | undefined,
-  // Kept for callers. Who wrote each value now comes from the session (guard_value_rows).
-  _userId: string | null,
+  // Who wrote each value comes from the session (guard_value_rows). The id keys the capacity cache.
+  userId: string | null,
 ): Promise<{ asOf: string; written: number; closed: number; unchanged: number }> {
-  const run = await runDealPerformance(supabase, dealId, asOfInput);
+  const run = await runDealPerformance(supabase, dealId, asOfInput, userId);
   const values = run.model ? performanceValues(dealId, run.model) : [];
   const codes = [...DEAL_OUTPUTS, ...TRANCHE_OUTPUTS].map((output) => output.code);
   const ids = await attributeIds(supabase, codes);

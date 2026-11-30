@@ -13,6 +13,7 @@
  */
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { ChangeSummary } from '@tapestrai/mcp-server/src/lib/types';
 
 export const HOLD_MINUTES = 15;
 
@@ -25,6 +26,11 @@ export interface HeldCall {
   tool: string;
   /** Whose tool: one of the client's MCP servers, or one of Tapestry's own. */
   kind?: 'external' | 'internal';
+  /**
+   * The change in the person's words, made by the server from these arguments
+   * (the tool's review). Shown to them; not signed, and not what runs.
+   */
+  summary?: ChangeSummary;
 }
 
 export interface HeldAction extends HeldCall {

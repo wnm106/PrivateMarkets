@@ -2,6 +2,7 @@ import { invokeAgent } from '../agent/harness';
 import { geminiAnswerText } from '../agent/usage';
 import { GEMINI_MODEL, geminiKey } from './model';
 import {
+  CERTAIN,
   domainLabel,
   promoteNamesToIdentity,
   sampleFit,
@@ -18,7 +19,9 @@ import {
  * It looks at every column that is not already a confirmed match (a saved map or
  * the user's own choice). Its answer is checked against the catalog and against
  * the values before it is used, and it never confirms a column on its own: two
- * independent readings must agree for a column to be confirmed without a person.
+ * independent readings must agree, or the name match must already be sure, for a
+ * column to be confirmed without a person. A different reading of a sure match is
+ * noted on the column for review. It does not turn the column into a question.
  */
 
 export interface ReviewContext {
@@ -53,6 +56,8 @@ const MAX_VALUES = 50;
 const MIN_VALUES = 5;
 /** Across all columns. A file with 30 columns shows 50 each; one with 300 shows 5. */
 const VALUE_BUDGET = 1500;
+/** The most catalog fields sent to the model. */
+const MAX_FIELDS = 700;
 
 export function modelValues(assignment: ColumnAssignment, limit: number): string[] {
   const source = assignment.distinctValues?.length ? assignment.distinctValues.map((item) => item.value) : assignment.samples;
@@ -82,9 +87,15 @@ export function buildPrompt(
       ? null
       : `${assignment.role} ${assignment.domainCode || ''} ${assignment.attributeCode || ''}`.trim(),
   }));
+  // The list is cut off, so the fields the name match picked go first, then the rest of their record types.
+  // A model that is not shown a picked field reports that it does not exist.
+  const picked = new Set(assignments.map((assignment) => `${assignment.domainCode}|${assignment.attributeCode}`));
+  const pickedTypes = new Set(assignments.map((assignment) => assignment.domainCode).filter(Boolean));
+  const order = (attribute: AttributeChoice) => (picked.has(`${attribute.domainCode}|${attribute.attributeCode}`) ? 0 : pickedTypes.has(attribute.domainCode) ? 1 : 2);
   const fields = attributes
     .filter((attribute) => attribute.domainCode && domains.includes(attribute.domainCode))
-    .slice(0, 700)
+    .sort((a, b) => order(a) - order(b))
+    .slice(0, MAX_FIELDS)
     .map((attribute) => {
       const aka = (attribute.aliasLabels || []).slice(0, 4).join(', ');
       return `${attribute.domainCode}|${attribute.attributeCode}|${attribute.attributeName}|${attribute.dataType}${aka ? `|${aka}` : ''}`;
@@ -160,6 +171,29 @@ function sameReading(assignment: ColumnAssignment, pick: { role: string; domainC
 }
 
 /**
+ * A column that identifies a record is the record's name or code. A model that calls it the name, or a name
+ * field of the same record type, reads it the same way, unless it picks another column to identify that type.
+ */
+function namesSameRecord(
+  assignment: ColumnAssignment,
+  pick: { role: string; domainCode: string; attribute: AttributeChoice | null | undefined },
+  answers: Map<string, ModelColumn>,
+): boolean {
+  if (assignment.role !== 'identity' || assignment.domainCode !== pick.domainCode) return false;
+  const isName = pick.role === 'name' || (pick.role === 'attribute' && /\bname\b/i.test(pick.attribute?.attributeName || ''));
+  if (!isName) return false;
+  return ![...answers.values()].some((other) => other.column !== assignment.sourceColumn && other.role === 'identity' && other.domainCode === pick.domainCode);
+}
+
+/** A sure name match stands against a different reading. The reading is noted for the person to review. */
+function keepSure(assignment: ColumnAssignment, said: string): ColumnAssignment {
+  return {
+    ...assignment,
+    suggestion: { ...assignment.suggestion, reason: `${assignment.suggestion.reason} The AI review reads it differently${said ? `: ${said}` : ''}.` },
+  };
+}
+
+/**
  * Combine the model's reading with the name pass. Anything the model says that is
  * not in the catalog, or does not fit the column's values, is dropped.
  */
@@ -178,8 +212,12 @@ export function mergeSemanticAnswer(
     const modelConfidence = clamp(answer.confidence, 0.6);
     const said = String(answer.reason || '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim().slice(0, 220);
 
+    const sure = assignment.role !== 'ignore' && assignment.suggestion.confidence > CERTAIN;
+
     if (answer.role === 'ignore') {
       if (assignment.role === 'ignore') return assignment;
+      // An identity column holds no field, so finding no field for it says nothing against it.
+      if (sure || assignment.role === 'identity') return keepSure(assignment, said);
       return {
         ...assignment,
         suggestion: {
@@ -199,7 +237,7 @@ export function mergeSemanticAnswer(
     if (attribute && sampleFit(valuesOf(assignment), attribute.dataType) < 0.5) return assignment;
 
     const pick = { role: answer.role, domainCode, attributeCode: attribute ? attribute.attributeCode : null };
-    if (sameReading(assignment, pick)) {
+    if (sameReading(assignment, pick) || namesSameRecord(assignment, { role: pick.role, domainCode, attribute }, answers)) {
       // Agreement does not make a field on an unidentified record safe. The load would still have no record to put it on.
       if (modelConfidence < AGREE_FLOOR || (identified.size > 0 && pick.role === 'attribute' && !identified.has(domainCode))) return assignment;
       return {
@@ -211,6 +249,10 @@ export function mergeSemanticAnswer(
         },
       };
     }
+
+    // A sure match on a record the file does not identify gives way to a reading on one it does.
+    const stranded = identified.size > 0 && !identified.has(assignment.domainCode || '') && identified.has(domainCode);
+    if (sure && !stranded) return keepSure(assignment, said);
 
     const guess = assignment.role === 'ignore'
       ? 'The name match found nothing'

@@ -19,6 +19,12 @@ export interface Context {
    * not process.env, so resolvers read them here. Absent in tests.
    */
   config?: { supabaseUrl: string; serviceRoleKey: string };
+  /**
+   * Runs work after the response is sent, on the platform's own hook (Next's
+   * after(), a Worker's waitUntil), so the platform keeps it alive. Absent in
+   * tests: callers then do the work before answering.
+   */
+  runAfter?: (task: () => Promise<unknown>) => void;
 }
 
 export interface User {

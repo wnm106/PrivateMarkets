@@ -5,18 +5,23 @@ import Link from 'next/link';
 import { entityTypeName, groupRecordsByType } from '@/lib/entity-groups';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { usePublishPageData, usePublishViewContext } from '@/lib/view-context';
+import { BRIEF_PERSONAS, BRIEF_PERSONA_CODES, BRIEF_WINDOWS, briefPersona, windowLabel } from '@tapestrai/graphql/src/lib/brief-personas';
 
 /**
- * The assistant page is a guided setup in three steps:
+ * The assistant page is a guided setup in four steps:
  *   1. What to watch: start from what is registered in the app (each domain with
  *      records, and the incoming file feeds), or search for a record by name.
  *   2. What you follow: everything followed, grouped, with how each one is told.
  *   3. When to tell you: the summary schedule.
+ *   4. Who the brief is for: the persona that decides what the analyst looks
+ *      for (new investments and company financials, investor activity, risk,
+ *      or the close) and how far back it looks; and the focus areas it pays
+ *      attention to, with the change that counts as material in each.
  * Records the person is responsible for already reach their summary, so they are
  * offered as suggestions rather than required follows.
  */
 
-const SETTINGS_FIELDS = `enabled preset timezone morningHour nextDeliveryAt followCount`;
+const SETTINGS_FIELDS = `enabled preset timezone morningHour nextDeliveryAt followCount briefPersona briefPersonaSource briefPersonaRole briefWindowDays`;
 const FOLLOW_FIELDS = `id subjectType subjectId subjectCode label delivery includeChildren createdAt`;
 
 const PAGE_QUERY = `
@@ -39,6 +44,55 @@ const SEARCH_QUERY = `
     searchEntities(query: $query, limit: 10) { id entityName domainCode domainName }
   }
 `;
+const SAVE_PERSONA = `
+  mutation SaveBriefPersona($persona: String, $windowDays: Int) {
+    saveBriefPersona(persona: $persona, windowDays: $windowDays) {
+      settings { ${SETTINGS_FIELDS} }
+      errors { message }
+    }
+  }
+`;
+
+const FOCUS_FIELDS = `code name description enabled pinned minChangePct minChangePoints defaultMinChangePct defaultMinChangePoints surfaceTabs sections fromPersona`;
+const FOCUS_QUERY = `query BriefFocus { briefFocus { ${FOCUS_FIELDS} } }`;
+const SAVE_FOCUS = `
+  mutation SaveBriefFocus($areas: [BriefFocusInput!]!) {
+    saveBriefFocus(areas: $areas) {
+      areas { ${FOCUS_FIELDS} }
+      errors { message }
+    }
+  }
+`;
+
+interface FocusArea {
+  code: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  pinned: boolean;
+  minChangePct: number;
+  minChangePoints: number;
+  defaultMinChangePct: number;
+  defaultMinChangePoints: number;
+  surfaceTabs: string[];
+  sections: string[];
+  fromPersona: boolean;
+}
+
+/** Surface tab keys as the pages name them. */
+const TAB_NAMES: Record<string, string> = {
+  nav: 'NAV', returns: 'Returns', pacing: 'Capital pacing', activity: 'Capital activity', review: 'NAV statement review',
+  liquidity: 'Liquidity', investors: 'Investors', exposure: 'Exposure', accounts: 'Capital accounts', filings: 'Shareholder filings',
+  indenture: 'CLO indenture tests', collateral: 'CLO collateral', kpis: 'CLO KPIs', drift: 'CLO drift', liabilities: 'CLO liabilities',
+};
+
+const PERSONA_SOURCE: Record<string, string> = {
+  PERSON: 'Your choice',
+  ROLE: 'Your role default',
+  CLIENT: 'Your firm default',
+  DEFAULT: 'The default',
+};
+
 const SAVE_SETTINGS = `
   mutation SaveAssistantSettings($input: SaveAssistantSettingsInput!) {
     saveAssistantSettings(input: $input) {
@@ -99,6 +153,10 @@ interface Settings {
   morningHour: number;
   nextDeliveryAt: string | null;
   followCount: number;
+  briefPersona: string;
+  briefPersonaSource: string;
+  briefPersonaRole: string | null;
+  briefWindowDays: number | null;
 }
 
 interface Follow {
@@ -230,8 +288,39 @@ export default function AssistantPage() {
     summary: 'A guided setup of what the assistant watches for this person, and when it sends a summary',
   });
 
+  const [persona, setPersona] = useState<string>('EXECUTIVE');
+  const [windowDays, setWindowDays] = useState<number | null>(null);
+  const [savingPersona, setSavingPersona] = useState(false);
+  const [focus, setFocus] = useState<FocusArea[] | null>(null);
+  const [savingFocus, setSavingFocus] = useState(false);
+
+  const loadFocus = useCallback(async () => {
+    const result = await graphqlQuery<{ briefFocus: FocusArea[] }>(FOCUS_QUERY, {}, 'network-only');
+    if (result.data?.briefFocus) setFocus(result.data.briefFocus);
+  }, []);
+
+  const changeFocus = (code: string, change: Partial<FocusArea>) =>
+    setFocus((current) => (current || []).map((area) => (area.code === code ? { ...area, ...change } : area)));
+
+  const saveFocus = async (areas: FocusArea[] | null) => {
+    setSavingFocus(true);
+    setMessage('');
+    const input = (areas || []).map((area) => ({ code: area.code, enabled: area.enabled, pinned: area.pinned, minChangePct: area.minChangePct, minChangePoints: area.minChangePoints }));
+    const result = await graphqlMutation<{ saveBriefFocus: { areas: FocusArea[] | null; errors: { message: string }[] } }>(SAVE_FOCUS, { areas: input });
+    setSavingFocus(false);
+    const saved = result.data?.saveBriefFocus;
+    if (result.error || !saved || saved.errors.length > 0) {
+      setMessage(saved?.errors[0]?.message || result.error?.message || 'The focus areas could not be saved.');
+      return;
+    }
+    if (saved.areas) setFocus(saved.areas);
+    setMessage(areas === null ? 'Focus areas are back to your persona’s defaults.' : 'Saved. Your next brief reports only what is material in these areas.');
+  };
+
   const apply = useCallback((next: Settings) => {
     setSettings(next);
+    setPersona(next.briefPersona || 'EXECUTIVE');
+    setWindowDays(next.briefWindowDays ?? null);
     setPreset(next.preset);
     setTimezone(next.timezone || localZone());
     setMorningHour(next.morningHour ?? 7);
@@ -253,6 +342,7 @@ export default function AssistantPage() {
       return;
     }
     apply(result.data.assistantSettings);
+    void loadFocus();
     setFollows(result.data.assistantFollows);
     setFeeds(result.data.feeds || []);
     setDomainRows(result.data.domainTypes || []);
@@ -401,6 +491,24 @@ export default function AssistantPage() {
     setMessage(enabled ? 'Saved. Summaries run when the job worker is up.' : 'Saved. Automatic summaries are off.');
   };
 
+  const savePersona = async () => {
+    setSavingPersona(true);
+    setMessage('');
+    const result = await graphqlMutation<{ saveBriefPersona: { settings: Settings | null; errors: { message: string }[] } }>(SAVE_PERSONA, {
+      persona,
+      windowDays,
+    });
+    setSavingPersona(false);
+    const saved = result.data?.saveBriefPersona;
+    if (result.error || !saved || saved.errors.length > 0) {
+      setMessage(saved?.errors[0]?.message || result.error?.message || 'Who the brief is for could not be saved.');
+      return;
+    }
+    if (saved.settings) apply(saved.settings);
+    void loadFocus();
+    setMessage(`Saved. Your next brief is written for a ${BRIEF_PERSONAS[persona as keyof typeof BRIEF_PERSONAS]?.name.toLowerCase() || 'reader'}. Use Summarize now to see it.`);
+  };
+
   const addFollow = async (
     key: string,
     input: { subjectType: string; subjectId?: string; subjectCode?: string; delivery: string },
@@ -523,6 +631,19 @@ export default function AssistantPage() {
             addSupportingRecords: { openPath: path?.type === 'DOMAIN' ? domainName(path.code) : path?.type === 'FILES' ? 'Incoming files' : path?.type === 'SEARCH' ? 'Search' : null },
             whatYouFollow: { count: follows.length },
             whenToTellYou: { done: step3Done, status },
+            whoTheBriefIsFor: {
+              persona: briefPersona(settings.briefPersona).name,
+              focusAreas: (focus || []).map((area) => ({
+                area: area.name,
+                on: area.enabled,
+                pinned: area.pinned,
+                materialAt: `${area.minChangePct}% or ${area.minChangePoints} pts`,
+                compares: area.surfaceTabs.map((key) => TAB_NAMES[key] || key),
+              })),
+              from: PERSONA_SOURCE[settings.briefPersonaSource] || settings.briefPersonaSource,
+              looksBack: windowLabel(settings.briefWindowDays ?? briefPersona(settings.briefPersona).windowDays),
+              choices: BRIEF_PERSONA_CODES.map((code) => ({ persona: BRIEF_PERSONAS[code].name, covers: BRIEF_PERSONAS[code].description })),
+            },
           },
           paths: {
             domains: domains.map((d) => ({ domain: d.name, records: d.count, recordsUnderEach: d.children })),
@@ -956,6 +1077,135 @@ export default function AssistantPage() {
                   {saving ? 'Saving…' : 'Save schedule'}
                 </button>
                 {!step1Done && enabled && <span className="as-note">Nothing is watched yet, so a summary would be empty. Add something in step 2.</span>}
+              </div>
+            </div>
+          </section>
+          <section className="as-step">
+            <header className="as-step-head">
+              <span className={`as-step-num${settings.briefPersonaSource === 'PERSON' ? ' done' : ''}`}>{settings.briefPersonaSource === 'PERSON' ? '✓' : '4'}</span>
+              <div>
+                <h2 className="as-step-title">Who is your brief for?</h2>
+                <p className="as-note">
+                  Your analyst writes for the job you do: what it looks for, and how far back it looks for what changed. Now:{' '}
+                  <strong>{briefPersona(settings.briefPersona).name}</strong> ({(PERSONA_SOURCE[settings.briefPersonaSource] || '').toLowerCase()}
+                  {settings.briefPersonaSource === 'ROLE' && settings.briefPersonaRole ? `, ${settings.briefPersonaRole}` : ''}).
+                </p>
+              </div>
+            </header>
+            <div className="as-panel">
+              <div className="as-presets" role="radiogroup" aria-label="Brief persona">
+                {BRIEF_PERSONA_CODES.map((code) => {
+                  const item = BRIEF_PERSONAS[code];
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      role="radio"
+                      aria-checked={persona === code}
+                      className={`as-preset${persona === code ? ' on' : ''}`}
+                      onClick={() => setPersona(code)}
+                    >
+                      <span className="as-path-name">{item.name}</span>
+                      <span className="as-path-meta">{item.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="as-row">
+                <label className="as-field">
+                  <span className="as-label">Look back</span>
+                  <select
+                    className="text-input"
+                    value={windowDays === null ? '' : String(windowDays)}
+                    onChange={(event) => setWindowDays(event.target.value ? Number(event.target.value) : null)}
+                  >
+                    <option value="">{`Persona default (${windowLabel(briefPersona(persona).windowDays)})`}</option>
+                    {BRIEF_WINDOWS.map((days) => (
+                      <option key={days} value={days}>{windowLabel(days).replace(/^./, (letter) => letter.toUpperCase())}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="as-row">
+                <button type="button" className="btn btn-primary" onClick={savePersona} disabled={savingPersona}>
+                  {savingPersona ? 'Saving…' : 'Save who it is for'}
+                </button>
+              </div>
+            </div>
+            <div className="as-panel">
+              <div className="as-panel-head">
+                <div>
+                  <div className="as-panel-title">What to pay attention to</div>
+                  <p className="as-note">
+                    The analyst compares each area&rsquo;s surface tabs now, at the start of your window, at the last quarter-end and a year earlier, and reports only moves past your thresholds.
+                    A change outside these areas, such as an edited contract or memo, is left out. Pinned areas always get a card; the others only when something material moved.
+                  </p>
+                </div>
+              </div>
+              {!focus ? (
+                <p className="as-note">Loading focus areas&hellip;</p>
+              ) : (
+                <ul className="as-list">
+                  {focus.map((area) => (
+                    <li key={area.code} className={`as-item${area.enabled ? ' following' : ''}`}>
+                      <div className="as-item-main">
+                        <label className="as-check">
+                          <input type="checkbox" checked={area.enabled} onChange={(event) => changeFocus(area.code, { enabled: event.target.checked })} />
+                          <span className="as-item-name">{area.name}</span>
+                        </label>
+                        <span className="as-tag">
+                          {area.description}
+                          {area.surfaceTabs.length > 0 && <> Compares: {area.surfaceTabs.map((key) => TAB_NAMES[key] || key).join(', ')}.</>}
+                          {area.fromPersona ? ' Your persona turns this on.' : ''}
+                        </span>
+                      </div>
+                      <div className="as-item-actions as-focus-controls">
+                        <label className="as-check small">
+                          <input type="checkbox" checked={area.pinned} disabled={!area.enabled} onChange={(event) => changeFocus(area.code, { pinned: event.target.checked })} />
+                          Always a card
+                        </label>
+                        <label className="as-field as-threshold" title={`Default ${area.defaultMinChangePct}%`}>
+                          <span className="as-label">Material at</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={0.5}
+                            disabled={!area.enabled}
+                            value={area.minChangePct}
+                            onChange={(event) => changeFocus(area.code, { minChangePct: Number(event.target.value) })}
+                            aria-label={`${area.name}: material move in percent`}
+                          />
+                          <span className="as-label">%</span>
+                        </label>
+                        <label className="as-field as-threshold" title={`Default ${area.defaultMinChangePoints} points`}>
+                          <span className="as-label">or</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={0.05}
+                            disabled={!area.enabled}
+                            value={area.minChangePoints}
+                            onChange={(event) => changeFocus(area.code, { minChangePoints: Number(event.target.value) })}
+                            aria-label={`${area.name}: material move in points for rates and multiples`}
+                          />
+                          <span className="as-label">pts</span>
+                        </label>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="as-row">
+                <button type="button" className="btn btn-primary" onClick={() => saveFocus(focus)} disabled={savingFocus || !focus}>
+                  {savingFocus ? 'Saving…' : 'Save focus areas'}
+                </button>
+                <button type="button" className="btn" onClick={() => saveFocus(null)} disabled={savingFocus}>
+                  Back to persona defaults
+                </button>
               </div>
             </div>
           </section>

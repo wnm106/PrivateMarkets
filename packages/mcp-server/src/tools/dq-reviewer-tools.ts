@@ -6,7 +6,7 @@ import { ToolDefinition } from '../lib/types';
  * attribute is used, so a gap is weighed by what it breaks, and a way to ask
  * for a rule change. Data quality rules are shared by every client and only a
  * tenant admin changes them, so a client's reviewer files a suggestion, which a
- * tenant admin accepts or declines. See supabase/migrations/20261129140000_dq_reviewer.sql.
+ * tenant admin accepts or declines. See supabase/migrations/20261129210000_dq_reviewer.sql.
  */
 
 const getAttributeUsage: ToolDefinition = {

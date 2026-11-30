@@ -127,8 +127,14 @@ input EntityFilter {
 }
 
 input EntityRelationshipFilter {
+  # The related record: one id, several ids, or a code.
+  entityId: ID
+  entityIds: [ID!]
   entityCode: String
+  # The related record's entity type.
   domainCode: String
+  # The link's code, such as STATEMENT_ISSUER.
+  relationshipCode: String
   relationshipType: String
 }
 
@@ -379,6 +385,10 @@ type DomainTypeRecord {
   domainName: String!
   # The catalog's own name. Edit screens write this one.
   catalogName: String!
+  # The catalog's own flag. isActive is also false when the client this session is working in turned the type off.
+  catalogIsActive: Boolean!
+  # True when the client this session is working in turned the type off.
+  hiddenForClient: Boolean!
   description: String
   isActive: Boolean!
   createdAt: DateTime!

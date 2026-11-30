@@ -78,3 +78,32 @@ export function dealCheckResults<T extends ComplianceResultRef>(
   }
   return rows;
 }
+
+export interface DealSplit<T> {
+  /** Rules this deal moves: at least one of their results counts a deal position. */
+  moved: T[];
+  /** Results of the other rules that are already outside their limit. The deal does not change them. */
+  outside: T[];
+  /** How many other rules are within their limit and not moved by the deal. */
+  otherWithin: number;
+}
+
+/**
+ * Split a fund's pro forma results into the rules this deal moves and the fund
+ * as it stands. A rule moves when one of its results counts a deal position
+ * (dealResultIds). Of the rest, only results already outside their limit are
+ * kept; the others are only counted.
+ */
+export function splitByDeal<T extends { id: string; ruleId: string }>(
+  rows: T[],
+  dealResultIds: ReadonlySet<string>,
+  isOutside: (row: T) => boolean,
+): DealSplit<T> {
+  const movedRules = new Set(rows.filter((row) => dealResultIds.has(row.id)).map((row) => row.ruleId));
+  const moved = rows.filter((row) => movedRules.has(row.ruleId));
+  const rest = rows.filter((row) => !movedRules.has(row.ruleId));
+  const outside = rest.filter(isOutside);
+  const outsideRules = new Set(outside.map((row) => row.ruleId));
+  const otherWithin = new Set(rest.map((row) => row.ruleId).filter((id) => !outsideRules.has(id))).size;
+  return { moved, outside, otherWithin };
+}

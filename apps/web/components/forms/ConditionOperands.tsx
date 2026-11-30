@@ -57,11 +57,11 @@ interface BaseProps {
 }
 
 /** Left side of a condition: pick a field from the list, or switch to an expression. */
-export function LeftOperand({ text, onChange, ctx, loading, disabled, error, quiet }: BaseProps) {
+export function LeftOperand({ text, onChange, ctx, loading, disabled, error, quiet, pickOnly }: BaseProps & { pickOnly?: boolean }) {
   const [wantExpr, setWantExpr] = useState(false);
   const options = useFieldOptions(ctx);
   const field = singleField(text, ctx);
-  const asPicker = !wantExpr && (!text.trim() || !!field);
+  const asPicker = pickOnly || (!wantExpr && (!text.trim() || !!field));
 
   if (asPicker) {
     return (
@@ -78,7 +78,9 @@ export function LeftOperand({ text, onChange, ctx, loading, disabled, error, qui
             onChange(f ? insertText(f) : '');
           }}
         />
-        <button type="button" className="op-fx" title="Write an expression instead" aria-label="Write an expression instead" disabled={disabled} onClick={() => setWantExpr(true)}>ƒx</button>
+        {!pickOnly && (
+          <button type="button" className="op-fx" title="Write an expression instead" aria-label="Write an expression instead" disabled={disabled} onClick={() => setWantExpr(true)}>ƒx</button>
+        )}
       </div>
     );
   }
@@ -116,7 +118,7 @@ const fromLiteral = (text: string) => {
 type RightMode = 'value' | 'field' | 'expr';
 
 /** Right side: a typed value, another field, or an expression. */
-export function RightOperand({ text, onChange, ctx, loading, error, operator, plain, placeholder }: BaseProps & { operator: string; plain?: boolean; placeholder?: string }) {
+export function RightOperand({ text, onChange, ctx, loading, error, operator, plain, placeholder, valueOnly }: BaseProps & { operator: string; plain?: boolean; placeholder?: string; valueOnly?: boolean }) {
   const [picked, setPicked] = useState<RightMode | null>(null);
   const isList = operator === 'in' || operator === 'not_in';
 
@@ -137,7 +139,7 @@ export function RightOperand({ text, onChange, ctx, loading, error, operator, pl
     if ('ref' in ast && ast.ref !== 'CURRENT_DATE') return 'field';
     return 'expr';
   })();
-  const mode = picked ?? derived;
+  const mode = valueOnly ? 'value' : picked ?? derived;
 
   if (isList) {
     return (
@@ -178,7 +180,9 @@ export function RightOperand({ text, onChange, ctx, loading, error, operator, pl
             onBlur={(e) => onChange(toLiteral(e.target.value.trim()))}
             placeholder="A value, e.g. 10 or Energy"
           />
-          <button type="button" className="op-fx" title="Use a field or an expression" aria-label="Use a field or an expression" onClick={() => setPicked('expr')}>ƒx</button>
+          {!valueOnly && (
+            <button type="button" className="op-fx" title="Use a field or an expression" aria-label="Use a field or an expression" onClick={() => setPicked('expr')}>ƒx</button>
+          )}
         </>
       )}
       {error && !asExpression && <span className="field-error">{error}</span>}

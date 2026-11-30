@@ -4,6 +4,7 @@ import { loadExternalServers } from '@tapestrai/mcp-server/src/external/load';
 import { buildExternalToolset, type ExternalToolset } from '@tapestrai/mcp-server/src/external/toolset';
 import { serviceClient } from '@/lib/assistant-connections-server';
 import { callerClientId } from '@/lib/agent-audit';
+import { plainLabel } from '@/lib/change-summary';
 import { authenticate, supabaseAnonKey, supabaseUrl } from '@/lib/chat-server';
 import { toolRegistry } from '@/lib/chat-tools';
 import { releaseAction } from '@/lib/held-actions';
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
 
     let ok: boolean;
     let detail: string;
+    /** What a Tapestry tool says it did, in plain words. */
+    let headline = '';
     if (call.kind === 'internal') {
       if (toolRegistry.effectOf(call.name) !== 'write') {
         return NextResponse.json({ error: `${call.tool} is not a change that needs confirming.` }, { status: 400 });
@@ -65,7 +68,8 @@ export async function POST(request: NextRequest) {
         const value = await toolRegistry.executeTool(call.name, call.args, asCaller);
         const refused = value && typeof value === 'object' && ('error' in value) && value.error;
         ok = !refused;
-        detail = refused ? String(value.error) : JSON.stringify(value).slice(0, 2000);
+        headline = value && typeof value === 'object' && typeof value.headline === 'string' ? value.headline : '';
+        detail = refused ? String(value.error) : '';
       } catch (error) {
         ok = false;
         detail = error instanceof Error ? error.message : String(error);
@@ -81,9 +85,12 @@ export async function POST(request: NextRequest) {
       detail = result.text || '';
     }
     const where = call.kind === 'internal' ? '' : ` in ${call.serverName}`;
-    const text = ok
-      ? `Confirmed and ran ${call.tool}${where}.${detail ? `\n\n${detail.slice(0, 2000)}` : ''}`
-      : `${call.tool}${where} did not go through${detail ? `: ${detail.slice(0, 500)}` : '.'}`;
+    const what = plainLabel(call.tool);
+    // A tool's own account is shown as it is. An outside system's reply is passed on.
+    const text = headline
+      || (ok
+        ? `Done: ${what}${where}.${detail ? `\n\n${detail.slice(0, 2000)}` : ''}`
+        : `${what}${where} did not go through${detail ? `: ${detail.slice(0, 500)}` : '.'}`);
 
     if (typeof conversationId === 'string' && conversationId) {
       // As the caller, so the thread's own row security decides whether it may be written.

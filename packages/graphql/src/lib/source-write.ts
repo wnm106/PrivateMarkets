@@ -63,7 +63,8 @@ export function versionCopy(current: any, validFrom: string, validTo: string, no
     is_manual_override: current.is_manual_override,
     override_reason: current.override_reason,
     metadata: current.metadata,
-    last_received_at: current.last_received_at,
+    // received_at, read through public.entity_attribute_values, counts a receipt kept apart from the row.
+    last_received_at: current.received_at || current.last_received_at,
     created_by: userId ?? current.created_by,
   };
 }

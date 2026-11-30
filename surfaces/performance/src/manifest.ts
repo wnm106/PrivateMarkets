@@ -8,4 +8,18 @@ export const manifest: SurfaceManifest = {
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
   domains: ['FUND', 'POSITION', 'CASH_FLOW', 'DEAL', 'DEAL_TRANCHE', 'SECURITY', 'ISSUER', 'INVESTOR', 'CAPITAL_ACCOUNT'],
+  guide: {
+    summary: "Firm-wide performance by fund, position, deal and investor, and ad hoc across any funds, deals, sectors and periods.",
+    tasks: [
+      { title: "Compare periods", steps: ["Tick the Periods to show: Quarter to date, Year to date, Last 12 months or Inception to date. Pick at least one."] },
+      { title: "Build an ad hoc view", steps: ["Open Ad hoc and pick the funds, deals or sectors. The Selection total adds them up; Reset clears the selection."] },
+      { title: "Find a position", steps: ["Type in Position, issuer or deal."] },
+    ],
+    terms: [
+      { term: "Gross / net", meaning: "Before / after fees and carry." },
+      { term: "MOIC", meaning: "Multiple on invested capital." },
+      { term: "RVPI", meaning: "Remaining value over paid in." },
+      { term: "Pooled", meaning: "Cash flows of the selected items combined as if they were one investment." },
+    ],
+  },
 };

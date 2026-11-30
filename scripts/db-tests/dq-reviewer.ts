@@ -1,6 +1,6 @@
 /**
  * Database test for the data quality reviewer's rule suggestions and attribute usage. See
- * supabase/migrations/20261129140000_dq_reviewer.sql.
+ * supabase/migrations/20261129210000_dq_reviewer.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/dq-reviewer.ts
  *

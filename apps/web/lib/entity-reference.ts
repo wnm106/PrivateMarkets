@@ -69,6 +69,31 @@ export function resolveEntityRef(value: string | null | undefined): Promise<Enti
   return request;
 }
 
+/** Several records by id in one request. A record the user cannot see is left out. */
+export async function resolveEntityRefs(ids: string[]): Promise<Map<string, EntityRef>> {
+  const wanted = [...new Set(ids.filter((id) => UUID.test(id)))];
+  const unread = wanted.filter((id) => !resolved.has(id));
+  if (unread.length > 0) {
+    const declared = unread.map((_, index) => `$id${index}: ID`).join(', ');
+    const fields = unread.map((_, index) => `r${index}: entity(id: $id${index}) { id entityName entityCode domainCode }`).join(' ');
+    const result = await graphqlQuery<Record<string, EntityRef | null>>(
+      `query EntityRefsById(${declared}) { ${fields} }`,
+      Object.fromEntries(unread.map((id, index) => [`id${index}`, id])),
+      'network-only',
+    );
+    if (result.error && !result.data) throw new Error(result.error.message || 'Could not read the records.');
+    unread.forEach((id, index) => {
+      const ref = result.data?.[`r${index}`] || null;
+      // A failed request is not remembered, so the next read asks again.
+      if (ref || !result.error) resolved.set(id, ref);
+    });
+  }
+  return new Map(wanted.flatMap((id) => {
+    const ref = resolved.get(id);
+    return ref ? [[id, ref] as const] : [];
+  }));
+}
+
 /** Records of one type whose name contains the text, by name. */
 export async function searchEntityRefs(domainCode: string, text: string, limit = 20): Promise<EntityRef[]> {
   const filter: Record<string, unknown> = { domainCode, isActive: true };

@@ -13,6 +13,7 @@ export const PLATFORM_ADMIN_PREFIXES = [
   '/admin/narratives',
   '/admin/precedence',
   '/admin/surface-builder',
+  '/admin/api-tester',
 ];
 
 export function isPlatformAdminPath(pathname: string) {

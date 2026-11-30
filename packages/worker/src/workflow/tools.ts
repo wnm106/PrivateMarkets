@@ -20,6 +20,7 @@ import { registerNavReportTools } from '@tapestrai/mcp-server/src/tools/nav-repo
 import { registerSelectionTools } from '@tapestrai/mcp-server/src/tools/selection-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
 import { registerSpecialistTools } from '@tapestrai/mcp-server/src/tools/specialist-tools';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
 import { LIST_VALUE_TOOL, type FoundationAttribute, type ListValue } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import type { ToolSpec } from './agent';
 import type { Actor, ToolNeed, ToolRunner } from './engine';
@@ -110,6 +111,7 @@ export function buildRegistry(): ToolRegistry {
   registerSelectionTools(registry);
   registerDocumentTools(registry);
   registerBorrowerTools(registry);
+  registerSurfaceTools(registry);
   return registry;
 }
 

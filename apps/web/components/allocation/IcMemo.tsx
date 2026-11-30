@@ -7,11 +7,12 @@ import {
   CREATE_ENTITY_MUTATION,
   UPDATE_ENTITY_MUTATION,
   graphqlMutation,
-  graphqlQuery,
 } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
 import { usePublishTab } from '@/lib/view-context';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { Derived } from '@/components/detail/DerivedValue';
 import { AttributeValueInput, listDisplayLabel, useAttributeListOptions } from '@/components/forms/AttributeValueInput';
 import {
   couponYield,
@@ -24,151 +25,9 @@ import {
 } from '@tapestrai/graphql/src/lib/ic-memo-format';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { useTemporalStore } from '@/lib/store';
+import { loadMemo, memoTab, DECISION_CYCLE, DECISION_LABEL, MEMO_TAB, ROLE_LABEL, SECTIONS, STATUS_CYCLE, STATUS_LABEL, STRATEGY, day, nextCode, num, plain, type CapitalItem, type MemoDoc, type MemoPreview, type Period } from '@/lib/deal-tabs/memo';
 
-/** What the IC memo tab is, for the assistant. The deal page publishes it before the tab has loaded. */
-export const MEMO_TAB = {
-  label: 'IC memo',
-  purpose: 'The investment committee memorandum: recommendation, thesis, sources and uses, financial summary, approvals and open items.',
-};
-
-const SECTIONS = [
-  ['recommendation', 'Recommendation'],
-  ['overview', 'Transaction overview'],
-  ['sources', 'Sources and uses'],
-  ['thesis', 'Investment thesis'],
-  ['financials', 'Financial summary'],
-  ['returns', 'Returns'],
-  ['risks', 'Risks and mitigants'],
-  ['allocation', 'Proposed allocation'],
-  ['participation', 'Participation and limits'],
-  ['approvals', 'Approvals'],
-  ['items', 'Open items'],
-] as const;
-
-const STRATEGY: Record<string, string> = {
-  DIRECT_LENDING: 'Direct Lending',
-  OPPORTUNISTIC_CREDIT: 'Opportunistic Credit',
-  ASSET_BASED_FINANCE: 'Asset-Based Finance',
-  SPECIAL_SITUATIONS: 'Special Situations',
-};
-
-const STATUS_LABEL: Record<string, string> = { DRAFT: 'Draft', CIRCULATED: 'Circulated', APPROVED: 'Approved' };
-const ROLE_LABEL: Record<string, string> = { CHAIR: 'Chair', MEMBER: 'Member', RISK: 'Risk' };
-const DECISION_LABEL: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', DECLINED: 'Declined', ABSTAINED: 'Abstained' };
-const DECISION_CYCLE = ['PENDING', 'APPROVED', 'DECLINED', 'ABSTAINED'];
-const STATUS_CYCLE = ['DRAFT', 'CIRCULATED', 'APPROVED'];
-
-interface MemoPoint { id: string; kind: string; title: string; body: string; sortOrder: number }
-interface CapitalItem { id: string; side: string; label: string; amount: number; sortOrder: number }
-interface Period {
-  id: string; label: string; basis: string; sortOrder: number;
-  revenue: number | null; ebitda: number | null; ebitdaMargin: number | null; freeCashFlow: number | null;
-  fundedDebtToEbitda: number | null; ebitdaToCashInterest: number | null;
-}
-interface Approval { id: string; member: string; role: string; decision: string; decidedOn: string; sortOrder: number }
-interface OpenItem { id: string; title: string; status: string; sortOrder: number }
-interface TrancheYield { trancheId: string; grossYield: number | null; seniority: string }
-
-interface MemoDoc {
-  dealId: string;
-  clientId: string;
-  issuerId: string;
-  memoStatus: string;
-  team: string;
-  icDate: string;
-  sector: string;
-  baseRate: number | null;
-  holdYears: number | null;
-  expectedMoic: number | null;
-  blendedIrr: number | null;
-  recommendation: string;
-  points: MemoPoint[];
-  capitalItems: CapitalItem[];
-  periods: Period[];
-  approvals: Approval[];
-  openItems: OpenItem[];
-  trancheYields: TrancheYield[];
-  errors: Array<{ message: string }>;
-}
-
-export interface MemoTranche {
-  id: string;
-  name: string;
-  label?: string | null;
-  size: number;
-  holdPct: number;
-  unfunded: boolean;
-  instrumentType: string;
-  equityLinked?: boolean | null;
-  pricing?: string | null;
-  status?: string | null;
-  securityId?: string | null;
-}
-
-export interface MemoPreview {
-  dealName: string;
-  strategy?: string | null;
-  borrower?: string | null;
-  borrowerId?: string | null;
-  sponsor?: string | null;
-  sponsorId?: string | null;
-  pricing?: string | null;
-  oid?: string | null;
-  leverage?: string | null;
-  maturity?: string | null;
-  closeDate?: string | null;
-  facilitySize: number;
-  targetHold: number;
-  allocated: number;
-  unallocated: number;
-  adjustments: Array<{ type: string }>;
-  tranches: MemoTranche[];
-  rows: Array<{
-    fundId: string;
-    fundName: string;
-    level: string;
-    total: number;
-    cells: Array<{ trancheId: string; eligible: boolean; amount: number; exclusionText?: string | null; capReason?: string | null }>;
-  }>;
-}
-
-const QUERY = `
-  query IcMemo($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
-    icMemo(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      dealId clientId issuerId memoStatus team icDate sector
-      baseRate holdYears expectedMoic blendedIrr recommendation
-      points { id kind title body sortOrder }
-      capitalItems { id side label amount sortOrder }
-      periods { id label basis sortOrder revenue ebitda ebitdaMargin freeCashFlow fundedDebtToEbitda ebitdaToCashInterest }
-      approvals { id member role decision decidedOn sortOrder }
-      openItems { id title status sortOrder }
-      trancheYields { trancheId grossYield seniority }
-      errors { message }
-    }
-  }
-`;
-
-function day(value?: string | null, withDay = true): string {
-  if (!value) return '';
-  const parsed = Date.parse(value.length === 10 ? `${value}T00:00:00Z` : value);
-  if (!Number.isFinite(parsed)) return value;
-  return new Date(parsed).toLocaleDateString('en-US', {
-    month: 'short', day: withDay ? 'numeric' : undefined, year: 'numeric', timeZone: 'UTC',
-  });
-}
-
-function plain(amount: number, digits = 1): string {
-  return (amount / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
-
-function num(value: number | null | undefined, digits: number, suffix = ''): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}${suffix}`;
-}
-
-function nextCode(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
-}
+export { MEMO_TAB };
 
 export function IcMemo({
   dealId,
@@ -193,15 +52,13 @@ export function IcMemo({
   const latest = useLatestRequest();
   const load = useCallback(async () => {
     const request = latest.begin();
-    const result = await graphqlQuery<{ icMemo: MemoDoc }>(QUERY, { dealId, asOfDate, knowledgeDate: knowledgeDate || null }, 'network-only', request.signal);
-    if (!request.current(result)) return;
-    const doc = result.data?.icMemo;
-    const message = result.error?.message || doc?.errors?.[0]?.message;
-    if (message || !doc) {
-      setError(message || 'Could not load the memorandum');
+    const result = await loadMemo(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    if (!request.current(result) || 'aborted' in result) return;
+    if ('error' in result) {
+      setError(result.error);
       return;
     }
-    setMemo(doc);
+    setMemo(result.value);
     setError(null);
   }, [latest, asOfDate, dealId, knowledgeDate]);
 
@@ -362,31 +219,7 @@ export function IcMemo({
     document.getElementById(`icm-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  usePublishTab('memo', {
-    ...MEMO_TAB,
-    howToRead: 'section is the part of the memo the reader has open. capital lists sources and uses. approvals are the committee members\' decisions.',
-    data: memo ? {
-      section: active,
-      status: memo.memoStatus,
-      team: memo.team,
-      icDate: memo.icDate,
-      recommendation: memo.recommendation,
-      baseRate: memo.baseRate,
-      holdYears: memo.holdYears,
-      expectedMoic: memo.expectedMoic,
-      blendedIrr: memo.blendedIrr,
-      points: memo.points.map((point) => ({ kind: point.kind, title: point.title })),
-      capital: memo.capitalItems.map((item) => ({ side: item.side, label: item.label, amount: item.amount })),
-      periods: memo.periods.map((period) => ({
-        label: period.label,
-        revenue: period.revenue,
-        ebitda: period.ebitda,
-        margin: period.ebitdaMargin,
-      })),
-      approvals: memo.approvals.map((row) => ({ member: row.member, role: row.role, decision: row.decision })),
-      openItems: memo.openItems.map((item) => ({ title: item.title, status: item.status })),
-    } : null,
-  });
+  usePublishTab('memo', useMemo(() => memoTab(memo, active), [memo, active]));
 
   return (
     <div className="icm">
@@ -602,8 +435,14 @@ export function IcMemo({
                 );
               })}
               <tr className="total">
-                <td>Total sources</td><td className="num">{plain(sourceTotal)}</td>
-                <td>Total uses</td><td className="num">{plain(useTotal)}</td>
+                <td>Total sources</td><td className="num"><Derived name="Total sources" how={() => ({
+                  title: 'Total sources', value: plain(sourceTotal), formula: 'Every source amount, added up ($M).',
+                  rows: sources.map((item) => ({ label: item.label, value: plain(item.amount), bind: { entityId: item.id, entityName: item.label, domainCode: 'DEAL_CAPITAL_ITEM', code: 'CAPITAL_AMOUNT', name: 'Amount' } })),
+                })}>{plain(sourceTotal)}</Derived></td>
+                <td>Total uses</td><td className="num"><Derived name="Total uses" how={() => ({
+                  title: 'Total uses', value: plain(useTotal), formula: 'Every use amount, added up ($M).',
+                  rows: uses.map((item) => ({ label: item.label, value: plain(item.amount), bind: { entityId: item.id, entityName: item.label, domainCode: 'DEAL_CAPITAL_ITEM', code: 'CAPITAL_AMOUNT', name: 'Amount' } })),
+                })}>{plain(useTotal)}</Derived></td>
               </tr>
             </tbody>
           </table>
@@ -780,20 +619,38 @@ export function IcMemo({
                   {(preview?.tranches || []).map((tranche) => {
                     const cell = row.cells.find((item) => item.trancheId === tranche.id);
                     const show = cell && cell.eligible && cell.amount >= 1;
-                    return <td key={tranche.id} className="num">{show ? plain(cell.amount, 2) : '—'}</td>;
+                    return <td key={tranche.id} className="num">{show ? <Derived name={`${row.fundName} allocation`} how={() => ({
+                      title: `${row.fundName}, ${tranche.label || tranche.name}`, value: plain(cell.amount, 2),
+                      formula: 'The amount the Allocation tab places in this tranche for the portfolio, with any change not yet committed ($M).',
+                      rows: [{ label: 'Portfolio total', value: plain(row.total, 2) }],
+                    })}>{plain(cell.amount, 2)}</Derived> : '—'}</td>;
                   })}
-                  <td className="num">{plain(row.total, 2)}</td>
-                  <td className="num">{allocTotal ? `${(row.total / allocTotal * 100).toFixed(1)}%` : '—'}</td>
+                  <td className="num"><Derived name={`${row.fundName} total`} how={() => ({
+                    title: `${row.fundName}, total`, value: plain(row.total, 2), formula: "The portfolio's amount in each tranche, added up ($M).",
+                    rows: (preview?.tranches || []).map((tranche) => ({ label: tranche.label || tranche.name, value: plain(row.cells.find((item) => item.trancheId === tranche.id)?.amount || 0, 2) })),
+                  })}>{plain(row.total, 2)}</Derived></td>
+                  <td className="num">{allocTotal ? <Derived name={`${row.fundName} share`} how={() => ({
+                    title: `${row.fundName}, share of hold`, value: `${(row.total / allocTotal * 100).toFixed(1)}%`,
+                    formula: `The portfolio's total over everything allocated, ${plain(allocTotal, 2)}.`,
+                    rows: [{ label: 'Portfolio total', value: plain(row.total, 2) }, { label: 'Allocated', value: plain(allocTotal, 2) }],
+                  })}>{`${(row.total / allocTotal * 100).toFixed(1)}%`}</Derived> : '—'}</td>
                 </tr>
               ))}
               <tr className="total">
                 <td>Total</td>
                 {(preview?.tranches || []).map((tranche) => {
                   const amount = placed.reduce((total, row) => total + (row.cells.find((cell) => cell.trancheId === tranche.id && cell.eligible)?.amount || 0), 0);
-                  return <td key={tranche.id} className="num">{plain(amount, 2)}</td>;
+                  return <td key={tranche.id} className="num"><Derived name={`${tranche.name} total`} how={() => ({
+                    title: `${tranche.label || tranche.name}, total`, value: plain(amount, 2), formula: "Each portfolio's amount in the tranche, added up ($M).",
+                    rows: placed.slice(0, 12).map((row) => ({ label: row.fundName, value: plain(row.cells.find((cell) => cell.trancheId === tranche.id && cell.eligible)?.amount || 0, 2) })),
+                    more: Math.max(0, placed.length - 12),
+                  })}>{plain(amount, 2)}</Derived></td>;
                 })}
-                <td className="num">{plain(placed.reduce((total, row) => total + row.total, 0), 2)}</td>
-                <td className="num">100.0%</td>
+                <td className="num"><Derived name="Total allocated" how={() => ({
+                  title: 'Total allocated', value: plain(placed.reduce((total, row) => total + row.total, 0), 2), formula: "Every portfolio's total, added up ($M).",
+                  rows: placed.slice(0, 12).map((row) => ({ label: row.fundName, value: plain(row.total, 2) })), more: Math.max(0, placed.length - 12),
+                })}>{plain(placed.reduce((total, row) => total + row.total, 0), 2)}</Derived></td>
+                <td className="num"><Derived name="Share of hold" how={() => ({ title: 'Share of hold', value: '100.0%', formula: "Every portfolio's share of the allocated hold, added up." })}>100.0%</Derived></td>
               </tr>
             </tbody>
           </table>
@@ -802,7 +659,7 @@ export function IcMemo({
               ? 'The allocation includes manual adjustments.'
               : 'The allocation follows the system rules with no manual adjustments.'}
             {' '}
-            <button type="button" className="btn btn-sm" onClick={onOpenCapital}>Open the Capital structure tab</button>
+            <button type="button" className="btn btn-sm" onClick={onOpenCapital}>Open the Allocation tab</button>
             {' '}to review or change it.
           </p>
         </section>
@@ -996,7 +853,7 @@ function AttrRead({
   children: ReactNode;
 }) {
   return (
-    <span className="attr-inspectable" title="Right-click to view sources" onContextMenu={(event) => onOpen(event, bind, value)}>
+    <span className="attr-inspectable" data-attr={bind.code} title="Right-click to view sources" onContextMenu={(event) => onOpen(event, bind, value)}>
       {children}
     </span>
   );
@@ -1048,7 +905,7 @@ function AttrField({
 
   if (!editing) {
     return (
-      <button type="button" className="field-edit attr-inspectable" title="Right-click to view sources" onClick={begin} onContextMenu={open}>
+      <button type="button" className="field-edit attr-inspectable" data-attr={bind.code} title="Right-click to view sources" onClick={begin} onContextMenu={open}>
         {shown}
       </button>
     );

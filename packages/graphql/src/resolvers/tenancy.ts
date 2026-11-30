@@ -10,6 +10,7 @@ import {
 } from '../lib/enterprise-sso';
 import { requireUuid } from '../lib/input-guards';
 import { ok } from '../lib/db-result';
+import { clientToResume, type SupportSessionRow } from '../lib/resume-client';
 
 // Always the caller's JWT. The service role bypasses row level security, so
 // tenancy reads and writes go through `supabase` and Postgres policies.
@@ -120,6 +121,8 @@ export const tenancyResolvers = {
         id: context.user.id,
         email: context.user.email,
         displayName: profile?.display_name ?? null,
+        chatVoice: profile?.chat_voice ?? 'business',
+        chatInstructions: profile?.chat_instructions ?? null,
         isTenantAdmin,
         canAccessAdmin: access.canAccessAdmin,
         canManageEntityAccess: access.canManageEntityAccess,
@@ -519,6 +522,41 @@ export const tenancyResolvers = {
       }
     },
 
+    /**
+     * Called once per sign-in. Puts platform staff back in the client whose
+     * support session ran out, as a new session with its own audit row.
+     * Does nothing for anyone else, or when there is nothing to go back to.
+     */
+    resumeLastClient: async (_: any, __: any, context: Context) => {
+      const nothing = { success: true, resumed: false, clientId: null, errors: [] };
+      try {
+        if (!context.user) {
+          return { ...nothing, success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
+        }
+        // False until the session has passed its second factor, so nothing resumes before then.
+        const { data: staff, error: staffError } = await tn(context).rpc('is_tenant_admin');
+        if (staffError) throw staffError;
+        if (!staff) return nothing;
+
+        const { data: sessions, error: sessionsError } = await tn(context)
+          .from('impersonation_sessions')
+          .select('client_id, started_at, ended_at, expires_at')
+          .eq('admin_user_id', context.user.id)
+          .order('started_at', { ascending: false })
+          .limit(1);
+        if (sessionsError) throw sessionsError;
+
+        const clientId = clientToResume((sessions || []) as SupportSessionRow[], new Date());
+        if (!clientId) return nothing;
+
+        const { error } = await context.supabase.rpc('start_impersonation', { p_client_id: clientId, p_reason: 'Resumed at sign-in' });
+        if (error) throw error;
+        return { success: true, resumed: true, clientId, errors: [] };
+      } catch (error: any) {
+        return { ...nothing, success: false, errors: [{ field: 'general', message: error.message, code: 'RESUME_FAILED' }] };
+      }
+    },
+
     stopImpersonation: async (_: any, __: any, context: Context) => {
       try {
         const { error } = await context.supabase.rpc('stop_impersonation', {});
@@ -529,17 +567,28 @@ export const tenancyResolvers = {
       }
     },
 
-    updateProfile: async (_: any, args: { input: { displayName?: string } }, context: Context) => {
+    updateProfile: async (_: any, args: { input: { displayName?: string; chatVoice?: string; chatInstructions?: string | null } }, context: Context) => {
       try {
         if (!context.user) {
           return { success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
         }
-        if (args.input.displayName === undefined) {
+        const { displayName, chatVoice, chatInstructions } = args.input;
+        if (displayName === undefined && chatVoice === undefined && chatInstructions === undefined) {
           return { success: false, errors: [{ field: 'general', message: 'No fields to update', code: 'NO_CHANGES' }] };
         }
+        if (chatVoice !== undefined && !['business', 'steward', 'technical'].includes(chatVoice)) {
+          return { success: false, errors: [{ field: 'chatVoice', message: 'Voice must be business, steward or technical', code: 'INVALID_VOICE' }] };
+        }
+        if (chatInstructions && chatInstructions.length > 2000) {
+          return { success: false, errors: [{ field: 'chatInstructions', message: 'Chat instructions can be at most 2000 characters', code: 'TOO_LONG' }] };
+        }
+        const changes: Record<string, unknown> = {};
+        if (displayName !== undefined) changes.display_name = displayName.trim() || null;
+        if (chatVoice !== undefined) changes.chat_voice = chatVoice;
+        if (chatInstructions !== undefined) changes.chat_instructions = chatInstructions?.trim() || null;
         const { data: profile, error } = await tn(context)
           .from('profiles')
-          .update({ display_name: args.input.displayName.trim() || null })
+          .update(changes)
           .eq('id', context.user.id)
           .select('*')
           .maybeSingle();
@@ -557,6 +606,8 @@ export const tenancyResolvers = {
           id: context.user.id,
           email: context.user.email,
           displayName: profile.display_name ?? null,
+          chatVoice: profile.chat_voice ?? 'business',
+          chatInstructions: profile.chat_instructions ?? null,
           isTenantAdmin,
           canAccessAdmin: access.canAccessAdmin,
           canManageEntityAccess: access.canManageEntityAccess,

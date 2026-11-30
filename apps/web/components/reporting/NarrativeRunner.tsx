@@ -233,7 +233,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       const finished = await finishNarrativeRun(started.run.id as string);
       setRun(finished.run);
       setSections(finished.run.sections ?? []);
-      setProgress({ key: 'review', title: 'Checking the report against its evidence', index: started.order.length, total: started.order.length });
+      setProgress({ key: 'review', title: 'Reviewing the report: checking figures and writing', index: started.order.length, total: started.order.length });
       await runReview(finished.run.id as string);
       await reload(finished.run.id ?? undefined);
     } catch (e: any) {
@@ -483,8 +483,12 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
               color: review.issues.some((i) => i.severity === 'high') ? '#b91c1c' : review.issues.length ? '#a16207' : '#047857',
             }}
           >
-            Consistency review: {reviewSummary(review)}
-            <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}> · {review.sectionsReviewed} sections checked {ageOf(review.reviewedAt).text}</span>
+            {review.checks || review.language ? 'Review of figures and writing' : 'Consistency review'}: {reviewSummary(review)}
+            <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>
+              {' '}· {review.sectionsReviewed} sections
+              {review.checks ? ` · ${review.checks.length} figure${review.checks.length === 1 ? '' : 's'} checked against the data` : ''}
+              {' '}{ageOf(review.reviewedAt).text}
+            </span>
           </summary>
           <div style={{ padding: '0 12px 10px' }}>
             {review.issues.length === 0 && (
@@ -499,6 +503,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                   </div>
                   <div style={{ margin: '4px 0', fontStyle: 'italic', color: 'var(--ink-2)' }}>"{issue.quote}"</div>
                   <div>{issue.problem}</div>
+                  {issue.checked && <div style={{ marginTop: '2px' }}>The data shows: {issue.checked}</div>}
                   {issue.suggestion && <div style={{ color: 'var(--ink-3)', marginTop: '2px' }}>Suggested: {issue.suggestion}</div>}
                   {run?.id && !running && (
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
@@ -512,8 +517,39 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                 </div>
               );
             })}
+            {review.checks && review.checks.length > 0 && (
+              <details style={{ margin: '8px 0', fontSize: '12px' }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--ink-2)' }}>
+                  Figures checked against the data: {review.checks.filter((c) => c.verdict === 'confirmed').length} confirmed,{' '}
+                  {review.checks.filter((c) => c.verdict === 'differs').length} differ,{' '}
+                  {review.checks.filter((c) => c.verdict === 'could-not-check').length} could not be checked
+                </summary>
+                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '6px' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', color: 'var(--ink-3)' }}>
+                      <th style={{ padding: '4px 6px' }}>Section</th>
+                      <th style={{ padding: '4px 6px' }}>The report says</th>
+                      <th style={{ padding: '4px 6px' }}>The data shows</th>
+                      <th style={{ padding: '4px 6px' }}>Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {review.checks.map((c, i) => (
+                      <tr key={i} style={{ borderTop: '1px solid var(--line)', verticalAlign: 'top' }}>
+                        <td style={{ padding: '4px 6px' }}>{c.section ? titleOf(c.section) : 'Report'}</td>
+                        <td style={{ padding: '4px 6px' }}>{c.claim}</td>
+                        <td style={{ padding: '4px 6px' }}>{c.found}<div style={{ color: 'var(--ink-3)' }}>{c.via}</div></td>
+                        <td style={{ padding: '4px 6px', fontWeight: 600, color: c.verdict === 'differs' ? '#b91c1c' : c.verdict === 'confirmed' ? '#047857' : 'var(--ink-3)' }}>
+                          {c.verdict === 'differs' ? 'Differs' : c.verdict === 'confirmed' ? 'Confirmed' : 'Not checked'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            )}
             {review.discarded > 0 && (
-              <div style={{ fontSize: '11px', color: 'var(--ink-3)' }}>
+              <div style={{ fontSize: '12px', color: 'var(--ink-3)' }}>
                 {review.discarded} suggested issue{review.discarded === 1 ? ' was' : 's were'} left out because the reviewer could not point to the words in the report.
               </div>
             )}

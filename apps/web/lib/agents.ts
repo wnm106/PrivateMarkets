@@ -87,6 +87,8 @@ export function agentCodeFromName(name: string): string {
 /** Why a draft cannot be saved yet, or null when it can. */
 export function agentDraftProblem(draft: AgentDraft): string | null {
   if (!draft.name.trim()) return 'Give the agent a name.';
+  // People and the assistant (list_agents) find an agent by what it does, so every agent says.
+  if (!draft.description.trim()) return 'Say what the agent does in one sentence, so people and the assistant can find it.';
   if (!/^[A-Z][A-Z0-9_]{1,59}$/.test(draft.code.trim().toUpperCase())) return 'The code starts with a letter and uses letters, digits, and underscores.';
   return null;
 }

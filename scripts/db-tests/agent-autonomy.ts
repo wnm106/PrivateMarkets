@@ -1,6 +1,6 @@
 /**
  * Database test for agent track records, precedents and autonomy grants. See
- * supabase/migrations/20261129120000_agent_track_record_and_autonomy.sql.
+ * supabase/migrations/20261129200000_agent_track_record_and_autonomy.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/agent-autonomy.ts
  *

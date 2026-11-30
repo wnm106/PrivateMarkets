@@ -32,6 +32,7 @@ import { chartFromAttributes, planNavReport, type NavReportPlan } from '@tapestr
 import { assertLocalSupabase, executeParsedFeed, localSupabase, type LoadRecorder } from './feed-loader';
 import { finishDirectBatch, openDirectBatch, resultDigest, writeJournal, type JournalEntry } from './load-batch-store';
 import type { CellLocation, FeedLoadResult, FeedMap, PageSize, ParsedTable } from './types';
+import { STORED_FILE_COLUMNS, importFileBytes, saveImportRows } from './import-file-store';
 
 export const ADMIN_SOURCE = 'FUND_ADMIN';
 const STATEMENT_DOMAIN = 'NAV_STATEMENT';
@@ -50,7 +51,8 @@ interface InstanceRow {
   file_name: string;
   status: string;
   tables: StoredTable[] | null;
-  source_base64: string | null;
+  file_path: string | null;
+  rows_stored: boolean | null;
   intake_method: string | null;
   runs: unknown[] | null;
 }
@@ -71,7 +73,7 @@ async function instanceOf(database: SupabaseClient, id: string, clientId: string
   const row = await database
     .schema('entity_instances')
     .from('import_instances')
-    .select('id, file_name, status, tables, source_base64, intake_method, runs')
+    .select(`id, file_name, status, tables, intake_method, runs, ${STORED_FILE_COLUMNS}`)
     .eq('id', id)
     .eq('client_id', clientId)
     .single();
@@ -87,8 +89,8 @@ export async function reportOfFile(database: SupabaseClient, instance: InstanceR
   const stored = Array.isArray(instance.tables) ? instance.tables : [];
   const fromTables = stored.length ? reportFromTables(stored) : null;
   if (fromTables) return fromTables;
-  if (!instance.source_base64) throw new Error(`${instance.file_name} has no stored bytes to read again.`);
-  const bytes = Buffer.from(instance.source_base64, 'base64');
+  const bytes = await importFileBytes(database, instance);
+  if (!bytes) throw new Error(`${instance.file_name} has no stored bytes to read again.`);
   if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error(`${instance.file_name} is not a PDF, so it cannot be read as a filed report.`);
   const pages = await extractPdfFragments(new Uint8Array(bytes));
   const report = readFinancialReport(pages);
@@ -98,11 +100,11 @@ export async function reportOfFile(database: SupabaseClient, instance: InstanceR
   if (!save) return report;
   const tables = reportTables(report, pages.map((page) => ({ page: page.page, width: page.width, height: page.height })));
   const selected = tables.find((table) => table.id.startsWith(REPORT_SCHEDULE_TABLE)) ?? tables[0];
+  await saveImportRows(database, clientId, instance.id, selected.rows);
   const saved = await database.schema('entity_instances').from('import_instances').update({
     tables,
     table_id: selected.id,
     headers: selected.headers,
-    parsed_rows: selected.rows,
     row_count: selected.rows.length,
     intake_method: 'financial_report',
   }).eq('id', instance.id).eq('client_id', clientId);
@@ -260,6 +262,17 @@ const COL = {
   coupon: 'Coupon',
   currency: 'Currency',
   snapshot: 'Schedule date',
+  issuerCode: 'Issuer code',
+  issuerName: 'Issuer',
+  securityCode: 'Security code',
+  securityName: 'Security',
+  lien: 'Lien',
+  spread: 'Spread (bps)',
+  rate: 'Interest rate (%)',
+  floating: 'Fixed rate',
+  pik: 'Pays in kind',
+  maturity: 'Maturity',
+  industry: 'Industry',
 } as const;
 
 /** The checks kept on the statement: every one that does not tie, and the headline totals. */
@@ -332,46 +345,107 @@ function statementTable(plan: NavReportPlan, report: FinancialReport, statement:
   return { table: { headers, rows, locations, pages }, map };
 }
 
-function positionTable(plan: NavReportPlan, fund: FundRow, pages: PageSize[]): { table: ParsedTable; map: FeedMap } {
-  const headers = [COL.positionCode, COL.positionName, COL.fund, COL.assetClass, COL.par, COL.cost, COL.fairValue, COL.coupon, COL.currency, COL.snapshot];
+/**
+ * The schedule of investments as three record types loaded in one pass: each company as an issuer, each
+ * instrument as a security of its issuer, and each holding as a position of the fund in that security.
+ * A position needs both its fund and its security, and a security its issuer, so all three are loaded
+ * together and every link is written with the record. The issuer's industry is the report's wording matched
+ * onto the Moody's industry list (by label or synonym); wording that is on no list is refused, never stored as typed.
+ */
+export function positionTable(plan: NavReportPlan, fund: Pick<FundRow, 'entity_code'>, pages: PageSize[]): { table: ParsedTable; map: FeedMap } {
+  const headers = [
+    COL.positionCode, COL.positionName, COL.fund, COL.assetClass, COL.par, COL.cost, COL.fairValue, COL.coupon, COL.currency, COL.snapshot,
+    COL.issuerCode, COL.issuerName, COL.securityCode, COL.securityName, COL.lien, COL.spread, COL.rate, COL.floating, COL.pik, COL.maturity,
+    COL.industry,
+  ];
   const text = (value: number | null) => (value == null ? '' : String(value));
-  const rows = plan.positions.map((position) => ({
-    [COL.positionCode]: position.code,
-    [COL.positionName]: position.name,
-    [COL.fund]: fund.entity_code,
-    [COL.assetClass]: position.assetClass,
-    [COL.par]: text(position.par),
-    [COL.cost]: text(position.cost),
-    [COL.fairValue]: text(position.fairValue),
-    [COL.coupon]: position.coupon,
-    [COL.currency]: position.currency,
-    [COL.snapshot]: plan.periodEnd,
-  }));
+  const yesNo = (value: boolean | null) => (value == null ? '' : value ? 'true' : 'false');
+  const rows = plan.positions.map((position) => {
+    const security = position.security;
+    // A floating loan names its reference rate; only then does the row say whether it pays in kind.
+    const stated = security.floating === true;
+    return {
+      [COL.positionCode]: position.code,
+      [COL.positionName]: position.name,
+      [COL.fund]: fund.entity_code,
+      [COL.assetClass]: position.assetClass,
+      [COL.par]: text(position.par),
+      [COL.cost]: text(position.cost),
+      [COL.fairValue]: text(position.fairValue),
+      [COL.coupon]: position.coupon,
+      [COL.currency]: position.currency,
+      [COL.snapshot]: plan.periodEnd,
+      [COL.issuerCode]: security.issuerCode,
+      [COL.issuerName]: security.issuerName,
+      [COL.securityCode]: security.code,
+      [COL.securityName]: security.name,
+      [COL.lien]: security.lien ?? '',
+      [COL.spread]: text(security.spreadBps),
+      [COL.rate]: text(security.couponPct),
+      [COL.floating]: stated ? 'false' : '',
+      [COL.pik]: stated || security.pik ? yesNo(security.pik) : '',
+      [COL.maturity]: security.maturity ?? '',
+      [COL.industry]: position.industry,
+    };
+  });
   const cell = (value: { page: number; x: number; y: number; w: number; h: number } | null) => (value ? { ...value, precision: 'cell' as const } : null);
-  const locations = plan.positions.map((position) => [
-    null, cell(position.cells.company), null, null, cell(position.cells.par), cell(position.cells.cost), cell(position.cells.fairValue), null, null, null,
-  ]);
+  const locations = plan.positions.map((position) => headers.map((header) => {
+    if (header === COL.positionName || header === COL.issuerName) return cell(position.cells.company);
+    if (header === COL.par) return cell(position.cells.par);
+    if (header === COL.cost) return cell(position.cells.cost);
+    if (header === COL.fairValue) return cell(position.cells.fairValue);
+    return null;
+  }));
   const map: FeedMap = {
     mapCode: 'NAV_REPORT_POSITIONS',
     sourceCode: ADMIN_SOURCE,
     name: 'Filed report: schedule of investments',
-    description: 'One position per investment in a filed schedule of investments, dated with the schedule.',
-    domains: [{
-      domainCode: 'POSITION',
-      templateCode: 'POSITION_STANDARD',
-      identityColumn: COL.positionCode,
-      nameColumn: COL.positionName,
-      attributes: [
-        { column: COL.assetClass, attributeCode: 'POSITION_TYPE' },
-        { column: COL.par, attributeCode: 'FUNDED_PAR_AMOUNT' },
-        { column: COL.cost, attributeCode: 'COST_BASIS' },
-        { column: COL.fairValue, attributeCode: 'MARKET_VALUE' },
-        { column: COL.coupon, attributeCode: 'POSITION_COUPON' },
-        { column: COL.currency, attributeCode: 'POSITION_CURRENCY' },
-        { column: COL.snapshot, attributeCode: 'METRIC_DATE' },
-      ],
-      parents: [{ column: COL.fund, parentDomainCode: 'FUND', existing: true }],
-    }],
+    description: 'One position per investment in a filed schedule of investments, dated with the schedule, held in a security of its issuer.',
+    domains: [
+      {
+        domainCode: 'ISSUER',
+        templateCode: 'ISSUER_STANDARD',
+        identityColumn: COL.issuerCode,
+        nameColumn: COL.issuerName,
+        // A borrower's industry is its Moody's industry, the platform's registered classification.
+        attributes: [{ column: COL.industry, attributeCode: 'MOODYS_INDUSTRY_CODE', onlyListed: true }],
+        parents: [],
+      },
+      {
+        domainCode: 'SECURITY',
+        templateCode: 'SECURITY_STANDARD',
+        identityColumn: COL.securityCode,
+        nameColumn: COL.securityName,
+        attributes: [
+          { column: COL.lien, attributeCode: 'LIEN_PRIORITY' },
+          { column: COL.spread, attributeCode: 'SPREAD_BPS' },
+          { column: COL.rate, attributeCode: 'COUPON_RATE' },
+          { column: COL.floating, attributeCode: 'IS_FIXED_RATE' },
+          { column: COL.pik, attributeCode: 'IS_DEFERRING_INTEREST' },
+          { column: COL.maturity, attributeCode: 'MATURITY_DATE' },
+        ],
+        parents: [{ column: COL.issuerCode, parentDomainCode: 'ISSUER', relationshipCode: 'SECURITY_ISSUER' }],
+      },
+      {
+        domainCode: 'POSITION',
+        templateCode: 'POSITION_STANDARD',
+        identityColumn: COL.positionCode,
+        nameColumn: COL.positionName,
+        attributes: [
+          { column: COL.assetClass, attributeCode: 'POSITION_TYPE' },
+          { column: COL.par, attributeCode: 'FUNDED_PAR_AMOUNT' },
+          { column: COL.cost, attributeCode: 'COST_BASIS' },
+          { column: COL.fairValue, attributeCode: 'MARKET_VALUE' },
+          { column: COL.coupon, attributeCode: 'POSITION_COUPON' },
+          { column: COL.currency, attributeCode: 'POSITION_CURRENCY' },
+          { column: COL.snapshot, attributeCode: 'METRIC_DATE' },
+        ],
+        parents: [
+          { column: COL.fund, parentDomainCode: 'FUND', existing: true, relationshipCode: 'POSITION_FUND' },
+          { column: COL.securityCode, parentDomainCode: 'SECURITY', relationshipCode: 'POSITION_SECURITY' },
+        ],
+      },
+    ],
   };
   return { table: { headers, rows, locations, pages }, map };
 }

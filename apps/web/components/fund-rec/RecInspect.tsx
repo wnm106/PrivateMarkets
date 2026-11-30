@@ -158,19 +158,21 @@ export function RecFact({
 }
 
 export function RecCell({
-  sources, display, className, children, colSpan,
+  sources, display, className, children, colSpan, rowSpan,
 }: {
   sources?: RecBind[];
   display: string;
   className?: string;
   children: ReactNode;
   colSpan?: number;
+  rowSpan?: number;
 }) {
   const open = useOpen();
   const bound = joinSources(sources);
   return (
     <td
       colSpan={colSpan}
+      rowSpan={rowSpan}
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       title={bound.length ? 'Right-click to view sources' : undefined}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
@@ -223,7 +225,7 @@ export function RecLabel({
 }
 
 export function RecPress({
-  sources, display, className, disabled, onClick, children,
+  sources, display, className, disabled, onClick, children, ariaCurrent,
 }: {
   sources?: RecBind[];
   display: string;
@@ -231,6 +233,8 @@ export function RecPress({
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
+  /** Marks the current step of a sequence. */
+  ariaCurrent?: 'step';
 }) {
   const open = useOpen();
   const bound = joinSources(sources);
@@ -239,6 +243,7 @@ export function RecPress({
       type="button"
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       disabled={disabled}
+      aria-current={ariaCurrent}
       title={bound.length ? 'Right-click to view sources' : undefined}
       onClick={onClick}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}

@@ -20,6 +20,11 @@ import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reportin
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
 import { registerExternalIdTools } from '@tapestrai/mcp-server/src/tools/external-id-tools';
+import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
+import { registerGuideTools } from '@tapestrai/mcp-server/src/tools/guide-tools';
+// Registers the guides that live with their features (surface manifests) before any tool reads them.
+import './app-guides';
 
 export const toolRegistry = new ToolRegistry();
 registerDomainTools(toolRegistry);
@@ -38,3 +43,6 @@ registerReportingTools(toolRegistry);
 registerQueryTools(toolRegistry);
 registerNarrativeTools(toolRegistry);
 registerExternalIdTools(toolRegistry);
+registerCovenantTools(toolRegistry);
+registerSurfaceTools(toolRegistry);
+registerGuideTools(toolRegistry);

@@ -1,7 +1,7 @@
 -- An agent's track record, the precedents it is given, and the autonomy it earns.
 -- Run by scripts/db-tests/agent-autonomy.ts against a database built from
 -- supabase/migrations. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20261129120000_agent_track_record_and_autonomy.sql.
+-- See supabase/migrations/20261129200000_agent_track_record_and_autonomy.sql.
 BEGIN;
 DO $$
 DECLARE

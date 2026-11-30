@@ -40,6 +40,8 @@ export interface EntityViewInput {
   columns: EntityViewColumn[];
   lookups: EntityViewLookup[];
   sort: EntityViewSort[];
+  /** The saved population filter the view opens with. */
+  filterId?: string | null;
   displayOrder?: number | null;
 }
 
@@ -51,8 +53,6 @@ export interface ViewValidationError {
 
 export const MAX_VIEW_COLUMNS = 80;
 export const MAX_VIEW_LOOKUPS = 6;
-/** The grid is also asked for each lookup walked the other way, under this suffix. */
-export const ALTERNATE_ALIAS_SUFFIX = '_alt';
 
 const ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ATTRIBUTE = /^[A-Za-z0-9_-]+$/;
@@ -93,7 +93,7 @@ export function normalizeEntityView(raw: any): { value: EntityViewInput; errors:
     const direction = text(item?.direction).toUpperCase();
     const from = text(item?.from);
     const where = `lookups[${index}]`;
-    if (!ALIAS.test(alias) || alias.endsWith(ALTERNATE_ALIAS_SUFFIX)) {
+    if (!ALIAS.test(alias)) {
       errors.push(invalid(where, `Related entity ${index + 1} needs a short name of letters, digits and _.`));
       return;
     }
@@ -180,6 +180,7 @@ export function normalizeEntityView(raw: any): { value: EntityViewInput; errors:
       columns,
       lookups,
       sort,
+      filterId: text(raw?.filterId) || null,
       displayOrder: Number.isFinite(order) ? Math.trunc(order) : null,
     },
     errors,

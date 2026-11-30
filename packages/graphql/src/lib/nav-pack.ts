@@ -184,8 +184,12 @@ export interface PackReview {
       id: string; name: string; isGp: boolean; opening: number | null; contributions: number | null; distributions: number | null;
       pnl: number | null; carry: number | null; other: number | null; closing: number | null; rolled: number | null; difference: number | null;
       commitment: number | null; unfunded: number | null; ownershipPct: number | null; feeCharged: number | null; feeRecalculated: number | null;
+      /** Where each figure comes from, by field. Worked figures (difference, fee recalculated) carry the figures they are worked from. */
+      sources: Record<string, RecBind[]>;
     }>;
     totals: { opening: number; contributions: number; distributions: number; pnl: number; carry: number; closing: number; ownershipPct: number };
+    /** Every investor's figure behind each total, by field. */
+    totalSources: Record<string, RecBind[]>;
   } | null;
   fees: {
     segments: PackContext['fee']['segments'];
@@ -193,25 +197,34 @@ export interface PackReview {
     perInvestor: number;
     charged: number | null;
     allocation: string;
+    /** The fee terms and figures behind each part of the period, and the investors' fees behind the fee charged. */
+    sources: RecBind[];
+    chargedSources: RecBind[];
   };
-  waterfall: { basis: 'WATERFALL' | 'INCOME'; tiers: WaterfallTier[]; carry: number; gpCarryOnFile: number | null } | null;
+  waterfall: { basis: 'WATERFALL' | 'INCOME'; tiers: WaterfallTier[]; carry: number; gpCarryOnFile: number | null; sources: RecBind[]; gpCarrySources: RecBind[] } | null;
   valuation: {
     total: number; supported: number; coveragePct: number | null; requiredPct: number; thirdPartyPct: number | null;
-    unsupported: Array<{ id: string; name: string; fairValue: number }>;
-    outside: Array<{ id: string; name: string; fairValue: number; low: number | null; high: number | null; concluded: number | null; source: string | null }>;
+    unsupported: Array<{ id: string; name: string; fairValue: number; sources: RecBind[] }>;
+    outside: Array<{ id: string; name: string; fairValue: number; low: number | null; high: number | null; concluded: number | null; source: string | null; sources: RecBind[]; supportSources: RecBind[] }>;
+    /** The marks and the support behind the coverage figures. */
+    sources: RecBind[];
   } | null;
   capitalActivity: {
     calledInPeriod: number; receivedInPeriod: number; callsOutstanding: number;
     distributionsInPeriod: number; paidInPeriod: number; distributionsPayable: number;
     pending: Array<{ id: string; name: string; date: string; amount: number }>;
+    /** The notices behind each figure, by field. */
+    sources: Record<string, RecBind[]>;
   } | null;
-  commitments: { investors: number; committed: number; contributed: number; unfunded: number; pendingCalls: number } | null;
+  commitments: { investors: number; committed: number; contributed: number; unfunded: number; pendingCalls: number; sources: Record<string, RecBind[]> } | null;
   fx: {
     base: string;
     currencies: Array<{
       currency: string; applied: number | null; market: number | null; differencePct: number | null;
       exposureLocal: number | null; exposureBase: number | null; realized: number | null; unrealized: number | null;
       hedgeNotional: number | null; hedgedPct: number | null; hedgeMtm: number | null;
+      /** Where each figure comes from, by field. */
+      sources: Record<string, RecBind[]>;
     }>;
     heldWithoutRate: string[];
   } | null;
@@ -290,6 +303,19 @@ function binds(...items: Array<RecBind | null | undefined | RecBind[]>): RecBind
     else add(item);
   }
   return out.slice(0, 60);
+}
+
+/** Where each figure of a currency's FX translation row comes from, by field. */
+function fxRowSources(item: PackFx, market: PackMarketRate | null, periodEnd: string): Record<string, RecBind[]> {
+  const one = (code: string) => binds(bind(item.id, item.name, code, periodEnd));
+  const marketSources = binds(market ? bind(market.id, market.name, 'FX_MARKET_RATE', periodEnd) : null);
+  return {
+    currency: binds(one('FXT_RATE_APPLIED'), marketSources),
+    applied: one('FXT_RATE_APPLIED'), market: marketSources, differencePct: binds(one('FXT_RATE_APPLIED'), marketSources),
+    exposureBase: item.exposureBase != null ? one('FXT_EXPOSURE_BASE') : binds(one('FXT_EXPOSURE_LOCAL'), one('FXT_RATE_APPLIED')),
+    realized: one('FXT_REALIZED'), unrealized: one('FXT_UNREALIZED'),
+    hedgedPct: binds(one('FXT_HEDGE_NOTIONAL'), one('FXT_EXPOSURE_BASE'), one('FXT_EXPOSURE_LOCAL')), hedgeMtm: one('FXT_HEDGE_MTM'),
+  };
 }
 
 /** The balance of a ledger account: debit less credit, unless the net balance is given. */
@@ -516,12 +542,22 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     const rows = accounts.map((account) => {
       const rolled = rolledCapital(account);
       const feeRecalculated = investorFee(account);
+      const one = (code: string) => binds(bind(account.id, account.name, code, periodEnd));
+      const roll = binds(one('CAPACCT_OPENING'), one('CAPACCT_CONTRIBUTIONS'), one('CAPACCT_DISTRIBUTIONS'), one('CAPACCT_PNL'), one('CAPACCT_CARRY'), one('CAPACCT_CLOSING'));
+      const rowSources: Record<string, RecBind[]> = {
+        name: roll,
+        opening: one('CAPACCT_OPENING'), contributions: one('CAPACCT_CONTRIBUTIONS'), distributions: one('CAPACCT_DISTRIBUTIONS'),
+        pnl: one('CAPACCT_PNL'), carry: one('CAPACCT_CARRY'), closing: one('CAPACCT_CLOSING'), difference: roll,
+        commitment: one('CAPACCT_COMMITMENT'), unfunded: one('CAPACCT_UNFUNDED'), ownershipPct: one('CAPACCT_OWNERSHIP_PCT'),
+        feeCharged: one('CAPACCT_MGMT_FEE'),
+        feeRecalculated: binds(one('CAPACCT_COMMITMENT'), one('CAPACCT_OPENING'), one('CAPACCT_CLOSING'), context.fee.sources),
+      };
       return {
         id: account.id, name: account.name, isGp: account.isGp, opening: account.opening, contributions: account.contributions,
         distributions: account.distributions, pnl: account.pnl, carry: account.carry, other: account.other, closing: account.closing,
         rolled, difference: present(rolled) && present(account.closing) ? rolled - account.closing : null,
         commitment: account.commitment, unfunded: account.unfunded, ownershipPct: account.ownershipPct,
-        feeCharged: account.mgmtFee, feeRecalculated,
+        feeCharged: account.mgmtFee, feeRecalculated, sources: rowSources,
       };
     });
     const totals = {
@@ -529,8 +565,12 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
       distributions: sum(accounts.map((account) => Math.abs(account.distributions ?? 0))), pnl: sum(accounts.map((account) => account.pnl)),
       carry: sum(accounts.map((account) => account.carry)), closing: totalCapitalClosing, ownershipPct: sum(accounts.map((account) => account.ownershipPct)),
     };
-    capitalAccounts = { investors: accounts.length, rows, totals };
     const field = (code: string, list = accounts) => binds(...list.map((account) => bind(account.id, account.name, code, periodEnd)));
+    const totalSources: Record<string, RecBind[]> = {
+      opening: field('CAPACCT_OPENING'), contributions: field('CAPACCT_CONTRIBUTIONS'), distributions: field('CAPACCT_DISTRIBUTIONS'),
+      pnl: field('CAPACCT_PNL'), carry: field('CAPACCT_CARRY'), closing: field('CAPACCT_CLOSING'), ownershipPct: field('CAPACCT_OWNERSHIP_PCT'),
+    };
+    capitalAccounts = { investors: accounts.length, rows, totals, totalSources };
     const notRolling = rows.filter((row) => present(row.difference) && Math.abs(row.difference) >= Math.max(ACCOUNT_TIE, Math.abs(row.closing ?? 0) * 1e-5));
     const rollable = rows.filter((row) => present(row.difference));
     if (rollable.length) {
@@ -577,6 +617,8 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
   const basisWord: Record<string, string> = { COMMITMENTS: 'commitments', NET_ASSETS: 'net assets', TOTAL_ASSETS: 'total assets', INVESTED_CAPITAL: 'invested capital' };
   const fees: PackReview['fees'] = {
     segments, stepDown, perInvestor: feeRows.length, charged,
+    sources: context.fee.sources,
+    chargedSources: binds(...accounts.map((account) => bind(account.id, account.name, 'CAPACCT_MGMT_FEE', periodEnd))),
     allocation: segments.length
       ? segments.map((segment) => segment.basis === 'COMMITMENTS' ? 'each investor\'s commitment' : `each investor's share of ${basisWord[segment.basis] || segment.basis.toLowerCase()}`).filter((value, index, all) => all.indexOf(value) === index).join(', then ')
       : 'not set',
@@ -588,7 +630,8 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     const tiers = waterfallTiers(context.perf);
     const gpAccounts = accounts.filter((account) => account.isGp);
     const gpCarryOnFile = gpAccounts.length && anyPresent(gpAccounts.map((account) => account.carryBalance)) ? sum(gpAccounts.map((account) => account.carryBalance)) : null;
-    waterfall = { basis: context.perf.basis, tiers, carry: sum(tiers.map((tier) => tier.gp)), gpCarryOnFile };
+    const gpCarrySources = binds(...gpAccounts.map((account) => bind(account.id, account.name, 'CAPACCT_CARRY_BALANCE', periodEnd)));
+    waterfall = { basis: context.perf.basis, tiers, carry: sum(tiers.map((tier) => tier.gp)), gpCarryOnFile, sources: context.perf.sources, gpCarrySources };
     if (present(gpCarryOnFile)) {
       add('CARRIED_INTEREST', 'gpCarry', 'GP carry in its capital account vs carry recalculated on the waterfall', 'Capital accounts, waterfall',
         gpCarryOnFile, waterfall.carry, binds(...gpAccounts.map((account) => bind(account.id, account.name, 'CAPACCT_CARRY_BALANCE', periodEnd))), context.perf.sources);
@@ -622,13 +665,18 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
       const off = present(low) && present(high)
         ? holding.fairValue < low - 1 || holding.fairValue > high + 1
         : present(support.fairValue) && Math.abs(holding.fairValue - support.fairValue) > Math.max(TIE, Math.abs(support.fairValue) * 0.01);
-      return off ? [{ id: holding.id, name: holding.name, fairValue: holding.fairValue, low, high, concluded: support.fairValue, source: support.sourceType }] : [];
+      return off ? [{
+        id: holding.id, name: holding.name, fairValue: holding.fairValue, low, high, concluded: support.fairValue, source: support.sourceType,
+        sources: binds(bind(holding.id, holding.name, 'MARKET_VALUE', periodEnd)),
+        supportSources: binds(bind(support.id, support.name, 'VALUATION_FAIR_VALUE'), bind(support.id, support.name, 'VALUATION_DATE')),
+      }] : [];
     });
     const unsupported = pack.holdings.filter((holding) => !latest.has(holding.id)).sort((left, right) => right.fairValue - left.fairValue)
-      .map((holding) => ({ id: holding.id, name: holding.name, fairValue: holding.fairValue }));
+      .map((holding) => ({ id: holding.id, name: holding.name, fairValue: holding.fairValue, sources: binds(bind(holding.id, holding.name, 'MARKET_VALUE', periodEnd)) }));
     valuation = {
       total, supported: supportedValue, coveragePct: total ? (supportedValue / total) * 100 : null, requiredPct,
       thirdPartyPct: total ? (thirdParty / total) * 100 : null, unsupported, outside,
+      sources: binds(...pack.holdings.map((holding) => bind(holding.id, holding.name, 'MARKET_VALUE', periodEnd)), ...inPeriod.map((item) => bind(item.id, item.name, 'VALUATION_DATE'))),
     };
     if (pack.valuations.length) {
       const holdingBinds = (list: Array<{ id: string; name: string }>) => binds(...list.map((holding) => bind(holding.id, holding.name, 'MARKET_VALUE', periodEnd)));
@@ -660,7 +708,19 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     const callsByEnd = calls.filter((item) => item.date <= periodEnd);
     const distributionsByEnd = paid.filter((item) => item.date <= periodEnd);
     const pending = calls.filter((item) => item.date > periodEnd && item.status !== 'FUNDED').map((item) => ({ id: item.id, name: item.name, date: item.date, amount: item.amount }));
+    const noticeBinds = (list: PackActivity[], withOutstanding = false) => binds(
+      ...list.map((item) => bind(item.id, item.name, 'ACTIVITY_AMOUNT')),
+      ...(withOutstanding ? list.map((item) => bind(item.id, item.name, 'ACTIVITY_OUTSTANDING')) : []),
+    );
     capitalActivity = {
+      sources: {
+        calledInPeriod: noticeBinds(calls.filter(inPeriod)),
+        receivedInPeriod: noticeBinds(calls.filter(inPeriod), true),
+        callsOutstanding: noticeBinds(callsByEnd, true),
+        distributionsInPeriod: noticeBinds(paid.filter(inPeriod)),
+        paidInPeriod: noticeBinds(paid.filter(inPeriod), true),
+        distributionsPayable: noticeBinds(distributionsByEnd, true),
+      },
       calledInPeriod: sum(calls.filter(inPeriod).map((item) => item.amount)),
       receivedInPeriod: sum(calls.filter(inPeriod).map(settled)),
       callsOutstanding: sum(callsByEnd.map(outstanding)),
@@ -700,8 +760,16 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     const contributed = sum(lpAccounts.map((account) => account.contributedItd));
     const unfunded = sum(lpAccounts.map((account) => account.unfunded));
     const pendingCalls = sum((capitalActivity?.pending ?? []).map((item) => item.amount));
-    commitments = { investors: lpAccounts.length || pack.commitments.length, committed, contributed, unfunded, pendingCalls };
     const field = (code: string) => binds(...lpAccounts.map((account) => bind(account.id, account.name, code, periodEnd)));
+    commitments = {
+      investors: lpAccounts.length || pack.commitments.length, committed, contributed, unfunded, pendingCalls,
+      sources: {
+        committed: lpAccounts.some((account) => present(account.commitment)) ? field('CAPACCT_COMMITMENT') : binds(...pack.commitments.map((item) => bind(item.id, item.name, 'COMMITMENT_AMOUNT'))),
+        contributed: field('CAPACCT_CONTRIBUTED_ITD'),
+        unfunded: field('CAPACCT_UNFUNDED'),
+        pendingCalls: binds(...(capitalActivity?.pending ?? []).map((item) => bind(item.id, item.name, 'ACTIVITY_AMOUNT'))),
+      },
+    };
     const fundField = (code: string) => binds(bind(context.fund.id, context.fund.name, code));
     add('COMMITMENTS', 'lpCommitments', 'Investors\' commitments vs the fund\'s total commitments', 'Commitments schedule, fund terms',
       committed, pack.settings.totalCommitments, lpAccounts.length ? field('CAPACCT_COMMITMENT') : binds(...pack.commitments.map((item) => bind(item.id, item.name, 'COMMITMENT_AMOUNT'))), fundField('FUND_TOTAL_COMMITMENTS'));
@@ -750,6 +818,7 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
         exposureLocal: item.exposureLocal, exposureBase, realized: item.realized, unrealized: item.unrealized,
         hedgeNotional: item.hedgeNotional, hedgedPct: present(item.hedgeNotional) && exposureBase ? (Math.abs(item.hedgeNotional) / Math.abs(exposureBase)) * 100 : null,
         hedgeMtm: item.hedgeMtm, source: item, marketRow: market,
+        sources: fxRowSources(item, market, periodEnd),
       };
     });
     const heldWithoutRate = held.filter((currency) => !pack.fx.some((item) => item.currency === currency));

@@ -1,5 +1,4 @@
 import type { ChatConversation } from './chat-history';
-import type { ChatVoice } from './chat-voice';
 import type { SkillId, SkillState, SkillView } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { authHeaders } from './reporting';
 
@@ -12,6 +11,10 @@ export interface ChatMessage {
 
 export interface ChatContext {
   page?: string;
+  /** The address of the page on screen, so the assistant reads that page's training guide. */
+  path?: string;
+  /** The tab open on that page (its ?tab=), so the assistant knows which view "this" means. */
+  openTab?: string;
   entityCode?: string;
   domainCode?: string;
   entityId?: string;
@@ -41,8 +44,6 @@ export interface ChatContext {
   attachmentIds?: string[];
   /** Current report-designer draft, so the assistant can iterate on it. */
   designerDraft?: Record<string, any>;
-  /** How this reply should be phrased. */
-  voice?: ChatVoice;
   /** Guided skill to run. A designer sets this; otherwise the server infers it. */
   skill?: SkillId;
   /** Ledger from the previous turn, so the interview continues if it is not stored yet. */
@@ -67,9 +68,12 @@ export interface ChatResponse {
   heldActions?: HeldActionView[];
 }
 
-/** An outside change the assistant asked for. It runs only if the person presses Confirm. */
+/** A change the assistant asked for. It runs only if the person presses Confirm. */
 export interface HeldActionView {
   id: string;
+  kind?: 'external' | 'internal';
+  /** The change in the person's words, when the tool words its own. */
+  summary?: import('@tapestrai/mcp-server/src/lib/types').ChangeSummary;
   name: string;
   tool: string;
   serverName: string;
@@ -117,7 +121,6 @@ export async function sendGeminiMessage(
       conversationId: context?.conversationId,
       attachmentIds: context?.attachmentIds,
       designerDraft: context?.designerDraft,
-      voice: context?.voice,
       skill: context?.skill,
       skillState: context?.skillState,
     }),

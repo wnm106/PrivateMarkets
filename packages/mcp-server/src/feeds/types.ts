@@ -4,6 +4,11 @@ export type FeedColumnRole = 'identity' | 'name' | 'alias' | 'attribute' | 'pare
 export interface FeedAttributeColumn {
   column: string;
   attributeCode: string;
+  /**
+   * Store only a value on the attribute's reference list (by code, label or synonym). Off-list text is
+   * refused, not stored as typed. For a classification such as a borrower's industry.
+   */
+  onlyListed?: boolean;
 }
 
 export interface FeedParentColumn {
@@ -15,6 +20,11 @@ export interface FeedParentColumn {
    * and the loader resolves the code from stored entities.
    */
   existing?: boolean;
+  /**
+   * The relationship type that stores the link, when more than one connects the two entity types.
+   * Absent means the loader chooses: the type that makes the parent required, if there is one.
+   */
+  relationshipCode?: string;
 }
 
 export interface FeedAliasColumn {
@@ -90,6 +100,10 @@ export interface PageSize {
 export interface ParsedTable {
   headers: string[];
   rows: Record<string, string>[];
+  /** 1-based row of the file that held the headers, when it was not the first. */
+  headerRow?: number;
+  /** Text rows found above the header (title, period, account), one line per row. */
+  preamble?: string[];
   /** Same shape as `rows` by `headers`. Present for tables read from a document. */
   locations?: (CellLocation | null)[][];
   pages?: PageSize[];

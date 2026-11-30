@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeRules,
+  evaluateRules,
   mergeFacts,
   normalizeFacts,
+  resolveHandoffs,
   resolveSurfaceComposition,
+  type CatalogHandoff,
   type SurfaceCatalogInput,
 } from './resolve';
 
@@ -148,6 +151,50 @@ describe('normalizeFacts', () => {
     expect(merged.map.FUND_STRUCTURE).toBe('PUBLIC_BDC');
     expect(merged.map.TEMPLATE_CODE).toBe('FUND_NAV_PE');
     expect(merged.labeled.filter((fact) => fact.key === 'FUND_STRUCTURE')).toHaveLength(1);
+  });
+});
+
+describe('evaluateRules', () => {
+  const facts = { FUND_STRUCTURE: 'CLOSED_END', SIZE: 250, CLOSE_DATE: '2026-03-31', FLAG: false };
+  const is = (attributeCode: string, value: string, group?: number, join?: 'AND' | 'OR') =>
+    ({ attributeCode, operator: 'equals' as const, value, group, join });
+
+  it('joins every condition of a rule without groups by its logic', () => {
+    const conditions = [is('FUND_STRUCTURE', 'CLOSED_END'), is('SIZE', '1')];
+    expect(evaluateRules({ logic: 'AND', conditions }, facts).matched).toBe(false);
+    expect(evaluateRules({ logic: 'OR', conditions }, facts).matched).toBe(true);
+  });
+
+  it('joins rows top to bottom inside a group, and groups by or', () => {
+    const first = [is('FUND_STRUCTURE', 'PUBLIC_BDC', 1), is('SIZE', '250', 1, 'OR'), is('SIZE', '1', 1, 'AND')];
+    expect(evaluateRules({ conditions: first }, facts).matched).toBe(false);
+    expect(evaluateRules({ conditions: [...first, is('SIZE', '250', 2)] }, facts).matched).toBe(true);
+  });
+
+  it('compares numbers and dates, and treats false and zero as present', () => {
+    const one = (attributeCode: string, operator: 'gt' | 'lte' | 'is_not_null', value?: string) =>
+      evaluateRules({ conditions: [{ attributeCode, operator, value }] }, facts).matched;
+    expect(one('SIZE', 'gt', '99')).toBe(true);
+    expect(one('CLOSE_DATE', 'lte', '2026-03-31')).toBe(true);
+    expect(one('FUND_STRUCTURE', 'gt', '1')).toBe(false);
+    expect(one('MISSING', 'lte', '1')).toBe(false);
+    expect(one('FLAG', 'is_not_null')).toBe(true);
+  });
+
+  it('reads the operator spellings earlier editors and seeds saved', () => {
+    const spelled = (operator: string, value?: string) =>
+      evaluateRules({ conditions: [{ attributeCode: 'FUND_STRUCTURE', operator: operator as 'equals', value }] }, facts).matched;
+    expect(spelled('EQUALS', 'CLOSED_END')).toBe(true);
+    expect(spelled('eq', 'CLOSED_END')).toBe(true);
+    expect(spelled('neq', 'CLOSED_END')).toBe(false);
+    expect(spelled('exists')).toBe(true);
+    expect(spelled('contains', 'CLOSED')).toBe(false);
+  });
+
+  it('does not hold with no condition, and describes groups', () => {
+    expect(evaluateRules({ conditions: [] }, facts).matched).toBe(false);
+    expect(describeRules({ conditions: [is('A', '1', 1), is('B', '2', 1, 'OR'), is('C', '3', 2)] }, false))
+      .toBe('(A equals 1 OR B equals 2) OR (C equals 3).');
   });
 });
 
@@ -367,5 +414,38 @@ describe('resolveSurfaceComposition', () => {
     const resolved = resolveSurfaceComposition(catalog, {});
     expect(resolved.pages[0].variantCode).toBe('ALPHA');
     expect(resolved.pages[0].decision).toContain('Beta at priority 10 is superseded');
+  });
+});
+
+describe('resolveHandoffs', () => {
+  const clo: CatalogHandoff = {
+    id: 'h1', code: 'CLO', name: 'CLO fund', targetSurfaceCode: 'clo', priority: 10,
+    rules: { logic: 'AND', conditions: [{ attributeCode: 'FUND_CLO_TRANSACTION', operator: 'relationship_present' }] },
+  };
+
+  it('hands a record with the relationship to the target surface', () => {
+    const facts = normalizeFacts({ attributes: {}, relationships: ['FUND_CLO_TRANSACTION'] }).map;
+    const result = resolveHandoffs([clo], facts);
+    expect(result.winner?.targetSurfaceCode).toBe('clo');
+    expect(result.handoffs[0].status).toBe('QUALIFIED');
+  });
+
+  it('keeps a record without it on its own page', () => {
+    const result = resolveHandoffs([clo], normalizeFacts({ attributes: {}, relationships: [] }).map);
+    expect(result.winner).toBeNull();
+    expect(result.handoffs[0].status).toBe('NOT_QUALIFIED');
+  });
+
+  it('never qualifies a handoff with no conditions', () => {
+    const open = { ...clo, code: 'OPEN', rules: { conditions: [] } };
+    expect(resolveHandoffs([open], {}).winner).toBeNull();
+  });
+
+  it('picks the lowest priority and supersedes the rest', () => {
+    const other = { ...clo, id: 'h2', code: 'OTHER', name: 'Other', targetSurfaceCode: 'other', priority: 5 };
+    const facts = normalizeFacts({ attributes: {}, relationships: ['FUND_CLO_TRANSACTION'] }).map;
+    const result = resolveHandoffs([clo, other], facts);
+    expect(result.winner?.targetSurfaceCode).toBe('other');
+    expect(result.handoffs.find((h) => h.code === 'CLO')?.status).toBe('SUPERSEDED');
   });
 });

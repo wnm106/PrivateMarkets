@@ -5,16 +5,14 @@ import type { EntityData } from './types';
 import { SourceAttributedFieldRow, type FieldData } from './SourceAttributedFieldRow';
 import { type SourceKey } from '@/lib/data';
 import { useTemporalStore } from '@/lib/store';
-import { ATTRIBUTE_SECTIONS_QUERY, INTERSECTION_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlQuery } from '@/lib/graphql';
+import { ATTRIBUTE_SECTIONS_QUERY, graphqlQuery } from '@/lib/graphql';
 import { EntityReports } from '@/components/reporting/EntityReports';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
 import { RelationshipEntityGrids } from './RelationshipEntityGrids';
 import { RecordTemplateChoices } from './RecordTemplateChoices';
 import { RecordDocuments } from '@/components/documents/RecordDocuments';
 import { EntityAliases } from './EntityAliases';
-import { classifyRecordRelationships, singularRelatedRefs } from '@/lib/relationship-grids';
-import { definingParentDomains, toParentLinkCounts, type ParentLinkCount, type ParentRelationshipType } from '@/lib/parent-entities';
-import { supabaseBrowserClient } from '@/lib/supabase-browser';
+import { classifyRecordRelationships } from '@/lib/relationship-grids';
 import { attributeSectionLinks, fieldsForVisibility, fieldsMatchingSearch, groupForDisplay, type AttributeSectionOrder, type FieldVisibility } from '@/lib/attribute-layout';
 import { decompileCalcExpression } from '@/lib/calc-expression';
 import { usePublishTabs, useWarmTabs } from '@/lib/view-context';
@@ -118,11 +116,6 @@ export function GoldenRecordSections({
   const [tab, setTab] = useState<'attributes' | 'timeline' | 'dashboards' | 'quality' | 'relationships' | 'documents' | 'aliases' | 'access' | 'activity'>('attributes');
   const canManageAccess = useCanManageEntityAccess();
   const [aliasCount, setAliasCount] = useState<number | null>(null);
-  const [relationshipCatalog, setRelationshipCatalog] = useState<{
-    types: ParentRelationshipType[];
-    linkCounts: ParentLinkCount[];
-    parentDomains: string[];
-  } | null>(null);
   const [derivedFormulas, setDerivedFormulas] = useState<Record<string, string>>({});
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const domainCode = entity.domainCode || '';
@@ -172,33 +165,6 @@ export function GoldenRecordSections({
     });
     return () => { cancelled = true; };
   }, [domainCode]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setRelationshipCatalog(null);
-    Promise.all([
-      graphqlQuery<{ relationshipTypes: ParentRelationshipType[] }, Record<string, never>>(
-        RELATIONSHIP_TYPES_QUERY,
-        {},
-        'network-only',
-      ),
-      graphqlQuery<
-        { intersectionTypes: Array<{ intersectionCode: string; isActive: boolean; members: Array<{ domainCode: string }> }> },
-        Record<string, never>
-      >(INTERSECTION_TYPES_QUERY, {}, 'network-only'),
-      supabaseBrowserClient().rpc('relationship_link_counts'),
-    ]).then(([relationships, intersections, counts]) => {
-      if (cancelled) return;
-      setRelationshipCatalog({
-        types: relationships.data?.relationshipTypes || [],
-        linkCounts: counts.error ? [] : toParentLinkCounts((counts.data || []) as Array<Record<string, unknown>>),
-        parentDomains: definingParentDomains(entity.domainCode, intersections.data?.intersectionTypes || []),
-      });
-    }).catch(() => {
-      if (!cancelled) setRelationshipCatalog({ types: [], linkCounts: [], parentDomains: [] });
-    });
-    return () => { cancelled = true; };
-  }, [entity.domainCode]);
 
   const attributes = entity.attributes || {};
   const assignedCodes = new Set(templateAttributes.map((attribute) => attribute.attributeCode));
@@ -270,20 +236,25 @@ export function GoldenRecordSections({
       members: rel.members,
     })),
   );
-  const shown = relationshipCatalog
-    ? {
-        parents: singularRelatedRefs(entity.domainCode, related.parents, relationshipCatalog.types, relationshipCatalog.linkCounts, relationshipCatalog.parentDomains),
-        children: singularRelatedRefs(entity.domainCode, related.children, relationshipCatalog.types, relationshipCatalog.linkCounts, relationshipCatalog.parentDomains),
-      }
-    : null;
-  const relationshipCount = shown ? shown.parents.length + shown.children.length : null;
+  // Every parent and child is listed, however many there are. An issuer shows all of its
+  // statement periods, financial periods, securities and deals.
+  const shown = related;
+  const relationshipCount = shown.parents.length + shown.children.length;
 
   // The assistant sees every tab of the record, not only the open one. Timeline, documents
   // and dashboards are mounted hidden below and publish themselves. Data quality is read
   // only when the user opens its tab; until then its tabs are published with a note saying so.
   const warmed = useWarmTabs(['timeline', 'documents', 'aliases', 'dashboards', 'access'], tab);
   usePublishTabs(warmed.has('quality') ? {} : unopenedQualityTabs({ domainCode: entity.domainCode, entityId: entity.id }));
-  const shownIds = shown ? new Set([...shown.parents, ...shown.children].map((ref) => ref.entityId)) : null;
+  const storedLinks = new Map<string, { relationship?: string; domain?: string | null; name?: string | null; code?: string | null; primary?: boolean | null }>();
+  for (const rel of entity.parentRelationships || []) {
+    storedLinks.set(rel.parentEntityId, { relationship: rel.relationshipType, domain: rel.parentDomainCode, name: rel.parentEntityName, code: rel.parentEntityCode, primary: rel.isPrimary });
+  }
+  for (const rel of entity.childRelationships || []) {
+    storedLinks.set(rel.childEntityId, { relationship: rel.relationshipType, domain: rel.childDomainCode, name: rel.childEntityName, code: rel.childEntityCode, primary: rel.isPrimary });
+  }
+  const placed = (refs: Array<{ entityId?: string | null }>) =>
+    refs.slice(0, 100).map((ref) => storedLinks.get(ref.entityId || '')).filter((row) => !!row);
   const publishedAttributes = listedAttributes.map((attribute) => {
     const lineage = lineageMap.get(attribute.attributeCode);
     const stored = attributes[attribute.attributeCode];
@@ -335,15 +306,12 @@ export function GoldenRecordSections({
     relationships: {
       label: 'Relationships',
       purpose: `The records this ${entity.domainCode || 'record'} is linked to, above it (parents) and below it (children).`,
-      howToRead: 'parents are records this one belongs to or depends on; children are records that belong to it. Only the relationships this record type uses are listed.',
-      data: shownIds ? {
-        parents: (entity.parentRelationships || []).filter((rel) => shownIds.has(rel.parentEntityId)).slice(0, 100).map((rel) => ({
-          relationship: rel.relationshipType, domain: rel.parentDomainCode, name: rel.parentEntityName, code: rel.parentEntityCode, primary: rel.isPrimary,
-        })),
-        children: (entity.childRelationships || []).filter((rel) => shownIds.has(rel.childEntityId)).slice(0, 100).map((rel) => ({
-          relationship: rel.relationshipType, domain: rel.childDomainCode, name: rel.childEntityName, code: rel.childEntityCode, primary: rel.isPrimary,
-        })),
-      } : null,
+      howToRead: 'parents are records this one belongs to or depends on; children are records that belong to it. These lists are already placed the way the screen shows them: for an issuer, its statement periods, financial periods, securities and deals are its children, even though they are stored pointing at the issuer. Describe each record on the side it is listed under, and never call a child a parent. counts give the full number on each side; the lists show up to 100.',
+      data: {
+        counts: { parents: shown.parents.length, children: shown.children.length },
+        parents: placed(shown.parents),
+        children: placed(shown.children),
+      },
     },
   });
 
@@ -371,7 +339,7 @@ export function GoldenRecordSections({
           onClick={() => setTab('quality')}
         />
         <SectionTab
-          label={relationshipCount == null ? 'Relationships' : `Relationships (${relationshipCount})`}
+          label={`Relationships (${relationshipCount})`}
           active={tab === 'relationships'}
           onClick={() => setTab('relationships')}
         />
