@@ -173,7 +173,7 @@ async function main() {
       // Saved before the CLO case existed: pick only that input.
       fixtures = { ...fixtures, cloFundId: (await pickFixtures(db)).cloFundId ?? null };
     }
-    // The records are the saved ones; the Knowledge date is this run's.
+    // The records are the saved picks; the Knowledge date is this run's.
     fixtures = { ...fixtures, knowledge: currentKnowledge() };
     const size = (await db.query(`SELECT
         (SELECT count(*) FROM entity_instances.master_entities WHERE client_id = $1::uuid)::int AS records,
