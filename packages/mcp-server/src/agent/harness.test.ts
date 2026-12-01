@@ -9,7 +9,7 @@ import {
   type AuditRow,
 } from './harness';
 import { formatTokens, formatUsd, priceFor, priceUsage } from './pricing';
-import { extractUsage, geminiAnswerText } from './usage';
+import { extractUsage, geminiAnswerText, withThinkingShown } from './usage';
 
 const rows: AuditRow[] = [];
 
@@ -50,13 +50,28 @@ describe('priceUsage', () => {
       cacheWriteTokens: 0,
       thinkingIncludedInOutput: true,
     });
-    // 1M input at $5, 1M cache read at $0.50, 2M output at $25. Thinking is already in the output.
-    expect(priced.costUsd).toBe(55.5);
+    // 1M input at $4, 1M cache read at $0.20, 2M output at $20. Thinking is already in the output.
+    expect(priced.costUsd).toBe(44.2);
     expect(priced.totalTokens).toBe(4_000_000);
   });
 
+  it('charges the long rates once a prompt passes the model\'s line', () => {
+    const usage = { outputTokens: 10_000, thinkingTokens: 0, cacheWriteTokens: 0, thinkingIncludedInOutput: true };
+    // 80,000 prompt tokens: $0.10 in, $0.50 out.
+    const short = priceUsage('claude-haiku-5-5', { ...usage, inputTokens: 80_000, cachedInputTokens: 0 });
+    expect(short.costUsd).toBe(0.013);
+    expect(short.priceInputPerMillion).toBe(0.1);
+    // 120,000 prompt tokens, most of them read from cache: $0.50 in, $2.50 out, cache reads at a tenth.
+    const long = priceUsage('claude-haiku-5-5', { ...usage, inputTokens: 20_000, cachedInputTokens: 100_000 });
+    expect(long.costUsd).toBe(0.04);
+    expect(long.priceInputPerMillion).toBe(0.5);
+    expect(long.priceOutputPerMillion).toBe(2.5);
+  });
+
   it('uses the longest matching model name', () => {
-    expect(priceFor('claude-opus-5-5-20261101').inputPerMillion).toBe(5);
+    expect(priceFor('claude-opus-5-5-20261101').inputPerMillion).toBe(4);
+    expect(priceFor('claude-sonnet-5-5').inputPerMillion).toBe(2);
+    expect(priceFor('claude-sonnet-4-6').inputPerMillion).toBe(3);
     expect(priceFor('claude-opus-4').inputPerMillion).toBe(15);
     expect(priceFor('some-new-model').inputPerMillion).toBe(1);
   });
@@ -106,6 +121,30 @@ describe('extractUsage', () => {
     });
     expect(extracted.thinking).toBe('The figure is in the pack.');
     expect(extracted.usage).toMatchObject({ inputTokens: 40, cachedInputTokens: 10, outputTokens: 22, thinkingTokens: 7, thinkingIncludedInOutput: true });
+  });
+});
+
+describe('withThinkingShown', () => {
+  it('asks Gemini for thought text unless thinking is off or the caller chose', () => {
+    expect(withThinkingShown('gemini', { contents: [], generationConfig: { temperature: 0 } })).toEqual({
+      contents: [],
+      generationConfig: { temperature: 0, thinkingConfig: { includeThoughts: true } },
+    });
+    expect(withThinkingShown('gemini', { generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } })).toEqual({
+      generationConfig: { thinkingConfig: { thinkingLevel: 'low', includeThoughts: true } },
+    });
+    const off = { generationConfig: { thinkingConfig: { thinkingBudget: 0 } } };
+    expect(withThinkingShown('gemini', off)).toBe(off);
+    const chosen = { generationConfig: { thinkingConfig: { includeThoughts: false } } };
+    expect(withThinkingShown('gemini', chosen)).toBe(chosen);
+  });
+
+  it('asks Claude for summarized thinking only when thinking is on and display is unset', () => {
+    expect(withThinkingShown('claude', { thinking: { type: 'adaptive' } })).toEqual({ thinking: { type: 'adaptive', display: 'summarized' } });
+    const none = { max_tokens: 10 };
+    expect(withThinkingShown('claude', none)).toBe(none);
+    const omitted = { thinking: { type: 'adaptive', display: 'omitted' } };
+    expect(withThinkingShown('claude', omitted)).toBe(omitted);
   });
 });
 
@@ -192,7 +231,7 @@ describe('invokeAgent', () => {
     expect(audit.thinking).toBe('The sector is not on the list.');
     expect(audit.inputTokens).toBe(1000);
     expect(audit.outputTokens).toBe(80);
-    expect(audit.costUsd).toBeCloseTo((1000 / 1e6) * 5 + (80 / 1e6) * 25, 6);
+    expect(audit.costUsd).toBeCloseTo((1000 / 1e6) * 4 + (80 / 1e6) * 20, 6);
   });
 
   it('keeps a caller bound for the rest of the request on a later model call', async () => {

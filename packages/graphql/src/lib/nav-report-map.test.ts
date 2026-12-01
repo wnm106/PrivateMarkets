@@ -1,13 +1,27 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FinancialReport, ReportLine, ReportStatement, ReportStatementKind } from './import-intake/financial-report';
-import { chartFromAttributes, mapStatement, monthsBetween, normalizeReportLabel, planNavReport, positionCode, type ChartLine } from './nav-report-map';
+import { chartFromAttributes, issuerCode, mapStatement, monthsBetween, normalizeReportLabel, planNavReport, positionCode, securityCode, securityTerms, type ChartLine } from './nav-report-map';
 
-/** The chart exactly as the migration writes it, so the rules tested are the rules shipped. */
+/**
+ * The chart exactly as the migrations write it, so the rules tested are the rules shipped: the chart's own
+ * migration, then each later migration's $nav_match$ block, in order, replacing a line's match rules.
+ */
 function migrationChart(): ChartLine[] {
-  const sql = readFileSync(resolve(__dirname, '../../../../supabase/migrations/20261122100000_nav_report_chart.sql'), 'utf8');
+  const folder = resolve(__dirname, '../../../../supabase/migrations');
+  const sql = readFileSync(resolve(folder, '20261122100000_nav_report_chart.sql'), 'utf8');
   const lines = JSON.parse(sql.split('$chart$')[1]) as Array<Record<string, unknown>>;
+  const later = readdirSync(folder).filter((name) => /^\d{14}_.*\.sql$/.test(name) && name > '20261122100000').sort();
+  for (const name of later) {
+    const block = readFileSync(resolve(folder, name), 'utf8').split('$nav_match$')[1];
+    if (!block) continue;
+    for (const [code, match] of Object.entries(JSON.parse(block) as Record<string, unknown>)) {
+      const line = lines.find((item) => item.code === code);
+      if (!line) throw new Error(`${name} changes the match rules of ${code}, which is not on the chart`);
+      line.match = match;
+    }
+  }
   return chartFromAttributes(lines.map((line, index) => ({
     attribute_code: String(line.code),
     attribute_name: String(line.name),
@@ -167,6 +181,25 @@ describe('mapStatement', () => {
     expect(valueOf('OPERATIONS', 'NAV_OP_NET_INCREASE', 1)).toBe(6);
   });
 
+  it('keeps realized and unrealized apart under one "net realized and unrealized" heading', () => {
+    const heading = 'Net realized and unrealized gain (loss) on investments';
+    const operations = statement('OPERATIONS', [['2026-09-30', 3]], [
+      ['Net investment income', '', 7.4],
+      [heading],
+      ['Net realized gain on investments', heading, 2.1],
+      ['Net realized gain on foreign currency transactions', heading, 0.2],
+      ['Net change in unrealized appreciation (depreciation) on investments', heading, 0.8],
+      ['Net change in unrealized depreciation on foreign currency translation', heading, -0.1],
+      ['Net realized and unrealized gain on investments', heading, 3],
+      ['Net increase in net assets resulting from operations', '', 10.4],
+    ]);
+    const lines = Object.fromEntries(mapStatement(operations, chart).lines.map((line) => [line.code, line.values[0]]));
+    expect(lines).toMatchObject({
+      NAV_OP_REALIZED: 2.1, NAV_OP_REALIZED_OTHER: 0.2, NAV_OP_UNREALIZED: 0.8, NAV_OP_UNREALIZED_OTHER: -0.1,
+      NAV_OP_TOTAL_GAIN: 3, NAV_OP_NET_INCREASE: 10.4,
+    });
+  });
+
   it('takes the report total for distributions and adds up share transactions across classes', () => {
     const changes = mapped('CHANGES');
     const distributions = changes.lines.find((line) => line.code === 'NAV_CH_DISTRIBUTIONS')!;
@@ -250,5 +283,44 @@ describe('planNavReport', () => {
     expect(monthsBetween('2025-12-31', '2026-06-30')).toBe(6);
     expect(monthsBetween('2026-03-31', '2026-06-30')).toBe(3);
     expect(monthsBetween('2025-12-31', '2026-12-31')).toBe(12);
+  });
+});
+
+describe('the security and issuer of each holding', () => {
+  it('gives every planned position the security it holds and that security\'s issuer', () => {
+    const plan = planNavReport(bdc, chart, { fundCode: 'EX-BDC' });
+    const row = bdc.schedules[0].rows[0];
+    expect(plan.positions[0].security).toMatchObject({
+      code: securityCode(row),
+      issuerCode: issuerCode(row.company),
+      issuerName: row.company,
+      lien: 'FIRST_LIEN',
+      spreadBps: 500,
+      couponPct: 8.66,
+      floating: true,
+      pik: false,
+    });
+    // Two tranches with the same terms are two positions in one security.
+    expect(plan.positions[1].security.code).toBe(plan.positions[0].security.code);
+  });
+
+  it('codes a security without the fund, so two funds holding one tranche share it', () => {
+    const row = { assetClass: 'First Lien Debt', company: 'Acme Holdings, LLC', maturity: '2031-08-15', reference: 'S + 4.50%', currency: '' };
+    expect(securityCode(row)).toMatch(/^SEC-ACME-HOLDINGS-LLC-[0-9A-Z]{6}$/);
+    expect(securityCode(row)).toBe(securityCode({ ...row, reference: 'S +4.50%' }));
+    expect(securityCode(row)).not.toBe(securityCode({ ...row, maturity: '2030-08-15' }));
+    expect(positionCode('FUND-A', row, 1)).not.toBe(positionCode('FUND-B', row, 1));
+    expect(issuerCode('Acme Holdings, LLC')).toBe('ISS-ACME-HOLDINGS-LLC');
+  });
+
+  it('reads lien, spread, rate and PIK from the row\'s own wording, and leaves the rest blank', () => {
+    expect(securityTerms({ assetClass: 'First Lien Debt', reference: 'S + 4.75% (2.25% PIK)', rate: '8.48%' }))
+      .toEqual({ lien: 'FIRST_LIEN', spreadBps: 475, couponPct: 8.48, floating: true, pik: true });
+    expect(securityTerms({ assetClass: 'Second Lien Debt', reference: 'S + 7.00%', rate: '11.32%' }))
+      .toMatchObject({ lien: 'SECOND_LIEN', spreadBps: 700, pik: false });
+    expect(securityTerms({ assetClass: 'Common Stocks', reference: '', rate: '' }))
+      .toEqual({ lien: null, spreadBps: null, couponPct: null, floating: null, pik: false });
+    expect(securityTerms({ assetClass: 'Asset Backed Securities', reference: '', rate: '9.50%' }))
+      .toEqual({ lien: null, spreadBps: null, couponPct: 9.5, floating: null, pik: false });
   });
 });

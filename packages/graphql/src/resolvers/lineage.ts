@@ -9,6 +9,7 @@ import { writeGoldenValue } from '../lib/golden-write';
 import { buildTimelineVersions, candidateChangeDays, type TimelineCell, type VersionSpan } from '../lib/entity-timeline';
 import { knowledgeInstant, loadWinningValues } from '../lib/temporal-attributes';
 import { ok } from '../lib/db-result';
+import { attachValueSources } from '../lib/value-sources';
 
 
 function dateOnly(value: string): string {
@@ -27,29 +28,9 @@ async function refreshEntityCalculations(context: Context, entityId: string) {
   await refreshCalculations(context.supabase, entityId);
 }
 
-async function attachAttributeSources(context: Context, rows: any[]) {
-  if (rows.length === 0) return [];
-  const attributeIds = [...new Set(rows.map((row) => row.attribute_id).filter(Boolean))];
-  const sourceIds = [...new Set(rows.map((row) => row.source_id).filter(Boolean))];
-  const [{ data: attributes, error: attributeError }, { data: sources, error: sourceError }] = await Promise.all([
-    context.supabase.from('attribute_register').select('id, attribute_code, attribute_name').in('id', attributeIds),
-    context.supabase.schema('entity_instances').from('source_registry').select('id, source_code, source_name').in('id', sourceIds),
-  ]);
-  if (attributeError) throw attributeError;
-  if (sourceError) throw sourceError;
-  const attributeById = new Map((attributes || []).map((attribute: any) => [attribute.id, attribute]));
-  const sourceById = new Map((sources || []).map((source: any) => [source.id, source]));
-  return rows.map((row) => {
-    const attribute = attributeById.get(row.attribute_id);
-    const source = sourceById.get(row.source_id);
-    return {
-      ...row,
-      attribute_code: attribute?.attribute_code,
-      attribute_name: attribute?.attribute_name,
-      source_code: source?.source_code,
-      source_name: source?.source_name,
-    };
-  }).filter((row) => row.attribute_code && row.source_code);
+/** The shared reader that names each value row's attribute and source (lib/value-sources.ts). */
+function attachAttributeSources(context: Context, rows: any[]) {
+  return attachValueSources(context.supabase as any, rows);
 }
 
 /** A stored version written again over new valid dates, as a fresh system-time row. */
@@ -143,7 +124,7 @@ export const lineageResolvers = {
               validFrom: v.valid_from,
               validTo: v.valid_to,
               confidenceScore: v.confidence_score,
-              receivedAt: v.last_received_at || v.system_from,
+              receivedAt: v.received_at || v.last_received_at || v.system_from,
             };
           }),
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),
@@ -336,22 +317,23 @@ export const lineageResolvers = {
       // A value overlaps the window when it starts by the window's end AND ends on or after its start.
       const { data, error } = await context.supabase
         .from('entity_attribute_values')
-        .select(`*, source_registry!inner(source_code)`)
+        .select('*')
         .eq('entity_id', args.entityId)
         .eq('attribute_id', attrDef.id)
         .lte('valid_from', toDate)
         .gte('valid_to', fromDate)
         .order('valid_from', { ascending: true });
-      
+
       if (error) throw error;
-      
-      return (data || []).map((row: any) => ({
+
+      const rows = await attachAttributeSources(context, data || []);
+      return rows.map((row: any) => ({
         value: row.golden_value,
         validFrom: row.valid_from,
         validTo: row.valid_to,
         systemFrom: row.system_from,
         systemTo: row.system_to,
-        source: row.source_registry.source_code,
+        source: row.source_code,
         isOverride: row.is_manual_override,
       }));
     },
@@ -618,6 +600,7 @@ export const lineageResolvers = {
             if (ended >= started) {
               const { error: insertError } = await context.supabase.from('entity_attribute_values').insert({
                 entity_id: current.entity_id,
+                client_id: current.client_id,
                 attribute_id: current.attribute_id,
                 source_id: current.source_id,
                 golden_value: current.golden_value,
@@ -635,7 +618,7 @@ export const lineageResolvers = {
                 is_manual_override: current.is_manual_override,
                 override_reason: current.override_reason,
                 metadata: current.metadata,
-                last_received_at: current.last_received_at,
+                last_received_at: current.received_at || current.last_received_at,
                 created_by: context.user?.id,
               });
               if (insertError) throw insertError;

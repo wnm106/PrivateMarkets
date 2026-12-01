@@ -12,12 +12,15 @@ import {
   type GetRowIdParams,
   type GridApi,
   type FilterChangedEvent,
+  type GetGroupRowAggParams,
   type GridReadyEvent,
+  type IAggFuncs,
   type IsFullWidthRow,
   type RowClassParams,
   type RowClickedEvent,
   type RowDoubleClickedEvent,
   type RowHeightParams,
+  type RowSelectionOptions,
   type SortChangedEvent,
 } from 'ag-grid-community';
 import { ColumnLikeFilter } from '@/components/grid/ColumnLikeFilter';
@@ -54,7 +57,7 @@ ModuleRegistry.registerModules([AllEnterpriseModule]);
 export const appGridTheme = themeQuartz.withParams({
   fontFamily: 'inherit',
   fontSize: 12.5,
-  headerFontSize: 11,
+  headerFontSize: 12,
   headerFontWeight: 600,
   backgroundColor: '#ffffff',
   foregroundColor: '#0f172a',
@@ -126,6 +129,8 @@ export interface AppGridProps<T> {
   onRowClicked?: (row: T) => void;
   onRowDoubleClicked?: (row: T) => void;
   onCellContextMenu?: (event: CellContextMenuEvent<T>) => void;
+  /** Turns off the grid's own right-click menu, for cells that answer right-click themselves. */
+  suppressContextMenu?: boolean;
   onCellValueChanged?: (event: CellValueChangedEvent<T>) => void;
   /** A click in an editable cell opens the editor instead of the row action. */
   singleClickEdit?: boolean;
@@ -144,7 +149,14 @@ export interface AppGridProps<T> {
   pagination?: boolean;
   paginationPageSize?: number;
   autoGroupColumnDef?: ColDef<T>;
+  /** Replaces named total functions such as sum. Read once, when the grid is made. */
+  aggFuncs?: IAggFuncs<T>;
   pinnedTopRowData?: T[];
+  pinnedBottomRowData?: T[];
+  /** Rows a person can tick. Pass a constant, not a new object each render. */
+  rowSelection?: RowSelectionOptions<T>;
+  /** The ticked rows, after each change. */
+  onSelectionChanged?: (rows: T[]) => void;
   isFullWidthRow?: IsFullWidthRow<T>;
   fullWidthCellRenderer?: any;
   /** Keep full-width rows at the grid width so they do not stretch with the columns. */
@@ -152,6 +164,17 @@ export interface AppGridProps<T> {
   getRowHeight?: (params: RowHeightParams<T>) => number | undefined | null;
   /** Changing this asks the grid to remeasure row heights. */
   layoutKey?: string | number;
+  /** Search across every row (the grid's quick filter). */
+  quickFilterText?: string;
+  includeHiddenColumnsInQuickFilter?: boolean;
+  /** Totals for a group row from its rows, as one object, instead of a function per column. */
+  getGroupRowAgg?: (params: GetGroupRowAggParams<T>) => any;
+  /** Groups keep their order when the rows are sorted by a value column. */
+  groupMaintainOrder?: boolean;
+  /** -1 opens every group. */
+  groupDefaultExpanded?: number;
+  /** After sort, filter or new rows. */
+  onModelUpdated?: (api: GridApi<T>) => void;
 }
 
 export function AppGrid<T>({
@@ -166,6 +189,7 @@ export function AppGrid<T>({
   onRowClicked,
   onRowDoubleClicked,
   onCellContextMenu,
+  suppressContextMenu,
   onCellValueChanged,
   singleClickEdit = false,
   getRowClass,
@@ -181,12 +205,22 @@ export function AppGrid<T>({
   pagination,
   paginationPageSize,
   autoGroupColumnDef,
+  aggFuncs,
   pinnedTopRowData,
+  pinnedBottomRowData,
+  rowSelection,
+  onSelectionChanged,
   isFullWidthRow,
   fullWidthCellRenderer,
   embedFullWidthRows,
   getRowHeight,
   layoutKey,
+  quickFilterText,
+  includeHiddenColumnsInQuickFilter,
+  getGroupRowAgg,
+  groupMaintainOrder,
+  groupDefaultExpanded,
+  onModelUpdated,
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
   const [api, setApi] = useState<GridApi<T> | null>(null);
@@ -197,6 +231,9 @@ export function AppGrid<T>({
 
   useEffect(() => {
     api?.resetRowHeights();
+    // getRowClass only runs when a row is built, so a class set from layout
+    // state (an open row) would otherwise stay on after the state changes.
+    api?.redrawRows();
   }, [api, layoutKey]);
 
   const defaultColDef = useMemo<ColDef<T>>(() => ({
@@ -265,6 +302,7 @@ export function AppGrid<T>({
         onSortChanged={onSortChanged}
         rowGroupPanelShow={rowGroupPanelShow}
         grandTotalRow={grandTotalRow}
+        {...(aggFuncs ? { aggFuncs } : {})}
         suppressAggFuncInHeader
         pagination={pagination}
         paginationPageSize={paginationPageSize}
@@ -273,14 +311,24 @@ export function AppGrid<T>({
         onRowClicked={onRowClicked ? handleRowClicked : undefined}
         onRowDoubleClicked={onRowDoubleClicked ? handleRowDoubleClicked : undefined}
         onCellContextMenu={onCellContextMenu}
+        suppressContextMenu={suppressContextMenu}
         onCellValueChanged={onCellValueChanged}
         singleClickEdit={singleClickEdit}
         getRowClass={getRowClass}
         pinnedTopRowData={pinnedTopRowData}
+        pinnedBottomRowData={pinnedBottomRowData}
+        {...(rowSelection ? { rowSelection } : {})}
+        onSelectionChanged={onSelectionChanged ? (event) => onSelectionChanged(event.api.getSelectedRows()) : undefined}
         isFullWidthRow={isFullWidthRow}
         fullWidthCellRenderer={fullWidthCellRenderer}
         embedFullWidthRows={embedFullWidthRows}
         getRowHeight={getRowHeight}
+        quickFilterText={quickFilterText}
+        includeHiddenColumnsInQuickFilter={includeHiddenColumnsInQuickFilter}
+        getGroupRowAgg={getGroupRowAgg}
+        groupMaintainOrder={groupMaintainOrder}
+        groupDefaultExpanded={groupDefaultExpanded}
+        onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
         popupParent={popupParent}
         enableCellTextSelection
         ensureDomOrder

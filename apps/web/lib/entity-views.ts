@@ -4,12 +4,11 @@
  * A column is an attribute of the view's entity type ("PRICE") or of a related
  * record reached through a lookup ("sec.PRICE"). It reads the golden value
  * unless it names a source; the grid field is then "PRICE@BLOOMBERG".
- * The server checks the same shape in packages/graphql/src/lib/entity-views.ts.
+ * A column with `group` or `aggregate` makes the view a summary (see
+ * lib/view-summary.ts). The server checks the same shape in packages/graphql/src/lib/entity-views.ts.
  */
 
 export const GOLDEN = 'GOLDEN';
-/** The grid is also asked for each lookup walked the other way, under this suffix. */
-export const ALTERNATE_ALIAS_SUFFIX = '_alt';
 
 export interface EntityViewLookup {
   alias: string;
@@ -26,9 +25,21 @@ export interface EntityViewColumn {
   label?: string;
   /** Locked to the left edge of the grid. */
   pinned?: boolean;
+  /** A group by field of a summary view. */
+  group?: boolean;
+  /** How a summary view totals this column. */
+  aggregate?: ViewAggregate;
 }
 
+export type ViewAggregate = 'sum' | 'avg' | 'weighted_avg' | 'min' | 'max' | 'count' | 'count_distinct';
+
+/** A summary row's count of records, as a column and a sort field. */
+export const RECORD_COUNT = '_count';
+/** The most orderings a view keeps. */
+export const MAX_VIEW_SORTS = 8;
+
 export interface EntityViewSort {
+  /** A column's key (see viewColumnKey), or in a summary the record count. */
   field: string;
   dir: 'asc' | 'desc';
 }
@@ -41,13 +52,15 @@ export interface EntityView {
   columns: EntityViewColumn[];
   lookups: EntityViewLookup[];
   sort: EntityViewSort[];
+  /** The saved population filter the view opens with. */
+  filterId?: string | null;
   displayOrder: number;
   updatedAt?: string | null;
 }
 
 export type EntityViewDraft = Omit<EntityView, 'id' | 'displayOrder' | 'updatedAt'> & { id?: string | null; displayOrder?: number };
 
-const VIEW_FIELDS = 'id domainCode viewName description columns lookups sort displayOrder updatedAt';
+const VIEW_FIELDS = 'id domainCode viewName description columns lookups sort filterId displayOrder updatedAt';
 
 export const ENTITY_VIEWS_QUERY = `
   query EntityViews($domainCode: String!) {
@@ -76,6 +89,17 @@ export function viewGridField(column: Pick<EntityViewColumn, 'field' | 'source'>
   return source && source !== GOLDEN ? `${column.field}@${source}` : column.field;
 }
 
+/** A view with a group by or a total shows summary rows, not a row for each record. */
+export function isSummaryView(view: Pick<EntityView, 'columns'>): boolean {
+  return (view.columns || []).some((column) => column.group || column.aggregate);
+}
+
+/** What names a column in a view: its grid field, plus the total it takes ("PRICE|max"). */
+export function viewColumnKey(column: Pick<EntityViewColumn, 'field' | 'source' | 'aggregate'>): string {
+  const field = viewGridField(column);
+  return column.aggregate ? `${field}|${column.aggregate}` : field;
+}
+
 export function columnAlias(field: string): string | null {
   const dot = field.indexOf('.');
   return dot >= 0 ? field.slice(0, dot) : null;
@@ -86,9 +110,11 @@ export function columnCode(field: string): string {
   return dot >= 0 ? field.slice(dot + 1) : field;
 }
 
-function alternate(field: string): string | null {
-  const alias = columnAlias(field);
-  return alias ? `${alias}${ALTERNATE_ALIAS_SUFFIX}.${columnCode(field)}` : null;
+/** A lookup as the grid is asked for it. */
+export interface ViewGridLookup extends Omit<EntityViewLookup, 'direction'> {
+  direction: 'UP' | 'DOWN' | 'BOTH';
+  /** A row for every related record, not only the first. */
+  each: true;
 }
 
 export interface ViewGridRequest {
@@ -96,49 +122,77 @@ export interface ViewGridRequest {
   domainCode: string;
   asOfDate: string | null;
   knowledgeDate: string | null;
-  lookups: EntityViewLookup[];
+  lookups: ViewGridLookup[];
   columns: string[];
   sort: EntityViewSort[];
+  /** Conditions that narrow the records read (see lib/population-filters.ts). Omitted when there are none. */
+  populationConditions?: Array<Record<string, any>>;
+  /** A summary: the group by fields and the totals, each record's values counted once. */
+  groupBy?: string[];
+  metrics?: Array<{ alias: string; field: string; agg: ViewAggregate }>;
+  flat?: boolean;
+  recordTotals?: boolean;
+  /** Rows chosen in a summary: a record matches one key of every entry (see lib/view-summary.ts). */
+  keyFilters?: Array<{ fields: string[]; keys: Array<Array<string | null>> }>;
+  /** Further population condition sets, each of which a record must also match. */
+  alsoPopulations?: Array<Array<Record<string, any>>>;
   offset: number;
   limit: number;
 }
 
 /**
- * The grid request for a view. A relationship can be stored either way round,
- * so each lookup is also walked in the opposite direction and the row takes
- * whichever side has a value (the same rule the entity register uses).
+ * The grid request for a view: a row for every related record. A relationship
+ * can be stored either way round, so a related type is reached both ways. A
+ * lookup back to the type it starts from keeps its direction, which is what
+ * tells a parent from a child.
  */
 export function viewGridRequest(
   view: Pick<EntityView, 'domainCode' | 'columns' | 'lookups' | 'sort'>,
   dates: { asOfDate?: string | null; knowledgeDate?: string | null },
   limit = 10000,
+  populationConditions: Array<Record<string, any>> = [],
 ): ViewGridRequest {
-  const lookups = view.lookups || [];
-  const alternates = lookups.map((lookup) => ({
-    ...lookup,
-    alias: `${lookup.alias}${ALTERNATE_ALIAS_SUFFIX}`,
-    direction: lookup.direction === 'UP' ? 'DOWN' as const : 'UP' as const,
-  }));
-  const fields = (view.columns || []).map(viewGridField);
-  const altFields = (view.columns || [])
-    .map((column) => alternate(viewGridField(column)))
-    .filter((field): field is string => !!field);
-  const builtins = new Set(['entity_code', 'entity_name']);
-  // The related record each row reached, so a cell can open that record's sources.
-  const recordFields = [...new Set(fields.map(columnAlias).filter((alias): alias is string => !!alias))]
-    .flatMap((alias) => [alias, `${alias}${ALTERNATE_ALIAS_SUFFIX}`])
-    .flatMap((alias) => [`${alias}.entity_id`, `${alias}.entity_name`]);
-  return {
-    start: 'DOMAIN',
+  const saved = view.lookups || [];
+  const lookups = saved.map((lookup): ViewGridLookup => {
+    const from = lookup.from ? saved.find((other) => other.alias === lookup.from)?.domainCode : view.domainCode;
+    const sameType = !lookup.domainCode || lookup.domainCode === from;
+    return { ...lookup, direction: sameType ? lookup.direction : 'BOTH', each: true };
+  });
+  const base = {
+    start: 'DOMAIN' as const,
     domainCode: view.domainCode,
     asOfDate: dates.asOfDate || null,
     knowledgeDate: dates.knowledgeDate || null,
-    lookups: [...lookups, ...alternates],
-    columns: [...new Set([...fields.filter((field) => !builtins.has(field)), ...altFields, ...recordFields])],
-    sort: (view.sort && view.sort.length ? view.sort : [{ field: 'entity_name', dir: 'asc' as const }])
-      .map((item) => ({ field: item.field, dir: item.dir })),
+    lookups,
+    ...(populationConditions.length ? { populationConditions } : {}),
     offset: 0,
     limit,
+  };
+  if (isSummaryView(view)) {
+    const keys = new Set([RECORD_COUNT, ...view.columns.map(viewColumnKey)]);
+    return {
+      ...base,
+      columns: [],
+      groupBy: view.columns.filter((column) => column.group).map(viewGridField),
+      metrics: view.columns.flatMap((column) => (column.aggregate
+        ? [{ alias: viewColumnKey(column), field: viewGridField(column), agg: column.aggregate }]
+        : [])),
+      flat: true,
+      recordTotals: true,
+      // With no ordering the grid orders the rows by their group values.
+      sort: (view.sort || []).filter((item) => keys.has(item.field)).map((item) => ({ field: item.field, dir: item.dir })),
+    };
+  }
+  const fields = (view.columns || []).map(viewGridField);
+  const builtins = new Set(['entity_code', 'entity_name']);
+  // The related record on each row, so a cell can open that record's sources.
+  const recordFields = [...new Set(fields.map(columnAlias).filter((alias): alias is string => !!alias))]
+    .flatMap((alias) => [`${alias}.entity_id`, `${alias}.entity_name`]);
+  return {
+    ...base,
+    columns: [...new Set([...fields.filter((field) => !builtins.has(field)), ...recordFields])],
+    sort: (view.sort && view.sort.length ? view.sort : [{ field: 'entity_name', dir: 'asc' as const }])
+      .map((item) => ({ field: item.field, dir: item.dir })),
   };
 }
 
@@ -150,40 +204,45 @@ export interface ViewCellRecord {
 
 /** Key under which a view row keeps, per related column, the record its value came from. */
 export const VIEW_ROW_RECORDS = '__records';
+/** Key under which a view row keeps its own identity: its record and the related records on it. */
+export const VIEW_ROW_KEY = '__key';
 
 /**
- * One row per record, keyed by grid field, with each related value taken from
- * whichever side has it. Each related column also notes which record that was.
+ * Grid rows keyed by grid field. A record with several related records has a row
+ * for each, and each related column notes which record that row shows.
  */
 export function viewRows(
   rows: Array<Record<string, unknown>>,
   view: Pick<EntityView, 'columns'>,
 ): Array<Record<string, unknown>> {
   const fields = (view.columns || []).map(viewGridField);
+  const aliases = [...new Set(fields.map(columnAlias).filter((alias): alias is string => !!alias))];
   const text = (value: unknown) => (value == null ? '' : String(value));
   return rows.map((row) => {
     const next: Record<string, unknown> = {
       entity_id: row.entity_id,
       entity_code: row.entity_code,
       entity_name: row.entity_name,
+      [VIEW_ROW_KEY]: [row.entity_id, ...aliases.map((alias) => row[`${alias}.entity_id`])].map(text).join('|'),
     };
     const records: Record<string, ViewCellRecord> = {};
     for (const field of fields) {
-      const primary = row[field];
+      next[field] = row[field] ?? null;
       const alias = columnAlias(field);
-      const alt = alternate(field);
-      const fromAlt = (primary == null || primary === '') && alt != null && row[alt] != null && row[alt] !== '';
-      next[field] = fromAlt ? row[alt!] : primary ?? null;
       if (alias) {
-        // The record the value came from; with no value, whichever record the row reached.
-        const side = fromAlt || (row[`${alias}.entity_id`] == null) ? `${alias}${ALTERNATE_ALIAS_SUFFIX}` : alias;
-        const id = text(row[`${side}.entity_id`]);
-        if (id) records[field] = { id, name: text(row[`${side}.entity_name`]) };
+        const id = text(row[`${alias}.entity_id`]);
+        if (id) records[field] = { id, name: text(row[`${alias}.entity_name`]) };
       }
     }
     if (Object.keys(records).length) next[VIEW_ROW_RECORDS] = records;
     return next;
   });
+}
+
+/** The record a cell's value belongs to: the row's own, or the related one. */
+export function viewCellOwner(row: Record<string, unknown>, field: string): string {
+  if (!columnAlias(field)) return String(row.entity_id ?? '');
+  return (row[VIEW_ROW_RECORDS] as Record<string, ViewCellRecord> | undefined)?.[field]?.id ?? '';
 }
 
 /** The next free lookup alias, such as r1, r2. */
@@ -208,7 +267,7 @@ export function withoutLookup<T extends Pick<EntityView, 'lookups' | 'columns' |
     }
   }
   const columns = view.columns.filter((column) => !removed.has(columnAlias(column.field) || ''));
-  const kept = new Set(columns.map(viewGridField));
+  const kept = new Set([RECORD_COUNT, ...columns.map(viewColumnKey)]);
   return {
     ...view,
     lookups: view.lookups.filter((lookup) => !removed.has(lookup.alias)),
@@ -242,7 +301,7 @@ function titleCase(code: string): string {
  * A view reaches a related entity by its type, not by one relationship code:
  * links can be stored under either of two codes, or the other way round from
  * the definition, and the grid finds them all when the lookup names only the
- * related type and is walked both ways (see viewGridRequest).
+ * related type and is read both ways (see viewGridRequest).
  */
 export function relatedEntities(
   domainCode: string,

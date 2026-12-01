@@ -1,15 +1,21 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { EVALUATE_COMPLIANCE_RULE_MUTATION, graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION, UPSERT_COMPLIANCE_THRESHOLD_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { FUND_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
-import { usePublishTabs, type TabPayload } from '@/lib/view-context';
+import { usePublishTabs } from '@/lib/view-context';
+import { accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
 import { attrBind, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { ChartFrame, labelStride } from '@tapestrai/ui';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { count, dollars, monthYear, multiple, one, paren, pct, per100, plainMillions, points, when } from './fund-format';
+import { fundHow, type How } from './fund-how';
 
 const TABS = [
   ['nav', 'NAV'],
@@ -29,6 +35,12 @@ const STRATEGIES = [
   ['SPECIAL_SITUATIONS', 'Special situations'],
 ] as const;
 
+const STRUCTURES = [
+  ['PUBLIC_BDC', 'Public BDC'],
+  ['CLOSED_END', 'Closed-end'],
+  ['OPEN_END', 'Open-end'],
+] as const;
+
 const INVESTOR_TYPES = [
   ['PENSION', 'Pension'],
   ['INSURANCE', 'Insurance'],
@@ -42,12 +54,6 @@ const INVESTOR_TYPES = [
 const ACTIVITY_STATUSES = ['FUNDED', 'PAID', 'PROJECTED', 'SCHEDULED'] as const;
 
 type TabKey = (typeof TABS)[number][0] | 'accounts' | 'filings';
-type FundStructure = 'PUBLIC_BDC' | 'CLOSED_END';
-
-function defaultStructure(name: string): FundStructure {
-  if (name === 'Meridian Credit Fund I' || name === 'Harbor Senior Income') return 'PUBLIC_BDC';
-  return 'CLOSED_END';
-}
 
 interface Cell { amount: number | null; entityId: string | null; attributeCode: string | null }
 interface Line {
@@ -55,7 +61,8 @@ interface Line {
   administrator: number | null; shadow: number | null; variance: number | null; variancePct: number | null;
   status: string | null; reviewable: boolean; statement: string; signed: number | null;
 }
-interface Surface {
+/** One fund surface load, as the page asks for it. */
+export interface FundSurfaceData {
   fundId: string; fundCode: string; fundName: string;
   strategyCode: string; strategyLabel: string; vintage: string; reportingDate: string;
   commitmentsClosed: string; investmentPeriodEnd: string; monthsRemaining: number | null;
@@ -80,9 +87,9 @@ interface Surface {
   positions: Array<{ id: string; name: string; strategy: string; sector: string; issuer: string; issuerId: string | null; cost: number; fairValue: number; income: number; realized: number; gain: number; moic: number | null; grossIrr: number | null; mark: number | null; coupon: string; leverage: number | null; floating: boolean; active: boolean }>;
   forecastLabels: string[];
   forecastRows: Array<{ label: string; emphasize: boolean; cells: Cell[] }>;
-  investors: Array<{ id: string; investorId: string; name: string; typeCode: string; typeLabel: string; commitment: number; sharePct: number | null; called: number; unfunded: number; distributions: number; nav: number; status: string; pastDue: number }>;
+  investors: Array<{ id: string; investorId: string; name: string; typeCode: string; typeLabel: string; commitment: number; sharePct: number | null; called: number; unfunded: number; distributions: number; nav: number; status: string; pastDue: number; source: string; statementDate: string | null; statementId: string | null }>;
   investorTypes: Array<{ label: string; amount: number; sharePct: number | null }>;
-  exposure: { strategy: Bar[]; sector: Bar[]; issuer: Bar[] };
+  exposure: { strategy: FundBar[]; sector: FundBar[]; issuer: FundBar[] };
   pacing: { calledPct: number | null; planPct: number | null; planLabel: string; behindPts: number | null; behindAmount: number | null; requiredCall: number | null; trailingCall: number | null };
   nextCall: { id: string; amount: number; notice: string; date: string } | null;
   largestInvestor: { name: string; sharePct: number | null } | null;
@@ -90,7 +97,7 @@ interface Surface {
   investorCount: number;
   errors: Array<{ message: string }>;
 }
-interface Bar {
+export interface FundBar {
   key: string;
   label: string;
   amount: number;
@@ -123,7 +130,7 @@ const QUERY = `
       positions { id name strategy sector issuer issuerId cost fairValue income realized gain moic grossIrr mark coupon leverage floating active }
       forecastLabels
       forecastRows { label emphasize cells { amount entityId attributeCode } }
-      investors { id investorId name typeCode typeLabel commitment sharePct called unfunded distributions nav status pastDue }
+      investors { id investorId name typeCode typeLabel commitment sharePct called unfunded distributions nav status pastDue source statementDate statementId }
       investorTypes { label amount sharePct }
       exposure { strategy { key label amount sharePct limitPct status ruleId ruleCode thresholdId } sector { key label amount sharePct limitPct status ruleId ruleCode thresholdId } issuer { key label amount sharePct limitPct status ruleId ruleCode thresholdId } }
       pacing { calledPct planPct planLabel behindPts behindAmount requiredCall trailingCall }
@@ -134,56 +141,6 @@ const QUERY = `
     }
   }
 `;
-
-function digitsOf(amount: number, digits: number): string {
-  return Math.abs(amount / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
-
-function paren(amount: number | null | undefined, digits = 1): string {
-  if (amount == null || !Number.isFinite(amount)) return '—';
-  const text = digitsOf(amount, digits);
-  return amount < -0.5 ? `(${text})` : text;
-}
-
-function dollars(amount: number | null | undefined, digits = 1): string {
-  if (amount == null || !Number.isFinite(amount)) return '—';
-  return amount < -0.5 ? `($${digitsOf(amount, digits)}M)` : `$${digitsOf(amount, digits)}M`;
-}
-
-function pct(value: number | null | undefined, digits = 1): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
-}
-
-function multiple(value: number | null | undefined, digits = 2): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}x`;
-}
-
-function points(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  const text = value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `${text} pts`;
-}
-
-function when(value?: string | null): string {
-  if (!value) return '—';
-  const parsed = Date.parse(`${value.slice(0, 10)}T00:00:00Z`);
-  if (!Number.isFinite(parsed)) return value;
-  return new Date(parsed).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-}
-
-function monthYear(value?: string | null): string {
-  if (!value) return '—';
-  const parsed = Date.parse(`${value.slice(0, 10)}T00:00:00Z`);
-  if (!Number.isFinite(parsed)) return value;
-  return new Date(parsed).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-
-function plainMillions(amount: number | null | undefined): string {
-  if (amount == null) return '';
-  return String(Math.round(amount / 1_000_000 * 1000) / 1000);
-}
 
 type InspectOpen = (event: MouseEvent, bind: AttrBind | null, value?: string) => void;
 
@@ -197,7 +154,7 @@ function Src({ bind, value, children }: { bind: AttrBind | null | undefined; val
   const open = useContext(InspectContext);
   if (!bind) return <>{children}</>;
   return (
-    <span className="attr-inspectable" title={INSPECT_TITLE} onContextMenu={(event) => open(event, bind, value)}>
+    <span className="attr-inspectable" title={INSPECT_TITLE} data-attr={bind.code} onContextMenu={(event) => open(event, bind, value)}>
       {children}
     </span>
   );
@@ -218,6 +175,7 @@ function EditableValue({
         type="button"
         className={bind ? 'da-edit attr-inspectable' : 'da-edit'}
         title={bind ? INSPECT_TITLE : undefined}
+        data-attr={bind?.code}
         onClick={() => setEditing(true)}
         onContextMenu={bind ? (event) => open(event, bind, display || value) : undefined}
         aria-label={`Edit ${label}`}
@@ -281,25 +239,17 @@ function Status({ status, outstanding }: { status?: string | null; outstanding?:
 }
 
 function Chart({
-  labels, series, max, unit = '', skip = 1,
+  labels, series, max, unit = '', label,
 }: {
   labels: string[];
   series: Array<{ name: string; color: string; values: Array<number | null>; kind: 'bar' | 'line'; dash?: boolean }>;
   max?: number;
   unit?: string;
-  skip?: number;
+  /** What the chart shows, for screen readers. */
+  label: string;
 }) {
-  const width = 960;
-  const height = 200;
-  const left = 56;
-  const bottom = 28;
-  const top = 12;
-  const right = 12;
   const peak = max ?? Math.max(1, ...series.flatMap((item) => item.values.filter((value): value is number => value != null))) * 1.12;
-  const y = (value: number) => top + (height - top - bottom) * (1 - value / peak);
-  const slot = labels.length ? (width - left - right) / labels.length : 0;
   const bars = series.filter((item) => item.kind === 'bar');
-  const barWidth = Math.min(28, slot * 0.7 / Math.max(bars.length, 1));
   return (
     <div>
       <div className="fs-legend">
@@ -307,41 +257,64 @@ function Chart({
           <span key={item.name}><i style={{ background: item.color }} />{item.name}</span>
         ))}
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" className="fs-chart">
-        {[0, 1, 2, 3, 4].map((step) => {
-          const value = peak * step / 4;
+      {/* Drawn in pixels at the size it is shown (docs/CHARTS.md): a wider panel spaces the points out, never the type. */}
+      <ChartFrame className="fs-chart" label={label}>
+        {({ width, height }) => {
+          const left = 52;
+          const bottom = 26;
+          const top = 10;
+          const right = 12;
+          const y = (value: number) => top + (height - top - bottom) * (1 - value / peak);
+          const slot = labels.length ? (width - left - right) / labels.length : 0;
+          const stride = labelStride(slot);
+          // Keep the newest label: count the stride back from the last category.
+          const showLabel = (index: number) => (labels.length - 1 - index) % stride === 0;
+          const barWidth = Math.min(28, slot * 0.7 / Math.max(bars.length, 1));
           return (
-            <g key={step}>
-              <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" />
-              <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="13" fill="var(--ink-3)">{Math.round(value)}{unit}</text>
-            </g>
+            <>
+              {[0, 1, 2, 3, 4].map((step) => {
+                const value = peak * step / 4;
+                return (
+                  <g key={step}>
+                    <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="var(--line)" />
+                    <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="12" fill="var(--ink-3)">{Math.round(value)}{unit}</text>
+                  </g>
+                );
+              })}
+              {labels.map((text, index) => showLabel(index) ? (
+                <text key={text} x={left + slot * (index + 0.5)} y={height - 6} textAnchor="middle" fontSize="12" fill="var(--ink-3)">{text}</text>
+              ) : null)}
+              {bars.map((item, seriesIndex) => item.values.map((value, index) => {
+                if (value == null) return null;
+                const x = left + slot * (index + 0.5) - (barWidth * bars.length) / 2 + seriesIndex * barWidth;
+                return <rect key={`${item.name}-${index}`} x={x} y={y(value)} width={Math.max(1, barWidth - 2)} height={Math.max(0, y(0) - y(value))} rx={2} fill={item.color} />;
+              }))}
+              {series.filter((item) => item.kind === 'line').map((item) => (
+                <polyline
+                  key={item.name}
+                  fill="none"
+                  stroke={item.color}
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                  strokeDasharray={item.dash ? '5 4' : undefined}
+                  points={item.values.map((value, index) => (value == null ? '' : `${left + slot * (index + 0.5)},${y(value)}`)).filter(Boolean).join(' ')}
+                />
+              ))}
+            </>
           );
-        })}
-        {labels.map((label, index) => index % skip === 0 ? (
-          <text key={label} x={left + slot * (index + 0.5)} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--ink-3)">{label}</text>
-        ) : null)}
-        {bars.map((item, seriesIndex) => item.values.map((value, index) => {
-          if (value == null) return null;
-          const x = left + slot * (index + 0.5) - (barWidth * bars.length) / 2 + seriesIndex * barWidth;
-          return <rect key={`${item.name}-${index}`} x={x} y={y(value)} width={barWidth - 2} height={Math.max(0, y(0) - y(value))} rx={2} fill={item.color} />;
-        }))}
-        {series.filter((item) => item.kind === 'line').map((item) => (
-          <polyline
-            key={item.name}
-            fill="none"
-            stroke={item.color}
-            strokeWidth="2.4"
-            strokeDasharray={item.dash ? '5 4' : undefined}
-            points={item.values.map((value, index) => (value == null ? '' : `${left + slot * (index + 0.5)},${y(value)}`)).filter(Boolean).join(' ')}
-          />
-        ))}
-      </svg>
+        }}
+      </ChartFrame>
     </div>
   );
 }
 
-/** label, value, note, tone, and the attribute the value is read from. */
-type Tile = [string, string, string, string?, (AttrBind | null)?];
+/** label, value, note, tone, and where the value comes from: an attribute, or how it is worked out. */
+type Tile = [string, string, string, string?, (AttrBind | How | null)?];
+
+/** A figure worked out from others: right-click opens how, with the records behind it. */
+function Calc({ name, how, children }: { name: string; how: () => Derivation; children: ReactNode }) {
+  return <Derived name={name} how={how}>{children}</Derived>;
+}
 
 function Tiles({ items }: { items: Tile[] }) {
   return (
@@ -349,7 +322,7 @@ function Tiles({ items }: { items: Tile[] }) {
       {items.map(([label, value, note, tone, bind]) => (
         <div className="fs-tile" key={label}>
           <span>{label}</span>
-          <b><Src bind={bind} value={value}>{value}</Src></b>
+          <b>{typeof bind === 'function' ? <Calc name={label} how={bind}>{value}</Calc> : <Src bind={bind} value={value}>{value}</Src>}</b>
           <small className={tone || ''}>{note}</small>
         </div>
       ))}
@@ -357,205 +330,20 @@ function Tiles({ items }: { items: Tile[] }) {
   );
 }
 
-const cap = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
-
 /**
- * What each tab tells the assistant, built from the one load that feeds every tab.
- * The assistant sees all of them at once, whichever tab is open. Amounts are in dollars.
+ * The fund page. `rules` is the fund's surface resolution when the route has already read it
+ * (to decide whether the fund is handed to another surface), so it is not read twice.
  */
-function exposureStory(bar: Bar) {
-  return {
-    label: bar.label,
-    amount: bar.amount,
-    sharePct: bar.sharePct,
-    limitPct: bar.limitPct,
-    status: bar.status,
-    ruleCode: bar.ruleCode,
-  };
-}
-
-/** The name, purpose and reading notes of each tab, published whether or not the fund has loaded. */
-const FUND_TAB_INFO = {
-  nav: {
-    label: 'NAV',
-    purpose: 'What the fund is worth at the reporting date: NAV, how it rolls forward and what it is made of.',
-    howToRead: 'Amounts are in dollars from the administrator. navChart is quarter-end NAV. rollforward is the administrator\'s NAV roll-forward. composition lists the lines behind the NAV.',
-  },
-  pacing: {
-    label: 'Capital pacing',
-    purpose: 'Whether capital is being called on plan: called to date against the deployment plan, and the call needed to reach the target by the end of the investment period.',
-    howToRead: 'behindPts above zero means behind plan. requiredCallPerQuarter is what must be called each quarter to hit the target; compare it with the trailing four-quarter average.',
-  },
-  activity: {
-    label: 'Capital activity',
-    purpose: 'Capital calls and distributions: totals to date, the next projected call and each call or distribution.',
-    howToRead: 'status is funded, paid, scheduled or projected. outstanding is what is still to be received on a call.',
-  },
-  review: {
-    label: 'NAV statement review',
-    purpose: 'Whether the administrator\'s NAV statements agree with our own calculation, line by line, and what must be resolved before the NAV is certified.',
-    howToRead: 'variance is the difference between the administrator\'s figure and our own calculation (shadow). A line outside the tolerance is flagged. reviewOpen counts the flagged lines not yet resolved. certified means the NAV is signed off.',
-  },
-  returns: {
-    label: 'Returns',
-    purpose: 'How the fund has performed: gross to net IRR, TVPI, DPI and RVPI, and the return on each position against cost.',
-    howToRead: 'IRRs are since inception. netIrr is after fees, expenses and the carry accrual. TVPI = (NAV + distributions) / paid-in; DPI = distributions / paid-in; RVPI = NAV / paid-in.',
-  },
-  liquidity: {
-    label: 'Liquidity',
-    purpose: 'Whether the fund can meet its obligations: cash, facility availability, unfunded commitments both ways and a four-quarter cash forecast.',
-    howToRead: 'liquidityCoverage = (cash + facility availability) / unfunded borrower commitments, to be compared with liquidityMin. forecast rows are by quarter.',
-  },
-  investors: {
-    label: 'Investors',
-    purpose: 'Who has invested in the fund: each investor\'s commitment, called and unfunded capital, distributions and NAV share.',
-    howToRead: 'NAV is allocated to investors pro rata to commitments. pastDue is called capital not yet received.',
-  },
-  exposure: {
-    label: 'Exposure',
-    purpose: 'How concentrated the investments are by strategy, sector and issuer, against their limits, and the active positions behind them.',
-    howToRead: 'sharePct is the share of investments at fair value. limitPct is the hard limit from the compliance rule for that strategy, sector, or issuer (ruleCode). status is OVER above the hard limit and NEAR above the warning.',
-  },
-  accounts: {
-    label: 'Capital accounts',
-    purpose: 'Each investor\'s capital account in a closed-end fund: commitment, called, unfunded, distributions and NAV.',
-  },
-  filings: {
-    label: 'Shareholder filings',
-    purpose: 'The statements that go into a public BDC\'s shareholder report, and whether the NAV behind them is certified.',
-  },
-} satisfies Record<string, Omit<TabPayload, 'data'>>;
-
-/** Tabs shown only for one fund structure. */
-const STRUCTURE_TABS: Partial<Record<keyof typeof FUND_TAB_INFO, string>> = { accounts: 'CLOSED_END', filings: 'PUBLIC_BDC' };
-
-/**
- * Every tab with data: null, for while the fund is still loading. A structure tab
- * is listed only when the structure is already known from the surface rules.
- */
-function pendingFundTabs(structure: string): Record<string, TabPayload> {
-  return Object.fromEntries(Object.entries(FUND_TAB_INFO)
-    .filter(([key]) => {
-      const only = STRUCTURE_TABS[key as keyof typeof FUND_TAB_INFO];
-      return !only || only === structure;
-    })
-    .map(([key, tab]) => [key, { ...tab, data: null }]));
-}
-
-function fundTabs(fund: Surface, structure: string): Record<string, TabPayload> {
-  const navPer100 = fund.commitments ? (fund.nav / fund.commitments) * 100 : null;
-  const line = (row: Line) => ({ label: row.label, administrator: row.administrator, shadow: row.shadow, variance: row.variance, variancePct: row.variancePct, status: row.status });
-  return {
-    nav: {
-      ...FUND_TAB_INFO.nav,
-      data: {
-        fund: fund.fundName, reportingDate: fund.reportingDate, nav: fund.nav, navPer100Committed: navPer100,
-        investmentsFairValue: fund.investmentsFairValue, activePositions: fund.activePositions,
-        facilityDrawn: fund.facility?.drawn ?? 0,
-        navChart: fund.navChart,
-        rollforward: fund.rollforward.map((row) => ({ label: row.label, role: row.role, amount: row.administrator })),
-        composition: fund.composition.map((row) => ({ label: row.label, amount: row.administrator })),
-      },
-    },
-    pacing: {
-      ...FUND_TAB_INFO.pacing,
-      data: {
-        pacing: fund.pacing, called: fund.called, commitments: fund.commitments, targetCalledPct: fund.targetCalledPct,
-        investmentPeriodEnd: fund.investmentPeriodEnd, monthsRemaining: fund.monthsRemaining,
-        chart: fund.pacingChart,
-        plans: fund.plans,
-      },
-    },
-    activity: {
-      ...FUND_TAB_INFO.activity,
-      data: {
-        called: fund.called, distributed: fund.distributed, netPaidIn: fund.netPaidIn, nextCall: fund.nextCall,
-        chart: fund.activityChart,
-        activities: cap(fund.activities, 60).map((item) => ({ date: item.date, label: item.label, kind: item.kind, amount: item.amount, status: item.statusLabel, outstanding: item.outstanding, pctOfCommitments: item.pctOfCommitments })),
-      },
-    },
-    review: {
-      ...FUND_TAB_INFO.review,
-      data: {
-        period: fund.periodLabel, certified: fund.certified, tolerancePct: fund.tolerancePct,
-        flagged: fund.reviewFlagged, open: fund.reviewOpen,
-        statements: fund.statements.map((statement) => ({ title: statement.title, period: statement.period, comparable: statement.comparable, lines: cap(statement.rows, 80).map(line) })),
-        marks: cap(fund.marks, 60),
-      },
-    },
-    returns: {
-      ...FUND_TAB_INFO.returns,
-      data: {
-        grossIrr: fund.grossIrr, netIrr: fund.netIrr, feeDrag: fund.feeDrag, expenseDrag: fund.expenseDrag, carryDrag: fund.carryDrag,
-        tvpi: fund.tvpi, dpi: fund.dpi, rvpi: fund.rvpi,
-        positions: cap(fund.positions, 80).map((position) => ({ name: position.name, strategy: position.strategy, sector: position.sector, cost: position.cost, fairValue: position.fairValue, income: position.income, realized: position.realized, gain: position.gain, moic: position.moic, grossIrr: position.grossIrr, active: position.active })),
-      },
-    },
-    liquidity: {
-      ...FUND_TAB_INFO.liquidity,
-      data: {
-        cash: fund.cash, facilityAvailability: fund.facilityAvailability, availableLiquidity: fund.availableLiquidity,
-        callableInvestorCommitments: fund.unfunded, unfundedBorrowerCommitments: fund.unfundedBorrower,
-        liquidityCoverage: fund.liquidityCoverage, liquidityMin: fund.liquidityMin,
-        facility: fund.facility,
-        forecast: { quarters: fund.forecastLabels, rows: fund.forecastRows.map((row) => ({ label: row.label, amounts: row.cells.map((cell) => cell.amount) })) },
-      },
-    },
-    investors: {
-      ...FUND_TAB_INFO.investors,
-      data: {
-        investorCount: fund.investorCount, commitments: fund.commitments, commitmentsClosed: fund.commitmentsClosed,
-        largestInvestor: fund.largestInvestor, pastDue: fund.pastDue,
-        byType: fund.investorTypes,
-        investors: cap(fund.investors, 120).map((item) => ({ name: item.name, type: item.typeLabel, commitment: item.commitment, sharePct: item.sharePct, called: item.called, unfunded: item.unfunded, distributions: item.distributions, nav: item.nav, status: item.status, pastDue: item.pastDue })),
-      },
-    },
-    exposure: {
-      ...FUND_TAB_INFO.exposure,
-      data: {
-        activePositions: fund.activePositions, sectors: fund.sectorCount, floatingRatePct: fund.floatingRatePct,
-        weightedLeverage: fund.weightedLeverage, weightedMark: fund.weightedMark, marksBelow97: fund.marksBelow,
-        byStrategy: fund.exposure.strategy.map(exposureStory), bySector: fund.exposure.sector.map(exposureStory), byIssuer: fund.exposure.issuer.map(exposureStory),
-        positions: cap(fund.positions.filter((position) => position.active), 80).map((position) => ({ name: position.name, sector: position.sector, issuer: position.issuer, fairValue: position.fairValue, coupon: position.coupon, leverage: position.leverage, floating: position.floating, mark: position.mark })),
-      },
-    },
-    ...(structure === 'CLOSED_END' ? {
-      accounts: {
-        ...FUND_TAB_INFO.accounts,
-        data: {
-          commitments: fund.commitments, called: fund.called, unfunded: fund.unfunded, distributions: fund.distributed,
-          accounts: cap(fund.investors, 120).map((item) => ({ name: item.name, commitment: item.commitment, called: item.called, unfunded: item.unfunded, distributions: item.distributions, nav: item.nav })),
-        },
-      },
-    } : {}),
-    ...(structure === 'PUBLIC_BDC' ? {
-      filings: {
-        ...FUND_TAB_INFO.filings,
-        data: {
-          nav: fund.nav, navPer100Committed: navPer100, period: fund.periodLabel, certified: fund.certified,
-          filings: fund.statements.map((statement) => ({ title: statement.title, period: statement.period, status: fund.certified ? 'Certified' : 'Open' })),
-        },
-      },
-    } : {}),
-  };
-}
-
-export function FundSurface({ fundId }: { fundId: string }) {
+export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rules?: ReturnType<typeof useLiveSurface> }) {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
-  const [surface, setSurface] = useState<Surface | null>(null);
+  const [surface, setSurface] = useState<FundSurfaceData | null>(null);
   const [tab, setTab] = useState<TabKey>('nav');
-  const [structureOverride, setStructureOverride] = useState<FundStructure | null>(null);
-  const baselineRules = useLiveSurface('FUND_SURFACE', fundId);
-  const storedStructure = baselineRules.resolution?.facts.find((fact) => fact.key === 'FUND_STRUCTURE')?.value || '';
-  const effectiveStructure = structureOverride || storedStructure || (surface?.fundName ? defaultStructure(surface.fundName) : '');
-  const structureOverlay = Boolean(effectiveStructure && effectiveStructure !== storedStructure);
-  const ruled = useLiveSurface(
-    'FUND_SURFACE',
-    fundId,
-    structureOverlay ? { FUND_STRUCTURE: effectiveStructure } : null,
-  );
-  const livePages = structureOverlay ? ruled.pages : baselineRules.pages;
+  // An empty surface code reads nothing: the route's resolution is used instead.
+  const ownRules = useLiveSurface(routeRules ? '' : 'FUND_SURFACE', fundId);
+  const rules = routeRules ?? ownRules;
+  const structure = rules.resolution?.facts.find((fact) => fact.key === 'FUND_STRUCTURE')?.value || '';
+  const livePages = rules.pages;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -566,7 +354,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
   const load = useCallback(async () => {
     const request = latest.begin();
     setLoading(true);
-    const result = await graphqlQuery<{ fundSurface: Surface }>(QUERY, { fundId, asOfDate, knowledgeDate }, 'network-only', request.signal);
+    const result = await graphqlQuery<{ fundSurface: FundSurfaceData }>(QUERY, { fundId, asOfDate, knowledgeDate }, 'network-only', request.signal);
     if (!request.current(result)) return;
     const data = result.data?.fundSurface;
     if (result.error || !data) {
@@ -578,8 +366,6 @@ export function FundSurface({ fundId }: { fundId: string }) {
     setError(data.errors?.[0]?.message || null);
     setLoading(false);
   }, [latest, asOfDate, fundId, knowledgeDate]);
-
-  useEffect(() => { setStructureOverride(null); }, [fundId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -625,7 +411,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
 
   const save = (id: string, code: string, value: string) => write([{ id, code, value }]);
   const saveMoney = (id: string, code: string) => (value: string) => save(id, code, value);
-  const saveLimit = async (bar: Bar, value: string) => {
+  const saveLimit = async (bar: FundBar, value: string) => {
     if (!surface || !bar.ruleId || !bar.key || bar.key === '—') return;
     const hard = Number(value);
     if (!Number.isFinite(hard) || hard <= 0) {
@@ -671,7 +457,12 @@ export function FundSurface({ fundId }: { fundId: string }) {
       ]
     : [{ label: 'Fund surface' }]);
 
-  usePublishTabs(surface ? fundTabs(surface, effectiveStructure) : pendingFundTabs(effectiveStructure));
+  // Built from the loaded surface only, so typing in the search box does not rebuild every tab.
+  const publishedTabs = useMemo(() => {
+    const openPanels = new Set(livePages.map((page) => mountedPanel(page, FUND_PANEL_KEYS)).filter((key): key is string => Boolean(key)));
+    return surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels);
+  }, [surface, livePages]);
+  usePublishTabs(publishedTabs);
 
   if (loading && !surface) return <div className="xp-empty">Loading fund…</div>;
   if (!surface) return <div className="xp-error">{error || 'Fund not found'}</div>;
@@ -683,11 +474,27 @@ export function FundSurface({ fundId }: { fundId: string }) {
   const ofStatement = (code: string, name: string) => on(fund.statementId, 'NAV_STATEMENT', code, name, fund.periodLabel ? `NAV statement ${fund.periodLabel}` : 'NAV statement');
   const ofFacility = (code: string, name: string) => on(fund.facility?.id, 'CREDIT_FACILITY', code, name, `${fund.fundName} facility`);
   const resolved = fund.reviewFlagged - fund.reviewOpen;
+  const how = fundHow(fund);
   const behind = (fund.pacing.behindPts || 0) > 0.05;
   const investors = fund.investors.filter((item) => {
     const haystack = `${item.name} ${item.typeLabel}`.toLowerCase();
     return !query || haystack.includes(query.toLowerCase());
   });
+  const accounts = accountTotals(fund);
+  const listed = investors.reduce((sum, item) => ({
+    commitment: sum.commitment + item.commitment,
+    called: sum.called + item.called,
+    unfunded: sum.unfunded + item.unfunded,
+    distributions: sum.distributions + item.distributions,
+    nav: sum.nav + item.nav,
+  }), { commitment: 0, called: 0, unfunded: 0, distributions: 0, nav: 0 });
+  /** A capital figure of one investor: bound to its statement when one is on file, in italics when it is an estimate. */
+  const capital = (investor: FundSurfaceData['investors'][number], code: string, name: string, amount: number, field: 'called' | 'unfunded' | 'distributions' | 'nav') => (investor.source === 'STATEMENT'
+    ? <Src bind={on(investor.statementId, 'CAPITAL_ACCOUNT', code, name, `${investor.name} statement`)} value={paren(amount)}>{paren(amount)}</Src>
+    : <span style={{ fontStyle: 'italic' }}><Calc name={`${investor.name} ${name.toLowerCase()} (estimated)`} how={how.estimatedCapital(investor, field)}>{paren(amount)}</Calc></span>);
+  const accountsNote = accounts.accountsFromStatements === 0
+    ? 'No capital account statement is on file, so each account is the investor\u2019s commitment share of the fund\u2019s calls, distributions and NAV.'
+    : `${accounts.accountsFromStatements} of ${fund.investors.length} accounts are read from the investor\u2019s latest capital account statement${accounts.latestStatementDate ? `, to ${when(accounts.latestStatementDate)}` : ''}.${accounts.accountsEstimated ? ` The other ${accounts.accountsEstimated}, in italics, ${accounts.accountsEstimated === 1 ? 'is' : 'are'} the commitment share of the fund.` : ''}`;
   const exposure = fund.exposure[group];
   const totals = fund.positions.reduce((sum, position) => ({
     cost: sum.cost + position.cost,
@@ -705,7 +512,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Investment period</span>
-          <h1><Link href={`${domainHref('FUND')}/${fund.fundId}`}>{fund.fundName}</Link></h1>
+          <h1><Link href={recordViewHref('FUND', fund.fundId)}>{fund.fundName}</Link></h1>
           <p>
             <Src bind={ofFund('FUND_STRATEGY', 'Strategy')} value={fund.strategyLabel}>
               <select aria-label="Strategy" value={fund.strategyCode} onChange={(event) => { void save(fund.fundId, 'FUND_STRATEGY', event.target.value); }}>
@@ -713,15 +520,21 @@ export function FundSurface({ fundId }: { fundId: string }) {
               </select>
             </Src>
             {'. '}
-            <select
-              aria-label="Fund structure"
-              title="This value is a fact. The saved surface rules decide which tabs it opens."
-              value={structureOverride || storedStructure || defaultStructure(fund.fundName)}
-              onChange={(event) => setStructureOverride(event.target.value as FundStructure)}
-            >
-              <option value="CLOSED_END">Closed-end</option>
-              <option value="PUBLIC_BDC">Public BDC</option>
-            </select>
+            <Src bind={ofFund('FUND_STRUCTURE', 'Fund Structure')} value={STRUCTURES.find(([code]) => code === structure)?.[1] || structure}>
+              <select
+                aria-label="Fund structure"
+                title="Saved on the fund. The surface rules decide which tabs it opens."
+                value={structure}
+                disabled={!rules.resolution}
+                onChange={(event) => {
+                  void save(fund.fundId, 'FUND_STRUCTURE', event.target.value).then(rules.reload);
+                }}
+              >
+                {!structure && <option value="" disabled>{rules.resolution ? 'Structure not set' : 'Loading structure…'}</option>}
+                {structure && !STRUCTURES.some(([code]) => code === structure) && <option value={structure}>{structure}</option>}
+                {STRUCTURES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </Src>
             {', '}
             <EditableValue label="Vintage" kind="text" bind={ofFund('FUND_VINTAGE', 'Vintage')} value={fund.vintage} display={fund.vintage || '—'} onSave={(value) => save(fund.fundId, 'FUND_VINTAGE', value)} />
             {' vintage. Reporting as of '}
@@ -734,15 +547,15 @@ export function FundSurface({ fundId }: { fundId: string }) {
             <span>Commitments</span>
             <strong><MoneyEdit amount={fund.commitments} format="dollars" label="Commitments" bind={ofFund('FUND_TOTAL_COMMITMENTS', 'Total Commitments')} onSave={saveMoney(fund.fundId, 'FUND_TOTAL_COMMITMENTS')} /></strong>
           </div>
-          <div className="da-fact"><span>Called</span><strong>{pct(fund.pacing.calledPct, 0)} ({dollars(fund.called)})</strong></div>
-          <div className="da-fact"><span>Unfunded</span><strong>{dollars(fund.unfunded)}</strong></div>
-          <div className="da-fact"><span>Net IRR</span><strong>{pct(fund.netIrr)}</strong></div>
-          <div className="da-fact"><span>TVPI / DPI</span><strong>{multiple(fund.tvpi)} / {multiple(fund.dpi)}</strong></div>
-          <div className="da-fact"><span>Facility availability</span><strong>{dollars(fund.facilityAvailability)}</strong></div>
-          <div className="da-fact"><span>Available liquidity</span><strong>{dollars(fund.availableLiquidity)}</strong></div>
+          <div className="da-fact"><span>Called</span><strong><Calc name="Called, share of commitments" how={how.calledPct}>{pct(fund.pacing.calledPct, 0)}</Calc> (<Calc name="Called to date" how={how.called}>{dollars(fund.called)}</Calc>)</strong></div>
+          <div className="da-fact"><span>Unfunded</span><strong><Calc name="Unfunded" how={how.unfunded}>{dollars(fund.unfunded)}</Calc></strong></div>
+          <div className="da-fact"><span>Net IRR</span><strong><Calc name="Net IRR" how={how.netIrr}>{pct(fund.netIrr)}</Calc></strong></div>
+          <div className="da-fact"><span>TVPI / DPI</span><strong><Calc name="TVPI" how={how.tvpi}>{multiple(fund.tvpi)}</Calc> / <Calc name="DPI" how={how.dpi}>{multiple(fund.dpi)}</Calc></strong></div>
+          <div className="da-fact"><span>Facility availability</span><strong><Calc name="Facility availability" how={how.facilityAvailability}>{dollars(fund.facilityAvailability)}</Calc></strong></div>
+          <div className="da-fact"><span>Available liquidity</span><strong><Calc name="Available liquidity" how={how.availableLiquidity}>{dollars(fund.availableLiquidity)}</Calc></strong></div>
         </div>
         <div className="da-holdbox">
-          <div className="da-holdtop"><span>NAV statement review</span><b>{resolved} of {fund.reviewFlagged}</b></div>
+          <div className="da-holdtop"><span>NAV statement review</span><b><Calc name="NAV statement review" how={how.reviewProgress}>{resolved} of {fund.reviewFlagged}</Calc></b></div>
           <div className="da-bar"><i style={{ width: `${fund.reviewFlagged ? (resolved / fund.reviewFlagged) * 100 : 100}%` }} /></div>
           <p className={fund.reviewOpen && !fund.certified ? 'fs-warn' : ''}>
             {fund.certified
@@ -784,7 +597,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
               onClick={() => { if (key) choose(key as TabKey); }}
             >
               {page.slotName}
-              {key === 'review' && fund.reviewOpen > 0 && !fund.certified && <span className="fs-tbadge">{fund.reviewOpen}</span>}
+              {key === 'review' && fund.reviewOpen > 0 && !fund.certified && <span className="fs-tbadge"><Calc name="Open review items" how={how.reviewOpen}>{fund.reviewOpen}</Calc></span>}
             </button>
           );
         })}
@@ -794,19 +607,19 @@ export function FundSurface({ fundId }: { fundId: string }) {
         <>
           <Tiles items={[
             ['NAV', dollars(fund.nav), `Administrator, ${when(fund.reportingDate)}`, '', ofFund('NAV', 'NAV')],
-            ['Investments at fair value', dollars(fund.investmentsFairValue), `${fund.activePositions} active positions`],
+            ['Investments at fair value', dollars(fund.investmentsFairValue), `${fund.activePositions} active positions`, '', how.investmentsFairValue],
             ['Credit facility', dollars(fund.facility?.drawn || 0), fund.nav ? `${pct((fund.facility?.drawn || 0) / fund.nav * 100, 0)} of NAV` : '—', '', ofFacility('FACILITY_DRAWN', 'Drawn')],
-            ['NAV per $100 committed', fund.commitments ? `$${((fund.nav / fund.commitments) * 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—', 'Net of fees and leverage'],
+            ['NAV per $100 committed', per100(fund.nav, fund.commitments), 'Net of fees and leverage', '', how.navPer100],
           ]} />
           <div className="fs-main">
             <section>
               <div className="da-sechead"><h2>NAV by quarter</h2><p>Quarter-end NAV, $M.</p></div>
               <div className="fs-panel">
-                <Chart labels={fund.navChart.labels} series={[{ name: 'NAV', color: '#0B5D73', kind: 'bar', values: fund.navChart.values.map((value) => (value == null ? null : value / 1e6)) }]} />
+                <Chart label="NAV by quarter" labels={fund.navChart.labels} series={[{ name: 'NAV', color: '#0B5D73', kind: 'bar', values: fund.navChart.values.map((value) => (value == null ? null : value / 1e6)) }]} />
               </div>
             </section>
             <section>
-              <div className="da-sechead"><h2>Q3 roll-forward</h2></div>
+              <div className="da-sechead"><h2>{fund.periodLabel ? `${fund.periodLabel} roll-forward` : 'Roll-forward'}</h2></div>
               <div className="da-gridwrap">
                 <table className="da-grid">
                   <thead><tr><th>Item</th><th className="num">$M</th></tr></thead>
@@ -832,10 +645,10 @@ export function FundSurface({ fundId }: { fundId: string }) {
                     <tr key={line.id}>
                       <td>{line.label}</td>
                       <td className={`num ${line.signed != null && line.signed < 0 ? 'fs-neg' : ''}`}><Src bind={ofStatement(line.id, line.label)} value={paren(line.signed)}>{paren(line.signed)}</Src></td>
-                      <td className="num">{fund.nav && line.signed != null ? pct(line.signed / fund.nav * 100) : '—'}</td>
+                      <td className="num">{fund.nav && line.signed != null ? <Calc name={`${line.label}, share of NAV`} how={how.compositionShare(line)}>{pct(line.signed / fund.nav * 100)}</Calc> : '—'}</td>
                     </tr>
                   ))}
-                  <tr className="par"><td>Net asset value</td><td className="num"><Src bind={ofFund('NAV', 'NAV')} value={paren(fund.nav)}>{paren(fund.nav)}</Src></td><td className="num">100.0%</td></tr>
+                  <tr className="par"><td>Net asset value</td><td className="num"><Src bind={ofFund('NAV', 'NAV')} value={paren(fund.nav)}>{paren(fund.nav)}</Src></td><td className="num"><Calc name="Net asset value, share of NAV" how={how.navWhole}>100.0%</Calc></td></tr>
                 </tbody>
               </table>
             </div>
@@ -846,18 +659,18 @@ export function FundSurface({ fundId }: { fundId: string }) {
       {tab === 'pacing' && (
         <>
           <Tiles items={[
-            ['Called to date', pct(fund.pacing.calledPct), `${dollars(fund.called)} of ${dollars(fund.commitments)}`],
-            ['Plan at ' + (fund.pacing.planLabel || 'quarter'), pct(fund.pacing.planPct), behind ? `Behind plan by ${points(fund.pacing.behindPts)} (${dollars(fund.pacing.behindAmount)})` : 'On plan', behind ? 'fs-warn' : ''],
-            ['Required call per quarter', dollars(fund.pacing.requiredCall), `To reach ${pct(fund.targetCalledPct, 0)} by ${monthYear(fund.investmentPeriodEnd)}; trailing 4Q average ${dollars(fund.pacing.trailingCall)}`, (fund.pacing.requiredCall || 0) > (fund.pacing.trailingCall || 0) ? 'fs-warn' : ''],
-            ['Investment period ends', monthYear(fund.investmentPeriodEnd), fund.monthsRemaining != null ? `${fund.monthsRemaining} months remaining` : '', '', ofFund('FUND_INVESTMENT_PERIOD_END', 'Investment Period End')],
+            ['Called to date', pct(fund.pacing.calledPct), `${dollars(fund.called)} of ${dollars(fund.commitments)}`, '', how.calledPct],
+            ['Plan at ' + (fund.pacing.planLabel || 'quarter'), pct(fund.pacing.planPct), behind ? `Behind plan by ${points(fund.pacing.behindPts)} (${dollars(fund.pacing.behindAmount)})` : 'On plan', behind ? 'fs-warn' : '', how.behind],
+            ['Required call per quarter', dollars(fund.pacing.requiredCall), `To reach ${pct(fund.targetCalledPct, 0)} by ${monthYear(fund.investmentPeriodEnd)}; trailing 4Q average ${dollars(fund.pacing.trailingCall)}`, (fund.pacing.requiredCall || 0) > (fund.pacing.trailingCall || 0) ? 'fs-warn' : '', how.requiredCall],
+            ['Investment period ends', monthYear(fund.investmentPeriodEnd), fund.monthsRemaining != null ? `${count(fund.monthsRemaining)} months remaining` : '', '', ofFund('FUND_INVESTMENT_PERIOD_END', 'Investment Period End')],
           ]} />
           <section>
             <div className="da-sechead"><h2>Capital called as a share of commitments</h2><p>Actual to date, projected from the deal pipeline, and the deployment plan.</p></div>
             <div className="fs-panel">
               <Chart
+                label="Capital called as a share of commitments"
                 max={100}
                 unit="%"
-                skip={2}
                 labels={fund.pacingChart.labels}
                 series={[
                   { name: 'Plan', color: '#58647A', kind: 'line', values: fund.pacingChart.plan },
@@ -877,11 +690,11 @@ export function FundSurface({ fundId }: { fundId: string }) {
                     <tr key={plan.id}>
                       <td>{plan.label}</td>
                       <td className="num"><MoneyEdit amount={plan.callAmount} label={`${plan.label} call`} bind={on(plan.id, 'CAPITAL_PLAN', 'PLAN_CALL_AMOUNT', 'Projected Call', plan.label)} onSave={saveMoney(plan.id, 'PLAN_CALL_AMOUNT')} /></td>
-                      <td className="num">{paren(plan.cumulative)}</td>
-                      <td className="num">{pct(plan.calledPct)}</td>
-                      <td className="num">{paren(plan.unfunded)}</td>
+                      <td className="num"><Calc name={`${plan.label} cumulative`} how={how.planCumulative(plan)}>{paren(plan.cumulative)}</Calc></td>
+                      <td className="num"><Calc name={`${plan.label} % called`} how={how.planCalledPct(plan)}>{pct(plan.calledPct)}</Calc></td>
+                      <td className="num"><Calc name={`${plan.label} unfunded`} how={how.planUnfunded(plan)}>{paren(plan.unfunded)}</Calc></td>
                       <td className="num"><EditableValue kind="number" label={`${plan.label} plan`} bind={on(plan.id, 'CAPITAL_PLAN', 'PLAN_CALLED_PCT', 'Plan Called', plan.label)} value={plan.planPct == null ? '' : String(plan.planPct)} display={pct(plan.planPct)} onSave={(value) => save(plan.id, 'PLAN_CALLED_PCT', value)} /></td>
-                      <td className={`num ${plan.versusPts != null && plan.versusPts < 0 ? 'fs-neg' : ''}`}>{points(plan.versusPts)}</td>
+                      <td className={`num ${plan.versusPts != null && plan.versusPts < 0 ? 'fs-neg' : ''}`}><Calc name={`${plan.label} versus plan`} how={how.planVersus(plan)}>{points(plan.versusPts)}</Calc></td>
                     </tr>
                   ))}
                 </tbody>
@@ -894,15 +707,16 @@ export function FundSurface({ fundId }: { fundId: string }) {
       {tab === 'activity' && (
         <>
           <Tiles items={[
-            ['Called to date', dollars(fund.called), `${pct(fund.pacing.calledPct, 0)} of commitments`],
-            ['Distributed', dollars(fund.distributed), `DPI ${multiple(fund.dpi)}`],
-            ['Net paid-in', dollars(fund.netPaidIn), 'Called less distributions'],
+            ['Called to date', dollars(fund.called), `${pct(fund.pacing.calledPct, 0)} of commitments`, '', how.called],
+            ['Distributed', dollars(fund.distributed), `DPI ${multiple(fund.dpi)}`, '', how.distributed],
+            ['Net paid-in', dollars(fund.netPaidIn), 'Called less distributions', '', how.netPaidIn],
             ['Next call (projected)', fund.nextCall ? dollars(fund.nextCall.amount) : '—', fund.nextCall?.notice || '', '', on(fund.nextCall?.id, 'CAPITAL_ACTIVITY', 'ACTIVITY_AMOUNT', 'Amount')],
           ]} />
           <section>
             <div className="da-sechead"><h2>Calls and distributions by quarter</h2><p>$M.</p></div>
             <div className="fs-panel">
               <Chart
+                label="Calls and distributions by quarter"
                 labels={fund.activityChart.labels}
                 series={[
                   { name: 'Calls', color: '#0B5D73', kind: 'bar', values: fund.activityChart.calls.map((value) => value / 1e6) },
@@ -924,7 +738,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
                       <td className={`num ${item.kind === 'DISTRIBUTION' ? 'fs-neg' : ''}`}>
                         <MoneyEdit amount={item.kind === 'DISTRIBUTION' ? -item.amount : item.amount} label="Amount" bind={on(item.id, 'CAPITAL_ACTIVITY', 'ACTIVITY_AMOUNT', 'Amount', item.label)} onSave={async (value) => save(item.id, 'ACTIVITY_AMOUNT', String(Math.abs(Number(value))))} />
                       </td>
-                      <td className="num">{pct(item.pctOfCommitments)}</td>
+                      <td className="num"><Calc name={`${item.label}, share of commitments`} how={how.activityShare(item)}>{pct(item.pctOfCommitments)}</Calc></td>
                       <td>
                         <Src bind={on(item.id, 'CAPITAL_ACTIVITY', 'ACTIVITY_STATUS', 'Status', item.label)} value={item.statusLabel}>
                           <select aria-label={`${item.label} status`} value={item.status} onChange={(event) => { void save(item.id, 'ACTIVITY_STATUS', event.target.value); }}>
@@ -970,7 +784,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
             </label>
           </div>
           {fund.statements.filter((item) => item.kind === 'BS' || item.kind === 'OPS').map((statement) => (
-            <Statement key={statement.kind} statement={statement} bindLine={ofStatement} onResolve={(code, resolved) => {
+            <Statement key={statement.kind} fundName={fund.fundName} how={how} statement={statement} bindLine={ofStatement} onResolve={(code, resolved) => {
               if (!fund.statementId) return Promise.resolve();
               const accepted = new Set(fund.statements.flatMap((item) => item.rows).filter((row) => row.status === 'RESOLVED').map((row) => row.id));
               if (resolved) accepted.delete(code);
@@ -983,7 +797,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
           ))}
           <div className="fs-two">
             {fund.statements.filter((item) => item.kind === 'CHANGES' || item.kind === 'CASH').map((statement) => (
-              <Statement key={statement.kind} statement={statement} bindLine={ofStatement} onResolve={() => Promise.resolve()} onAmount={(code, sourceCode, value) => (fund.statementId ? write([{ id: fund.statementId, code, value, sourceCode }]) : Promise.resolve())} />
+              <Statement key={statement.kind} fundName={fund.fundName} how={how} statement={statement} bindLine={ofStatement} onResolve={() => Promise.resolve()} onAmount={(code, sourceCode, value) => (fund.statementId ? write([{ id: fund.statementId, code, value, sourceCode }]) : Promise.resolve())} />
             ))}
           </div>
           <section className="fs-block">
@@ -997,9 +811,9 @@ export function FundSurface({ fundId }: { fundId: string }) {
                       <td><Link href={`${domainHref('POSITION')}/${mark.id}`}>{mark.name}</Link></td>
                       <td className="num"><EditableValue kind="number" label="Administrator mark" bind={on(mark.id, 'POSITION', 'POSITION_MARK', 'Administrator Mark', mark.name)} value={mark.mark == null ? '' : String(mark.mark)} display={mark.mark == null ? '—' : mark.mark.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} onSave={(value) => save(mark.id, 'POSITION_MARK', value)} /></td>
                       <td className="num"><EditableValue kind="number" label="Agent mark" bind={on(mark.id, 'POSITION', 'POSITION_AGENT_MARK', 'Agent Mark', mark.name)} value={mark.agent == null ? '' : String(mark.agent)} display={mark.agent == null ? '—' : mark.agent.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} onSave={(value) => save(mark.id, 'POSITION_AGENT_MARK', value)} /></td>
-                      <td className="num">{mark.difference == null ? '—' : mark.difference.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
-                      <td className={`num ${mark.impact != null && mark.impact < 0 ? 'fs-neg' : ''}`}>{paren(mark.impact)}</td>
-                      <td><Status status={mark.status} /></td>
+                      <td className="num">{mark.difference == null ? '—' : <Calc name={`${mark.name} difference`} how={how.markDifference(mark)}>{one(mark.difference)}</Calc>}</td>
+                      <td className={`num ${mark.impact != null && mark.impact < 0 ? 'fs-neg' : ''}`}>{mark.impact == null ? '—' : <Calc name={`${mark.name} value impact`} how={how.markImpact(mark)}>{paren(mark.impact)}</Calc>}</td>
+                      <td>{mark.status ? <Calc name={`${mark.name} status`} how={how.markStatus(mark)}><Status status={mark.status} /></Calc> : null}</td>
                       <td>{mark.status === 'REVIEW' || mark.status === 'RESOLVED' ? (
                         <button type="button" className="btn" onClick={() => {
                           const updates = [{ id: mark.id, code: 'POSITION_MARK_RESOLVED', value: mark.status === 'RESOLVED' ? 'false' : 'true' }];
@@ -1020,10 +834,10 @@ export function FundSurface({ fundId }: { fundId: string }) {
         <>
           <Tiles items={[
             ['Gross IRR', pct(fund.grossIrr), 'Since inception', '', ofFund('FUND_GROSS_IRR', 'Gross IRR')],
-            ['Net IRR', pct(fund.netIrr), 'After fees, expenses and carry accrual'],
-            ['TVPI', multiple(fund.tvpi), '(NAV + distributions) / paid-in'],
-            ['DPI', multiple(fund.dpi), 'Distributions / paid-in'],
-            ['RVPI', multiple(fund.rvpi), 'NAV / paid-in'],
+            ['Net IRR', pct(fund.netIrr), 'After fees, expenses and carry accrual', '', how.netIrr],
+            ['TVPI', multiple(fund.tvpi), '(NAV + distributions) / paid-in', '', how.tvpi],
+            ['DPI', multiple(fund.dpi), 'Distributions / paid-in', '', how.dpi],
+            ['RVPI', multiple(fund.rvpi), 'NAV / paid-in', '', how.rvpi],
           ]} />
           <div className="fs-main">
             <section>
@@ -1040,8 +854,8 @@ export function FundSurface({ fundId }: { fundId: string }) {
                         <td className="num"><MoneyEdit amount={position.fairValue} label="Fair value" bind={on(position.id, 'POSITION', 'MARKET_VALUE', 'Fair Value', position.name)} onSave={saveMoney(position.id, 'MARKET_VALUE')} /></td>
                         <td className="num"><MoneyEdit amount={position.income} label="Income" bind={on(position.id, 'POSITION', 'POSITION_INCOME', 'Income', position.name)} onSave={saveMoney(position.id, 'POSITION_INCOME')} /></td>
                         <td className="num">{position.realized ? <MoneyEdit amount={position.realized} label="Realized" bind={on(position.id, 'POSITION', 'POSITION_REALIZED_GAIN', 'Realized Gain', position.name)} onSave={saveMoney(position.id, 'POSITION_REALIZED_GAIN')} /> : '—'}</td>
-                        <td className={`num ${position.gain < 0 ? 'fs-neg' : ''}`}>{paren(position.gain)}</td>
-                        <td className="num">{multiple(position.moic)}</td>
+                        <td className={`num ${position.gain < 0 ? 'fs-neg' : ''}`}><Calc name={`${position.name} gain`} how={how.positionGain(position)}>{paren(position.gain)}</Calc></td>
+                        <td className="num">{position.moic == null ? '—' : <Calc name={`${position.name} MOIC`} how={how.positionMoic(position)}>{multiple(position.moic)}</Calc>}</td>
                         <td className="num"><EditableValue kind="number" label="Gross IRR" bind={on(position.id, 'POSITION', 'POSITION_GROSS_IRR', 'Gross IRR', position.name)} value={position.grossIrr == null ? '' : String(position.grossIrr)} display={pct(position.grossIrr)} onSave={(value) => save(position.id, 'POSITION_GROSS_IRR', value)} /></td>
                       </tr>
                     ))}
@@ -1049,13 +863,13 @@ export function FundSurface({ fundId }: { fundId: string }) {
                   <tfoot>
                     <tr>
                       <td>Total</td><td />
-                      <td className="num">{paren(totals.cost)}</td>
-                      <td className="num">{paren(totals.fairValue)}</td>
-                      <td className="num">{paren(totals.income)}</td>
-                      <td className="num">{paren(totals.realized)}</td>
-                      <td className="num">{paren(totals.gain)}</td>
-                      <td className="num">{totals.cost ? multiple((totals.fairValue + totals.income + totals.realized) / totals.cost) : '—'}</td>
-                      <td className="num">{pct(fund.grossIrr)}</td>
+                      <td className="num"><Calc name="Total cost" how={how.positionTotal('Cost', paren(totals.cost), 'POSITION_COST', 'Cost', (item) => item.cost)}>{paren(totals.cost)}</Calc></td>
+                      <td className="num"><Calc name="Total fair value" how={how.positionTotal('Fair value', paren(totals.fairValue), 'MARKET_VALUE', 'Fair Value', (item) => item.fairValue, true)}>{paren(totals.fairValue)}</Calc></td>
+                      <td className="num"><Calc name="Total income" how={how.positionTotal('Income', paren(totals.income), 'POSITION_INCOME', 'Income', (item) => item.income)}>{paren(totals.income)}</Calc></td>
+                      <td className="num"><Calc name="Total realized" how={how.positionTotal('Realized', paren(totals.realized), 'POSITION_REALIZED_GAIN', 'Realized Gain', (item) => item.realized)}>{paren(totals.realized)}</Calc></td>
+                      <td className="num"><Calc name="Total gain" how={how.totalGain(paren(totals.gain))}>{paren(totals.gain)}</Calc></td>
+                      <td className="num">{totals.cost ? <Calc name="Total MOIC" how={how.totalMoic(multiple((totals.fairValue + totals.income + totals.realized) / totals.cost), totals)}>{multiple((totals.fairValue + totals.income + totals.realized) / totals.cost)}</Calc> : '—'}</td>
+                      <td className="num"><Src bind={ofFund('FUND_GROSS_IRR', 'Gross IRR')} value={pct(fund.grossIrr)}>{pct(fund.grossIrr)}</Src></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1072,7 +886,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
                     <tr><td>Fund expenses</td><td className="num fs-neg"><EditableValue kind="number" label="Expense drag" bind={ofFund('FUND_EXPENSE_DRAG_PTS', 'Fund Expense Drag')} value={fund.expenseDrag == null ? '' : String(fund.expenseDrag)} display={fund.expenseDrag == null ? '—' : `(${fund.expenseDrag.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })})`} onSave={(value) => save(fund.fundId, 'FUND_EXPENSE_DRAG_PTS', value)} /></td></tr>
                     <tr><td>Carry accrual</td><td className="num fs-neg"><EditableValue kind="number" label="Carry drag" bind={ofFund('FUND_CARRY_DRAG_PTS', 'Carry Drag')} value={fund.carryDrag == null ? '' : String(fund.carryDrag)} display={fund.carryDrag == null ? '—' : `(${fund.carryDrag.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })})`} onSave={(value) => save(fund.fundId, 'FUND_CARRY_DRAG_PTS', value)} /></td></tr>
                   </tbody>
-                  <tfoot><tr><td>Net IRR</td><td className="num">{fund.netIrr == null ? '—' : fund.netIrr.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td></tr></tfoot>
+                  <tfoot><tr><td>Net IRR</td><td className="num">{fund.netIrr == null ? '—' : <Calc name="Net IRR" how={how.netIrr}>{one(fund.netIrr)}</Calc>}</td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -1084,10 +898,10 @@ export function FundSurface({ fundId }: { fundId: string }) {
         <>
           <Tiles items={[
             ['Cash', dollars(fund.cash), when(fund.reportingDate), '', ofFund('FUND_CASH_BALANCE', 'Cash on Hand')],
-            ['Facility availability', dollars(fund.facilityAvailability), 'Limited by borrowing base'],
-            ['Callable investor commitments', dollars(fund.unfunded), 'Unfunded, excluding GP'],
+            ['Facility availability', dollars(fund.facilityAvailability), 'Limited by borrowing base', '', how.facilityAvailability],
+            ['Callable investor commitments', dollars(fund.unfunded), 'Unfunded, excluding GP', '', how.unfunded],
             ['Unfunded borrower commitments', dollars(fund.unfundedBorrower), 'Delayed draw and revolvers', '', ofFund('FUND_UNFUNDED_BORROWER_COMMITMENTS', 'Unfunded Borrower Commitments')],
-            ['Liquidity coverage', multiple(fund.liquidityCoverage, 1), `Cash plus availability over borrower commitments; minimum ${multiple(fund.liquidityMin, 2)}`, (fund.liquidityCoverage || 0) < fund.liquidityMin ? 'fs-warn' : ''],
+            ['Liquidity coverage', multiple(fund.liquidityCoverage, 1), `Cash plus availability over borrower commitments; minimum ${multiple(fund.liquidityMin, 2)}`, (fund.liquidityCoverage || 0) < fund.liquidityMin ? 'fs-warn' : '', how.liquidityCoverage],
           ]} />
           <div className="fs-main">
             <section>
@@ -1105,7 +919,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
                           <td key={`${row.label}-${index}`} className={`num ${cell.amount != null && cell.amount < 0 ? 'fs-neg' : ''}`}>
                             {cell.entityId && cell.attributeCode
                               ? <MoneyEdit amount={cell.amount} label={row.label} bind={on(cell.entityId, 'CASH_FORECAST', cell.attributeCode, row.label, fund.forecastLabels[index])} onSave={saveMoney(cell.entityId, cell.attributeCode)} />
-                              : paren(cell.amount)}
+                              : cell.amount == null ? '—' : <Calc name={`${row.label}, ${fund.forecastLabels[index]}`} how={how.forecastCell(row.label, index)}>{paren(cell.amount)}</Calc>}
                           </td>
                         ))}
                       </tr>
@@ -1122,8 +936,8 @@ export function FundSurface({ fundId }: { fundId: string }) {
                     <dt>Commitment</dt><dd><MoneyEdit format="dollars" amount={fund.facility.commitment} label="Facility commitment" bind={ofFacility('FACILITY_COMMITMENT', 'Commitment')} onSave={saveMoney(fund.facility.id, 'FACILITY_COMMITMENT')} /></dd>
                     <dt>Drawn</dt><dd><MoneyEdit format="dollars" amount={fund.facility.drawn} label="Drawn" bind={ofFacility('FACILITY_DRAWN', 'Drawn')} onSave={saveMoney(fund.facility.id, 'FACILITY_DRAWN')} /></dd>
                     <dt>Borrowing base</dt><dd><MoneyEdit format="dollars" amount={fund.facility.borrowingBase} label="Borrowing base" bind={ofFacility('FACILITY_BORROWING_BASE', 'Borrowing Base')} onSave={saveMoney(fund.facility.id, 'FACILITY_BORROWING_BASE')} /></dd>
-                    <dt>Availability</dt><dd>{dollars(fund.facility.availability)}</dd>
-                    <dt>Utilization</dt><dd>{pct(fund.facility.utilization, 0)}</dd>
+                    <dt>Availability</dt><dd><Calc name="Facility availability" how={how.facilityAvailability}>{dollars(fund.facility.availability)}</Calc></dd>
+                    <dt>Utilization</dt><dd>{fund.facility.utilization == null ? '—' : <Calc name="Facility utilization" how={how.utilization}>{pct(fund.facility.utilization, 0)}</Calc>}</dd>
                     <dt>Maturity</dt><dd><EditableValue kind="date" label="Maturity" bind={ofFacility('FACILITY_MATURITY', 'Maturity')} value={fund.facility.maturity} display={monthYear(fund.facility.maturity)} onSave={(value) => save(fund.facility!.id, 'FACILITY_MATURITY', value)} /></dd>
                   </dl>
                 ) : <p className="da-note">No credit facility is linked to this fund.</p>}
@@ -1139,16 +953,16 @@ export function FundSurface({ fundId }: { fundId: string }) {
       {tab === 'investors' && (
         <>
           <Tiles items={[
-            ['Investors', String(fund.investorCount), 'Including GP and affiliates'],
+            ['Investors', count(fund.investorCount), 'Including GP and affiliates', '', how.investorCount],
             ['Commitments', dollars(fund.commitments), `Closed ${monthYear(fund.commitmentsClosed)}`, '', ofFund('FUND_TOTAL_COMMITMENTS', 'Total Commitments')],
-            ['Largest investor', pct(fund.largestInvestor?.sharePct), fund.largestInvestor?.name || '—'],
-            ['Past due', dollars(fund.pastDue?.amount || 0), fund.pastDue?.name || 'None', fund.pastDue ? 'fs-warn' : ''],
+            ['Largest investor', pct(fund.largestInvestor?.sharePct), fund.largestInvestor?.name || '—', '', how.largestInvestor],
+            ['Past due', dollars(fund.pastDue?.amount || 0), fund.pastDue?.name || 'None', fund.pastDue ? 'fs-warn' : '', how.pastDue],
           ]} />
           <section>
             <div className="da-sechead">
               <div>
                 <h2>Investor manifest</h2>
-                <p>Commitments and capital account activity. NAV is allocated pro rata to commitments.</p>
+                <p>Commitments and capital account activity. {accountsNote}</p>
               </div>
               <input type="search" value={query} placeholder="Search investor or type" aria-label="Search investors" onChange={(event) => setQuery(event.target.value)} />
             </div>
@@ -1167,11 +981,11 @@ export function FundSurface({ fundId }: { fundId: string }) {
                         </Src>
                       </td>
                       <td className="num"><MoneyEdit amount={investor.commitment} label="Commitment" bind={on(investor.id, 'INVESTOR_COMMITMENT', 'COMMITMENT_AMOUNT', 'Commitment', investor.name)} onSave={saveMoney(investor.id, 'COMMITMENT_AMOUNT')} /></td>
-                      <td className="num">{pct(investor.sharePct)}</td>
-                      <td className="num">{paren(investor.called)}</td>
-                      <td className="num">{paren(investor.unfunded)}</td>
-                      <td className="num">{paren(investor.distributions)}</td>
-                      <td className="num">{paren(investor.nav)}</td>
+                      <td className="num">{investor.sharePct == null ? '—' : <Calc name={`${investor.name}, share of fund`} how={how.investorShare(investor)}>{pct(investor.sharePct)}</Calc>}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_CONTRIBUTED_ITD', 'Contributed to Date', investor.called, 'called')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_UNFUNDED', 'Unfunded Commitment', investor.unfunded, 'unfunded')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_DISTRIBUTED_ITD', 'Distributed to Date', investor.distributions, 'distributions')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_CLOSING', 'Closing Capital', investor.nav, 'nav')}</td>
                       <td>
                         <Src bind={on(investor.id, 'INVESTOR_COMMITMENT', investor.status === 'PAST_DUE' ? 'COMMITMENT_PAST_DUE' : 'COMMITMENT_STATUS', investor.status === 'PAST_DUE' ? 'Past Due' : 'Status', investor.name)} value={investor.status === 'PAST_DUE' ? dollars(investor.pastDue) : 'Current'}>
                           {investor.status === 'PAST_DUE' ? <span className="da-st bind">Past due {dollars(investor.pastDue)}</span> : <Status status="CURRENT" />}
@@ -1183,12 +997,12 @@ export function FundSurface({ fundId }: { fundId: string }) {
                 <tfoot>
                   <tr>
                     <td>Total</td><td />
-                    <td className="num">{paren(investors.reduce((sum, item) => sum + item.commitment, 0))}</td>
-                    <td className="num">{pct(fund.commitments ? investors.reduce((sum, item) => sum + item.commitment, 0) / fund.commitments * 100 : null)}</td>
-                    <td className="num">{paren(investors.reduce((sum, item) => sum + item.called, 0))}</td>
-                    <td className="num">{paren(investors.reduce((sum, item) => sum + item.unfunded, 0))}</td>
-                    <td className="num">{paren(investors.reduce((sum, item) => sum + item.distributions, 0))}</td>
-                    <td className="num">{paren(investors.reduce((sum, item) => sum + item.nav, 0))}</td>
+                    <td className="num"><Calc name="Total commitment" how={how.commitmentTotal(paren(listed.commitment), investors)}>{paren(listed.commitment)}</Calc></td>
+                    <td className="num"><Calc name="Listed commitments, share of fund" how={how.commitmentTotalShare(pct(fund.commitments ? listed.commitment / fund.commitments * 100 : null), investors, listed.commitment)}>{pct(fund.commitments ? listed.commitment / fund.commitments * 100 : null)}</Calc></td>
+                    <td className="num"><Calc name="Total called" how={how.accountTotal('called', 'Total called', paren(listed.called), investors)}>{paren(listed.called)}</Calc></td>
+                    <td className="num"><Calc name="Total unfunded" how={how.accountTotal('unfunded', 'Total unfunded', paren(listed.unfunded), investors)}>{paren(listed.unfunded)}</Calc></td>
+                    <td className="num"><Calc name="Total distributions" how={how.accountTotal('distributions', 'Total distributions', paren(listed.distributions), investors)}>{paren(listed.distributions)}</Calc></td>
+                    <td className="num"><Calc name="Total NAV" how={how.accountTotal('nav', 'Total NAV', paren(listed.nav), investors)}>{paren(listed.nav)}</Calc></td>
                     <td />
                   </tr>
                 </tfoot>
@@ -1202,7 +1016,7 @@ export function FundSurface({ fundId }: { fundId: string }) {
                 <div className="fs-brow" key={item.label}>
                   <span>{item.label}</span>
                   <div className="fs-bar"><i style={{ width: `${Math.min(100, item.sharePct || 0)}%` }} /></div>
-                  <span>{dollars(item.amount)} · {pct(item.sharePct, 0)}</span>
+                  <span><Calc name={`${item.label} commitments`} how={how.investorType(item)}>{dollars(item.amount)} · {pct(item.sharePct, 0)}</Calc></span>
                 </div>
               ))}
             </div>
@@ -1214,27 +1028,30 @@ export function FundSurface({ fundId }: { fundId: string }) {
         <>
           <Tiles items={[
             ['Commitments', dollars(fund.commitments), `${fund.investorCount} investors`, '', ofFund('FUND_TOTAL_COMMITMENTS', 'Total Commitments')],
-            ['Called', dollars(fund.called), pct(fund.pacing.calledPct, 0)],
-            ['Unfunded', dollars(fund.unfunded), 'Remaining commitment'],
-            ['Distributions', dollars(fund.distributed), multiple(fund.dpi) + ' DPI'],
+            ['Called', dollars(accounts.called), `${pct(fund.commitments ? accounts.called / fund.commitments * 100 : null, 0)} of commitments`, '', how.accountTotal('called', 'Called', dollars(accounts.called))],
+            ['Unfunded', dollars(accounts.unfunded), 'Remaining commitment', '', how.accountTotal('unfunded', 'Unfunded', dollars(accounts.unfunded))],
+            ['Distributions', dollars(accounts.distributions), multiple(accounts.called ? accounts.distributions / accounts.called : null) + ' DPI', '', how.accountTotal('distributions', 'Distributions', dollars(accounts.distributions))],
           ]} />
           <section className="fs-block">
             <div className="da-sechead">
               <h2>Capital accounts</h2>
-              <p>Shown because this fund is closed-end. Each account is the investor’s share of commitments, calls, distributions, and NAV.</p>
+              <p>Shown because this fund is closed-end. {accountsNote}</p>
             </div>
             <div className="da-gridwrap">
               <table className="da-grid">
-                <thead><tr><th>Account</th><th className="num">Commitment ($M)</th><th className="num">Called ($M)</th><th className="num">Unfunded ($M)</th><th className="num">Distributions ($M)</th><th className="num">NAV ($M)</th></tr></thead>
+                <thead><tr><th>Account</th><th className="num">Commitment ($M)</th><th className="num">Called ($M)</th><th className="num">Unfunded ($M)</th><th className="num">Distributions ($M)</th><th className="num">NAV ($M)</th><th>Figures from</th></tr></thead>
                 <tbody>
                   {fund.investors.map((investor) => (
                     <tr key={investor.id}>
                       <td>{investor.name}</td>
                       <td className="num"><Src bind={on(investor.id, 'INVESTOR_COMMITMENT', 'COMMITMENT_AMOUNT', 'Commitment', investor.name)} value={paren(investor.commitment)}>{paren(investor.commitment)}</Src></td>
-                      <td className="num">{paren(investor.called)}</td>
-                      <td className="num">{paren(investor.unfunded)}</td>
-                      <td className="num">{paren(investor.distributions)}</td>
-                      <td className="num">{paren(investor.nav)}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_CONTRIBUTED_ITD', 'Contributed to Date', investor.called, 'called')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_UNFUNDED', 'Unfunded Commitment', investor.unfunded, 'unfunded')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_DISTRIBUTED_ITD', 'Distributed to Date', investor.distributions, 'distributions')}</td>
+                      <td className="num">{capital(investor, 'CAPACCT_CLOSING', 'Closing Capital', investor.nav, 'nav')}</td>
+                      <td>{investor.source === 'STATEMENT'
+                        ? <Link href={`${domainHref('CAPITAL_ACCOUNT')}/${investor.statementId}`}>Statement, {when(investor.statementDate)}</Link>
+                        : 'Estimated: share of the fund'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1248,9 +1065,9 @@ export function FundSurface({ fundId }: { fundId: string }) {
         <>
           <Tiles items={[
             ['NAV', dollars(fund.nav), `Reporting ${when(fund.reportingDate)}`, '', ofFund('NAV', 'NAV')],
-            ['NAV per $100 committed', fund.commitments ? `$${((fund.nav / fund.commitments) * 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—', 'Public BDC disclosure'],
+            ['NAV per $100 committed', per100(fund.nav, fund.commitments), 'Public BDC disclosure', '', how.navPer100],
             ['Period', fund.periodLabel || '—', fund.certified ? 'Certified' : 'Not certified', '', ofStatement('STATEMENT_PERIOD_LABEL', 'Period Label')],
-            ['Statements', String(fund.statements.length), 'Ready for shareholder filing'],
+            ['Statements', count(fund.statements.length), 'Ready for shareholder filing', '', how.statementCount],
           ]} />
           <section className="fs-block">
             <div className="da-sechead">
@@ -1264,12 +1081,12 @@ export function FundSurface({ fundId }: { fundId: string }) {
                   {fund.statements.map((statement) => (
                     <tr key={statement.kind}>
                       <td>{statement.title}</td>
-                      <td>{statement.period}</td>
-                      <td>{fund.certified ? 'Certified' : 'Open'}</td>
+                      <td><Src bind={ofStatement('STATEMENT_PERIOD_LABEL', 'Period Label')} value={statement.period}>{statement.period}</Src></td>
+                      <td><Calc name="Filing status" how={how.filingStatus}>{fund.certified ? 'Certified' : 'Open'}</Calc></td>
                     </tr>
                   ))}
                   {fund.statements.length === 0 && (
-                    <tr><td>Shareholder report</td><td>{when(fund.reportingDate)}</td><td>{fund.certified ? 'Certified' : 'Open'}</td></tr>
+                    <tr><td>Shareholder report</td><td><Src bind={ofFund('FUND_REPORTING_DATE', 'Reporting Date')} value={when(fund.reportingDate)}>{when(fund.reportingDate)}</Src></td><td><Calc name="Filing status" how={how.filingStatus}>{fund.certified ? 'Certified' : 'Open'}</Calc></td></tr>
                   )}
                 </tbody>
               </table>
@@ -1281,10 +1098,10 @@ export function FundSurface({ fundId }: { fundId: string }) {
       {tab === 'exposure' && (
         <>
           <Tiles items={[
-            ['Active positions', String(fund.activePositions), `Across ${fund.sectorCount} sectors`],
-            ['Floating rate', pct(fund.floatingRatePct, 0), 'Share of fair value'],
-            ['Weighted leverage', multiple(fund.weightedLeverage, 1), 'Net debt to EBITDA at close'],
-            ['Weighted mark', fund.weightedMark == null ? '—' : fund.weightedMark.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), `${fund.marksBelow} below 97`],
+            ['Active positions', count(fund.activePositions), `Across ${fund.sectorCount} sectors`, '', how.activePositions],
+            ['Floating rate', pct(fund.floatingRatePct, 0), 'Share of fair value', '', how.floatingRate],
+            ['Weighted leverage', multiple(fund.weightedLeverage, 1), 'Net debt to EBITDA at close', '', how.weightedLeverage],
+            ['Weighted mark', one(fund.weightedMark), `${fund.marksBelow} below 97`, '', how.weightedMark],
           ]} />
           <section>
             <div className="da-sechead">
@@ -1309,10 +1126,16 @@ export function FundSurface({ fundId }: { fundId: string }) {
                     {bar.limitPct != null && <b style={{ left: `${Math.min(100, (bar.limitPct / 70) * 100)}%` }} title="Limit" />}
                   </div>
                   <span>
-                    {dollars(bar.amount)} · {pct(bar.sharePct)} <Status status={bar.status} />
+                    <Calc name={`${bar.label} exposure`} how={how.barAmount(group, bar)}>{dollars(bar.amount)}</Calc>
+                    {' · '}
+                    <Calc name={`${bar.label}, share of investments`} how={how.barShare(group, bar)}>{pct(bar.sharePct)}</Calc>
+                    {' '}
+                    <Calc name={`${bar.label} status`} how={how.barStatus(group, bar)}><Status status={bar.status} /></Calc>
                     {bar.ruleId && bar.key !== '—' && (
                       <span className="fs-gap">
-                        <EditableValue kind="number" label={`${bar.label} limit`} value={bar.limitPct == null ? '' : String(bar.limitPct)} display={pct(bar.limitPct, 0)} onSave={(value) => saveLimit(bar, value)} />
+                        <Calc name={`${bar.label} limit`} how={how.barLimit(group, bar)}>
+                          <EditableValue kind="number" label={`${bar.label} limit`} value={bar.limitPct == null ? '' : String(bar.limitPct)} display={pct(bar.limitPct, 0)} onSave={(value) => saveLimit(bar, value)} />
+                        </Calc>
                       </span>
                     )}
                   </span>
@@ -1348,9 +1171,11 @@ export function FundSurface({ fundId }: { fundId: string }) {
 }
 
 function Statement({
-  statement, bindLine, onResolve, onAmount,
+  fundName, how, statement, bindLine, onResolve, onAmount,
 }: {
-  statement: Surface['statements'][number];
+  fundName: string;
+  how: ReturnType<typeof fundHow>;
+  statement: FundSurfaceData['statements'][number];
   bindLine: (code: string, name: string) => AttrBind | null;
   onResolve: (code: string, resolved: boolean) => Promise<void>;
   onAmount: (code: string, sourceCode: string, value: string) => Promise<void>;
@@ -1358,7 +1183,7 @@ function Statement({
   return (
     <article className="fs-stmt">
       <header className="fs-sth">
-        <div className="k">Halyard Senior Credit Fund II</div>
+        <div className="k">{fundName}</div>
         <h3>{statement.title}</h3>
         <div className="k">{statement.period}</div>
       </header>
@@ -1387,10 +1212,10 @@ function Statement({
                       <td className="num">
                         {row.shadow == null ? '—' : <MoneyEdit amount={row.shadow} digits={2} label={`${row.label} internal`} bind={bindLine(row.id, row.label)} onSave={(value) => onAmount(row.id, 'INTERNAL', value)} />}
                       </td>
-                      <td className={`num ${row.variance != null && row.variance < 0 ? 'fs-neg' : ''}`}>{row.variance == null || Math.abs(row.variance) <= 1 ? '—' : paren(row.variance, 2)}</td>
-                      <td className="num">{row.variancePct == null || Math.abs(row.variance || 0) <= 1 ? '—' : pct(row.variancePct, 2)}</td>
+                      <td className={`num ${row.variance != null && row.variance < 0 ? 'fs-neg' : ''}`}>{row.variance == null || Math.abs(row.variance) <= 1 ? '—' : <Derived name={`${row.label} variance`} how={how.variance(row)}>{paren(row.variance, 2)}</Derived>}</td>
+                      <td className="num">{row.variancePct == null || Math.abs(row.variance || 0) <= 1 ? '—' : <Derived name={`${row.label} variance %`} how={how.variancePct(row)}>{pct(row.variancePct, 2)}</Derived>}</td>
                       <td>
-                        <Status status={row.status} />
+                        {row.status ? <Derived name={`${row.label} status`} how={how.lineStatus(row)}><Status status={row.status} /></Derived> : null}
                         {(row.status === 'REVIEW' || row.status === 'RESOLVED') && (
                           <button type="button" className="btn fs-gap" onClick={() => { void onResolve(row.id, row.status === 'RESOLVED'); }}>
                             {row.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}

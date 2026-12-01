@@ -3,9 +3,10 @@
  * right-clicks a figure with no attribute of its own. The numbers come from the groups the
  * platform pooled; nothing is recomputed here.
  */
-import type { Derivation, BindTarget } from '../components/common';
+import type { SurfaceHost } from '@tapestrai/surface-sdk';
+import type { Derivation, BindTarget, CashFlow } from '../components/common';
 import type { Group, Metrics, Statement } from './data';
-import { ATTR } from './data';
+import { ATTR, loadLegs } from './data';
 import { fmtBps, fmtDay, fmtRate, fmtUsd, fmtX } from './format';
 import type { Ctx } from './view';
 import { latestStatement } from './view';
@@ -13,7 +14,10 @@ import { latestStatement } from './view';
 export type MetricKey = 'irr' | 'moic' | 'dpi' | 'rvpi' | 'paidIn' | 'distributed' | 'closing' | 'gain' | 'legs';
 export type Basis = 'gross' | 'net';
 
-const LISTED = 12;
+/** One position's cash flows, or one account's statements, behind a figure. The cap only guards against a runaway list. */
+const LISTED_FLOWS = 2000;
+/** Positions or accounts listed under a pooled figure. The sources panel scrolls. */
+const LISTED = 500;
 
 export const METRIC_NAME: Record<Basis, Record<MetricKey, string>> = {
   gross: { irr: 'Gross IRR', moic: 'Gross MOIC', dpi: 'Gross DPI', rvpi: 'Gross RVPI', paidIn: 'Paid in', distributed: 'Distributed', closing: 'Value', gain: 'Gain', legs: 'Positions measured' },
@@ -88,10 +92,10 @@ function grossRows(ctx: Ctx, group: Group): Pick<Derivation, 'rows' | 'more'> {
     const open = markOn(ctx, p.id, w.startDate);
     if (w.startDate && open) rows.push({ label: 'Opening market value', sub: fmtDay(w.startDate), value: fmtUsd(open), bind: onPosition(p.id, p.name, ATTR.marketValue, 'Market value') });
     const flows = p.flows.filter((f) => f.date <= w.endDate && (!w.startDate || f.date > w.startDate));
-    for (const f of flows.slice(0, LISTED)) rows.push({ label: f.type || 'Cash flow', sub: fmtDay(f.date), value: fmtUsd(f.amount), bind: onFlow(f.id, `${p.name} · ${f.type || 'cash flow'}`) });
+    for (const f of flows.slice(0, LISTED_FLOWS)) rows.push({ label: f.type || 'Cash flow', sub: fmtDay(f.date), value: fmtUsd(f.amount), bind: onFlow(f.id, `${p.name} · ${f.type || 'cash flow'}`) });
     const close = markOn(ctx, p.id, w.endDate);
     rows.push({ label: 'Closing market value', sub: fmtDay(w.endDate), value: close != null ? fmtUsd(close) : 'none recorded', bind: close != null ? onPosition(p.id, p.name, ATTR.marketValue, 'Market value') : undefined });
-    return { rows, more: flows.length > LISTED ? flows.length - LISTED : undefined };
+    return { rows, more: flows.length > LISTED_FLOWS ? flows.length - LISTED_FLOWS : undefined };
   }
   const legs = group.positionIds
     .map((id) => ({ id, p: ctx.position.get(id), m: ctx.group('POSITION', id)?.gross ?? null }))
@@ -121,14 +125,14 @@ function netRows(ctx: Ctx, group: Group, key: MetricKey): Pick<Derivation, 'rows
     if (!a) return {};
     const inside = a.statements.filter((s) => s.periodEnd <= w.endDate && (!w.startDate || s.periodEnd > w.startDate));
     const rows: NonNullable<Derivation['rows']> = [];
-    for (const s of inside.slice(-LISTED)) {
+    for (const s of inside.slice(-LISTED_FLOWS)) {
       if (key === 'closing') continue;
       rows.push({ label: s.recordName, sub: 'Contributions', value: fmtUsd(s.contributions), bind: onStatement(s, ATTR.contributions, 'Contributions') });
       if (s.distributions) rows.push({ label: s.recordName, sub: 'Distributions', value: fmtUsd(s.distributions), bind: onStatement(s, ATTR.distributions, 'Distributions') });
     }
     const last = latestStatement(a, w.endDate);
     if (last) rows.push({ label: last.recordName, sub: 'Closing balance (NAV)', value: fmtUsd(last.closing), bind: onStatement(last, ATTR.closing, 'Closing balance') });
-    return { rows, more: inside.length > LISTED ? inside.length - LISTED : undefined };
+    return { rows, more: inside.length > LISTED_FLOWS ? inside.length - LISTED_FLOWS : undefined };
   }
   const accounts = group.accountIds
     .map((id) => ({ a: ctx.account.get(id), m: ctx.group('INVESTOR_FUND', id)?.net ?? null }))
@@ -150,6 +154,51 @@ function netRows(ctx: Ctx, group: Group, key: MetricKey): Pick<Derivation, 'rows
   };
 }
 
+/** A flow type code as words: PIK_INTEREST reads "Pik interest". */
+const words = (code: string) => code.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()).replace(/\b(pik|oid)\b/gi, (w) => w.toUpperCase());
+
+/** The cash flows behind a group's IRR: its members' legs as the platform solved them, each tied to its record. */
+async function irrFlows(host: SurfaceHost, ctx: Ctx, group: Group, basis: Basis): Promise<CashFlow[]> {
+  const ids = basis === 'gross' ? group.positionIds : group.accountIds;
+  const funds = ids.map((id) => (basis === 'gross' ? ctx.position.get(id)?.fundId : ctx.account.get(id)?.fundId)).filter((id): id is string => Boolean(id));
+  const legs = await loadLegs(host, ctx.book, ctx.window, [...new Set(funds)], ids);
+  const side = basis === 'gross' ? 'GROSS' : 'NET';
+  const asOfDate = ctx.window.endDate;
+  const types = new Map(basis === 'gross' ? group.positionIds.flatMap((id) => (ctx.position.get(id)?.flows ?? []).map((f) => [f.id, f.type] as const)) : []);
+  return legs.filter((leg) => leg.basis === side).flatMap((leg): CashFlow[] => {
+    if (basis === 'gross') {
+      const name = ctx.position.get(leg.id)?.name || 'Position';
+      return leg.flows.map((f) => {
+        const base = { date: f.date, amount: f.amount, sub: name };
+        if (f.kind !== 'FLOW') {
+          const label = f.kind === 'OPENING' ? 'Opening market value' : 'Closing market value';
+          // A market value is the position's, read on the window's own date.
+          return { ...base, label, bind: { ...onPosition(leg.id, name, ATTR.marketValue, 'Market value'), asOfDate: f.date } };
+        }
+        const label = words((f.recordId && types.get(f.recordId)) || 'Cash flow');
+        if (!f.recordId) return { ...base, label };
+        const record = `${name} · ${label}`;
+        return {
+          ...base,
+          label,
+          bind: { ...onFlow(f.recordId, record), asOfDate },
+          dateBind: { entityId: f.recordId, entityName: record, domainCode: 'CASH_FLOW', code: ATTR.flowDate, name: 'Cash flow date', asOfDate },
+        };
+      });
+    }
+    const statements = new Map((ctx.account.get(leg.id)?.statements ?? []).map((s) => [s.recordId, s]));
+    return leg.flows.map((f) => {
+      const s = f.recordId ? statements.get(f.recordId) : undefined;
+      const [label, code] = f.kind === 'OPENING' ? ['Opening NAV', ATTR.closing]
+        : f.kind === 'CLOSING' ? ['Closing NAV', ATTR.closing]
+          : f.amount < 0 ? ['Contributions', ATTR.contributions] : ['Distributions', ATTR.distributions];
+      const bind = s ? onStatement(s, code, label) : undefined;
+      const dateBind = s ? onStatement(s, ATTR.periodEnd, 'Period end') : undefined;
+      return { date: f.date, amount: f.amount, label, sub: s?.recordName, bind: bind && { ...bind, asOfDate }, dateBind: dateBind && { ...dateBind, asOfDate } };
+    });
+  });
+}
+
 export function metricHow(ctx: Ctx, group: Group, basis: Basis, key: MetricKey): Derivation {
   const m = basis === 'gross' ? group.gross : group.net;
   const legs = m?.legs ?? 0;
@@ -157,7 +206,8 @@ export function metricHow(ctx: Ctx, group: Group, basis: Basis, key: MetricKey):
     title: `${group.label} · ${METRIC_NAME[basis][key]}`,
     value: fmtMetric(key, m),
     formula: basis === 'gross' ? grossFormula(key, ctx, legs) : netFormula(key, ctx, legs),
-    ...(basis === 'gross' ? grossRows(ctx, group) : netRows(ctx, group, key)),
+    // A rate is shown with every cash flow it is solved from; the other figures with their records.
+    ...(key === 'irr' ? { load: (host: SurfaceHost) => irrFlows(host, ctx, group, basis) } : basis === 'gross' ? grossRows(ctx, group) : netRows(ctx, group, key)),
   };
 }
 
@@ -167,8 +217,8 @@ export function spreadHow(ctx: Ctx, group: Group, value: number | null): Derivat
     value: fmtBps(value),
     formula: `Gross IRR (positions) less net IRR (capital accounts), ${windowWords(ctx)}. It is the drag of fees, expenses, carry and cash held between the assets and the investors.`,
     rows: [
-      { label: 'Gross IRR', value: fmtRate(group.gross?.irr) },
-      { label: 'Net IRR', value: fmtRate(group.net?.irr) },
+      { label: 'Gross IRR', value: fmtRate(group.gross?.irr), how: () => metricHow(ctx, group, 'gross', 'irr') },
+      { label: 'Net IRR', value: fmtRate(group.net?.irr), how: () => metricHow(ctx, group, 'net', 'irr') },
     ],
   };
 }

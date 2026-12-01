@@ -134,7 +134,7 @@ export function DataGrid({ spec, entityId, params, asOfDate, title }: DataGridPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupsKey]);
 
-  /** Every selectable related field: { code: 'sec.INDUSTRY', name: 'Security · Industry', group: 'Security' }. */
+  /** Every selectable related field: { code: 'iss.MOODYS_INDUSTRY_CODE', name: 'Issuer · Moody\'s Industry', group: 'Issuer' }. */
   const relatedFields = useMemo(() => {
     const out: Array<{ code: string; name: string; group: string; attr?: CatalogAttr }> = [];
     lookups.forEach((l) => {

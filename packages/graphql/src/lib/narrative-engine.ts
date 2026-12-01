@@ -119,6 +119,7 @@ export function narrativeSpecFromRow(r: any): NarrativeSpec & { id?: string; nar
     allowExternalSearch: !!r.allow_external_search,
     parameters: r.parameters ?? [],
     sections: Array.isArray(r.sections) ? r.sections : [],
+    ...(r.metadata?.review && typeof r.metadata.review === 'object' ? { review: r.metadata.review } : {}),
     instructions: r.instructions ?? '',
     dataQueries: r.data_queries ?? [],
     outputBlocks: r.output_blocks ?? [],

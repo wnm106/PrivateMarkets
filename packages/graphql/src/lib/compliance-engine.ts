@@ -281,14 +281,19 @@ export class ComplianceEngine {
      */
     async evaluateProforma(options: EvaluateProformaOptions): Promise<ProformaScore> {
         const legs = normalizeProformaLegs(options.legs);
-        const { data, error } = await this.cx().rpc('evaluate_proforma', {
+        const shared = {
             p_anchor_entity_id: options.anchorEntityId,
             p_legs: legs,
             p_as_of_date: options.asOfDate,
             p_knowledge_date: options.knowledgeDate ?? new Date().toISOString(),
             p_source_scope: options.sourceScope ?? null,
             p_rule_codes: options.ruleCodes ?? null,
-        });
+        };
+        // A baseline the caller already scored is compared against as it is,
+        // so many candidates for one fund do not each score the booked book.
+        const { data, error } = options.baseline
+            ? await this.cx().rpc('evaluate_proforma_against', { ...shared, p_baseline: options.baseline.map(unmapSnapshot) })
+            : await this.cx().rpc('evaluate_proforma', shared);
         if (error) {
             throw new Error(`Proforma evaluation failed: ${error.message}`);
         }
@@ -436,6 +441,11 @@ export interface EvaluateProformaOptions {
     knowledgeDate?: string;
     sourceScope?: string | null;
     ruleCodes?: string[] | null;
+    /**
+     * The booked book as proformaSnapshot returned it (no legs, the same dates,
+     * source and rule codes). When given, only the book with the legs is scored.
+     */
+    baseline?: SnapshotRow[] | null;
 }
 
 export interface InvestmentCapacityOptions {
@@ -534,6 +544,23 @@ function directionOf(value: string | null): 'MAX' | 'MIN' | null {
     if (value === 'MIN') return 'MIN';
     if (value === 'MAX') return 'MAX';
     return null;
+}
+
+function unmapSnapshot(row: SnapshotRow): RawSnapshot {
+    return {
+        rule_code: row.ruleCode,
+        rule_name: row.ruleName,
+        group_by_value: row.groupByValue,
+        limit_direction: row.limitDirection ?? null,
+        numerator_value: row.numeratorValue,
+        denominator_value: row.denominatorValue,
+        computed_value: row.computedValue,
+        soft_limit_value: row.softLimitValue,
+        hard_limit_value: row.hardLimitValue,
+        status: row.status,
+        result_unit: row.resultUnit,
+        error_message: row.errorMessage ?? null,
+    };
 }
 
 function mapSnapshot(row: RawSnapshot): SnapshotRow {

@@ -84,6 +84,8 @@ export function claudeRefiner(options: RefinerOptions = {}): Refiner {
         max_tokens: 2000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
+        // Summarized so the audit log keeps the thinking. Omitted is the default and sends empty blocks.
+        thinking: { type: 'adaptive', display: 'summarized' },
         output_config: { effort: 'low', format: betaZodOutputFormat(Described) },
         system: SYSTEM,
         messages: [{ role: 'user', content: prompt(request, context) }],

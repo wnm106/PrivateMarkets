@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  figureCheckSystemPrompt,
+  normalizeChecks,
   normalizeReview,
   reviewNotesFor,
   reviewSummary,
@@ -113,5 +115,61 @@ describe('summary and fix notes', () => {
     expect(notes.split('\n')).toHaveLength(2);
     expect(reviewNotesFor('exec_summary', issues)).not.toContain('same-named');
     expect(reviewNotesFor('outlook', issues)).toBe('');
+  });
+});
+
+describe('agentic review of figures and writing', () => {
+  it('keeps what the data showed for an inaccurate figure, and hands it to the fix', () => {
+    const report = [{ key: 'returns', markdown: 'Net investment income yield of **18.8%** annualised.' }];
+    const { issues } = normalizeReview({
+      issues: [{
+        severity: 'high', kind: 'inaccurate', sections: ['returns'], quote: 'Net investment income yield of 18.8%',
+        problem: 'A six-month statement was annualised as a quarter.', checked: '9.5%: 74.5M over six months on 1,588.2M beginning NAV', suggestion: 'Use 9.5%.',
+      }],
+    }, report);
+    expect(issues[0]).toMatchObject({ kind: 'inaccurate', checked: '9.5%: 74.5M over six months on 1,588.2M beginning NAV' });
+    expect(reviewNotesFor('returns', issues)).toContain('The data shows: 9.5%');
+  });
+
+  it('accepts language issues and keeps unknown kinds as other', () => {
+    const report = [{ key: 'credit', markdown: 'Credit quality appears relatively healthy across the book.' }];
+    const { issues } = normalizeReview({
+      issues: [
+        { severity: 'medium', kind: 'language', sections: ['credit'], quote: 'appears relatively healthy', problem: 'Hedged; says nothing.' },
+        { severity: 'low', kind: 'tone', sections: ['credit'], quote: 'across the book', problem: 'Vague.' },
+      ],
+    }, report);
+    expect(issues.map((i) => i.kind)).toEqual(['language', 'other']);
+  });
+
+  it('judges the writing against the narrative\'s own voice only when asked, and brings in the figure checks', () => {
+    const plain = reviewSystemPrompt();
+    expect(plain).not.toMatch(/buried lead/);
+    expect(plain).not.toMatch(/"language"/);
+    const full = reviewSystemPrompt({
+      voice: { persona: 'You are the analyst briefing the PM.', audience: 'The Portfolio Manager.', rules: ['Bottom line first.'] },
+      language: true,
+      checks: [{ section: 'returns', claim: 'Income yield 18.8%', found: '9.5% over 181 days', via: 'query_data statement', verdict: 'differs' }],
+    });
+    expect(full).toMatch(/buried lead/);
+    expect(full).toMatch(/"language"/);
+    expect(full).toMatch(/Writer: You are the analyst briefing the PM\./);
+    expect(full).toMatch(/\[returns\] Income yield 18\.8% -> differs: 9\.5% over 181 days/);
+    expect(reviewSystemPrompt({ canUseTools: true })).toMatch(/check the figures the report leans on/);
+  });
+
+  it('normalizes figure checks, never calling a figure wrong by accident', () => {
+    const checks = normalizeChecks({
+      checks: [
+        { section: 'nav_trend', claim: 'Positions: 0', found: '390 positions at 2026-11-29', via: 'query_data', verdict: 'differs' },
+        { section: 'nowhere', claim: 'NAV $1,641.8M', found: '1,641.8M', via: 'get_entity', verdict: 'maybe' },
+        { section: 'returns', claim: '', found: 'x', via: 'y', verdict: 'confirmed' },
+      ],
+    }, ['nav_trend', 'returns']);
+    expect(checks).toEqual([
+      { section: 'nav_trend', claim: 'Positions: 0', found: '390 positions at 2026-11-29', via: 'query_data', verdict: 'differs' },
+      { section: '', claim: 'NAV $1,641.8M', found: '1,641.8M', via: 'get_entity', verdict: 'could-not-check' },
+    ]);
+    expect(figureCheckSystemPrompt({ asOfDate: '2026-11-29', entityCode: 'TRP-OHA-SPCF' })).toMatch(/six-month statement is multiplied by two, not four/);
   });
 });

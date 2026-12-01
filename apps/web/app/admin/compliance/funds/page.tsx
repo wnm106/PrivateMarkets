@@ -11,6 +11,7 @@ import {
   DELETE_COMPLIANCE_THRESHOLD_MUTATION,
   EVALUATE_COMPLIANCE_RULE_MUTATION,
 } from '@/lib/graphql';
+import { ResultDrill } from '@/components/compliance/ResultDrill';
 
 interface FundNode {
   entityId: string;
@@ -104,6 +105,7 @@ function rankLabel(row: Threshold) {
 }
 
 export default function FundThresholdsPage() {
+  const [drillId, setDrillId] = useState<string | null>(null);
   const router = useRouter();
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
@@ -226,7 +228,7 @@ export default function FundThresholdsPage() {
   return (
     <div className="view-fade da">
       <div className="da-crumbs">
-        <Link href="/">Master Data</Link>
+        <Link href="/">Home</Link>
         <span>/</span>
         <Link href="/admin/compliance">Compliance</Link>
         <span>/</span>
@@ -332,6 +334,7 @@ export default function FundThresholdsPage() {
                       busy={busy}
                       onSave={save}
                       onDelete={remove}
+                      onOpenResult={setDrillId}
                     />
                   ) : <p className="da-note" style={{ padding: 16 }}>Select a rule to set its limit.</p>}
                 </aside>
@@ -340,11 +343,12 @@ export default function FundThresholdsPage() {
           </div>
         </section>
       )}
+      {drillId && <ResultDrill resultId={drillId} onClose={() => setDrillId(null)} />}
     </div>
   );
 }
 
-function RuleLimit({ rule, fund, thresholds, board, results, busy, onSave, onDelete }: {
+function RuleLimit({ rule, fund, thresholds, board, results, busy, onSave, onDelete, onOpenResult }: {
   rule: FundRule;
   fund: FundNode;
   thresholds: Threshold[];
@@ -353,6 +357,7 @@ function RuleLimit({ rule, fund, thresholds, board, results, busy, onSave, onDel
   busy: boolean;
   onSave: (input: Record<string, unknown>) => void;
   onDelete: (id: string) => void;
+  onOpenResult: (resultId: string) => void;
 }) {
   const rows = thresholds.filter((item) => item.ruleId === rule.id && item.entityId === fund.entityId);
   const fundDefault = rows.find((item) => !item.groupValue && item.rankFrom == null) || null;
@@ -471,7 +476,7 @@ function RuleLimit({ rule, fund, thresholds, board, results, busy, onSave, onDel
             </thead>
             <tbody>
               {scored.slice().sort((a, b) => (a.rankPosition || 99) - (b.rankPosition || 99)).map((result) => (
-                <tr key={result.id}>
+                <tr key={result.id} className="link" onClick={() => onOpenResult(result.id)} title="Open what makes up this result">
                   <td>
                     <b>{result.groupByValue || 'Fund total'}</b>
                     <small>{directionWord(result.limitDirection)} · soft {formatValue(result.softLimitValue, rule.resultUnit)} · hard {formatValue(result.hardLimitValue, rule.resultUnit)}</small>

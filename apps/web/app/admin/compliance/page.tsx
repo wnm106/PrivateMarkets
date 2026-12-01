@@ -261,7 +261,7 @@ export default function ComplianceRulesPage() {
   return (
     <div className="view-fade da">
       <div className="da-crumbs">
-        <Link href="/">Master Data</Link>
+        <Link href="/">Home</Link>
         <span>/</span>
         <strong>Compliance</strong>
       </div>

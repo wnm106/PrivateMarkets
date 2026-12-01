@@ -161,7 +161,7 @@ export function findDate(value: string): string | null {
 }
 
 function interpretMatrix(fileName: string, rows: string[][], format: ImportFormat, sheetName?: string): InterpretedImport {
-  const headerIndex = findHeaderIndex(rows);
+  const headerIndex = detectHeaderRow(rows);
   const headers = headerIndex === null ? [] : rows[headerIndex].filter(Boolean);
   if (isCanonicalPositionFile(headers)) {
     const table = tableFromGrid(rows, headerIndex || 0);
@@ -609,7 +609,28 @@ function tableFromGrid(rows: string[][], headerIndex: number): { headers: string
   };
 }
 
-function findHeaderIndex(rows: string[][]): number | null {
+/**
+ * The row that heads the table, or null when no row looks like one.
+ * Exports often start with a title block (report name, period, account) above the
+ * header. The scorer picks the best row in the first 15. A row above it that is
+ * nearly as wide, all text and without repeats is the real header, so it wins.
+ */
+export function detectHeaderRow(rows: string[][]): number | null {
+  const picked = findHeaderIndex(rows);
+  if (picked === null) return null;
+  const filledOf = (row: string[]) => row.filter(Boolean);
+  const pickedWidth = filledOf(rows[picked]).length;
+  for (let index = 0; index < picked; index += 1) {
+    const filled = filledOf(rows[index]);
+    if (filled.length < 2 || filled.length < pickedWidth * 0.8) continue;
+    if (filled.filter(isNumeric).length / filled.length > 0.34) continue;
+    if (new Set(filled.map((cell) => cell.toLowerCase())).size < filled.length) continue;
+    return index;
+  }
+  return picked;
+}
+
+export function findHeaderIndex(rows: string[][]): number | null {
   let bestIndex = -1;
   let bestScore = 0;
   const limit = Math.min(rows.length, 15);

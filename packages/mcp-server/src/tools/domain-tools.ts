@@ -5,6 +5,47 @@ import { assertRequiredParents, domainsOfRecords } from '@tapestrai/graphql/src/
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
+/** Record types a bare record cannot stand for, and the tool that sets each up whole. */
+const SET_UP_BY: Record<string, string> = {
+  DEAL_COVENANT: 'set_up_covenants',
+  COVENANT_COMPONENT: 'set_up_covenants',
+};
+
+/** A new record in the words of the person asked to confirm it: names, not codes or ids. */
+async function describeNewRecord(args: Record<string, any>, supabase: any) {
+  const domainCode = String(args.domainCode || '').toUpperCase();
+  const tool = SET_UP_BY[domainCode];
+  if (tool) {
+    throw new Error(`A ${domainCode.toLowerCase().replace(/_/g, ' ')} created on its own has no calculation. Use ${tool}, which creates it whole.`);
+  }
+  const attributes: Record<string, unknown> = args.attributes && typeof args.attributes === 'object' ? args.attributes : {};
+  const codes = Object.keys(attributes);
+  const parentIds: string[] = (Array.isArray(args.parents) ? args.parents : []).map((parent: any) => parent?.entityId).filter(Boolean);
+  const [domain, defs, parents] = await Promise.all([
+    supabase.from('domain_types').select('domain_name').eq('domain_code', domainCode).maybeSingle(),
+    codes.length ? supabase.from('attribute_register').select('attribute_code, attribute_name').in('attribute_code', codes) : Promise.resolve({ data: [] }),
+    parentIds.length ? supabase.from('entity_master').select('entity_id, entity_name').in('entity_id', parentIds) : Promise.resolve({ data: [] }),
+  ]);
+  for (const read of [domain, defs, parents] as Array<{ error?: { message?: string } | null }>) {
+    if (read.error) throw new Error(read.error.message || 'The new record could not be described.');
+  }
+  const kind = domain.data?.domain_name || domainCode;
+  const names = new Map<string, string>((defs.data || []).map((row: any) => [row.attribute_code, row.attribute_name]));
+  const unknown = codes.filter((code) => !names.has(code));
+  if (unknown.length) throw new Error(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not an attribute. Use attribute codes from get_template_metadata.`);
+  const facts = [
+    { label: 'Name', value: String(args.entityName || '') },
+    { label: 'Code', value: String(args.entityCode || '') },
+    ...(parents.data || []).map((row: any) => ({ label: 'Belongs to', value: String(row.entity_name) })),
+    ...(args.description ? [{ label: 'Description', value: String(args.description) }] : []),
+    ...codes.map((code) => {
+      const value = attributes[code];
+      return { label: names.get(code)!, value: /^(true|false)$/i.test(String(value)) ? (String(value).toLowerCase() === 'true' ? 'Yes' : 'No') : String(value) };
+    }),
+  ];
+  return { title: `Create ${/^[aeiou]/i.test(kind) ? 'an' : 'a'} ${kind}`, items: [{ heading: String(args.entityName || kind), facts }] };
+}
+
 /** The other words for these fields, as the client this session is working in uses them. */
 async function aliasLabelsByAttribute(supabase: { from: (table: string) => any }, attributeIds: string[]): Promise<Map<string, string[]>> {
   if (attributeIds.length === 0) return new Map();
@@ -33,6 +74,11 @@ const getAttributeMetadata: ToolDefinition = {
         type: 'string',
         description: 'Only attributes whose reference domain is this code. Not the field list for that entity type.',
       },
+      displaySections: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Only attributes shown in these sections of a record page, such as ["Returns", "Income statement"].',
+      },
     },
   },
   execute: async (args, supabase) => {
@@ -51,9 +97,15 @@ const getAttributeMetadata: ToolDefinition = {
         validation_rules,
         default_value,
         display_format,
-        reference_domain_code
+        reference_domain_code,
+        domain_code,
+        display_section
       `)
       .order('attribute_code');
+
+    if (Array.isArray(args.displaySections) && args.displaySections.length > 0) {
+      query = query.in('display_section', args.displaySections.map(String));
+    }
 
     if (args.attributeCodes && args.attributeCodes.length > 0) {
       query = query.in('attribute_code', args.attributeCodes);
@@ -268,6 +320,7 @@ const createEntity: ToolDefinition = {
     },
     required: ['entityCode', 'entityName', 'domainCode'],
   },
+  review: describeNewRecord,
   execute: async (args, supabase) => {
     // A record whose entity type needs a parent is refused without one, before anything is
     // written (required-parents.ts). The parents given here are linked in this same call.
@@ -320,6 +373,7 @@ const createEntity: ToolDefinition = {
 
           await supabase.from('entity_attribute_values').insert({
             entity_id: entity.id,
+            client_id: entity.client_id,
             attribute_id: attr.id,
             source_id: source?.id,
             golden_value: typeof value === 'string' ? value : null,
@@ -363,7 +417,7 @@ const createEntity: ToolDefinition = {
       }
     }
 
-    return entity;
+    return { ...entity, headline: `Created [${args.entityName}](entity:${args.domainCode}/${entity.id}).` };
   },
 };
 
@@ -881,7 +935,9 @@ const createAttribute: ToolDefinition = {
     required: ['attributeCode', 'attributeName', 'dataType'],
   },
   execute: async (args, supabase) => {
+    // The catalog table: the public view's attribute_name is what the session's client calls the field.
     const { data, error } = await supabase
+      .schema('metadata_register')
       .from('attribute_register')
       .insert({
         attribute_code: args.attributeCode, attribute_name: args.attributeName,

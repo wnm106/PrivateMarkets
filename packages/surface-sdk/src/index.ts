@@ -6,7 +6,7 @@
  * context (see `@tapestrai/surface-sdk/react`). This entry is server-safe: no React runtime.
  * Surfaces must not import from `apps/web` (enforced by lint).
  */
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 export const SURFACE_SDK_VERSION = 1;
 
@@ -30,9 +30,68 @@ export interface SurfaceAttributeTarget {
   attributeName: string;
   /** The value as shown, for the drawer header. */
   value?: string;
+  /** Valid date to open, when the figure was read at a date other than the page's As Of. */
+  asOfDate?: string;
+}
+
+/** One dated amount a return (IRR) is solved from. */
+export interface SurfaceCashFlow {
+  /** YYYY-MM-DD */
+  date: string;
+  /** Signed from the investor's side: money in negative, money back positive. Unrounded. */
+  amount: number;
+  /** What it is, e.g. "Purchase" or "Closing market value". */
+  label: string;
+  /** Whose it is: the position, account or fund. */
+  sub?: string;
+  /** The attribute the amount comes from. Right-click on the amount opens its sources. */
+  source?: SurfaceAttributeTarget;
+  /** The attribute the date comes from, when the record holds it. */
+  dateSource?: SurfaceAttributeTarget;
+  /** How the amount is worked out, when no record holds it. */
+  how?: () => SurfaceDerivation;
+}
+
+/** A figure worked out from other values: how, and the records behind it. */
+export interface SurfaceDerivation {
+  /** What the figure is, e.g. "Firm gross IRR". */
+  title: string;
+  /** The figure as shown. */
+  value?: string;
+  /** One or two sentences: what is pooled or divided, at which dates. */
+  formula: string;
+  /**
+   * The records it is worked out from. A row with a source opens that attribute's sources; a row
+   * that is itself worked out opens how.
+   */
+  rows?: Array<{ label: string; sub?: string; value: string; source?: SurfaceAttributeTarget; how?: () => SurfaceDerivation }>;
+  /** Rows left out of the list. */
+  more?: number;
+  /**
+   * Every dated amount an IRR is solved from. Give all of them: the drawer lists them in date
+   * order and copies them for Excel's XIRR.
+   */
+  cashFlows?: SurfaceCashFlow[];
+  /**
+   * Reads what was not loaded with the figure, when the drawer opens it: cash flows too large to
+   * hold for every figure, or records.
+   */
+  load?: () => Promise<{ rows?: SurfaceDerivation['rows']; more?: number; cashFlows?: SurfaceCashFlow[] }>;
+}
+
+/** The record the host mounted the surface for. */
+export interface SurfaceSubject {
+  entityId: string;
+  domainCode: string;
 }
 
 export interface SurfaceHost {
+  /**
+   * The record the platform opened this surface for, when it mounted the surface in place of a
+   * record's own page (for example a fund whose surface rules hand it to this surface). Null when
+   * the surface is opened at /s/<code>.
+   */
+  subject?: SurfaceSubject | null;
   /** Client (tenant) code the signed-in user works in, when known. */
   clientCode: string | null;
   /** Permission codes held by the user. */
@@ -63,6 +122,11 @@ export interface SurfaceHost {
   /** Open the platform's source drawer for a displayed value. */
   inspectAttribute(target: SurfaceAttributeTarget): void;
   /**
+   * Open the same drawer for a figure worked out from others. Its rows open their sources
+   * in the drawer, and closing those returns to this summary.
+   */
+  inspectDerived(derivation: SurfaceDerivation): void;
+  /**
    * Tell the assistant what every tab of the surface shows, open or not. A hook: call it
    * unconditionally. A surface with tabs must call it. See docs/SURFACE_TABS.md.
    */
@@ -72,6 +136,54 @@ export interface SurfaceHost {
    * screen. A hook: call it unconditionally, with null when no record is open.
    */
   usePublishFocus(focus: SurfaceFocus | null): void;
+  /**
+   * The platform's data grid: sort, a filter under each header, a search box, and group rows
+   * with totals over the rows the search and filters leave. Render it as <host.Grid ... />.
+   */
+  Grid: <T, TTotal = never>(props: SurfaceGridProps<T, TTotal>) => ReactNode;
+}
+
+/** One column of a host grid. */
+export interface SurfaceGridColumn<T, TTotal = never> {
+  /** Stable id, used for the sort kept in the URL. */
+  id: string;
+  header: string;
+  /** The value the column sorts and filters on. Null sorts first and filters as blank. */
+  value: (row: T) => string | number | null;
+  /** What a row's cell draws. Bind values here: right-click must open sources or how. Defaults to the value. */
+  cell?: (row: T) => ReactNode;
+  /** What a group row and the total row draw in this column, from the totals over their rows. */
+  total?: (total: TTotal, rows: readonly T[], label: string) => ReactNode;
+  /** Numbers align right and filter by number; text filters by "contains". */
+  kind?: 'text' | 'number';
+  /** Text the search box also matches for a row, such as a description. */
+  searchText?: (row: T) => string;
+  minWidth?: number;
+  flex?: number;
+}
+
+export interface SurfaceGridProps<T, TTotal = never> {
+  rows: readonly T[];
+  /** The first column holds the group label in group rows and the total label in the total row. */
+  columns: readonly SurfaceGridColumn<T, TTotal>[];
+  rowId: (row: T) => string;
+  /** Totals over a set of rows, for group rows and the total row. Given only the rows left after search and filters. */
+  totals?: (rows: readonly T[]) => TTotal;
+  /** Group rows under a header row that draws each column's `total`. Groups keep `order`, whatever the sort. */
+  groupBy?: { key: (row: T) => string; label: (key: string, rows: readonly T[]) => ReactNode; order?: readonly string[] };
+  /** A total row pinned under the grid; this is its first-column label. */
+  totalLabel?: (rows: readonly T[]) => ReactNode;
+  /** A search box above the grid. */
+  search?: { placeholder: string; noun: [string, string] };
+  /** The sort, as a column id with a leading "-" when descending, and its setter (e.g. host.useQueryParam('sort')). */
+  sort?: [string | null, (value: string | null) => void];
+  /** Called with the rows shown (after search and filters, in order) whenever they change. */
+  onShownChange?: (rows: readonly T[], filtered: { search: string; active: boolean }) => void;
+  /** Least height of a row; it grows to fit the first column, which wraps. Group and total rows are shorter. */
+  rowHeight?: number;
+  /** Height of the grid. Rows scroll under a fixed header; defaults to the window less the page chrome. */
+  height?: string;
+  emptyMessage?: string;
 }
 
 /** The record a surface has open. */
@@ -111,8 +223,32 @@ export interface SurfaceManifest {
   domains?: readonly string[];
   /** Permission codes the user must hold (all of them). Empty means any signed-in user. */
   requiredPermissions?: readonly string[];
-  /** Client codes allowed to open it. Omit for every client. */
+  /** Client codes allowed to open it, tenant admins included. Omit for every client. */
   clients?: readonly string[];
+  /**
+   * False keeps the surface out of the sidebar and the home page. It still opens at
+   * /s/<code>, and the platform can mount it for a record (see `SurfaceHost.subject`).
+   * Omit to list it.
+   */
+  listed?: boolean;
+  /**
+   * How to use the surface: the training the host's Guide panel shows and the assistant
+   * answers "how do I..." from (docs/APP_GUIDE.md). Required, so a surface documents its
+   * own features. What each tab shows comes from its published purpose and howToRead;
+   * do not repeat it here.
+   */
+  guide: SurfaceGuide;
+}
+
+/** A surface's training guide. Steps name controls exactly as the surface labels them. */
+export interface SurfaceGuide {
+  /** What the surface is for and the question it answers, in one or two sentences. */
+  summary: string;
+  /** What a person wants to do, in their words, with the steps in order. */
+  tasks: ReadonlyArray<{ title: string; steps: readonly string[] }>;
+  /** Words on the surface a reader could get wrong. */
+  terms?: ReadonlyArray<{ term: string; meaning: string }>;
+  tips?: readonly string[];
 }
 
 export interface SurfaceModule {
@@ -128,16 +264,23 @@ export type SurfaceAccess =
   | { allowed: true }
   | { allowed: false; reason: 'client' | 'permission' | 'sdk' };
 
-/** Pure gate shared by the host and tests. Tenant admins pass the client and permission checks. */
+/**
+ * Pure gate shared by the host and tests.
+ *
+ * The client list holds for everyone, tenant admins included: a surface reads
+ * the working client's records, so it has nothing to show in a client it was
+ * not set up for. A tenant admin reaches it by simulating one of its clients.
+ * Tenant admins pass the permission check only.
+ */
 export function checkSurfaceAccess(
   manifest: SurfaceManifest,
   user: { clientCode: string | null; permissions: readonly string[]; isTenantAdmin?: boolean },
 ): SurfaceAccess {
   if (manifest.sdkVersion !== SURFACE_SDK_VERSION) return { allowed: false, reason: 'sdk' };
-  if (user.isTenantAdmin) return { allowed: true };
   if (manifest.clients && (!user.clientCode || !manifest.clients.includes(user.clientCode))) {
     return { allowed: false, reason: 'client' };
   }
+  if (user.isTenantAdmin) return { allowed: true };
   const missing = (manifest.requiredPermissions || []).some((code) => !user.permissions.includes(code));
   return missing ? { allowed: false, reason: 'permission' } : { allowed: true };
 }

@@ -1,11 +1,11 @@
 'use client';
 
-import Image from 'next/image';
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChatGlyph, ChatIcon } from './ChatIcon';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { followInternalLink, markdownToHtml } from '@/lib/markdown';
-import { CHAT_VOICES, readStoredChatVoice } from '@/lib/chat-voice';
+import { changeSummary } from '@/lib/change-summary';
 import { useTemporalStore } from '@/lib/store';
 import {
   ChatConversation,
@@ -42,6 +42,16 @@ import {
   type SkillView,
 } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { AttributeInspectPanel, useDetailDrawer } from '@/components/detail/AttributeInspect';
+import { ChatMentionPicker, type MentionPickerHandle } from './ChatMentionPicker';
+import {
+  MENTION_KIND_LABEL,
+  activeMentionQuery,
+  encodeMentions,
+  mentionPlainText,
+  mentionsStillInText,
+  splitMentions,
+  type ChatMention,
+} from '@/lib/chat-mentions';
 
 /** A file the user has staged but not yet sent. */
 interface StagedAttachment {
@@ -71,6 +81,10 @@ interface ChatPanelProps {
    * designer promotes this surface into report-designer mode automatically.
    */
   toolContext?: ChatContext['toolContext'];
+  /** The whole screen, always open, with no close button: the /chat page and the iOS app. */
+  fullScreen?: boolean;
+  /** Opens a link in an answer. Defaults to going there in this tab. */
+  onInternalLink?: (href: string) => void;
 }
 
 /** Pulls fenced json blocks that look like designer proposals out of assistant text. */
@@ -95,27 +109,29 @@ function extractProposals(text: string): Array<{ raw: string; value: Record<stri
  * screenshots or reference documents to design against. A right-click on a
  * value slides that attribute's sources over the conversation, inside this panel.
  */
-export function ChatPanel({ context, toolContext }: ChatPanelProps) {
-  const isOpen = useTemporalStore((state) => state.chatOpen);
+export function ChatPanel({ context, toolContext, fullScreen = false, onInternalLink }: ChatPanelProps) {
+  const dockOpen = useTemporalStore((state) => state.chatOpen);
+  const isOpen = fullScreen || dockOpen;
   const setChatOpen = useTemporalStore((state) => state.setChatOpen);
   const chatDraft = useTemporalStore((state) => state.chatDraft);
   const clearChatDraft = useTemporalStore((state) => state.clearChatDraft);
+  const noteChangeConfirmed = useTemporalStore((state) => state.noteChangeConfirmed);
   const inspect = useDetailDrawer();
   const inspectOpen = inspect.view != null;
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   // A certified surface reads at its own dates. The assistant reads at the same ones.
   const pinnedDates = useTemporalStore((state) => state.pinnedDates);
-  const chatVoice = useTemporalStore((state) => state.chatVoice);
-  const setChatVoice = useTemporalStore((state) => state.setChatVoice);
 
   const router = useRouter();
+  const pathname = usePathname() || '/';
   const [messages, setMessages] = useState<PanelMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [showPageData, setShowPageData] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -129,6 +145,15 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   const [heldStates, setHeldStates] = useState<Record<string, HeldState>>({});
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [skillView, setSkillView] = useState<SkillView | null>(null);
+  /** Entities, attributes and people picked with @ for the message being typed. */
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
+  /** The @ being typed at the caret, while the list is open. */
+  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
+  const mentionPickerRef = useRef<MentionPickerHandle>(null);
+  /** Where the caret goes once a pick is in the box. */
+  const pendingCaretRef = useRef<number | null>(null);
+  /** The @ the person closed with Escape. It stays closed until the caret leaves it. */
+  const dismissedMentionRef = useRef<number | null>(null);
   const skillStateRef = useRef<SkillState | null>(null);
 
   const messagesBoxRef = useRef<HTMLDivElement>(null);
@@ -170,28 +195,38 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     assistantWasOpen.current = isOpen;
   }, [isOpen, inspect.close]);
 
-  // The stored choice is read after mount so the server render stays on the default.
-  useEffect(() => {
-    setChatVoice(readStoredChatVoice());
-  }, [setChatVoice]);
-
   const activeDesigner = designer.active;
   // An explicit profile wins; otherwise a designer on the page promotes the
   // default chat into report-designer mode.
-  const effectiveToolContext = toolContext ?? (activeDesigner ? 'report-designer' : context?.toolContext);
+  const effectiveToolContext = toolContext
+    ?? (activeDesigner ? (activeDesigner.kind === 'experience' ? 'experience-designer' : 'report-designer') : context?.toolContext);
   const designerSkill =
     activeDesigner?.kind === 'narrative'
       ? 'design-narrative'
       : activeDesigner?.kind === 'dashboard'
         ? 'design-dashboard'
-        : undefined;
+        : activeDesigner?.kind === 'experience'
+          ? 'design-experience'
+          : undefined;
   const guidedSkill = skillById(designerSkill) ?? (skillView ? skillById(skillView.id) : null);
 
   const screenLabel = activeDesigner
-    ? `Designing a ${activeDesigner.kind}`
+    ? `Designing ${activeDesigner.kind === 'experience' ? 'an experience' : `a ${activeDesigner.kind}`}`
     : viewFocus
       ? `${viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing'} ${viewFocus.label}${viewFocus.summary ? ` · ${viewFocus.summary}` : ''}`
       : context?.page || 'Contextual MDM copilot';
+  // The same line in parts, so the header can show what the assistant is grounded in as a badge.
+  const screenContext: { verb: string | null; badge: string | null; rest: string | null } = activeDesigner
+    ? { verb: 'Designing', badge: activeDesigner.kind.charAt(0).toUpperCase() + activeDesigner.kind.slice(1), rest: null }
+    : viewFocus
+      ? {
+          verb: viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing',
+          badge: viewFocus.label,
+          rest: viewFocus.summary || null,
+        }
+      : context?.page
+        ? { verb: 'Viewing', badge: context.page, rest: null }
+        : { verb: null, badge: null, rest: 'Contextual MDM copilot' };
   const livePage = useMemo(() => {
     if (!viewFocus && !pageData) return null;
     const deal = viewFocus?.snapshot && typeof viewFocus.snapshot === 'object' ? viewFocus.snapshot : {};
@@ -210,6 +245,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   const requestContext: ChatContext = useMemo(
     () => ({
       ...context,
+      path: pathname,
       asOfDate: pinnedDates?.asOfDate ?? asOfDate,
       knowledgeDate: pinnedDates?.knowledgeDate ?? knowledgeDate,
       ...(pinnedDates ? { datesPinnedBy: pinnedDates.label } : {}),
@@ -248,7 +284,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           ? { page: [viewFocus.label, viewFocus.summary].filter(Boolean).join(' · ') }
           : {}),
     }),
-    [context, effectiveToolContext, activeDesigner, viewFocus, livePage, asOfDate, knowledgeDate, pinnedDates, designerSkill]
+    [context, pathname, effectiveToolContext, activeDesigner, viewFocus, livePage, asOfDate, knowledgeDate, pinnedDates, designerSkill]
   );
 
   /** Draft the assistant should iterate on, when a designer is open. */
@@ -285,13 +321,13 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
   }, [messages, isLoading]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || fullScreen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setChatOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, setChatOpen]);
+  }, [isOpen, fullScreen, setChatOpen]);
 
   // Put the caret in the box as soon as the conversation is on screen, so typing
   // starts immediately. Skip when sources cover the conversation.
@@ -429,9 +465,11 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     const ready = staged.filter((s) => s.uploadedId);
     if ((!input.trim() && !ready.length) || isLoading || staged.some((s) => s.uploading)) return;
 
+    // Each @ pick still in the text is sent as a token the assistant is told to research.
+    const encoded = encodeMentions(input, mentions);
     const userMessage: PanelMessage = {
       role: 'user',
-      text: input,
+      text: encoded.text,
       timestamp: Date.now(),
       attachments: ready.map((s) => ({
         id: s.uploadedId ?? undefined,
@@ -445,6 +483,8 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
 
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
+    setMentions([]);
+    setMentionQuery(null);
     // Hand ownership of the previews to the message list; don't revoke them.
     setStaged([]);
     setIsLoading(true);
@@ -452,10 +492,11 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     try {
       const response = await sendGeminiMessage([...messages, userMessage], {
         ...requestContext,
+        // Read at send time: switching tabs changes only the query, not the path.
+        openTab: new URLSearchParams(window.location.search).get('tab') || undefined,
         conversationId: conversationId ?? undefined,
         attachmentIds: sentAttachmentIds,
         designerDraft,
-        voice: chatVoice,
         skill: designerSkill,
         skillState: skillStateRef.current,
       });
@@ -533,6 +574,8 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     setConfirmingDeleteId(null);
     setStaged([]);
     setInput('');
+    setMentions([]);
+    setMentionQuery(null);
     setSkillView(null);
     skillStateRef.current = null;
   };
@@ -589,7 +632,59 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     }
   };
 
+  /** Opens, narrows or closes the @ list from the text and caret. */
+  const readMentionQuery = (field: HTMLTextAreaElement) => {
+    const caret = field.selectionStart === field.selectionEnd ? field.selectionStart : -1;
+    const open = caret < 0 ? null : activeMentionQuery(field.value, caret);
+    if (!open || open.start !== dismissedMentionRef.current) dismissedMentionRef.current = null;
+    // The caret just past a pick, "@Acme Fund |", is not a new search.
+    const onPick = open && mentions.some((m) => field.value.startsWith(`@${m.label}`, open.start));
+    setMentionQuery(onPick || dismissedMentionRef.current != null ? null : open);
+  };
+
+  const changeInput = (field: HTMLTextAreaElement) => {
+    setInput(field.value);
+    setMentions((prev) => mentionsStillInText(field.value, prev));
+    readMentionQuery(field);
+  };
+
+  /** Puts @Label in place of the typed @query and keeps the pick for sending. */
+  const pickMention = useCallback((picked: ChatMention) => {
+    const field = inputRef.current;
+    const open = mentionQuery;
+    if (!field || !open) return;
+    const already = mentions.find((m) => m.kind === picked.kind && m.id === picked.id);
+    // Two different picks with the same name are told apart by their type.
+    const clash = !already && mentions.some((m) => m.label === picked.label);
+    const mention = already ?? (clash ? { ...picked, label: `${picked.label} (${picked.domainName || MENTION_KIND_LABEL[picked.kind]})` } : picked);
+    // The typed "@query" is replaced by its own length, not up to wherever the caret is.
+    const end = Math.min(open.start + 1 + open.query.length, input.length);
+    const insert = `@${mention.label} `;
+    setInput(`${input.slice(0, open.start)}${insert}${input.slice(end).replace(/^ /, '')}`);
+    if (!already) setMentions((prev) => [...prev, mention]);
+    setMentionQuery(null);
+    pendingCaretRef.current = open.start + insert.length;
+  }, [input, mentionQuery, mentions]);
+
+  // Put the caret after a pick as soon as the new text is in the box, before the next key.
+  useLayoutEffect(() => {
+    const at = pendingCaretRef.current;
+    const field = inputRef.current;
+    if (at == null || !field) return;
+    pendingCaretRef.current = null;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(at, at);
+  }, [input]);
+
+  const removeMention = (mention: ChatMention) => {
+    const needle = `@${mention.label}`;
+    setInput((prev) => prev.split(`${needle} `).join('').split(needle).join(''));
+    setMentions((prev) => prev.filter((m) => m !== mention));
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
   const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (mentionQuery && mentionPickerRef.current?.handleKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -634,12 +729,11 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
     try {
       const result = await confirmHeldAction(held.token, conversationId);
       setHeldStates((prev) => ({ ...prev, [held.id]: { status: result.ok ? 'done' : 'failed', text: result.text } }));
+      if (result.ok) noteChangeConfirmed();
     } catch (error) {
       setHeldStates((prev) => ({ ...prev, [held.id]: { status: 'failed', text: error instanceof Error ? error.message : 'The change could not be run.' } }));
     }
   };
-
-  const clearChat = () => setMessages([]);
 
   const readyAttachments = staged.filter((s) => s.uploadedId);
   const canSend =
@@ -649,7 +743,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
 
   return (
     <aside
-      className={`chat-popout ${isOpen ? 'open' : ''}${inspectOpen ? ' has-inspect' : ''}`}
+      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${inspectOpen ? ' has-inspect' : ''}`}
       aria-hidden={!isOpen}
       inert={!isOpen}
       aria-label="tapestr.ai assistant"
@@ -658,18 +752,29 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
       {/* Header */}
       <div className="chat-header">
         <div className="chat-header-title">
-          <Image
-            className="chat-header-avatar"
-            src="/tapestraichat-icon.png"
-            alt=""
-            width={36}
-            height={36}
-            unoptimized
-          />
           <div className="chat-header-copy">
             <div className="chat-header-name">tapestr.ai Assistant</div>
             <div className="chat-header-sub" title={screenLabel}>
-              {screenLabel}
+              {screenContext.verb && <span className="chat-header-verb">{screenContext.verb}</span>}
+              {screenContext.badge && (livePage ? (
+                <button
+                  type="button"
+                  className="chat-context-badge is-toggle"
+                  onClick={() => setShowPageData((v) => !v)}
+                  aria-expanded={showPageData}
+                  aria-controls="chat-page-data"
+                  title={showPageData ? 'Hide page data' : 'Show page data'}
+                >
+                  <ChatGlyph name="file" size={12} />
+                  <span className="chat-context-badge-text">{screenContext.badge}</span>
+                </button>
+              ) : (
+                <span className="chat-context-badge">
+                  <ChatGlyph name="file" size={12} />
+                  <span className="chat-context-badge-text">{screenContext.badge}</span>
+                </span>
+              ))}
+              {screenContext.rest && <span className="chat-header-rest">{screenContext.rest}</span>}
             </div>
           </div>
         </div>
@@ -681,56 +786,36 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
             aria-label="Chat history"
             aria-expanded={showHistory}
           >
-            🕘
+            <ChatGlyph name="history" />
           </button>
           <button className="chat-icon-btn" onClick={startNewChat} title="New chat" aria-label="New chat">
-            ＋
+            <ChatGlyph name="plus" />
           </button>
-          <button className="chat-icon-btn" onClick={clearChat} title="Clear view" aria-label="Clear view">
-            🗑️
-          </button>
-          <button
-            className="chat-icon-btn"
-            onClick={() => setChatOpen(false)}
-            title="Close"
-            aria-label="Close chat"
-          >
-            ✕
-          </button>
+          {!fullScreen && (
+            <button
+              className="chat-icon-btn"
+              onClick={() => setChatOpen(false)}
+              title="Close"
+              aria-label="Close chat"
+            >
+              <ChatGlyph name="close" />
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="chat-voice">
-        <div className="chat-voice-kicker">Voice</div>
-        <div className="chat-voice-switch" role="radiogroup" aria-label="Assistant voice">
-          {CHAT_VOICES.map((voice) => {
-            const selected = chatVoice === voice.id;
-            return (
-              <button
-                key={voice.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                className={`chat-voice-option${selected ? ' is-on' : ''}`}
-                title={voice.hint}
-                onClick={() => setChatVoice(voice.id)}
-              >
-                {voice.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="chat-voice-hint">{CHAT_VOICES.find((voice) => voice.id === chatVoice)?.hint}</p>
-      </div>
-
-      {livePage && (
-        <details className="chat-page-json">
-          <summary>
+      {/* Closed until the page chip in the header is clicked. */}
+      {livePage && showPageData && (
+        <div className="chat-page-json" id="chat-page-data">
+          <div className="chat-page-json-head">
             <span>Page data</span>
             <small>{[viewFocus?.label, viewFocus?.summary].filter(Boolean).join(' · ') || context?.page}</small>
-          </summary>
+            <button className="chat-history-close" onClick={() => setShowPageData(false)} aria-label="Hide page data">
+              <ChatGlyph name="close" size={14} />
+            </button>
+          </div>
           <pre>{JSON.stringify(livePage, null, 2)}</pre>
-        </details>
+        </div>
       )}
 
       {skillView && (
@@ -758,7 +843,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           <div className="chat-history-head">
             <span>Your chats</span>
             <button className="chat-history-close" onClick={() => setShowHistory(false)} aria-label="Hide history">
-              ✕
+              <ChatGlyph name="close" size={14} />
             </button>
           </div>
           {historyError && <div className="chat-history-error">{historyError}</div>}
@@ -786,8 +871,8 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                       aria-label="Chat title"
                       maxLength={200}
                     />
-                    <button type="submit" title="Save" aria-label="Save title">✓</button>
-                    <button type="button" onClick={() => setEditingId(null)} title="Cancel" aria-label="Cancel rename">✕</button>
+                    <button type="submit" title="Save" aria-label="Save title"><ChatGlyph name="check" size={14} /></button>
+                    <button type="button" onClick={() => setEditingId(null)} title="Cancel" aria-label="Cancel rename"><ChatGlyph name="close" size={14} /></button>
                   </form>
                 ) : confirmingDeleteId === c.id ? (
                   <div className="chat-history-confirm">
@@ -805,7 +890,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                       </span>
                     </button>
                     <div className="chat-history-tools">
-                      <button onClick={() => beginRename(c)} title="Rename" aria-label={`Rename ${c.title}`}>✎</button>
+                      <button onClick={() => beginRename(c)} title="Rename" aria-label={`Rename ${c.title}`}><ChatGlyph name="edit" size={14} /></button>
                       <button
                         onClick={() => {
                           setEditingId(null);
@@ -814,7 +899,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                         title="Delete"
                         aria-label={`Delete ${c.title}`}
                       >
-                        🗑️
+                        <ChatGlyph name="trash" size={14} />
                       </button>
                     </div>
                   </>
@@ -830,7 +915,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
         ref={messagesBoxRef}
         className={`chat-messages ${dragActive ? 'drag-active' : ''}`}
         // A citation or record link in an answer opens in the app; the chat stays open.
-        onClick={(e) => followInternalLink(e, (href) => router.push(href))}
+        onClick={(e) => followInternalLink(e, onInternalLink || ((href) => router.push(href)))}
         onDragOver={(e) => {
           e.preventDefault();
           setDragActive(true);
@@ -845,7 +930,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
         {dragActive && <div className="chat-dropzone">Drop files to attach</div>}
         {messages.length === 0 && (
           <div className="chat-empty">
-            <Image src="/tapestraichat.png" alt="" width={96} height={96} unoptimized />
+            <ChatIcon className="chat-empty-icon" size={44} />
             <p>
               {activeDesigner ? (
                 <>
@@ -857,7 +942,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                 <>
                   You&apos;re {viewFocus.activity === 'editing' ? 'editing' : viewFocus.activity === 'creating' ? 'creating' : 'viewing'}{' '}
                   {viewFocus.label}
-                  {viewFocus.summary ? `, ${viewFocus.summary}` : ''}. The data on this page is under Page data, and I can use it when you ask.
+                  {viewFocus.summary ? `, ${viewFocus.summary}` : ''}. I can use the data on this page when you ask. Click the page name at the top to see it.
                 </>
               ) : (
                 <>
@@ -884,16 +969,9 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
             className={`chat-row ${msg.role === 'user' ? 'user' : 'model'}${structured ? ' has-answer' : ''}`}
           >
             {msg.role === 'user' ? (
-              <div style={{ fontSize: '22px', flexShrink: 0 }} aria-hidden>👤</div>
+              <span className="chat-row-avatar"><ChatGlyph name="user" size={16} /></span>
             ) : (
-              <Image
-                className="chat-row-avatar"
-                src="/tapestraichat-icon.png"
-                alt=""
-                width={30}
-                height={30}
-                unoptimized
-              />
+              <span className="chat-row-avatar"><ChatIcon size={16} /></span>
             )}
             <div className="chat-row-body">
               {msg.attachments && msg.attachments.length > 0 && (
@@ -910,7 +988,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={a.previewUrl ?? attachmentUrl(a.id!)} alt={a.file_name} />
                       ) : (
-                        <span aria-hidden>📄</span>
+                        <ChatGlyph name="file" size={16} />
                       )}
                       <span className="chat-attachment-name">{a.file_name}</span>
                     </a>
@@ -924,13 +1002,25 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                       type="button"
                       className="btn btn-sm chat-copy"
                       aria-label={copiedIndex === idx ? 'Copied' : 'Copy message'}
-                      onClick={() => { void copyMessage(idx, msg.text); }}
+                      onClick={() => { void copyMessage(idx, msg.role === 'user' ? mentionPlainText(msg.text) : msg.text); }}
                     >
                       {copiedIndex === idx ? 'Copied' : 'Copy'}
                     </button>
                   )}
                   {msg.role === 'user' ? (
-                    msg.text
+                    splitMentions(msg.text).map((part, pi) => (
+                      part.kind === 'text' ? (
+                        <span key={pi}>{part.text}</span>
+                      ) : (
+                        <span
+                          key={pi}
+                          className={`chat-mention-pill is-${part.mention.kind}`}
+                          title={[MENTION_KIND_LABEL[part.mention.kind], part.mention.domainName, part.mention.kind === 'attribute' ? part.mention.id : part.mention.detail].filter(Boolean).join(' · ')}
+                        >
+                          @{part.mention.label}
+                        </span>
+                      )
+                    ))
                   ) : (
                     <div
                       className="markdown-content"
@@ -983,13 +1073,28 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
               ))}
               {msg.heldActions?.map((held) => {
                 const state = heldStates[held.id];
+                const change = changeSummary(held);
                 return (
-                  <div key={held.id} className="chat-proposal">
-                    <div className="chat-proposal-head">
-                      Change in {held.serverName}: {held.tool}
-                    </div>
-                    <details open>
-                      <summary>Exactly what will be sent</summary>
+                  <div key={held.id} className="chat-proposal chat-change">
+                    <div className="chat-change-title">{change.title}</div>
+                    {change.items.map((item, itemIndex) => (
+                      <section key={itemIndex} className="chat-change-item">
+                        {item.heading && <div className="chat-change-heading">{item.heading}</div>}
+                        <dl>
+                          {item.facts.map((fact, factIndex) => (
+                            <div key={factIndex}>
+                              <dt>{fact.label}</dt>
+                              <dd>{fact.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    ))}
+                    {change.warnings?.map((warning, warningIndex) => (
+                      <div key={warningIndex} className="chat-change-warning">{warning}</div>
+                    ))}
+                    <details>
+                      <summary>Technical details</summary>
                       <pre>{JSON.stringify(held.args, null, 2)}</pre>
                     </details>
                     {!state && (
@@ -1008,13 +1113,14 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                     {state?.status === 'running' && <div className="chat-proposal-hint">Running…</div>}
                     {state?.status === 'declined' && <div className="chat-proposal-hint">Declined. Nothing was sent.</div>}
                     {(state?.status === 'done' || state?.status === 'failed') && (
-                      <div className="chat-proposal-hint" style={state.status === 'failed' ? { color: 'var(--badge-bad-fg)' } : undefined}>
-                        {state.text}
-                      </div>
+                      <div
+                        className={`chat-change-result markdown-content${state.status === 'failed' ? ' failed' : ''}`}
+                        dangerouslySetInnerHTML={{ __html: markdownToHtml(state.text || '') }}
+                      />
                     )}
                     {!state && (
                       <div className="chat-proposal-hint">
-                        The assistant cannot run this itself. It runs only if you press Confirm, before{' '}
+                        Nothing changes unless you press Confirm, before{' '}
                         {new Date(held.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
                       </div>
                     )}
@@ -1030,14 +1136,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
         })}
         {isLoading && (
           <div className="chat-row model">
-            <Image
-              className="chat-row-avatar"
-              src="/tapestraichat-icon.png"
-              alt=""
-              width={30}
-              height={30}
-              unoptimized
-            />
+            <span className="chat-row-avatar"><ChatIcon size={16} /></span>
             <div className="chat-row-body">
               <div className="chat-typing">
                 <span />
@@ -1058,7 +1157,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={s.previewUrl} alt="" />
               ) : (
-                <span aria-hidden>📄</span>
+                <ChatGlyph name="file" size={16} />
               )}
               <div className="chat-staged-meta">
                 <span className="chat-staged-name" title={s.file.name}>{s.file.name}</span>
@@ -1067,7 +1166,7 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
                 </span>
               </div>
               <button onClick={() => removeStaged(s.localId)} title="Remove" aria-label={`Remove ${s.file.name}`}>
-                ✕
+                <ChatGlyph name="close" size={14} />
               </button>
             </div>
           ))}
@@ -1075,6 +1174,34 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
       )}
 
       {historyError && staged.length === 0 && <div className="chat-inline-error">{historyError}</div>}
+
+      <div className="chat-composer">
+      {mentionQuery && (
+        <ChatMentionPicker
+          ref={mentionPickerRef}
+          query={mentionQuery.query}
+          picked={mentions}
+          onPick={pickMention}
+          onClose={() => {
+            dismissedMentionRef.current = mentionQuery.start;
+            setMentionQuery(null);
+          }}
+        />
+      )}
+      {mentions.length > 0 && (
+        <div className="chat-mentions" aria-label="Named for the assistant to research">
+          <span className="chat-mentions-label">Research</span>
+          {mentions.map((mention) => (
+            <span key={`${mention.kind}:${mention.id}`} className={`chat-mention-chip is-${mention.kind}`}>
+              <span className="chat-mention-chip-kind">{MENTION_KIND_LABEL[mention.kind]}</span>
+              <span className="chat-mention-chip-name" title={[mention.label, mention.domainName].filter(Boolean).join(' · ')}>{mention.label}</span>
+              <button type="button" onClick={() => removeMention(mention)} aria-label={`Remove ${mention.label}`} title="Remove">
+                <ChatGlyph name="close" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Input Area */}
       <div className="chat-input-area">
@@ -1096,18 +1223,22 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           aria-label="Attach a file"
           disabled={isLoading || staged.length >= MAX_ATTACHMENTS_PER_TURN}
         >
-          📎
+          <ChatGlyph name="attach" />
         </button>
         <textarea
           ref={inputRef}
           className="chat-textarea"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => changeInput(e.target)}
           onKeyDown={handleKeyPress}
+          onSelect={(e) => readMentionQuery(e.currentTarget)}
+          onBlur={() => setMentionQuery(null)}
+          aria-autocomplete="list"
+          aria-expanded={mentionQuery != null}
           onPaste={handlePaste}
           placeholder={
             guidedSkill?.placeholder ??
-            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask me anything...')
+            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask me anything. Type @ to name an entity, attribute or person.')
           }
           rows={2}
           disabled={isLoading}
@@ -1119,8 +1250,9 @@ export function ChatPanel({ context, toolContext }: ChatPanelProps) {
           title="Send"
           aria-label="Send message"
         >
-          {isLoading ? '⏳' : '➤'}
+          {isLoading ? <ChatGlyph name="clock" /> : <ChatGlyph name="send" />}
         </button>
+      </div>
       </div>
       </div>
       <AttributeInspectPanel />

@@ -7,11 +7,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { nestDomainLinks } from '@/lib/domain-nav';
 import { domainHref } from '@/lib/domain-routes';
-import { SKILL_NAV } from '@/lib/skill-catalog';
 import { filterByTools } from '@/lib/client-modules';
+import { adminLinkAllowed, TOOL_FEATURES } from '@/lib/client-features';
 import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@/lib/surface-links';
 import { BrandLogo } from './BrandLogo';
 import { UserMenu } from './UserMenu';
+import { startsCollapsed } from '@/lib/sidebar-collapse';
 
 interface DomainLink {
   code: string;
@@ -25,19 +26,8 @@ interface DomainLink {
   color: string;
 }
 
-const TOOLS = [
-  { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers' },
-  { href: '/fund-surface', label: 'Fund surface', icon: 'chart' },
-  { href: '/fund-rec', label: 'Fund reconciliation', icon: 'chart' },
-  { href: '/merge', label: 'Entity Resolution', icon: 'nodes' },
-  { href: '/reconcile', label: 'Reconcile', icon: 'chart' },
-  { href: '/lists', label: 'Value Lists', icon: 'layers' },
-  { href: '/intersections', label: 'Composite Entities', icon: 'nodes' },
-  { href: '/imports', label: 'Load data', icon: 'download' },
-  { href: '/documents', label: 'Documents', icon: 'layers' },
-  { href: '/assistant', label: 'Assistant', icon: 'list' },
-  { href: '/workflows', label: 'Workflows', icon: 'nodes' },
-] as const;
+// One list of tools for the sidebar and for the switches on Admin, Clients, Users & Roles.
+const TOOLS = TOOL_FEATURES.filter((tool) => tool.place === 'tools');
 
 const ADMIN = [
   { href: '/admin/entities', label: 'Entity Management', icon: 'domains' },
@@ -53,12 +43,14 @@ const ADMIN = [
   { href: '/admin/surfaces', label: 'Surface qualification', icon: 'layers' },
   { href: '/admin/surface-builder', label: 'Surface Builder', icon: 'layers' },
   { href: '/admin/experiences', label: 'Record Experiences', icon: 'domains' },
+  { href: '/admin/record-surfaces', label: 'Record surfaces', icon: 'layers' },
   { href: '/admin/narratives', label: 'Narratives', icon: 'list' },
   { href: '/admin/skills', label: 'Skills', icon: 'list' },
   { href: '/admin/assistant-connections', label: 'Assistant connections', icon: 'nodes' },
   { href: '/admin/feeds', label: 'Feeds', icon: 'download' },
   { href: '/admin/document-templates', label: 'Document templates', icon: 'layers' },
   { href: '/admin/jobs', label: 'Jobs', icon: 'list' },
+  { href: '/admin/api-tester', label: 'API tester', icon: 'nodes' },
   { href: '/admin/agent-usage', label: 'Agent usage', icon: 'chart' },
   { href: '/admin/agents', label: 'Agents', icon: 'nodes' },
   { href: '/admin/responsibilities', label: 'Responsibilities', icon: 'users' },
@@ -109,7 +101,6 @@ function adminLinkActive(pathname: string, href: string) {
   if (href === '/admin/templates' && (pathname === '/admin/templates/studio' || pathname.startsWith('/admin/templates/studio/'))) {
     return false;
   }
-  if (href === '/admin/skills') return pathname === '/admin/skills';
   if (href === '/admin/compliance') {
     return pathname === '/admin/compliance' || (/^\/admin\/compliance\/[^/]+$/.test(pathname) && pathname !== '/admin/compliance/funds');
   }
@@ -218,6 +209,17 @@ function NavIcon({ name }: { name: string }) {
   }
 }
 
+type SidebarDomainType = {
+  domainCode: string;
+  domainName: string;
+  isActive: boolean;
+  displayOrder: number;
+  parentDomainCode?: string | null;
+  group?: { groupName: string; color: string; displayOrder: number } | null;
+};
+const SIDEBAR_TYPES_TTL_MS = 5 * 60_000;
+let sidebarTypes: { at: number; data: { domainTypes: SidebarDomainType[] } } | null = null;
+
 export function AppSidebar({
   surfaceLinks = [],
   enabledToolHrefs = null,
@@ -231,6 +233,7 @@ export function AppSidebar({
     if (!enabledToolHrefs) return visible;
     return filterByTools(visible, { restricted: true, surfaces: [], tools: enabledToolHrefs });
   }, [surfaceLinks, enabledToolHrefs]);
+  const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
   const [openSection, setOpenSection] = useState<NavSection | null>('domains');
   const [domains, setDomains] = useState<DomainLink[]>([]);
@@ -238,7 +241,7 @@ export function AppSidebar({
 
   useEffect(() => {
     try {
-      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === '1');
+      setCollapsed(startsCollapsed(localStorage.getItem(COLLAPSED_KEY), window.innerWidth));
       setOpenSection(readOpenSection());
     } catch {
       /* Storage can be unavailable in private modes. */
@@ -246,30 +249,29 @@ export function AppSidebar({
   }, []);
 
   const load = useCallback(async () => {
-    const [domainsResult, exceptionsResult] = await Promise.all([
-      graphqlQuery<
-        {
-          domainTypes: Array<{
-            domainCode: string;
-            domainName: string;
-            isActive: boolean;
-            displayOrder: number;
-            parentDomainCode?: string | null;
-            group?: { groupName: string; color: string; displayOrder: number } | null;
-          }>;
-          domainRecordCounts: Array<{ domainCode: string; totalCount: number }>;
-        },
-        Record<string, never>
-      >(
-        `query SidebarDomains {
-          domainTypes {
-            domainCode
-            domainName
-            isActive
-            displayOrder
-            parentDomainCode
-            group { groupName color displayOrder }
-          }
+    // Entity types and their groups change only when an administrator edits them, so they
+    // are kept for a few minutes and read fresh on the admin pages. Record counts and open
+    // exceptions move as people work, so they are read on every navigation.
+    const typesFresh = sidebarTypes && Date.now() - sidebarTypes.at < SIDEBAR_TYPES_TTL_MS && !pathname.startsWith('/admin');
+    const [typesResult, countsResult, exceptionsResult] = await Promise.all([
+      typesFresh
+        ? Promise.resolve({ data: sidebarTypes!.data, error: undefined })
+        : graphqlQuery<{ domainTypes: SidebarDomainType[] }, Record<string, never>>(
+            `query SidebarDomainTypes {
+              domainTypes {
+                domainCode
+                domainName
+                isActive
+                displayOrder
+                parentDomainCode
+                group { groupName color displayOrder }
+              }
+            }`,
+            {},
+            'network-only'
+          ),
+      graphqlQuery<{ domainRecordCounts: Array<{ domainCode: string; totalCount: number }> }, Record<string, never>>(
+        `query SidebarDomainCounts {
           domainRecordCounts { domainCode totalCount }
         }`,
         {},
@@ -285,6 +287,11 @@ export function AppSidebar({
         'network-only'
       ),
     ]);
+    if (!typesFresh && !typesResult.error && typesResult.data) sidebarTypes = { at: Date.now(), data: typesResult.data };
+    const domainsResult = {
+      error: typesResult.error || countsResult.error,
+      data: typesResult.data && countsResult.data ? { ...typesResult.data, ...countsResult.data } : null,
+    };
     if (!domainsResult.error && domainsResult.data) {
       const counts: Record<string, number> = {};
       for (const row of domainsResult.data.domainRecordCounts || []) counts[row.domainCode] = row.totalCount || 0;
@@ -307,11 +314,11 @@ export function AppSidebar({
     if (!exceptionsResult.error && exceptionsResult.data) {
       setOpenExceptions(exceptionsResult.data.openExceptions?.totalCount || 0);
     }
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     load();
-  }, [load, pathname]);
+  }, [load]);
 
   const domainRows = useMemo(() => nestDomainLinks(domains), [domains]);
 
@@ -503,7 +510,7 @@ export function AppSidebar({
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (ADMIN.some((item) => adminLinkActive(pathname, item.href)) || SKILL_NAV.some((skill) => navActive(pathname, skill.href))) ? 'active' : ''}`}
+            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (adminLinks.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
             onClick={() => toggleSection('admin')}
             aria-expanded={!collapsed && openSection === 'admin'}
             title="Admin"
@@ -518,44 +525,17 @@ export function AppSidebar({
           </button>
           {!collapsed && openSection === 'admin' && (
             <div className="sidebar-sub">
-              {ADMIN.map((item) => (
-                item.href === '/admin/skills' ? (
-                  <div key={item.href} className="sidebar-skill-group">
-                    <Link
-                      href={item.href}
-                      className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
-                      title={item.label}
-                      aria-current={pathname === item.href ? 'page' : undefined}
-                    >
-                      <NavIcon name={item.icon} />
-                      <span className="sidebar-label">{item.label}</span>
-                    </Link>
-                    <div className="sidebar-skill-links">
-                      {SKILL_NAV.map((skill) => (
-                        <Link
-                          key={skill.id}
-                          href={skill.href}
-                          className={`sidebar-sublink ${navActive(pathname, skill.href) ? 'active' : ''}`}
-                          title={skill.name}
-                          aria-current={navActive(pathname, skill.href) ? 'page' : undefined}
-                        >
-                          <span className="sidebar-label">{skill.name}</span>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
-                    title={item.label}
-                    aria-current={adminLinkActive(pathname, item.href) ? 'page' : undefined}
-                  >
-                    <NavIcon name={item.icon} />
-                    <span className="sidebar-label">{item.label}</span>
-                  </Link>
-                )
+              {adminLinks.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
+                  title={item.label}
+                  aria-current={adminLinkActive(pathname, item.href) ? 'page' : undefined}
+                >
+                  <NavIcon name={item.icon} />
+                  <span className="sidebar-label">{item.label}</span>
+                </Link>
               ))}
             </div>
           )}

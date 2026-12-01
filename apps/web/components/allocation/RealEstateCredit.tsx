@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound as BoundValue, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
@@ -12,6 +12,11 @@ import {
   rentRollSummary, reportFlags, reserveRows, shownPeriods, tenantSummary,
   type CovenantStatus, type ReBook, type ReLease, type ReNode, type RePeriod, type ReProperty,
 } from '@/lib/re-credit';
+
+/** A bound value; numbers and blanks go to the sources panel as text. */
+function Bound({ bind, value, children }: { bind: AttrBind | null; value?: string | number | null; children: ReactNode }) {
+  return <BoundValue bind={bind} value={value == null ? undefined : String(value)}>{children}</BoundValue>;
+}
 
 /**
  * The real estate tabs on the deal record. Which of them a deal shows is decided
@@ -169,8 +174,7 @@ export function RealEstateCredit({
 
   if (!shown.includes(tab as ReTabKey)) return null;
   return (
-    <DerivationLayer>
-      <div className="da re-tabs">
+    <div className="da re-tabs">
         {error && <div className="xp-error">{error}</div>}
         {!view && !error && <div className="xp-empty">Loading real estate data…</div>}
         {view && view.book.properties.length === 0 && (
@@ -187,8 +191,7 @@ export function RealEstateCredit({
             {tab === 're_reserves' && <ReservesTab view={view} asOf={asOf} />}
           </>
         )}
-      </div>
-    </DerivationLayer>
+    </div>
   );
 }
 

@@ -10,8 +10,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadAllocationDraft, previewFromDraft } from './allocation-store';
 import { endGoldenValue, writeGoldenValue } from './golden-write';
-import { projectPerformance, type PerformanceCase, type PerformanceFees, type PerformanceInput } from './deal-performance';
-import { heldShare, spreadFromPricing } from './servicing-schedule';
+import { performanceTranches, projectPerformance, type PerformanceCase, type PerformanceFees, type PerformanceInput } from './deal-performance';
+import { projectDealTranches } from './cashflow-engine';
+import { loadDealCashflowRecords } from './cashflow-engine-store';
 
 export const PERFORMANCE_SOURCE = 'PERFORMANCE_MODEL';
 const OPEN_SYSTEM = '9999-12-31 23:59:59';
@@ -102,12 +103,9 @@ export function performanceValues(dealId: string, model: PerformanceCase): Perfo
   return out;
 }
 
-const DEAL_INPUTS = [
-  'DEAL_HOLD_YEARS', 'DEAL_BASE_RATE', 'DEAL_LEVERAGE_SENIOR', 'DEAL_LEVERAGE_TOTAL',
-  'SERVICING_MARK', 'SERVICING_INDEX_RATE', 'SERVICING_UNDRAWN_FEE_PCT', 'SERVICING_PIK_RATE', 'SERVICING_AMORTIZATION_PCT',
-];
+// The model's own inputs. Tranche terms are read by the cashflow engine (cashflow-engine-store.ts).
+const DEAL_INPUTS = ['DEAL_HOLD_YEARS', 'DEAL_LEVERAGE_SENIOR', 'DEAL_LEVERAGE_TOTAL', 'SERVICING_MARK'];
 const FUND_INPUTS = ['FUND_MGMT_FEE_PCT', 'FUND_EXPENSE_PCT', 'FUND_CARRY_PCT', 'FUND_HURDLE_PCT'];
-const DRAW_INPUTS = ['AMORT_TYPE', 'AMORT_DATE', 'AMORT_PRINCIPAL_AMOUNT'];
 
 type Winning = { entity_id: string; attribute_id: string; golden_value: string | null; golden_value_numeric: number | null };
 type Lookup = (entityId: string, code: string) => Winning | undefined;
@@ -150,11 +148,19 @@ export interface PerformanceRun {
   input: PerformanceInput | null;
   model: PerformanceCase | null;
   trancheIds: string[];
+  /** Each tranche's projection hash and assumptions, kept with the stored values. */
+  projections: Array<{ trancheId: string; inputHash: string | null; assumptions: string[] }>;
 }
 
 /** Gather the model's inputs from the entity model and run it on the committed allocation. */
-export async function runDealPerformance(supabase: SupabaseClient, dealId: string, asOfInput?: string | null): Promise<PerformanceRun> {
-  const draft = await loadAllocationDraft(supabase, dealId, asOfInput, null, null);
+export async function runDealPerformance(
+  supabase: SupabaseClient,
+  dealId: string,
+  asOfInput?: string | null,
+  /** The caller's user id: the capacity the allocation page already read is reused. */
+  capacityCacheScope?: string | null,
+): Promise<PerformanceRun> {
+  const draft = await loadAllocationDraft(supabase, dealId, asOfInput, null, null, null, capacityCacheScope);
   const preview = previewFromDraft(draft);
   const asOf = draft.asOf;
   const debt = preview.tranches.filter((tranche) => !draft.faces[tranche.id]?.equityLinked);
@@ -163,29 +169,14 @@ export async function runDealPerformance(supabase: SupabaseClient, dealId: strin
   const held = (trancheId: string) =>
     portfolios.reduce((sum, row) => sum + (row.cells.find((cell) => cell.trancheId === trancheId)?.amount || 0), 0);
 
-  const ids = await attributeIds(supabase, [...DEAL_INPUTS, ...FUND_INPUTS, ...DRAW_INPUTS]);
+  const ids = await attributeIds(supabase, [...DEAL_INPUTS, ...FUND_INPUTS]);
   const pick = (codes: string[]) => new Map(codes.filter((code) => ids.has(code)).map((code) => [code, ids.get(code) as string]));
+  const faces = debt.map((tranche) => ({ ...tranche, securityId: draft.faces[tranche.id]?.securityId || null, pricing: draft.faces[tranche.id]?.pricing ?? null }));
 
-  const securityOf = new Map<string, (typeof debt)[number]>();
-  for (const tranche of debt) {
-    const securityId = draft.faces[tranche.id]?.securityId;
-    if (securityId) securityOf.set(securityId, tranche);
-  }
-  let drawLinks: Array<{ parent_entity_id: string; child_entity_id: string; system_to: string | null }> = [];
-  if (securityOf.size) {
-    const { data, error } = await supabase
-      .from('entity_relationships')
-      .select('parent_entity_id, child_entity_id, system_to')
-      .eq('relationship_code', 'SECURITY_AMORTIZATION')
-      .in('parent_entity_id', [...securityOf.keys()]);
-    if (error) throw new Error(error.message);
-    drawLinks = (data || []).filter((row) => !row.system_to || String(row.system_to).startsWith('9999'));
-  }
-
-  const [dealValue, fundValue, drawValue] = await Promise.all([
+  const [dealValue, fundValue, records] = await Promise.all([
     winning(supabase, [dealId], pick(DEAL_INPUTS), asOf),
     winning(supabase, portfolios.map((row) => row.fundId), pick(FUND_INPUTS), asOf),
-    winning(supabase, drawLinks.map((link) => link.child_entity_id), pick(DRAW_INPUTS), asOf),
+    loadDealCashflowRecords(supabase, { dealId, tranches: faces, asOf }),
   ]);
 
   let weight = 0;
@@ -208,46 +199,32 @@ export async function runDealPerformance(supabase: SupabaseClient, dealId: strin
       }
     : { management: 0, expenses: 0, carry: 0, hurdle: 0 };
 
-  const draws: Array<{ date: string; amount: number; trancheId: string }> = [];
-  for (const link of drawLinks) {
-    const tranche = securityOf.get(link.parent_entity_id);
-    const type = String(drawValue(link.child_entity_id, 'AMORT_TYPE')?.golden_value ?? '').trim();
-    if (!tranche || (type !== 'DELAYED_DRAW' && type !== 'REVOLVER_DRAW')) continue;
-    const date = String(drawValue(link.child_entity_id, 'AMORT_DATE')?.golden_value ?? '').slice(0, 10);
-    if (!date) continue;
-    const facility = amount(drawValue(link.child_entity_id, 'AMORT_PRINCIPAL_AMOUNT'));
-    draws.push({ date, amount: heldShare(facility, tranche.holdPct, tranche.size, held(tranche.id)), trancheId: tranche.id });
-  }
-
   const closeDate = draft.facts.closeDate ? String(draft.facts.closeDate).slice(0, 10) : '';
-  if (!closeDate) return { asOf, input: null, model: null, trancheIds };
+  if (!closeDate) return { asOf, input: null, model: null, trancheIds, projections: [] };
+  const closed = draft.facts.stage === 'CLOSED';
+  const holdYears = amount(dealValue(dealId, 'DEAL_HOLD_YEARS')) || 3;
+  const projected = projectDealTranches({ closeDate, tranches: faces, held, records });
 
   const oidPrice = Number(String(draft.facts.oid ?? '').replace(/[$,]/g, ''));
   const mark = amount(dealValue(dealId, 'SERVICING_MARK'));
   const input: PerformanceInput = {
     closeDate,
     asOfDate: asOf,
-    closed: draft.facts.stage === 'CLOSED',
-    holdYears: amount(dealValue(dealId, 'DEAL_HOLD_YEARS')) || 3,
+    closed,
+    holdYears,
     oid: oidPrice > 0 ? oidPrice / 100 : 1,
     mark: mark > 0 ? mark / 100 : 1,
-    indexRate: amount(dealValue(dealId, 'SERVICING_INDEX_RATE')) / 100 || amount(dealValue(dealId, 'DEAL_BASE_RATE')) / 100,
-    undrawnFeeRate: amount(dealValue(dealId, 'SERVICING_UNDRAWN_FEE_PCT')) / 100,
-    pikRate: amount(dealValue(dealId, 'SERVICING_PIK_RATE')) / 100,
-    amortizationRate: amount(dealValue(dealId, 'SERVICING_AMORTIZATION_PCT')) / 100,
     seniorLeverage: amount(dealValue(dealId, 'DEAL_LEVERAGE_SENIOR')) || null,
     totalLeverage: amount(dealValue(dealId, 'DEAL_LEVERAGE_TOTAL')) || null,
     fees,
-    tranches: debt.map((tranche) => ({
-      id: tranche.id,
-      name: tranche.name,
-      unfunded: tranche.unfunded,
-      hold: held(tranche.id),
-      spread: spreadFromPricing(draft.faces[tranche.id]?.pricing),
-      draws: draws.filter((draw) => draw.trancheId === tranche.id),
-    })),
+    tranches: performanceTranches(projected, { closeDate, asOfDate: asOf, closed, holdYears }),
   };
-  return { asOf, input, model: projectPerformance(input), trancheIds };
+  const projections = projected.map((row) => ({
+    trancheId: row.tranche.id,
+    inputHash: row.projection?.inputHash ?? null,
+    assumptions: row.projection?.assumptions ?? [],
+  }));
+  return { asOf, input, model: projectPerformance(input), trancheIds, projections };
 }
 
 /**
@@ -258,10 +235,10 @@ export async function storeDealPerformance(
   supabase: SupabaseClient,
   dealId: string,
   asOfInput: string | null | undefined,
-  // Kept for callers. Who wrote each value now comes from the session (guard_value_rows).
-  _userId: string | null,
+  // Who wrote each value comes from the session (guard_value_rows). The id keys the capacity cache.
+  userId: string | null,
 ): Promise<{ asOf: string; written: number; closed: number; unchanged: number }> {
-  const run = await runDealPerformance(supabase, dealId, asOfInput);
+  const run = await runDealPerformance(supabase, dealId, asOfInput, userId);
   const values = run.model ? performanceValues(dealId, run.model) : [];
   const codes = [...DEAL_OUTPUTS, ...TRANCHE_OUTPUTS].map((output) => output.code);
   const ids = await attributeIds(supabase, codes);
@@ -291,8 +268,7 @@ export async function storeDealPerformance(
   const inputs = run.input
     ? {
         closeDate: run.input.closeDate, holdYears: run.input.holdYears, oid: run.input.oid, mark: run.input.mark,
-        indexRate: run.input.indexRate, undrawnFeeRate: run.input.undrawnFeeRate, pikRate: run.input.pikRate,
-        amortizationRate: run.input.amortizationRate, fees: run.input.fees,
+        fees: run.input.fees, projections: run.projections,
       }
     : null;
   let written = 0;

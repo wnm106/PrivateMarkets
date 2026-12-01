@@ -52,7 +52,7 @@ body{background:transparent;color:var(--ink);font:15px/1.3 "Avenir Next","Centur
 <div id="brand">tapestr<em>.ai</em></div>
 <script>
 (function(){
-var ENT=['Issuer','Security','Position'],SRC=['Bloomberg','IBOR','Fund Admin'],TIM=['Front Office','Middle Office','Back Office'];
+var ENT=['Issuer','Security','Position'],SRC=['Bloomberg','IBOR','Fund Admin'],TIM=['Deal Team','Operations','Finance'];
 var scene=document.getElementById('scene'),stage=document.getElementById('stage');
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var sel={c:0,r:1},focus=-1,tiles=[],layers=[],cols=[],rows=[],tags=[],touched=false;

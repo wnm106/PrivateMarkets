@@ -10,6 +10,7 @@
  *   human   the run waits for a person to review what was proposed, answer a form, or work through a screen
  */
 
+import { modelProblems } from './workflow-models';
 import { STAGE_SCREENS, stageScreen } from './workflow-screens';
 
 export type NodeType = 'start' | 'tool' | 'agent' | 'review' | 'apply' | 'branch' | 'parallel' | 'join' | 'http' | 'message' | 'form' | 'stage' | 'end';
@@ -62,7 +63,8 @@ export const NODE_TYPES: readonly NodeTypeDef[] = [
     kind: 'agent',
     description: 'A model investigates with read-only tools and proposes changes. It cannot change data itself.',
     outcomes: [],
-    defaultConfig: { instructions: '', tools: [], proposable: [], maxRounds: 24, provider: 'claude' },
+    // model and effort blank: the worker's default. See workflow-models.ts.
+    defaultConfig: { instructions: '', tools: [], proposable: [], maxRounds: 24, provider: 'claude', model: '', effort: '' },
   },
   {
     type: 'review',
@@ -178,7 +180,7 @@ export function nodeKind(type: string): NodeKind {
  * Tools that only read. An agent step may call these and nothing else; anything
  * not listed here changes data and has to go through a review.
  */
-const READ_TOOL = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|query_data$)/;
+const READ_TOOL = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|query_data$|read_surface$)/;
 
 export function isReadTool(name: string): boolean {
   return READ_TOOL.test(name);
@@ -387,6 +389,7 @@ export function validateGraph(graph: WorkflowGraph, toolNames?: ReadonlySet<stri
         if (toolNames && !toolNames.has(tool)) problems.push({ nodeId: node.id, message: `There is no tool called "${tool}".` });
         else if (!isReadTool(tool)) problems.push({ nodeId: node.id, message: `"${tool}" changes data. An agent reads and proposes; it cannot be given this tool.` });
       }
+      for (const message of modelProblems(node.config)) problems.push({ nodeId: node.id, message });
     }
     if (node.type === 'review') {
       const source = String(node.config.source || '');

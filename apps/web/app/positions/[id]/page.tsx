@@ -8,6 +8,7 @@ import { GoldenRecordHeader } from '@/components/detail/GoldenRecordHeader';
 import { GoldenRecordSections, type TemplateAttribute, type LineageData } from '@/components/detail/GoldenRecordSections';
 import { SourceContributionPanel } from '@/components/detail/SourceContributionPanel';
 import { ActiveConflictsPanel } from '@/components/detail/ActiveConflictsPanel';
+import { ResponsibilityPanel } from '@/components/detail/ResponsibilityPanel';
 import { sources, type SourceKey } from '@/lib/data';
 import { getDomainConfig } from '@/lib/mock-data';
 import { useTemporalStore } from '@/lib/store';
@@ -86,7 +87,7 @@ export default function PositionDetailPage() {
         (ld.competingValues || []).filter((cv) => cv.value && cv.value !== '—' && cv.value !== '').map((cv) => cv.value)
       );
       if (distinctValues.size > 1) {
-        conflicts.push({ field: ld.attributeCode, severity: 'med', description: `${distinctValues.size} competing values from different sources` });
+        conflicts.push({ field: ld.attributeName || ld.attributeCode, severity: 'med', description: `${distinctValues.size} competing values from different sources` });
       }
     });
   }
@@ -107,6 +108,21 @@ export default function PositionDetailPage() {
       text: `${entry.attributeName || entry.attributeCode} set to ${entry.value ?? 'cleared'}`,
     })));
   }, [knowledgeDate]);
+
+  /** Every source's value for each attribute, at the page's dates. Null when it could not be read. */
+  const readLineage = useCallback(async (entityId: string) => {
+    const result = await graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(
+      FIELD_LINEAGE_QUERY,
+      { entityId, asOfDate, knowledgeDate },
+      'network-only',
+    );
+    return result.error ? null : result.data?.fieldLineage || null;
+  }, [asOfDate, knowledgeDate]);
+
+  const showLineage = useCallback((lineage: LineageData[] | null) => {
+    setLineageData(lineage || []);
+    setLineageLoaded(Boolean(lineage));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -132,7 +148,10 @@ export default function PositionDetailPage() {
         setIsMasterEntity(true);
         setEntity(loaded);
         setCanRename(true);
-        await loadActivity(loaded.id);
+        // The source of each value, so a row and its drill-in name the source that won.
+        const [lineage] = await Promise.all([readLineage(loaded.id), loadActivity(loaded.id)]);
+        if (cancelled) return;
+        showLineage(lineage);
         if (attrResult.data?.attributeRegister) {
           const mappedAttributes: TemplateAttribute[] = attrResult.data.attributeRegister
             .filter((a: any) => a.isVisible !== false)
@@ -189,35 +208,20 @@ export default function PositionDetailPage() {
         setTemplateAttributes(mappedAttributes);
       }
       try {
-        const lr = await graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(FIELD_LINEAGE_QUERY, { entityId: ix.id, asOfDate, knowledgeDate }, 'network-only');
-        if (lr.error || !lr.data?.fieldLineage) {
-          setLineageData([]);
-          setLineageLoaded(false);
-        } else {
-          setLineageData(lr.data.fieldLineage);
-          setLineageLoaded(true);
-        }
+        const lineage = await readLineage(ix.id);
+        if (cancelled) return;
+        showLineage(lineage);
         await loadActivity(ix.id);
       } catch (err) { console.error('Failed to fetch lineage:', err); }
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [id, asOfDate, knowledgeDate, loadActivity]);
+  }, [id, asOfDate, knowledgeDate, loadActivity, readLineage, showLineage]);
 
   const refreshLineage = async (entityId: string) => {
-    const lr = await graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(
-      FIELD_LINEAGE_QUERY,
-      { entityId, asOfDate, knowledgeDate },
-      'network-only',
-    );
-    if (lr.error || !lr.data?.fieldLineage) {
-      setLineageData([]);
-      setLineageLoaded(false);
-      return;
-    }
-    setLineageData(lr.data.fieldLineage);
-    setLineageLoaded(true);
-    await loadActivity(entityId);
+    const lineage = await readLineage(entityId);
+    showLineage(lineage);
+    if (lineage) await loadActivity(entityId);
   };
 
   const handleAddAttribute = async (attributeCode: string, value: string) => {
@@ -274,14 +278,7 @@ export default function PositionDetailPage() {
         { input: { entityId: entity.id, attributeCode, sourceId, asOfDate } }
       );
       if (!result.data?.deleteCompetingSource?.success) throw new Error(result.data?.deleteCompetingSource?.errors?.[0]?.message || 'Delete failed');
-      const lr = await graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(FIELD_LINEAGE_QUERY, { entityId: entity.id, asOfDate, knowledgeDate }, 'network-only');
-      if (lr.error || !lr.data?.fieldLineage) {
-        setLineageData([]);
-        setLineageLoaded(false);
-      } else {
-        setLineageData(lr.data.fieldLineage);
-        setLineageLoaded(true);
-      }
+      showLineage(await readLineage(entity.id));
       await loadActivity(entity.id);
     } catch (err) { console.error('Failed to delete source value:', err); }
   };
@@ -318,7 +315,7 @@ export default function PositionDetailPage() {
   return (
     <div className="view-fade">
       <GoldenRecordHeader id={entity.entityCode} name={entity.entityName} type={entity.templateName || entity.domainName || 'Position'} status={entity.isActive ? 'Active' : 'Inactive'} lastReviewed={lastReviewedText} conflicts={conflicts.length} entityPath={`/positions/${id}`} listPath="/positions" listLabel="Positions" accentColor={domainConfig.color} onRename={canRename ? handleRename : undefined} mergeHref={isMasterEntity ? `/merge?entity=${entity.id}` : undefined} entityId={entity.id} />
-      <GoldenRecordSections entity={entity} templateAttributes={templateAttributes} lineageData={lineageData} lineageLoaded={lineageLoaded} asOfDate={asOfDate} onAddAttribute={handleAddAttribute} onSourceChange={handleSourceChange} onValueChange={handleValueChange} onAddSourceValue={handleAddSourceValue} onDeleteSourceValue={handleDeleteSourceValue} activities={activities} aside={<><SourceContributionPanel sources={sourceContributions} /><ActiveConflictsPanel conflicts={conflicts} entityId={entity.id} /></>} />
+      <GoldenRecordSections entity={entity} templateAttributes={templateAttributes} lineageData={lineageData} lineageLoaded={lineageLoaded} asOfDate={asOfDate} onAddAttribute={handleAddAttribute} onSourceChange={handleSourceChange} onValueChange={handleValueChange} onAddSourceValue={handleAddSourceValue} onDeleteSourceValue={handleDeleteSourceValue} activities={activities} aside={<><SourceContributionPanel sources={sourceContributions} /><ActiveConflictsPanel conflicts={conflicts} entityId={entity.id} /><ResponsibilityPanel entityId={entity.id} entityName={entity.entityName} /></>} />
     </div>
   );
 }

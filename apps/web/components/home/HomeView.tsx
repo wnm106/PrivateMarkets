@@ -5,11 +5,13 @@ import { usePublishPageData } from '@/lib/view-context';
 import { HomeComposer } from '@/components/home/HomeComposer';
 import { HOME_SCOPE_KEY, UNIVERSE_QUERY, isNarrowed, narrowNeedsYou, parseScope, universeLabel, type HomeScope, type Universe } from '@/lib/home-universe';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goToSignIn } from '@/components/layout/UserMenu';
 import { browserSessionIsActive } from '@/lib/auth-token';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { isUnauthenticatedGraphqlError } from '@/lib/safe-next-path';
+import { useTemporalStore } from '@/lib/store';
 import {
   HOME_MODULES,
   ROLE_LABEL,
@@ -29,18 +31,20 @@ import {
   type HomePlace,
   type HomeUser,
 } from '@/lib/home';
+import type { HomeShape, ShapeSection } from '@/lib/home-shape';
 import { DataHealthModule } from './DataHealthModule';
+import { BRIEF_PARAM, BriefModule, LEVEL_PARAM, briefPageData, useBrief } from './BriefModule';
 import {
-  BriefView,
   FocusTiles,
   FollowingModule,
   NeedsYouQueue,
   PlacesModule,
   SetupCard,
-  useBrief,
   useNeedsYou,
   type HomeFollow,
 } from './HomeModules';
+import { TextSkeleton } from './HomeSkeletons';
+import { useHomeShape } from './useHomeShape';
 
 interface Layout {
   clientId: string | null;
@@ -71,23 +75,39 @@ const MODULE_LINKS: Partial<Record<HomeModuleCode, { href: string; label: string
   'data-health': { href: '/quality', label: 'Data quality' },
 };
 
-export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[] }) {
+export function HomeView({
+  user,
+  places,
+  initialLayout,
+  shape,
+}: {
+  user: HomeUser;
+  places: HomePlace[];
+  /** Read by the server, so the first paint already has the person's sections and pins. */
+  initialLayout: Layout | null;
+  /** How tall each section was last time, held while it loads. */
+  shape: HomeShape;
+}) {
   const [me, setMe] = useState<{ id: string; displayName: string | null } | null>(null);
-  const [layout, setLayout] = useState<Layout | null>(null);
+  // Who is asking and what is theirs decide what is loaded, so those loads wait for both.
+  const [meSettled, setMeSettled] = useState(false);
+  const [universeSettled, setUniverseSettled] = useState(false);
+  const [queueSettled, setQueueSettled] = useState(false);
+  const [layout, setLayout] = useState<Layout | null>(initialLayout);
   const [follows, setFollows] = useState<HomeFollow[] | null>(null);
   const [followsProblem, setFollowsProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [customizing, setCustomizing] = useState(false);
   const [saveProblem, setSaveProblem] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
-  // Bumped when the composer starts a run, so the agents panel shows it at once.
-  const [runsStarted, setRunsStarted] = useState(0);
+  // A change confirmed in the assistant may have started a run, so the agents panel asks again.
+  const changesConfirmed = useTemporalStore((state) => state.changesConfirmed);
   // What the person follows and is responsible for, and whether the page is narrowed to it.
   const [universe, setUniverse] = useState<Universe | null>(null);
   const [scope, setScope] = useState<HomeScope>('mine');
 
   const role = homeRole(user);
-  const allNeedsYou = useNeedsYou(me?.id || null, follows, role === 'data-ops');
+  const allNeedsYou = useNeedsYou(me?.id || null, meSettled && universeSettled ? follows : null, role === 'data-ops');
   const narrowed = isNarrowed(universe, scope);
   const needsYou = useMemo(() => {
     if (!allNeedsYou) return null;
@@ -104,7 +124,9 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
     let cancelled = false;
     // A person with no universe, or one this cannot be read for, sees everything, as before.
     void graphqlQuery<{ myUniverse: Universe }>(UNIVERSE_QUERY, {}, 'network-only').then((result) => {
-      if (!cancelled) setUniverse(result.data?.myUniverse || null);
+      if (cancelled) return;
+      setUniverse(result.data?.myUniverse || null);
+      setUniverseSettled(true);
     });
     return () => {
       cancelled = true;
@@ -119,7 +141,30 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
       // Not remembered. The page still switches.
     }
   };
-  const { brief, problem: briefProblem } = useBrief();
+  const { brief, doc: briefDoc, problem: briefProblem, writing: briefWriting, writeProblem: briefWriteProblem, writeNow: writeBriefNow } = useBrief();
+  // The open brief topic is in the URL.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const openTopic = searchParams.get(BRIEF_PARAM);
+  const openLevel = searchParams.get(LEVEL_PARAM);
+  const openBriefLevel = (level: string | null) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (level) params.set(LEVEL_PARAM, level);
+    else params.delete(LEVEL_PARAM);
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+  };
+  const openBriefTopic = (key: string | null) => {
+    const params = new URLSearchParams(searchParams.toString());
+    // A new topic opens on its fund summary.
+    params.delete(LEVEL_PARAM);
+    if (key) params.set(BRIEF_PARAM, key);
+    else params.delete(BRIEF_PARAM);
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+    if (key) document.getElementById('brief')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
 
   useEffect(() => {
     setNow(new Date());
@@ -135,11 +180,12 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
         return;
       }
       setMe(result.data?.me || null);
+      setMeSettled(true);
     });
     graphqlQuery<{ homeLayout: Layout }>(LAYOUT_QUERY, {}, 'network-only').then((result) => {
       if (cancelled) return;
-      // A layout that will not load still leaves a usable page: the role default.
-      setLayout(result.data?.homeLayout || { clientId: null, canSave: false, hiddenModules: null, pinnedPlaces: null });
+      // A layout that will not load still leaves a usable page: the server's, or the role default.
+      setLayout((current) => result.data?.homeLayout || current || { clientId: null, canSave: false, hiddenModules: null, pinnedPlaces: null });
     });
     graphqlQuery<{ homeFollows: HomeFollow[] }>(FOLLOWS_QUERY, {}, 'network-only').then((result) => {
       if (cancelled) return;
@@ -188,7 +234,9 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
   const allGroups = useMemo(() => (needsYou ? groupNeedsYou(needsYou.items) : null), [needsYou]);
   const firstStep = allGroups?.[0] || null;
   const lead = useMemo(() => (allGroups ? heroLead(allGroups) : null), [allGroups]);
-  const agents = useAgentsBoard(runsStarted, narrowed);
+  const agents = useAgentsBoard(changesConfirmed, narrowed, universeSettled);
+  const agentsSettled = Boolean(agents.board || agents.problem);
+  const heroReady = Boolean(lead) && agentsSettled;
 
   // The assistant reads what this page says, the same way the page says it.
   usePublishPageData(
@@ -198,6 +246,7 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
       groups: allGroups,
       hiddenReviews: narrowed ? needsYou?.hiddenReviews ?? 0 : 0,
       agents: agentLine(agents.board),
+      brief: briefPageData(brief, briefDoc, openTopic, openLevel),
     }),
   );
 
@@ -220,24 +269,45 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
 
   const isDefault = layout?.hiddenModules == null && layout?.pinnedPlaces == null;
   // An empty brief and an empty follow list say the same thing twice. Show one setup card instead.
+  // Until both have loaded, the page keeps the arrangement it had last time.
+  const setupKnown = (!!brief || !!briefProblem) && follows !== null;
   const needsSetup =
     modules.includes('brief') &&
     modules.includes('following') &&
-    !!brief &&
-    !brief.enabled &&
-    !brief.content &&
-    follows !== null &&
-    follows.length === 0 &&
-    !followsProblem;
+    (setupKnown ? !!brief && !brief.enabled && !brief.content && follows.length === 0 && !followsProblem : shape.setup);
+
+  const { hold } = useHomeShape(
+    shape,
+    {
+      hero: heroReady,
+      brief: !!brief || !!briefProblem,
+      needs: queueSettled,
+      agents: agentsSettled,
+      following: follows !== null,
+    },
+    needsSetup,
+    // An opened topic is not the height the page opens at.
+    openTopic ? 'brief' : null,
+  );
 
   const shows = (code: HomeModuleCode) => modules.includes(code);
 
   /** One titled panel. Customize adds a way to hide it. */
-  const panel = (code: HomeModuleCode, body: React.ReactNode, options: { id?: string; title?: string; aside?: React.ReactNode; className?: string } = {}) => {
+  const panel = (
+    code: HomeModuleCode,
+    body: React.ReactNode,
+    options: { id?: string; title?: string; aside?: React.ReactNode; className?: string; shape?: ShapeSection } = {},
+  ) => {
     const def = HOME_MODULES.find((module) => module.code === code)!;
     const link = MODULE_LINKS[code];
     return (
-      <section key={code} id={options.id} className={`hx-panel hx-panel-${code}${options.className ? ` ${options.className}` : ''}`} aria-label={options.title || def.title}>
+      <section
+        key={code}
+        id={options.id}
+        className={`hx-panel hx-panel-${code}${options.className ? ` ${options.className}` : ''}`}
+        aria-label={options.title || def.title}
+        {...(options.shape ? hold(options.shape) : {})}
+      >
         <div className="hx-panel-head">
           <h2>{options.title || def.title}</h2>
           <span className="hx-panel-tools">
@@ -265,19 +335,20 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
   ) : null;
 
   const railModules = (['agents', 'following', 'data-health'] as const).filter((code) => shows(code) && !(needsSetup && code === 'following'));
-  const mainModules = (['needs-you', 'brief'] as const).filter((code) => shows(code) && !(needsSetup && code === 'brief'));
+  const mainModules = (['needs-you'] as const).filter((code) => shows(code));
+  const showBrief = shows('brief') && !needsSetup;
   const waitingCount = allGroups?.length ?? 0;
 
   return (
     <div className="view-fade home hx">
-      <header className="hx-hero">
+      <header className="hx-hero" {...hold('hero')}>
         <div className="hx-hero-text">
           <p className="hx-eyebrow">
             {now?.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) || ' '}
             <span aria-hidden> · </span>Your briefing
           </p>
           <h1 className="hx-title">
-            {now ? greeting(now, me?.displayName) : ' '}.{' '}
+            {now && meSettled ? `${greeting(now, me?.displayName)}.` : <TextSkeleton widths={['62%']} size={24} />}{' '}
             <span className="hx-title-lead">
               {lead ? (
                 <>
@@ -290,12 +361,15 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                   .
                 </>
               ) : (
-                'Getting your briefing ready…'
+                <>
+                  <span className="hx-sr">Getting your briefing ready</span>
+                  <TextSkeleton widths={['88%']} size={24} />
+                </>
               )}
             </span>
           </h1>
           <p className="hx-lede">
-            {summary ? headline(summary) : ''} {agents.board || agents.problem ? agentLine(agents.board) : ''}
+            {heroReady && summary ? `${headline(summary)} ${agentLine(agents.board)}` : <TextSkeleton widths={['94%', '48%']} />}
           </p>
           <div className="hx-hero-actions">
             {firstStep && (
@@ -374,7 +448,26 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
         </section>
       )}
 
-      <HomeComposer summary={summary} onStarted={() => setRunsStarted((count) => count + 1)} />
+      {/* The brief leads the page: the analyst's read, then a card per topic. */}
+      {showBrief &&
+        panel(
+          'brief',
+          <BriefModule
+            brief={brief}
+            doc={briefDoc}
+            problem={briefProblem}
+            writing={briefWriting}
+            writeProblem={briefWriteProblem}
+            onWriteNow={() => void writeBriefNow()}
+            openKey={openTopic}
+            onOpen={openBriefTopic}
+            openLevel={openLevel}
+            onOpenLevel={openBriefLevel}
+          />,
+          { id: 'brief', title: 'Your daily brief', className: 'hx-panel-lead', shape: 'brief' },
+        )}
+
+      <HomeComposer summary={summary} />
 
       {shows('places') && (
         <section className="hx-jump" aria-label="Jump back in">
@@ -407,8 +500,9 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                     reviews={needsYou?.reviews}
                     hiddenReviews={narrowed ? needsYou?.hiddenReviews ?? 0 : 0}
                     onShowEverything={() => chooseScope('all')}
+                    onSettled={() => setQueueSettled(true)}
                   />,
-                  { id: 'needs-you', aside: scopeSwitch },
+                  { id: 'needs-you', aside: scopeSwitch, shape: 'needs' },
                 )}
               {/* An empty brief and an empty follow list are one setup checklist, where the brief would be. */}
               {needsSetup && (
@@ -416,11 +510,6 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                   <SetupCard hasFollows={false} briefOn={false} hasPins={layout?.pinnedPlaces != null} />
                 </section>
               )}
-              {mainModules.includes('brief') &&
-                panel(
-                  'brief',
-                  briefProblem ? <div className="home-empty">{briefProblem}</div> : brief ? <BriefView brief={brief} /> : <div className="home-empty">Loading your brief…</div>,
-                )}
             </div>
           )}
           {railModules.length > 0 && (
@@ -429,7 +518,8 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                 if (code === 'agents') {
                   const live = (agents.board?.running ?? 0) > 0;
                   return panel(code, <AgentsAtWork board={agents.board} problem={agents.problem} mine={narrowed} />, {
-                    aside: (
+                    shape: 'agents',
+                    aside: agents.board && (
                       <span className={`hx-live${live ? ' is-live' : ''}`}>
                         <span className="hx-dot" aria-hidden />
                         {live ? `${agents.board?.running} running` : agents.board?.waiting ? `${agents.board.waiting} paused for review` : 'idle'}
@@ -437,7 +527,7 @@ export function HomeView({ user, places }: { user: HomeUser; places: HomePlace[]
                     ),
                   });
                 }
-                if (code === 'following') return panel(code, <FollowingModule follows={follows} problem={followsProblem} />);
+                if (code === 'following') return panel(code, <FollowingModule follows={follows} problem={followsProblem} />, { shape: 'following' });
                 return panel(code, <DataHealthModule />);
               })}
             </aside>

@@ -1,0 +1,12 @@
+[
+  { "function": "compliance.cleanup_proforma", "reason": "Deletes a hypothetical trade's legs and returns nothing. Not granted to signed-in users." },
+  { "function": "compliance.write_proforma_value", "reason": "Writes one pro forma leg value and returns whether it did. Not granted to signed-in users." },
+  { "function": "entity_instances.guard_entity_delete", "reason": "Trigger: tests whether a record has values before it is deleted. Returns no value." },
+  { "function": "entity_instances.move_values_with_record", "reason": "Trigger: moves a record's values to its new client's partition. Returns no value." },
+  { "function": "golden_master.preference_decision", "reason": "Returns the winning source and its tier, not a value. Not granted to signed-in users." },
+  { "function": "golden_master.resolve_current_preference", "reason": "Stamps the golden source on a record's current values and returns nothing. Not granted to signed-in users." },
+  { "function": "golden_master.stamp_sibling_preference", "reason": "Trigger: stamps the golden source on a new value's siblings. Returns no value." },
+  { "function": "public.confirm_attribute_receipt", "reason": "Records that a value was received again and returns that time. Needs WRITE access to the record." },
+  { "function": "public.load_batch_revert", "reason": "Puts a batch's values back as they were and returns counts only." },
+  { "function": "public.merge_entities", "reason": "Copies the retired record's values onto the survivor and returns counts only. Values move between two records the caller may write; none is shown." }
+]

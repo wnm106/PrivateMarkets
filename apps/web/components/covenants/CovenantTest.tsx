@@ -7,12 +7,12 @@ import { useTemporalStore } from '@/lib/store';
 import { domainHref } from '@/lib/domain-routes';
 import { usePublishTab } from '@/lib/view-context';
 import { COVENANT_MEASURE_LABELS, COVENANT_METRIC_LABELS, covenantTabPayload } from '@/lib/covenant-tab';
-import { covenantStatus, type CovenantComponentResult, type CovenantDefinitionChoice, type CovenantTest as CovenantTestResult } from '@tapestrai/graphql/src/lib/covenant-test';
+import { covenantFiguresApart, covenantFigureText, covenantStatus, type CovenantComponentResult, type CovenantDefinitionChoice, type CovenantTest as CovenantTestResult } from '@tapestrai/graphql/src/lib/covenant-test';
 import { useLatestRequest } from '@/lib/use-latest-request';
 
 const TEST_FIELDS = `
   covenantId code name dealId dealName metric direction unit level firstTest beforeFirstTest
-  asOf testDate value numerator denominator stored manualOverride stale status cushion
+  asOf testDate value numerator denominator stored recalculated manualOverride stale status cushion
   house houseId houseName reportedDifference isLibrary isHouse missing
   reported { sourceCode sourceName value validFrom }
   history { testDate value house level tested }
@@ -51,16 +51,12 @@ const STATUS: Record<string, { label: string; className: string }> = {
   NO_DATA: { label: 'No data', className: 'da-st na' },
 };
 
-function millions(value: number | null | undefined, digits = 1): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  const scaled = value / 1_000_000;
-  const body = Math.abs(scaled).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return scaled < 0 ? `($${body}M)` : `$${body}M`;
+function millions(value: number | null | undefined): string {
+  return covenantFigureText(value, 'CURRENCY');
 }
 
 function multiple(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(2)}x`;
+  return covenantFigureText(value, 'MULTIPLE');
 }
 
 function day(iso: string | null | undefined): string {
@@ -225,6 +221,7 @@ export function CovenantTest({ covenantId, publishAs, label = 'Test' }: { covena
   const manual = test.reported.find((row) => row.sourceCode === 'MANUAL');
   const ratio = denominator.length > 0;
   const houseGap = test.house != null && test.value != null ? test.value - test.house : null;
+  const [storedText, recalculatedText] = covenantFiguresApart(test.stored, test.recalculated, test.unit);
 
   return (
     <div className="da cv">
@@ -251,7 +248,7 @@ export function CovenantTest({ covenantId, publishAs, label = 'Test' }: { covena
         )}
         {test.stale && !test.isLibrary && (
           <div className="cv-banner warn">
-            The stored value ({format(test.stored)}) no longer matches this definition ({format(test.value)}).
+            The stored value ({storedText}) no longer matches this definition ({recalculatedText}).
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void recalculate()} disabled={busy}>
               {busy ? 'Recalculating…' : 'Recalculate'}
             </button>
@@ -310,7 +307,7 @@ export function CovenantTest({ covenantId, publishAs, label = 'Test' }: { covena
       <section className="da-sec">
         <div className="da-sechead">
           <h2>How it is calculated</h2>
-          <p>Each line is read from the borrower&apos;s statements for the test date. Edit lines on the Definition tab.</p>
+          <p>The definition is the one in force on the quarter end. Statement figures are the latest on file on the As Of date. Edit lines on the Definition tab.</p>
         </div>
         <div className="da-gridwrap" style={{ marginTop: 12 }}>
           <table className="da-grid" style={{ minWidth: 720 }}>
@@ -341,7 +338,7 @@ export function CovenantTest({ covenantId, publishAs, label = 'Test' }: { covena
         <section className="da-sec">
           <div className="da-sechead">
             <h2>Quarter ends</h2>
-            <p>Each quarter is tested under the definition and level in force on that date, the same figures the statement's Covenant section and the compliance rules use.</p>
+            <p>Each quarter is tested under the definition and level in force on its quarter end, with the statement figures on file on the As Of date. The statement's Covenant section and the compliance rules give the same figures.</p>
           </div>
           <div className="da-gridwrap" style={{ marginTop: 12 }}>
             <table className="da-grid" style={{ minWidth: 480 }}>

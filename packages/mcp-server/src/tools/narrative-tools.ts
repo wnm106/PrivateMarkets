@@ -522,8 +522,8 @@ const finishNarrativeRun: ToolDefinition = {
 // Consistency review
 // ---------------------------------------------------------------------------
 
-async function reviewInputs(supabase: any, runId: string): Promise<{ run: any; inputs: ReviewSectionInput[] }> {
-  const { run } = await loadRun(supabase, runId);
+async function reviewInputs(supabase: any, runId: string): Promise<{ run: any; spec: NarrativeSpec; inputs: ReviewSectionInput[] }> {
+  const { run, spec } = await loadRun(supabase, runId);
   const { data: rows, error } = await supabase.from('narrative_run_sections').select('*').eq('run_id', run.id).order('ord', { ascending: true });
   if (error) throw new Error(error.message);
   const inputs: ReviewSectionInput[] = (rows || [])
@@ -536,7 +536,7 @@ async function reviewInputs(supabase: any, runId: string): Promise<{ run: any; i
       findings: String(r.evidence?.toolFindings ?? ''),
       untraced: ((r.verification?.unmatched ?? []) as Array<{ figure: string }>).map((u) => u.figure),
     }));
-  return { run, inputs };
+  return { run, spec, inputs };
 }
 
 const getReviewBrief: ToolDefinition = {
@@ -550,10 +550,18 @@ const getReviewBrief: ToolDefinition = {
     required: ['runId'],
   },
   execute: async (args, supabase) => {
-    const { inputs } = await reviewInputs(supabase, String(args.runId));
+    const { run, spec, inputs } = await reviewInputs(supabase, String(args.runId));
     if (!inputs.length) return { error: 'No section of this run has finished, so there is nothing to review.' };
     return {
-      instructions: reviewSystemPrompt(),
+      // The narrative's own voice and review settings: the review the app runs, done with your own tools.
+      instructions: reviewSystemPrompt({
+        voice: { persona: spec.persona, audience: spec.audience, rules: spec.rules },
+        language: !!spec.review?.language,
+        canUseTools: !!spec.review?.agentic,
+      }),
+      ...(spec.review?.agentic
+        ? { checkAt: { asOfDate: run.as_of_date ? String(run.as_of_date).slice(0, 10) : null, entityId: run.entity_id ?? null } }
+        : {}),
       sections: inputs.map((s) => ({ key: s.key, title: s.title })),
       brief: reviewUserPrompt(inputs),
       next: 'Write the JSON the instructions ask for, then call save_run_review(runId, issues). Quote the exact words for every issue.',
@@ -565,7 +573,7 @@ const saveRunReview: ToolDefinition = {
   name: 'save_run_review',
   effect: 'stage',
   description:
-    'Store your consistency review of a finished run. issues is a JSON array of { severity, kind, sections, quote, problem, suggestion }. Every issue must quote the exact words from the report; an issue whose quote is not found in the report is discarded. The result shows on the record page next to the report.',
+    'Store your review of a finished run. issues is a JSON array of { severity, kind, sections, quote, problem, suggestion, checked }; checked is, for an inaccurate figure, what the data shows and how you know. Every issue must quote the exact words from the report; an issue whose quote is not found in the report is discarded. The result shows on the record page next to the report.',
   category: 'narrative',
   inputSchema: {
     type: 'object',
@@ -714,7 +722,7 @@ const publishNarrativeRun: ToolDefinition = {
 const analyzeRows: ToolDefinition = {
   name: 'analyze_rows',
   description:
-    'Run one entity-grain query over the WHOLE book (up to 5000 rows) and apply computed analysis to every row, so you never do arithmetic or apply thresholds by hand. query is a data query (same shape as query_data grain "entity"; set limit for the full set). measures: [{alias, expr, unit?}] add a derived column per row, e.g. {"alias":"cushion","expr":"(COVENANT_LEVEL - COVENANT_CURRENT) / COVENANT_LEVEL"}. screens: [{key, label, when, severity}] flag every row where the test is true, e.g. {"key":"thin","label":"Cushion under 15%","when":"cushion < 0.15","severity":"high"}. scenarios: [{key, label, expr, agg, params, rankBy, top}] aggregate an expression across rows, e.g. a +100bps shock {"key":"up","label":"+100bps","expr":"FLOATING * BALANCE * shock","agg":"SUM","params":{"shock":0.01}} or the two largest names stop paying {"key":"stress","label":"Top 2 stop","expr":"INTEREST","agg":"SUM","rankBy":"MARKET_VALUE","top":2}. Expressions use field names as variables (lookups as "iss.INDUSTRY"), + - * / % ( ), comparisons, && || !, and abs min max round coalesce if isnull. A missing input makes a measure null and a test not evaluable; the result counts those, so report them as data not available. Returns coverage, screens, scenarios, and the first rows.',
+    'Run one entity-grain query over the WHOLE book (up to 5000 rows) and apply computed analysis to every row, so you never do arithmetic or apply thresholds by hand. query is a data query (same shape as query_data grain "entity"; set limit for the full set). measures: [{alias, expr, unit?}] add a derived column per row, e.g. {"alias":"cushion","expr":"(COVENANT_LEVEL - COVENANT_CURRENT) / COVENANT_LEVEL"}. screens: [{key, label, when, severity}] flag every row where the test is true, e.g. {"key":"thin","label":"Cushion under 15%","when":"cushion < 0.15","severity":"high"}. scenarios: [{key, label, expr, agg, params, rankBy, top}] aggregate an expression across rows, e.g. a +100bps shock {"key":"up","label":"+100bps","expr":"FLOATING * BALANCE * shock","agg":"SUM","params":{"shock":0.01}} or the two largest names stop paying {"key":"stress","label":"Top 2 stop","expr":"INTEREST","agg":"SUM","rankBy":"MARKET_VALUE","top":2}. Expressions use field names as variables (lookups as "iss.MOODYS_INDUSTRY_CODE"), + - * / % ( ), comparisons, && || !, and abs min max round coalesce if isnull. A missing input makes a measure null and a test not evaluable; the result counts those, so report them as data not available. Returns coverage, screens, scenarios, and the first rows.',
   category: 'domain-read',
   inputSchema: {
     type: 'object',

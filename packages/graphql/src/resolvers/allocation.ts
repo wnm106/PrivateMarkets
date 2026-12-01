@@ -9,6 +9,7 @@ import {
 import type { AllocationAdjustment } from '../lib/allocation-engine';
 import { storeDealPerformance } from '../lib/deal-performance-store';
 import { loadPerformanceBook } from '../lib/performance-store';
+import { loadPeriodReturns } from '../lib/period-returns';
 import { activeCertification } from '../lib/certification-store';
 
 /** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
@@ -44,7 +45,9 @@ async function build(
   // Always read the compliance capacities. Without them the engine falls back
   // to the fund's own issuer, sponsor and unfunded limits, and the first view
   // of the saved book shows allocations no compliance rule capped.
-  const draft = await loadAllocationDraft(context.supabase, dealId, asOfDate, holds(holdInput), adjustments(adjustmentInput), knowledgeDate);
+  const draft = await loadAllocationDraft(
+    context.supabase, dealId, asOfDate, holds(holdInput), adjustments(adjustmentInput), knowledgeDate, context.user?.id ?? null,
+  );
   return previewFromDraft(draft);
 }
 
@@ -69,28 +72,22 @@ export const allocationResolvers = {
     ) => {
       const day = (value: string | null | undefined) => (value && /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? String(value).slice(0, 10) : null);
       const end = day(args.endDate) || new Date().toISOString().slice(0, 10);
-      const start = day(args.startDate);
-      if (!args.entityIds.length || !args.attributeCodes.length) return [];
-      const { data, error } = await context.supabase.schema('golden_master').rpc('period_returns', {
-        p_entity_ids: args.entityIds,
-        p_attribute_codes: args.attributeCodes,
-        p_start: start,
-        p_end: end,
+      return loadPeriodReturns(context.supabase, {
+        entityIds: args.entityIds, attributeCodes: args.attributeCodes, startDate: day(args.startDate), endDate: end,
       });
-      if (error) throw new Error(error.message);
-      return ((data || []) as Array<{ entity_id: string; attribute_code: string; value: number | string | null }>).map((row) => ({
-        entityId: row.entity_id,
-        attributeCode: row.attribute_code,
-        startDate: start,
-        endDate: end,
-        value: row.value == null ? null : Number(row.value),
-      }));
     },
     performanceBook: async (
       _: unknown,
       args: { fundIds: string[]; windows?: any[] | null; filter?: any | null; asOfDate?: string | null; knowledgeDate?: string | null },
       context: Context,
     ) => loadPerformanceBook(context.supabase, args),
+  },
+  PerformanceWindowResult: {
+    legs: (window: { legs: Array<{ id: string }> }, args: { ids?: string[] | null }) => {
+      if (!args.ids) return window.legs;
+      const wanted = new Set(args.ids);
+      return window.legs.filter((leg) => wanted.has(leg.id));
+    },
   },
   Mutation: {
     commitAllocation: async (
@@ -103,20 +100,24 @@ export const allocationResolvers = {
         if (await activeCertification(context.supabase, ALLOCATION_PROCESS, args.dealId)) {
           return emptyPreview(args.dealId, 'This allocation is certified. Reopen it before changing it.');
         }
+        // The capacity the page read for this user is reused: it leaves out this
+        // deal's own proposals, so the book being replaced does not change it.
         const draft = await loadAllocationDraft(
           context.supabase,
           args.dealId,
           args.asOfDate,
           holds(args.holds),
           adjustments(args.adjustments) ?? [],
+          null,
+          context.user?.id ?? null,
         );
         const committed = await commitAllocation(context.supabase, draft, context.user?.id ?? null);
-        // The stored performance figures follow the committed allocation. A failure here does not undo the commit.
-        try {
-          await storeDealPerformance(context.supabase, args.dealId, args.asOfDate, context.user?.id ?? null);
-        } catch (error) {
-          console.error('Deal performance was not refreshed after commit', error);
-        }
+        // The stored performance figures follow the committed allocation, refreshed after the
+        // save has answered: nothing on the page waits for them. A failure does not undo the commit.
+        const refresh = () => storeDealPerformance(context.supabase, args.dealId, args.asOfDate, context.user?.id ?? null)
+          .catch((error) => { console.error('Deal performance was not refreshed after commit', error); });
+        if (context.runAfter) context.runAfter(refresh);
+        else await refresh();
         return { ...committed, errors: [] };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Could not commit the allocation';

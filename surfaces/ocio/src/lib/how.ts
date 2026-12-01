@@ -9,14 +9,21 @@ import type { FundSummary } from './summary';
 import { fmtDate, fmtUsd, fmtX } from './format';
 import { velocityTone } from './pacing';
 import { RULE_STATUS } from './compliance';
-import { commitmentBind, fundBind, yearTargetBind } from './binds';
+import { commitmentBind, fundBind, planBind, yearTargetBind } from './binds';
+import type { FundingPlan } from './types';
 
 const LISTED = 12;
 
-export function commitmentRows(list: Commitment[]): Pick<Derivation, 'rows' | 'more'> {
+/** The commitments behind a total. A pending one (a funding plan) opens its plan's amount. */
+export function commitmentRows(list: Array<Commitment & { pending?: { plan: FundingPlan } | null }>): Pick<Derivation, 'rows' | 'more'> {
   const sorted = [...list].sort((a, b) => b.amount - a.amount);
   return {
-    rows: sorted.slice(0, LISTED).map((c) => ({ label: c.name, sub: [c.manager, c.date].filter(Boolean).join(' · '), value: fmtUsd(c.amount), bind: commitmentBind.amount(c) })),
+    rows: sorted.slice(0, LISTED).map((c) => ({
+      label: c.name,
+      sub: [c.pending ? 'Pending' : null, c.manager, c.date].filter(Boolean).join(' · '),
+      value: fmtUsd(c.amount),
+      bind: c.pending ? planBind.amount(c.pending.plan) : commitmentBind.amount(c),
+    })),
     more: sorted.length > LISTED ? sorted.length - LISTED : undefined,
   };
 }

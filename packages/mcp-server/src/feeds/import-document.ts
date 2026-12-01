@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DOCUMENT_BUCKET, decodeBytes, formatOfFile, loadReading, readHtml, saveReading, sha256Hex, type DocumentReading, type ReadingPage } from '@tapestrai/graphql/src/lib/document-content';
-import { extractPdfPages } from '@tapestrai/graphql/src/lib/import-intake';
+import { extractPdfPages, REPORT_ABOUT_TABLE } from '@tapestrai/graphql/src/lib/import-intake';
 import { assertLocalSupabase, localSupabase } from './feed-loader';
 import { llamaParseConfigured, readWithLlamaParse } from './llama-parse';
 import { couldBeName, rankHits, type EntityLookup, type StoredHit } from './entity-values';
 import type { ColumnAssignment } from './suggest';
+import { fileFit, poorFitShare, proposeRecordType, type FileFit, type RecordTypeProposal } from './record-type-fit';
+import { importFileBytes, importRows, type StoredFileRow } from './import-file-store';
 
 /**
  * A file in Load data, understood, read in full and made searchable.
@@ -90,6 +92,10 @@ export interface FileUnderstanding {
   documentTypes: { code: string; name: string }[];
   /** Whether the original can be shown as a page: a PDF or a picture. */
   viewable: boolean;
+  /** How many of the file's columns found somewhere to go. */
+  fit: FileFit;
+  /** Set when the file fits poorly: a record type made from its own columns, for a person to accept or change. */
+  newRecordType: RecordTypeProposal | null;
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -98,6 +104,34 @@ const KIND_LABEL: Record<string, string> = {
   POSITION_FILE: 'Position file',
 };
 const KIND_TYPE: Record<string, string> = { FINANCIAL_STATEMENT: 'FINANCIAL_STATEMENT', NAV_STATEMENT: 'NAV_STATEMENT' };
+/** How a filed report (a 10-Q, a 10-K, an administrator's NAV pack) is kept as a document. */
+export interface ReportFiling {
+  typeCode: 'NAV_STATEMENT';
+  /** The report's period end. */
+  documentDate: string | null;
+  /** period:YYYY-MM-DD, and report:10-q (the form it names) or report:nav-pack (an administrator's pack, which names none). */
+  tags: string[];
+}
+
+/**
+ * How a stored file read as a filed report is filed: as a NAV statement, dated at its period end, tagged with the
+ * period and the form. Read from the About table the report reader keeps with the file. Null for any other file.
+ * The fund is not here: the NAV reconciliation links it once it knows which fund the report is for.
+ */
+export function reportFiling(file: { intake_method?: unknown; tables?: unknown }): ReportFiling | null {
+  const tables = Array.isArray(file.tables) ? (file.tables as StoredTable[]) : [];
+  const about = tables.find((table) => table.id === REPORT_ABOUT_TABLE);
+  if (!about && file.intake_method !== 'financial_report') return null;
+  const field = (name: string) => String(about?.rows.find((row) => row.Field === name)?.Value || '').trim();
+  const period = /^\d{4}-\d{2}-\d{2}$/.test(field('Period end')) ? field('Period end') : null;
+  const form = field('Form').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return {
+    typeCode: 'NAV_STATEMENT',
+    documentDate: period,
+    tags: [...(period ? [`period:${period}`] : []), form ? `report:${form}` : 'report:nav-pack'],
+  };
+}
+
 /** A rendering longer than this is cut. A search index of a very large table adds little. */
 const MAX_RENDER_CHARS = 600_000;
 const MAX_RENDER_ROWS = 3_000;
@@ -171,7 +205,15 @@ async function readFile(db: SupabaseClient, id: string, clientId: string) {
   const row = await db.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).maybeSingle();
   if (row.error) throw new Error(row.error.message);
   if (!row.data) throw new Error('Import instance not found');
-  return row.data as Record<string, any>;
+  const file = row.data as Record<string, any>;
+  // Rows kept beside the import are read in pages (import-file-store); the file itself only where it is needed.
+  if (file.rows_stored) file.parsed_rows = await importRows(db, file as StoredFileRow);
+  return file;
+}
+
+/** The original bytes of a stored file, wherever they are kept. Empty when none were kept. */
+async function originalOf(db: SupabaseClient, file: Record<string, any>): Promise<Buffer> {
+  return (await importFileBytes(db, file as StoredFileRow)) ?? Buffer.alloc(0);
 }
 
 async function note(db: SupabaseClient, id: string, patch: { document_id?: string | null; document_note: string }) {
@@ -194,7 +236,7 @@ export async function indexImportFile(id: string, clientId: string, input: { typ
   };
 
   try {
-    const original = Buffer.from(String(file.source_base64 || ''), 'base64');
+    const original = await originalOf(db, file);
     const mediaType = String(file.media_type || 'application/octet-stream');
     // A document is kept as the file itself, so every page is read and not only its tables. A page with no text of
     // its own needs the outside reader: the reading kept when the file was loaded, or a new one on the worker.
@@ -227,7 +269,8 @@ export async function indexImportFile(id: string, clientId: string, input: { typ
     }
 
     const types = await documentTypes(db, clientId);
-    const wanted = (input.typeCode || KIND_TYPE[String(file.map_code)] || 'DATA_FILE').toUpperCase();
+    const filing = reportFiling(file);
+    const wanted = (input.typeCode || KIND_TYPE[String(file.map_code)] || filing?.typeCode || 'DATA_FILE').toUpperCase();
     const type = types.find((item) => item.code === wanted) || types.find((item) => item.code === 'DATA_FILE') || types.find((item) => item.code === 'OTHER');
     if (!type) return failed('No document type is set up for files loaded this way. Apply supabase/migrations/20261119140000_intake_documents.sql.');
 
@@ -245,8 +288,8 @@ export async function indexImportFile(id: string, clientId: string, input: { typ
       p_size_bytes: bytes.length,
       p_sha256: createHash('sha256').update(bytes).digest('hex'),
       p_storage_path: path,
-      p_document_date: file.as_of_date || null,
-      p_tags: ['source:load-data'],
+      p_document_date: file.as_of_date || filing?.documentDate || null,
+      p_tags: ['source:load-data', ...(filing?.tags || [])],
       p_entity_links: [],
     });
     const row = created.data as { id: string; duplicate?: boolean } | null;
@@ -284,7 +327,7 @@ export interface FileText {
 async function fileReading(db: SupabaseClient, clientId: string, file: Record<string, any>): Promise<{ source: FileText['source']; pages: ReadingPage[]; note: string }> {
   const fileName = String(file.file_name);
   const mediaType = String(file.media_type || 'application/octet-stream');
-  const original = Buffer.from(String(file.source_base64 || ''), 'base64');
+  const original = await originalOf(db, file);
   const kind = fileKind(fileName, mediaType, original);
   const fromTables = () => {
     const rendered = renderTables(fileName, storedTables(file as never));
@@ -596,6 +639,8 @@ export async function understandImportFile(id: string, clientId: string, client?
     matches = (found.data || []).map((row: any) => ({ id: row.id, code: row.entity_code, name: row.entity_name, domainCode: row.domain_code }));
   }
 
+  const fit = fileFit(mappings, { poorShare: poorFitShare() });
+
   let document: FileUnderstanding['document'] = null;
   if (file.document_id) {
     const got = await db.rpc('document_get', { p_id: file.document_id });
@@ -637,6 +682,172 @@ export async function understandImportFile(id: string, clientId: string, client?
     documentNote: file.document_note || null,
     documentTypes: (await documentTypes(db, clientId).catch(() => [])).map(({ code, name }) => ({ code, name })),
     viewable: /\.(pdf|png|jpe?g)$/i.test(String(file.file_name)),
+    fit,
+    newRecordType: fit.poor
+      ? proposeRecordType(mappings, {
+          fileName: String(file.file_name),
+          // One of several tables is named for what it holds. A file with one table is named by the file.
+          tableName: tables.length > 1 ? tables.find((table) => table.id === selectedId)?.name : null,
+          rowCount: Number(file.row_count) || 0,
+        })
+      : null,
+  };
+}
+
+export interface FileLink {
+  /** A record id, or several (a find_file_record step's entityIds). */
+  entityId: string | string[] | null | undefined;
+  role?: string | null;
+}
+
+/**
+ * Keep a stored file as a searchable document of a kind, and attach it to the
+ * records it belongs to: a borrower's compliance certificate to the borrower
+ * and its deal. The file is indexed when it is not yet (indexImportFile), so its
+ * original is kept, chunked and embedded. The links are added to those the
+ * document already has, never in their place. A record that is not the
+ * client's is refused.
+ */
+export async function attachImportFile(
+  id: string,
+  clientId: string,
+  input: { typeCode?: string | null; links?: FileLink[] },
+  client?: SupabaseClient,
+) {
+  const db = useClient(client);
+  const typeCode = input.typeCode ? String(input.typeCode).toUpperCase() : null;
+  const types = await documentTypes(db, clientId);
+  const type = typeCode ? types.find((one) => one.code === typeCode) : null;
+  if (typeCode && !type) throw new Error(`This client files no documents as ${typeCode}.`);
+
+  const wanted = (input.links || []).flatMap((link) => {
+    const ids = Array.isArray(link.entityId) ? link.entityId : link.entityId ? [link.entityId] : [];
+    return ids.map(String).filter(Boolean).map((entityId) => ({ entityId, role: link.role ? String(link.role).toUpperCase() : 'SUBJECT' }));
+  });
+  if (wanted.length) {
+    const owned = await db.schema('entity_instances').from('master_entities').select('id').eq('client_id', clientId).in('id', [...new Set(wanted.map((link) => link.entityId))]);
+    if (owned.error) throw new Error(owned.error.message);
+    const mine = new Set((owned.data || []).map((row: { id: string }) => row.id));
+    const stranger = wanted.find((link) => !mine.has(link.entityId));
+    if (stranger) throw new Error("A record the file is to be attached to is not one of this client's.");
+  }
+
+  const indexed = await indexImportFile(id, clientId, { typeCode }, db);
+  if (!indexed.documentId) return { attached: false, documentId: null, note: indexed.note, typeCode, links: [] as Array<{ entityId: string; name: string; role: string }> };
+
+  const got = await db.rpc('document_get', { p_id: indexed.documentId });
+  if (got.error) throw new Error(got.error.message);
+  const document = (got.data as any) || {};
+  const held = (Array.isArray(document.entities) ? document.entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), role: String(entity.role || 'SUBJECT') }));
+  const merged = [...held, ...wanted].filter((link, index, all) => all.findIndex((other) => other.entityId === link.entityId && other.role === link.role) === index);
+  // A filed report carries its period and form, also when it was indexed before they were kept. Tags a person
+  // added stay; a date already on the document is not replaced.
+  const file = await readFile(db, id, clientId);
+  const filing = reportFiling(file);
+  const heldTags: string[] = Array.isArray(document.tags) ? document.tags.map(String) : Array.isArray(document.document?.tags) ? document.document.tags.map(String) : [];
+  const tags = filing ? [...new Set([...heldTags, 'source:load-data', ...filing.tags])] : null;
+  const heldDate = document.document_date ?? document.document?.document_date ?? null;
+  const filingType = !type && filing ? types.find((one) => one.code === filing.typeCode) : null;
+  const updated = await db.rpc('document_update', {
+    p_id: indexed.documentId,
+    p_title: null,
+    p_type_id: type?.id || filingType?.id || null,
+    p_document_date: !heldDate && filing?.documentDate ? filing.documentDate : null,
+    p_clear_date: false,
+    p_tags: tags && tags.length !== heldTags.length ? tags : null,
+    p_entity_links: merged,
+  });
+  if (updated.error) throw new Error(updated.error.message);
+  const after = await db.rpc('document_get', { p_id: indexed.documentId });
+  const links = (Array.isArray((after.data as any)?.entities) ? (after.data as any).entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), name: String(entity.entity_name || ''), role: String(entity.role || '') }));
+  return { attached: true, documentId: indexed.documentId, note: indexed.note, typeCode: typeCode || null, links };
+}
+
+/** The role a document's record plays on it, by the kind of document. */
+export function roleForDocumentType(typeCode: string | null | undefined): string {
+  const code = String(typeCode || '').toUpperCase();
+  return code === 'FINANCIAL_STATEMENT' ? 'BORROWER' : code === 'NAV_STATEMENT' ? 'FUND' : 'SUBJECT';
+}
+
+/** A stored record found this surely, by a value the file prints, is the file's record without asking. */
+export const SURE_MATCH = 0.9;
+
+export interface FileSureness {
+  sure: boolean;
+  documentTypeCode: string | null;
+  entityId: string | null;
+  role: string;
+  /** Why a person is asked. Empty when sure. */
+  reasons: string[];
+}
+
+/**
+ * Whether what a file is can be settled without asking: the kind of document it
+ * is, and the one record it is about. What the run already settled is passed in
+ * (a reader that recognised the statements, a borrower found by name or chosen
+ * by a person) and checked against what the file holds. Any doubt is a reason to
+ * ask: no kind, a kind the client does not file, more than one record, a file
+ * about one record that names none surely, a file whose columns mostly fit
+ * nowhere, or no table chosen to load. Pure.
+ */
+export function fileSureness(found: FileUnderstanding, given: { documentTypeCode?: string | null; entityId?: string | string[] | null }): FileSureness {
+  const reasons: string[] = [];
+  const known = new Set(found.documentTypes.map((type) => type.code));
+  const typeCode = String(given.documentTypeCode || KIND_TYPE[found.kind.code] || '').toUpperCase() || null;
+  if (!typeCode) reasons.push('The reading could not tell what kind of document it is.');
+  else if (!known.has(typeCode)) reasons.push(`This client files no documents as ${typeCode}.`);
+
+  const ids = (Array.isArray(given.entityId) ? given.entityId : given.entityId ? [given.entityId] : []).map(String).filter(Boolean);
+  let entityId: string | null = null;
+  if (ids.length > 1) reasons.push('The run settled more than one record, and a file is about one.');
+  else if (ids.length === 1) entityId = ids[0];
+  else if (found.subject) {
+    const best = found.matches[0];
+    if (best && found.subjectBasis && found.subjectBasis.confidence >= SURE_MATCH) entityId = best.id;
+    else reasons.push(`The file is about one ${found.subject.domainCode.toLowerCase().replace(/_/g, ' ')}, and no stored record was found surely enough.`);
+  }
+
+  if (found.fit.poor || found.newRecordType) reasons.push('Most of its columns found nowhere to go, so the data model may need a record type for it.');
+  if (!found.tables.some((table) => table.selected)) reasons.push('No table in it is chosen to load.');
+  return { sure: reasons.length === 0, documentTypeCode: typeCode, entityId, role: roleForDocumentType(typeCode), reasons };
+}
+
+/**
+ * Settle what a file is when it can be settled without asking (fileSureness),
+ * and file its document under that kind and record, as a person confirming it
+ * would. When it cannot, nothing is written and the reasons are returned, so
+ * the run asks a person.
+ */
+export async function confirmImportWhenSure(
+  id: string,
+  clientId: string,
+  given: { documentTypeCode?: string | null; entityId?: string | string[] | null },
+  client?: SupabaseClient,
+) {
+  const db = useClient(client);
+  const found = await understandImportFile(id, clientId, db);
+  const sureness = fileSureness(found, given);
+  if (!sureness.sure) {
+    return {
+      confirmed: false,
+      headline: `${found.fileName} needs a person to say what it is: ${sureness.reasons.join(' ')}`,
+      reasons: sureness.reasons,
+      documentTypeCode: sureness.documentTypeCode,
+      entityId: sureness.entityId,
+    };
+  }
+  const confirmed = await confirmImportUnderstanding(id, clientId, { documentTypeCode: sureness.documentTypeCode, entityId: sureness.entityId, role: sureness.role }, db);
+  const record = sureness.entityId
+    ? confirmed.document?.linked.find((link) => link.entityId === sureness.entityId)?.name || found.matches.find((match) => match.id === sureness.entityId)?.name || null
+    : null;
+  const typeName = found.documentTypes.find((type) => type.code === sureness.documentTypeCode)?.name || sureness.documentTypeCode;
+  return {
+    confirmed: true,
+    headline: `${found.fileName} is a ${String(typeName).toLowerCase()}${record ? ` about ${record}` : ''}, settled without asking.${confirmed.document ? ' Its document is filed under that type' + (record ? ' and linked to it.' : '.') : ''}`,
+    reasons: [],
+    documentId: confirmed.document?.id || null,
+    documentTypeCode: sureness.documentTypeCode,
+    entityId: sureness.entityId,
   };
 }
 

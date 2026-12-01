@@ -17,17 +17,6 @@ export const PERF_CSS = `
 .performance .x-mut { color: var(--ink-3); }
 .performance .x-up { color: #1b6f46; }
 .performance .x-dn { color: #b3261e; }
-.performance .x-pop { position: fixed; z-index: 60; width: 380px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 8px; font-size: 13px; color: var(--ink); text-align: left; }
-.performance .x-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.4; }
-.performance .x-pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.performance .x-pophead small { display: block; font-size: 12px; color: var(--ink-3); }
-.performance .x-pophead b { font-weight: 600; }
-.performance .x-pophead b span { font-weight: 400; color: var(--ink-2); }
-.performance .x-poprows { width: 100%; border-collapse: collapse; }
-.performance .x-poprows td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.performance .x-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-.performance .x-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
-.performance .x-pop .x-popmore { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* ---- header, period control, ribbon, tabs ---- */
 .performance .x-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
@@ -45,6 +34,21 @@ export const PERF_CSS = `
 .performance .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
 .performance .x-count { font-size: 12px; color: var(--ink-3); font-weight: 400; }
 .performance .x-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+/* ---- loading: a spinner, a bar across the panel, and figures dimmed until the new ones arrive ---- */
+.performance .x-spin { display: inline-block; flex: none; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: x-spin .8s linear infinite; vertical-align: -2px; }
+.performance .x-loading { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.performance .x-refreshing { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.performance .btn .x-spin { margin-right: 6px; border-top-color: currentColor; }
+.performance .x-busybar { position: relative; height: 3px; margin-top: 8px; overflow: hidden; border-radius: 2px; background: transparent; }
+.performance .x-busybar.on { background: var(--line); }
+.performance .x-busybar.on::after { content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: var(--accent); animation: x-slide 1.1s ease-in-out infinite; }
+.performance .x-stale { opacity: .45; transition: opacity .15s; pointer-events: none; }
+@keyframes x-spin { to { transform: rotate(360deg); } }
+@keyframes x-slide { to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .performance .x-spin, .performance .x-busybar.on::after { animation: none; }
+  .performance .x-busybar.on::after { left: 0; width: 100%; opacity: .6; }
+}
 .performance .x-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13px; }
 .performance .x-error { margin: 10px 0; padding: 10px 12px; border: 1px solid #f0c2bd; border-radius: 8px; background: #fdf2f1; color: #8a1f17; font-size: 13px; }
 
@@ -66,7 +70,8 @@ export const PERF_CSS = `
 .performance .x-table tr.x-child td { color: var(--ink-2); }
 .performance .x-block { display: block; font-weight: 400; color: var(--ink-3); }
 .performance .x-namerow { display: flex; align-items: flex-start; gap: 4px; }
-.performance .x-indent { padding-left: 26px; }
+/* A child sits one step inside its parent's name: the caret column (22px + 4px gap) plus 20px. */
+.performance .x-indent { padding-left: 46px; }
 .performance .x-namebox { display: flex; flex-direction: column; min-width: 0; }
 .performance .x-namebox > a, .performance .x-namebox > b { overflow-wrap: anywhere; }
 .performance .x-namebox small { color: var(--ink-3); }

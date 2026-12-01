@@ -13,6 +13,9 @@
  */
 
 import { buildPack, emptyPack, feeSegments, type PackComponentKey, type PackInput, type PackReview } from './nav-pack';
+import { FUND_ADMIN_SOURCE, INTERNAL_SOURCE } from './nav-statement-lines';
+import type { Curve } from './cashflow-engine';
+import { DEFAULT_INCOME_TOLERANCE_PCT, expectedIncome, incomeOff, type IncomeCheck, type IncomePosition } from './income-check';
 
 export const TIE = 5000;
 export const MARK_TOLERANCE_PTS = 1;
@@ -178,6 +181,8 @@ export interface RecInput {
     mgmtFeeStepDownDate?: string | null;
     mgmtFeeStepDownRatePct?: number | null;
     mgmtFeeStepDownBasis?: MgmtFeeBasis | null;
+    /** How far interest and PIK income may sit from what the positions should earn before it is a review item. Blank is 5. */
+    incomeTolerancePct?: number | null;
   };
   periodEnd: string;
   /** Valid date of the prior period. Comparative attributes are read as of this day. */
@@ -192,9 +197,15 @@ export interface RecInput {
    * The administrator's schedule of investments at the period end: positions
    * whose administrator value is dated the period end. Null when none is loaded.
    */
-  adminSchedule?: { total: number; count: number; sources: RecBind[]; cost?: number | null } | null;
+  adminSchedule?: {
+    total: number; count: number; sources: RecBind[]; cost?: number | null;
+    /** Each position on the schedule, with the administrator's value and cost at the period end. */
+    positions?: Array<{ id: string; name: string; value: number; cost: number | null }>;
+  } | null;
   /** The rest of the administrator's NAV pack on file for the period: trial balance, capital accounts, valuation support, FX, notices. */
   pack?: PackInput | null;
+  /** The fund's positions with their par and terms, and the forward curves, for the income the positions should have earned. */
+  income?: { positions: IncomePosition[]; curves: Curve[] } | null;
   /** The checks the report made of itself, kept on the statement when it was loaded. */
   sourceChecks?: { total: number; ties: number; checks: RecSourceCheck[] } | null;
   evidence: {
@@ -300,6 +311,7 @@ export function periodsPerYear(frequency: Frequency): number {
 const STEPS = [
   { key: 'pack', name: 'Admin pack received and logged', owner: 'Fund accountant', frac: 27 / 37 },
   { key: 'statements', name: 'Statements tie to each other', owner: 'Fund accountant', frac: 29 / 37 },
+  { key: 'positions', name: 'Positions agree with the administrator', owner: 'Portfolio accountant', frac: 29 / 37 },
   { key: 'evidence', name: 'Cash and capital tied to outside evidence', owner: 'Fund accountant', frac: 29 / 37 },
   { key: 'roll', name: 'Position roll-forward and P&L attribution', owner: 'Portfolio accountant', frac: 30 / 37 },
   { key: 'val', name: 'Marks and accruals reviewed', owner: 'Valuation analyst', frac: 33 / 37 },
@@ -450,7 +462,8 @@ export interface RecCheck {
 
 export interface RecItem {
   id: string;
-  tab: 'fees' | 'val' | 'drift';
+  /** fees, val (marks), drift, or pos: a position whose value differs from the administrator's schedule. */
+  tab: 'fees' | 'val' | 'drift' | 'pos';
   title: string;
   admin: number;
   ours: number;
@@ -517,6 +530,38 @@ export interface RecStatementLine {
   currentSources: RecBind[];
   internalSources: RecBind[];
   priorSources: RecBind[];
+}
+
+/** One position compared with the administrator's schedule of investments at the period end. */
+export interface RecHoldingRow {
+  id: string;
+  name: string;
+  group: string;
+  /** The administrator's market value. Null when the position is not on the schedule. */
+  admin: number | null;
+  /** Our own book's market value. Null when the position is not in our book. */
+  ours: number | null;
+  /** Administrator minus ours, where both are on file. */
+  difference: number | null;
+  adminCost: number | null;
+  result: 'Ties' | 'Break' | 'Admin only' | 'Ours only';
+  adminSources: RecBind[];
+  oursSources: RecBind[];
+}
+
+/** Our position book against the administrator's schedule of investments, position by position. */
+export interface RecHoldings {
+  /** An administrator schedule of investments is on file at the period end. */
+  present: boolean;
+  /** Our own book holds positions with a value at the period end. */
+  bookOnFile: boolean;
+  /** Dollars either way within which a position ties. */
+  tolerance: number;
+  rows: RecHoldingRow[];
+  totals: { admin: number; ours: number; difference: number; count: number; ties: number; breaks: number; adminOnly: number; oursOnly: number };
+  totalSources: { admin: RecBind[]; ours: RecBind[] };
+  /** What the comparison could and could not do this period. */
+  note: string;
 }
 
 export interface RecReadiness {
@@ -591,6 +636,10 @@ export interface RecReview {
   }>;
   /** The NAV pack, part by part. */
   pack: PackReview;
+  /** Interest and PIK income the positions should have earned at their own terms, against the statement. Null when no positions are on file. */
+  income: IncomeCheck | null;
+  /** Our positions against the administrator's schedule, position by position. */
+  holdings: RecHoldings;
   mgmtFee: {
     basis: MgmtFeeBasis;
     /** The fee terms for each part of the period: two parts when the fee steps down in it. */
@@ -717,6 +766,67 @@ function attrBind(entityId: string | null | undefined, entityName: string, code:
   const spec = ATTR[code];
   if (!spec) return null;
   return { entityId, entityName: entityName || spec[0], domainCode: spec[2], code, name: spec[0], dataType: spec[1] };
+}
+
+/** A position's market value as one source reported it at the period end. */
+function valueBind(id: string, name: string, sourceCode: string, asOfDate: string): RecBind {
+  return { entityId: id, entityName: name, domainCode: 'POSITION', code: 'MARKET_VALUE', name: 'Market Value', dataType: 'NUMBER', asOfDate, sourceCode };
+}
+
+/**
+ * Our position book against the administrator's schedule of investments, position by position.
+ * A position ties when the two values are within TIE dollars. A position on one side only is a break
+ * once both sides are on file; with either side missing, the comparison is a gap and nothing breaks.
+ */
+export function compareHoldings(input: Pick<RecInput, 'positions' | 'adminSchedule' | 'periodEnd'>): RecHoldings {
+  const scheduled = input.adminSchedule?.positions ?? [];
+  const onSchedule = scheduled.length > 0;
+  const book = input.positions.filter((item) => item.marketValue != null && Number.isFinite(item.marketValue) && item.marketValue !== 0);
+  const bookOnFile = book.length > 0;
+  const byId = new Map(book.map((item) => [item.id, item]));
+  const groupOf = new Map(input.positions.map((item) => [item.id, item.group]));
+  const rows: RecHoldingRow[] = [];
+  const seen = new Set<string>();
+  for (const entry of scheduled) {
+    seen.add(entry.id);
+    const mine = byId.get(entry.id);
+    const ours = mine?.marketValue ?? null;
+    const difference = ours == null ? null : entry.value - ours;
+    rows.push({
+      id: entry.id, name: entry.name, group: groupOf.get(entry.id) || 'Other',
+      admin: entry.value, ours, difference, adminCost: entry.cost,
+      result: difference == null ? 'Admin only' : Math.abs(difference) < TIE ? 'Ties' : 'Break',
+      adminSources: [valueBind(entry.id, entry.name, FUND_ADMIN_SOURCE, input.periodEnd)],
+      oursSources: mine ? [valueBind(entry.id, entry.name, INTERNAL_SOURCE, input.periodEnd)] : [],
+    });
+  }
+  // With no schedule there is nothing to compare our book with: the statements tie investments in total.
+  for (const mine of onSchedule ? book.filter((item) => !seen.has(item.id)) : []) {
+    rows.push({
+      id: mine.id, name: mine.name, group: mine.group, admin: null, ours: mine.marketValue, difference: null, adminCost: null,
+      result: 'Ours only', adminSources: [], oursSources: [valueBind(mine.id, mine.name, INTERNAL_SOURCE, input.periodEnd)],
+    });
+  }
+  const rank = { Break: 0, 'Admin only': 1, 'Ours only': 2, Ties: 3 } as const;
+  const size = (row: RecHoldingRow) => Math.abs(row.difference ?? row.admin ?? row.ours ?? 0);
+  rows.sort((left, right) => rank[left.result] - rank[right.result] || size(right) - size(left) || left.name.localeCompare(right.name));
+  const admin = rows.reduce((total, row) => total + (row.admin ?? 0), 0);
+  const ours = rows.reduce((total, row) => total + (row.ours ?? 0), 0);
+  const count = (result: RecHoldingRow['result']) => rows.filter((row) => row.result === result).length;
+  const note = !onSchedule
+    ? 'No administrator schedule of investments is on file for the period, so positions are compared with the administrator in total only, on the statements.'
+    : !bookOnFile
+      ? 'Our own position book has no values at the period end, so the administrator\'s schedule cannot be compared position by position.'
+      : `${count('Ties')} of ${rows.length} positions agree within $${(TIE / 1000).toFixed(0)}k.`;
+  return {
+    present: onSchedule, bookOnFile, tolerance: TIE, rows,
+    totals: { admin, ours, difference: admin - ours, count: rows.length, ties: count('Ties'), breaks: count('Break'), adminOnly: count('Admin only'), oursOnly: count('Ours only') },
+    totalSources: {
+      admin: rows.flatMap((row) => row.adminSources).slice(0, 100),
+      ours: rows.flatMap((row) => row.oursSources).slice(0, 100),
+    },
+    note,
+  };
 }
 
 function binds(...items: Array<RecBind | null | undefined | RecBind[]>): RecBind[] {
@@ -917,7 +1027,8 @@ function buildRoll(
     binds(lineBind('cashInt')),
     binds(lineBind('feeInc')),
     binds(lineBind('pik')),
-    [],
+    // The statements carry no amortization line: it sits inside interest income, so the statement figure is zero.
+    binds(lineBind('cashInt')),
     binds(lineBind('realized')),
     binds(lineBind('unrealized')),
     binds(lineBind('cashInt'), lineBind('feeInc'), lineBind('pik'), lineBind('realized'), lineBind('unrealized')),
@@ -1326,6 +1437,30 @@ export function buildReview(input: RecInput): RecReview {
     }
   }
 
+  // income from positions: what the book should have earned at its own terms, against the statement of operations
+  const incomeCheck = input.income && input.income.positions.length
+    ? expectedIncome({
+      previous, periodEnd, positions: input.income.positions, curves: input.income.curves,
+      reported: { cash: A('cashInt'), pik: A('pik'), cashSources: binds(lineOf('cashInt')), pikSources: binds(lineOf('pik')) },
+      tolerancePct: fund.incomeTolerancePct ?? DEFAULT_INCOME_TOLERANCE_PCT,
+    })
+    : null;
+  if (incomeCheck) {
+    const left = incomeCheck.incomplete ? ` ${incomeCheck.incomplete} position${incomeCheck.incomplete === 1 ? '' : 's'} could not be worked out and ${incomeCheck.incomplete === 1 ? 'is' : 'are'} not in the expected figure.` : '';
+    const index = incomeCheck.impliedIndex.length ? ` With no forward curve on file, floating positions use the index level the administrator's schedule implies (${incomeCheck.impliedIndex.map((level) => `${level.index} ${(level.rate * 100).toFixed(2)}%`).join(', ')}).` : '';
+    for (const [id, title, reportedValue, expected, difference, pct, reportedSources, expectedSources] of [
+      ['income', 'Interest income from positions', incomeCheck.reportedCash, incomeCheck.expectedCash, incomeCheck.cashDifference, incomeCheck.cashDifferencePct, incomeCheck.sources.reportedCash, incomeCheck.sources.expectedCash],
+      ['pikIncome', 'PIK income from positions', incomeCheck.reportedPik, incomeCheck.expectedPik, incomeCheck.pikDifference, incomeCheck.pikDifferencePct, incomeCheck.sources.reportedPik, incomeCheck.sources.expectedPik],
+    ] as const) {
+      if (!incomeOff(difference, pct, incomeCheck.tolerancePct) || reportedValue == null) continue;
+      addItem({
+        id, tab: 'val', title, admin: reportedValue, ours: expected, effect: expected - reportedValue, unit: 'USD', drift: false,
+        why: `The statement reports $${money3(reportedValue)}M; the positions should have earned $${money3(expected)}M at their own par and coupons over the period, ${Math.abs(pct!).toFixed(1)}% ${difference! > 0 ? 'more' : 'less'} than expected, beyond the ${incomeCheck.tolerancePct}% tolerance.${index}${left} Ask the administrator for the income by position: a missing or extra position, a non-accrual, a repayment date or a rate reset explains most differences.`,
+        adminSources: reportedSources, oursSources: expectedSources, effectSources: binds(reportedSources, expectedSources),
+      });
+    }
+  }
+
   // marks
   const marks = input.positions.filter((item) => present(item.mark) && present(item.agentMark)).map((item) => {
     const fv = item.roll?.endFv ?? item.marketValue ?? 0;
@@ -1346,6 +1481,24 @@ export function buildReview(input: RecInput): RecReview {
       why: `Admin mark differs from the valuation agent by ${Math.abs(mark.difference).toFixed(1)} points. Effect shown if the agent price is used.`,
       adminSources: mark.adminSources, oursSources: mark.agentSources, effectSources: mark.effectSources,
     });
+  }
+
+  // positions against the administrator's schedule of investments
+  const holdings = compareHoldings(input);
+  if (holdings.present && holdings.bookOnFile) {
+    for (const row of holdings.rows.filter((item) => item.result !== 'Ties')) {
+      const admin = row.admin ?? 0;
+      const ours = row.ours ?? 0;
+      addItem({
+        id: `hold:${row.id}`, tab: 'pos', title: `${row.name} value`, admin, ours, effect: ours - admin, unit: 'USD', drift: false,
+        why: row.result === 'Admin only'
+          ? 'On the administrator\'s schedule of investments but not in our book: a trade we have not booked, or one the administrator booked in error.'
+          : row.result === 'Ours only'
+            ? 'In our book but not on the administrator\'s schedule: a trade the administrator has not booked, or a position that has left the fund.'
+            : `The administrator values this position $${money3(Math.abs(row.difference ?? 0))}M ${(row.difference ?? 0) > 0 ? 'above' : 'below'} our book. Effect shown if our value is used.`,
+        adminSources: row.adminSources, oursSources: row.oursSources, effectSources: binds(row.adminSources, row.oursSources),
+      });
+    }
   }
 
   // drift
@@ -1470,6 +1623,15 @@ export function buildReview(input: RecInput): RecReview {
       : rollBreaks ? ['Blocked', `${rollBreaks} of ${roll.ties.length + 1} lines break`]
         : ['Done', `${roll.ties.length + 1} of ${roll.ties.length + 1} tie`];
   const statementsState = checkState('statements');
+  const holdingItems = items.filter((item) => item.tab === 'pos');
+  // Nothing to compare is a gap on file, not a late step.
+  const holdingsWaiting = hasStatement && holdings.present && !holdings.bookOnFile;
+  const positionsState: [StepState, string] = !hasStatement ? ['Not started', 'Waiting on admin pack']
+    // Without a schedule the statements compare investments with our book in total, and that check is a statement check.
+    : !holdings.present ? ['Done', 'No administrator schedule of investments: compared in total on the statements']
+      : !holdings.bookOnFile ? ['Not started', 'Our position book is not on file for the period']
+        : holdingItems.length ? tabState('pos')
+          : ['Done', `${holdings.totals.ties} of ${holdings.totals.count} positions agree`];
   const evidenceState = checkState('evidence');
   const marksState = tabState('val');
   const feesState = tabState('fees');
@@ -1477,6 +1639,7 @@ export function buildReview(input: RecInput): RecReview {
   const stepState: Record<StepKey, [StepState, string]> = {
     pack: packDone ? ['Done', input.statement?.receivedDate ? `Received ${input.statement.receivedDate}` : 'Received'] : ['Not started', 'Waiting on admin pack'],
     statements: statementsState,
+    positions: positionsState,
     evidence: evidenceState,
     roll: rollState,
     val: marksState,
@@ -1486,13 +1649,14 @@ export function buildReview(input: RecInput): RecReview {
     signoff: [signoff, ''],
     certify: certified ? ['Done', input.close?.certifiedAt ?? 'Certified'] : ['Not started', 'Waiting on prior steps'],
   };
-  const tabFor: Partial<Record<StepKey, string>> = { statements: 'integrity', evidence: 'integrity', roll: 'roll', val: 'val', fees: 'fees', drift: 'drift' };
+  const tabFor: Partial<Record<StepKey, string>> = { statements: 'integrity', positions: 'positions', evidence: 'integrity', roll: 'roll', val: 'val', fees: 'fees', drift: 'drift' };
   const checkSources = (group: RecCheck['group']) => binds(...scoped.filter((check) => check.group === group).flatMap((check) => [check.aSources, check.bSources]));
   const itemSources = (tab: RecItem['tab']) => binds(...items.filter((item) => item.tab === tab).flatMap((item) => [item.adminSources, item.oursSources, item.effectSources]));
   const dueSources = binds(fundOf('FUND_CLOSE_LAG_DAYS'), statementOf('STATEMENT_PERIOD_END'), closeOf('CLOSE_PERIOD_END'));
   const stepSources: Record<StepKey, RecBind[]> = {
     pack: binds(statementOf('STATEMENT_RECEIVED_DATE')),
     statements: checkSources('statements'),
+    positions: binds(holdings.totalSources.admin, holdings.totalSources.ours),
     evidence: checkSources('evidence'),
     roll: binds(...roll.ties.flatMap((tie) => [tie.rollSources, tie.statementSources]), ...roll.totalSources),
     val: itemSources('val'),
@@ -1507,7 +1671,7 @@ export function buildReview(input: RecInput): RecReview {
     const [state, detail] = stepState[step.key];
     return {
       key: step.key, name: step.name, owner: step.owner, due, state, detail,
-      overdue: state !== 'Done' && due < today, tab: tabFor[step.key] ?? null, manual: step.key === 'signoff',
+      overdue: state !== 'Done' && due < today && !(step.key === 'positions' && holdingsWaiting), tab: tabFor[step.key] ?? null, manual: step.key === 'signoff',
       sources: stepSources[step.key], dueSources,
     };
   });
@@ -1548,6 +1712,7 @@ export function buildReview(input: RecInput): RecReview {
     { key: 'prior', label: 'Prior certification', ok: lines.some((line) => line.prior != null), required: true, detail: lines.some((line) => line.prior != null) ? `${lines.filter((line) => line.prior != null).length} values on file at the prior period end` : 'No earlier value for these statements', sources: binds(...lines.filter((line) => line.prior != null).map((line) => priorBind(line, input.priorAsOf, input.priorKnowledge))) },
     { key: 'marks', label: 'Administrator and agent marks', ok: input.positions.length > 0 && positionsWithMarks === input.positions.length, required: true, detail: input.positions.length ? `${positionsWithMarks} of ${input.positions.length} positions` : 'No positions in our own book for the period', sources: binds(...input.positions.flatMap((item) => [attrBind(item.id, item.name, 'POSITION_MARK'), attrBind(item.id, item.name, 'POSITION_AGENT_MARK')])) },
     { key: 'roll', label: 'Position roll-forward', ok: roll.present, required: true, detail: roll.present ? `${input.positions.filter((item) => item.roll).length} positions` : 'No roll-forward loaded', sources: binds(...input.positions.filter((item) => item.roll).map((item) => rollBind(item, 'ROLL_END_FV'))) },
+    { key: 'schedule', label: 'Administrator schedule of investments', ok: holdings.present, required: false, detail: holdings.present ? `${holdings.rows.filter((row) => row.admin != null).length} positions at the period end` : 'Not on file: positions are compared with the administrator in total only', sources: binds(holdings.totalSources.admin) },
     { key: 'bank', label: 'Bank cash statement', ok: present(input.evidence.bank), required: true, detail: present(input.evidence.bank) ? 'On file' : 'Not on file', sources: binds(bankSource) },
     { key: 'lender', label: 'Lender statement', ok: present(input.evidence.lender), required: fund.hasFacility, detail: !fund.hasFacility ? 'No credit facility' : present(input.evidence.lender) ? 'On file' : 'Not on file', sources: binds(lenderSource) },
     drawdown
@@ -1662,6 +1827,8 @@ export function buildReview(input: RecInput): RecReview {
     marks,
     accruals,
     pack,
+    income: incomeCheck,
+    holdings,
     mgmtFee: {
       basis: mgmtFeeBasis,
       segments: feeTerms,

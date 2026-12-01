@@ -599,22 +599,26 @@ export default function AgentUsagePage() {
                 </div>
                 {selected && (
                   <aside className="da-panel">
-                    <div className="da-big">{formatUsd(selected.costUsd)}</div>
-                    <p>{selected.model} · {formatTokens(selected.totalTokens)} tokens · {selected.latencyMs ?? '—'} ms</p>
-                    <p>{selected.userLabel} · {selected.feature}{selected.agent ? ` · ${selected.agent}` : ''}</p>
-                    {selected.subjectType && <p>{subjectName(selected.subjectType)}: {selected.subjectLabel || selected.subjectId}</p>}
-                    {drill?.kind !== 'turn' && selected.turnId && (
-                      <button type="button" className="btn" style={{ fontSize: 12 }} onClick={() => narrow({ kind: 'turn', id: selected.turnId, label: `${selected.activity} · ${when(selected.createdAt)}` })}>
-                        Show every call in this turn
-                      </button>
-                    )}
-                    {selected.error && <p style={{ color: 'var(--red)' }}>{selected.error}</p>}
-                    <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>Thinking</h3>
-                    {selected.thinking ? (
-                      <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.45, margin: 0 }}>{selected.thinking}</pre>
-                    ) : (
-                      <p>This call did not record thinking.</p>
-                    )}
+                    <div className="da-ph">
+                      <div className="da-big">{formatUsd(selected.costUsd)}</div>
+                      <p>{selected.model} · {formatTokens(selected.totalTokens)} tokens · {selected.latencyMs ?? '—'} ms</p>
+                      <p>{selected.userLabel} · {selected.feature}{selected.agent ? ` · ${selected.agent}` : ''}</p>
+                      {selected.subjectType && <p>{subjectName(selected.subjectType)}: {selected.subjectLabel || selected.subjectId}</p>}
+                      {drill?.kind !== 'turn' && selected.turnId && (
+                        <button type="button" className="btn" style={{ fontSize: 12 }} onClick={() => narrow({ kind: 'turn', id: selected.turnId, label: `${selected.activity} · ${when(selected.createdAt)}` })}>
+                          Show every call in this turn
+                        </button>
+                      )}
+                      {selected.error && <p style={{ color: 'var(--red)' }}>{selected.error}</p>}
+                    </div>
+                    <section>
+                      <h3>Thinking</h3>
+                      {selected.thinking ? (
+                        <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.45, margin: 0 }}>{selected.thinking}</pre>
+                      ) : (
+                        <p>This call did not record thinking.</p>
+                      )}
+                    </section>
                   </aside>
                 )}
               </div>

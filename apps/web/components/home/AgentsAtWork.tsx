@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { relativeTime } from '@/lib/home';
+import { AgentsSkeleton } from './HomeSkeletons';
 
 /**
  * The workflow runs in flight and which agent is behind each, then the runs
  * that finished in the last day with what each produced, then the standing of
- * every agent. A finished run stays here so a request that was handed off
- * has somewhere to come back to. The board refreshes on its own while anything
- * is running, and when `refreshKey` changes (a run was just started). With
+ * every agent. A finished run stays here so work started elsewhere has
+ * somewhere to come back to. The board refreshes on its own while anything
+ * is running, and when `refreshKey` changes (a change was just confirmed). With
  * `mine`, only runs the person started or that touch their universe.
  */
 
@@ -72,13 +73,17 @@ const REFRESH_MS = 15_000;
 
 const STATE_LABEL: Record<AgentStatus['state'], string> = { working: 'working', queued: 'queued', waiting: 'waiting on you', idle: 'idle' };
 
-/** Loads the board, and asks again while anything is moving or when a run was just started. */
-export function useAgentsBoard(refreshKey = 0, mine = false): { board: Board | null; problem: string } {
+/**
+ * Loads the board, and asks again while anything is moving or when a change was just
+ * confirmed. Waits for `ready`, so the first answer shown is for the right records.
+ */
+export function useAgentsBoard(refreshKey = 0, mine = false, ready = true): { board: Board | null; problem: string } {
   const [board, setBoard] = useState<Board | null>(null);
   const [problem, setProblem] = useState('');
   const active = (board?.running ?? 0) > 0;
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
     const load = () =>
       graphqlQuery<{ agentsAtWork: Board }>(QUERY, { mine }, 'network-only').then((result) => {
@@ -97,7 +102,7 @@ export function useAgentsBoard(refreshKey = 0, mine = false): { board: Board | n
       cancelled = true;
       if (timer) window.clearInterval(timer);
     };
-  }, [active, refreshKey, mine]);
+  }, [active, refreshKey, mine, ready]);
 
   return { board, problem };
 }
@@ -136,7 +141,7 @@ function collapseFinished(finished: readonly FinishedWork[]): Array<FinishedWork
 }
 
 export function AgentsAtWork({ board, problem, mine = false }: { board: Board | null; problem: string; mine?: boolean }) {
-  if (!board) return <div className="home-empty">{problem || 'Checking what the agents are doing…'}</div>;
+  if (!board) return problem ? <div className="home-empty">{problem}</div> : <AgentsSkeleton />;
 
   const work = board.work.slice(0, SHOWN);
   const collapsed = collapseFinished(board.finished);
@@ -160,7 +165,7 @@ export function AgentsAtWork({ board, problem, mine = false }: { board: Board | 
       <div className="hx-agents-block">
         <div className="hx-block-title">In progress</div>
         {work.length === 0 ? (
-          <p className="hx-quiet">{mine ? 'Nothing is running on your records.' : 'Nothing is running. Hand off a task above, or start a workflow.'}</p>
+          <p className="hx-quiet">{mine ? 'Nothing is running on your records.' : 'Nothing is running. Ask above, or start a workflow.'}</p>
         ) : (
           <ul className="hx-work">
             {work.map((item) => (

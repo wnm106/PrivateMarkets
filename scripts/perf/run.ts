@@ -1,0 +1,266 @@
+/**
+ * Performance check against the hosted database. See docs/PERFORMANCE_TESTS.md.
+ *
+ *   npm run perf                  # compare with scripts/perf/baseline.json
+ *   npm run perf -- --pending     # also apply this branch's unapplied migrations, measure before and after
+ *   npm run perf -- --update      # write a new baseline (after an intended change)
+ *   npm run perf -- --apply some.sql  # measure before and after a SQL file (a candidate change)
+ *   --allow-locks                     # apply files that lock tables or views (blocks the app until the run ends)
+ *   npm run perf -- --only entity_master_page,proforma_snapshot
+ *
+ * Reads DATABASE_URL from .env. Everything runs in one transaction that is
+ * rolled back, so nothing is written, even with --pending.
+ *
+ * The measure is buffers touched (shared hit + read), not time. The hosted
+ * database swings 5-10x in speed between runs; the buffers a query touches
+ * depend on its plan and the data, not on load. Time is shown for reference.
+ * A case fails when it touches more than the tolerance above its baseline.
+ */
+import { execSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { config } from 'dotenv';
+import { Client } from 'pg';
+import { CASES, currentKnowledge, fixturesStillValid, pickFixtures, type Fixtures, type PerfCase } from './cases';
+
+const ROOT = join(__dirname, '..', '..');
+const BASELINE = join(__dirname, 'baseline.json');
+const RUNS = 3;
+
+interface Measure {
+  blocks: number;
+  temp: number;
+  rows: number;
+  ms: number;
+  error?: string;
+}
+
+interface Baseline {
+  recordedAt: string;
+  fixtures: Fixtures;
+  dataSize: { records: number; values: number; links: number };
+  cases: Record<string, Measure>;
+}
+
+const argv = process.argv.slice(2);
+const flag = (name: string) => argv.includes(`--${name}`);
+const option = (name: string) => {
+  const at = argv.indexOf(`--${name}`);
+  return at >= 0 ? argv[at + 1] : undefined;
+};
+const UPDATE = flag('update');
+const PENDING = flag('pending');
+const APPLY = option('apply');
+const ALLOW_LOCKS = flag('allow-locks');
+/*
+ * Statements that lock a table (or view) against the app's reads or writes
+ * until the run's transaction ends. Replacing a function does not.
+ */
+const TABLE_LOCKS = /\b(CREATE\s+(UNIQUE\s+)?INDEX|DROP\s+INDEX|REINDEX|ALTER\s+TABLE|DROP\s+TABLE|TRUNCATE|CLUSTER|CREATE\s+(OR\s+REPLACE\s+)?VIEW|DROP\s+VIEW|CREATE\s+POLICY|DROP\s+POLICY|ALTER\s+POLICY|CREATE\s+(OR\s+REPLACE\s+)?TRIGGER|DROP\s+TRIGGER)\b/i;
+const ONLY = option('only')?.split(',').map((name) => name.trim());
+// Fail above baseline x (1 + ratio), and only when the rise is more than SLACK blocks.
+const RATIO = Number(option('tolerance') ?? 0.25);
+const SLACK = 200;
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
+  await db.query('SAVEPOINT perf_case');
+  try {
+    if (c.signedIn) {
+      const claims = JSON.stringify({ sub: f.userId, role: 'authenticated', aal: 'aal2' });
+      await db.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`, [claims, f.userId]);
+      await db.query('SET LOCAL ROLE authenticated');
+    }
+    const params = c.params(f);
+    // Warm the plan cache and the buffer cache once, then measure.
+    await db.query(c.sql, params);
+    const runs: Measure[] = [];
+    for (let i = 0; i < RUNS; i += 1) {
+      const { rows } = await db.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${c.sql}`, params);
+      const out = rows[0]['QUERY PLAN'][0];
+      const plan = out.Plan;
+      runs.push({
+        blocks: (plan['Shared Hit Blocks'] || 0) + (plan['Shared Read Blocks'] || 0),
+        temp: (plan['Temp Read Blocks'] || 0) + (plan['Temp Written Blocks'] || 0),
+        rows: plan['Actual Rows'] || 0,
+        ms: out['Execution Time'] || 0,
+      });
+    }
+    return {
+      blocks: Math.min(...runs.map((run) => run.blocks)),
+      temp: Math.min(...runs.map((run) => run.temp)),
+      rows: runs[0].rows,
+      ms: Math.round(median(runs.map((run) => run.ms))),
+    };
+  } catch (error) {
+    return { blocks: 0, temp: 0, rows: 0, ms: 0, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    await db.query('ROLLBACK TO SAVEPOINT perf_case');
+    await db.query('RELEASE SAVEPOINT perf_case');
+  }
+}
+
+async function measureAll(db: Client, f: Fixtures, cases: PerfCase[], label: string): Promise<Record<string, Measure>> {
+  const out: Record<string, Measure> = {};
+  for (const c of cases) {
+    if (c.needs && !c.needs(f)) continue;
+    process.stdout.write(`  ${label} ${c.name} ...`);
+    out[c.name] = await measure(db, f, c);
+    process.stdout.write(out[c.name].error ? ` error\n` : ` ${out[c.name].blocks} blocks, ${out[c.name].ms} ms\n`);
+  }
+  return out;
+}
+
+/** Migrations this branch adds or changes that the hosted database has not recorded. */
+async function pendingMigrations(db: Client): Promise<string[]> {
+  let base = 'origin/master';
+  try {
+    base = execSync('git merge-base origin/master HEAD', { cwd: ROOT }).toString().trim();
+  } catch {
+    // no remote: compare with the working tree's master
+  }
+  const changed = execSync(`git diff --name-only --diff-filter=AM ${base} -- supabase/migrations`, { cwd: ROOT })
+    .toString().split('\n').map((line) => line.trim()).filter((line) => line.endsWith('.sql'));
+  const untracked = execSync('git ls-files --others --exclude-standard -- supabase/migrations', { cwd: ROOT })
+    .toString().split('\n').map((line) => line.trim()).filter((line) => line.endsWith('.sql'));
+  const files = [...new Set([...changed, ...untracked])].sort();
+  if (!files.length) return [];
+  const { rows } = await db.query(`SELECT version FROM supabase_migrations.schema_migrations`);
+  const applied = new Set(rows.map((row) => String(row.version)));
+  return files.filter((file) => !applied.has(file.split('/').pop()!.split('_')[0]));
+}
+
+function verdict(now: Measure, was: Measure | undefined): { failed: boolean; note: string } {
+  if (now.error) return { failed: true, note: `error: ${now.error}` };
+  if (!was || was.error) return { failed: false, note: 'new (no baseline)' };
+  const limit = Math.max(was.blocks * (1 + RATIO), was.blocks + SLACK);
+  const change = was.blocks ? Math.round(((now.blocks - was.blocks) / was.blocks) * 100) : 0;
+  const rows = now.rows !== was.rows ? ` rows ${was.rows}->${now.rows}` : '';
+  if (now.blocks > limit) return { failed: true, note: `SLOWER +${change}%${rows}` };
+  if (now.temp > Math.max(was.temp * 2, 1000)) return { failed: true, note: `spills to disk (${was.temp}->${now.temp} temp blocks)` };
+  return { failed: false, note: `${change >= 0 ? '+' : ''}${change}%${rows}` };
+}
+
+function table(rows: string[][]) {
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
+  for (const row of rows) console.log('  ' + row.map((cell, i) => (i === 0 || i === row.length - 1 ? cell.padEnd(widths[i]) : cell.padStart(widths[i]))).join('  '));
+}
+
+async function main() {
+  config({ path: join(ROOT, '.env') });
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('Set DATABASE_URL (the repo .env has it).');
+  const db = new Client({ connectionString: url, ssl: url.includes('localhost') ? undefined : { rejectUnauthorized: false } });
+  await db.connect();
+  const baseline: Baseline | null = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, 'utf8')) : null;
+  const cases = CASES.filter((c) => !ONLY || ONLY.includes(c.name));
+  let failed = false;
+  try {
+    await db.query('BEGIN');
+    await db.query(`SET LOCAL statement_timeout = '120s'`);
+    // Applying a pending migration must not queue behind (or hold up) the app's writes for long.
+    await db.query(`SET LOCAL lock_timeout = '3s'`);
+
+    let fixtures = baseline?.fixtures;
+    if (!fixtures || !fixtures.pageAttributeIds || !(await fixturesStillValid(db, fixtures)) || (UPDATE && flag('repick'))) {
+      if (fixtures) console.log('Saved inputs no longer exist; picking new ones.');
+      fixtures = await pickFixtures(db);
+    } else if (fixtures.cloFundId === undefined) {
+      // Saved before the CLO case existed: pick only that input.
+      fixtures = { ...fixtures, cloFundId: (await pickFixtures(db)).cloFundId ?? null };
+    }
+    // The records are the saved picks; the Knowledge date is this run's.
+    fixtures = { ...fixtures, knowledge: currentKnowledge() };
+    const size = (await db.query(`SELECT
+        (SELECT count(*) FROM entity_instances.master_entities WHERE client_id = $1::uuid)::int AS records,
+        (SELECT count(*) FROM golden_master.entity_attribute_values)::int AS values,
+        (SELECT count(*) FROM entity_instances.entity_relationships)::int AS links`, [fixtures.clientId])).rows[0];
+    console.log(`Hosted database: ${size.records} records in the measured client, ${size.values} values, ${size.links} links.`);
+    if (baseline) {
+      const was = baseline.dataSize;
+      console.log(`Baseline (${baseline.recordedAt.slice(0, 10)}): ${was.records} records, ${was.values} values, ${was.links} links.`);
+    }
+
+    const now = await measureAll(db, fixtures, cases, 'now');
+    let after: Record<string, Measure> | null = null;
+    if (PENDING || APPLY) {
+      const files = [...(PENDING ? await pendingMigrations(db) : []), ...(APPLY ? [APPLY] : [])];
+      const read = (file: string) => readFileSync(existsSync(file) ? file : join(ROOT, file), 'utf8');
+      // Strip comments before looking, so a sentence about an index is not a lock.
+      const locking = files.filter((file) => TABLE_LOCKS.test(read(file).replace(/--[^\n]*/g, '')));
+      if (!files.length) {
+        console.log('No unapplied migrations on this branch.');
+      } else if (locking.length && !ALLOW_LOCKS) {
+        console.log(`Not measuring before and after: these lock tables or views the app reads until the run ends:`);
+        for (const file of locking) console.log(`  ${file}`);
+        console.log('Measure them with --allow-locks and --only <the cases they touch>, at a quiet moment.');
+      } else {
+        console.log(`Applying ${files.length} file(s) inside the transaction (rolled back at the end):`);
+        for (const file of files) {
+          console.log(`  ${file}`);
+          await db.query(read(file));
+        }
+        after = await measureAll(db, fixtures, cases, 'after');
+      }
+    }
+
+    console.log('');
+    const rows: string[][] = [['case', 'baseline', 'now', ...(after ? ['after'] : []), 'ms', 'result']];
+    for (const c of cases) {
+      const m = now[c.name];
+      if (!m) {
+        rows.push([c.name, '-', '-', ...(after ? ['-'] : []), '-', 'skipped: nothing to measure']);
+        continue;
+      }
+      const was = UPDATE ? undefined : baseline?.cases[c.name];
+      let { failed: bad, note } = verdict(m, was);
+      if (after?.[c.name]) {
+        // The branch's change, judged against this run's own figures: same data, same moment.
+        const judged = verdict(after[c.name], m);
+        bad = bad || judged.failed;
+        note = `${note}; migration ${judged.note}`;
+      }
+      if (UPDATE && !m.error) {
+        bad = false;
+        note = 'recorded';
+      }
+      failed = failed || bad;
+      rows.push([c.name, was ? String(was.blocks) : '-', String(m.blocks), ...(after ? [String(after[c.name]?.blocks ?? '-')] : []), String((after?.[c.name] ?? m).ms), note]);
+    }
+    table(rows);
+
+    if (UPDATE) {
+      const errors = Object.entries(now).filter(([, m]) => m.error);
+      if (errors.length) {
+        console.log(`\nNot recording a baseline: ${errors.map(([name]) => name).join(', ')} failed.`);
+        failed = true;
+      } else {
+        const next: Baseline = {
+          recordedAt: new Date().toISOString(),
+          fixtures,
+          dataSize: size,
+          cases: { ...(baseline?.cases ?? {}), ...now },
+        };
+        writeFileSync(BASELINE, JSON.stringify(next, null, 2) + '\n');
+        console.log(`\nBaseline written to scripts/perf/baseline.json.`);
+      }
+    }
+  } finally {
+    await db.query('ROLLBACK').catch(() => undefined);
+    await db.end();
+  }
+  if (failed) {
+    console.log(`\nPerformance check FAILED (tolerance +${Math.round(RATIO * 100)}% buffers). If the rise is intended, run npm run perf -- --update and commit the baseline.`);
+    process.exit(1);
+  }
+  console.log('\nPerformance check passed.');
+}
+
+main().catch((error) => {
+  console.error(`Performance check failed: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+});

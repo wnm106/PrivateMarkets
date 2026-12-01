@@ -284,9 +284,10 @@ function DomainBranch({
   members: DomainType[];
   depth: number;
 }) {
+  // Children read alphabetically under their parent; each child's own children nest beneath it.
   const children = members
     .filter((item) => item.parentDomainCode === domain.domainCode)
-    .sort((a, b) => a.displayOrder - b.displayOrder || a.domainName.localeCompare(b.domainName));
+    .sort((a, b) => a.domainName.localeCompare(b.domainName));
   return (
     <>
       <DomainRow domain={domain} depth={depth} />
@@ -309,19 +310,17 @@ function DomainRow({ domain, depth }: { domain: DomainType; depth: number }) {
     >
       <span className="et-id">
         <span className="et-mark" style={{ background: color }}>{letter}</span>
-        <span>
-          <span className="et-name">{domain.domainName}</span>
-          <span className="et-code">
-            <span className="mono">{domain.domainCode}</span>
-            {domain.clientId && (
-              <SchemaScopeBadge clientId={domain.clientId} clientName={domain.clientName} />
-            )}
-          </span>
-        </span>
+        <span className="et-name" title={domain.domainCode}>{domain.domainName}</span>
       </span>
       <span className="et-desc">{domain.description}</span>
+      {/* Always present, so the counts sit in the same columns on every row. */}
+      <span className="et-scope">
+        {domain.clientId && (
+          <SchemaScopeBadge clientId={domain.clientId} clientName={domain.clientName} />
+        )}
+      </span>
       <span className="et-attrs">
-        {domain.ownedAttributeCount} own + {domain.sharedAttributeCount} global
+        {domain.ownedAttributeCount} {domain.ownedAttributeCount === 1 ? 'attribute' : 'attributes'}
       </span>
       {templates > 0 ? (
         <span className="et-templates">{templates} {templates === 1 ? 'template' : 'templates'}</span>

@@ -64,8 +64,8 @@ INSERT INTO entity_instances.load_batch_journal (batch_id, kind, target_id, befo
 SELECT 'aaaaaaaa-0000-0000-0000-0000000000b9', 'VALUE_SUPERSEDE', (SELECT id FROM ids WHERE name = 'corrected'),
        '{"valid_to": "9999-12-31"}', jsonb_build_object('valid_to', '2026-06-30', 'replacement_id', (SELECT id FROM ids WHERE name = 'shortened'));
 INSERT INTO golden_master.entity_attribute_values
-    (entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, load_batch_id)
-VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
+    (entity_id, client_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, precedence_rank, load_batch_id)
+VALUES ('aaaaaaaa-0000-0000-0000-0000000000f1', 'aaaaaaaa-0000-0000-0000-000000000001', (SELECT id FROM tests.ids WHERE name = 'NAV'), (SELECT id FROM tests.ids WHERE name = 'MANUAL'),
         '140', 140, DATE '2026-07-01', DATE '9999-12-31', 100, 'aaaaaaaa-0000-0000-0000-0000000000b9');
 
 SELECT tests.owner();

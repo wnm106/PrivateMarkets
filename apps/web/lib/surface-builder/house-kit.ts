@@ -143,7 +143,7 @@ export const HOUSE_EXAMPLE = `<div class="da">
       <p>Allocated $153.6M of $240.0M</p>
     </div>
   </header>
-  <div class="da-tabs" role="tablist"><button class="on">Capital structure</button><button>Compliance</button><button>Syndicate</button><button>Funding</button></div>
+  <div class="da-tabs" role="tablist"><button class="on">Allocation</button><button>Capital structure</button><button>Compliance</button><button>Syndicate</button><button>Funding</button></div>
   <section class="da-sec">
     <div class="da-sechead"><h2>Allocation by portfolio</h2></div>
     <div class="da-main">
@@ -157,7 +157,11 @@ export const HOUSE_EXAMPLE = `<div class="da">
           </tbody>
         </table>
       </div>
-      <aside class="da-panel"><h3>Credit Opportunities II</h3><div class="da-big">$96.0M</div><p class="da-note">40.0% of the allocated hold, 12.8% of the facility.</p></aside>
+      <aside class="da-panel">
+        <div class="da-ph"><h3>Credit Opportunities II</h3><div class="da-big">$96.0M</div><p class="da-note">40.0% of the allocated hold, 12.8% of the facility.</p></div>
+        <section><h4>Tranche allocations</h4><table class="da-mini"><tbody><tr><td>Term loan B</td><td class="num">96.00</td></tr></tbody></table></section>
+        <section><h4>Liquidity</h4><p class="da-note">Takes 23% of available capital.</p></section>
+      </aside>
     </div>
   </section>
 </div>`;

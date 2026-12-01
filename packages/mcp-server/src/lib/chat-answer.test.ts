@@ -97,4 +97,17 @@ describe('parseChatAnswer', () => {
     expect(answer?.chart?.chartType).toBe('line');
     expect(answer?.chart?.series[0].values).toEqual([40, 51]);
   });
+  it('keeps a link on a cell or a card, and drops one that leaves the app', () => {
+    const answer = parseChatAnswer(`\`\`\`answer
+{"lead":"Start with [Confirm where each column goes](/workflows/runs/r1).","kpis":[{"label":"Decisions waiting","value":"6","href":"/workflows/runs"},{"label":"Bad","value":"1","href":"javascript:alert(1)"}],"tables":[{"columns":["Task","Count"],"rows":[[{"text":"Confirm where each column goes","href":"/workflows/runs/r1"},1],[{"text":"Elsewhere","href":"https://evil.example"},2],["[Acme Fund III](entity:FUND/f1)",3]]}]}
+\`\`\``);
+    expect(answer?.kpis[0].href).toBe('/workflows/runs');
+    expect(answer?.kpis[1].href).toBeUndefined();
+    expect(answer?.tables[0].rows[0][0]).toEqual({ text: 'Confirm where each column goes', href: '/workflows/runs/r1' });
+    expect(answer?.tables[0].rows[1][0]).toBe('Elsewhere');
+    expect(answer?.tables[0].rows[2][0]).toBe('[Acme Fund III](entity:FUND/f1)');
+    expect(presentAnswer(`\`\`\`answer
+{"tables":[{"columns":["Task"],"rows":[[{"text":"Map columns","href":"/workflows/runs/r1"}]]}]}
+\`\`\``)).toContain('[Map columns](/workflows/runs/r1)');
+  });
 });

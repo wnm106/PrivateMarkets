@@ -84,6 +84,8 @@ export interface Tags {
 /** Security-master fields of an underlying investment (a SECURITY). */
 export interface SecurityFacts {
   securityId: string;
+  /** The investment's record code: with the sleeve's code it names the sleeve's position in it. */
+  securityCode: string;
   asset: string;
   manager: string;
   tags: Tags;
@@ -100,8 +102,15 @@ export interface SecurityFacts {
   vintage: string | null;
 }
 
-/** One original commitment: a POSITION of a sleeve in a SECURITY. */
-export interface Commitment extends SecurityFacts {
+/**
+ * One commitment the book counts: a dated amount of a sleeve in an investment.
+ *
+ * A sleeve has one POSITION per investment (its holding). Each committed funding plan is a trade
+ * against it (buy, increase, decrease, sale), dated by its trade date. Whatever the position's
+ * amount holds beyond its trades (an older commitment, or the accounting system's adjustment) is
+ * one more line, dated by the position's trade date. The lines of a holding add up to its amount.
+ */
+export interface Commitment extends SecurityFacts, Attestations {
   id: string;
   code: string;
   name: string;
@@ -111,9 +120,12 @@ export interface Commitment extends SecurityFacts {
   currency: string | null;
   allocationYear: string | null;
   followOn: boolean | null;
-  contractual: string | null;
-  esg: string | null;
-  strategyReview: string | null;
+  /** The sleeve's position in the investment. */
+  holdingId: string;
+  /** The committed funding plan this line is, or null for the position's own amount. */
+  trade: FundingPlan | null;
+  /** Whether this line opened the holding: it counts as a new investment. */
+  isNew: boolean;
 }
 
 export interface DealTranche {
@@ -126,13 +138,29 @@ export interface DealTranche {
   rank: number;
 }
 
-export interface FundingPlan {
+/** The three deal-specific attestations, one value each, taken per sleeve and deal. */
+export interface Attestations {
+  contractual: string | null;
+  esg: string | null;
+  strategyReview: string | null;
+}
+
+/** A proposed commitment of one sleeve to one deal: a DEAL_FUNDING_PLAN, pending until booked. */
+export interface FundingPlan extends Attestations {
   id: string;
   name: string;
   fundId: string;
+  dealId: string;
+  /** Signed: a decrease or sale is negative. */
   amount: number | null;
   ratio: number | null;
+  /** DRAFT, APPROVED, ISSUED (traded), FUNDED (booked), WITHDRAWN or CANCELLED. */
   status: string | null;
+  /** Set when committed. */
+  tradeDate: string | null;
+  direction: string | null;
+  /** The position the committed plan changed. */
+  positionId: string | null;
 }
 
 export interface Deal extends SecurityFacts {
@@ -168,6 +196,9 @@ export interface StageDef {
 
 export interface OcioData {
   funds: Fund[];
+  /** Each sleeve's position in each investment, at its amount on the As Of date. */
+  holdings: Commitment[];
+  /** The lines the book counts: holdings split into their trades (see Commitment). */
   commitments: Commitment[];
   deals: Deal[];
   taxonomy: Taxonomy;

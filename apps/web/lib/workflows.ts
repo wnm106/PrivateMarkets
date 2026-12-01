@@ -76,6 +76,8 @@ export interface ReviewView {
   overdue?: boolean;
   approvalsRequired?: number;
   approvals?: Array<{ id: string; name: string; at: string }>;
+  /** Choices made so far on an open review, by change id, from the run page or the data quality screen. */
+  draft?: Record<string, { decision: string; answers?: Record<string, unknown>; args?: Record<string, unknown>; note?: string }>;
 }
 
 export interface Assignee {
@@ -162,7 +164,7 @@ export interface ToolOption {
 
 const WORKFLOW_FIELDS = `id clientId code name description publishedVersion latestVersion canManage runCount lastRunAt runSetup`;
 const RUN_FIELDS = `id workflowId workflowName version status currentNode errorMessage openReviews createdAt startedAt finishedAt`;
-const REVIEW_FIELDS = `id runId clientId nodeId workflowName title instructions summary proposal counts itemCount status decision decidedAt decidedByName createdAt canReview blocker assignees assignedToMe separateReviewer startedByName dueAt overdue approvalsRequired approvals`;
+const REVIEW_FIELDS = `id runId clientId nodeId workflowName title instructions summary proposal counts itemCount status decision decidedAt decidedByName createdAt canReview blocker assignees assignedToMe separateReviewer startedByName dueAt overdue approvalsRequired approvals draft`;
 
 export const WORKFLOW_HUB_QUERY = `
   query WorkflowHub {
@@ -225,6 +227,12 @@ export const REVIEWER_CHOICES_QUERY = `
 export const DECIDE_REVIEW = `
   mutation DecideWorkflowReview($input: DecideWorkflowReviewInput!) {
     decideWorkflowReview(input: $input) { review { id status } errors { message } }
+  }
+`;
+
+export const CHOOSE_REVIEW_ITEMS = `
+  mutation ChooseWorkflowReviewItems($reviewId: ID!, $items: JSON!) {
+    chooseWorkflowReviewItems(reviewId: $reviewId, items: $items) { review { id status draft } errors { message } }
   }
 `;
 

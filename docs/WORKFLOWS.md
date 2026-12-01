@@ -10,7 +10,7 @@ Three kinds of step, drawn in three colours everywhere a workflow is shown:
 | Agent | Agent | A model reads with the tools the step lists and proposes changes. It has no tool that changes data |
 | Human | Human review, Ask for information, Stage | The run stops until a person approves what was proposed, answers a form, or works through a screen |
 
-The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
+The rule the engine keeps: **an agent proposes, a person approves, a fixed step applies.** A person can let an agent's proven kinds of change stand in for their own approval; the review is then approved in that person's name, and they remain answerable for it. See [Autonomy](#autonomy). The only other way to change data is a Run a tool step whose author ticked "This step may change data". The only way to send data outside the platform is a Call a connection or Send a message step whose author ticked "This step sends data outside".
 
 ## Parts
 
@@ -28,6 +28,8 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
+| Data quality reviewer | `supabase/migrations/20261129210000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
+| Track record and autonomy | `supabase/migrations/20261129200000_agent_track_record_and_autonomy.sql`, `apps/web/components/agents/AgentTrackRecordPanel.tsx` | How people decided each agent's changes, what reviewers corrected (told to the agent), and the autonomy an agent earns. See [What an agent learns, and the autonomy it earns](#what-an-agent-learns-and-the-autonomy-it-earns) |
 | Tables and functions | `supabase/migrations/20261116120000_workflows.sql` | `ops.workflows`, `workflow_versions`, `workflow_runs`, `workflow_steps`, `workflow_events`, `workflow_reviews`, reached only through the `workflow_*` functions |
 | Record filters | `packages/graphql/src/lib/workflow-filters.ts`, `packages/mcp-server/src/tools/selection-tools.ts` | The filters a run is started with, and the step that turns them into the records it works on |
 | Blocks | `packages/graphql/src/lib/workflow-blocks.ts` | Steps that belong together, added to a workflow as one: the file import |
@@ -36,6 +38,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Templates | `packages/graphql/src/lib/workflow-templates.ts` | Starting points offered by New workflow |
 | Engine | `packages/worker/src/workflow/engine.ts` | Walks a run through its graph, one recorded step at a time |
 | Agent step | `packages/worker/src/workflow/agent.ts`, `claude.ts`, `gemini.ts` | The model loop and the two providers |
+| Models | `packages/graphql/src/lib/workflow-models.ts`, `packages/mcp-server/src/agent/pricing.ts` | The models an agent step can choose, how a step says which, and what each costs |
 | Tools | `packages/worker/src/workflow/tools.ts` | The chat assistant's tools, run as a person |
 | Borrower tools | `packages/mcp-server/src/tools/borrower-tools.ts`, `packages/graphql/src/lib/borrower-financials.ts`, `borrower-financials-store.ts` | Reading a borrower's statements, trends, covenants and certificate values, and recording a certificate value and the quarter's review notes |
 | Reconciliation tools | `packages/mcp-server/src/tools/rec-tools.ts`, `packages/graphql/src/lib/rec-digest.ts`, `rec-actions.ts` | Reading a fund's NAV, position, and cash reconciliation, and recording decisions, cash pairs, adjustments, and notes |
@@ -56,8 +59,10 @@ Workflows run on the job worker. See [JOBS.md](JOBS.md) for running it. On top o
 | `LLAMA_CLOUD_API_KEY` | Reading a scan, a picture or a Word file in a file step | See [Reading a whole file](#reading-a-whole-file) |
 | `VOYAGE_API_KEY` | Searching a file's words by meaning | Without it `search_documents` finds by words only. See [DOCUMENTS.md](DOCUMENTS.md) |
 | `GEMINI_API_KEY` | Agent steps set to Gemini | |
-| `WORKFLOW_AGENT_MODEL` | Optional | Default `claude-opus-5-5` |
-| `WORKFLOW_AGENT_EFFORT` | Optional | `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `IMPORT_POOR_FIT_SHARE` | Optional | The share of a file's columns that must find a home before the file counts as fitting. Default `0.5`. Set on the web app. See [A file that does not fit](#a-file-that-does-not-fit) |
+| `WORKFLOW_AGENT_MODEL` | Optional | The model for a Claude agent step that names none. Default `claude-opus-5-5`. See [Which model a step runs on](#which-model-a-step-runs-on) |
+| `WORKFLOW_AGENT_EFFORT` | Optional | The thinking effort for a Claude agent step that sets none: `low`, `medium`, `high` (default), `xhigh`, `max` |
+| `AGENT_MODEL_PRICES` | Optional | A JSON object of rates by model name, replacing the built-in ones a call is costed with. See `packages/mcp-server/src/agent/pricing.ts` |
 
 A worker with no model key still runs workflows that have no agent step.
 
@@ -139,6 +144,7 @@ The templates, all built this way:
 | Cash tie-out | Says what ties to the bank and what does not | No |
 | Closing readiness | Says whether each deal can close and what is open | No |
 | Overcollateralization test, Single-name check | Score one compliance rule and explain the result | Stores the rule's results |
+| Data quality review | An agent reviews the chosen records in context and proposes fixes and rule changes. Started from the data quality screen, or by new failures. See [The data quality reviewer](#the-data-quality-reviewer) | Fixes and the client's own rules after review; suggestions for shared rules go to a tenant admin |
 | File intake | Takes one stored file through mapping, staging, checks and promote as a guided run. See [Stages](#stages) | After a person approves the staged batch |
 
 A compliance template fixes which rule it scores. That is what it does, not which records it is for: the rule is scored for every record it applies to, and the filters decide which records the brief covers.
@@ -188,6 +194,42 @@ Fund reconciliation's reconciling step may show the two reconciliation views, an
 
 **Required fields are checked by the engine, not left to the agent.** When a change creates a record, the engine reads what that record's template requires. Each required attribute the agent did not supply becomes a question on the change, marked "required for this type of record".
 
+### Which model a step runs on
+
+Each agent step chooses its own model and how hard it thinks, under **Model** and **Thinking effort** in the step's settings. A workflow can put a cheap model on the steps that sort and look up, and a stronger one on the steps a person signs off on.
+
+| Model | `model` | Use it for | Per million tokens, in / out |
+|---|---|---|---|
+| Claude Haiku 5.5 | `claude-haiku-5-5` | Sorting, matching and short lookups with a few tools | $0.10 / $0.50, and $0.50 / $2.50 once a prompt passes 100,000 tokens |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | Everyday agent work: reading records across several tools and proposing routine changes | $2 / $10 |
+| Claude Opus 5.5 | `claude-opus-5-5` | Work that takes judgement: explaining breaks, testing covenants | $4 / $20 |
+| Claude Fable 5.2 | `claude-fable-5-2` | The steps the others get wrong | $8 / $40 |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | Briefs and reports that propose nothing | $0.15 / $0.60 |
+
+The rates are Anthropic's and Google's list rates as built in to `pricing.ts`; `AGENT_MODEL_PRICES` replaces them.
+
+In a step's settings:
+
+| Setting | Values | Left blank |
+|---|---|---|
+| `provider` | `claude`, `gemini` | `claude` |
+| `model` | An id from the table | The worker's default for the provider: `WORKFLOW_AGENT_MODEL` (or `claude-opus-5-5`) for Claude, `GEMINI_MODEL` (or `gemini-3.8-flash`) for Gemini |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max`. Claude models only | `WORKFLOW_AGENT_EFFORT`, or `high` |
+
+- A step that names a model runs on that model's provider, whatever `provider` says.
+- A workflow saved before steps could name a model has neither setting, and runs as it always did.
+- A model or an effort that is not on these lists stops the workflow being published, so a misspelt model is caught in the editor and not halfway through a run.
+- The templates name no model. Set one on a step after you make a workflow from a template.
+
+Things to know before moving a step to another model:
+
+- **Effort is the first thing to try.** A lower effort on the same model reads and checks less and costs less. Try that before a smaller model.
+- **Haiku has no fallback.** When Opus, Sonnet or Fable declines a request, the API runs it again on another model and the step goes on. A step on Haiku that is declined fails, and says why.
+- **Fable 5.2 needs 30-day data retention.** An Anthropic organization set to keep no data cannot call it, and the step fails with the API's message.
+- **A run keeps its version**, so changing a step's model changes new runs only, once the version is published.
+
+What a step cost is on the run's page: open the step, and "As it happened" gives its model calls, the model, and the cost. A step on a cheap model often costs less than a cent, and is shown to a hundredth of a cent. Admin, Agent usage adds the same calls up under Models, Agents and Subjects, where each workflow run is a subject.
+
 ### Data quality checks
 
 Give an agent step `get_data_quality_checks` and it can run every active data quality rule against a record as the record is now. This is the same evaluation the data quality page shows. Nothing is stored. It is different from `list_dq_exceptions`, which reads exceptions recorded earlier.
@@ -229,6 +271,124 @@ They are applied in that order. If the first fails, the second is not attempted.
 - The agent is told to add sparingly, and never to fit one odd record.
 
 The agent needs `get_attribute_list_values` among its tools to read a list, and `add_attribute_list_value` among the changes it can propose to add to one. The check itself runs either way.
+
+## What an agent learns, and the autonomy it earns
+
+A named agent's work is judged by the people who review it, and that judgement is kept. Three things are read from the reviews themselves; nothing new is recorded to build them.
+
+### Track record
+
+For one agent in one client, every change it proposed and how a person decided it, counted by tool:
+
+| Outcome | Means |
+|---|---|
+| Approved as proposed | Approved with the settings the agent gave. Answers to its questions do not count as an edit |
+| Edited | Approved after the reviewer changed what the change sets |
+| Rejected | Rejected, or in a review that was rejected |
+
+The approval rate is approved as proposed over decided. An edit counts against it: the agent was not right. Changes approved by an autonomy grant are counted apart and never count toward the rate, so autonomy is earned from people only.
+
+It is on **Admin → Agents → Track record**, over 30, 90 or 365 days, with the latest changes people rejected or edited and their notes. The assistant reads the same with `get_agent_track_record`. The counting is `ops.agent_decided_changes` and `ops.agent_tool_record`; `public.agent_track_record` returns it.
+
+### What reviewers corrected, told to the agent
+
+Before a named agent starts, the worker reads up to 12 changes reviewers rejected or edited for it in the last 180 days, those on the run's own records first (`workflow_worker_agent_precedents`). They go into the agent's first message under "What reviewers decided before", with the reviewer's note, as records of past decisions and not instructions. The agent is told not to propose the same change on the same grounds again, and to lower its confidence and say what is different if it still believes one is right. The run's history records `agent.precedents` with how many it was told.
+
+This is how a note such as "Maturity comes from the agent bank notice, not the credit agreement" reaches the next run without anyone editing the charter. A correction is told to the agent for 180 days. One that should hold for good belongs in the charter: **Add to charter** beside a correction with a note appends it as a line ("From a reviewer (on HSCF2): …") to a client's own agent. A shared agent's charter is not changed from one client's track record; copy it for the client first.
+
+### Autonomy
+
+A person can grant an agent autonomy in their client: its changes of the kinds the grant names go ahead without waiting for a review, once it has earned them. Set it on the agent's track record.
+
+A review is approved by the grant only when every change in it qualifies, and the review allows it. A change qualifies when:
+
+- its tool is one the grant names, and it does not delete (a grant cannot name a `delete_` tool);
+- the agent rated it HIGH, did not flag it for a closer look, and left no question for the reviewer;
+- over the grant's window (default 90 days) the agent has at least the grant's number of decided changes with that tool (default 20), and at least the grant's share of them approved as proposed (default 95%).
+
+And the review allows it when:
+
+- the review step needs one approval;
+- the review step has not unticked "Let an agent's earned autonomy approve this review" (`allowAutonomy: false`);
+- it holds no more changes than the grant allows in one review (default 25);
+- the person who made the grant still holds `workflow.review` and `entity.write`, and, when the step keeps the starter apart, did not start the run.
+
+Then the review is recorded as approved in the grantor's name, with `decision.autonomy` naming the grant and each change's verdict, and the run logs `review.autonomous`. The apply step checks the grantor again before each change, as for any approver, and signs it "Approved by … in workflow run …". The review page says it was approved without waiting.
+
+When a grant exists and the proposal does not qualify, the review opens for people as usual. Each change carries its verdict and the reason (for example "The agent was not confident" or "Only 12 decided create_entity changes in 90 days; the grant needs 20"), shown under **Autonomy** when the change is opened, and the run logs `review.autonomy_declined` with the reason.
+
+Which changes qualify is decided in one place, `ops.agent_autonomy_verdict`, called by `workflow_worker_review_autonomy`. The page shows what the database says; it does not work it out again.
+
+| Who | May |
+|---|---|
+| Someone with `agent.manage`, `workflow.review` and `entity.write` in the client | Grant or change autonomy. The grant's approvals are made in their name |
+| Anyone with `workflow.review` or `agent.manage` there | Revoke it. Stopping never needs more trust than starting |
+
+A change to a grant revokes the old one and makes a new one, so the history of who allowed what, and when, is kept in `ops.agent_autonomy_grants`.
+
+## The data quality reviewer
+
+An agent on the data quality screen (`/quality`, and the Data Quality tab of a record or an entity list). It reviews records in context and proposes fixes to records and changes to the data quality rules. It runs as the workflow **Data quality review** (`DQ_REVIEW`) and the agent **Data quality reviewer** (`DQ_REVIEWER`), so everything above applies: a person approves what changes, its work builds a track record, and it can earn autonomy for the kinds of fix it gets right. Rules, shared and a client's own, are described in [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md).
+
+### What it looks at
+
+A run decides groups of failures, not records one at a time. Before any model runs, the **Group the failures** step (`get_dq_review_plan`) groups what fails in scope: one group per rule failing on one entity type, and one per required attribute missing on one type. Groups are ranked by impact: records affected, times the rule's severity (a missing required value counts as MEDIUM), times one plus how many compliance rules, calculations, reports and identifiers read the attribute (up to five). The person ticks the groups on the card (the top five by default, at most twelve); a run started by new failures takes the top five among those records.
+
+For each group the step builds an evidence pack: records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and six sample records. The agent decides each group from its pack, checks the cause on two or three samples, and proposes once for the group with `propose_group_change`: one value, narrowed with `where` when the value differs within the group (for example coupons containing "S +" are SOFR, so USD). The loop lists the records (`get_dq_group_members`) and writes one change per record, each carrying the group and the shared reasoning, so the agent never writes the records out. The grouping and ranking are in `packages/graphql/src/lib/dq-review-plan.ts`; the plan tools are in `packages/mcp-server/src/tools/dq-reviewer-tools.ts`; the group change is in `packages/worker/src/workflow/agent.ts`.
+
+On the samples it reads:
+
+| It reads | To |
+|---|---|
+| The record's data quality checks | Know what fails, what is missing, and what a person already accepted |
+| Where each attribute is used (`get_attribute_usage`) | Work first on values a compliance rule, a calculation, a report (narrative) or an identifier reads, and say what a gap breaks |
+| What every source sent (`get_field_lineage`) | Find a second source with the right value |
+| The record's history (`get_temporal_history`) | See earlier periods, whether the value changes over time, and whether a figure is far from its usual range |
+| Related records (`get_entity`) | Use the fund of a position, the issuer of a security, the borrower of a loan |
+| Comparable records (`query_data`) | Judge whether a value is plausible against the same attribute on similar records |
+
+For rules it reads all of the data, not only the run's records: `analyze_attribute_values` profiles an attribute across every record of the type (spread, outliers, shapes, closed lists, moves between dates, differences by group), and `preview_dq_rule` tries an expression on every record, falling back to a random sample only when that takes too long, and says so.
+
+Its charter limits what it may claim. It never invents a value, rates HIGH only when two independent things agree, and treats carrying a value forward from an earlier period as at most MEDIUM unless the attribute does not change over time. When many records fail the same way, it says the cause is probably upstream (a source, a mapping, a rule) rather than patching each record.
+
+### What it proposes
+
+| Change | Tool | What approving it does |
+|---|---|---|
+| A value it established | `submit_manual_override` | Writes the override, signed by the approver |
+| A value it can only estimate | The override, with the value asked for as a question and its estimate as the suggestion | The reviewer supplies or accepts the value |
+| A failure that is not a problem | `resolve_dq_exception` (`FALSE_POSITIVE`) | Closes the exception, when one exists |
+| A new rule, or a change to one, for this client | `save_dq_rule` | Makes or changes the client's own rule |
+| A shared rule that does not suit this client | `set_dq_rule_for_client`, then `save_dq_rule` for the client's own version | Switches the shared rule off for this client and adds its own |
+| A shared rule that is wrong for everyone, or a rule every client would want | `suggest_dq_rule_change` | Files a suggestion for a tenant admin. It does not change the rule |
+
+A tenant admin decides suggestions on the data quality screen: accept for every client, accept for the suggesting client only, or decline. See [DATA_QUALITY_RULES.md](DATA_QUALITY_RULES.md#suggestions-for-shared-rules).
+
+### On the screen
+
+The reviewer opens from **Reviewer** in the page header, beside **Rules**, which shows how many reviews are waiting. It takes the place of the cards' results, so each card still leads straight to its own results; choosing Reviewer again, or any card, goes back. It stays mounted while hidden, so it keeps publishing its tab and following a running review.
+
+- **Set up the reviewer** creates the client's `DQ_REVIEWER` agent if there is none (or adds the tools a newer template uses to the client's own), and saves and publishes `DQ_REVIEW` from its template. It needs `agent.manage` and `workflow.manage`.
+- **Ask the reviewer** starts a run on what is on screen (`askDqReviewer`):
+  - on a record's Data Quality tab, the record;
+  - otherwise the records failing the open rule;
+  - otherwise the records failing the most severe rules, up to 25;
+  - with nothing failing, the first 25 records of the type in scope.
+
+  An optional question becomes the run's focus. When an open review (queued, running or waiting for a person) already covers the same records, nothing starts: the card says so and links to it, with **Ask again anyway**.
+- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it.
+- **Recent reviews** lists the last six runs: where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
+- **Suggestions for shared rules** lists the open suggestions, with the decisions for a tenant admin, and the decided ones on request.
+
+Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
+
+- A count, share, score or age opens the assistant's panel, beside the page, saying how it is worked out and listing what is behind it. Records the figure did not load with it are read there.
+- In that panel, each record's value opens its attribute's sources, and a value that is itself worked out opens how, over it; closing it comes back.
+- A value read from an attribute (a failing value, a golden or source value, a stale value) opens that attribute's sources.
+
+How the card's figures are worked out is in `apps/web/lib/dq-reviewer-derivations.ts`; the rest of the screen's are in `apps/web/lib/dq-derivations.ts`.
+
+The card is published to the assistant as the tab "Data quality: Reviewer" (`reviewerTab` in `apps/web/lib/dq-reviewer.ts`).
 
 ## Reading a whole file
 
@@ -275,11 +435,11 @@ Leave `periodEnd` blank for the period each fund is now closing. The agents find
 |---|---|---|
 | Files received | Fixed | Lists the newest stored files |
 | Map the packs | Agent | For each fund, reads every table of its pack, maps each one, and tries the mapping without writing |
-| Review the mapping | Human | One change per table: what it is, where each column goes, what the trial load counted |
+| Approve the packs to load | Human | One change per table: what it is, where each column goes, what the trial load counted |
 | Load the packs | Fixed | Loads the approved tables and saves each mapping for next time |
 | Closes after loading | Fixed | Reads where each close stands again |
 | Reconcile and write notes | Agent | Fund by fund: works through cash, positions, and NAV; decides each open item; writes the notes |
-| Review the reconciliation | Human | Approve, edit, or reject each decision, cash pair, adjustment, and the notes |
+| Approve the reconciliation decisions | Human | Approve, edit, or reject each decision, cash pair, adjustment, and the notes |
 | Record the outcome | Fixed | Records what was approved |
 | Where the closes stand now | Fixed | Reads each close a last time. This is the run's result |
 
@@ -338,7 +498,7 @@ To run it on a schedule, queue `workflow.start` after the feed's poll:
 
 ## Borrower financials
 
-The Borrower financials template takes a borrower's quarterly financial statements from a received file to review notes. The run starts with the file, and the issuer is found from it. The file goes through the standard import, the covenants are tested, the borrower's certificate is set beside our calculation, and the quarter is written up.
+The Borrower financials template takes a borrower's quarterly financial statements from a received file to review notes. The run starts with the file, and the issuer is found from it. Every table in the file is read into statements by quarter, whatever its layout; the statements go through the standard import; the covenants are tested; the borrower's certificate is read covenant by covenant and set against the covenants on file; and the quarter is written up. How a package and a certificate are read is in [FINANCIAL_PACKAGES.md](FINANCIAL_PACKAGES.md).
 
 Start it with the quarter, and hand it the file. It needs no records chosen:
 
@@ -352,26 +512,29 @@ Leave `periodEnd` blank for the latest quarter that has ended. A run takes one f
 
 | Step | Kind | What it does |
 |---|---|---|
-| Receive the file, Index for search | [File import](#the-file-import-block) | The statements are handed to the run or uploaded, and indexed for search |
+| Choose the file to load, Index for search | [File import](#the-file-import-block) | The statements are handed to the run or uploaded, and indexed for search |
+| Read the statements in the file | Fixed | `read_financial_package`: reads every table into statements by quarter and basis, matches each line to a statement field, and keeps the result on the file as the table "Statements by period" (with "Lines in the file" beside it). Reports the lines the data model has no field for and the lines the borrower names differently. Puts the borrower's name from the document in the table for the next step |
 | Find the issuer in the file | Fixed | `find_file_record`: searches the file's values among the stored issuers |
 | Did the file name one issuer? | Fixed | Goes on when it did, and asks a person when it did not |
-| Choose the issuer | Human | The Choose the record screen. Only when the file did not name one surely |
+| Choose the borrower | Human | The Choose the record screen. Only when the file did not name one surely |
 | Issuer | Fixed | Settles the issuer, the one the file named or the one the person chose. Later steps read it as `steps.select.entityIds` |
-| Financials on file | Fixed | Reads the issuer's statements, covenants and certificate values as they stand, before anything is loaded |
-| Any statements or deals on file? | Fixed | Ends the run if the issuer holds no record with statements or deals |
-| Understand the file … Promote to live records | [File import](#the-file-import-block) | The rest of the import: confirmed, mapped, staged, checked and promoted. Each decision is on the loader's own screen |
+| Match the quarters to the borrower's statements | Fixed | `read_financial_package` again, with the issuer: each reported quarter loads onto the issuer's statement for that quarter, or a new one coded like the issuer's others; each budget or forecast quarter onto a plan statement of its own. The table is selected, so the import's screens show it |
+| Financials on file | Fixed | Reads the issuer's statements, covenants and certificate values as they stand, before anything is loaded. A borrower with nothing on file yet goes on: its quarters become its first statements |
+| Settle what the file is … Promote to live records | [File import](#the-file-import-block) | The rest of the import: settled, mapped, staged, checked and promoted. What the file is is settled without asking when the reader found statements in it and the issuer is settled, so the person is asked only when the file does not bear that out. Every file is loaded, even one that only repeats what is on file: each figure is received again. Each decision is on the loader's own screen |
 | Recalculate the covenants | Fixed | Stores every covenant on the borrower's deals again from the lines now on file |
+| Read the compliance certificate | Fixed | `get_borrower_compliance`: finds the borrower's certificate among the stored files, reads each covenant it certifies down to the statement lines it is calculated from, checks its arithmetic, and sets each against the covenants on the deal, inactive ones included. Proposes the `set_up_covenants` call that restates each covenant that is missing, inactive, or limited or defined differently |
+| File the compliance certificate | Fixed | `attach_stored_file`: keeps the certificate it read as a searchable document, filed as a Compliance certificate and attached to the borrower and its deal. With no certificate found it does nothing |
 | Financials and covenants now | Fixed | Reads each borrower again |
-| Review trends and covenants | Agent | Says how the lines moved and whether each covenant holds, reads the compliance certificate from the stored files and proposes each certified value, says why a certificate differs from our calculation, and writes the quarter's notes |
-| Review the quarter | Human | Approve each certificate value, approve or edit the notes, and any correction the agent proposed |
-| Keep the review | Fixed | Keeps what was approved |
+| Review trends and covenants | Agent | Says how the lines moved and whether each covenant holds. Proposes the certificate's restatement of the covenants (`set_up_covenants` with `replaces`), each certified value for a covenant that agrees, an alias for each line the borrower renamed (`add_attribute_alias`), says why a certificate differs from our calculation, lists the lines with no field, and writes the quarter's notes |
+| Approve the quarterly review | Human | Approve each covenant restatement, alias and certificate value, approve or edit the notes, and any correction the agent proposed |
+| Save the review notes | Fixed | Keeps what was approved |
 | Where each borrower stands now | Fixed | Reads each borrower a last time. This is the run's result |
 
-**No agent maps or loads the file.** A person does, on the mapping screen, with the file beside it. The agent's work starts once the lines are live: it reads, compares and writes.
+**No agent maps or loads the file.** The reading step proposes where each column goes, as a hint the mapping screen shows; a person confirms it there, with the file beside it and each figure boxed on its page. The agent's work starts once the lines are live: it reads, compares and proposes.
 
 Saying there is no file ends the run, because nothing says which issuer to review. Stopping the import part way (at the file, at the mapping, or by discarding the staged batch) ends the run: nothing is reviewed against a load nobody approved.
 
-The compliance certificate is read as a document, not loaded as a table. Upload it in Load data or on the Receive a file screen so it is stored; the reviewing agent finds it among the stored files, reads the figures and their footnotes, and proposes each certified value for a person to approve.
+The compliance certificate is read as a document, not loaded as a table. Upload it in Load data or on the Receive a file screen so it is stored; "Read the compliance certificate" finds it among the stored files (a file named like a certificate is read first; it must name the borrower and test the quarter), and the reviewing agent proposes what follows from it for a person to approve.
 
 ### What the tools read and change
 
@@ -383,6 +546,10 @@ The tools are in `packages/mcp-server/src/tools/borrower-tools.ts`. They read th
 | `recalculate_borrower_covenants` | Stores each covenant again (`recalculate_covenant`). It changes no statement line, limit or definition |
 | `record_borrower_covenant_value` | Files what the compliance certificate says a covenant was at a quarter end under the Borrower Compliance Certificate source. That source ranks behind the calculation, so the calculation stays the golden value and the two are compared |
 | `save_borrower_review` | Keeps the notes on the quarter's statement (`STATEMENT_REVIEW_NOTES`), with a one-line outcome the platform reads from the figures when they are saved (`STATEMENT_REVIEW_OUTCOME`) |
+| `read_financial_package` | Reads a stored package into statements (`packages/mcp-server/src/tools/financial-package-tools.ts`). Stores the tables "Statements by period" and "Lines in the file" on the file, with a hint for each column, and selects the first. Loads nothing |
+| `get_borrower_compliance` | Finds and reads the certificate, and compares it with the covenants on file. Returns the comparison per covenant and a `set_up_covenants` proposal. Changes nothing |
+| `set_up_covenants` | With `replaces`, restates a covenant on the deal: the new one is set up and the old one, with its lines, is made inactive and keeps its history ([COVENANTS.md](COVENANTS.md#the-assistant)) |
+| `add_attribute_alias` | Keeps a borrower's wording for a field, so the next file maps itself |
 
 Statement lines are loaded by the file import block, like any other file. A line that looks wrong is corrected with `submit_manual_override` only when a second source on file shows the right value.
 
@@ -397,6 +564,7 @@ The agent can put a borrower's quarter in front of the reviewer (`fin.borrower`)
 ### Setting up
 
 - Apply `supabase/migrations/20261123150000_statement_review_notes.sql`. Without it everything runs except keeping the notes, which fails and says so.
+- Apply `supabase/migrations/20261201210000_statement_plans.sql`, for budget and forecast quarters. Without it a package with forecast columns cannot load them as plans.
 - Publish the template for the client: `npx tsx scripts/publish-file-intake.mts <client code> BORROWER_FINANCIALS`.
 - Restart the worker after pulling this change, so it has the tools and the Receive a file screen.
 - To try it, `docs/samples/borrower-financials` holds a made-up package for the Halyard Systems sample borrower, and says what to expect from it.
@@ -518,8 +686,8 @@ Later steps read what the person left as `{{steps.<step>.result.<key>}}`, and ea
 |---|---|---|---|
 | Receive a file (`load.receive`) | What the run expects, the files stored in Load data with those naming the run's records first and where each stands (not loaded yet, loaded on a date, failed), an upload control, and the chosen file as it is | `received`, `none` | Received: the file is still stored |
 | Choose the record a file is about (`intake.record`) | A stored file beside the records of one type it resembles, best first, with how surely each was found, and a search of all records of the type | `chosen`, `none` | Chosen: the record is a stored record of the type |
-| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
-| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
+| Understand a file (`intake.understand`) | A stored file beside what was found in it: the kind of file, its tables, the records it holds, the record it is about, and whether it is indexed for search. A file that does not fit the record types there are is offered a record type of its own | `confirmed`, `abandoned` | Confirmed: the selected table has rows |
+| Map a file (`load.map`) | A stored file beside where each column goes, the as-of date, and a dry run. A file that does not fit is offered a record type of its own here too | `confirmed`, `abandoned` | Confirmed: the file has an as-of date and a column that identifies each record |
 | Check staged values (`load.quality`) | A staged batch with its data quality checks, and corrections | `approved`, `discarded` | Approved: the batch is still staged, and no critical check fails because of it unless a reason was given. Approving needs `load.promote` |
 | Check a filed report (`nav.report`) | A stored 10-Q or annual report the run held: why it was held, the fund to choose when the report names none on file, and how it maps onto the fund's NAV statement: each line at both dates and the report lines behind it, the lines left out and why, the schedule of investments, the report's own checks, and a trial load | `confirmed`, `abandoned` | Confirmed: the report has a fund and maps onto the NAV statement at its period end |
 
@@ -530,6 +698,17 @@ A stage that was left with a file shows that file again whenever its decision is
 **The engine checks, not the page.** When a person leaves a stage, the engine asks a read-only tool whether what the screen requires is true. If it is not, the stage is handed back to the person with the reason, and the run waits on it again. So a stage cannot be passed by calling the API directly.
 
 A permission a screen names for an outcome is held on the stage when it opens, and the database refuses that outcome from anyone who lacks it. This is how the person who approves a batch must hold `load.promote`, while the fixed step that then promotes it runs as the client's service account like any other step.
+
+### A file that does not fit
+
+Columns are matched one at a time, so two columns of a file can land on a record type the rest of the file has nothing to do with. The Understand and Map screens also look at the file as a whole (`packages/mcp-server/src/feeds/record-type-fit.ts`).
+
+- **Fit.** Of the columns that hold values, how many found somewhere to go. A column a person chose to leave out is decided and is not counted. A file fits poorly when under half its columns are placed (`IMPORT_POOR_FIT_SHARE`) and at least three are not.
+- **What is offered.** A record type made from the file's own columns: the ones with nowhere to go, and the ones matched to a record type the file does not identify, since those would not load either. Columns on a record type the file does identify stay where they are. The column that differs on nearly every row is offered as the identifier, a column called name or description as the name, and the rest as fields whose type is read from the values. A code made of digits stays text.
+- **What the person does.** Names the record type, changes any column's use, field name or type, and confirms, or keeps the mapping as it is. Nothing is created before that.
+- **What is created.** The record type, its standard template and its fields, for the client, by the same code the Data Specialist uses (`materialize`). A field's code carries the record type's code in front, so a field called Amount here is not another type's Amount. The file's columns are then pointed at the new record type. No values are loaded. Adding needs permission to change the client's schema (`can_write_schema_row`).
+
+The names come from the file's headers and its sheet or file name. A model does not name them.
 
 ### Where a value was read
 
@@ -558,7 +737,7 @@ Every run opens as a list of its steps with the decisions it needs from people n
 
 A way out of a step that goes straight to End (Abandoned, Rejected, a Condition that ends the run) stops the run; it is not counted as another route. Steps every route reaches are numbered even after an undecided choice. A run with no review, form or stage on its path says it needs no decisions.
 
-**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table and the record it is about; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
+**Inside a decision.** The open decision lists what is left to do on it, as its screen reports it, and ticks each part off as the person works: on Map a file, confirming where each column goes, the column that identifies each record, the as-of date, reviewing what the load will do, and choosing between records that matched more than one; on Understand a file, the kind of document, the table, the record it is about and, for a file that does not fit, whether to add a record type; on Check staged values, correcting what fails a critical check, then approving or discarding. A review reports how many of its changes are decided. A screen reports through `onProgress` on `StageScreenProps`; a new screen should report its own parts in the order it lays them out.
 
 A review walks its changes one at a time, flagged ones first, and a change comes up only after the changes it depends on are decided.
 
@@ -617,13 +796,14 @@ A change that carries a list of records, such as a file load's column mappings, 
 
 | Step | Kind | What it does |
 |---|---|---|
-| Receive the file | Human | The Receive a file screen: choose a stored file or upload one, look at it, hand it to the run. Left out when the run was started on a file |
+| Choose the file to load | Human | The Receive a file screen: choose a stored file or upload one, look at it, hand it to the run. Left out when the run was started on a file |
 | Index for search | Fixed | `index_position_file_import`: keeps the file as a searchable document. A file that cannot be indexed is noted and the run goes on |
-| Understand the file | Human | The person confirms what the file is, which table to load, and the record it is about. The document is filed under that type and linked to that record |
-| Map the file | Human | The mapping screen. Confirming saves the mapping and the date on the file |
+| Settle what the file is, Was it settled without asking? | Fixed | Only on a block given `settle`. `confirm_file_when_sure` takes what the run already knows (the kind of document and the record it is about) and checks it against the file: a document type the client files, one record, a file about one record that names it at 90% or more when none is passed, columns that mostly fit, a table chosen. When all hold it files the document as a person confirming it would, and the run goes straight to the mapping. Otherwise it writes nothing, says why, and the person's step follows |
+| Confirm what the file is | Human | The person confirms what the file is, which table to load, and the record it is about. The document is filed under that type and linked to that record. On a block given `settle`, only when the file could not be settled without asking |
+| Map the columns in the file | Human | The mapping screen. Confirming saves the mapping and the date on the file |
 | Stage the values | Fixed | `stage_position_file_import`: keeps what a load would do as a batch. Nothing is live |
 | Was it staged? | Fixed | Leaves the block when nothing could be staged |
-| Check the values | Human | The quality screen. Correct, then approve or discard |
+| Fix and approve the values | Human | The quality screen. Correct, then approve or discard |
 | Promote to live records | Fixed | `promote_load_batch`, with the reason when a critical failure was approved |
 | Discard the batch | Fixed | `discard_load_batch`, when the person discarded it |
 
@@ -632,8 +812,8 @@ The block has three kinds of open end, and the workflow says where each goes (`b
 | Open end | Leaves from | Usually goes to |
 |---|---|---|
 | Loaded | Promote to live records | The steps that use the new values |
-| No file | Receive the file, when the person says there is none | The same steps, working on what is on file, or End |
-| Stopped | Understand the file and Map the file when stopped, Was it staged? when nothing staged, Discard the batch | End |
+| No file | Choose the file to load, when the person says there is none | The same steps, working on what is on file, or End |
+| Stopped | Confirm what the file is and Map the columns in the file when stopped, Was it staged? when nothing staged, Discard the batch | End |
 
 Later steps read the file as `{{steps.<receive step>.result.importInstanceId}}` and its name as `…result.fileName`. A workflow can hold more than one import: the editor gives each block's steps their own ids (`import_file`, `import2_file`).
 
@@ -641,7 +821,7 @@ A block is not a new kind of step, so the engine, the checklist and the step lis
 
 ### File intake
 
-The File intake template is the file import block on one stored file, given as `importInstanceId`. It works on a file and not on records chosen by filters, so it has no Receive the file step. Every open end of the block goes to End.
+The File intake template is the file import block on one stored file, given as `importInstanceId`. It works on a file and not on records chosen by filters, so it has no Choose the file to load step. Every open end of the block goes to End.
 
 Start it from Load data: **Guided intake** uploads a file and opens the run, and **Guided run** on a stored file's row does the same for a file already there. Both need the template published for the client under the code `FILE_INTAKE`. Staging, the checks and promote are described in [STAGING.md](STAGING.md).
 
@@ -761,6 +941,10 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - A card for a statement load in a borrower review. The mapping is decided in the general table, as it is for an administrator pack.
 - Linking a file's document to the record a workflow loaded it for. File intake's Understand screen does; the other workflows leave the document unlinked, so an agent searches it by its `documentId`.
 - A trigger that starts Borrower financials when a borrower's package arrives.
+- A package and its certificate in one run. The certificate is found among the stored files, so it has to be uploaded too.
+- Asking a person a question before the review. What the reading could not settle (a line with no field, a renamed line, a covenant that cannot be restated) is listed as open items and in the review, not asked on a form.
+- Creating a new issuer from a file. A borrower not on file is chosen on the Choose the record screen, so it has to exist first; a borrower with no statements yet does load.
+- Adding a field for a line with no field from the review. It is listed with its figures; a person adds the field.
 - Fund reconciliation still has an agent map its packs and propose each load (`load_position_file_table`). It has not been moved onto the file import block. A pack is several files and several tables, and the block takes one file and one table a run.
 - A file import that takes several files in one run. Today it is one file a run, and a second file needs a second block or a second run.
 - The checklist on the home page and in the hub. It is on the run's page.
@@ -771,6 +955,9 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - Checking the notes against the reconciliation after a reviewer rejects a change. The stored outcome line is the check.
 - Choosing an escalation role that does not grant `workflow.review`. The editor offers only roles that do, though the database accepts any.
 - Approvals in a set order (first a preparer, then a checker). Approvals are counted, in any order.
+- Autonomy for part of a review. A grant approves a whole review or none of it; the changes it would have covered are marked, and a person still decides them.
+- Suspending a grant on its own when an agent's rate drops. The rate is read afresh at every review, so a falling rate stops approvals, but the grant stays and nobody is told.
+- A track record for agent steps that name no agent. Only a named agent's proposals say whose they are.
 - A form field that is a file upload.
 - Promoting a workflow between environments in one step. Export and Import move it as a file.
 - The demo briefs (morning quality, Halyard single-name, Brightwater close, Harbor NAV, CLO coverage, Halyard cash) only report. They are published for one client by `scripts/publish-bill-demo-workflows.mts`.

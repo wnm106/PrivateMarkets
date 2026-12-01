@@ -40,7 +40,7 @@ const FORK: WorkflowGraph = {
 describe('a run as a checklist', () => {
   it('numbers each decision in the order the run reaches it, and leaves out the system steps', () => {
     const list = runChecklist({ graph: INTAKE, status: 'QUEUED', currentNode: null, steps: [], records: [] });
-    assert.deepEqual(view(list), ['1 Understand the file:ahead', '2 Map the file:ahead', '3 Check the values:ahead']);
+    assert.deepEqual(view(list), ['1 Confirm what the file is:ahead', '2 Map the columns in the file:ahead', '3 Fix and approve the values:ahead']);
     assert.equal(list.total, 3);
     assert.equal(list.possible, 0);
     assert.equal(checklistSummary(list), '0 of 3 decisions done');
@@ -55,7 +55,7 @@ describe('a run as a checklist', () => {
       steps: [...done('start', 'receive', ['understand', 'confirmed']), { nodeId: 'map', status: 'WAITING', outcome: null }],
       records: [stage('understand', 'COMPLETED', false, { outcome: 'confirmed', by: 'Ada' }), stage('map')],
     });
-    assert.deepEqual(view(list), ['1 Understand the file:done', '2 Map the file:current', '3 Check the values:ahead']);
+    assert.deepEqual(view(list), ['1 Confirm what the file is:done', '2 Map the columns in the file:current', '3 Fix and approve the values:ahead']);
     assert.equal(list.items[0].note, 'Confirmed by Ada');
     assert.equal(list.current?.number, 2);
     assert.equal(checklistSummary(list), '1 of 3 decisions done');
@@ -76,12 +76,12 @@ describe('a run as a checklist', () => {
 
   it('ends where the person stops the run', () => {
     const list = runChecklist({ graph: INTAKE, status: 'SUCCEEDED', currentNode: null, steps: done('start', 'receive', ['understand', 'abandoned'], 'end'), records: [] });
-    assert.deepEqual(view(list), ['1 Understand the file:done']);
+    assert.deepEqual(view(list), ['1 Confirm what the file is:done']);
     assert.equal(list.items[0].note, 'Stopped here');
   });
 
   it('counts a review that will open whatever the scan finds, and drops it when there is nothing to fix', () => {
-    assert.deepEqual(view(runChecklist({ graph: CLEANUP, status: 'QUEUED', currentNode: null, steps: [], records: [] })), ['1 Review proposed fixes:ahead']);
+    assert.deepEqual(view(runChecklist({ graph: CLEANUP, status: 'QUEUED', currentNode: null, steps: [], records: [] })), ['1 Approve the data fixes:ahead']);
     const clean = runChecklist({ graph: CLEANUP, status: 'SUCCEEDED', currentNode: null, steps: done('start', 'select', 'scan', ['any', 'false'], 'end'), records: [] });
     assert.equal(clean.total, 0);
     assert.equal(checklistSummary(clean), 'This run needs no decisions.');

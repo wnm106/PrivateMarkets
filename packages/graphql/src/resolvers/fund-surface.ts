@@ -1,5 +1,7 @@
 import type { Context } from '../context';
 import { loadFundSurface, type FundSurface } from '../lib/fund-surface';
+import { loadFundSummaries } from '../lib/fund-summaries';
+import { surfaceHandoffs } from './surface';
 
 function empty(fundId: string, message: string): FundSurface & { errors: Array<{ field: string; message: string; code: string }> } {
   const blank = {
@@ -85,6 +87,16 @@ export const fundSurfaceResolvers = {
         const message = error instanceof Error ? error.message : 'Could not load the fund surface';
         return empty(args.fundId, message);
       }
+    },
+    fundSummaries: async (
+      _: unknown,
+      args: { asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => {
+      // The fund surface's handoffs group funds that have no Structure (a CLO fund, say).
+      // Read while the funds are read, not before.
+      const handoffs = surfaceHandoffs(context, 'FUND_SURFACE').catch(() => []);
+      return loadFundSummaries(context.supabase, { ...args, handoffs });
     },
   },
 };

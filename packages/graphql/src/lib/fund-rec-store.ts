@@ -3,6 +3,7 @@
  * One fund and one period at a time, or every fund on the close board.
  */
 
+import { recStages, type RecStage } from './rec-stages';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   asOfDate, flag, knowledgeInstant, links, loadEntities, numeric, read, text, valuesFor,
@@ -18,6 +19,9 @@ import {
   type SourceValue,
 } from './nav-statement-lines';
 import { certificationAt } from './certification-store';
+import { parsePricing, TERM_ATTRIBUTES } from './cashflow-engine';
+import { loadSecurityTermRecords } from './cashflow-engine-store';
+import type { IncomePosition } from './income-check';
 
 /** The certification process a NAV close is certified under (golden_master.certification_processes). */
 export const CLOSE_PROCESS = 'FUND_CLOSE';
@@ -42,7 +46,7 @@ const CODES = [
   'STATEMENT_COMPARATIVE_DATE', 'STATEMENT_SOURCE_CHECKS',
   'POSITION_STRATEGY', 'MARKET_VALUE', 'METRIC_DATE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'UNREALIZED_GAIN_LOSS', 'POSITION_MARK', 'POSITION_AGENT_MARK',
   'ACTIVITY_DATE', 'ACTIVITY_KIND', 'ACTIVITY_AMOUNT', 'ACTIVITY_STATUS', 'ACTIVITY_OUTSTANDING',
-  'POSITION_CURRENCY', 'COST_BASIS',
+  'POSITION_CURRENCY', 'COST_BASIS', 'FUNDED_PAR_AMOUNT', 'POSITION_COUPON', 'IS_NON_ACCRUAL', 'FUND_INCOME_TOLERANCE_PCT',
   'EVIDENCE_KIND', 'EVIDENCE_DATE', 'EVIDENCE_AMOUNT',
   'CLOSE_PERIOD_END', 'CLOSE_SIGNOFF', 'CLOSE_CERTIFIED_AT', 'CLOSE_CERTIFIED_BY', 'CLOSE_CERTIFIED_NAV',
   'CLOSE_REC_NOTES', 'CLOSE_REC_OUTCOME',
@@ -273,7 +277,7 @@ export async function loadFundRecInput(
     unit: line.unit,
   })) : [];
   const BOOK_SOURCE = INTERNAL_SOURCE;
-  const positionCodes = ['MARKET_VALUE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'UNREALIZED_GAIN_LOSS', 'POSITION_MARK', 'POSITION_AGENT_MARK', 'POSITION_STRATEGY', 'METRIC_DATE', 'POSITION_CURRENCY', 'COST_BASIS'] as const;
+  const positionCodes = ['MARKET_VALUE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'UNREALIZED_GAIN_LOSS', 'POSITION_MARK', 'POSITION_AGENT_MARK', 'POSITION_STRATEGY', 'METRIC_DATE', 'POSITION_CURRENCY', 'COST_BASIS', 'FUNDED_PAR_AMOUNT', 'POSITION_COUPON'] as const;
   const positionAttrIds = positionCodes.map((code) => facts.attributeId(code)).filter((id): id is string => Boolean(id));
   const [positionNow, positionThen] = positionIds.length && positionAttrIds.length
     ? await Promise.all([
@@ -413,6 +417,79 @@ export async function loadFundRecInput(
     .sort((left, right) => left.group.localeCompare(right.group) || left.name.localeCompare(right.name));
 
   /*
+   * Income from positions: each position's par at both dates and its terms, for what the book should have
+   * earned over the period (income-check.ts). Our book's par and coupon come first; the administrator's
+   * schedule fills in where our book has none, and says so. A coupon that names no rate ("Repaid") is no coupon.
+   */
+  const [securityDown, securityUp] = positionIds.length
+    ? await Promise.all([
+      links(supabase, 'POSITION_SECURITY', 'parent_entity_id', positionIds, ...tie),
+      links(supabase, 'POSITION_SECURITY', 'child_entity_id', positionIds, ...tie),
+    ])
+    : [[], []];
+  // A position's security link can be stored either way round.
+  const securityOf = new Map<string, string>();
+  for (const row of securityDown) securityOf.set(row.parent_entity_id, row.child_entity_id);
+  for (const row of securityUp) if (!securityOf.has(row.child_entity_id)) securityOf.set(row.child_entity_id, row.parent_entity_id);
+  const termRecords = positionIds.length
+    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: periodEnd })
+    : { securities: new Map(), contracts: new Map(), curves: [] };
+  const parId = facts.attributeId('FUNDED_PAR_AMOUNT');
+  const couponId = facts.attributeId('POSITION_COUPON');
+  const priced = (label: string | null | undefined) => {
+    const pricing = parsePricing(label);
+    return Boolean(label) && (pricing.index != null || pricing.fixed != null || pricing.pik != null);
+  };
+  const positionBind = (entity: { id: string; entity_name: string }, code: string, name: string, dataType: string, asOf: string, sourceCode?: string): RecBind => ({
+    entityId: entity.id, entityName: entity.entity_name, domainCode: 'POSITION', code, name, dataType, asOfDate: asOf, ...(sourceCode ? { sourceCode } : {}),
+  });
+  const incomePositions: IncomePosition[] = positionEntities.flatMap((entity) => {
+    const parOf = (rows: Map<string, SourceValue>, source: string) => (parId ? sourceAmount(rows, entity.id, parId, source) : null);
+    const book = { opening: parOf(positionThen, INTERNAL_SOURCE), closing: parOf(positionNow, INTERNAL_SOURCE) };
+    const admin = { opening: parOf(positionThen, FUND_ADMIN_SOURCE), closing: parOf(positionNow, FUND_ADMIN_SOURCE) };
+    const fromBook = book.opening != null || book.closing != null;
+    const par = fromBook ? book : admin;
+    if (par.opening == null && par.closing == null) return [];
+    const parSource = fromBook ? INTERNAL_SOURCE : FUND_ADMIN_SOURCE;
+    const adminCoupon = couponId
+      ? (sourceText(positionNow, entity.id, couponId, FUND_ADMIN_SOURCE) || sourceText(positionThen, entity.id, couponId, FUND_ADMIN_SOURCE))
+      : '';
+    const winning = facts.str(entity.id, 'POSITION_COUPON');
+    const ownCoupon = (couponId ? sourceText(positionNow, entity.id, couponId, INTERNAL_SOURCE) : '') || (winning !== adminCoupon ? winning : '');
+    const coupon = priced(ownCoupon) ? ownCoupon : null;
+    const securityId = securityOf.get(entity.id) ?? null;
+    const security = securityId ? termRecords.securities.get(securityId) ?? null : null;
+    const contracts = securityId ? termRecords.contracts.get(securityId) ?? [] : [];
+    const securityName = security?.name || entity.entity_name;
+    return [{
+      id: entity.id,
+      name: entity.entity_name,
+      openingPar: par.opening,
+      closingPar: par.closing,
+      parFrom: fromBook ? 'BOOK' : 'ADMINISTRATOR',
+      coupon,
+      adminCoupon: priced(adminCoupon) ? adminCoupon : null,
+      nonAccrual: facts.str(entity.id, 'IS_NON_ACCRUAL').toLowerCase() === 'true',
+      security,
+      contracts,
+      sources: {
+        par: [
+          ...(par.opening != null ? [positionBind(entity, 'FUNDED_PAR_AMOUNT', 'Funded Par Amount', 'CURRENCY', previous, parSource)] : []),
+          ...(par.closing != null ? [positionBind(entity, 'FUNDED_PAR_AMOUNT', 'Funded Par Amount', 'CURRENCY', periodEnd, parSource)] : []),
+        ],
+        coupon: coupon ? [positionBind(entity, 'POSITION_COUPON', 'Coupon', 'STRING', periodEnd)] : [],
+        adminCoupon: priced(adminCoupon) ? [positionBind(entity, 'POSITION_COUPON', 'Coupon', 'STRING', periodEnd, FUND_ADMIN_SOURCE)] : [],
+        security: security && securityId
+          ? TERM_ATTRIBUTES.SECURITY.filter((code) => security.attributes[code] != null && security.attributes[code] !== '').map((code): RecBind => ({
+            entityId: securityId, entityName: securityName, domainCode: 'SECURITY', code, name: code, dataType: 'STRING', asOfDate: periodEnd,
+          }))
+          : [],
+        nonAccrual: facts.str(entity.id, 'IS_NON_ACCRUAL') ? [positionBind(entity, 'IS_NON_ACCRUAL', 'Non-Accrual Status Flag', 'BOOLEAN', periodEnd)] : [],
+      },
+    }];
+  });
+
+  /*
    * The administrator's schedule of investments at the period end: positions whose administrator value is
    * dated the period end. A position that has left the schedule keeps its last value, but not this date.
    */
@@ -433,6 +510,10 @@ export async function loadFundRecInput(
       sources: scheduled.slice(0, 100).map((entity): RecBind => ({
         entityId: entity.id, entityName: entity.entity_name, domainCode: 'POSITION', code: 'MARKET_VALUE', name: 'Market Value',
         dataType: 'NUMBER', asOfDate: periodEnd, sourceCode: FUND_ADMIN_SOURCE,
+      })),
+      positions: scheduled.map((entity) => ({
+        id: entity.id, name: entity.entity_name,
+        value: sourceAmount(positionNow, entity.id, marketId!, FUND_ADMIN_SOURCE) ?? 0, cost: costOf(entity.id),
       })),
     }
     : null;
@@ -519,6 +600,7 @@ export async function loadFundRecInput(
       mgmtFeeStepDownDate: dateOnly(facts.str(fund.id, 'FUND_MGMT_FEE_STEPDOWN_DATE')) || null,
       mgmtFeeStepDownRatePct: facts.num(fund.id, 'FUND_MGMT_FEE_STEPDOWN_RATE_PCT'),
       mgmtFeeStepDownBasis: (facts.str(fund.id, 'FUND_MGMT_FEE_STEPDOWN_BASIS') || null) as MgmtFeeBasis | null,
+      incomeTolerancePct: facts.num(fund.id, 'FUND_INCOME_TOLERANCE_PCT'),
     },
     periodEnd,
     priorAsOf: previous,
@@ -538,6 +620,7 @@ export async function loadFundRecInput(
     adminSchedule,
     sourceChecks,
     pack,
+    income: incomePositions.length ? { positions: incomePositions, curves: termRecords.curves } : null,
     evidence: (() => {
       const bank = evidenceOn('BANK');
       const lender = evidenceOn('LENDER');
@@ -634,6 +717,8 @@ export interface FundRecSummary {
   stepsTotal: number;
   overdueSteps: number;
   nextStep: string | null;
+  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, cash (bank tie only), sign-off. */
+  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail'>>;
   nextDue: string | null;
   itemsOpen: number;
   itemsTotal: number;
@@ -678,6 +763,7 @@ export function summarize(review: RecReview, extra: { fundCode: string; priorOpe
     stepsTotal: review.steps.length,
     overdueSteps: review.steps.filter((step) => step.overdue).length,
     nextStep: next?.name ?? null,
+    stages: recStages(review).map(({ key, number, label, state, open, detail }) => ({ key, number, label, state, open, detail })),
     nextDue: next?.due ?? null,
     itemsOpen: review.items.filter((item) => item.decision == null).length,
     itemsTotal: review.items.length,

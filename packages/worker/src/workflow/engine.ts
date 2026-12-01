@@ -23,6 +23,7 @@ import {
   proposalCounts,
   withFoundationGaps,
   type FoundationAttribute,
+  type Proposal,
   type ProposalItem,
 } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import type { ProposalView } from '@tapestrai/graphql/src/lib/workflow-views';
@@ -118,6 +119,42 @@ export interface WorkflowStore {
   openStage(runId: string, nodeId: string, spec: Record<string, unknown>): Promise<StageRow>;
   /** Hands a finished stage back to the person, with the reason. */
   returnStage(stageId: string, reason: string): Promise<void>;
+  /**
+   * Before a review opens: whether the agent's autonomy grant covers every
+   * change. When it does, the review comes back already approved in the
+   * grantor's name. The verdicts are worked out in the database only
+   * (workflow_worker_review_autonomy). A store without it opens every review.
+   */
+  reviewAutonomy?(runId: string, nodeId: string, title: string, instructions: string, summary: string, proposal: unknown, routing: ReviewRouting): Promise<AutonomyCheck>;
+  /** What reviewers recently rejected or edited for this agent, the run's own records first. */
+  precedents?(clientId: string, agentCode: string, entityIds: string[]): Promise<Precedent[]>;
+}
+
+/** A change a reviewer rejected or edited, given to the agent before it starts. */
+export interface Precedent {
+  decidedAt: string;
+  tool: string;
+  action: string;
+  target: string;
+  summary: string;
+  outcome: 'EDITED' | 'REJECTED';
+  note: string | null;
+  sameRecord: boolean;
+}
+
+export interface AutonomyVerdict {
+  eligible: boolean;
+  reason: string;
+}
+
+export interface AutonomyCheck {
+  /** The review, approved by the grant, or null when people review it. */
+  review: ReviewRow | null;
+  /** By change id. Empty when the agent has no grant. */
+  verdicts: Record<string, AutonomyVerdict>;
+  /** Why people review it, when a grant exists and did not cover the proposal. */
+  reason: string | null;
+  hasGrant: boolean;
 }
 
 export interface StageRow {
@@ -203,6 +240,8 @@ export interface AgentRequest {
   runId?: string;
   /** Aborts when the job running the step has lost its claim. The step stops before it next asks the model. */
   signal?: AbortSignal;
+  /** What reviewers rejected or edited for this agent before. */
+  precedents?: Precedent[];
 }
 
 export interface AgentResult {
@@ -253,6 +292,17 @@ export function message(error: unknown): string {
     if (parts.length > 0) return parts.join(' ');
   }
   return 'The step failed';
+}
+
+/** The records a run works on: what its filters name and what Select records returned. At most 200. */
+export function scopeEntityIds(scope: RunScope): string[] {
+  const ids = new Set<string>();
+  const add = (value: unknown) => {
+    if (Array.isArray(value)) for (const id of value) if (typeof id === 'string' && id) ids.add(id);
+  };
+  add(record(record(scope.input).filters).entityIds);
+  for (const step of Object.values(scope.steps || {})) add(record(step).entityIds);
+  return [...ids].slice(0, 200);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -341,12 +391,29 @@ async function runAgent(node: WorkflowNode, ctx: StepContext): Promise<StepOutco
     }
   }
 
+  // A named agent hears what reviewers turned down or corrected before, so it does not propose it again.
+  let precedents: Precedent[] = [];
+  if (agent && store.precedents && !ctx.step?.state) {
+    try {
+      precedents = await store.precedents(ctx.run.clientId, agent.code, scopeEntityIds(ctx.scope));
+    } catch {
+      precedents = [];
+    }
+    if (precedents.length > 0) {
+      await store.event(ctx.run.id, node.id, 'agent.precedents', 'SYSTEM', null, `Told the agent about ${precedents.length} earlier change${precedents.length === 1 ? '' : 's'} reviewers rejected or edited`, {
+        count: precedents.length,
+        sameRecord: precedents.filter((item) => item.sameRecord).length,
+      });
+    }
+  }
+
   const result = await ctx.deps.agent({
     node,
     runId: ctx.run.id,
     scope: ctx.scope,
     actor,
     agent,
+    precedents,
     signal: ctx.signal,
     state: ctx.step?.state ?? null,
     checkpoint: async (state) => {
@@ -404,16 +471,26 @@ async function runReview(node: WorkflowNode, ctx: StepContext): Promise<StepOutc
       routing.activity = agentReviewActivity({ activityCodes: Array.isArray(by.activityCodes) ? by.activityCodes.map(String) : [] });
     }
     // The stored proposal says which named agent it came from, so the reviewer is told.
-    const stored = typeof by.code === 'string' && by.code ? { ...proposal, agent: { code: by.code, name: typeof by.name === 'string' && by.name ? by.name : by.code } } : proposal;
-    review = await store.openReview(
-      ctx.run.id,
-      node.id,
-      String(node.config.title || node.label || 'Review'),
-      String(node.config.instructions || ''),
-      typeof source.summary === 'string' ? source.summary : '',
-      stored,
-      routing,
-    );
+    let stored: Proposal & { agent?: { code: string; name: string }; autonomy?: Record<string, AutonomyVerdict> } = typeof by.code === 'string' && by.code ? { ...proposal, agent: { code: by.code, name: typeof by.name === 'string' && by.name ? by.name : by.code } } : proposal;
+    const title = String(node.config.title || node.label || 'Review');
+    const instructions = String(node.config.instructions || '');
+    const summary = typeof source.summary === 'string' ? source.summary : '';
+    // A step can keep every change with a person, whatever the agent has earned.
+    if (stored.agent && node.config.allowAutonomy !== false && store.reviewAutonomy) {
+      const check = await store.reviewAutonomy(ctx.run.id, node.id, title, instructions, summary, stored, routing);
+      if (check.review) {
+        review = check.review;
+      } else if (check.hasGrant) {
+        // The reviewer sees, change by change, what the grant would have covered and why not.
+        stored = { ...stored, autonomy: check.verdicts };
+        await store.event(ctx.run.id, node.id, 'review.autonomy_declined', 'SYSTEM', null, `Waiting for a person: ${check.reason || 'not every change is one the agent has earned'}`, {
+          reason: check.reason,
+          eligible: Object.values(check.verdicts).filter((verdict) => verdict.eligible).length,
+          total: Object.keys(check.verdicts).length,
+        });
+      }
+    }
+    if (!review) review = await store.openReview(ctx.run.id, node.id, title, instructions, summary, stored, routing);
     if (review.status === 'OPEN') {
       const counts = proposalCounts(proposal);
       const names = review.assignees || [];

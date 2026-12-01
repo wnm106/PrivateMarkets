@@ -46,6 +46,27 @@ describe('the file import block', () => {
     }
   });
 
+  it('settles what the file is without asking when told what the run knows, and asks a person only when it cannot', () => {
+    const plain = fileImportBlock();
+    expect(plain.understandEntry).toBe('understand');
+    expect(plain.nodes.some((node) => node.id === 'settle')).toBe(false);
+
+    const block = fileImportBlock({ settle: { documentTypeCode: 'FINANCIAL_STATEMENT', entityId: '{{steps.select.entityIds}}' } });
+    expect(block.understandEntry).toBe('settle');
+    expect(block.nodes.find((node) => node.id === 'settle')?.config).toMatchObject({
+      tool: 'confirm_file_when_sure',
+      args: { instanceId: '{{steps.file.result.importInstanceId}}', documentTypeCode: 'FINANCIAL_STATEMENT', entityId: '{{steps.select.entityIds}}' },
+      allowWrite: true,
+    });
+    const to = (from: string, when?: string) => block.edges.find((edge) => edge.from === from && (when === undefined || edge.when === when))?.to;
+    expect(to('index')).toBe('settle');
+    expect(to('settle')).toBe('settled');
+    expect(to('settled', 'true')).toBe('map');
+    expect(to('settled', 'false')).toBe('understand');
+    // The person's step is still there, and still a way to stop.
+    expect(block.stopped).toContainEqual({ from: 'understand', when: 'abandoned' });
+  });
+
   it('leaves one way out loaded, one for no file, and names each way it can be stopped', () => {
     const block = fileImportBlock();
     expect(block.loaded).toEqual({ from: 'promote' });
@@ -103,14 +124,43 @@ describe('templates that take a file', () => {
     const graph = template('BORROWER_FINANCIALS');
     expect(nextNode(graph, 'start', null)?.id).toBe('file');
     const to = (from: string, when?: string) => graph.edges.find((edge) => edge.from === from && (when === undefined || edge.when === when))?.to;
-    // The issuer is settled and the "before" figures are read before the file is understood, mapped or loaded.
-    expect(to('index')).toBe('identify');
+    // The statements are read, the issuer is settled, the quarters are matched to its statements and the
+    // "before" figures are read, all before the file is understood, mapped or loaded.
+    expect(to('index')).toBe('read');
+    expect(to('read')).toBe('identify');
     expect(to('identified', 'true')).toBe('select');
     expect(to('identified', 'false')).toBe('pick');
     expect(to('pick', 'chosen')).toBe('select');
     expect(to('pick', 'none')).toBe('end');
-    expect(to('select')).toBe('before');
-    expect(to('any', 'true')).toBe('understand');
+    expect(to('select')).toBe('match');
+    expect(to('match')).toBe('before');
+    // Every file is loaded: a borrower with nothing on file gets its first statements, and a file that repeats
+    // what is on file is received again.
+    expect(graph.nodes.some((node) => node.type === 'branch' && String(node.config.path).includes('toLoad'))).toBe(false);
+    // What the file is is settled from what the run knows; a person is asked only when the file does not bear it out.
+    expect(to('before')).toBe('settle');
+    expect(graph.nodes.find((node) => node.id === 'settle')?.config).toMatchObject({
+      tool: 'confirm_file_when_sure',
+      args: { documentTypeCode: '{{steps.read.documentTypeCode}}', entityId: '{{steps.select.entityIds}}' },
+    });
+    expect(to('settle')).toBe('settled');
+    expect(to('settled', 'true')).toBe('map');
+    expect(to('settled', 'false')).toBe('understand');
+    expect(graph.nodes.find((node) => node.id === 'read')?.config).toMatchObject({ tool: 'read_financial_package', allowWrite: true });
+    expect(graph.nodes.find((node) => node.id === 'match')?.config.args).toMatchObject({ issuerId: '{{steps.select.entityIds}}' });
+    // The certificate is read after the load, against the covenants as they now stand.
+    expect(to('recalculate')).toBe('certificate');
+    // The certificate it read is filed with the borrower and its deal, searchable.
+    expect(to('certificate')).toBe('file_certificate');
+    expect(graph.nodes.find((node) => node.id === 'file_certificate')?.config).toMatchObject({
+      tool: 'attach_stored_file',
+      args: {
+        instanceId: '{{steps.certificate.certificate.instanceId}}',
+        typeCode: 'COMPLIANCE_CERTIFICATE',
+        links: [{ entityId: '{{steps.select.entityIds}}', role: 'BORROWER' }, { entityId: '{{steps.certificate.deal.id}}', role: 'DEAL' }],
+      },
+    });
+    expect(to('file_certificate')).toBe('after');
     expect(graph.edges.some((edge) => edge.from === 'index' && edge.to === 'understand')).toBe(false);
     expect(graph.nodes.find((node) => node.id === 'pick')?.config).toMatchObject({ screen: 'intake.record', args: { recordType: 'ISSUER' } });
     expect(graph.nodes.some((node) => node.config.tool === 'find_records')).toBe(false);

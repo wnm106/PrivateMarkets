@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { attrBind, InspectValue } from '@/components/detail/InspectValue';
+import { CALC_CASH_FLOWS_QUERY, cashFlowLines, type CalcCashFlowsVariables, type CashFlowFunction, type ListedCashFlow } from '@/lib/calc-cash-flows';
 
 /**
  * Actual IRR and MOIC from position cash flows and market values.
@@ -101,12 +103,38 @@ export function DealActualReturns({
   const value = (entityId: string, code: string) => values.get(`${entityId}|${code}`) ?? null;
   // Inception to date is the formula on the attribute. Other periods reuse it with a start date.
   const stored = preset === 'ITD';
-  const dealBind = (code: string, name: string) => (stored ? attrBind(dealId, 'DEAL', code, name, dealName) : null);
-  const trancheBind = (tranche: { id: string; name: string }, code: string, name: string) =>
-    (stored ? attrBind(tranche.id, 'DEAL_TRANCHE', code, name, tranche.name) : null);
+  const deal = { id: dealId, name: dealName || 'Total deal' };
   const dealIrr = value(dealId, 'DEAL_IRR_ITD');
   const dealMoic = value(dealId, 'DEAL_MOIC_ITD');
-  const empty = !loading && dealIrr == null && dealMoic == null;
+  // A load that failed says nothing about whether there are cash flows: only its error shows.
+  const loaded = !loading && !invalid && !error;
+  const empty = loaded && dealIrr == null && dealMoic == null;
+
+  /** A period figure has no stored value to open: it opens the cash flows it is solved from. */
+  const periodHow = (entity: { id: string; name: string }, code: string, solve: CashFlowFunction, shown: string): Derivation => ({
+    title: `${entity.name} · ${solve === 'XIRR' ? 'IRR' : 'MOIC'}, ${start} to ${end}`,
+    value: shown,
+    formula: `The attribute's own formula over the period: the value on ${start} is money put in, then every cash flow after that day, and the value on ${end} is money back.`,
+    solve,
+    load: async () => {
+      const result = await graphqlQuery<{ calcCashFlows: { flows: ListedCashFlow[] } | null }, CalcCashFlowsVariables>(
+        CALC_CASH_FLOWS_QUERY,
+        { entityId: entity.id, attributeCode: code, startDate: start, asOfDate: end, knowledgeDate: null },
+        'network-only',
+      );
+      const listed = result.data?.calcCashFlows;
+      if (result.error || !listed) throw new Error(result.error?.message || 'The cash flows cannot be listed yet.');
+      return { rows: [], cashFlows: cashFlowLines(listed.flows, end) };
+    },
+  });
+  // Inception to date opens the attribute, whose calculation lists the flows.
+  const figure = (entity: { id: string; name: string }, domain: 'DEAL' | 'DEAL_TRANCHE', code: string, solve: CashFlowFunction) => {
+    const raw = value(entity.id, code);
+    const shown = solve === 'XIRR' ? rate(raw) : multiple(raw);
+    const name = `${solve === 'XIRR' ? 'IRR' : 'MOIC'}, Inception to Date`;
+    if (!stored && raw != null) return <Derived name={`${entity.name} ${solve === 'XIRR' ? 'IRR' : 'MOIC'}`} how={() => periodHow(entity, code, solve, shown)}>{shown}</Derived>;
+    return <InspectValue bind={stored ? attrBind(entity.id, domain, code, name, entity.name) : null} value={raw}>{shown}</InspectValue>;
+  };
 
   return (
     <section className="da-sec">
@@ -128,14 +156,14 @@ export function DealActualReturns({
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' }}>
           <label>Start <input type="date" value={customStart} max={end} onChange={(event) => setCustomStart(event.target.value)} /></label>
           <label>End <input type="date" value={customEnd || asOfDate} onChange={(event) => setCustomEnd(event.target.value)} /></label>
-          {!customStart && <small>No start date means inception.</small>}
+          {!customStart && <span className="da-note">No start date means inception.</span>}
         </div>
       )}
       {invalid && <div className="xp-error">The start date must be before the end date.</div>}
-      {error && <div className="xp-error">{error}</div>}
+      {error && !loading && !invalid && <div className="xp-error">Could not load the returns: {error}</div>}
       {loading && !invalid && <div className="xp-empty">Loading returns…</div>}
-      {empty && !invalid && <div className="xp-empty">No booked cash flows in this period. Actual returns start when the deal closes and funds.</div>}
-      {!loading && !empty && !invalid && (
+      {empty && <div className="xp-empty">No booked cash flows in this period. Actual returns start when the deal closes and funds.</div>}
+      {loaded && !empty && (
         <div className="da-gridwrap">
           <table className="da-grid">
             <thead>
@@ -145,28 +173,16 @@ export function DealActualReturns({
               {tranches.map((tranche) => (
                 <tr key={tranche.id}>
                   <td>{tranche.name}</td>
-                  <td className="num">
-                    <InspectValue bind={trancheBind(tranche, 'TRANCHE_IRR_ITD', 'IRR, Inception to Date')} value={value(tranche.id, 'TRANCHE_IRR_ITD')}>
-                      {rate(value(tranche.id, 'TRANCHE_IRR_ITD'))}
-                    </InspectValue>
-                  </td>
-                  <td className="num">
-                    <InspectValue bind={trancheBind(tranche, 'TRANCHE_MOIC_ITD', 'MOIC, Inception to Date')} value={value(tranche.id, 'TRANCHE_MOIC_ITD')}>
-                      {multiple(value(tranche.id, 'TRANCHE_MOIC_ITD'))}
-                    </InspectValue>
-                  </td>
+                  <td className="num">{figure(tranche, 'DEAL_TRANCHE', 'TRANCHE_IRR_ITD', 'XIRR')}</td>
+                  <td className="num">{figure(tranche, 'DEAL_TRANCHE', 'TRANCHE_MOIC_ITD', 'MOIC')}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
                 <td>Total deal</td>
-                <td className="num">
-                  <InspectValue bind={dealBind('DEAL_IRR_ITD', 'IRR, Inception to Date')} value={dealIrr}>{rate(dealIrr)}</InspectValue>
-                </td>
-                <td className="num">
-                  <InspectValue bind={dealBind('DEAL_MOIC_ITD', 'MOIC, Inception to Date')} value={dealMoic}>{multiple(dealMoic)}</InspectValue>
-                </td>
+                <td className="num">{figure(deal, 'DEAL', 'DEAL_IRR_ITD', 'XIRR')}</td>
+                <td className="num">{figure(deal, 'DEAL', 'DEAL_MOIC_ITD', 'MOIC')}</td>
               </tr>
             </tfoot>
           </table>

@@ -12,9 +12,12 @@
  * visible, and lets one failing section leave the rest intact.
  */
 import {
+  figureCheckSystemPrompt,
+  normalizeChecks,
   normalizeReview,
   reviewSystemPrompt,
   reviewUserPrompt,
+  type FigureCheck,
   type ReviewSectionInput,
   type RunReview,
 } from '@tapestrai/graphql/src/lib/narrative-review';
@@ -176,8 +179,6 @@ async function gatherWithTools(args: {
   reuse?: string;
 }): Promise<Gathered> {
   const { section } = args;
-  const reg = agentRegistry();
-  const tools = reg.listToolsForGemini('analyst').filter((t) => NARRATIVE_AGENT_TOOLS.has(t.name));
   const system = [
     'You are gathering extra evidence for one section of a report. You do not write the report.',
     'Read the section brief and the evidence already supplied, then call tools to fill what is missing. Find fields with get_model_map and get_data_coverage; never guess a code. Do arithmetic and apply thresholds with analyze_rows, not in your head. Use compare_asof for movement over time and the compliance tools for limit status.',
@@ -194,7 +195,34 @@ async function gatherWithTools(args: {
       : '',
     `# Evidence already gathered\n${JSON.stringify(clampJson(args.compact, 30000))}`,
   ].filter(Boolean).join('\n\n');
+  return toolLoop({
+    model: args.model, system, brief, maxRounds: args.maxRounds, toolSupabase: args.toolSupabase,
+    label: `gather ${section.key}`, activity: 'narrative.gather',
+  });
+}
 
+/**
+ * A bounded loop of read-only tool calls, run as the caller. It ends when the model stops calling tools
+ * (its last text is the findings), when the rounds or the time budget run out, or when the evidence
+ * budget is used. Section gathering and the reviewer's figure checks both run in it.
+ */
+async function toolLoop(args: {
+  model: string;
+  system: string;
+  brief: string;
+  maxRounds: number;
+  toolSupabase: any;
+  /** For the log: which loop this is. */
+  label: string;
+  activity: string;
+  /** Asked, without tools, when the loop ends still calling tools, so it reports what it has. */
+  closing?: string;
+  /** The closing answer is JSON. */
+  json?: boolean;
+}): Promise<Gathered> {
+  const { system, brief } = args;
+  const reg = agentRegistry();
+  const tools = reg.listToolsForGemini('analyst').filter((t) => NARRATIVE_AGENT_TOOLS.has(t.name));
   const contents: any[] = [{ role: 'user', parts: [{ text: brief }] }];
   const toolResults: Gathered['toolResults'] = [];
   const cache = new Map<string, string>();
@@ -206,7 +234,7 @@ async function gatherWithTools(args: {
 
   for (let round = 0; round < Math.min(args.maxRounds, MAX_AGENT_ROUNDS); round++) {
     if (performance.now() - started > GATHER_BUDGET_MS) {
-      log(`gather ${section.key} budget reached, composing from what it has`, started);
+      log(`${args.label} budget reached, stopping with what it has`, started);
       break;
     }
     const roundStart = performance.now();
@@ -216,10 +244,10 @@ async function gatherWithTools(args: {
       tools: [{ functionDeclarations: tools }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
       generationConfig: { temperature: 0.2, maxOutputTokens: 4096, ...FAST_THINKING },
-    }, 'narrative.gather');
+    }, args.activity);
     const parts: any[] = data?.candidates?.[0]?.content?.parts ?? [];
     const calls = parts.filter((p) => p.functionCall);
-    log(`gather ${section.key} round ${round + 1} model`, roundStart, calls.length ? `calls=${calls.map((c) => c.functionCall.name).join(',')}` : 'final');
+    log(`${args.label} round ${round + 1} model`, roundStart, calls.length ? `calls=${calls.map((c) => c.functionCall.name).join(',')}` : 'final');
     if (!calls.length) { findings = textOf(data); break; }
 
     const responses: any[] = [];
@@ -239,7 +267,7 @@ async function gatherWithTools(args: {
         const toolStart = performance.now();
         try {
           const value = await reg.executeTool(name, callArgs ?? {}, args.toolSupabase);
-          log(`gather ${section.key} tool ${name}`, toolStart);
+          log(`${args.label} tool ${name}`, toolStart);
           const clamped = clampJson(value, TOOL_RESULT_CHARS);
           cache.set(key, '1');
           const raised = (value as { warnings?: unknown })?.warnings;
@@ -251,7 +279,7 @@ async function gatherWithTools(args: {
           }
           payload = (clamped && typeof clamped === 'object' && !Array.isArray(clamped) ? clamped : { result: clamped }) as Record<string, unknown>;
         } catch (e: any) {
-          log(`gather ${section.key} tool ${name} FAILED`, toolStart, String(e?.message || e).slice(0, 160));
+          log(`${args.label} tool ${name} FAILED`, toolStart, String(e?.message || e).slice(0, 160));
           cache.set(key, '1');
           payload = { error: `${e?.message || String(e)}. Do not repeat this call.` };
         }
@@ -260,6 +288,16 @@ async function gatherWithTools(args: {
     }
     contents.push({ role: data.candidates[0].content?.role || 'model', parts: calls });
     contents.push({ role: 'user', parts: responses });
+  }
+  // Out of rounds or time while still calling tools: ask once, without tools, for what it has.
+  if (!findings && args.closing && contents.length > 1) {
+    contents.push({ role: 'user', parts: [{ text: args.closing }] });
+    const data = await gemini(args.model, {
+      contents,
+      systemInstruction: { parts: [{ text: system }] },
+      generationConfig: { temperature: 0.1, maxOutputTokens: 8000, ...FAST_THINKING, ...(args.json ? { responseMimeType: 'application/json' } : {}) },
+    }, args.activity);
+    findings = textOf(data);
   }
   return { findings, toolResults, warnings: [...warnings] };
 }
@@ -324,25 +362,95 @@ async function compose(args: {
 export async function reviewRun(args: {
   model?: string | null;
   sections: ReviewSectionInput[];
+  /** The narrative's voice and review settings. Without them the review checks facts only, as before. */
+  spec?: Pick<NarrativeSpec, 'persona' | 'audience' | 'rules' | 'review'>;
+  /** For an agentic review: the record and date the figures are checked at, and the caller's client to check them with. */
+  asOfDate?: string | null;
+  entityCode?: string | null;
+  toolSupabase?: any;
 }): Promise<RunReview> {
   if (!geminiApiKey) throw new Error('Gemini API key not configured');
   const model = args.model || DEFAULT_NARRATIVE_MODEL;
   const t0 = performance.now();
-  const data = await gemini(model, {
-    systemInstruction: { parts: [{ text: reviewSystemPrompt() }] },
-    contents: [{ role: 'user', parts: [{ text: reviewUserPrompt(args.sections) }] }],
-    // Full reasoning: this is the step that has to notice what the writers did not.
-    generationConfig: { temperature: 0.1, maxOutputTokens: 8000, responseMimeType: 'application/json' },
-  }, 'narrative.review');
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(textOf(data));
-  } catch {
-    throw new Error('The reviewer returned output that could not be read. Try again.');
+  const settings = args.spec?.review ?? {};
+  const language = !!settings.language;
+
+  // 1. Agentic: check the figures the report leans on against the data before judging it.
+  let checks: FigureCheck[] | undefined;
+  if (settings.agentic && args.toolSupabase && args.asOfDate) {
+    try {
+      const looped = await toolLoop({
+        model,
+        system: figureCheckSystemPrompt({ asOfDate: args.asOfDate, entityCode: args.entityCode }),
+        brief: reviewUserPrompt(args.sections),
+        maxRounds: settings.maxRounds ?? 8,
+        toolSupabase: args.toolSupabase,
+        label: 'review checks',
+        activity: 'narrative.review',
+        closing: 'Stop calling tools. Reply now with ONLY the JSON of the checks you have made.',
+        json: true,
+      });
+      checks = normalizeChecks(parseJsonLoose(looped.findings), args.sections.map((s) => s.key));
+      log('review checks', t0, `checks=${checks.length} differs=${checks.filter((c) => c.verdict === 'differs').length}`);
+    } catch (e: any) {
+      // A failed check leaves the review to run on the report's own evidence, and says so.
+      log('review checks FAILED', t0, String(e?.message || e).slice(0, 160));
+      checks = [];
+    }
   }
+
+  // 2. Judge: facts, consistency and, when asked, the writing.
+  const judge = (extra?: string) => gemini(model, {
+    systemInstruction: {
+      parts: [{
+        text: reviewSystemPrompt({
+          voice: args.spec ? { persona: args.spec.persona, audience: args.spec.audience, rules: args.spec.rules } : undefined,
+          language,
+          checks,
+        }),
+      }],
+    },
+    contents: [{ role: 'user', parts: [{ text: reviewUserPrompt(args.sections) + (extra ? `\n\n${extra}` : '') }] }],
+    // Full reasoning: this is the step that has to notice what the writers did not. Reasoning counts against
+    // the output limit, so a long report needs room or the JSON is cut off part way.
+    generationConfig: { temperature: 0.1, maxOutputTokens: 32000, responseMimeType: 'application/json' },
+  }, 'narrative.review');
+  // An answer cut off before its issue list is not "no issues": it is unreadable.
+  const usable = (value: unknown) => (value && Array.isArray((value as { issues?: unknown }).issues) ? value : null);
+  let parsed = usable(parseJsonLoose(textOf(await judge())));
+  if (parsed === null) {
+    log('review unreadable, asking again', t0);
+    parsed = usable(parseJsonLoose(textOf(await judge('Your last answer could not be read. Reply with ONLY the JSON object, at most 20 issues, each problem and suggestion one sentence.'))));
+  }
+  if (parsed === null) throw new Error('The reviewer returned output that could not be read. Try again.');
   const { issues, discarded } = normalizeReview(parsed, args.sections);
   log('review', t0, `issues=${issues.length} discarded=${discarded}`);
-  return { issues, discarded, reviewedAt: new Date().toISOString(), model, sectionsReviewed: args.sections.length, source: 'APP' };
+  return {
+    issues, discarded, reviewedAt: new Date().toISOString(), model, sectionsReviewed: args.sections.length, source: 'APP',
+    ...(checks ? { checks } : {}),
+    ...(language ? { language } : {}),
+  };
+}
+
+/** JSON from a model reply, allowing a fenced block or text around it. Null when there is none. */
+function parseJsonLoose(text: string): unknown {
+  const t = (text ?? '').trim();
+  if (!t) return null;
+  try { return JSON.parse(t); } catch { /* fall through */ }
+  const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenced) { try { return JSON.parse(fenced[1]); } catch { /* fall through */ } }
+  const start = t.indexOf('{');
+  const end = t.lastIndexOf('}');
+  if (start >= 0 && end > start) { try { return JSON.parse(t.slice(start, end + 1)); } catch { /* fall through */ } }
+  // Cut off part way (the output limit): keep every item that closed, then close the list and the object.
+  if (start >= 0) {
+    for (let cut = t.lastIndexOf('}'); cut > start; cut = t.lastIndexOf('}', cut - 1)) {
+      for (const tail of [']}', ']}]}', '}']) {
+        try { return JSON.parse(t.slice(start, cut + 1) + tail); } catch { /* try a shorter cut */ }
+      }
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

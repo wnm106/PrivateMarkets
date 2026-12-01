@@ -116,4 +116,11 @@ describe('followInternalLink', () => {
   it('ignores clicks outside a link', () => {
     assert.deepEqual(click(null), { prevented: false, pushed: null });
   });
+  it('links the cells, cards and lead of an answer block', () => {
+    const html = markdownToHtml('```answer\n{"lead":"Start with [Map columns](/workflows/runs/r1).","kpis":[{"label":"Decisions waiting","value":"6","href":"/workflows/runs"}],"tables":[{"columns":["Task","Count"],"rows":[[{"text":"Map columns","href":"/workflows/runs/r1"},1],["[Acme <b>](entity:FUND/f1)",2]]}]}\n```');
+    assert.match(html, /<p class="chat-answer-lead">Start with <a href="\/workflows\/runs\/r1" data-internal="1" class="md-link">Map columns<\/a>/);
+    assert.match(html, /<a class="chat-kpi chat-kpi-link" href="\/workflows\/runs" data-internal="1">/);
+    assert.match(html, /<td><a href="\/workflows\/runs\/r1" data-internal="1" class="md-link">Map columns<\/a><\/td>/);
+    assert.match(html, /<td><a href="[^"]*\/f1" data-internal="1" class="md-link">Acme &lt;b&gt;<\/a><\/td>/);
+  });
 });

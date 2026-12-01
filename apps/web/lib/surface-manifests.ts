@@ -1,0 +1,15 @@
+/**
+ * The mounted surfaces' manifests: plain data, safe to import on the server and in the
+ * browser without loading any surface UI. The registry adds each one's loader; the guide
+ * registration reads each one's guide.
+ */
+import type { SurfaceManifest } from '@tapestrai/surface-sdk';
+import { manifest as clo } from '@surfaces/clo/src/manifest';
+import { manifest as dealPipeline } from '@surfaces/deal-pipeline/src/manifest';
+import { manifest as fundIndex } from '@surfaces/fund-index/src/manifest';
+import { manifest as investors } from '@surfaces/investors/src/manifest';
+import { manifest as ocio } from '@surfaces/ocio/src/manifest';
+import { pipelineManifest as ocioPipeline } from '@surfaces/ocio/src/pipeline-manifest';
+import { manifest as performance } from '@surfaces/performance/src/manifest';
+
+export const SURFACE_MANIFESTS = { clo, dealPipeline, fundIndex, investors, ocio, ocioPipeline, performance } as const satisfies Record<string, SurfaceManifest>;

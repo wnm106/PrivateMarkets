@@ -1,9 +1,16 @@
+import type { MatchSuggestion } from '../../../graphql/src/lib/entity-resolution/resolve';
+
 import type { ValueFormat } from '@tapestrai/graphql/src/lib/attribute-values';
 export type FeedColumnRole = 'identity' | 'name' | 'alias' | 'attribute' | 'parent_key';
 
 export interface FeedAttributeColumn {
   column: string;
   attributeCode: string;
+  /**
+   * Store only a value on the attribute's reference list (by code, label or synonym). Off-list text is
+   * refused, not stored as typed. For a classification such as a borrower's industry.
+   */
+  onlyListed?: boolean;
 }
 
 export interface FeedParentColumn {
@@ -15,6 +22,11 @@ export interface FeedParentColumn {
    * and the loader resolves the code from stored entities.
    */
   existing?: boolean;
+  /**
+   * The relationship type that stores the link, when more than one connects the two entity types.
+   * Absent means the loader chooses: the type that makes the parent required, if there is one.
+   */
+  relationshipCode?: string;
 }
 
 export interface FeedAliasColumn {
@@ -90,6 +102,10 @@ export interface PageSize {
 export interface ParsedTable {
   headers: string[];
   rows: Record<string, string>[];
+  /** 1-based row of the file that held the headers, when it was not the first. */
+  headerRow?: number;
+  /** Text rows found above the header (title, period, account), one line per row. */
+  preamble?: string[];
   /** Same shape as `rows` by `headers`. Present for tables read from a document. */
   locations?: (CellLocation | null)[][];
   pages?: PageSize[];
@@ -102,6 +118,8 @@ export interface NormalizationHit {
   canonicalCode: string | null;
   canonicalLabel: string | null;
   matchType: 'exact_code' | 'exact_label' | 'synonym' | 'unmapped';
+  /** For a value not on the list: the closest values on it, for a person to accept. Never stored on their own. */
+  suggestions?: MatchSuggestion[];
 }
 
 export interface DomainPreview {
@@ -148,12 +166,37 @@ export interface LoadReject {
   /** Row in the source table, starting at 0, and the column it came from. */
   row?: number;
   column?: string;
+  /**
+   * For a value off its list or naming no record: what it is closest to, best first. Accepting one stores the
+   * value as a synonym of the list value, or as an alias of the record, so the next file matches it exactly.
+   */
+  suggestions?: MatchSuggestion[];
+  /** What the suggestions are: values on a list, or records of a type. */
+  suggestionTarget?: { kind: 'list'; listCode: string } | { kind: 'record'; domainCode: string };
+}
+
+/** A value or row matched on something other than its id, code or exact name: an alias, an identifier, or a scored name. */
+export interface LoadMatchNote {
+  kind: 'record' | 'reference';
+  domainCode: string;
+  entityCode: string;
+  attributeCode?: string;
+  value: string;
+  matchedBy: 'alias' | 'identifier' | 'fuzzy';
+  targetId: string;
+  targetName: string;
+  /** 0 to 100. 100 for an alias or identifier. */
+  confidence: number;
+  matchedOn: string;
 }
 
 export interface ResolutionCandidate {
   id: string;
   code: string;
   name: string;
+  /** When the row was matched on a scored name: how close this record is, 0 to 100, and the wording scored. */
+  confidence?: number;
+  matchedOn?: string;
 }
 
 /** A file row that matches more than one stored entity. The load waits for a decision. */
@@ -162,7 +205,7 @@ export interface EntityResolution {
   fileCode: string;
   fileName: string;
   asOf: string;
-  via: 'code' | 'identifier' | 'name';
+  via: 'code' | 'identifier' | 'name' | 'fuzzy';
   message: string;
   candidates: ResolutionCandidate[];
   identifiers: { attributeCode: string; value: string }[];
@@ -195,4 +238,6 @@ export interface FeedLoadResult {
   rejects?: LoadReject[];
   rejectCount?: number;
   resolutions: EntityResolution[];
+  /** Values and rows matched on an alias, an identifier or a scored name rather than exactly, capped at 500. */
+  matched?: LoadMatchNote[];
 }

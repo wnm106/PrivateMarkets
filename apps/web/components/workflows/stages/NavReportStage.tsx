@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
 import { SourcePane, type SourceTarget } from '@/components/feeds/SourcePane';
+import { MatchSuggestions, type CloseMatch, type MadeMatch } from '@/components/feeds/MatchSuggestions';
 import type { readNavReport } from '@tapestrai/mcp-server/src/feeds/nav-report';
 import type { StageScreenProps } from './index';
 import { useReportProgress } from './useProgress';
@@ -61,6 +62,8 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
   const [shownTable, setShownTable] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [open, setOpen] = useState<string>('BALANCE_SHEET');
+  /** Bumped after a suggestion is accepted, so the report is read again with the wording on file. */
+  const [reread, setReread] = useState(0);
 
   useEffect(() => {
     if (!fileId) {
@@ -80,7 +83,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
     return () => {
       live = false;
     };
-  }, [fileId, chosenFund, selectionKey, periodEnd]);
+  }, [fileId, chosenFund, selectionKey, periodEnd, reread]);
 
   /** Show a line of a statement in the report: that statement's table is chosen, then the row and column are pointed at. */
   const show = useCallback(async (tableId: string, row: number, column: string | null, text: string) => {
@@ -114,6 +117,34 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
     }
   }
 
+  const closeMatches = useMemo<{ close: CloseMatch[]; made: MadeMatch[] }>(() => {
+    if (!report) return { close: [], made: [] };
+    const close: CloseMatch[] = [];
+    const made: MadeMatch[] = [];
+    if (!report.fund && report.fundSuggestions.length && report.report.entityName) {
+      close.push({ key: 'fund', wording: report.report.entityName, where: 'Fund', target: { kind: 'record', domainCode: 'FUND' }, suggestions: report.fundSuggestions });
+    }
+    if (report.fund?.nameMatch && report.fund.nameMatch.by !== 'name') {
+      made.push({ key: 'fund', wording: report.report.entityName || '', where: 'Fund', name: report.fund.name, by: report.fund.nameMatch.by, confidence: report.fund.nameMatch.confidence });
+    }
+    for (const match of report.positionMatches) {
+      if (!match.matched && match.suggestions.length) {
+        close.push({ key: `row-${match.row}`, wording: match.company, where: 'Schedule row', target: { kind: 'record', domainCode: 'POSITION' }, suggestions: match.suggestions });
+      }
+      if (match.matched && match.matched.by !== 'name') {
+        made.push({ key: `row-${match.row}`, wording: match.company, where: 'Schedule row', name: `${match.matched.name} (${match.matched.code})`, by: match.matched.by, confidence: match.matched.confidence });
+      }
+    }
+    for (const trial of [report.trial?.statement, report.trial?.positions]) {
+      for (const item of trial?.suggestions ?? []) {
+        close.push({ key: `value-${item.attributeCode}-${item.value}`, wording: item.value, where: item.attributeCode, target: item.target, suggestions: item.suggestions });
+      }
+      for (const item of trial?.matched ?? []) {
+        made.push({ key: `made-${item.kind}-${item.entityCode}-${item.attributeCode || ''}`, wording: item.value, where: item.attributeCode || item.domainCode, name: item.targetName, by: item.matchedBy, confidence: item.confidence });
+      }
+    }
+    return { close, made };
+  }, [report]);
   const unmapped = useMemo(() => (report ? report.report.statements.flatMap((item) => item.unmapped.map((entry) => ({ ...entry, statement: item }))) : []), [report]);
   const notTied = report?.checks.notTied ?? [];
   useReportProgress(onProgress, report ? {
@@ -167,6 +198,22 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
               </select>
             </label>
           </div>
+
+          {(closeMatches.close.length > 0 || closeMatches.made.length > 0) && (
+            <div style={card}>
+              <span style={label}>Close matches</span>
+              <MatchSuggestions
+                close={closeMatches.close}
+                made={closeMatches.made}
+                disabled={disabled}
+                onAccepted={(match, suggestion) => {
+                  setReport(null);
+                  if (match.key === 'fund') setChosenFund(suggestion.id);
+                  setReread((value) => value + 1);
+                }}
+              />
+            </div>
+          )}
 
           <div style={card}>
             <span style={label}>What this is</span>
@@ -322,8 +369,11 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                 {[statementTrial, positionTrial].filter(Boolean).flatMap((trial) => trial!.rejects).slice(0, 8).map((reject, index) => (
                   <li key={`reject-${index}`} style={{ color: '#b42318' }}>{reject.entityCode}{reject.attributeCode ? ` ${reject.attributeCode}` : ''}: {reject.message}</li>
                 ))}
-                {[statementTrial, positionTrial].some((trial) => trial && trial.resolutions > 0) && (
+                {[statementTrial, positionTrial].some((trial) => trial && trial.resolutions - (trial.closeRecords ?? 0) > 0) && (
                   <li style={{ color: '#b42318' }}>Some records match more than one stored record. Resolve them in Load data before loading.</li>
+                )}
+                {[statementTrial, positionTrial].some((trial) => trial && (trial.closeRecords ?? 0) > 0) && (
+                  <li style={{ color: '#b42318' }}>Some records are close to a stored record but not the same. Use the stored record or create a new one in Load data before loading.</li>
                 )}
               </ul>
             )}

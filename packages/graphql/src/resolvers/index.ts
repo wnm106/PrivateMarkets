@@ -17,12 +17,15 @@ import { experienceResolvers } from './experience';
 import { statementTemplateResolvers } from './statement-template';
 import { templateInheritanceResolvers } from './template-inheritance';
 import { surfaceResolvers } from './surface';
+import { recordSurfaceResolvers } from './record-surfaces';
 import { calculationResolvers } from './calculation';
 import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
 import { allocationResolvers } from './allocation';
 import { fundSurfaceResolvers } from './fund-surface';
+import { investorSurfaceResolvers } from './investor-surface';
 import { fundRecResolvers } from './fund-rec';
+import { cloResolvers } from './clo';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
@@ -33,11 +36,14 @@ import { homeResolvers } from './home';
 import { agentUsageResolvers } from './agent-usage';
 import { responsibilityResolvers } from './responsibilities';
 import { agentResolvers } from './agents';
+import { dqReviewerResolvers } from './dq-reviewer';
 import { covenantResolvers } from './covenants';
 import { excelResolvers } from './excel';
 import { viewResolvers } from './views';
+import { viewScopeResolvers } from './view-scopes';
 import { certificationResolvers } from './certification';
 import { clientCatalogResolvers } from './client-catalog';
+import { reportTemplateResolvers } from './report-templates';
 
 export const resolvers = {
   Query: {
@@ -69,6 +75,7 @@ export const resolvers = {
     previewStatementTemplate: statementTemplateResolvers.Query.previewStatementTemplate,
     ...templateInheritanceResolvers.Query,
     ...surfaceResolvers.Query,
+    ...recordSurfaceResolvers.Query,
     matchRules: entityResolutionResolvers.Query.matchRules,
     mergeCandidates: entityResolutionResolvers.Query.mergeCandidates,
     mergePreview: entityResolutionResolvers.Query.mergePreview,
@@ -78,7 +85,10 @@ export const resolvers = {
     performanceBook: allocationResolvers.Query.performanceBook,
     icMemo: icMemoResolvers.Query.icMemo,
     fundSurface: fundSurfaceResolvers.Query.fundSurface,
+    fundSummaries: fundSurfaceResolvers.Query.fundSummaries,
+    ...investorSurfaceResolvers.Query,
     ...fundRecResolvers.Query,
+    ...cloResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
     ...feedResolvers.Query,
@@ -87,15 +97,19 @@ export const resolvers = {
     ...homeResolvers.Query,
     ...responsibilityResolvers.Query,
     ...agentResolvers.Query,
+    ...dqReviewerResolvers.Query,
     ...covenantResolvers.Query,
     ...agentUsageResolvers.Query,
     ...excelResolvers.Query,
     ...viewResolvers.Query,
+    ...viewScopeResolvers.Query,
     ...certificationResolvers.Query,
     ...clientCatalogResolvers.Query,
+    ...reportTemplateResolvers.Query,
   },
   
   Certification: certificationResolvers.Certification,
+  PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
     ...entityAliasResolvers.Mutation,
@@ -111,6 +125,7 @@ export const resolvers = {
     ...complianceResolvers.Mutation,
     ...referenceListResolvers.Mutation,
     ...reportingResolvers.Mutation,
+    ...experienceResolvers.Mutation,
     ...calculationResolvers.Mutation,
     ...reconciliationResolvers.Mutation,
     updateAttributeDefinition: metadataResolvers.Mutation.updateAttributeDefinition,
@@ -129,6 +144,7 @@ export const resolvers = {
     commitAllocation: allocationResolvers.Mutation.commitAllocation,
     refreshDealPerformance: allocationResolvers.Mutation.refreshDealPerformance,
     ...surfaceResolvers.Mutation,
+    ...recordSurfaceResolvers.Mutation,
     ...jobResolvers.Mutation,
     ...workflowResolvers.Mutation,
     ...feedResolvers.Mutation,
@@ -137,11 +153,14 @@ export const resolvers = {
     ...homeResolvers.Mutation,
     ...responsibilityResolvers.Mutation,
     ...agentResolvers.Mutation,
+    ...dqReviewerResolvers.Mutation,
     ...covenantResolvers.Mutation,
     ...excelResolvers.Mutation,
     ...viewResolvers.Mutation,
+    ...viewScopeResolvers.Mutation,
     ...certificationResolvers.Mutation,
     ...clientCatalogResolvers.Mutation,
+    ...reportTemplateResolvers.Mutation,
   },
   
   Subscription: {},
@@ -152,6 +171,7 @@ export const resolvers = {
     ...templateInheritanceResolvers.Entity,
   },
   Template: statementTemplateResolvers.Template,
+  Workflow: workflowResolvers.Workflow,
   DataConnection: dataConnectionResolvers.DataConnection,
   NarrativeRun: reportingResolvers.NarrativeRun,
   ComplianceRule: complianceResolvers.ComplianceRule,

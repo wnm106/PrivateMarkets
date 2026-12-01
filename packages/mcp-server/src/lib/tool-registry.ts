@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { ToolDefinition, ToolEffect, ToolExecutionResult } from './types';
+import { ChangeSummary, ToolDefinition, ToolEffect, ToolExecutionResult } from './types';
 import { ToolContext, getContextProfile, isCategoryAllowed } from './context-profiles';
 
 /**
@@ -41,6 +41,23 @@ export class ToolRegistry {
       category: tool.category,
       inputSchema: tool.inputSchema,
     }));
+  }
+
+  /**
+   * Tool definitions in the Anthropic Messages API format: the tool's own JSON Schema,
+   * which Claude reads directly, so nothing is lost in conversion.
+   */
+  listToolsForClaude(context?: ToolContext | string): Array<{ name: string; description: string; input_schema: Record<string, any> }> {
+    const tools = Array.from(this.tools.values());
+    const filtered = context ? tools.filter((tool) => isCategoryAllowed(tool.category, context)) : tools;
+    return filtered.map((tool) => {
+      const schema = tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : {};
+      return {
+        name: tool.name,
+        description: tool.description || tool.name,
+        input_schema: { ...schema, type: 'object', properties: schema.properties ?? {} },
+      };
+    });
   }
 
   /**
@@ -113,6 +130,16 @@ export class ToolRegistry {
       throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
     }
     return tool.execute(args, supabase);
+  }
+
+  /** The tool's own wording of a change before it is held, or null when it has none. */
+  async reviewChange(name: string, args: Record<string, any>, supabase: SupabaseClient): Promise<ChangeSummary | null> {
+    const tool = this.tools.get(name);
+    if (!tool?.review) return null;
+    if (!supabase) {
+      throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
+    }
+    return tool.review(args, supabase);
   }
 
   hasTool(name: string): boolean {

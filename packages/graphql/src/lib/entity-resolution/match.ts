@@ -2,7 +2,7 @@
  * Configurable match-rule engine.
  * Deterministic clauses are exact keys (tax id, LEI, CUSIP, internal id).
  * Probabilistic clauses score names with Jaro-Winkler, Levenshtein, and Jaccard.
- * Pairs are scored across entity types. A differing exact key is a veto.
+ * Only records of the same client and entity type are compared. A differing exact key is a veto.
  */
 
 import {
@@ -30,6 +30,10 @@ export interface MatchRule {
   ruleName: string;
   description?: string | null;
   minScore: number;
+  /** A file's value matches a record on its own at this score or above. Below it, down to minScore, it is only suggested. Blank: 97. */
+  autoScore?: number | null;
+  /** The record types a file load scores names for with this rule. Empty: none. */
+  domainCodes?: string[] | null;
   isActive: boolean;
   clauses: MatchClause[];
 }
@@ -59,7 +63,6 @@ export interface MatchReason {
 export interface ScoredPair {
   leftId: string;
   rightId: string;
-  crossDomain: boolean;
   score: number;
   ruleCode: string;
   ruleName: string;
@@ -70,8 +73,6 @@ export interface CandidateQuery {
   focusId?: string | null;
   query?: string | null;
   ruleCode?: string | null;
-  crossDomainOnly?: boolean;
-  sameDomainOnly?: boolean;
   limit?: number;
 }
 
@@ -115,13 +116,19 @@ function clauseLabel(clause: MatchClause, left: SourcedValue, right: SourcedValu
   return `${algorithm} · ${same}`;
 }
 
+/** Records can be duplicates, and be merged, only when they are the same entity type. */
+export function sameEntityType(left: MatchableEntity, right: MatchableEntity): boolean {
+  return left.domainCode.toUpperCase() === right.domainCode.toUpperCase();
+}
+
 /**
  * Score one pair against one rule.
- * Returns null when a deterministic key conflicts, nothing clears its threshold, or the score is too low.
+ * Returns null when the clients or entity types differ, a deterministic key conflicts,
+ * nothing clears its threshold, or the score is too low.
  */
 export function scorePair(left: MatchableEntity, right: MatchableEntity, rule: MatchRule): ScoredPair | null {
   if (!rule.isActive) return null;
-  if (left.clientId !== right.clientId) return null;
+  if (left.clientId !== right.clientId || !sameEntityType(left, right)) return null;
   const reasons: MatchReason[] = [];
   let weighted = 0;
   let weightUsed = 0;
@@ -181,7 +188,6 @@ export function scorePair(left: MatchableEntity, right: MatchableEntity, rule: M
   return {
     leftId: first.id,
     rightId: second.id,
-    crossDomain: first.domainCode.toUpperCase() !== second.domainCode.toUpperCase(),
     score,
     ruleCode: rule.ruleCode,
     ruleName: rule.ruleName,
@@ -229,11 +235,13 @@ export function findCandidates(
   query: CandidateQuery = {},
 ): CandidateSearch {
   const activeRules = rules.filter((rule) => rule.isActive && (!query.ruleCode || rule.ruleCode === query.ruleCode));
-  const byClient = new Map<string, MatchableEntity[]>();
+  // One group per client and entity type, so no comparison is spent on a pair that cannot match.
+  const groups = new Map<string, MatchableEntity[]>();
   for (const entity of entities) {
-    const bucket = byClient.get(entity.clientId) || [];
+    const key = `${entity.clientId}:${entity.domainCode.toUpperCase()}`;
+    const bucket = groups.get(key) || [];
     bucket.push(entity);
-    byClient.set(entity.clientId, bucket);
+    groups.set(key, bucket);
   }
 
   const best = new Map<string, ScoredPair>();
@@ -253,18 +261,16 @@ export function findCandidates(
     for (const rule of activeRules) {
       const scored = scorePair(left, right, rule);
       if (!scored) continue;
-      if (query.crossDomainOnly && !scored.crossDomain) continue;
-      if (query.sameDomainOnly && scored.crossDomain) continue;
       const key = `${scored.leftId}:${scored.rightId}`;
       const current = best.get(key);
       if (!current || better(scored, current)) best.set(key, scored);
     }
   };
 
-  for (const group of byClient.values()) {
-    scannedCount += group.length;
+  for (const group of groups.values()) {
     const focus = query.focusId ? group.find((entity) => entity.id === query.focusId) : undefined;
     if (query.focusId && !focus) continue;
+    scannedCount += group.length;
 
     if (focus) {
       for (const other of group) consider(focus, other);

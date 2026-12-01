@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dealCheckResults, resultsForAssignedRules, resultsForFund } from './deal-compliance-view';
+import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from './deal-compliance-view';
 
 const children = new Map([
   ['meridian', [{ fundId: 'onshore' }, { fundId: 'offshore' }]],
@@ -66,5 +66,30 @@ describe('dealCheckResults', () => {
       dealCheckResults(funds, byFund, children).map((row) => row.anchorEntityId),
       ['onshore', 'offshore'],
     );
+  });
+});
+
+describe('splitByDeal', () => {
+  const rows = [
+    { id: 'issuer-new', ruleId: 'issuer', over: false },
+    { id: 'issuer-old', ruleId: 'issuer', over: true },
+    { id: 'board', ruleId: 'board', over: true },
+    { id: 'seed', ruleId: 'seed', over: true },
+    { id: 'gross', ruleId: 'gross', over: false },
+    { id: 'fees', ruleId: 'fees', over: false },
+  ];
+
+  it('lists every result of a rule the deal moves, then only the other rules already over their limit', () => {
+    const split = splitByDeal(rows, new Set(['issuer-new']), (row) => row.over);
+    assert.deepEqual(split.moved.map((row) => row.id), ['issuer-new', 'issuer-old']);
+    assert.deepEqual(split.outside.map((row) => row.id), ['board', 'seed']);
+    assert.equal(split.otherWithin, 2);
+  });
+
+  it('treats every rule as the fund as it stands when the deal places nothing on the fund', () => {
+    const split = splitByDeal(rows, new Set(), (row) => row.over);
+    assert.equal(split.moved.length, 0);
+    assert.deepEqual(split.outside.map((row) => row.id), ['issuer-old', 'board', 'seed']);
+    assert.equal(split.otherWithin, 2);
   });
 });

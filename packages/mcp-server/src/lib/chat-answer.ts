@@ -7,6 +7,8 @@ export interface ChatKpi {
   label: string;
   value: string;
   detail?: string;
+  /** The page the card opens: an app path or entity:DOMAIN/<id>. */
+  href?: string;
 }
 
 export interface ChatMeterItem {
@@ -88,14 +90,33 @@ function cell(value: unknown): string | number | null {
 
 export type ChatTone = 'up' | 'down' | 'flat';
 
-/** A cell the model marked, when the sign and the story do not agree. */
+/**
+ * A cell the model marked: a tone when the sign and the story do not agree, or
+ * an href when the cell names a page, run, file or record the user can open.
+ */
 export interface TonedCell {
   text: string | number | null;
-  tone: ChatTone;
+  tone?: ChatTone;
+  href?: string;
 }
 
 export function isTonedCell(value: unknown): value is TonedCell {
-  return !!value && typeof value === 'object' && !Array.isArray(value) && 'tone' in value && 'text' in value;
+  return !!value && typeof value === 'object' && !Array.isArray(value) && 'text' in value && ('tone' in value || 'href' in value);
+}
+
+/** An href the chat may open: an app path or entity:DOMAIN/<id>. Anything else is dropped. */
+export function answerHref(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const href = value.trim();
+  if (href.length > 500) return null;
+  if (/^entity:[A-Za-z][A-Za-z0-9_]*[/:].+$/.test(href)) return href;
+  if (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\')) return href;
+  return null;
+}
+
+/** The text a cell shows, whether it was written plain or marked. */
+export function cellText(value: unknown): unknown {
+  return isTonedCell(value) ? value.text : value;
 }
 
 /** Change, variance, and growth columns carry the direction of a move. */
@@ -139,13 +160,16 @@ export function toneFor(header: string, value: unknown): ChatTone | null {
 
 function storedCell(value: unknown): string | number | null | TonedCell {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown };
+    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown };
     const tone = toneName(bag.tone);
+    const href = answerHref(bag.href);
     const inner = bag.text ?? bag.value ?? bag.v;
     const text = cell(inner);
-    if (tone) return { text, tone };
+    if (tone || (href && text != null)) return { text, ...(tone ? { tone } : {}), ...(href && text != null ? { href } : {}) };
     return text;
   }
+  // A markdown link in a cell survives the cut to 200 characters whole.
+  if (typeof value === 'string' && /^\s*\[[^\]\n]+\]\([^)\s]+\)\s*$/.test(value)) return value.trim().slice(0, 700);
   return cell(value);
 }
 
@@ -156,7 +180,8 @@ function kpis(value: unknown): ChatKpi[] {
     const figure = text(item?.value, 40);
     if (!label || !figure) return [];
     const detail = text(item?.detail, 80);
-    return [{ label, value: figure, ...(detail ? { detail } : {}) }];
+    const href = answerHref(item?.href);
+    return [{ label, value: figure, ...(detail ? { detail } : {}), ...(href ? { href } : {}) }];
   });
 }
 
@@ -228,7 +253,7 @@ export function nestTable(table: ChatTable): NestedTable | null {
   const order: string[] = [];
   const buckets = new Map<string, unknown[][]>();
   for (const row of table.rows) {
-    const label = String(row[groupIndex] ?? 'Unassigned').trim() || 'Unassigned';
+    const label = String(cellText(row[groupIndex]) ?? 'Unassigned').trim() || 'Unassigned';
     const bucket = buckets.get(label);
     if (bucket) bucket.push(row);
     else {
@@ -273,6 +298,7 @@ function shownValue(value: unknown): unknown {
 function fmtCell(value: unknown, header: string): string {
   const shown = shownValue(value);
   if (shown == null || shown === '') return '';
+  if (isTonedCell(value) && value.href && typeof shown !== 'number') return `[${String(shown).replace(/[|\]]/g, '/')}](${value.href})`;
   if (typeof shown !== 'number') return String(shown).replace(/\|/g, '/');
   if (/share|weight|percent|pct/i.test(header)) return `${(Math.abs(shown) <= 1 ? shown * 100 : shown).toFixed(1)}%`;
   if (/exposure|value|amount|nav|market/i.test(header)) return fmtMoney(shown);
@@ -448,6 +474,8 @@ export const CHAT_ANSWER_GUIDE = `
 The answer block is the entire reply. Do not write a heading, paragraph, or bullet list after it. A single number is one or two sentences and does not need a block. kpis are the headline cards, already formatted. "By A and B" is one metric crossed by both dimensions, not a total for A plus a count for B. Exposure by fund and industry is one table with groupBy "Fund": each fund is a total, and the rows under it are that fund's industry exposures. Share of fund is the industry exposure divided by the fund total. A blank industry is Unclassified and still has an exposure. Do not add a second table that only counts positions by industry. meters, when used, rank the fund totals. A chart is a trend across time, or at most eight slices. When the question asks what each allocation or exposure is, every row carries that row's amount. Names and codes alone do not answer it. Show the booked amount and the proposed amount as separate columns or groups when both were returned.
 
 Visuals. Color the direction of a move. On a Change, variance, or growth column, write the signed figure ("+3.0%", "-$6.5M"). The screen paints an increase green and a decrease red. When a lower number is the good outcome, such as debt, leverage, or a cost, set the cell to { "text": "-4.4%", "tone": "up" } or "down" so the color follows the story rather than the sign. tone is "up", "down", or "flat".
+
+Links. Every page, workflow, run, review, file or record the answer names is a link the user can click, when the data gave you its href (or its id and domain code). In a table, set that cell to { "text": "Confirm where each column goes", "href": "/workflows/runs/<id>" }, or for a record { "text": "Acme Fund III", "href": "entity:FUND/<id>" }. A kpi card that stands for one place takes "href" too. The lead may carry markdown links: [Acme Fund III](entity:FUND/<id>). Use only an href the data or the app guide gave you; never make one up.
 
 A plot is a chart, not a second copy of the same points. When the user asks to plot, chart, graph, or show a metric over quarters or time, set chart. Use chartType "line" for a trend and "bar" for a few periods side by side. labels are the periods in order. Each series is one metric, with one value per label. At most eight points and three series. Do not repeat the plotted points as bullets or as another table.
 

@@ -8,12 +8,14 @@ import { GoldenRecordHeader } from '@/components/detail/GoldenRecordHeader';
 import { GoldenRecordSections, type TemplateAttribute, type LineageData } from '@/components/detail/GoldenRecordSections';
 import { SourceContributionPanel } from '@/components/detail/SourceContributionPanel';
 import { ActiveConflictsPanel } from '@/components/detail/ActiveConflictsPanel';
+import { ResponsibilityPanel } from '@/components/detail/ResponsibilityPanel';
 import { sources, type SourceKey } from '@/lib/data';
 import { getDomainConfig, type DomainKey } from '@/lib/mock-data';
 import { useTemporalStore } from '@/lib/store';
 import { entityViewFocus, usePublishViewContext } from '@/lib/view-context';
-import { RECORD_EXPERIENCES_QUERY, type RecordExperience } from '@/lib/experience';
+import { RECORD_EXPERIENCES_QUERY, defaultExperience, type RecordExperience } from '@/lib/experience';
 import { RunWorkflowButton } from '@/components/workflows/RunWorkflowButton';
+import { useRecordSurfaceHref } from '@/components/layout/RecordWindow';
 import type { EntityData, ConflictData, SourceContributionData, ActivityData } from '@/components/detail/types';
 import type { AttributeSectionOrder } from '@/lib/attribute-layout';
 import { recordTemplateLayout, type RecordTemplate } from '@/lib/record-template-layout';
@@ -443,6 +445,9 @@ export default function DynamicEntityDetailPage() {
 
   usePublishViewContext(entity ? entityViewFocus(entity) : null);
 
+  // The type's surface has its own button above the page, so it is not offered twice.
+  const recordSurface = useRecordSurfaceHref(entity?.domainCode, entity?.id);
+
   useEffect(() => {
     if (!entity?.id || !entity.domainCode) return;
     let cancelled = false;
@@ -452,8 +457,7 @@ export default function DynamicEntityDetailPage() {
       'network-only',
     ).then((result) => {
       if (cancelled) return;
-      const match = (result.data?.recordExperiences || []).find((item) => item.isDefault)
-        || result.data?.recordExperiences?.[0];
+      const match = defaultExperience(result.data?.recordExperiences || []);
       setWorkingView(match ? { href: `/experiences/${match.experienceCode}/${entity.id}`, name: match.experienceName } : null);
     });
     return () => { cancelled = true; };
@@ -511,10 +515,10 @@ export default function DynamicEntityDetailPage() {
       {(
         <div className="xp-jump">
           <RunWorkflowButton record={{ id: entity.id, entityCode: entity.entityCode, entityName: entity.entityName, domainCode: entity.domainCode }} />
-          {domain === 'funds' && (
+          {domain === 'funds' && recordSurface !== `/funds/${entity.id}/overview` && (
             <Link href={`/funds/${id}/overview`} className="btn btn-primary">Fund surface</Link>
           )}
-          {workingView && (
+          {workingView && workingView.href !== recordSurface && (
             <Link href={workingView.href} className="btn">Open {workingView.name}</Link>
           )}
         </div>
@@ -539,6 +543,7 @@ export default function DynamicEntityDetailPage() {
           <>
             <SourceContributionPanel sources={sourceContributions} />
             <ActiveConflictsPanel conflicts={conflicts} entityId={entity.id} />
+            <ResponsibilityPanel entityId={entity.id} entityName={entity.entityName} />
           </>
         )}
       />

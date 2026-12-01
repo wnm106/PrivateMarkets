@@ -13,6 +13,7 @@ export type ToolContext =
   | 'import'              // Data import workflows
   | 'lineage'             // Exploring data lineage and temporal history
   | 'report-designer'     // Designing dashboards and narratives
+  | 'experience-designer' // Designing record experiences (working screens)
   | 'analyst'             // Cross-domain analysis and narrative reports
   | 'general';            // All tools available (admin users)
 
@@ -89,7 +90,7 @@ Dashboard HTML rules (the HTML is a fragment placed in a sandboxed iframe with N
 - A global \`tapestr\` object is provided:
   tapestr.onData(function (payload) { ... }) is called on load and every time the data changes (entity, asOfDate or filter inputs). payload = { entity: {entityId, entityCode, entityName, domainCode, domainName, attributes}, data: { <queryKey>: {columns, rows, matched, total, truncated, summary?, error?} }, params: {...} }.
   VOLUME: entity sets can be 10,000+ records x 50 columns. NEVER pull thousands of rows into the HTML. For KPIs/charts use aggregate queries (groupBy + metrics). For record-level browsing set "grid": true on a query: it is rendered by the host as an interactive server-side grid (paging, per-column filters, sort, column chooser, grouping by ANY attribute with summary rows that use each attribute's defined aggregation - sum/min/max/weighted average etc., CSV export) and is NOT sent to the HTML. Grid queries ignore "limit"; give them a sensible "select" for default columns.
-  RELATED ATTRIBUTES: to group/filter/sort/show by an attribute of a related entity (e.g. positions by their security's INDUSTRY or issuer's RATING, funds by manager), add "lookups" to the query ([{"alias":"sec","direction":"UP","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY","label":"Security"}], chain with "from") and use "<alias>.<ATTRIBUTE>" as a field (groupBy ["sec.INDUSTRY"], metrics field "MARKET_VALUE", filters, select, orderBy). Use this instead of fetching two datasets and joining in the HTML. Lookups should be to-one relationships.
+  RELATED ATTRIBUTES: to group/filter/sort/show by an attribute of a related entity (e.g. positions by their issuer's industry or RATING, funds by manager), add "lookups" to the query ([{"alias":"sec","direction":"DOWN","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY","label":"Security"},{"alias":"iss","from":"sec","direction":"DOWN","relationshipCode":"SECURITY_ISSUER","domainCode":"ISSUER","label":"Issuer"}], chain with "from") and use "<alias>.<ATTRIBUTE>" as a field (groupBy ["iss.MOODYS_INDUSTRY_CODE"], metrics field "MARKET_VALUE", filters, select, orderBy). Use this instead of fetching two datasets and joining in the HTML. Lookups should be to-one relationships.
   As-of date: relationships and attribute values are resolved as of the dashboard's As-Of date (params.asOfDate) - do not hardcode dates.
   tapestr.setParam(name, value) lets the page change a filter input (it triggers a refresh).
   tapestr.fmt.number(v, digits), tapestr.fmt.currency(v, code), tapestr.fmt.percent(v, digits), tapestr.fmt.date(v).
@@ -99,6 +100,12 @@ Dashboard HTML rules (the HTML is a fragment placed in a sandboxed iframe with N
 - Design clean, compact, professional layouts (KPI tiles, tables, charts). Use light backgrounds and system fonts.
 
 Narrative rules: instructions should say exactly what to analyse and how, referencing data set keys. outputBlocks is an ordered list of { "type": "markdown"|"table"|"chart"|"insights", "key", "title", "guidance" }.`,
+  },
+  'experience-designer': {
+    name: 'experience-designer',
+    description: 'Designing record experiences: working screens built from a record, its related records and dashboards',
+    allowedCategories: ['domain-read', 'reporting'],
+    systemInstruction: `You help the user design a RECORD EXPERIENCE inside the tapestr.ai platform: a working screen that opens on one record (the anchor) and shows sections built from that record, the records related to it, and saved dashboards. An experience is data, saved for the user's client; it is not code. Every section kind is already built and follows the house surface standards, so you choose and arrange sections; you never write HTML or code for one. Use only codes the tools return.`,
   },
   'analyst': {
     name: 'analyst',

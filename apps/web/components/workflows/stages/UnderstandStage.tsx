@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
+import { NewRecordType } from '@/components/feeds/NewRecordType';
 import { SourcePane, type SourceTarget } from '@/components/feeds/SourcePane';
 import type { FileUnderstanding } from '@tapestrai/mcp-server/src/feeds/import-document';
 import type { StageScreenProps } from './index';
@@ -46,6 +47,9 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
   const [entityId, setEntityId] = useState('');
   const [pointing, setPointing] = useState<SourceTarget | null>(null);
   const [revision, setRevision] = useState(0);
+  // What the person decided about a file that does not fit: a record type they added, or to keep the mapping.
+  const [added, setAdded] = useState<{ name: string; columns: number } | null>(null);
+  const [kept, setKept] = useState(false);
 
   const open = useCallback((next: FileUnderstanding) => {
     setFound(next);
@@ -83,6 +87,9 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
     try {
       await json(`/api/feeds/position-file/${fileId}/table`, { tableId });
       setPointing(null);
+      // Another table is another question. What was decided about the last one does not carry over.
+      setAdded(null);
+      setKept(false);
       setRevision((value) => value + 1);
       open(await json<FileUnderstanding>(`/api/feeds/position-file/${fileId}/understanding`));
     } catch (err: any) {
@@ -99,6 +106,8 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
     try {
       await json(`/api/feeds/position-file/${fileId}/refresh`, {});
       setEntityId('');
+      setAdded(null);
+      setKept(false);
       setRevision((value) => value + 1);
       open(await json<FileUnderstanding>(`/api/feeds/position-file/${fileId}/understanding`));
     } catch (err: any) {
@@ -106,6 +115,14 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
     } finally {
       setWorking(false);
     }
+  }
+
+  /** The record type was added and the columns point at it. Read what was found again. */
+  async function recordTypeAdded(_detail: unknown, what: { name: string; columns: number }) {
+    setAdded(what);
+    setPointing(null);
+    setRevision((value) => value + 1);
+    open(await json<FileUnderstanding>(`/api/feeds/position-file/${fileId}/understanding`));
   }
 
   async function confirm() {
@@ -133,6 +150,9 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
         : { label: 'Say what kind of document this is', done: true, note: 'Not kept as a document' },
       ...(found.tables.length > 1 ? [{ label: 'Choose the table to load', done: found.rowCount > 0, note: chosenTable?.name }] : []),
       ...(found.subject && found.matches.length > 0 ? [{ label: 'Link the record it is about', done: Boolean(entityId), note: linked ? linked.name : 'Optional' }] : []),
+      ...(found.newRecordType || added
+        ? [{ label: 'Add a record type for this file, or keep the mapping', done: Boolean(added) || kept, note: added ? added.name : kept ? 'Mapping kept' : `${found.fit.placed} of ${found.fit.columns} columns fit` }]
+        : []),
       { label: 'Confirm and go on to mapping', done: false },
     ],
   } : null);
@@ -151,6 +171,25 @@ export function UnderstandStage({ stage, busy, onComplete, onProgress }: StageSc
           {working ? 'Reading…' : 'Read the file again'}
         </button>
       </div>
+      {found.newRecordType && !kept && (
+        <NewRecordType
+          key={found.newRecordType.columns.map((item) => item.column).join('|')}
+          fileId={fileId}
+          fit={found.fit}
+          proposal={found.newRecordType}
+          disabled={disabled}
+          onAdded={recordTypeAdded}
+          onKeep={() => setKept(true)}
+          onShowColumn={(column) => setPointing({ column, label: column })}
+        />
+      )}
+      {added && (
+        <div role="status" style={{ ...card, borderColor: '#b7dfc3', background: '#f1faf4' }}>
+          <span style={{ fontSize: 13 }}>
+            Added the record type <b>{added.name}</b>. {plural(added.columns, 'column')} of this file now {added.columns === 1 ? 'loads' : 'load'} onto it. You can change any of them in the next stage.
+          </span>
+        </div>
+      )}
       <div className="stage-split stage-split-file-first">
         <div className="stage-source">
           <SourcePane instanceId={fileId} fileName={found.fileName} target={pointing} revision={revision} height="min(70vh, 600px)" />

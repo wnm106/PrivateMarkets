@@ -2,7 +2,7 @@
 -- Real estate credit sample deals for the pipeline.
 --
 -- Five deals with DEAL_STRATEGY = REAL_ESTATE_CREDIT, so the deal record shows
--- the real estate tabs (supabase/migrations/20261129120000_real_estate_credit.sql):
+-- the real estate tabs (supabase/migrations/20261202140000_real_estate_credit.sql):
 --
 --   Meridian Industrial Portfolio  Allocation  3 warehouses, NNN tenants, DSCR inside the cash sweep trigger
 --   Ashford Yards Multifamily      Diligence   2 value-add apartment communities, bridge loan
@@ -409,13 +409,13 @@ BEGIN
     INSERT INTO golden_master.entity_attribute_values (
         entity_id, attribute_id, source_id, golden_value,
         golden_value_numeric, golden_value_date, golden_value_boolean,
-        valid_from, valid_to, precedence_rank, metadata
+        valid_from, valid_to, precedence_rank, metadata, client_id
     )
     SELECT me.id, ar.id, v_src, v.val,
            CASE WHEN ar.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') THEN v.val::numeric END,
            CASE WHEN ar.data_type = 'DATE' THEN v.val::date END,
            CASE WHEN ar.data_type = 'BOOLEAN' THEN v.val::boolean END,
-           DATE '2020-01-01', DATE '9999-12-31', 100, '{"reCreditSample":true}'::jsonb
+           DATE '2020-01-01', DATE '9999-12-31', 100, '{"reCreditSample":true}'::jsonb, me.client_id
     FROM t_val v
     JOIN entity_instances.master_entities me ON me.entity_code = v.entity_code AND me.client_id = v_client
     JOIN metadata_register.attribute_register ar ON ar.attribute_code = v.attribute_code;

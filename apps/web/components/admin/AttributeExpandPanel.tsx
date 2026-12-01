@@ -12,6 +12,7 @@ import {
 } from '@/lib/graphql';
 import { CalculationWorkspace, type CalculationSpec } from '@/components/admin/CalcExpressionEditor';
 import { ATTRIBUTE_GRID_COLUMNS, ATTRIBUTE_GRID_MAX_ROWS, clampAttributeSpan } from '@/lib/attribute-layout';
+import { ClientFieldName } from '@/components/admin/ClientFieldName';
 
 const NUMERIC_DATA_TYPES = ['NUMBER', 'INTEGER', 'DECIMAL', 'FLOAT', 'CURRENCY', 'PERCENTAGE', 'PERCENT'];
 const VALID_DATA_TYPES = [
@@ -43,6 +44,8 @@ export interface ExpandableAttribute {
   /** The catalog's own flag; isVisible is also false when the client being worked in hides the field. */
   catalogIsVisible?: boolean;
   hiddenForClient?: boolean;
+  /** The catalog's own name; attributeName is what the client being worked in calls the field. */
+  catalogName?: string | null;
   aggregationType?: string;
   weightAttributeCode?: string;
   numericPrecision?: number;
@@ -98,7 +101,8 @@ export function AttributeExpandPanel({
 }) {
   const initialSpan = clampAttributeSpan(attribute.displaySpanColumns, attribute.displaySpanRows);
   const [form, setForm] = useState({
-    attributeName: attribute.attributeName || '',
+    // The catalog's name: attributeName may be what one client calls the field.
+    attributeName: attribute.catalogName || attribute.attributeName || '',
     dataType: attribute.dataType || 'STRING',
     description: attribute.description || '',
     unitOfMeasure: attribute.unitOfMeasure || '',
@@ -257,6 +261,7 @@ export function AttributeExpandPanel({
         <span className="attribute-editor-name">{attribute.attributeName}</span>
         <span className="mono">{attribute.attributeCode}</span>
       </div>
+      <ClientFieldName attribute={attribute} onSaved={onSaved} />
       <div className="attribute-editor-tabs" role="tablist">
         {tabs.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
@@ -399,7 +404,7 @@ export function AttributeExpandPanel({
         <label><input type="checkbox" checked={form.isEditable} onChange={(e) => setForm({ ...form, isEditable: e.target.checked })} /> Editable</label>
         <label><input type="checkbox" checked={form.isVisible} onChange={(e) => setForm({ ...form, isVisible: e.target.checked })} /> Visible</label>
         {attribute.hiddenForClient && (
-          <span style={{ fontSize: '12px', color: 'var(--ink-3)' }}>Hidden for the client you are working in (For this client tab)</span>
+          <span style={{ fontSize: '12px', color: 'var(--ink-3)' }}>Off for the client you are working in (Clients, Users &amp; Roles, Features &amp; Entities)</span>
         )}
       </div>
       {form.aggregationType === 'WEIGHTED_AVG' && (

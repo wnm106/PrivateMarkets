@@ -5,7 +5,8 @@ import type { AgentModel, ModelToolCall, ModelTurn } from './agent';
 
 /**
  * Gemini as the model behind an agent step, for a workflow whose agent step
- * sets provider "gemini". It uses the same model and key as the chat assistant.
+ * names a Gemini model or sets provider "gemini". A step that names no model
+ * uses the same one as the chat assistant. The key is the chat assistant's.
  */
 
 type Part = Record<string, unknown>;
@@ -30,10 +31,11 @@ function toGeminiSchema(schema: unknown): Record<string, unknown> {
   return result;
 }
 
-export function geminiModel(fetcher: typeof fetch = fetch): AgentModel {
+export function geminiModel(fetcher: typeof fetch = fetch, named?: string | null): AgentModel {
+  const model = named || GEMINI_MODEL;
   return {
     provider: 'gemini',
-    model: GEMINI_MODEL,
+    model,
     userMessage: (text) => ({ role: 'user', parts: [{ text }] }),
     resultMessage: (results) => ({
       role: 'user',
@@ -44,7 +46,7 @@ export function geminiModel(fetcher: typeof fetch = fetch): AgentModel {
     async turn(system, tools, messages): Promise<ModelTurn> {
       const { response } = await invokeAgent<{ candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }> }>({
         provider: 'gemini',
-        model: GEMINI_MODEL,
+        model,
         feature: 'workflow',
         activity: 'workflow.agent',
         fetchImpl: fetcher,

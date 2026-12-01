@@ -1,3 +1,4 @@
+import type Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { QUERY_DATA_GUIDE } from '@tapestrai/mcp-server/src/tools/query-data';
@@ -6,7 +7,9 @@ import { loadExternalServers } from '@tapestrai/mcp-server/src/external/load';
 import { serviceClient } from '@/lib/assistant-connections-server';
 import { buildExternalToolset, ConfirmationRequired, externalServersPrompt, type ExternalToolset } from '@tapestrai/mcp-server/src/external/toolset';
 import { holdAction, type HeldAction } from '@/lib/held-actions';
+import type { ChangeSummary } from '@tapestrai/mcp-server/src/lib/types';
 import { NARRATIVE_COMPOSE_GUIDE } from '@tapestrai/mcp-server/src/lib/narrative-guide';
+import { assistantHeaders } from '@tapestrai/mcp-server/src/lib/assistant-reader';
 import { formatLessons, lessonFromRow, matchLessons } from '@tapestrai/mcp-server/src/lib/chat-lessons';
 import { getContextProfile, isCategoryAllowed } from '@tapestrai/mcp-server/src/lib/context-profiles';
 import {
@@ -35,10 +38,14 @@ import {
   MAX_INLINE_TEXT_CHARS,
   isImage,
 } from '@/lib/chat-attachments';
-import { chatVoiceInstruction } from '@/lib/chat-voice';
+import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
 import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
+import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
+import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
+import { viewScopePromptBlock } from '@/lib/view-scopes';
+import { mentionPlainText, mentionResearchBlock, parseMentions } from '@/lib/chat-mentions';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -166,11 +173,49 @@ async function loadAttachments(
   return resolved;
 }
 
+/**
+ * How a change is proposed. The person confirms it from a card, so they must be
+ * able to follow it without knowing the data model, and see all of it at once.
+ */
+const PROPOSING_CHANGES = `\n\n## Proposing changes\n- Propose everything the request needs in this one reply. Call every change before you answer; each is held and shown together. Never propose the first and wait for it to be confirmed before proposing the rest.\n- Write for a business user. Use names, not record codes, attribute codes, tool names, ids or JSON.\n- Say what will be set up, how any figure will be calculated, where each term came from, and anything you assumed or could not set up.\n- Set a thing up whole: if it is tested or calculated, its calculation is part of the same request.`;
+
+function heldNote(serverName: string): string {
+  return `Not run. The user is shown this change${serverName === 'Tapestry' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
+}
+
 /** House vocabulary. It applies on every page, with or without the screen data. */
 /** How the chat panel renders links and formulas, so answers use forms it can show and route. */
-const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
+const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Everything you name that the user can open is a link: a page, workflow, run, review, file, task or record. When the screen data or a tool gives an item an href, link its name to that href: [Confirm where each column goes](/workflows/runs/<id>). A page the guide gives a path for links to that path. Do not leave a name the user would want to go to as plain text when you have its href, and never make up an href.\n- In an answer block, a table cell that names something you can link is { "text": "<name>", "href": "<href>" }, a kpi card takes "href", and the lead may carry markdown links.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
 
 const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. A sub-portfolio is a sleeve of a portfolio, linked to it by FUND_PARENT, and its sub-portfolios sum to it. A fund with no children is its own portfolio.\n- Report allocations, positions, exposure and holdings by portfolio unless the user asks for sub-portfolios or a breakdown. Positions and proposed allocations are stored at the sub-portfolio level, so roll them up to the parent through FUND_PARENT before reporting, and never list a sub-portfolio as if it were a portfolio or add it to its parent's total.\n- When you roll up, you may name the sub-portfolios under each portfolio in a short parenthetical if it helps.`;
+
+/**
+ * Where an answer about one record comes from. A record's surface is the story the app
+ * tells about it, so the assistant reads that before it rebuilds one from attributes.
+ */
+const WHERE_ANSWERS_COME_FROM = `\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
+
+/** Work a workflow is already doing is answered from, and not started again. */
+const WORK_UNDER_WAY = `\n\n## Work already under way\nWorkflows do work in the background and wait on people for reviews, forms and screens. When the user asks what is waiting, running, failed or recently found, or asks for work a workflow might do, call list_work_in_flight before you answer, and get_workflow_run for what one run proposes or found. Answer from that work first and link each item to its href. A run covers only its own records, dates and question: check them before you say it answers the request, and say what it leaves out. Offer to start a workflow only when no run under way or recently finished covers the request. The home screen data lists only what is waiting on the user and may be narrowed to their records.`;
+
+/**
+ * Explaining the app. The training guide is the same text the Guide panel shows the
+ * person (packages/graphql/src/lib/app-guide.ts), so the assistant and the page never
+ * describe a control differently.
+ */
+const HELPING_WITH_THE_APP = `\n\n## Helping with the app\n- A question about "this page", "here", "this screen", "this tab" or a control or term without a page named is about the page on screen. Answer it from that page's guide under Training guide below and from the open tab's purpose and howToRead in the screen data. Do not call get_app_guide for the page on screen, and do not answer from another page's guide.\n- For another page, or a topic the page on screen does not cover, call get_app_guide with the user's words as topic (or the page's path). For what a named agent does, call list_agents.\n- Give the steps in order and name the controls as the guide names them. Link another page with a markdown link when the guide gives its path.\n- Do not describe a button, menu or setting the guide does not name. If the guide does not cover it, say so and say what it does cover.\n- When it helps, remind them they can right-click any value to see where it comes from.`;
+
+/** The training guide for the page on screen, plus the basics that apply everywhere. */
+function pageGuideBlock(context: Record<string, any> | null | undefined): string {
+  const path = context && typeof context.path === 'string' ? context.path : '';
+  const openTab = context && typeof context.openTab === 'string' ? context.openTab : '';
+  const guide = guideForPath(path);
+  const where = `${path}${openTab ? `, with the ${openTab} tab open` : ''}`;
+  const forPage = guide
+    ? `The page on screen (${where}) is "${guide.title}". This is its guide:\n${guideAsText(guide)}\n\n`
+    : path ? `No guide is written for the page on screen (${where}). Explain it from the screen data, and say the guide does not cover it.\n\n` : '';
+  return `\n\n## Training guide\n${forPage}Everywhere in the app:\n${guideAsText(BASICS_GUIDE)}`;
+}
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -187,6 +232,8 @@ function withGlobalDates(
   const next = { ...(args || {}) };
   if (!context || typeof context !== 'object') return next;
   const accepted = toolRegistry.argumentNames(toolName);
+  // A guide search ranks the page the person is on first.
+  if (accepted.has('currentPath') && !next.currentPath && typeof context.path === 'string') next.currentPath = context.path;
   const asOf = typeof context.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.asOfDate) ? context.asOfDate.slice(0, 10) : '';
   if (asOf && accepted.has('asOfDate') && !next.asOfDate) next.asOfDate = asOf;
   const known = typeof context.knowledgeDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(context.knowledgeDate) ? context.knowledgeDate.slice(0, 10) : '';
@@ -251,12 +298,8 @@ export async function POST(request: NextRequest) {
     const auth = await authenticate(request);
     if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 
-    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, voice, skill: requestedSkill, skillState: clientSkillState } = await request.json();
+    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = await request.json();
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
-
-    if (!geminiApiKey) {
-      return NextResponse.json({ error: 'Gemini API key not configured' }, { status: 500 });
-    }
 
     const clientId = await callerClientId(auth.supabase);
     bindAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' });
@@ -293,7 +336,7 @@ export async function POST(request: NextRequest) {
             .from('chat_conversations')
             .insert({
               created_by: auth.userId,
-              title: deriveTitle(lastUser.content ?? lastUser.text ?? ''),
+              title: deriveTitle(mentionPlainText(lastUser.content ?? lastUser.text ?? '')),
               tool_context: toolContext ?? null,
               page_context: context?.page ?? null,
               domain_code: context?.domainCode ?? null,
@@ -343,7 +386,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const userText = lastUser?.content ?? lastUser?.text ?? '';
+    // What the person typed, with each @ pick as its label. The picks themselves become
+    // research instructions in the system prompt below.
+    const rawUserText = String(lastUser?.content ?? lastUser?.text ?? '');
+    const userText = mentionPlainText(rawUserText);
     const clientLedger = skillById(clientSkillState?.skillId) ? clientSkillState : null;
     const storedRaw = clientLedger ?? conversation?.skill_state;
     const storedSkill = skillById(storedRaw?.skillId);
@@ -357,8 +403,28 @@ export async function POST(request: NextRequest) {
         )
       : null;
 
+    // A skill may name its own model (dashboard and narrative design run on Claude).
+    // Without that provider's key the turn runs on the default model.
+    const claude = claudeFor(skill?.model);
+    const servedModel = claude?.model ?? geminiModel;
+    if (!claude && !geminiApiKey) {
+      return NextResponse.json({ error: 'Gemini API key not configured' }, { status: 500 });
+    }
+
     const profile = getContextProfile(skill?.toolContext ?? toolContext);
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(voice) + DOMAIN_GLOSSARY + LINKS_AND_FORMULAS + screenContextBlock(context);
+    // How the assistant speaks, and what this person has told it about themselves, are
+    // kept on their profile so they follow them to any browser.
+    // Their view scope narrows the lists they see; the assistant says so when it answers from one.
+    const [{ data: chatPrefs }, { data: viewScope }] = await Promise.all([
+      auth.supabase
+        .schema('tenancy')
+        .from('profiles')
+        .select('chat_voice, chat_instructions')
+        .eq('id', auth.userId)
+        .maybeSingle(),
+      auth.supabase.rpc('view_scope_for_caller').then((r: { data: unknown }) => r, () => ({ data: null })),
+    ]);
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + viewScopePromptBlock(viewScope) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context) + mentionResearchBlock(parseMentions(rawUserText));
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {
@@ -368,6 +434,14 @@ export async function POST(request: NextRequest) {
       if (draft) {
         const serialized = JSON.stringify(draft);
         systemInstruction += `\n\n## Current draft (what the user sees in the designer)\n${serialized.length > 30000 ? serialized.slice(0, 30000) + '…[truncated]' : serialized}`;
+      }
+    }
+    // Experience designer: the open draft, so the assistant refines it instead of starting over.
+    if (profile.name === 'experience-designer') {
+      const draft = designerDraft ?? context?.draft;
+      if (draft) {
+        const serialized = JSON.stringify(draft);
+        systemInstruction += `\n\n## Current draft (what the user sees in the experience designer)\n${serialized.length > 30000 ? serialized.slice(0, 30000) + '…[truncated]' : serialized}`;
       }
     }
     if (skill && skillState) systemInstruction += skillSystemAddendum(skill, skillState);
@@ -394,8 +468,10 @@ export async function POST(request: NextRequest) {
     // data schemas grant USAGE to `authenticated` but not to `service_role`, so a
     // service-role client is refused by the security_invoker views before RLS is
     // even consulted.
+    // It also says it is the assistant, so row security hides restricted values
+    // (a date of birth, an ID number) from it, whatever the caller may read.
     const toolSupabase = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: `Bearer ${auth.token}` } },
+      global: { headers: assistantHeaders(auth.token) },
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
@@ -420,6 +496,10 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         console.error('[Chat API] Could not load assistant connections:', error);
       }
+    }
+    if (tools.some((tool) => tool.name === 'list_work_in_flight')) systemInstruction += WORK_UNDER_WAY;
+    if (tools.some((tool) => toolRegistry.effectOf(tool.name) === 'write')) {
+      systemInstruction += PROPOSING_CHANGES;
     }
     if (tools.some((tool) => tool.name === 'query_data')) {
       systemInstruction += QUERY_DATA_GUIDE;
@@ -447,7 +527,7 @@ export async function POST(request: NextRequest) {
         role: 'model',
         content: text.slice(0, MAX_STORED_CONTENT),
         tool_calls: executedCalls.length ? executedCalls : null,
-        model: geminiModel,
+        model: servedModel,
       });
       const patch: Record<string, unknown> = {};
       if (skillState) patch.skill_state = skillState;
@@ -483,6 +563,131 @@ export async function POST(request: NextRequest) {
       metadata: { page: context?.page ?? null },
     };
 
+    type ToolOutcome = { ok: boolean; value?: any; error?: string };
+    /** Runs one tool call the model asked for, under the skill's gates, and records it. */
+    const runTool = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
+      const args = withGlobalDates(name, rawArgs, context);
+      executedCalls.push({ name, args: args || {} });
+      /** A Tapestry change in the person's words, for its confirmation card. */
+      let summary: ChangeSummary | undefined;
+
+      // A model that re-requests an identical call gains nothing, so serve the
+      // cached outcome instead of spending another round on it.
+      const cacheKey = `${name}:${JSON.stringify(args || {})}`;
+      const cached = callCache.get(cacheKey);
+      if (cached) {
+        return {
+          ok: false,
+          error: `${cached.ok ? 'Already retrieved this exact result' : cached.error}. `
+            + 'Do not repeat this call; use a different tool or answer with what you have.',
+        };
+      }
+
+      try {
+        if (skill && !skillAllowsTool(skill, skillState, name)) {
+          const outcome = {
+            ok: false,
+            error: 'This skill is still collecting decisions. Do not call this tool until the user confirms the spec.',
+          };
+          callCache.set(cacheKey, outcome);
+          return outcome;
+        }
+        // A tool that changes live records, rules or settings is never run by the model:
+        // it is held like an outside write, and runs only on the person's Confirm.
+        if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
+          // Checked and worded before it is held: a call that cannot be made is not offered.
+          summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase)) ?? undefined;
+          throw new ConfirmationRequired(name, 'Tapestry', 'internal');
+        }
+        const value = externalToolset?.has(name)
+          ? await externalToolset.execute(name, args || {})
+          : await toolRegistry.executeTool(name, args || {}, toolSupabase);
+        const outcome = { ok: true, value };
+        successfulTools.add(name);
+        callCache.set(cacheKey, outcome);
+        return outcome;
+      } catch (error: any) {
+        // An outside write: held for the person, never run here.
+        if (error instanceof ConfirmationRequired && clientId) {
+          let held: HeldAction | null = null;
+          try {
+            held = holdAction({ name, args: args || {}, serverName: error.serverName, tool: error.tool, kind: error.kind, summary }, { userId: auth.userId, clientId });
+          } catch (holdError) {
+            console.error('[Chat API] Could not hold a change for confirmation:', holdError);
+          }
+          if (held) heldActions.push(held);
+          const outcome = held
+            ? {
+                ok: true,
+                value: {
+                  status: 'awaiting_user_confirmation',
+                  note: heldNote(error.serverName),
+                  ...(summary ? { shownToUser: summary } : {}),
+                },
+              }
+            : { ok: false, error: `${error.tool} could not be held for confirmation, so it was not run. Tell the user.` };
+          callCache.set(cacheKey, outcome);
+          return outcome;
+        }
+        // Tell the model not to simply retry a failing call, which otherwise
+        // burns every remaining round on the same broken tool.
+        const outcome = {
+          ok: false,
+          error: `${error?.message || String(error)}. Do not repeat this call; use a different tool or answer with what you have.`,
+        };
+        callCache.set(cacheKey, outcome);
+        return outcome;
+      }
+    };
+
+    const respond = async (raw: string) => {
+      const finished = finish(raw);
+      // Keep the answer block. The panel turns it into cards, colored changes, and a chart.
+      const text = finished.text;
+      const turnConversationId = await persistAssistantTurn(text);
+      return withUsage({
+        text,
+        skill: finished.skill,
+        skillState,
+        toolCalls: executedCalls,
+        conversationId: turnConversationId,
+        conversation,
+      });
+    };
+
+    if (claude) {
+      const attachmentParts = turnAttachments.flatMap((attachment) => attachment.parts);
+      const claudeMessages = toClaudeMessages(history.length ? history : incoming, attachmentParts);
+      const claudeTools = toolRegistry
+        .listToolsForClaude(skill?.toolContext ?? toolContext)
+        .filter((tool) => skillAllowsTool(skill, skillState, tool.name))
+        .map((tool) => ({ ...tool, input_schema: tool.input_schema as Anthropic.Beta.BetaTool['input_schema'] }));
+      for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+        const allowTools = round < MAX_TOOL_ROUNDS;
+        const response = await callClaude({ choice: claude, system: systemInstruction, messages: claudeMessages, tools: claudeTools, allowTools }, scope, audits);
+        const calls = response.stop_reason === 'tool_use' ? claudeToolCalls(response) : [];
+        if (!calls.length) {
+          return respond(claudeAnswerText(response)
+            || 'I gathered data but did not finish within the allotted steps. Please ask a narrower question or try again.');
+        }
+        // Thinking and tool_use blocks go back exactly as returned.
+        claudeMessages.push({ role: 'assistant', content: response.content as any });
+        const results: any[] = [];
+        for (const call of calls) {
+          const outcome = await runTool(call.name, call.input);
+          results.push({
+            type: 'tool_result',
+            tool_use_id: call.id,
+            content: JSON.stringify(outcome.ok ? clampResult(asStruct(outcome.value)) : { error: outcome.error ?? 'Tool did not run' }),
+            ...(outcome.ok ? {} : { is_error: true }),
+          });
+        }
+        // Every result in one user message, so parallel calls stay parallel.
+        claudeMessages.push({ role: 'user', content: results });
+      }
+      return respond('I gathered data but did not finish within the allotted steps. Please ask a narrower question or try again.');
+    }
+
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
       const data = await callGemini({
         contents,
@@ -503,95 +708,13 @@ export async function POST(request: NextRequest) {
       const functionCalls = parts.filter((p) => p.functionCall);
 
       if (functionCalls.length === 0) {
-        const raw = geminiAnswerText(data) || 'No response generated.';
-        const finished = finish(raw);
-        // Keep the answer block. The panel turns it into cards, colored changes, and a chart.
-        const text = finished.text;
-        const turnConversationId = await persistAssistantTurn(text);
-        return withUsage({
-          text,
-          skill: finished.skill,
-          skillState,
-          toolCalls: executedCalls,
-          conversationId: turnConversationId,
-          conversation,
-        });
+        return respond(geminiAnswerText(data) || 'No response generated.');
       }
 
       // Execute requested tools and feed results back.
-      const results = new Map<any, { ok: boolean; value?: any; error?: string }>();
+      const results = new Map<any, ToolOutcome>();
       for (const call of functionCalls) {
-        const { name } = call.functionCall;
-        const args = withGlobalDates(name, call.functionCall.args, context);
-        executedCalls.push({ name, args: args || {} });
-
-        // A model that re-requests an identical call gains nothing, so serve the
-        // cached outcome instead of spending another round on it.
-        const cacheKey = `${name}:${JSON.stringify(args || {})}`;
-        const cached = callCache.get(cacheKey);
-        if (cached) {
-          results.set(call, {
-            ok: false,
-            error: `${cached.ok ? 'Already retrieved this exact result' : cached.error}. `
-              + 'Do not repeat this call; use a different tool or answer with what you have.',
-          });
-          continue;
-        }
-
-        try {
-          if (skill && !skillAllowsTool(skill, skillState, name)) {
-            const outcome = {
-              ok: false,
-              error: 'This skill is still collecting decisions. Do not call this tool until the user confirms the spec.',
-            };
-            callCache.set(cacheKey, outcome);
-            results.set(call, outcome);
-            continue;
-          }
-          // A tool that changes live records, rules or settings is never run by the model:
-          // it is held like an outside write, and runs only on the person's Confirm.
-          if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
-            throw new ConfirmationRequired(name, 'Tapestry', 'internal');
-          }
-          const value = externalToolset?.has(name)
-            ? await externalToolset.execute(name, args || {})
-            : await toolRegistry.executeTool(name, args || {}, toolSupabase);
-          const outcome = { ok: true, value };
-          successfulTools.add(name);
-          callCache.set(cacheKey, outcome);
-          results.set(call, outcome);
-        } catch (error: any) {
-          // An outside write: held for the person, never run here.
-          if (error instanceof ConfirmationRequired && clientId) {
-            let held: HeldAction | null = null;
-            try {
-              held = holdAction({ name, args: args || {}, serverName: error.serverName, tool: error.tool, kind: error.kind }, { userId: auth.userId, clientId });
-            } catch (holdError) {
-              console.error('[Chat API] Could not hold a change for confirmation:', holdError);
-            }
-            if (held) heldActions.push(held);
-            const outcome = held
-              ? {
-                  ok: true,
-                  value: {
-                    status: 'awaiting_user_confirmation',
-                    note: `Not run. The user is shown this exact ${error.tool} call in ${error.serverName} with a Confirm button below your reply, and it runs only if they press it. Say in one or two sentences what it will change and ask them to confirm below. Do not call it again and do not say it is done.`,
-                  },
-                }
-              : { ok: false, error: `${error.tool} could not be held for confirmation, so it was not run. Tell the user.` };
-            callCache.set(cacheKey, outcome);
-            results.set(call, outcome);
-            continue;
-          }
-          // Tell the model not to simply retry a failing call, which otherwise
-          // burns every remaining round on the same broken tool.
-          const outcome = {
-            ok: false,
-            error: `${error?.message || String(error)}. Do not repeat this call; use a different tool or answer with what you have.`,
-          };
-          callCache.set(cacheKey, outcome);
-          results.set(call, outcome);
-        }
+        results.set(call, await runTool(call.functionCall.name, call.functionCall.args));
       }
 
       // Echo the model's own functionCall parts back verbatim: each carries a

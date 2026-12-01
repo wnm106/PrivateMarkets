@@ -28,6 +28,7 @@ import {
   storeAssignment,
   type ReusableMap,
 } from './reusable-map';
+import { applyRecordTypePlan, planRecordType, poorFitShare, type RecordTypeChoice } from './record-type-fit';
 import { normalizeSourceCode } from './row-context';
 import {
   applyListSuggestions,
@@ -44,6 +45,7 @@ import {
 } from './suggest';
 import type { CellLocation, EntityResolution, EntityResolutionDecision, FeedLoadResult, LoadReject, PageSize } from './types';
 import { parseUsDate } from './values';
+import { STORED_FILE_COLUMNS, importFileBytes, importRows, importRowsPage, removeImportFile, saveImportFile, saveImportRows } from './import-file-store';
 import {
   findStoredMap,
   preferOwnMap,
@@ -122,6 +124,8 @@ export interface ImportInstanceDetail extends ImportInstanceSummary {
   columnMappings: ColumnAssignment[];
   loadWaves: string[][];
   headers: string[];
+  /** A file with less than this share of its columns placed does not fit the record types there are. */
+  poorFitShare: number;
 }
 
 function useClient(client?: SupabaseClient): SupabaseClient {
@@ -157,17 +161,20 @@ async function attributeCatalog(client: SupabaseClient, clientId: string): Promi
   if (failure) throw new Error(failure.message);
   const labels = aliasLabelsByAttribute(words);
   const hidden = new Set(words.hiddenAttributeIds);
+  const typesOff = new Set(words.hiddenDomainCodes);
   return {
     attributes: (attributes.data || []).map((row: any) => ({
       attributeCode: row.attribute_code,
-      attributeName: row.attribute_name,
+      // The client's own name for the field, where it has one. The catalog name stays one of its words.
+      attributeName: words.attributeLabels[row.id] || row.attribute_name,
       dataType: row.data_type,
       domainCode: row.domain_code,
       referenceListCode: row.reference_list_code,
       aliasLabels: labels.get(row.id) || [],
       ...(hidden.has(row.id) ? { hiddenForClient: true } : {}),
     })),
-    domains: (domains.data || []).map((row: any) => row.domain_code),
+    // An entity type the client turned off is not offered as something to load into.
+    domains: (domains.data || []).map((row: any) => row.domain_code).filter((code: string) => !typesOff.has(code)),
     domainAliases: words.domainAliases,
     nameAliases: words.nameAliases,
     domainLabels: words.labels,
@@ -187,10 +194,18 @@ export interface ReferenceListCatalog {
 
 export async function listReferenceLists(client: SupabaseClient = useClient()): Promise<ReferenceListCatalog[]> {
   assertLocalSupabase(client);
-  const rows = await client.schema('metadata_register').from('reference_list_values').select('value_code, value_label, synonyms, display_order, list:reference_lists!inner(list_code)').order('display_order');
-  if (rows.error) throw new Error(rows.error.message);
+  // Paged: there are more list values than one page returns, and a list cut off here offers no choices.
+  const data: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const page = await client.schema('metadata_register').from('reference_list_values')
+      .select('value_code, value_label, synonyms, display_order, list:reference_lists!inner(list_code)')
+      .order('display_order').order('id').range(from, from + 999);
+    if (page.error) throw new Error(page.error.message);
+    data.push(...(page.data || []));
+    if ((page.data || []).length < 1000) break;
+  }
   const grouped = new Map<string, ListChoice[]>();
-  for (const row of rows.data || []) {
+  for (const row of data) {
     const listCode = (row as any).list?.list_code as string | undefined;
     if (!listCode) continue;
     const values = grouped.get(listCode) || [];
@@ -320,9 +335,7 @@ export async function createImportInstance(
     ...(fileSource ? { source_code: fileSource } : {}),
     file_name: fileName,
     media_type: mediaType,
-    source_base64: bytes.toString('base64'),
     headers: upload.headers,
-    parsed_rows: upload.rows,
     column_mappings: columnMappings,
     as_of_date: suggestedAsOf(columnMappings, upload.rows),
     status: 'READY',
@@ -331,6 +344,16 @@ export async function createImportInstance(
     ...intakeColumns(upload),
   }).select('id').single();
   if (inserted.error || !inserted.data) throw new Error(inserted.error?.message || 'The file could not be stored');
+  // The file and its rows are kept beside the row, a page at a time (import-file-store). If either
+  // cannot be kept, nothing of the upload stays.
+  try {
+    await saveImportFile(client, clientId, inserted.data.id, mediaType, bytes);
+    await saveImportRows(client, clientId, inserted.data.id, upload.rows);
+  } catch (error) {
+    await removeImportFile(client, clientId, inserted.data.id).catch(() => undefined);
+    await client.schema('entity_instances').from('import_instances').delete().eq('id', inserted.data.id).eq('client_id', clientId);
+    throw error;
+  }
   // The tables are what gets mapped. The reading is every page's words, kept so the file is indexed whole
   // (notes and footnotes included) without being sent to the reader a second time.
   if (upload.reading) await saveReading(client, clientId, await sha256Hex(bytes), upload.reading);
@@ -340,13 +363,14 @@ export async function createImportInstance(
 /** Re-read the stored file and replace the column mapping. Load history stays. */
 export async function refreshImportInstance(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
-  const existing = await client.schema('entity_instances').from('import_instances').select('id, file_name, media_type, source_base64, intake_method, tables, table_id').eq('id', id).eq('client_id', clientId).single();
+  const existing = await client.schema('entity_instances').from('import_instances').select(`id, file_name, media_type, intake_method, tables, table_id, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
-  if (!existing.data.source_base64) throw new Error('The original file is not stored, so it cannot be read again.');
   // A document that was read by an outside reader keeps its tables. Reading it again would cost another parse.
   const stored = storedUpload(existing.data);
+  const bytes = stored ? null : await importFileBytes(client, existing.data);
+  if (!stored && !bytes) throw new Error('The original file is not stored, so it cannot be read again.');
   const upload = stored || await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
-    readUpload(existing.data.file_name, existing.data.media_type || '', Buffer.from(existing.data.source_base64, 'base64'), false),
+    readUpload(existing.data.file_name, existing.data.media_type || '', bytes!, false),
   );
   upload.context = { fileName: existing.data.file_name, note: upload.intake?.note };
   const planned = await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
@@ -356,9 +380,9 @@ export async function refreshImportInstance(id: string, clientId: string, client
   const { columnMappings, identity } = planned;
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', identity.sourceCode).maybeSingle();
   if (source.error) throw new Error(source.error.message);
+  await saveImportRows(client, clientId, id, upload.rows);
   const updated = await client.schema('entity_instances').from('import_instances').update({
     headers: upload.headers,
-    parsed_rows: upload.rows,
     column_mappings: columnMappings,
     row_count: upload.rows.length,
     as_of_date: suggestedAsOf(columnMappings, upload.rows),
@@ -370,9 +394,12 @@ export async function refreshImportInstance(id: string, clientId: string, client
   return getImportInstance(id, clientId, client);
 }
 
+/** Every column of an import but the file and its rows, which import-file-store reads where they are kept. */
+const INSTANCE_COLUMNS = `id, client_id, source_id, map_code, file_name, media_type, headers, column_mappings, as_of_date, status, row_count, received_at, started_at, completed_at, result, runs, error_message, map_reuse, source_code, intake_method, intake_note, intake_profile, tables, table_id, document_id, document_note, ${STORED_FILE_COLUMNS}`;
+
 export async function getImportInstance(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
   const mappings = (row.data.column_mappings || []) as ColumnAssignment[];
   const maps = await savedMaps(client, clientId);
@@ -396,6 +423,7 @@ export async function getImportInstance(id: string, clientId: string, client: Su
     columnMappings: mappings,
     headers: row.data.headers || [],
     loadWaves: map.domains.length > 0 ? dependencyLoadWaves(map.domains) : [],
+    poorFitShare: poorFitShare(),
   };
 }
 
@@ -417,17 +445,17 @@ export async function selectImportTable(id: string, clientId: string, tableId: s
   const tables = (Array.isArray(existing.data.tables) ? existing.data.tables : []) as StoredImportTable[];
   const chosen = tables.find((table) => table.id === tableId);
   if (!chosen) throw new Error('That table is not in this file.');
-  const upload: UploadTable = { headers: chosen.headers, rows: chosen.rows, hints: [], kind: null, context: { fileName: existing.data.file_name, note: existing.data.intake_note } };
+  const upload: UploadTable = { headers: chosen.headers, rows: chosen.rows, hints: chosen.hints || [], kind: null, context: { fileName: existing.data.file_name, note: existing.data.intake_note } };
   const planned = await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
     planColumns(client, clientId, upload),
   );
   if (planned.artifact) await saveReusableMap(client, clientId, planned.artifact);
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', planned.identity.sourceCode).maybeSingle();
   if (source.error) throw new Error(source.error.message);
+  await saveImportRows(client, clientId, id, chosen.rows);
   const updated = await client.schema('entity_instances').from('import_instances').update({
     table_id: chosen.id,
     headers: chosen.headers,
-    parsed_rows: chosen.rows,
     row_count: chosen.rows.length,
     column_mappings: planned.columnMappings,
     as_of_date: suggestedAsOf(planned.columnMappings, chosen.rows),
@@ -442,10 +470,11 @@ export async function selectImportTable(id: string, clientId: string, tableId: s
 /** The original bytes of an upload, for showing the source document. */
 export async function getImportFile(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<{ fileName: string; mediaType: string; bytes: Buffer }> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('file_name, media_type, source_base64').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(`id, file_name, media_type, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
-  if (!row.data.source_base64) throw new Error('The original file is not stored.');
-  return { fileName: row.data.file_name, mediaType: row.data.media_type || 'application/octet-stream', bytes: Buffer.from(row.data.source_base64, 'base64') };
+  const bytes = await importFileBytes(client, row.data);
+  if (!bytes) throw new Error('The original file is not stored.');
+  return { fileName: row.data.file_name, mediaType: row.data.media_type || 'application/octet-stream', bytes };
 }
 
 export interface ImportLocations {
@@ -477,17 +506,19 @@ export interface ImportRows {
 /** A window of the rows read from the selected table, so a screen can show a value where it sits. */
 export async function getImportRows(id: string, clientId: string, from = 0, count = 40, client: SupabaseClient = useClient()): Promise<ImportRows> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select('headers, parsed_rows').eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(`id, headers, row_count, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
   const headers = (Array.isArray(row.data.headers) ? row.data.headers : []) as string[];
-  const all = (Array.isArray(row.data.parsed_rows) ? row.data.parsed_rows : []) as Record<string, string>[];
   const size = Math.min(200, Math.max(1, Math.trunc(count) || 40));
-  const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, all.length - 1));
+  const known = Number(row.data.row_count || 0);
+  const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, known - 1));
+  // Only the window is read, not the whole file.
+  const page = await importRowsPage(client, row.data, start, size);
   return {
     headers,
     from: start,
-    rowCount: all.length,
-    rows: all.slice(start, start + size).map((cells) => Object.fromEntries(headers.map((header) => [header, String(cells[header] ?? '').slice(0, 200)]))),
+    rowCount: page.total,
+    rows: page.rows.map((cells) => Object.fromEntries(headers.map((header) => [header, String(cells[header] ?? '').slice(0, 200)]))),
   };
 }
 
@@ -546,6 +577,46 @@ export async function trackImportAttribute(
   return { attributeCode, domainCode: input.domainCode };
 }
 
+/**
+ * Add a record type made from this file's columns, for a file that does not fit the
+ * record types there are. The record type, its standard template and its fields are
+ * created, and the file's columns are pointed at them. Nothing is created unless the
+ * user asks, and no values are loaded: the mapping stage and the load come after.
+ */
+export async function addImportRecordType(
+  id: string,
+  clientId: string,
+  choice: RecordTypeChoice,
+  client: SupabaseClient = useClient(),
+): Promise<ImportInstanceDetail> {
+  assertLocalSupabase(client);
+  const existing = await client.schema('entity_instances').from('import_instances').select('id, file_name, column_mappings').eq('id', id).eq('client_id', clientId).single();
+  if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
+  const mappings = (existing.data.column_mappings || []) as ColumnAssignment[];
+  const plan = planRecordType(choice, mappings.map((item) => item.sourceColumn));
+  // A code the client already owns is added to, so a second try after a failure finishes the job.
+  // A shared record type is not: its fields are the same for every client.
+  const taken = await client.schema('metadata_register').from('domain_types').select('domain_code, domain_name, client_id').eq('domain_code', plan.domainCode).maybeSingle();
+  if (taken.error) throw new Error(taken.error.message);
+  if (taken.data && taken.data.client_id !== clientId) {
+    throw new Error(`There is already a record type called ${taken.data.domain_name || plan.domainCode}. Choose a different name, or map the columns to that one.`);
+  }
+  const recommendation: SchemaRecommendation = {
+    id: `domain:${plan.domainCode}`,
+    kind: 'domain',
+    title: `Add ${plan.domainName}`,
+    rationale: `Added from the file ${existing.data.file_name}, whose columns did not fit an existing record type.`,
+    payload: { domainCode: plan.domainCode, domainName: plan.domainName, templateCode: `${plan.domainCode}_STANDARD`, columns: plan.columns },
+  };
+  await materialize(client, clientId, [recommendation], [recommendation.id]);
+  const skipped = choice.columns.filter((item) => item.role === 'skip').map((item) => item.column);
+  const updated = await client.schema('entity_instances').from('import_instances').update({
+    column_mappings: applyRecordTypePlan(mappings, plan, skipped),
+  }).eq('id', id).eq('client_id', clientId);
+  if (updated.error) throw new Error(updated.error.message);
+  return getImportInstance(id, clientId, client);
+}
+
 /** A load still marked PROCESSING after this long is treated as abandoned. */
 const PROCESSING_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -575,7 +646,7 @@ export async function processImportInstance(
   const actorId = options.actorId ?? batch?.userId ?? null;
   const db = client || useClient();
   assertLocalSupabase(db);
-  const existing = await db.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const existing = await db.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
   const mappings = columnMappings || (existing.data.column_mappings as ColumnAssignment[]);
   const asOf = asOfDate || existing.data.as_of_date;
@@ -647,7 +718,7 @@ export async function processImportInstance(
     try {
       result = await executeParsedFeed(map, existing.data.file_name, {
         headers: existing.data.headers || [],
-        rows: applyCellEdits(existing.data.parsed_rows || [], batch?.cellEdits),
+        rows: applyCellEdits(await importRows(db, existing.data), batch?.cellEdits),
         locations: located?.locations,
         pages: located?.pages,
       }, asOf, db, clientId, cleanSource(existing.data.source_code) || undefined, {
@@ -720,7 +791,7 @@ export async function previewImportInstance(
 ): Promise<FeedLoadResult> {
   const db = client || useClient();
   assertLocalSupabase(db);
-  const existing = await db.schema('entity_instances').from('import_instances').select('*').eq('id', id).eq('client_id', clientId).single();
+  const existing = await db.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (existing.error || !existing.data) throw new Error(existing.error?.message || 'Import instance not found');
   const mappings = columnMappings || (existing.data.column_mappings as ColumnAssignment[]);
   const asOf = asOfDate || existing.data.as_of_date;
@@ -746,7 +817,7 @@ export async function previewImportInstance(
   return executeParsedFeed(
     map,
     existing.data.file_name,
-    { headers: existing.data.headers || [], rows: applyCellEdits(existing.data.parsed_rows || [], extra.cellEdits), locations: located?.locations, pages: located?.pages },
+    { headers: existing.data.headers || [], rows: applyCellEdits(await importRows(db, existing.data), extra.cellEdits), locations: located?.locations, pages: located?.pages },
     asOf,
     db,
     clientId,
@@ -763,6 +834,8 @@ interface StoredImportTable {
   /** Where each value sits in the original document. Same shape as rows by headers. */
   locations?: (CellLocation | null)[][];
   pages?: PageSize[];
+  /** Where each column goes, when the table was built by a reader that knows (financial-package.ts). */
+  hints?: ColumnHint[];
 }
 
 interface UploadTable {
@@ -831,7 +904,7 @@ function activeStoredTable(row: { tables?: unknown; table_id?: string | null }):
 
 /** A document read by an outside reader is not read again. Its stored tables are used. */
 function storedUpload(row: { intake_method?: string | null; tables?: unknown; table_id?: string | null }): UploadTable | null {
-  if (!row.intake_method || !['llamaparse', 'azure_layout', 'agent', 'financial_report'].includes(row.intake_method)) return null;
+  if (!row.intake_method || !['llamaparse', 'azure_layout', 'agent', 'financial_report', 'page_tables'].includes(row.intake_method)) return null;
   const tables = (Array.isArray(row.tables) ? row.tables : []) as StoredImportTable[];
   if (tables.length === 0) return null;
   return uploadFromTables(

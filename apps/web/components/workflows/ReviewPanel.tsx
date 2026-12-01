@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { LIST_VALUE_TOOL, setPath, unanswered, unmetListValues, type Confidence, type ItemDecision, type ProposalAction, type ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
+import { LIST_VALUE_TOOL, SHARED_ID_PROBLEM, hasSharedIds, setPath, unanswered, unmetListValues, withListIds, type Confidence, type ItemDecision, type ProposalAction, type ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import { ChangeSettings, readArg } from '@/components/workflows/ChangeSettings';
 import { ReviewAssignment } from '@/components/workflows/ReviewerPicker';
 import { BorrowerViews, FinSection, useCovenantData, useFinData } from '@/components/workflows/review-sections/FinSections';
@@ -12,7 +12,7 @@ import { markdownToHtml } from '@/lib/markdown';
 import { byRecord, finKey, finKeys, groupsByRecord, isRecSection, recKey, recKeys, reviewSections, sectioned } from '@/lib/review-sections';
 import type { CheckProgress } from '@/lib/workflow-checklist';
 import { reviewNextStep, summaryLead } from '@/lib/workflow-run-view';
-import { DECIDE_REVIEW, showValue, when, type MutationErrors, type ReviewView } from '@/lib/workflows';
+import { CHOOSE_REVIEW_ITEMS, DECIDE_REVIEW, showValue, when, type MutationErrors, type ReviewView } from '@/lib/workflows';
 
 /**
  * A person's review of what an agent step proposed.
@@ -102,13 +102,17 @@ interface Props {
 }
 
 export function ReviewPanel({ review, canManage = false, onDecided, onProgress }: Props) {
-  const items = useMemo<ProposalItem[]>(() => review.proposal?.items || [], [review.proposal]);
+  const items = useMemo<ProposalItem[]>(() => withListIds<ProposalItem>(review.proposal?.items || []), [review.proposal]);
   const open = review.status === 'OPEN';
-  const canDecide = open && review.canReview;
+  /** An open review whose changes share ids can only be rejected: a choice on one would be a choice on all. */
+  const shared = open && hasSharedIds(review.proposal?.items || []);
+  const canDecide = open && review.canReview && !shared;
 
   const [choices, setChoices] = useState<Record<string, Choice>>(() => {
     const recorded: Record<string, Choice> = {};
-    for (const [id, entry] of Object.entries(review.decision?.items || {})) recorded[id] = entry.decision === 'APPROVE' ? 'APPROVE' : 'REJECT';
+    // An open review picks up the choices already saved on it, here or on the data quality screen.
+    const saved = open ? { ...(review.draft || {}), ...(review.decision?.items || {}) } : review.decision?.items || {};
+    for (const [id, entry] of Object.entries(saved)) recorded[id] = entry.decision === 'APPROVE' ? 'APPROVE' : 'REJECT';
     return recorded;
   });
   const [answers, setAnswers] = useState<Record<string, Record<string, string>>>(() => {
@@ -173,7 +177,19 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
     setExpanded(id);
     if (id) requestAnimationFrame(() => rows.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
   };
-  const choose = (id: string, choice: Choice) => setChoices((current) => ({ ...current, [id]: choice }));
+  /** Keeps choices on the review as they are made, so the data quality screen and a later visit see them. */
+  const keep = (picked: Record<string, Choice>) => {
+    if (!canDecide || Object.keys(picked).length === 0) return;
+    const payload = Object.fromEntries(Object.entries(picked).map(([id, decision]) => [id, { decision }]));
+    void graphqlMutation<{ chooseWorkflowReviewItems: { errors: MutationErrors } }>(CHOOSE_REVIEW_ITEMS, { reviewId: review.id, items: payload }).then(({ data, error }) => {
+      const problems = error?.message ? [error.message] : (data?.chooseWorkflowReviewItems.errors || []).map((entry) => entry.message);
+      if (problems.length > 0) setErrors(problems.map((message) => `Your choice is kept on this page but was not saved: ${message}`));
+    });
+  };
+  const choose = (id: string, choice: Choice) => {
+    setChoices((current) => ({ ...current, [id]: choice }));
+    keep({ [id]: choice });
+  };
   const answer = (id: string, key: string, value: string) => setAnswers((current) => ({ ...current, [id]: { ...(current[id] || {}), [key]: value } }));
   const edit = (item: ProposalItem, key: string, value: string | null) =>
     setEdits((current) => {
@@ -262,7 +278,11 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
       : null,
   );
   const next = canDecide ? nextNeeding() : undefined;
-  const approveConfident = () => setChoices((current) => ({ ...current, ...Object.fromEntries(confident.filter((item) => !current[item.id]).map((item) => [item.id, 'APPROVE' as Choice])) }));
+  const approveConfident = () => {
+    const picked = Object.fromEntries(confident.filter((item) => !choices[item.id]).map((item) => [item.id, 'APPROVE' as Choice]));
+    setChoices((current) => ({ ...current, ...picked }));
+    keep(picked);
+  };
   const applyLabel = approved.length === 0 ? 'Confirm: change nothing' : `Apply ${plural(approved.length, 'approved change')}`;
 
   /**
@@ -314,6 +334,16 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
           {!bare && <div>
             <div style={sectionLabel}>Why</div>
             <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}>{item.rationale || 'The agent gave no reason.'}</div>
+            {review.proposal?.autonomy?.[item.id] && (
+              <>
+                <div style={{ ...sectionLabel, marginTop: 12 }}>Autonomy</div>
+                <div style={{ fontSize: 12, color: review.proposal.autonomy[item.id].eligible ? '#166534' : 'var(--ink-2)', lineHeight: 1.5 }}>
+                  {review.proposal.autonomy[item.id].eligible
+                    ? `Earned: ${review.proposal.autonomy[item.id].reason}. It waits only because another change in this review is not.`
+                    : `Waits for you: ${review.proposal.autonomy[item.id].reason}.`}
+                </div>
+              </>
+            )}
             {item.fixes && item.fixes.length > 0 && (
               <>
                 <div style={{ ...sectionLabel, marginTop: 12 }}>Data quality checks this clears</div>
@@ -564,10 +594,32 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
           {!open && <span style={chip(review.status === 'APPROVED' ? '#166534' : '#475569', review.status === 'APPROVED' ? '#dcfce7' : '#f1f5f9')}>{review.status === 'APPROVED' ? 'Approved' : review.status === 'REJECTED' ? 'Rejected' : 'Cancelled'} {when(review.decidedAt)}</span>}
         </div>
         {review.instructions && <div style={{ marginTop: 6, fontSize: 13, color: 'var(--ink-2)' }}>{review.instructions}</div>}
+        {!open && review.status === 'APPROVED' && (review.decision as { autonomy?: unknown } | null)?.autonomy ? (
+          <div style={{ marginTop: 6, fontSize: 13, color: '#166534' }}>
+            Approved without waiting: every change is one {review.proposal?.agent?.name || 'the agent'} has earned, under the autonomy grant made by {review.decidedByName || 'its grantor'}.
+            Its track record is under Admin, Agents.
+          </div>
+        ) : null}
         <ReviewAssignment review={review} canManage={canManage} onChanged={onDecided} />
       </header>
 
       {canDecide && callToAction()}
+
+      {shared && (
+        <div role="alert" style={{ padding: '12px 16px', borderBottom: '1px solid var(--line)', background: '#fff7ed', borderLeft: '4px solid #c2410c', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 240, fontSize: 13 }}>
+            {SHARED_ID_PROBLEM}
+            {errors.map((message) => (
+              <div key={message} style={{ color: 'var(--red)', marginTop: 4 }}>{message}</div>
+            ))}
+          </div>
+          {review.canReview && (
+            <button type="button" className="btn btn-sm" disabled={saving} onClick={() => window.confirm('Reject every proposed change? Nothing will be changed and the run takes its rejected path.') && submit('REJECTED')}>
+              Reject everything
+            </button>
+          )}
+        </div>
+      )}
 
       {review.summary && <AgentSummary text={review.summary} />}
 

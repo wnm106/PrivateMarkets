@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { graphqlMutation, graphqlQuery, CREATE_ENTITY_MUTATION, ENTITY_QUERY, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import type { EntityData } from '@/components/detail/types';
@@ -18,6 +19,7 @@ import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
 import {
   attributeText,
+  defaultExperience,
   fieldsForSection,
   groupFields,
   readOnlyField,
@@ -194,7 +196,11 @@ function pendingRecordTabs(experience: RecordExperience | null, anchor: EntityDa
   return Object.fromEntries(Object.entries(recordTabInfo(experience, anchor)).map(([key, tab]) => [key, { ...tab, data: null }]));
 }
 
-export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: string; entityId: string }) {
+/**
+ * A working view of one record. With `draft`, it shows that unsaved experience
+ * instead of reading one by code: the designer's preview.
+ */
+export function RecordWorkspace({ experienceCode, entityId, draft }: { experienceCode: string; entityId: string; draft?: RecordExperience | null }) {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [experience, setExperience] = useState<RecordExperience | null>(null);
@@ -225,11 +231,13 @@ export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: 
     setError(null);
     (async () => {
       const [experienceResult, defaultsResult] = await Promise.all([
-        graphqlQuery<{ recordExperience: RecordExperience | null }, { experienceCode: string }>(
-          RECORD_EXPERIENCE_QUERY,
-          { experienceCode },
-          'network-only',
-        ),
+        draft
+          ? Promise.resolve({ data: { recordExperience: draft }, error: null as { message?: string } | null })
+          : graphqlQuery<{ recordExperience: RecordExperience | null }, { experienceCode: string }>(
+            RECORD_EXPERIENCE_QUERY,
+            { experienceCode },
+            'network-only',
+          ),
         graphqlQuery<{ recordExperiences: RecordExperience[] }, { isActive: boolean }>(
           RECORD_EXPERIENCES_QUERY,
           { isActive: true },
@@ -243,8 +251,13 @@ export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: 
         return;
       }
       const nextDefaults: Record<string, string> = {};
+      const byDomain = new Map<string, RecordExperience[]>();
       for (const item of defaultsResult.data?.recordExperiences || []) {
-        if (item.isDefault) nextDefaults[item.anchorDomainCode] = item.experienceCode;
+        byDomain.set(item.anchorDomainCode, [...(byDomain.get(item.anchorDomainCode) || []), item]);
+      }
+      for (const [domain, items] of byDomain) {
+        const pick = defaultExperience(items);
+        if (pick?.isDefault) nextDefaults[domain] = pick.experienceCode;
       }
       setDefaults(nextDefaults);
       setExperience(experienceResult.data.recordExperience);
@@ -258,7 +271,7 @@ export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: 
       }
     })();
     return () => { cancelled = true; };
-  }, [experienceCode, loadAnchor]);
+  }, [experienceCode, loadAnchor, draft]);
 
   const sections = experience?.sections || [];
   const canvas = useMemo(() => sections.filter((section) => !isOwnTab(section)), [sections]);
@@ -503,7 +516,7 @@ export function RecordWorkspace({ experienceCode, entityId }: { experienceCode: 
           {anchor.domainCode === 'FUND' && (
             <Link href={`/funds/${anchor.id}/overview`} className="btn btn-primary">Fund surface</Link>
           )}
-          <Link href={`${domainHref(anchor.domainCode)}/${anchor.id}`} className="btn">Golden record</Link>
+          <Link href={recordViewHref(anchor.domainCode, anchor.id)} className="btn">Golden record</Link>
         </div>
       </div>
 
@@ -796,14 +809,14 @@ function AttributeEditor({
 
   if (hideLabel) {
     return (
-      <div className="xp-cell attr-inspectable" title="Right-click to view sources" onContextMenu={inspectSources}>
+      <div className="xp-cell attr-inspectable" data-attr={field.attributeCode} title="Right-click to view sources" onContextMenu={inspectSources}>
         {control}
       </div>
     );
   }
 
   return (
-    <div className="xp-field attr-inspectable" title="Right-click to view sources" onContextMenu={inspectSources}>
+    <div className="xp-field attr-inspectable" data-attr={field.attributeCode} title="Right-click to view sources" onContextMenu={inspectSources}>
       <span className="xp-field-label">
         {field.attributeName}
         {locked && <span className="xp-lock">Calculated</span>}

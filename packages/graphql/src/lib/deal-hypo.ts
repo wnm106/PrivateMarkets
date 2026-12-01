@@ -75,7 +75,7 @@ export async function runDealHypo(context: Context, args: DealScoreArgs, withBef
   // The draft is read as the caller, so it holds only the tranches and funds they can see.
   const holds = parseHolds(args.holds);
   const adjustments = parseAdjustments(args.adjustments);
-  const draft = await loadAllocationDraft(context.supabase, args.dealId, args.asOfDate, holds, adjustments, args.knowledgeDate);
+  const draft = await loadAllocationDraft(context.supabase, args.dealId, args.asOfDate, holds, adjustments, args.knowledgeDate, userId);
   // A Hypo writes its scenario now, so it is run against what is known now.
   assertWhatIfKnowledge(draft.knowledge);
   assertAllocationInputsOnDeal(draft, holds, adjustments);

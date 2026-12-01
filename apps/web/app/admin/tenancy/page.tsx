@@ -22,7 +22,9 @@ import {
 } from '@/lib/graphql';
 import { EntityRoleAccess, type AccessGrant } from '@/components/security/EntityRoleAccess';
 import { ClientAuthentication } from '@/components/admin/ClientAuthentication';
+import { ClientCatalogTree } from '@/components/admin/ClientCatalogTree';
 import { experienceLabel, ModuleChoices, type ClientModuleOption } from '@/components/admin/ClientExperience';
+import { ViewScopes } from '@/components/admin/ViewScopes';
 
 interface Client {
   id: string;
@@ -64,10 +66,23 @@ interface SessionAccess {
   canManageEntityAccess: boolean;
 }
 
-type Tab = 'clients' | 'members' | 'authentication' | 'entity-access';
+type Tab = 'clients' | 'members' | 'catalog' | 'authentication' | 'entity-access' | 'view-scopes';
 
 export default function TenancyAdminPage() {
-  const [tab, setTab] = useState<Tab>('clients');
+  const [tab, setTabState] = useState<Tab>('clients');
+  // The open tab is in the URL (?tab=), so a link opens it.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    // Tabs shown to everyone on this page; the gated ones open by clicking.
+    if (asked === 'view-scopes' || asked === 'members' || asked === 'catalog') setTabState(asked);
+  }, []);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    if (next !== 'view-scopes') url.searchParams.delete('scope');
+    window.history.replaceState(null, '', url.toString());
+  };
   const [clients, setClients] = useState<Client[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -117,8 +132,10 @@ export default function TenancyAdminPage() {
         {([
           ['clients', 'Clients'],
           ['members', 'Members & Roles'],
+          ['catalog', 'Features & Entities'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
+          ['view-scopes', 'View Scopes'],
         ] as [Tab, string][]).map(([key, label]) => (
           <button
             key={key}
@@ -141,6 +158,12 @@ export default function TenancyAdminPage() {
           onSelectClient={setSelectedClientId}
           onError={setError}
         />
+      ) : tab === 'catalog' ? (
+        <ClientCatalogTree
+          clients={clients}
+          selectedClientId={selectedClientId}
+          onSelectClient={setSelectedClientId}
+        />
       ) : tab === 'authentication' ? (
         <ClientAuthentication
           clients={clients}
@@ -148,6 +171,8 @@ export default function TenancyAdminPage() {
           onSelectClient={setSelectedClientId}
           onError={setError}
         />
+      ) : tab === 'view-scopes' ? (
+        <ViewScopes onError={setError} />
       ) : (
         <EntityAccessTab clients={clients} onError={setError} />
       )}
@@ -316,7 +341,7 @@ function ClientsTab({ clients, onChanged, onError, canProvision }: { clients: Cl
           <div>
             <div className="text-[13px] font-medium text-gray-900">Client experience</div>
             <p className="text-[12px] text-gray-600 mt-1">
-              A curated client uses only the areas you save. Saving copies those areas as they are defined today, so anything added to the product later stays off until you save again.
+              A curated client uses only the areas you save. Saving copies those areas as they are defined today, so anything added to the product later stays off until you save again. To switch a single surface, tool, workflow or entity type on or off, use Features &amp; Entities; those choices are kept when you save here.
             </p>
           </div>
           <select

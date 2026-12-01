@@ -72,8 +72,9 @@ export function pacingOf(f: Fund, list: Commitment[], asOf: Date): Pacing {
   for (const c of known) {
     const y = Number(c.date.slice(0, 4));
     const r = byYear[y] || (byYear[y] = { usd: 0, n: 0, by: {} });
+    // Deployment is signed: a decrease or a sale reverses what it takes back, in its own year.
     r.usd += c.amount;
-    r.n += 1;
+    if (c.isNew) r.n += 1;
     r.by[c.sleeveId] = (r.by[c.sleeveId] || 0) + c.amount;
   }
   const first = Math.min(y0, ...Object.keys(byYear).map(Number));
@@ -120,7 +121,7 @@ export function pacingOf(f: Fund, list: Commitment[], asOf: Date): Pacing {
     cumTarget: cumT,
     ltm,
     remaining,
-    count: known.length,
+    count: known.filter((c) => c.isNew).length,
     ytdVelocity: current && current.targetToDate ? (current.deployed ?? 0) / current.targetToDate : null,
     cumVelocity: cumT ? cumD / cumT : null,
     yearsAtRunRate: remaining != null && ltm ? remaining / ltm : null,

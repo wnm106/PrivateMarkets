@@ -57,13 +57,15 @@ export const responsibilityResolvers = {
   Query: {
     responsibilities: async (
       _: unknown,
-      args: { entityId?: string | null; domainCode?: string | null; mine?: boolean | null },
+      args: { entityId?: string | null; domainCode?: string | null; mine?: boolean | null; userId?: string | null },
       context: Context,
     ) => {
       const { data, error } = await context.supabase.rpc('responsibilities_list', {
         p_entity_id: args.entityId || null,
         p_domain_code: args.domainCode || null,
         p_mine: args.mine === true,
+        // Sent only when asked for.
+        ...(args.userId ? { p_user_id: args.userId } : {}),
       });
       if (error) throw error;
       return list(data).map(mapResponsibility);

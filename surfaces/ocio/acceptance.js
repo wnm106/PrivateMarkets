@@ -114,7 +114,6 @@
     "Pacing": 9,
     "Compliance": 9,
     "Commitments": 6,
-    "Overview": 99,
     "Pipeline": 25
   }
 });

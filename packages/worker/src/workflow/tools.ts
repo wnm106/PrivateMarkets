@@ -1,10 +1,14 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { ToolRegistry } from '@tapestrai/mcp-server/src/lib/tool-registry';
 import { registerBorrowerTools } from '@tapestrai/mcp-server/src/tools/borrower-tools';
+import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
+import { registerFinancialPackageTools } from '@tapestrai/mcp-server/src/tools/financial-package-tools';
 import { registerComplianceTools } from '@tapestrai/mcp-server/src/tools/compliance-tools';
 import { registerDocumentTools } from '@tapestrai/mcp-server/src/tools/document-tools';
 import { registerDomainTools } from '@tapestrai/mcp-server/src/tools/domain-tools';
 import { registerDqCheckTools } from '@tapestrai/mcp-server/src/tools/dq-check-tools';
+import { registerDqReviewerTools } from '@tapestrai/mcp-server/src/tools/dq-reviewer-tools';
+import { registerDQRuleTools } from '@tapestrai/mcp-server/src/tools/dq-rule-tools';
 import { registerDQTools } from '@tapestrai/mcp-server/src/tools/dq-tools';
 import { registerImportMapTools } from '@tapestrai/mcp-server/src/tools/import-map-tools';
 import { registerLineageTools } from '@tapestrai/mcp-server/src/tools/lineage-tools';
@@ -18,6 +22,7 @@ import { registerNavReportTools } from '@tapestrai/mcp-server/src/tools/nav-repo
 import { registerSelectionTools } from '@tapestrai/mcp-server/src/tools/selection-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
 import { registerSpecialistTools } from '@tapestrai/mcp-server/src/tools/specialist-tools';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
 import { LIST_VALUE_TOOL, type FoundationAttribute, type ListValue } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import type { ToolSpec } from './agent';
 import type { Actor, ToolNeed, ToolRunner } from './engine';
@@ -101,11 +106,16 @@ export function buildRegistry(): ToolRegistry {
   registerNarrativeTools(registry);
   registerListTools(registry);
   registerDqCheckTools(registry);
+  registerDQRuleTools(registry);
+  registerDqReviewerTools(registry);
   registerRecTools(registry);
   registerNavReportTools(registry);
   registerSelectionTools(registry);
   registerDocumentTools(registry);
   registerBorrowerTools(registry);
+  registerCovenantTools(registry);
+  registerFinancialPackageTools(registry);
+  registerSurfaceTools(registry);
   return registry;
 }
 

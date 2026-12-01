@@ -39,7 +39,6 @@ interface MergeReason {
 
 interface MergeCandidate {
   score: number;
-  crossDomain: boolean;
   ruleCode: string;
   ruleName: string;
   reasons: MergeReason[];
@@ -65,6 +64,10 @@ interface MatchRule {
   ruleName: string;
   description?: string | null;
   minScore: number;
+  /** A file load takes a scored name on its own from this score. Null: 97. */
+  autoScore?: number | null;
+  /** Record types a file load scores names for with this rule. */
+  domainCodes?: string[];
   isActive: boolean;
   clauses: MatchClause[];
 }
@@ -318,7 +321,6 @@ export default function MergePage() {
     .filter((item) => !dismissed.has(item.key))
     .map((item) => ({
       score: item.exact ? 100 : 80,
-      crossDomain: item.keep.domainCode !== item.retire.domainCode,
       ruleCode: 'CHILD_REVIEW',
       ruleName: 'Child of a merge',
       reasons: [{
@@ -345,17 +347,14 @@ export default function MergePage() {
 
   const types = useMemo(() => {
     const codes = new Set<string>();
-    for (const candidate of listed) {
-      codes.add(candidate.left.domainCode);
-      codes.add(candidate.right.domainCode);
-    }
+    for (const candidate of listed) codes.add(candidate.left.domainCode);
     return [...codes].sort();
   }, [listed]);
 
   const searched = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return listed.filter((candidate) => {
-      if (typeCode !== 'all' && candidate.left.domainCode !== typeCode && candidate.right.domainCode !== typeCode) return false;
+      if (typeCode !== 'all' && candidate.left.domainCode !== typeCode) return false;
       if (!needle) return true;
       const haystack = `${candidate.left.entityName} ${candidate.left.entityCode} ${candidate.right.entityName} ${candidate.right.entityCode}`.toLowerCase();
       return haystack.includes(needle);
@@ -494,6 +493,8 @@ export default function MergePage() {
           ruleName: ruleDraft.ruleName,
           description: ruleDraft.description,
           minScore: Number(ruleDraft.minScore),
+          autoScore: ruleDraft.autoScore == null || (ruleDraft.autoScore as unknown) === '' ? null : Number(ruleDraft.autoScore),
+          domainCodes: ruleDraft.domainCodes || [],
           isActive: ruleDraft.isActive,
           clauses: ruleDraft.clauses.map((clause) => ({
             clauseCode: clause.clauseCode,
@@ -526,7 +527,7 @@ export default function MergePage() {
         <div className="da-title">
           <span className="da-chip">Resolution</span>
           <h1>Possible duplicates</h1>
-          <p>Records that look like the same entity. The older record is kept.</p>
+          <p>Records of the same type that look like the same entity. The older record is kept.</p>
         </div>
         <div className="da-facts">
           <div className="da-fact big"><span>Very likely</span><strong>{counts.very}</strong></div>
@@ -647,7 +648,7 @@ export default function MergePage() {
       {showRules && (
         <div className="dup-rules">
           <p style={{ color: 'var(--ink-2)', fontSize: 13, maxWidth: 760 }}>
-            Exact keys such as LEI, tax ID, and CUSIP make a pair very likely. Differing exact keys reject the pair.
+            Only records of the same type are compared. Exact keys such as LEI, tax ID, and CUSIP make a pair very likely. Differing exact keys reject the pair.
             Name scores use Jaro-Winkler, Levenshtein, and Jaccard. Saving a rule requires a tenant admin.
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '12px 0' }}>
@@ -665,6 +666,12 @@ export default function MergePage() {
                 </label>
                 <label style={{ fontSize: 12 }}>Minimum score
                   <input className="text-input" type="number" min={0} max={100} value={ruleDraft.minScore} onChange={(event) => setRuleDraft({ ...ruleDraft, minScore: Number(event.target.value) })} style={{ display: 'block', width: 100 }} />
+                </label>
+                <label style={{ fontSize: 12 }} title="A file load matches a record on a name score this high on its own. Below it, down to the minimum score, the record is only suggested. Blank: 97.">Auto-match score
+                  <input className="text-input" type="number" min={0} max={100} placeholder="97" value={ruleDraft.autoScore ?? ''} onChange={(event) => setRuleDraft({ ...ruleDraft, autoScore: event.target.value === '' ? null : Number(event.target.value) })} style={{ display: 'block', width: 100 }} />
+                </label>
+                <label style={{ fontSize: 12 }} title="Record types whose names a file load scores with this rule, such as FUND, ISSUER, INVESTOR. Blank: none. Securities and positions share their issuer's name, so they are best left off.">Scores names for
+                  <input className="text-input" value={(ruleDraft.domainCodes || []).join(', ')} placeholder="FUND, ISSUER" onChange={(event) => setRuleDraft({ ...ruleDraft, domainCodes: event.target.value.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean) })} style={{ display: 'block', width: 220 }} />
                 </label>
                 <label style={{ fontSize: 12, alignSelf: 'end' }}>
                   <input type="checkbox" checked={ruleDraft.isActive} onChange={(event) => setRuleDraft({ ...ruleDraft, isActive: event.target.checked })} /> Active

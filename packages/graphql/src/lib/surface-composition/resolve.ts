@@ -19,6 +19,10 @@ export type ApplicabilityOperator =
   | 'not_equals'
   | 'in'
   | 'not_in'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
   | 'is_null'
   | 'is_not_null'
   | 'relationship_present'
@@ -28,9 +32,14 @@ export interface ApplicabilityCondition {
   attributeCode: string;
   operator: ApplicabilityOperator;
   value?: unknown;
+  /** Rows in one group join top to bottom. Groups are joined by OR. */
+  group?: number;
+  /** How this row joins the rows above it in its group. */
+  join?: 'AND' | 'OR';
 }
 
 export interface ApplicabilityRules {
+  /** Joins every condition of a rule that has no groups. */
   logic?: 'AND' | 'OR';
   conditions?: ApplicabilityCondition[];
 }
@@ -158,6 +167,18 @@ function listIncludes(expected: unknown, actual: FactValue | undefined): boolean
   return expected.some((entry) => valuesEqual(actual, entry));
 }
 
+const OPERATOR_ALIASES: Record<string, ApplicabilityOperator> = {
+  eq: 'equals',
+  neq: 'not_equals',
+  exists: 'is_not_null',
+};
+
+/** Rules saved by earlier editors and seeds spell some operators differently. */
+export function normalizeOperator(operator: string): ApplicabilityOperator {
+  const lower = String(operator).toLowerCase();
+  return OPERATOR_ALIASES[lower] ?? (lower as ApplicabilityOperator);
+}
+
 export function describeCondition(condition: ApplicabilityCondition): string {
   const code = condition.attributeCode;
   switch (condition.operator) {
@@ -169,6 +190,11 @@ export function describeCondition(condition: ApplicabilityCondition): string {
       return `${code} is one of ${displayValue(condition.value)}`;
     case 'not_in':
       return `${code} is not one of ${displayValue(condition.value)}`;
+    case 'gt':
+    case 'gte':
+    case 'lt':
+    case 'lte':
+      return `${code} ${COMPARISONS[condition.operator]} ${displayValue(condition.value)}`;
     case 'is_null':
       return `${code} is empty`;
     case 'is_not_null':
@@ -186,8 +212,76 @@ export function describeRules(rules: ApplicabilityRules | null | undefined, isBa
   if (isBaseline) return 'Always qualifies. No applicability rule.';
   const conditions = rules?.conditions ?? [];
   if (conditions.length === 0) return 'No applicability rule is defined, so this experience does not qualify.';
-  const logic = rules?.logic === 'OR' ? ' OR ' : ' AND ';
-  return conditions.map(describeCondition).join(logic) + '.';
+  const groups = conditionGroups(rules ?? {}).map((rows) => rows
+    .map((row, index) => `${index === 0 ? '' : ` ${row.join} `}${describeCondition(row.condition)}`)
+    .join(''));
+  return (groups.length === 1 ? groups[0] : groups.map((group) => `(${group})`).join(' OR ')) + '.';
+}
+
+const COMPARISONS = {
+  gt: 'is greater than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
+} as const;
+
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}/;
+
+/** Numbers compare as numbers and dates as dates. Anything else does not match. */
+function compareValues(actual: FactValue | undefined, expected: unknown): number | null {
+  if (actual === undefined || actual === null || actual === '') return null;
+  if (expected === undefined || expected === null || expected === '') return null;
+  const left = Number(actual);
+  const right = Number(expected);
+  if (Number.isFinite(left) && Number.isFinite(right)) return Math.sign(left - right);
+  const a = String(actual);
+  const b = String(expected);
+  if (DATE_TEXT.test(a) && DATE_TEXT.test(b)) return a.slice(0, 10).localeCompare(b.slice(0, 10));
+  return null;
+}
+
+function isBlank(value: FactValue | undefined): boolean {
+  return value === undefined || value === null || String(value).trim() === '';
+}
+
+interface GroupedCondition {
+  condition: ApplicabilityCondition;
+  join: 'AND' | 'OR';
+}
+
+function conditionGroups(rules: ApplicabilityRules): GroupedCondition[][] {
+  const groups = new Map<number, GroupedCondition[]>();
+  for (const condition of rules.conditions ?? []) {
+    const group = condition.group ?? 1;
+    const join = (condition.group === undefined ? rules.logic : condition.join) === 'OR' ? 'OR' : 'AND';
+    const rows = groups.get(group) ?? [];
+    rows.push({ condition: { ...condition, operator: normalizeOperator(condition.operator) }, join });
+    groups.set(group, rows);
+  }
+  return [...groups.entries()].sort((left, right) => left[0] - right[0]).map((entry) => entry[1]);
+}
+
+/**
+ * Whether a rule holds for a record's facts, and the traces that decided it.
+ * A rule with no condition does not hold.
+ */
+export function evaluateRules(
+  rules: ApplicabilityRules | null | undefined,
+  facts: Record<string, FactValue>,
+): { matched: boolean; traces: string[] } {
+  const groups = conditionGroups(rules ?? {}).map((rows) => {
+    const results = rows.map((row) => ({ ...evaluateCondition(row.condition, facts), join: row.join }));
+    const matched = results.reduce(
+      (held, result, index) => index === 0 ? result.matched : result.join === 'OR' ? held || result.matched : held && result.matched,
+      false,
+    );
+    return { matched, results };
+  });
+  const winner = groups.find((group) => group.matched);
+  const relevant = winner
+    ? winner.results.filter((result) => result.matched)
+    : groups.flatMap((group) => group.results.filter((result) => !result.matched));
+  return { matched: Boolean(winner), traces: relevant.map((result) => result.trace) };
 }
 
 export function evaluateCondition(
@@ -234,8 +328,25 @@ export function evaluateCondition(
           : `${condition.attributeCode} is ${shown}, which is in ${displayValue(condition.value)}.`,
       };
     }
+    case 'gt':
+    case 'gte':
+    case 'lt':
+    case 'lte': {
+      const order = compareValues(actual, condition.value);
+      const operator = condition.operator;
+      const matched = order !== null && (
+        operator === 'gt' ? order > 0 : operator === 'gte' ? order >= 0 : operator === 'lt' ? order < 0 : order <= 0
+      );
+      const needs = `${COMPARISONS[operator]} ${displayValue(condition.value)}`;
+      return {
+        matched,
+        trace: matched
+          ? `${condition.attributeCode} is ${shown}, which ${needs}.`
+          : `${condition.attributeCode} is ${shown}. Rule requires a value that ${needs}.`,
+      };
+    }
     case 'is_null': {
-      const matched = !isPresent(actual);
+      const matched = isBlank(actual);
       return {
         matched,
         trace: matched
@@ -244,7 +355,7 @@ export function evaluateCondition(
       };
     }
     case 'is_not_null': {
-      const matched = isPresent(actual);
+      const matched = !isBlank(actual);
       return {
         matched,
         trace: matched
@@ -300,19 +411,14 @@ function qualifyExperience(
     };
   }
 
-  const results = conditions.map((condition) => evaluateCondition(condition, facts));
-  const logic = experience.rules.logic === 'OR' ? 'OR' : 'AND';
-  const matched = logic === 'OR' ? results.some((result) => result.matched) : results.every((result) => result.matched);
-  const relevant = matched
-    ? (logic === 'OR' ? results.filter((result) => result.matched).slice(0, 1) : results)
-    : results.filter((result) => !result.matched);
+  const { matched, traces } = evaluateRules(experience.rules, facts);
 
   return {
     experienceId: experience.id,
     code: experience.code,
     name: experience.name,
     status: matched ? 'QUALIFIED' : 'NOT_QUALIFIED',
-    ruleTrace: relevant.map((result) => result.trace).join(' '),
+    ruleTrace: traces.join(' '),
   };
 }
 
@@ -557,4 +663,57 @@ function decideComponent(
     return { status: 'QUALIFIED', ruleTrace: `${experience.ruleTrace} Shown on ${page.slotName}.` };
   }
   return { status: 'QUALIFIED', ruleTrace: `Surface baseline. Shown on ${page.slotName}.` };
+}
+
+/** A rule that hands the record to a mounted surface instead of the composed page. */
+export interface CatalogHandoff {
+  id: string;
+  code: string;
+  name: string;
+  targetSurfaceCode: string;
+  priority: number;
+  rules: ApplicabilityRules;
+}
+
+export interface ResolvedHandoff {
+  code: string;
+  name: string;
+  targetSurfaceCode: string;
+  status: 'QUALIFIED' | 'SUPERSEDED' | 'NOT_QUALIFIED';
+  ruleTrace: string;
+}
+
+/**
+ * Which mounted surface, if any, the record opens on. Each handoff qualifies by the same rules as
+ * an experience (a rule with no conditions never qualifies); the lowest priority that qualifies
+ * wins and the others that qualified are superseded. Returns every handoff with its trace, and
+ * the winner, or null when none qualified.
+ */
+export function resolveHandoffs(
+  handoffs: readonly CatalogHandoff[],
+  facts: Record<string, FactValue>,
+): { handoffs: ResolvedHandoff[]; winner: ResolvedHandoff | null } {
+  const traced = [...handoffs].sort(comparePriority).map((handoff) => {
+    const qualified = qualifyExperience({
+      id: handoff.id,
+      code: handoff.code,
+      name: handoff.name,
+      isBaseline: false,
+      priority: handoff.priority,
+      displayOrder: 0,
+      rules: handoff.rules,
+    }, facts);
+    return { handoff, qualified: qualified.status === 'QUALIFIED', trace: qualified.ruleTrace };
+  });
+  const winner = traced.find((entry) => entry.qualified) ?? null;
+  const resolved = traced.map((entry): ResolvedHandoff => ({
+    code: entry.handoff.code,
+    name: entry.handoff.name,
+    targetSurfaceCode: entry.handoff.targetSurfaceCode,
+    status: !entry.qualified ? 'NOT_QUALIFIED' : entry === winner ? 'QUALIFIED' : 'SUPERSEDED',
+    ruleTrace: entry.qualified && entry !== winner
+      ? `${entry.trace} ${winner!.handoff.name} at priority ${winner!.handoff.priority} wins over it.`
+      : entry.trace,
+  }));
+  return { handoffs: resolved, winner: winner ? resolved[traced.indexOf(winner)] : null };
 }

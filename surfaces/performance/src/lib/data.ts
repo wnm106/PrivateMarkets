@@ -44,6 +44,12 @@ export interface WindowResult {
   groups: Group[];
 }
 
+export interface Leg {
+  basis: 'GROSS' | 'NET';
+  id: string;
+  flows: Array<{ date: string; amount: number; kind: 'OPENING' | 'FLOW' | 'CLOSING'; recordId: string | null }>;
+}
+
 export interface Fund {
   id: string;
   code: string;
@@ -69,7 +75,7 @@ export interface Position {
   issuerId: string | null;
   issuerName: string | null;
   sector: string | null;
-  sectorFrom: 'ISSUER' | 'DEAL' | null;
+  sectorFrom: 'ISSUER' | null;
   flows: CashFlow[];
   marks: Array<{ date: string; value: number | null }>;
 }
@@ -118,7 +124,8 @@ export const ATTR = {
   marketValue: 'MARKET_VALUE',
   flowAmount: 'CASHFLOW_INVESTOR_AMOUNT',
   flowDate: 'CASHFLOW_DATE',
-  issuerSector: 'SECTOR',
+  /** A position's industry: its issuer's Moody's industry, the platform's registered classification. */
+  issuerIndustry: 'MOODYS_INDUSTRY_CODE',
   dealSector: 'DEAL_SECTOR',
   vintage: 'FUND_VINTAGE',
   strategy: 'FUND_STRATEGY',
@@ -176,6 +183,29 @@ export async function loadFundIds(host: SurfaceHost): Promise<{ ids: string[]; e
   const r = await host.query<{ funds: { edges: Array<{ node: { id: string } }> } }>(FUNDS, dates(host), 'network-only');
   if (r.error) return { ids: [], error: r.error.message };
   return { ids: (r.data?.funds.edges || []).map((edge) => edge.node.id), error: null };
+}
+
+const LEGS = `query PerformanceCashFlows($fundIds: [ID!]!, $windows: [PerformanceWindowInput!], $ids: [String!], $asOfDate: Date, $knowledgeDate: DateTime) {
+  performanceBook(fundIds: $fundIds, windows: $windows, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    windows { legs(ids: $ids) { basis id flows { date amount kind recordId } } }
+  }
+}`;
+
+/**
+ * The cash flows some positions or accounts put into one window's returns, read when a drill-down
+ * opens. Read at the book's own As Of and Knowledge instant, so they solve to the figure shown.
+ */
+export async function loadLegs(host: SurfaceHost, book: Book, window: WindowResult, fundIds: string[], ids: string[]): Promise<Leg[]> {
+  const r = await host.query<{ performanceBook: { windows: Array<{ legs: Leg[] }> } }>(LEGS, {
+    fundIds,
+    ids,
+    windows: [{ key: window.key, startDate: window.startDate, endDate: window.endDate }],
+    asOfDate: book.asOfDate,
+    knowledgeDate: book.knowledgeDate,
+  }, 'network-only');
+  const legs = r.data?.performanceBook.windows[0]?.legs;
+  if (r.error || !legs) throw new Error(`Could not read the cash flows: ${r.error?.message || 'nothing came back'}.`);
+  return legs;
 }
 
 export async function loadBook(host: SurfaceHost, fundIds: string[], windows?: WindowInput[] | null, filter?: Filter | null): Promise<{ book: Book | null; error: string | null }> {

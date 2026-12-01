@@ -15,6 +15,7 @@ import {
   type RecPosition,
 } from './fund-rec';
 import { summarizeBreaks } from './nav-breaks';
+import { currentStage, recStages, stageOfTab } from './rec-stages';
 import { emptyPack, type PackCapitalAccount } from './nav-pack';
 
 const M = 1e6;
@@ -288,6 +289,110 @@ describe('review items', () => {
   });
 });
 
+describe('income from positions', () => {
+  const book = (id: string, coupon: string, par: number) => ({
+    id, name: id, openingPar: par * M, closingPar: par * M, parFrom: 'BOOK' as const, coupon, adminCoupon: null, nonAccrual: false,
+    security: null, contracts: [], sources: { par: [], coupon: [], adminCoupon: [], security: [], nonAccrual: [] },
+  });
+
+  it('raises an item when the statement income is beyond the tolerance of what the positions should earn', () => {
+    // Three fixed loans earn about $3.0M in the quarter; the statement reports $12.4M of interest.
+    const review = buildReview(input({ income: { positions: [book('A', '12.0% fixed', 40), book('B', '12.0% fixed', 30), book('C', '12.0% fixed', 30)], curves: [] } }));
+    expect(review.income?.expectedCash! / M).toBeCloseTo(3.0, 6);
+    expect(review.income?.reportedCash! / M).toBeCloseTo(12.4, 6);
+    const item = review.items.find((entry) => entry.id === 'income');
+    expect(item).toMatchObject({ tab: 'val', title: 'Interest income from positions' });
+    expect(item!.why).toContain('Ask the administrator for the income by position');
+  });
+
+  it('raises nothing when the positions explain the income, and has no check without positions', () => {
+    const review = buildReview(input({ income: { positions: [book('A', '12.4% fixed', 400)], curves: [] } }));
+    expect(review.income?.cashDifferencePct).toBeCloseTo(0, 6);
+    expect(review.items.find((entry) => entry.id === 'income')).toBeUndefined();
+    expect(buildReview(input()).income).toBeNull();
+  });
+});
+
+describe('positions against the administrator', () => {
+  /** The administrator's schedule: every position at our value, except the ones changed. */
+  const schedule = (change: (id: string, value: number) => number | null = (_id, value) => value) => {
+    const rows = positions().flatMap((position) => {
+      const value = change(position.id, position.marketValue!);
+      return value == null ? [] : [{ id: position.id, name: position.name, value, cost: null }];
+    });
+    return { total: rows.reduce((sum, row) => sum + row.value, 0), count: rows.length, sources: [], positions: rows };
+  };
+
+  it('is a gap, not a break, when no schedule is on file', () => {
+    const review = buildReview(input());
+    expect(review.holdings).toMatchObject({ present: false, bookOnFile: true, rows: [] });
+    expect(review.items.some((item) => item.tab === 'pos')).toBe(false);
+    const step = review.steps.find((item) => item.key === 'positions')!;
+    expect(step).toMatchObject({ state: 'Done', overdue: false });
+    expect(review.readiness.find((item) => item.key === 'schedule')).toMatchObject({ ok: false, required: false });
+  });
+
+  it('ties position by position when the schedule agrees with our book', () => {
+    const review = buildReview(input({ adminSchedule: schedule() }));
+    expect(review.holdings.totals).toMatchObject({ count: positions().length, ties: positions().length, breaks: 0, adminOnly: 0, oursOnly: 0 });
+    expect(review.steps.find((item) => item.key === 'positions')?.state).toBe('Done');
+    expect(review.holdings.rows[0].adminSources[0]).toMatchObject({ code: 'MARKET_VALUE', sourceCode: 'FUND_ADMIN', asOfDate: '2026-09-30' });
+    expect(review.holdings.rows[0].oursSources[0]).toMatchObject({ code: 'MARKET_VALUE', sourceCode: 'INTERNAL' });
+  });
+
+  it('raises a review item for each position that differs or is on one side only, largest first', () => {
+    const review = buildReview(input({ adminSchedule: schedule((id, value) => (id === 'P0' ? value + 0.25 * M : id === 'P1' ? null : value)) }));
+    expect(review.holdings.totals).toMatchObject({ breaks: 1, oursOnly: 1 });
+    expect(review.holdings.rows[0]).toMatchObject({ id: 'P0', result: 'Break' });
+    expect(review.holdings.rows[0].difference! / M).toBeCloseTo(0.25, 6);
+    const item = review.items.find((row) => row.id === 'hold:P0')!;
+    // Adjusting to our book takes the administrator's extra value off NAV.
+    expect(item.effect / M).toBeCloseTo(-0.25, 6);
+    expect(review.items.find((row) => row.id === 'hold:P1')).toMatchObject({ tab: 'pos', admin: 0 });
+    expect(review.steps.find((step) => step.key === 'positions')?.state).toBe('Not started');
+    expect(review.canCertify).toBe(false);
+    expect(summarizeBreaks(review).entries.find((entry) => entry.id === 'hold:P0')).toMatchObject({ kind: 'item', owner: 'Portfolio accountant' });
+  });
+
+  it('does not compare when our own book has no values', () => {
+    const review = buildReview(input({ adminSchedule: schedule(), positions: positions().map((position) => ({ ...position, marketValue: null })) }));
+    expect(review.holdings).toMatchObject({ present: true, bookOnFile: false });
+    expect(review.items.some((item) => item.tab === 'pos')).toBe(false);
+    expect(review.steps.find((item) => item.key === 'positions')).toMatchObject({ overdue: false, detail: 'Our position book is not on file for the period' });
+  });
+});
+
+describe('close stages', () => {
+  it('walks the close in order and starts on the first stage with something to settle', () => {
+    const review = buildReview(input());
+    const stages = recStages(review);
+    expect(stages.map((stage) => stage.key)).toEqual(['inputs', 'nav', 'positions', 'roll', 'cash', 'signoff']);
+    expect(stages.find((stage) => stage.key === 'inputs')?.state).toBe('done');
+    // The fee items are NAV items, the two marks are position items, unexplained drift is roll-forward.
+    expect(stages.find((stage) => stage.key === 'nav')?.state).toBe('open');
+    expect(stages.find((stage) => stage.key === 'positions')?.open).toBe(3);
+    expect(currentStage(stages).key).toBe('nav');
+    expect(stages.find((stage) => stage.key === 'signoff')).toMatchObject({ state: 'open', open: stages.slice(0, -1).reduce((total, stage) => total + stage.open, 0) });
+    expect(stageOfTab('val')).toBe('positions');
+  });
+
+  it('is ready to certify once every item is decided, and waits on the pack when none is loaded', () => {
+    const base = buildReview(input());
+    const decisions = Object.fromEntries(base.items.map((item) => [item.id, { id: null, decision: 'ACCEPT' as const, note: '' }]));
+    const done = recStages(buildReview(input({ dispositions: decisions })));
+    expect(done.slice(0, -1).every((stage) => stage.state === 'done')).toBe(true);
+    expect(done[done.length - 1].state).toBe('ready');
+    const waiting = recStages(buildReview(input({ statement: null, lines: [], positions: [], evidence: { bank: null, lender: null } })));
+    expect(currentStage(waiting).key).toBe('inputs');
+    expect(waiting.every((stage) => stage.state === 'waiting')).toBe(true);
+  });
+
+  it('counts unmatched cash when the cash reconciliation is read', () => {
+    const stages = recStages(buildReview(input()), { tied: false, openFlowCount: 2, openTxnCount: 1 });
+    expect(stages.find((stage) => stage.key === 'cash')).toMatchObject({ state: 'open', open: 3 });
+  });
+});
+
 describe('close health', () => {
   it('waits on the pack when no statement is loaded and calls it late after the due date', () => {
     const review = buildReview(input({ statement: null, lines: [], positions: [], evidence: { bank: null, lender: null } }));
@@ -309,7 +414,7 @@ describe('close health', () => {
 
   it('lists every input the rec needs and shows them present for the sample fund', () => {
     const review = buildReview(input());
-    expect(review.readiness.map((item) => item.key)).toEqual(['statement', 'prior', 'marks', 'roll', 'bank', 'lender', 'notices', 'terms', 'pack']);
+    expect(review.readiness.map((item) => item.key)).toEqual(['statement', 'prior', 'marks', 'roll', 'schedule', 'bank', 'lender', 'notices', 'terms', 'pack']);
     expect(review.readyForRec).toBe(true);
     // A pack the fund does not require is reported, not enforced: the parts a drawdown fund's terms call for are expected.
     const pack = review.readiness.find((item) => item.key === 'pack')!;

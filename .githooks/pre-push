@@ -1,0 +1,17 @@
+#!/bin/sh
+# Performance check before a push that changes database code or the calls the
+# app makes. See docs/PERFORMANCE_TESTS.md. Turn on once per clone with:
+#   git config core.hooksPath .githooks
+# Skip one push with: SKIP_PERF=1 git push
+[ -n "$SKIP_PERF" ] && exit 0
+root="$(git rev-parse --show-toplevel)"
+[ -f "$root/.env" ] || { echo "perf: no .env, skipping the performance check"; exit 0; }
+base="$(git merge-base origin/master HEAD 2>/dev/null)" || exit 0
+if git diff --name-only "$base" HEAD | grep -qE '^(supabase/migrations/|packages/graphql/src/lib/|packages/graphql/src/resolvers/|scripts/perf/)'; then
+  echo "perf: database code changed; running the performance check (SKIP_PERF=1 to skip)"
+  cd "$root" && npm run --silent perf -- --pending || {
+    echo "perf: the check failed. Fix the slowdown, or if it is intended run: npm run perf -- --update"
+    exit 1
+  }
+fi
+exit 0

@@ -15,8 +15,10 @@ db compliance.cleanup_proforma master_entities
 db compliance.descendants_of entity_relationships
 db compliance.evaluate_pre_trade master_entities
 db compliance.evaluate_rule master_entities
+db compliance.evaluate_rules_for_funds master_entities
 db compliance.get_anchor_entities master_entities
 db compliance.group_membership entity_relationships
+db compliance.hop_each entity_relationships
 db compliance.latest_results_as_of master_entities
 db compliance.materialize_proforma_legs master_entities
 db compliance.preview_population master_entities
@@ -38,6 +40,7 @@ db entity_instances.entity_id_for_code master_entities
 db entity_instances.get_intersection_full master_entities
 db entity_instances.guard_entity_delete entity_attribute_values
 db entity_instances.guard_entity_delete entity_relationships
+db entity_instances.record_client_id master_entities
 db entity_instances.revise_relationship entity_relationships
 db entity_instances.sync_intersection_client_id master_entities
 db golden_master.aggregate_batch_slices entity_attribute_values
@@ -133,6 +136,7 @@ db reporting.resolve_entities entity_relationships
 db reporting.resolve_entities master_entities
 db reporting.value_query entity_attribute_values
 db reporting.value_query master_entities
+db tenancy.readable_among master_entities
 db tenancy.relationship_endpoint_ids master_entities
 # From 20261122160000_entity_views.sql, uncommitted when this list was made. Remove if that migration does not land.
 db reporting.view_values entity_attribute_values
@@ -155,7 +159,6 @@ ts packages/graphql/src/lib/attribute-sequence.ts master_entities
 ts packages/graphql/src/lib/cash-rec-store.ts master_entities
 ts packages/graphql/src/lib/deal-hypo.ts entity_attribute_values
 ts packages/graphql/src/lib/deal-performance-store.ts entity_attribute_values
-ts packages/graphql/src/lib/deal-performance-store.ts entity_relationships
 ts packages/graphql/src/lib/entity-search.ts entity_relationships
 ts packages/graphql/src/lib/entity-search.ts master_entities
 ts packages/graphql/src/lib/fund-rec-store.ts master_entities

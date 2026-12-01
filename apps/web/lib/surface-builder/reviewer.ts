@@ -104,7 +104,8 @@ async function reviewWithClaude(call: ReviewCall, model: string): Promise<Review
           max_tokens: call.maxTokens,
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
-          thinking: { type: 'adaptive' },
+          // Summarized so the audit log keeps the thinking. Omitted is the default and sends empty blocks.
+          thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: effort() },
           system: [{ type: 'text', text: call.system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
           messages: [{ role: 'user', content: [...shared, { type: 'text', text: call.ask }] }],

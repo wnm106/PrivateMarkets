@@ -47,6 +47,29 @@ export function formatAttributeDisplay(value: string | null | undefined, meta?: 
   return raw;
 }
 
+/** A value as stored, with the attribute that says how to write it. */
+export interface StoredValue {
+  attributeCode: string;
+  value: string | null;
+}
+
+/**
+ * Orders two values of one column: numbers by amount, dates by day, anything else by
+ * the words on screen, which a formatted number or date would sort wrongly.
+ */
+export function compareAttributeValues(
+  left: { kind: DisplayKind; raw: string | null | undefined; text: string },
+  right: { kind: DisplayKind; raw: string | null | undefined; text: string },
+): number {
+  if (left.kind === right.kind && left.kind === 'date') return String(left.raw ?? '').localeCompare(String(right.raw ?? ''));
+  if (NUMERIC_KINDS.has(left.kind) && NUMERIC_KINDS.has(right.kind)) {
+    const a = left.raw ? parseNumericToken(left.raw) : Number.NaN;
+    const b = right.raw ? parseNumericToken(right.raw) : Number.NaN;
+    if (Number.isFinite(a) && Number.isFinite(b)) return a - b;
+  }
+  return left.text.localeCompare(right.text, undefined, { numeric: true });
+}
+
 export type TableCellAlign = 'left' | 'right' | 'center';
 
 /** Text stays left. Numbers and dates line up on the right. Yes/no values sit in the center. */
@@ -82,6 +105,40 @@ export function editorFieldValue(value: string, meta: AttributeDisplay | null | 
   const raw = inputValueFor(kind, value);
   if (!focused && NUMERIC_KINDS.has(kind)) return formatAttributeDisplay(raw, meta) || raw;
   return raw;
+}
+
+/** Whether a field takes only a number. */
+export function isNumericKind(kind: DisplayKind): boolean {
+  return NUMERIC_KINDS.has(kind);
+}
+
+/**
+ * What a numeric control lets through. Digits, one decimal point and a leading minus only;
+ * grouping commas, currency marks, units and letters belong to the display mask, never to the
+ * value. A pasted "1,234.50" or "$1,234.50" arrives as 1234.50. Decimals stop at the
+ * attribute's precision (currency defaults to 2, an integer takes none).
+ */
+export function sanitizeNumericInput(text: string, kind: DisplayKind, meta?: AttributeDisplay | null): string {
+  if (!NUMERIC_KINDS.has(kind)) return text;
+  const negative = /^\s*[-−(]/.test(text);
+  let cleaned = text.replace(/[^0-9.]/g, '');
+  if (kind === 'integer') cleaned = cleaned.replace(/\..*$/, '');
+  const dot = cleaned.indexOf('.');
+  if (dot >= 0) cleaned = cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, '');
+  const precision = meta?.numericPrecision;
+  const limit = kind === 'integer' ? 0 : precision != null && !Number.isNaN(precision) ? Math.max(0, precision) : kind === 'currency' ? 2 : null;
+  if (limit !== null && dot >= 0) cleaned = cleaned.slice(0, dot + 1 + limit);
+  return negative && cleaned !== '' ? `-${cleaned}` : cleaned;
+}
+
+/** A finished number: no dangling point or sign, no leading zeros beyond one. */
+export function settleNumericInput(text: string): string {
+  if (!/\d/.test(text)) return '';
+  const negative = text.startsWith('-');
+  let body = text.replace(/^-/, '').replace(/\.$/, '');
+  body = body.replace(/^0+(?=\d)/, '');
+  if (body.startsWith('.')) body = `0${body}`;
+  return negative && Number(body) !== 0 ? `-${body}` : body;
 }
 
 export function inputStepFor(kind: DisplayKind): string | undefined {

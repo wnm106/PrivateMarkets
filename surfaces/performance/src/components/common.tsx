@@ -1,7 +1,8 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, type MouseEvent, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import type { SurfaceAttributeTarget, SurfaceCashFlow, SurfaceDerivation, SurfaceHost } from '@tapestrai/surface-sdk';
 
 /** One attribute on one record: what a displayed value points back to. */
 export interface BindTarget {
@@ -10,6 +11,8 @@ export interface BindTarget {
   domainCode: string;
   code: string;
   name: string;
+  /** Valid date to open, when the figure was read at a date other than the page's As Of. */
+  asOfDate?: string;
 }
 
 /** A value that points back to its attribute. Right-click opens its sources. */
@@ -41,79 +44,67 @@ export interface Derivation {
   value?: string;
   /** One or two sentences: what is pooled or divided, at which dates. */
   formula: string;
-  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget }>;
+  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget; how?: () => Derivation }>;
   more?: number;
+  /** Reads every dated amount an IRR is solved from, when the drill-down opens. */
+  load?: (host: SurfaceHost) => Promise<CashFlow[]>;
 }
 
-interface OpenDerivation { how: Derivation; x: number; y: number }
-const DerivationContext = createContext<((how: Derivation, x: number, y: number) => void) | null>(null);
-const POP_WIDTH = 380;
+export interface CashFlow { date: string; amount: number; label: string; sub?: string; bind?: BindTarget; dateBind?: BindTarget }
 
-/** Holds the one "how this is worked out" panel for the surface. */
-export function DerivationLayer({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState<OpenDerivation | null>(null);
-  const ref = useRef<HTMLDivElement | null>(null);
-  const show = useCallback((how: Derivation, x: number, y: number) => setOpen({ how, x, y }), []);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setOpen(null); };
-    const onDown = (event: globalThis.MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(null); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown); };
-  }, [open]);
-  const place = useMemo(() => {
-    if (!open || typeof window === 'undefined') return undefined;
-    const left = Math.max(8, Math.min(open.x, window.innerWidth - POP_WIDTH - 12));
-    const below = open.y < window.innerHeight * 0.55;
-    return below ? { left, top: open.y + 6, maxHeight: window.innerHeight - open.y - 18 } : { left, bottom: window.innerHeight - open.y + 6, maxHeight: open.y - 18 };
-  }, [open]);
-  return (
-    <DerivationContext.Provider value={show}>
-      {children}
-      {open && (
-        <div className="x-pop" role="dialog" aria-label={`How ${open.how.title} is worked out`} ref={ref} style={place}>
-          <div className="x-pophead">
-            <div>
-              <small>How this is worked out</small>
-              <b>{open.how.title}{open.how.value ? <span> {open.how.value}</span> : null}</b>
-            </div>
-            <button className="btn btn-sm" aria-label="Close" onClick={() => setOpen(null)}>Close</button>
-          </div>
-          <p>{open.how.formula}</p>
-          {open.how.rows && open.how.rows.length > 0 && (
-            <table className="x-poprows">
-              <tbody>
-                {open.how.rows.map((row, i) => (
-                  <tr key={`${row.label}-${i}`}>
-                    <td>{row.label}{row.sub ? <small>{row.sub}</small> : null}</td>
-                    <td>{row.bind ? <Bound {...row.bind} value={row.value}>{row.value}</Bound> : row.value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {open.how.more ? <p className="x-popmore">and {open.how.more} more</p> : null}
-          {open.how.rows?.some((row) => row.bind) && <p className="x-popmore">Right-click a figure above for its sources.</p>}
-        </div>
-      )}
-    </DerivationContext.Provider>
-  );
+const target = (bind: BindTarget, value?: string): SurfaceAttributeTarget => ({
+  entityId: bind.entityId,
+  entityName: bind.entityName,
+  domainCode: bind.domainCode,
+  attributeCode: bind.code,
+  attributeName: bind.name,
+  asOfDate: bind.asOfDate,
+  value,
+});
+
+const flowLine = (flow: CashFlow): SurfaceCashFlow => ({
+  date: flow.date,
+  amount: flow.amount,
+  label: flow.label,
+  sub: flow.sub,
+  source: flow.bind ? target(flow.bind) : undefined,
+  dateSource: flow.dateBind ? target(flow.dateBind) : undefined,
+});
+
+/** A derivation as the host's sources panel takes it. */
+function toPanel(d: Derivation, host: SurfaceHost): SurfaceDerivation {
+  const load = d.load;
+  return {
+    title: d.title,
+    value: d.value,
+    formula: d.formula,
+    more: d.more,
+    rows: d.rows?.map((row) => {
+      const how = row.how;
+      return {
+        label: row.label,
+        sub: row.sub,
+        value: row.value,
+        source: row.bind ? target(row.bind, row.value) : undefined,
+        how: !row.bind && how ? () => toPanel(how(), host) : undefined,
+      };
+    }),
+    load: load ? async () => ({ cashFlows: (await load(host)).map(flowLine) }) : undefined,
+  };
 }
 
-/** A figure worked out from other values. Right-click shows how, and the records behind it. */
+/** A figure worked out from other values. Right-click opens how, and the records behind it, in the sources panel. */
 export function Derived({ name, how, children, className }: { name: string; how: () => Derivation; children: ReactNode; className?: string }) {
-  const show = useContext(DerivationContext);
+  const host = useSurfaceHost();
   return (
     <span
       className={`x-derived${className ? ` ${className}` : ''}`}
       title={`${name}: right-click to see how it is worked out`}
       data-derived={name}
       onContextMenu={(event) => {
-        if (!show) return;
         event.preventDefault();
         event.stopPropagation();
-        show(how(), event.clientX, event.clientY);
+        host.inspectDerived(toPanel(how(), host));
       }}
     >
       {children}
@@ -129,8 +120,17 @@ export function RecordLink({ path, children }: { path: string; children: ReactNo
   return <a className="x-rec" href={host.href(path)} onClick={(event) => event.stopPropagation()}>{children}</a>;
 }
 
+export function Spinner() {
+  return <span className="x-spin" aria-hidden="true" />;
+}
+
 export function Loading({ text }: { text: string }) {
-  return <div className="x-empty" role="status">{text}</div>;
+  return <div className="x-empty x-loading" role="status"><Spinner />{text}</div>;
+}
+
+/** A thin bar across the top of the panel while figures are being measured again. */
+export function BusyBar({ on }: { on: boolean }) {
+  return <div className={`x-busybar${on ? ' on' : ''}`} aria-hidden="true" />;
 }
 
 export function ErrorPanel({ message, onRetry }: { message: string; onRetry?: () => void }) {

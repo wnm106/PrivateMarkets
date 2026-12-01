@@ -449,8 +449,11 @@ function unique(ids: readonly string[]): string[] {
   return [...new Set(ids.filter(Boolean))];
 }
 
-/** Entity types explicitly turned off for search. A missing flag stays searchable. */
-function hiddenDomainCodes(domains: readonly SearchDomainRow[]): Set<string> {
+/**
+ * Entity types explicitly turned off for search. A missing flag stays searchable.
+ * The assistant's @ list reads the same rule for fields (attribute-search.ts).
+ */
+export function hiddenDomainCodes(domains: readonly SearchDomainRow[]): Set<string> {
   return new Set(
     domains
       .filter((domain) => domain.enabledForSearch === false)

@@ -17,7 +17,9 @@
 --     FUND_PARENT), each commitment as a POSITION on a SECURITY, and the pipeline as DEAL,
 --     DEAL_TRANCHE and SECURITY
 --   * compliance rules OCIO_*, enrolled per sleeve through rule_thresholds
---   * the OCIO module, which grants the ocio surface and its entity types
+--   * the OCIO module, which grants its two surfaces (Client Management, ocio, and Commitment
+--     Pipeline, ocio-pipeline) and their entity types, and is the only
+--     module Harbor Lite starts with; a tenant admin turns anything else on in the app
 -- Global attributes the surface reuses are not changed: FUND_TOTAL_COMMITMENTS,
 -- INCEPTION_DATE, FUND_INVESTMENT_PERIOD_END, FUND_BASE_CURRENCY, FUND_IS_ALLOCATION_ELIGIBLE,
 -- SECURITY_LABEL, SECURITY_ISSUER_NAME, CURRENCY, TRADE_DATE, POSITION_CURRENCY, DEAL_STAGE,
@@ -213,7 +215,15 @@ BEGIN
         ('OCIO_ESG_REVIEW', 'ESG Questionnaire', 'POSITION', 'STRING', 'Compliant or pending (EXC14).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Compliant","Pending","Non-compliant"]'::jsonb, false),
         ('OCIO_STRATEGY_REVIEW', 'Investment Strategy Questionnaire', 'POSITION', 'STRING', 'Pass, N/A or pending.', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Pass","N/A","Pending","Fail"]'::jsonb, false),
         ('OCIO_ALLOCATION_AMOUNT', 'Proposed Allocation', 'DEAL_FUNDING_PLAN', 'CURRENCY', 'Dollars of the deal the sleeve is proposed to take.', 'OCIO allocation', 1, true, NULL, NULL, NULL, '[]'::jsonb, false),
-        ('OCIO_SHARING_RATIO', 'Sharing Ratio', 'DEAL_FUNDING_PLAN', 'PERCENTAGE', 'The sleeve''s share of the deal when the plan was staged, in percent points.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false);
+        ('OCIO_SHARING_RATIO', 'Sharing Ratio', 'DEAL_FUNDING_PLAN', 'PERCENTAGE', 'The sleeve''s share of the deal when the plan was staged, in percent points.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false),
+        -- The same three attestations, taken for one sleeve and one deal before the commitment is booked.
+        -- The booked position carries them as OCIO_CONTRACTUAL_REVIEW, OCIO_ESG_REVIEW and OCIO_STRATEGY_REVIEW.
+        ('OCIO_PLAN_CONTRACTUAL_REVIEW', 'Contractual Restriction Review', 'DEAL_FUNDING_PLAN', 'STRING', 'Cleared, pending or restricted for this sleeve and deal (TRM10).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Cleared","Pending","Restricted"]'::jsonb, false),
+        ('OCIO_PLAN_ESG_REVIEW', 'ESG Questionnaire', 'DEAL_FUNDING_PLAN', 'STRING', 'Compliant, pending or non-compliant for this sleeve and deal (EXC14).', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Compliant","Pending","Non-compliant"]'::jsonb, false),
+        ('OCIO_PLAN_STRATEGY_REVIEW', 'Investment Strategy Questionnaire', 'DEAL_FUNDING_PLAN', 'STRING', 'Pass, N/A, pending or fail for this sleeve and deal.', 'OCIO attestations', 2, true, NULL, NULL, NULL, '["Pass","N/A","Pending","Fail"]'::jsonb, false),
+        -- A committed plan is a trade against the sleeve's position in the investment (one per sleeve and security).
+        ('OCIO_TRADE_DIRECTION', 'Trade Direction', 'DEAL_FUNDING_PLAN', 'STRING', 'Buy (opens the position), increase, decrease, or sale (closes it). Set when the plan is committed.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '["Buy","Increase","Decrease","Sale"]'::jsonb, false),
+        ('OCIO_PLAN_TRADE_DATE', 'Trade Date', 'DEAL_FUNDING_PLAN', 'DATE', 'The date the plan was committed: the position changes from this date.', 'OCIO allocation', 1, false, NULL, NULL, NULL, '[]'::jsonb, false);
     INSERT INTO metadata_register.attribute_register (
         attribute_code, attribute_name, data_type, description, domain_code, client_id,
         display_section, display_group, is_editable, is_visible, is_required, is_multi_valued, is_derived,
@@ -231,6 +241,13 @@ BEGIN
         reference_list_code = EXCLUDED.reference_list_code, reference_list_level = EXCLUDED.reference_list_level,
         controlling_attribute_code = EXCLUDED.controlling_attribute_code, list_values = EXCLUDED.list_values,
         is_time_varying = EXCLUDED.is_time_varying, updated_at = now();
+    -- The commitment is the amount of a buy: a pro forma or capacity probe writes
+    -- its par here, so the guidelines that sum commitments see the buy
+    -- (compliance.materialize_proforma_legs reads metadata.proforma_amount).
+    UPDATE metadata_register.attribute_register
+    SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"proforma_amount": true}'::jsonb, updated_at = now()
+    WHERE attribute_code = 'OCIO_COMMITMENT_AMOUNT' AND client_id = v_client
+      AND (metadata->>'proforma_amount') IS DISTINCT FROM 'true';
 
     -- ---------- security template: Fund ----------
     -- Harbor Lite's layout for a fund interest. A security uses it when its asset
@@ -320,12 +337,14 @@ BEGIN
     JOIN metadata_register.domain_templates dt ON dt.template_code = 'OCIO_TARGET_STANDARD'
     ON CONFLICT (template_id, attribute_id) DO UPDATE SET is_required = EXCLUDED.is_required, display_order = EXCLUDED.display_order;
     INSERT INTO metadata_register.relationship_types (
-        relationship_code, relationship_name, parent_domain_code, child_domain_code, description, cardinality, is_required, client_id)
-    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client)
+        relationship_code, relationship_name, parent_domain_code, child_domain_code, description, cardinality, is_required, client_id, coverage_from_side)
+    VALUES ('OCIO_TARGET_FUND', 'Target of fund', 'OCIO_TARGET', 'FUND', 'The client program or mandate sleeve the target belongs to.', 'MANY_TO_ONE', TRUE, v_client, 'CHILD'),
+           ('FUNDING_POSITION', 'Trade on position', 'DEAL_FUNDING_PLAN', 'POSITION', 'The position a committed funding plan changed: the trade it became.', 'MANY_TO_ONE', FALSE, v_client, 'CHILD')
     ON CONFLICT (relationship_code) DO UPDATE SET
         relationship_name = EXCLUDED.relationship_name, parent_domain_code = EXCLUDED.parent_domain_code,
         child_domain_code = EXCLUDED.child_domain_code, description = EXCLUDED.description,
-        cardinality = EXCLUDED.cardinality, is_required = EXCLUDED.is_required, client_id = EXCLUDED.client_id;
+        cardinality = EXCLUDED.cardinality, is_required = EXCLUDED.is_required, client_id = EXCLUDED.client_id,
+        coverage_from_side = EXCLUDED.coverage_from_side;
 
     -- ---------- records ----------
     CREATE TEMP TABLE t_ent (entity_code text, domain_code text, template_code text, entity_name text, description text) ON COMMIT DROP;
@@ -4089,11 +4108,11 @@ BEGIN
       AND eav.source_id = v_src;
 
     INSERT INTO golden_master.entity_attribute_values (
-        entity_id, attribute_id, source_id, golden_value,
+        entity_id, client_id, attribute_id, source_id, golden_value,
         golden_value_numeric, golden_value_date, golden_value_boolean, golden_value_jsonb,
         valid_from, valid_to, precedence_rank, metadata
     )
-    SELECT me.id, ar.id, v_src, v.val,
+    SELECT me.id, me.client_id, ar.id, v_src, v.val,
            CASE WHEN ar.data_type IN ('NUMBER', 'CURRENCY', 'PERCENTAGE', 'INTEGER', 'DECIMAL') AND v.val ~ '^-?[0-9]+(\.[0-9]+)?$' THEN v.val::numeric END,
            CASE WHEN ar.data_type = 'DATE' AND v.val ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN v.val::date END,
            CASE WHEN ar.data_type = 'BOOLEAN' THEN v.val::boolean END,
@@ -4519,33 +4538,20 @@ BEGIN
 
     -- ---------- module: the surface and the entity types it reads ----------
     INSERT INTO tenancy.module_catalog (module_code, module_name, description, display_order, domain_codes, surface_codes, workflow_codes, tool_hrefs)
-    VALUES ('ocio', 'OCIO mandate targets', 'Targets, pacing, compliance and deal allocation across client programs and mandate sleeves.', 90,
-            ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'], ARRAY['ocio'], ARRAY[]::text[], ARRAY['/s/ocio'])
+    VALUES ('ocio', 'OCIO client management and pipeline', 'Client Management (targets, pacing, commitments and compliance for each client program and mandate sleeve) and Commitment Pipeline (deal allocation across sleeves).', 90,
+            ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'], ARRAY['ocio', 'ocio-pipeline'], ARRAY[]::text[], ARRAY['/s/ocio', '/s/ocio-pipeline'])
     ON CONFLICT (module_code) DO UPDATE SET module_name = EXCLUDED.module_name, description = EXCLUDED.description,
         domain_codes = EXCLUDED.domain_codes, surface_codes = EXCLUDED.surface_codes, tool_hrefs = EXCLUDED.tool_hrefs;
 
-    INSERT INTO tenancy.client_modules (client_id, module_code) VALUES (v_client, 'ocio') ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code)
-    SELECT v_client, 'domain', unnest(ARRAY['FUND', 'POSITION', 'ISSUER', 'SECURITY', 'DEAL', 'DEAL_TRANCHE', 'DEAL_FUNDING_PLAN', 'OCIO_TARGET'])
-    ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code) VALUES (v_client, 'surface', 'ocio'), (v_client, 'tool', '/s/ocio')
-    ON CONFLICT DO NOTHING;
-
-    -- Harbor Lite works across the whole catalog, not only the OCIO screen: the system's
-    -- securities, market data and deal entity types are turned on with everything in them, so
-    -- no granted type is left without the type above it (Security under Issuer).
-    INSERT INTO tenancy.client_modules (client_id, module_code)
-    SELECT v_client, m.module_code FROM tenancy.module_catalog m WHERE m.module_code IN ('securities', 'market_data', 'deals')
-    ON CONFLICT DO NOTHING;
-    INSERT INTO tenancy.client_module_grants (client_id, kind, code)
-    SELECT v_client, g.kind, g.code
-    FROM tenancy.module_catalog m
-    CROSS JOIN LATERAL (
-        SELECT 'domain' AS kind, unnest(m.domain_codes) AS code
-        UNION ALL SELECT 'surface', unnest(m.surface_codes)
-        UNION ALL SELECT 'workflow', unnest(m.workflow_codes)
-        UNION ALL SELECT 'tool', unnest(m.tool_hrefs)
-    ) g
-    WHERE m.module_code IN ('securities', 'market_data', 'deals')
-    ON CONFLICT DO NOTHING;
+    -- Harbor Lite starts with the OCIO screen and nothing else: curated, with the ocio module
+    -- as its only module. Every Harbor Lite record is one of the module's entity types (Issuer
+    -- is there as the required parent of a Security), so no record is hidden. That is set only
+    -- the first time. Afterwards a tenant admin manages what Harbor Lite has on Admin, Clients,
+    -- Users & Roles (modules on Clients, single items on Features & Entities), and a rerun
+    -- keeps those choices; it only refreshes the grants from them.
+    IF NOT EXISTS (SELECT 1 FROM tenancy.client_modules WHERE client_id = v_client) THEN
+        UPDATE tenancy.clients SET curated_modules = TRUE WHERE id = v_client;
+        INSERT INTO tenancy.client_modules (client_id, module_code) VALUES (v_client, 'ocio') ON CONFLICT DO NOTHING;
+    END IF;
+    PERFORM tenancy.rebuild_client_grants(v_client);
 END $$;

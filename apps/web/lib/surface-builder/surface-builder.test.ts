@@ -372,7 +372,7 @@ describe('hardened handoff', () => {
 
   it('gives each standard its rule, how to meet it here, and what to measure', () => {
     for (const standard of SURFACE_STANDARDS) assert.ok(standard.accept.length > 0, standard.id);
-    for (const id of ['legibility', 'one-stylesheet', 'view-fidelity', 'measured-done']) assert.ok(SURFACE_STANDARDS.some((standard) => standard.id === id), id);
+    for (const id of ['legibility', 'one-stylesheet', 'view-fidelity', 'measured-done', 'fetch-what-you-show']) assert.ok(SURFACE_STANDARDS.some((standard) => standard.id === id), id);
     const rightClick = SURFACE_STANDARDS.find((standard) => standard.id === 'right-click-inspect')!;
     assert.match(standardHowTo(rightClick, 'sdk-surface'), /host\.inspectAttribute/);
     assert.match(standardHowTo(rightClick, 'record-tab'), /InspectValue with attrBind/);
@@ -415,7 +415,7 @@ describe('hardened handoff', () => {
   it('ships an acceptance script that parses', () => {
     const script = acceptanceScript({ root: '.ocio', minBound: { Strategy: 46 } });
     assert.doesNotThrow(() => new Function(`return function () { return ${script.replace(/^\/\/.*$/gm, '').trim().replace(/;$/, '')}; }`));
-    for (const check of ['The tab shows data', 'answers right-click', 'clipped in an input', 'No text cut off', 'below 12px', 'row of empty boxes', 'keep their header', 'defined once', 'sideways']) assert.ok(script.includes(check), check);
+    for (const check of ['The tab shows data', 'answers right-click', 'clipped in an input', 'No text cut off', 'below 12px', 'row of empty boxes', 'keep their header', 'defined once', 'sideways', 'response over 500 KB', 'call over 3 seconds']) assert.ok(script.includes(check), check);
   });
 });
 

@@ -38,9 +38,65 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 2. Apply it: `npx supabase db push` once nothing else is pending, or `npx supabase db query --linked -f <file>` followed by `npx supabase migration repair --status applied <version>`.
 3. A request through `db query --linked` is cut off after about two minutes. A migration that does more than that, such as solving a formula for every record, has to be split, or run over a direct connection with `psql`.
 
+**Not applied:** `20261202120000_fund_income_tolerance` adds the fund setting `FUND_INCOME_TOLERANCE_PCT` (metadata only). Without it the income check runs with its 5% default; only setting a fund's own tolerance needs it.
+
+## Run on 2026-12-01: supabase/seed/nav_pack_document_template.sql
+
+Dry-run in a transaction that rolled back, then run over a direct connection. It published the shared NAV statement document template, version 1 (16 sections for the parts of the NAV pack, 7 topics). Minutes later its five statement and schedule sections were made top-level in place (they had been nested under a "Financial statements" heading packs do not print), its search routes were cleared to be rebuilt, and the seed file was changed to match; no other document had used it. The Halyard Senior Credit Fund II Q2 and Q3 2026 packs and the T. Rowe Price OHA Select 10-Q were then kept as NAV statements of their funds and read again, so each is tagged by part. The NAV reconciliation was republished for BILL_MCMahON as version 3, with the "Keep the report for search" step.
+
+## Applied on 2026-12-01: 20261202110000_match_rule_auto_score
+
+Dry-run in a transaction that rolled back, then applied over a direct connection in one transaction together with the match-rule block of `supabase/seed/001_seed_data.sql`, and recorded with `migration repair`. Renumbered from `20261201230000` so it comes after the version above. It adds `auto_score` and `domain_codes` to `metadata_register.match_rules` and grants the service role read access to the rules and their clauses, which the file loader had been refused. The seed gave `LEGAL_ENTITY`, the only rule, the types FUND, ISSUER and INVESTOR; its auto score is left blank (97). Afterwards the loader read the rule with its five clauses, and a check of Halyard Senior Credit Fund II's positions matched an exact name and suggested a close one (95%). See [MATCHING.md](MATCHING.md).
+
+## Applied on 2026-12-01: 20261202100000_nav_chart_gains_heading
+
+Dry-run in a transaction that rolled back, applied with `db query --linked -f`, checked, and recorded with `migration repair`. It replaces the match rules of three NAV chart lines (`NAV_OP_REALIZED`, `NAV_OP_REALIZED_OTHER`, `NAV_OP_UNREALIZED`) so that, under the usual "Net realized and unrealized gain (loss)" heading, unrealized gains no longer load as realized. It changes no record.
+
+**Older and not applied:** `20261201220000_compliance_certificate_document_type` is on this branch but not on the hosted project. Its version is now earlier than the latest recorded one, so a plain `db push` passes over it. Apply it by hand (`db query --linked -f`, then `migration repair --status applied`), or push with `--include-all`.
+
+## Applied on 2026-11-30: 20261201130000_grid_summaries
+
+Applied over a direct connection (`pg` with `.env` `DATABASE_URL`) in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before it ran, the script checked that `reporting.grid` was still the definition the migration was built from. It replaces only that function, adding summary views (group by, totals, orderings, key filters), and keeps the population filter. Afterwards `scripts/db-tests/view-summaries.ts` and `npm run perf` passed. A later change to `reporting.grid` starts from this version.
+
+## Applied on 2026-11-30
+
+`20261201120000_dq_rules_follow_entity_types` was applied over a direct connection (`pg` with `.env` `DATABASE_URL`; the Management API was returning 502s) in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before it ran, the script checked that `rule_applies_to_client`, `rule_visible_to_caller`, `dq_rules_for_client` and `dq_rule_save` were the definitions the rolled-back dry runs had used. It only replaces functions and adds `tenancy.client_domain_on`. Afterwards Harbor Lite (curated) listed 91 rules on its six types with rules, down from 179 on 36, and Bill McMahon (full catalog) still listed 179. It was applied ahead of `20261130120000_restricted_attributes`, `20261201090000_review_item_choices` and `20261201110000_buy_amount_attributes`, which are still pending. None of them redefines a function this one changes, so applying them later keeps it.
+
+## Applied on 2026-11-29
+
+`20261129180000_dq_dashboard_receipts_join` was applied over a direct connection in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations`. A rolled-back run first returned the same dashboard result as the old definition for four scopes. It edits `public.data_quality_dashboard` in place, so a later redefinition has to keep the `golden_master.value_receipts` join.
+
+`VACUUM (FULL, ANALYZE) entity_instances.master_entities` was then run, in under a second. A large delete had left 5,149 rows in 3,106 pages (314 afterwards; indexes 4,863 to 406), which made `npm run perf` fail on the sidebar counts. Autovacuum does not give that space back, so after another mass delete compare the table's pages with its rows. It locks the table while it runs, and the lock timeout has to be set on a session connection (the pooler's port 5432, not 6543).
+
+`20261129140000_clo_diversity_term` and `supabase/seed/clo_diversity_rule.sql` were applied together through the Management API, in one transaction, and the migration was recorded in `supabase_migrations.schema_migrations`. A rolled-back dry run against the live definitions came first. The migration was first numbered `20261127130000`, but the hosted history already had `20261127130000_certified_populations`, so it was renumbered past every applied version before it ran.
+
+The migration patches `compliance.eval_clo_term` in place: it inserts the DIVERSITY kind ahead of the function's final unknown-kind error, so the live definition (which carries unmerged work, see below) keeps every other branch. Every function it calls was checked against the hosted signatures first.
+
+The seed created the rule `CLO_DIVERSITY` and enrolled the five CLO funds already scored on CLO WARF. Afterwards, the engine scored Granite Peak 32.41 (minimum 30), Harborview 31.16 (minimum 32, breach), Lakeshore 33.14, Summit Ridge 33.17 and the rule-library sample 30.62 (minimum 55, breach). A pro forma buy of a Utilities loan cured Harborview (32.15), and the breakdown summed to the engine's score. No pro forma records were left behind.
+
+The hosted history still holds migrations from `20261124140000` to `20261129130000` that are not in this repository, apart from `20261128050000`.
+
 ## Applied on 2026-11-28
 
 `20261128050000_dq_blank_shortcut_again` was applied through `db query --linked` after a dry run in a transaction that was rolled back, and recorded in `supabase_migrations.schema_migrations` with its SQL. `migration repair` could not record it, because the file was on a branch the linked checkout did not have. Before it ran, two hosted functions still treated a rule written "ATTRIBUTE IS NULL OR ..." as passing a blank: `public.data_quality_dashboard` and `public.load_batch_quality`. Both now ask `data_quality.rule_passes_when_blank`, and signed-in users can still run them. `npm run perf -- --apply` showed no case changing by more than 0.1% of its baseline.
+
+## Applied on 2026-11-27
+
+`20261127120000_blank_fund_row_reads_limit_line` was applied through the Management API after a dry run in a transaction that was rolled back, and recorded in `supabase_migrations.schema_migrations`. The live `compliance.resolve_threshold` was first compared with the `20261121120000` definition the migration starts from, and the two matched: none of the migrations applied here since 2026-11-24 had changed it. Before the change, no enrolled row on the hosted project was blank on a rule with a limit line, so no existing result changed.
+
+`supabase/seed/clo_book.sql` was then run, after a rolled-back dry run that scored Harborview CLO 2021-2 through the engine. The first dry run failed and wrote nothing: `CLO_CONC_CCC` has four active versions here, and the enrollment insert made one row per version. The seed now enrolls each rule from its version in force. The run created 457 `CLOB-*` records with their values and links, and 140 enrollment rows: the five CLO funds of the client that owns `CLOS-FUND`, in every CLO rule, plus each fund's rank-2 industry row. It also added `clo` and the three CLO record types to the Funds module. Afterwards every one of the five CLOs scored on every CLO rule, with no NO_DATA lines.
+
+`20261127230000_surface_handoffs` was applied with `db query --linked -f`, after a rolled-back dry run, and recorded with `migration repair` once the table and its two row-security policies were confirmed. It only adds `public.surface_handoffs`, so no existing result changes. `supabase/seed/clo_handoff.sql` was then run: one handoff, `CLO` → `clo`, on the platform `FUND_SURFACE` (no client has its own copy). From then on a fund with a `FUND_CLO_TRANSACTION` link opens on the CLO surface.
+
+Note: the hosted history holds 35 migrations from `20261124140000_client_catalog_tree` to `20261127100000_score_rules_once_over_funds` that are not in this repository's master or in any branch on GitHub. Bring them into the repository before the next `db push`.
+
+## Applied on 2026-11-25
+
+`20261125200000_coverage_through_links` was applied through `db query --linked` and recorded as applied, after dry runs in transactions that were not committed. Each dry run included `scripts/db-tests/coverage-walk.sql`. It was first written as `20261125180000`, which `20261125180000_consensus_resolutions` already used, and was renamed before it was recorded. It adds `relationship_types.coverage_from_side` and sets it for all 77 relationship types on the hosted project. A parent covers its children: an issuer covers its securities, and a security and a fund each cover their positions. It makes `ops.responsibility_lineage` walk by that setting, in either direction and from many records at once. It adds upstream records (the parents of covered records) to `ops.in_universe`, and adds `public.universe_records`. The one fund responsibility on the hosted project now covers 5 funds and 1,638 positions; before, it covered nothing under the fund. Four types with no links are left unset: `BENEFICIAL_OWNER`, `COUNTERPARTY`, `ENTITY_FACILITY`, `PARENT_ENTITY`.
+
+`20261125210000_fund_structure_attribute` was dry-run in a transaction that did not commit, applied in one transaction through `db query --linked`, checked, and recorded with `migration repair`. It adds the `FUND_STRUCTURE` list (Public BDC, Closed-end, Open-end), registers the `FUND_STRUCTURE` field on funds as a dropdown, and assigns it beside Fund Type on `FUND_STANDARD`. It changes no record. The fund overview's Capital accounts and Shareholder filings tabs read it; the page used to guess the structure from the fund's name. `20261031190000_fluid_surface_fund_records` is no longer needed for this field. It is still not applied, and applying it would add its two sample funds and `LISTING_STATUS` and `ACCOUNTING_BASIS`.
+
+`supabase/seed/fund_structure.sql` was run after it. It records the structure of 15 Halyard sample funds (2 public BDCs, 13 closed-end), skips any fund that already has one, and can be run again. Every other fund has none, so its overview shows neither tab until someone sets it.
 
 ## Applied on 2026-11-24
 
@@ -235,3 +291,57 @@ A dry run on the hosted project on 2026-11-24 applied both migrations in one tra
 It was applied the same way, straight after the first. Afterwards a signed-in member read the same 90 shared aliases as before (10 for entity types, 10 for record names, 70 for fields), with no client alias stored, and the import screen's catalog returned the same 2,344 targets through the new reader.
 
 This one has no order to keep with the app. The app reads the words through one loader that falls back to the three tables when the function is missing, so it works before and after.
+
+## Applied on 2026-11-25: 20261124140000_client_catalog_tree
+
+A client's catalog managed as a tree, an entity type turned off for one client, and a client's own name for a field ([ALIASES.md](ALIASES.md), "Per client"). It adds `client_domain_settings.is_hidden` and `client_attribute_settings.display_name`, replaces the views `public.domain_types` and `public.attribute_register` and the functions `get_attributes_with_aggregation`, `alias_words` and `reporting.field_meta`, and adds `public.client_catalog_tree` and the `public.client_set_*` functions that change one named client. No record changes. It goes after `20261124130000_client_aliases`.
+
+A dry run on the hosted project on 2026-11-24, in a transaction that rolled back, applied it and checked it as a member of one client, as staff simulating a client, and as the service role. The whole tree for a client was 27 KB and one entity type with its fields 13 KB. A grid column heading costs about one millisecond more per column, for the lookup of the client's field name.
+
+A second rolled-back dry run on 2026-11-25 matched the first. The first apply that day failed to connect ("password authentication failed for user cli_login_postgres") while `migration repair` still recorded the version, so the history said applied before anything ran. It was applied again in one transaction and checked: the new columns and functions exist, and a signed-in member read 59 active entity types and 1,157 visible fields, as before, with no client setting stored. After an apply, check that its objects exist; a recorded version does not prove it ran.
+
+Since it was applied, `attribute_name` and `is_active` cannot be written through the public views either. An app built before this change creates attributes through `public.attribute_register` (the entity type page, statement templates and the assistant's create-attribute tool), so creating an attribute fails in that build until the app from this change is deployed. The app from this change writes the catalog tables.
+
+## Applied on 2026-11-25: 20261125120000_client_member_directory_text
+
+`tenancy.client_member_directory`, which the Members & Roles tab on Admin, Clients, Users & Roles reads, had failed with "structure of query does not match function result type" (42804) on every call since `00028_tenancy_functions`: it returns `display_name` as `TEXT`, and `tenancy.profiles.display_name` has been `VARCHAR(255)` since `00026_tenancy_core`. The migration recreates it from the live definition with one change, `p.display_name::TEXT`, and states its grants again (`authenticated` and `service_role`). No other function returns that column into a text result; `tenancy.entity_access_rows` reads it into jsonb, which is fine. No record changes. Tested by `supabase/tests/22_client_member_directory.sql`.
+
+A dry run on the hosted project, in a transaction that rolled back, showed the 42804 before the change and, after it, a signed-in client admin listing their client's 2 members with email and name and refused another client's (42501). It was then applied in one transaction through `db query --linked`, checked (the live body has the cast; a signed-in client admin reads 2 of 2 members, each with an email and a name), and only then recorded with `migration repair`.
+
+## Applied on 2026-11-26
+
+`20261126130000_my_records_and_person_filter` was applied with `db query --linked` and recorded. It adds `p_mine` to `data_quality_dashboard`, `stale_attributes` and `dq_availability_detail`, adds `p_user_id` to `responsibilities_list`, and moves the nearest-assignment rule into `ops.responsibility_nearest`.
+
+## Seed applied on 2026-11-27: security_bond_template
+
+`supabase/seed/security_bond_template.sql` was applied with `db query --linked`. It writes rows for every client, none for one client: the value `Bond` on the global `ASSET_CLASS` list, and the security template `SECURITY_BOND` ("Bond"), based on `SECURITY_STANDARD`, which a security qualifies for when its Asset Class is Bond (qualification priority 60). It has five sections (Identification, Coupon and maturity, Call and put, Pricing, Yield and risk) and 37 fields. Price has the template sequence Bloomberg, then WSO; every other field keeps the attribute or data-source sequence. A rerun moves any Standard security whose Asset Class is Bond to the template and resolves its Price again. No hosted security had Asset Class Bond, so none moved. `scripts/db-tests/bond-price-sequence.ts` (in `npm run test:db`) checked the waterfall before and after the apply.
+
+## Seed applied on 2026-11-30: Harbor Lite sees only OCIO
+
+The module block at the end of `supabase/seed/ocio_harbor_lite.sql` was run on its own with `db query --linked`, after a dry run that raised at the end so nothing was kept. Harbor Lite stays curated, and `ocio` is now its only module: the `funds`, `deals`, `securities` and `market_data` modules came off, and with them the Deal Pipeline, Fund Index and Investors surfaces, the Fund surface, Reconciliation and Workflows tools, four shared workflows and about 60 entity types. Its grants are now exactly the `ocio` module's: the entity types Fund, Position, Issuer, Security, Deal, Deal Tranche, Deal Funding Plan and Allocation Target, the surface `ocio` and the tool `/s/ocio` (73 grants before, 10 after). All 352 Harbor Lite records are of those eight types, so none is hidden. Only grants were deleted; no record or value changed. A full rerun of the seed keeps Harbor Lite to the one module.
+
+## Applied on 2026-11-30: 20261201100000_client_feature_switches
+
+Applied with `db query --linked` after a dry run, signed in as staff, in a transaction that rolled back, then recorded with `migration repair`. It adds `tenancy.client_feature_choices` (one surface, tool, workflow or entity type a tenant admin switched on or off for a curated client), `tenancy.set_client_feature`, `tenancy.client_features` for the switches on Admin, Clients, Users & Roles, Features & Entities, and `tenancy.rebuild_client_grants`, the one place a curated client's grants are worked out: its saved modules' contents, plus items switched on, less items switched off. `set_client_modules` now rebuilds through it, so single choices survive saving modules; going back to the full catalog clears them. It adds the `compliance` module (tool `/admin/compliance`, which the sidebar now hides from a curated client that does not have it) and gave the one curated client, Harbor Lite, Compliance as a choice of its own, so it kept the links it had. Tested by `supabase/tests/23_client_feature_switches.sql`.
+
+Afterwards Data Quality (`/quality`) was switched on for Harbor Lite from the new Tools group; its sidebar then showed Data Quality and both Compliance links, and the Data Quality page loaded. `supabase/seed/ocio_harbor_lite.sql` now sets Harbor Lite to the OCIO module only the first time it runs, and afterwards only refreshes the grants, so a rerun keeps what an admin turned on.
+
+## Seed applied on 2026-11-30: OCIO split into Client Management and Commitment Pipeline
+
+The `ocio` module upsert from `supabase/seed/ocio_harbor_lite.sql` was run on its own with `db query --linked`, after a dry run that raised at the end so nothing was kept, and then `tenancy.rebuild_client_grants` for Harbor Lite. The module is now named OCIO client management and pipeline and carries two surfaces, `ocio` (Client Management, `/s/ocio`) and `ocio-pipeline` (Commitment Pipeline, `/s/ocio-pipeline`), with both tool links. Harbor Lite's surface and tool grants are now `surface:ocio`, `surface:ocio-pipeline`, `tool:/s/ocio`, `tool:/s/ocio-pipeline`, and its own choices `tool:/admin/compliance` and `tool:/quality`. Its entity types did not change. No migration, record or value was involved.
+
+## Applied on 2026-11-30: 20261130180000_record_surfaces
+
+`20261130180000_record_surfaces` was dry-run with `scripts/db-tests/record-surfaces.sql` in a transaction that rolled back, applied in one transaction through `db query --linked`, checked, and recorded with `migration repair`. It adds `public.record_surfaces` (the surface each entity type's records open on, per client), `public.record_surfaces_effective()` and `tenancy.can_manage_record_surfaces()`. The table was empty after the apply, so every record still opened on its own page. At that time `20261130120000_restricted_attributes`, from another branch, was not recorded as applied: it has the earlier version, so `db push` would need `--include-all` for it.
+
+## Applied on 2026-11-30: restricted attributes, review choices, buy amounts, same-type merges, experience writes
+
+`20261130120000_restricted_attributes`, `20261201090000_review_item_choices`, `20261201110000_buy_amount_attributes`, `20261201140000_merge_same_type_only` and `20261201150000_record_experiences_client_writes` were applied over a direct connection (`pg` with `.env` `DATABASE_URL`), each in its own transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before the apply, all five ran in order in one rolled-back transaction, followed by `scripts/db-tests/restricted-values.sql` and `experience-client-scope.sql`, which passed; the functions they replace matched the hosted definitions apart from the intended changes.
+
+Two fixes came first. The restricted-value policy compared `attribute_id` with a subquery that returned an array, which fails (`uuid <> uuid[]`); the subquery is now cast to `uuid[]`. The record experiences migration shared version `20261129120000` with `registered_industry_values`, so it was renumbered to `20261201150000`.
+
+`ANALYZE metadata_register.attribute_register` was run after the apply. For a few minutes `npm run perf` showed extra reads (the hidden-attribute list scanned the whole table, and `period_returns` rose about sevenfold); later runs passed on every case.
+
+`supabase/seed/forecast_quarters_as_plans.sql` turns a borrower's forecast quarters that were stored as reported quarters into plans. A statement linked as reported (`STATEMENT_ISSUER`) whose period end is after the day that link was recorded cannot be a report, so it becomes a plan of the borrower (`STATEMENT_PLAN_ISSUER`, `STATEMENT_PLAN_BASIS = FORECAST`). The borrower statements seed had stored each of the 12 Halyard sample borrowers' quarters from December 2026 to September 2027 that way, 48 statements in all; Cormorant Supply's 3Q26 workbook forecast matches its four figure for figure.
+
+It was run on hosted on 2026-12-01 over a direct connection, after rolled-back dry runs: first for Cormorant Supply's four statements alone (a seed since folded into this one), then for the other 44. The reported links were ended and the plan links and basis started at 2026-12-01 00:00 UTC, so a knowledge date before then still reads the statements as they were. Nothing was deleted. Every borrower now has reported quarters through 2026-09-30 and four forecast quarters. A second run changes nothing.

@@ -45,12 +45,21 @@ export interface ProposalItem {
   dependsOn?: string[];
   /** The data quality checks this change is meant to clear, by rule code. */
   fixes?: string[];
+  /** When the change is one of many made by one decision about a group of records: the group and that decision. */
+  group?: { key: string; label: string; size: number };
 }
 
 export interface Proposal {
   items: ProposalItem[];
   /** What the agent asked the reviewer to look at beside the changes. See workflow-views.ts. */
   views?: ProposalView[];
+  /** The named agent the proposal came from. */
+  agent?: { code: string; name: string };
+  /**
+   * When the agent holds an autonomy grant: by change id, whether the grant
+   * covers the change and why. Decided by workflow_worker_review_autonomy.
+   */
+  autonomy?: Record<string, { eligible: boolean; reason: string }>;
 }
 
 function text(value: unknown, fallback = ''): string {
@@ -72,12 +81,16 @@ function actionFor(tool: string, given: unknown): ProposalAction {
 /**
  * Cleans what an agent sent into proposal items. Items without a tool are
  * dropped: a change nobody can run is not a proposal. `existing` are the items
- * already proposed in this step, so ids stay unique.
+ * already proposed in this step, so ids stay unique: the caller must not number
+ * two calls against the same list. A change renamed because its id was taken
+ * keeps the changes in its own call that depend on it.
  */
 export function normalizeItems(raw: unknown, existing: ProposalItem[] = []): ProposalItem[] {
   const list = Array.isArray(raw) ? raw : [];
   const used = new Set(existing.map((item) => item.id));
   const items: ProposalItem[] = [];
+  /** The id each change in this call asked for, and the one it got. */
+  const named = new Map<string, string>();
   for (const entry of list) {
     const row = record(entry);
     const tool = text(row.tool);
@@ -98,9 +111,11 @@ export function normalizeItems(raw: unknown, existing: ProposalItem[] = []): Pro
         ...(field.suggested !== undefined && field.suggested !== null ? { suggested: field.suggested } : {}),
         origin: 'AGENT' as const,
       }));
-    let id = text(row.id) || `c${existing.length + items.length + 1}`;
+    const asked = text(row.id);
+    let id = asked || `c${existing.length + items.length + 1}`;
     while (used.has(id)) id = `${id}-${used.size}`;
     used.add(id);
+    if (asked && !named.has(asked)) named.set(asked, id);
     items.push({
       id,
       action: actionFor(tool, row.action),
@@ -118,13 +133,44 @@ export function normalizeItems(raw: unknown, existing: ProposalItem[] = []): Pro
       // A change to a list every client shares always gets a close look.
       needsReview: row.needsReview === true || confidence === 'LOW' || tool === LIST_VALUE_TOOL || missing.some((field) => field.required),
       ...(Array.isArray(row.fixes) && row.fixes.length > 0 ? { fixes: [...new Set(row.fixes.map((code) => text(code)).filter(Boolean))] } : {}),
-      ...(Array.isArray(row.dependsOn) && row.dependsOn.length > 0 ? { dependsOn: row.dependsOn.map((dep) => text(dep)).filter((dep) => dep && dep !== id) } : {}),
+      ...(Array.isArray(row.dependsOn) && row.dependsOn.length > 0 ? { dependsOn: row.dependsOn.map((dep) => text(dep)).filter(Boolean) } : {}),
       rationale: text(row.rationale),
       evidence: (Array.isArray(row.evidence) ? row.evidence : []).map((line) => text(line)).filter(Boolean),
       missing,
+      ...(record(row.group).key ? { group: { key: text(record(row.group).key), label: text(record(row.group).label) || text(record(row.group).key), size: Number(record(row.group).size) || 0 } } : {}),
     });
   }
-  return items;
+  // Read once every change has its id: one may depend on a change listed after it.
+  return items.map((item) => (item.dependsOn ? { ...item, dependsOn: item.dependsOn.map((dep) => named.get(dep) ?? dep).filter((dep) => dep !== item.id) } : item));
+}
+
+/**
+ * What a person is told about a review whose changes share ids. A choice is kept
+ * by change id, so one of them cannot be decided without the others.
+ */
+export const SHARED_ID_PROBLEM =
+  'Some changes in this review share an id, so choosing one would choose the others and only one of them would be made. It cannot be approved: reject it on the run page, then run it again.';
+
+/** Whether two changes of a proposal carry the same id. */
+export function hasSharedIds(items: ReadonlyArray<{ id?: unknown }>): boolean {
+  const ids = items.map((item) => item.id).filter((id) => id !== undefined && id !== null);
+  return new Set(ids.map(String)).size < ids.length;
+}
+
+/**
+ * The changes as a screen lists them, no id repeated: the second with an id is
+ * listed as "c1#2". For showing a review that cannot be approved. A choice is
+ * never saved under such an id.
+ */
+export function withListIds<T extends { id?: unknown }>(items: readonly T[]): T[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    if (item.id === undefined || item.id === null) return item;
+    const id = String(item.id);
+    const count = (seen.get(id) ?? 0) + 1;
+    seen.set(id, count);
+    return count === 1 ? item : { ...item, id: `${id}#${count}` };
+  });
 }
 
 /** One attribute an entity type expects. */
@@ -277,6 +323,7 @@ export function checkDecision(proposal: Proposal, decision: ReviewDecision): Dec
   const problems: string[] = [];
   const approved: string[] = [];
   const rejected: string[] = [];
+  if (hasSharedIds(proposal.items)) problems.push(SHARED_ID_PROBLEM);
   for (const item of proposal.items) {
     const choice = decision.items[item.id];
     if (!choice) {

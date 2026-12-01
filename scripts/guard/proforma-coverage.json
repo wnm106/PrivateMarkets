@@ -1,0 +1,6 @@
+[
+  { "rule": "CLO_WAL", "attribute": "MATURITY_DATE", "reason": "Sums a security's maturity date off positions, so it reads nothing for the book either. It should be a par-weighted average term (composite_ratio WAVG) that reads the security; until it is redefined a buy cannot be scored on it." },
+  { "rule": "CLO_WARF", "attribute": "CLO_MOODYS_RATING_FACTOR", "reason": "Sums a security's rating factor off positions, so it reads nothing for the book either. It should be a par-weighted average term (composite_ratio WAVG) that reads the security; until it is redefined a buy cannot be scored on it." },
+  { "rule": "CLO_WARR", "attribute": "CLO_MOODYS_RECOVERY_RATE", "reason": "Sums a security's recovery rate off positions, so it reads nothing for the book either. It should be a par-weighted average term (composite_ratio WAVG) that reads the security; until it is redefined a buy cannot be scored on it." },
+  { "rule": "CLO_WAS", "attribute": "SPREAD_BPS", "reason": "Sums a security's spread off positions, so it reads nothing for the book either. It should be a par-weighted average term (composite_ratio WAVG) that reads the security; until it is redefined a buy cannot be scored on it." }
+]

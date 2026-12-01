@@ -1,3 +1,6 @@
+import { briefConfig, hasPersona, personaIn, type BriefConfig, type BriefConfigRows } from '../lib/brief-config';
+import { resolveFocus, type FocusRow } from '../lib/brief-focus';
+import { BRIEF_WINDOWS } from '../lib/brief-personas';
 import type { Context } from '../context';
 
 /**
@@ -24,7 +27,18 @@ function failure(error: unknown, code: string, field: string | null = null): Mut
   };
 }
 
-export function mapSettings(row: Row | null) {
+/** The caller's client's personas and focus areas (brief-config.ts). */
+async function loadBriefConfig(context: Context): Promise<BriefConfig> {
+  const { data, error } = await context.supabase.rpc('assistant_brief_config');
+  if (error) {
+    // Until 20261201180000 is applied the function is missing, and every client has the shipped set.
+    if (error.code === 'PGRST202' || error.code === '42883') return briefConfig(null);
+    throw error;
+  }
+  return briefConfig((data || null) as BriefConfigRows | null);
+}
+
+export function mapSettings(row: Row | null, config: BriefConfig = briefConfig(null)) {
   return {
     enabled: row?.is_enabled === true,
     preset: row?.preset || 'WEEKDAY_MORNING',
@@ -32,7 +46,46 @@ export function mapSettings(row: Row | null) {
     morningHour: row?.morning_hour ?? 7,
     nextDeliveryAt: row?.next_delivery_at || null,
     followCount: Number(row?.follow_count) || 0,
+    briefPersona: personaIn(config, row?.brief_persona).code,
+    briefPersonaSource: row?.brief_persona_source || 'DEFAULT',
+    briefPersonaRole: row?.brief_persona_role || null,
+    briefWindowDays: typeof row?.brief_window_days === 'number' ? row.brief_window_days : null,
   };
+}
+
+/** The caller's focus areas: their persona's, overlaid with their own rows. */
+async function briefFocusFor(context: Context, rows?: unknown, loaded?: BriefConfig) {
+  const [settings, config] = await Promise.all([context.supabase.rpc('assistant_settings_get'), loaded ? Promise.resolve(loaded) : loadBriefConfig(context)]);
+  if (settings.error) throw settings.error;
+  let saved = rows;
+  if (saved === undefined) {
+    const listed = await context.supabase.rpc('assistant_brief_focus_list');
+    if (listed.error) throw listed.error;
+    saved = listed.data;
+  }
+  const persona = personaIn(config, (settings.data as Row | null)?.brief_persona);
+  const own = (Array.isArray(saved) ? saved : []) as FocusRow[];
+  const fromPersona = new Set(persona.focus.map((item) => item.area));
+  // Every area the client has is listed, so the page can turn on one the persona leaves off.
+  const resolved = resolveFocus(persona.focus, own, config.focusAreas);
+  const rest = Object.keys(config.focusAreas)
+    .filter((code) => !resolved.some((choice) => choice.area.code === code))
+    .map((code) => ({ areaCode: code, enabled: false, pinned: false, minChangePct: null, minChangePoints: null }));
+  const all = [...resolved, ...resolveFocus([], rest, config.focusAreas)];
+  return all.map((choice) => ({
+    code: choice.area.code,
+    name: choice.area.name,
+    description: choice.area.description,
+    enabled: choice.enabled,
+    pinned: choice.pinned,
+    minChangePct: Number(choice.minChangePct),
+    minChangePoints: Number(choice.minChangePoints),
+    defaultMinChangePct: choice.area.minChangePct,
+    defaultMinChangePoints: choice.area.minChangePoints,
+    surfaceTabs: choice.area.surfaceTabs,
+    sections: choice.area.sections,
+    fromPersona: fromPersona.has(choice.area.code),
+  }));
 }
 
 export function mapFollow(row: Row) {
@@ -51,9 +104,23 @@ export function mapFollow(row: Row) {
 export const assistantResolvers = {
   Query: {
     assistantSettings: async (_: unknown, __: unknown, context: Context) => {
-      const { data, error } = await context.supabase.rpc('assistant_settings_get');
+      const [{ data, error }, config] = await Promise.all([context.supabase.rpc('assistant_settings_get'), loadBriefConfig(context)]);
       if (error) throw error;
-      return mapSettings((data || null) as Row | null);
+      return mapSettings((data || null) as Row | null, config);
+    },
+
+    briefFocus: async (_: unknown, __: unknown, context: Context) => briefFocusFor(context),
+
+    briefPersonas: async (_: unknown, __: unknown, context: Context) => {
+      const config = await loadBriefConfig(context);
+      return config.personas.map((persona) => ({
+        code: persona.code,
+        name: persona.name,
+        audience: persona.audience,
+        description: persona.description,
+        windowDays: persona.windowDays,
+        origin: config.personaOrigin[persona.code] || 'SHIPPED',
+      }));
     },
 
     assistantFollows: async (_: unknown, __: unknown, context: Context) => {
@@ -71,16 +138,78 @@ export const assistantResolvers = {
         if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
           return { settings: null, errors: [{ field: 'morningHour', message: 'The morning hour must be between 0 and 23.', code: 'VALIDATION' }] };
         }
-        const { data, error } = await context.supabase.rpc('assistant_settings_save', {
-          p_enabled: input.enabled === true,
-          p_preset: String(input.preset || ''),
-          p_timezone: String(input.timezone || ''),
-          p_morning_hour: hour,
-        });
+        const [{ data, error }, config] = await Promise.all([
+          context.supabase.rpc('assistant_settings_save', {
+            p_enabled: input.enabled === true,
+            p_preset: String(input.preset || ''),
+            p_timezone: String(input.timezone || ''),
+            p_morning_hour: hour,
+          }),
+          loadBriefConfig(context),
+        ]);
         if (error) throw error;
-        return { settings: mapSettings(data as Row), errors: [] };
+        return { settings: mapSettings(data as Row, config), errors: [] };
       } catch (error) {
         return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+    },
+
+    saveBriefPersona: async (_: unknown, args: { persona?: string | null; windowDays?: number | null }, context: Context) => {
+      const persona = args.persona ? String(args.persona).trim().toUpperCase() : null;
+      let config: BriefConfig;
+      try {
+        config = await loadBriefConfig(context);
+      } catch (error) {
+        return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+      if (persona && !hasPersona(config, persona)) {
+        return { settings: null, errors: [{ field: 'persona', message: 'That is not a brief persona.', code: 'VALIDATION' }] };
+      }
+      const windowDays = args.windowDays ?? null;
+      if (windowDays !== null && !(BRIEF_WINDOWS as readonly number[]).includes(windowDays)) {
+        return { settings: null, errors: [{ field: 'windowDays', message: 'A brief looks back 1, 7 or 30 days.', code: 'VALIDATION' }] };
+      }
+      try {
+        const { data, error } = await context.supabase.rpc('assistant_brief_persona_save', { p_persona: persona, p_window_days: windowDays });
+        if (error) throw error;
+        return { settings: mapSettings(data as Row, config), errors: [] };
+      } catch (error) {
+        return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+    },
+
+    saveBriefFocus: async (_: unknown, args: { areas: Row[] }, context: Context) => {
+      const areas = Array.isArray(args.areas) ? args.areas : [];
+      let config: BriefConfig;
+      try {
+        config = await loadBriefConfig(context);
+      } catch (error) {
+        return { areas: null, errors: [failure(error, 'SAVE_FAILED')] };
+      }
+      const known = config.focusAreas;
+      for (const area of areas) {
+        if (!known[String(area.code)]) return { areas: null, errors: [{ field: 'code', message: `${area.code} is not a focus area.`, code: 'VALIDATION' }] };
+        for (const key of ['minChangePct', 'minChangePoints']) {
+          const value = area[key];
+          if (value !== null && value !== undefined && !(Number.isFinite(value) && value >= 0 && value <= 100)) {
+            return { areas: null, errors: [{ field: key, message: 'A threshold is between 0 and 100.', code: 'VALIDATION' }] };
+          }
+        }
+      }
+      try {
+        const rows = areas.map((area) => ({
+          areaCode: String(area.code),
+          enabled: area.enabled === true,
+          pinned: area.pinned === true,
+          // A threshold equal to the area's own is not stored, so a later change to the default reaches it.
+          minChangePct: area.minChangePct === known[String(area.code)].minChangePct ? null : area.minChangePct ?? null,
+          minChangePoints: area.minChangePoints === known[String(area.code)].minChangePoints ? null : area.minChangePoints ?? null,
+        }));
+        const { data, error } = await context.supabase.rpc('assistant_brief_focus_save', { p_areas: rows });
+        if (error) throw error;
+        return { areas: await briefFocusFor(context, data, config), errors: [] };
+      } catch (error) {
+        return { areas: null, errors: [failure(error, 'SAVE_FAILED')] };
       }
     },
 

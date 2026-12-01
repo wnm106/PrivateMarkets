@@ -7,6 +7,35 @@ import { ID_BATCH } from '../lib/read-batches';
 
 export const metadataResolvers = {
   Query: {
+    /** Restricted attributes and whether this session may read them (restricted_attributes). */
+    restrictedAttributes: async (_: unknown, __: unknown, { supabase }: Context) => {
+      const { data: rows } = ok(await supabase.rpc('restricted_attributes'));
+      return ((rows || []) as Array<Record<string, any>>).map((row) => ({
+        attributeCode: row.attribute_code,
+        attributeName: row.attribute_name,
+        domainCode: row.domain_code,
+        permissionCode: row.permission_code,
+        permissionDescription: row.permission_description,
+        readable: row.readable === true,
+      }));
+    },
+
+    /** Restricted values on file that this session may not read, so a screen shows Restricted, not a blank. */
+    restrictedValues: async (
+      _: unknown,
+      args: { entityIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null },
+      { supabase }: Context,
+    ) => {
+      const ids = [...new Set(args.entityIds || [])].slice(0, 500);
+      if (!ids.length) return [];
+      const { data: rows } = ok(await supabase.rpc('restricted_values', {
+        p_entity_ids: ids,
+        p_as_of: args.asOfDate || null,
+        p_knowledge: args.knowledgeDate || null,
+      }));
+      return ((rows || []) as Array<Record<string, any>>).map((row) => ({ entityId: row.entity_id, attributeCode: row.attribute_code, hint: row.hint ?? null }));
+    },
+
     /**
      * Get all attributes, optionally filtered by domain
      */
@@ -342,7 +371,9 @@ export const metadataResolvers = {
         }
       }
 
+      // The catalog table: the public view's attribute_name is what the session's client calls the field.
       const { data, error } = await supabase
+        .schema('metadata_register')
         .from('attribute_register')
         .insert({
           attribute_code: input.attributeCode,
@@ -988,6 +1019,8 @@ function mapAttributeDefinition(row: any) {
     // The catalog's own flag, and whether the session's client hides the field.
     catalogIsVisible: (row.catalog_is_visible ?? row.is_visible) !== false,
     hiddenForClient: row.hidden_for_client === true,
+    // The catalog's own name; attributeName is what the session's client calls the field.
+    catalogName: row.catalog_attribute_name ?? row.attribute_name,
     // Reference list link
     referenceListCode: row.reference_list_code || null,
     referenceListLevel: row.reference_list_level ?? null,

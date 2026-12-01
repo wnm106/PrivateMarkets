@@ -60,6 +60,63 @@ type MutationError {
   code: String!
 }
 
+# A report template: a definition the report engine interprets (docs/REPORT_BUILDER.md).
+type ReportTemplate {
+  id: ID!
+  code: String!
+  name: String!
+  description: String
+  domainCode: String!
+  exposedDomains: [String!]!
+  canvas: String!
+  version: Int!
+  definition: JSON!
+  draft: JSON
+  draftUpdatedAt: DateTime
+  isActive: Boolean!
+  isShared: Boolean!
+  canDesign: Boolean!
+  updatedAt: DateTime
+}
+
+type ReportTemplateResult {
+  template: ReportTemplate
+  errors: [MutationError!]!
+}
+
+# One run of a report template for one record, kept with the dates it read at.
+type ReportRun {
+  id: ID!
+  templateId: ID!
+  templateVersion: Int!
+  engineVersion: String!
+  entityId: ID!
+  asOfDate: Date!
+  knowledgeAt: DateTime!
+  status: String!
+  pageCount: Int
+  figureCount: Int
+  checks: JSON!
+  problems: JSON!
+  hasFile: Boolean!
+  "The files the run kept: pdf, and pptx for a deck."
+  formats: [String!]!
+  fileBytes: Int
+  errorMessage: String
+  createdAt: DateTime!
+  createdByLabel: String
+}
+
+input CreateReportTemplateInput {
+  name: String!
+  "Capital letters, digits and _, starting with a letter. Unique for the client."
+  code: String!
+  "The record type: taken from the example when copying one."
+  domainCode: String
+  "BLANK_DOCUMENT, BLANK_DECK, or a shipped template's code (lib/report-engine/starters.ts)."
+  starter: String!
+}
+
 # Temporal Types
 type TemporalValue {
   value: String
@@ -184,6 +241,8 @@ type AttributeDefinition {
   catalogIsVisible: Boolean!
   # True when the client this session is working in hides the field.
   hiddenForClient: Boolean!
+  # The catalog's own name. attributeName is what the client this session is working in calls the field.
+  catalogName: String!
   
   # Aggregation and precision
   aggregationType: String
@@ -199,6 +258,26 @@ type AttributeDefinition {
 
   # Global source sequence. Templates override this only when they set their own chain.
   defaultPrecedenceChain: [String!]!
+}
+
+# An attribute whose values need a permission to read and write.
+type RestrictedAttribute {
+  attributeCode: String!
+  attributeName: String!
+  domainCode: String
+  # The permission a person needs in the record's client.
+  permissionCode: String!
+  permissionDescription: String
+  # True when this session holds it. Always false for the assistant.
+  readable: Boolean!
+}
+
+# A restricted value on file that this session may not read.
+type RestrictedValue {
+  entityId: ID!
+  attributeCode: String!
+  # The last four characters of a text value of eight or more, else null.
+  hint: String
 }
 
 # Derivation evaluation result
@@ -259,6 +338,28 @@ type CalcBreakdown {
   value: String
   truncated: Boolean!
   components: [CalcComponent!]!
+}
+
+# The dated amounts one record's XIRR or MOIC attribute is solved from.
+type CalcCashFlows {
+  # XIRR or MOIC.
+  function: String!
+  flows: [CalcCashFlow!]!
+}
+
+type CalcCashFlow {
+  date: String!
+  # Signed as stored: money in negative. An opening value is negative.
+  amount: Float!
+  # OPENING and CLOSING are the period's values; FLOW is cash that moved.
+  kind: String!
+  recordId: ID!
+  recordName: String!
+  recordDomainCode: String!
+  attributeCode: String!
+  attributeName: String!
+  dateAttributeCode: String
+  dateAttributeName: String
 }
 
 input CalcOperandInput {
@@ -349,6 +450,27 @@ type DQRule {
   metadata: JSON
   createdAt: DateTime!
   updatedAt: DateTime!
+  """SHARED (checks every client's records; tenant admins change it) or CLIENT (one client's own)."""
+  scope: String!
+  """The client a CLIENT rule belongs to."""
+  clientId: ID
+  """A SHARED rule the caller's client has switched off for its own records."""
+  offForClient: Boolean!
+  """Whether the caller may change the rule."""
+  canChange: Boolean!
+  """Whether the caller may switch this shared rule off (or back on) for their client."""
+  canSwitch: Boolean!
+  """Why the client switched this shared rule off."""
+  offReason: String
+}
+
+"""What rules the caller may create."""
+type DQRuleWriteAccess {
+  """Rules of their one client (dq.manage there)."""
+  client: Boolean!
+  """Shared rules (tenant admins)."""
+  shared: Boolean!
+  clientId: ID
 }
 
 type DQException {
@@ -434,6 +556,9 @@ input CreateDQRuleInput {
   ruleDescription: String
   thresholdValue: Float
   autoRemediate: Boolean
+  """CLIENT (default: the caller's client, or clientId) or SHARED (tenant admins only)."""
+  scope: String
+  clientId: ID
 }
 
 input UpdateDQRuleInput {
@@ -541,6 +666,12 @@ type ConsensusConflict {
   sourceCode: String!
   sourceName: String!
   value: String
+  # Set when the field had an accepted variance that no longer holds.
+  resolvedAt: DateTime
+  resolvedValue: String
+  resolutionNote: String
+  # This source's value differs from the one accepted, so it reopened the field.
+  newSinceResolved: Boolean
 }
 
 type DataQualityDashboard {
@@ -735,6 +866,36 @@ input RecordDQDispositionInput {
 type RecordDQDispositionResult {
   success: Boolean!
   exceptionId: ID
+  errors: [MutationError!]!
+}
+
+# Accept a consensus variance: the golden value stands and the disagreeing
+# source values are acknowledged until one of them, or the golden value, changes.
+input ResolveConsensusInput {
+  entityId: ID!
+  attributeCode: String!
+  asOf: Date
+  keptValue: String!
+  reason: String
+  note: String!
+}
+
+type ResolveConsensusResult {
+  success: Boolean!
+  resolutionId: ID
+  acceptedCount: Int!
+  errors: [MutationError!]!
+}
+
+input ReopenConsensusInput {
+  entityId: ID!
+  attributeCode: String!
+  asOf: Date
+}
+
+type ReopenConsensusResult {
+  success: Boolean!
+  reopenedCount: Int!
   errors: [MutationError!]!
 }
 
@@ -1214,6 +1375,9 @@ type DeleteComplianceThresholdResult {
 type DealComplianceScore {
   rules: [ComplianceFundRule!]!
   results: [ComplianceEvaluationResult!]!
+  # The results that count one of this deal's positions: the rules the deal moves.
+  # The other results are the fund as it stands, which the deal does not change.
+  dealResultIds: [ID!]!
   errors: [MutationError!]!
 }
 
@@ -1259,6 +1423,39 @@ type ComplianceContributor {
   # Share of the numerator total, 0 to 100.
   sharePercent: Float
   values: JSON!
+}
+
+# The records behind one amount of a compliance result (compliance.result_line_records).
+type ComplianceLineRecord {
+  entityId: ID!
+  entityCode: String!
+  entityName: String
+  domainCode: String
+  # The record the value is read from, when it is not the record itself
+  # (a weighted average reads a position's security). Null when the same.
+  subjectId: ID
+  subjectCode: String
+  subjectName: String
+  subjectDomainCode: String
+  attributeCode: String
+  value: Float
+  # The weight of a weighted average.
+  weight: Float
+  # What the record adds to the amount, signed. Null for a highest, lowest or
+  # an excess over a cap, which no one record makes up.
+  contribution: Float
+  # Share of the amount, 0 to 100.
+  sharePercent: Float
+}
+
+type ComplianceLineRecords {
+  resultId: ID!
+  side: String!
+  lineOrder: Int!
+  total: Int!
+  # Sum of the records' contributions.
+  contributionTotal: Float
+  rows: [ComplianceLineRecord!]!
 }
 
 type ComplianceResultContributors {
@@ -1321,6 +1518,9 @@ type ComplianceProformaScore {
 
 # Headroom, in par of one security, on the rules that security would worsen.
 # capacityPar null means no rule caps the buy. Zero means a rule blocks it.
+# baseNumerator and baseDenominator are the rule's figures on the booked book;
+# the figure with an amount added is (baseNumerator + amount) / (baseDenominator
+# + amount x denominatorSlope), or baseNumerator + amount for an amount rule.
 type ComplianceCapacityLine {
   ruleCode: String!
   ruleName: String!
@@ -1332,6 +1532,12 @@ type ComplianceCapacityLine {
   nativeHeadroom: Float
   capacityPar: Float
   binding: Boolean!
+  baseNumerator: Float
+  baseDenominator: Float
+  denominatorSlope: Float
+  hardLimitValue: Float
+  softLimitValue: Float
+  resultUnit: String
 }
 
 type ComplianceCapacity {
@@ -1339,6 +1545,48 @@ type ComplianceCapacity {
   bindingRuleCode: String
   bindingGroup: String
   lines: [ComplianceCapacityLine!]!
+  errors: [MutationError!]!
+}
+
+# A security an API caller named, as found.
+type SecurityCapacitySecurity {
+  id: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+}
+
+# One fund's capacity for the security. scored is false when no rule is
+# scored for the fund (compliance.deal_score_plans); such a fund is not run.
+# capacityPar null on a scored fund means no rule caps the buy.
+type SecurityCapacityFund {
+  fundId: ID!
+  fundCode: String!
+  fundName: String!
+  parentFundId: ID
+  scored: Boolean!
+  ruleCodes: [String!]!
+  capacityPar: Float
+  bindingRuleCode: String
+  bindingGroup: String
+  lines: [ComplianceCapacityLine!]!
+  # Null when every fund was read in one batched call.
+  elapsedMs: Int
+  errors: [MutationError!]!
+}
+
+type SecurityCapacityReport {
+  query: String!
+  security: SecurityCapacitySecurity
+  otherMatches: [SecurityCapacitySecurity!]!
+  asOfDate: Date!
+  knowledgeDate: DateTime!
+  limitKind: String!
+  # BATCHED (hard limit: every fund read together, as the deal page reads it)
+  # or PER_FUND (soft limit: investmentCapacity for each fund).
+  method: String!
+  funds: [SecurityCapacityFund!]!
+  elapsedMs: Int!
   errors: [MutationError!]!
 }
 
@@ -1485,6 +1733,8 @@ input EvaluateComplianceRuleInput {
   entityId: ID
   # Proforma: add this deal's proposed positions to the booked book.
   scenarioCode: String
+  # Score every fund, whether or not it has a threshold yet (the rule page's test).
+  allFunds: Boolean
 }
 
 # Draft filter drill-down: which records of a domain qualify before the rule is saved.
@@ -1780,11 +2030,19 @@ input EntityFilter {
   # Relationship filters
   hasParent: EntityRelationshipFilter
   hasChild: EntityRelationshipFilter
+  # A list of one entity type is narrowed by the caller's view scope. True reads every record.
+  ignoreViewScope: Boolean
 }
 
 input EntityRelationshipFilter {
+  # The related record: one id, several ids, or a code.
+  entityId: ID
+  entityIds: [ID!]
   entityCode: String
+  # The related record's entity type.
   domainCode: String
+  # The link's code, such as STATEMENT_ISSUER.
+  relationshipCode: String
   relationshipType: String
 }
 
@@ -1845,6 +2103,9 @@ type RelationshipType {
   compositeKey: [String!]!
   # Stored side (PARENT or CHILD) whose record chooses the template for the other side.
   templateFromSide: String
+  # Side (PARENT or CHILD) whose record's responsibility or follow reaches the record on the other side.
+  # When the two entity types differ it names the entity type, whichever way a link is stored. Null: coverage stops here.
+  coverageFromSide: String
   clientId: ID
   clientName: String
 }
@@ -2071,6 +2332,10 @@ type DomainTypeRecord {
   domainName: String!
   # The catalog's own name. Edit screens write this one.
   catalogName: String!
+  # The catalog's own flag. isActive is also false when the client this session is working in turned the type off.
+  catalogIsActive: Boolean!
+  # True when the client this session is working in turned the type off.
+  hiddenForClient: Boolean!
   description: String
   isActive: Boolean!
   createdAt: DateTime!
@@ -2126,10 +2391,76 @@ type ClientCatalogSettings {
   fields: [ClientCatalogField!]!
 }
 
-type ClientCatalogResult {
+# One field in a client's catalog tree.
+type ClientCatalogTreeField {
+  attributeId: ID!
+  attributeCode: String!
+  catalogName: String!
+  # What the client calls the field, when it has its own name.
+  displayName: String
+  sectionName: String!
+  sortOrder: Int!
+  isRequired: Boolean!
+  isDerived: Boolean!
+  # False when the catalog hides the field for every client.
+  catalogIsVisible: Boolean!
+  # True when this client hides it.
+  hidden: Boolean!
+}
+
+type ClientCatalogTreeSection {
+  sectionName: String!
+  displayOrder: Int!
+}
+
+# One entity type in a client's catalog tree. The whole-tree list leaves
+# sections and fields out (fieldsLoaded false); clientCatalogType returns them.
+type ClientCatalogTreeType {
+  domainCode: String!
+  catalogName: String!
+  displayName: String
+  # The client turned the whole type off.
+  hidden: Boolean!
+  catalogIsActive: Boolean!
+  clientOwned: Boolean!
+  # False when a curated client's modules do not include the type.
+  inModules: Boolean!
+  groupCode: String
+  groupName: String
+  groupOrder: Int!
+  displayOrder: Int!
+  parentDomainCode: String
+  fieldCount: Int!
+  hiddenFieldCount: Int!
+  renamedFieldCount: Int!
+  fieldsLoaded: Boolean!
+  aliases: [ClientTypeAlias!]!
+  sections: [ClientCatalogTreeSection!]!
+  fields: [ClientCatalogTreeField!]!
+}
+
+# One client's catalog: every entity type it can have, what it calls each,
+# and what it turned off.
+type ClientCatalogTree {
+  clientId: ID!
+  clientName: String
+  canEdit: Boolean!
+  # True when the caller's own session is working in this client.
+  sessionClient: Boolean!
+  types: [ClientCatalogTreeType!]!
+}
+
+type ClientCatalogTypeResult {
   success: Boolean!
   errors: [MutationError!]!
-  settings: ClientCatalogSettings
+  type: ClientCatalogTreeType
+}
+
+# The one client this session is working in. clientId is null when there is none or several.
+type SessionCatalogClient {
+  clientId: ID
+  clientName: String
+  canEdit: Boolean!
 }
 
 # Active-record count for one entity type. Counted from master entities,
@@ -2407,6 +2738,34 @@ type ClientModule {
   toolHrefs: [String!]!
 }
 
+# One item switched on or off for a curated client, apart from its modules.
+type ClientFeatureChoice {
+  kind: String!
+  code: String!
+  on: Boolean!
+}
+
+# An item a curated client has: kind is domain, surface, workflow or tool.
+type ClientFeatureGrant {
+  kind: String!
+  code: String!
+}
+
+type ClientFeatureWorkflow {
+  code: String!
+  name: String!
+}
+
+# What a client has on. A full-catalog client (curated false) has everything.
+type ClientFeatures {
+  clientId: ID!
+  curated: Boolean!
+  canEdit: Boolean!
+  grants: [ClientFeatureGrant!]!
+  choices: [ClientFeatureChoice!]!
+  workflows: [ClientFeatureWorkflow!]!
+}
+
 type Role {
   id: ID!
   clientId: ID
@@ -2455,10 +2814,22 @@ type ImpersonationSession {
   startedAt: DateTime!
 }
 
+type ResumeClientResult {
+  success: Boolean!
+  # True when a new support session was started for the last client.
+  resumed: Boolean!
+  clientId: ID
+  errors: [MutationError!]!
+}
+
 type Me {
   id: ID!
   email: String
   displayName: String
+  # How the assistant words answers: business, steward or technical.
+  chatVoice: String!
+  # The person's own notes to the assistant.
+  chatInstructions: String
   isTenantAdmin: Boolean!
   # True for tenant admins and for client members who manage users, roles, or entity access.
   canAccessAdmin: Boolean!
@@ -2499,6 +2870,8 @@ type UpdateProfileResult {
 
 input UpdateProfileInput {
   displayName: String
+  chatVoice: String
+  chatInstructions: String
 }
 
 type MutationResult {
@@ -2737,6 +3110,10 @@ type MatchRule {
   ruleName: String!
   description: String
   minScore: Float!
+  """A file's value matches a record on its own at this score or above. Null: 97."""
+  autoScore: Float
+  """Record types whose names a file load scores with this rule. Empty: none."""
+  domainCodes: [String!]!
   isActive: Boolean!
   clauses: [MatchRuleClause!]!
 }
@@ -2779,7 +3156,6 @@ type MergeChildRecord {
 
 type MergeCandidate {
   score: Int!
-  crossDomain: Boolean!
   ruleCode: String!
   ruleName: String!
   reasons: [MergeReason!]!
@@ -2803,7 +3179,6 @@ type MergeFieldComparison {
 type MergePreview {
   survivor: MergeEntityRef!
   retired: MergeEntityRef!
-  crossDomain: Boolean!
   score: Int!
   ruleName: String
   reasons: [MergeReason!]!
@@ -2851,8 +3226,6 @@ input MergeCandidateFilter {
   entityId: ID
   query: String
   ruleCode: String
-  crossDomainOnly: Boolean
-  sameDomainOnly: Boolean
   limit: Int
 }
 
@@ -2878,6 +3251,8 @@ input UpdateMatchRuleInput {
   ruleName: String
   description: String
   minScore: Float
+  autoScore: Float
+  domainCodes: [String!]
   isActive: Boolean
   clauses: [MatchClauseInput!]
 }
@@ -2887,6 +3262,8 @@ input CreateMatchRuleInput {
   ruleName: String!
   description: String
   minScore: Float!
+  autoScore: Float
+  domainCodes: [String!]
   clauses: [MatchClauseInput!]!
 }
 
@@ -3023,6 +3400,27 @@ type PerformanceWindowResult {
   netExcluded: Boolean!
   total: PerformanceGroup!
   groups: [PerformanceGroup!]!
+  # The cash flows each measured position and capital account puts into this window's returns.
+  # A group's IRR is the XIRR of its positionIds' (gross) or accountIds' (net) legs together.
+  # Large: ask for it when a drill-down opens, with ids set to that group's members.
+  legs(ids: [String!]): [PerformanceLeg!]!
+}
+
+type PerformanceLeg {
+  # GROSS: a position. NET: a capital account series.
+  basis: String!
+  id: String!
+  flows: [PerformanceSolvedFlow!]!
+}
+
+type PerformanceSolvedFlow {
+  date: String!
+  # Signed from the investor's side: money in negative.
+  amount: Float!
+  # OPENING and CLOSING are the window's values; FLOW is cash that moved.
+  kind: String!
+  # The cash flow or statement record. Null for a position's market value.
+  recordId: ID
 }
 
 type PerformanceFund {
@@ -3403,6 +3801,10 @@ type FundInvestorRow {
   nav: Float!
   status: String!
   pastDue: Float!
+  """STATEMENT: called, unfunded, distributions and nav are from the investor's latest capital account statement. ESTIMATE: its commitment share of the fund."""
+  source: String!
+  statementDate: String
+  statementId: ID
 }
 
 type FundShare {
@@ -3453,6 +3855,98 @@ type FundNamedAmount {
   name: String!
   sharePct: Float
   amount: Float
+}
+
+"""Headline figures shared by every fund type: one fund, a group of funds, or the firm."""
+type FundSummaryFigures {
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  """Cash, plus commitments not yet called, plus what the credit facility can still lend."""
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+}
+
+type FundSummaryPosition {
+  id: ID!
+  name: String!
+  marketValue: Float!
+}
+
+type FundSummaryBreach {
+  ruleCode: String!
+  ruleName: String!
+  status: String!
+  group: String
+  evaluatedAt: String
+}
+
+type FundSummaryRow {
+  fundId: ID!
+  fundCode: String!
+  fundName: String!
+  description: String
+  groupKey: String!
+  groupLabel: String!
+  """STRUCTURE, HANDOFF or NONE."""
+  groupSource: String!
+  """FUND, CLO_ACCOUNTS or NONE."""
+  cashSource: String!
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+  livePositions: [FundSummaryPosition!]!
+  breachTests: [FundSummaryBreach!]!
+}
+
+type FundSummaryGroup {
+  key: String!
+  label: String!
+  source: String!
+  funds: Int!
+  nav: Float
+  marketValue: Float!
+  positions: Int!
+  cash: Float
+  commitments: Float
+  called: Float!
+  uncalled: Float
+  calledPct: Float
+  facilityAvailability: Float
+  dryPowder: Float!
+  breaches: Int!
+  warnings: Int!
+  testsScored: Int!
+}
+
+type FundSummaryBook {
+  asOfDate: String!
+  knowledgeDate: String!
+  funds: [FundSummaryRow!]!
+  groups: [FundSummaryGroup!]!
+  totals: FundSummaryFigures!
+  resultsAsOf: String
+  errors: [String!]!
 }
 
 type FundSurface {
@@ -3524,6 +4018,279 @@ type FundSurface {
   errors: [MutationError!]!
 }
 
+# The investor surface: one investor read across every fund it is in.
+
+type InvestorProfile {
+  id: ID!
+  code: String!
+  name: String!
+  typeCode: String
+  typeLabel: String
+  domicileCode: String
+  domicileLabel: String
+  taxStatusCode: String
+  taxStatusLabel: String
+  aum: Float
+  pmTargetPct: Float
+  since: String
+  kycStatusCode: String
+  kycStatusLabel: String
+  consultant: String
+  """Commitment as a percent of the investor's assets."""
+  commitmentPctOfAum: Float
+  """Profile fields with nothing recorded."""
+  gaps: [String!]!
+}
+
+type InvestorTotals {
+  investments: Int!
+  funds: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  gain: Float!
+  dpi: Float
+  rvpi: Float
+  tvpi: Float
+  netIrr: Float
+  """Why there is no IRR, when there is none."""
+  irrNote: String
+  """Every dated amount the pooled IRR is solved from, in date order. Empty when there is no IRR."""
+  irrFlows: [InvestorIrrFlow!]!
+  calledPct: Float
+  """Commitment whose figures are an estimate, as a percent of all commitment."""
+  estimatedPct: Float
+  estimatedInvestments: Int!
+  pastDue: Float!
+  lastStatementDate: String
+  missingStatements: Int!
+  coInvestCommitment: Float!
+}
+
+type InvestorGroup {
+  code: String!
+  label: String!
+  investments: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  sharePct: Float
+  dpi: Float
+  tvpi: Float
+}
+
+"""One dated amount a net IRR is solved from."""
+type InvestorIrrFlow {
+  date: String!
+  """Money in negative, money back and the value left positive."""
+  amount: Float!
+  """CONTRIBUTION, DISTRIBUTION or NAV (the value left)."""
+  kind: String!
+  fundId: ID!
+  """The statement or capital activity the amount is read from. Null for a share of the fund's NAV."""
+  recordId: ID
+  """True when the amount is the investor's commitment share of the fund's."""
+  estimated: Boolean!
+}
+
+"""One commitment of the investor to one fund vehicle."""
+type InvestorHolding {
+  commitmentId: ID!
+  commitmentName: String!
+  fundId: ID!
+  fundCode: String
+  fundName: String!
+  programId: ID
+  programName: String
+  roleCode: String
+  roleLabel: String
+  strategyCode: String
+  strategyLabel: String
+  vintage: String
+  commitmentDate: String
+  status: String
+  statusLabel: String
+  pastDue: Float
+  commitment: Float
+  called: Float
+  distributed: Float
+  nav: Float
+  unfunded: Float
+  gain: Float
+  dpi: Float
+  rvpi: Float
+  tvpi: Float
+  netIrr: Float
+  irrNote: String
+  """Every dated amount the IRR is solved from, in date order. Empty when there is no IRR."""
+  irrFlows: [InvestorIrrFlow!]!
+  """STATEMENT: from the capital account statement. ESTIMATE: the commitment share of the fund. NONE: no figures."""
+  source: String!
+  statementDate: String
+  statementId: ID
+  statementCount: Int!
+  missingPeriods: [String!]!
+  fundCommitments: Float
+  """Commitment over the fund's total commitments, in percent. Look-through uses it."""
+  sharePct: Float
+  ownershipPct: Float
+  fundCalled: Float
+  fundDistributed: Float
+  fundNav: Float
+  gaps: [String!]!
+}
+
+"""One capital account statement (PCAP): one investor, one fund, one period."""
+type InvestorStatement {
+  id: ID!
+  name: String!
+  fundId: ID!
+  fundName: String!
+  periodEnd: String!
+  periodLabel: String!
+  opening: Float
+  contributions: Float
+  distributions: Float
+  pnl: Float
+  mgmtFee: Float
+  carry: Float
+  other: Float
+  closing: Float
+  commitment: Float
+  contributedItd: Float
+  distributedItd: Float
+  unfunded: Float
+  ownershipPct: Float
+  rolls: Boolean
+  difference: Float
+}
+
+type InvestorQuarter {
+  periodEnd: String!
+  label: String!
+  contributions: Float!
+  distributions: Float!
+  net: Float!
+  cumulativeCalled: Float!
+  cumulativeDistributed: Float!
+  statementNav: Float
+  statements: Int!
+  estimated: Boolean!
+}
+
+type InvestorLookthroughRow {
+  positionId: ID!
+  positionName: String!
+  fundId: ID!
+  fundName: String!
+  issuerId: ID
+  issuerName: String!
+  sector: String!
+  instrument: String!
+  sharePct: Float!
+  fundFairValue: Float!
+  amount: Float!
+  pctOfTotal: Float
+}
+
+type InvestorLookthroughBar {
+  key: String!
+  label: String!
+  entityId: ID
+  amount: Float!
+  pctOfTotal: Float
+  holdings: Int!
+  funds: Int!
+}
+
+type InvestorLookthroughFund {
+  fundId: ID!
+  fundName: String!
+  roleLabel: String
+  commitment: Float
+  fundCommitments: Float
+  sharePct: Float
+  positions: Int!
+  fundFairValue: Float!
+  amount: Float!
+  fundNav: Float
+  """Holdings on file as a percent of the fund's NAV."""
+  coveragePct: Float
+  note: String
+}
+
+type InvestorLookthrough {
+  total: Float!
+  positions: Int!
+  issuers: Int!
+  funds: [InvestorLookthroughFund!]!
+  byIssuer: [InvestorLookthroughBar!]!
+  bySector: [InvestorLookthroughBar!]!
+  byInstrument: [InvestorLookthroughBar!]!
+  rows: [InvestorLookthroughRow!]!
+  """Rows left off the list because it is capped. They are in the totals."""
+  more: Int!
+}
+
+type InvestorSurface {
+  asOf: String!
+  profile: InvestorProfile!
+  totals: InvestorTotals!
+  holdings: [InvestorHolding!]!
+  byStrategy: [InvestorGroup!]!
+  byRole: [InvestorGroup!]!
+  statements: [InvestorStatement!]!
+  quarters: [InvestorQuarter!]!
+  lookthrough: InvestorLookthrough!
+}
+
+type InvestorSurfaceResult {
+  investor: InvestorSurface
+  errors: [MutationError!]!
+}
+
+type InvestorPipelineRow {
+  profile: InvestorProfile!
+  totals: InvestorTotals!
+  strategies: [InvestorGroup!]!
+  roles: [InvestorGroup!]!
+  gaps: [String!]!
+}
+
+type InvestorStrategyOption {
+  code: String!
+  label: String!
+}
+
+type InvestorPipelineTotals {
+  investors: Int!
+  commitment: Float!
+  called: Float!
+  distributed: Float!
+  nav: Float!
+  unfunded: Float!
+  tvpi: Float
+  dpi: Float
+  estimatedPct: Float
+  missingStatements: Int!
+}
+
+type InvestorPipeline {
+  asOf: String!
+  investors: [InvestorPipelineRow!]!
+  strategies: [InvestorStrategyOption!]!
+  totals: InvestorPipelineTotals!
+}
+
+type InvestorPipelineResult {
+  pipeline: InvestorPipeline
+  errors: [MutationError!]!
+}
+
 # File: root.graphql
 # Root Query Type
 
@@ -3545,17 +4312,19 @@ type CovenantTest {
   """The test date is before the covenant's first test. The value is shown for monitoring."""
   beforeFirstTest: Boolean!
   asOf: Date!
-  """End of the latest borrower quarter on or before the as-of date."""
+  """End of the borrower quarter tested: the latest on or before the as-of date."""
   testDate: Date
-  """What this deal's definition gives now."""
+  """This deal's definition on the quarter, with the statement figures on file on the as-of date."""
   value: Float
   numerator: Float
   denominator: Float
-  """The golden value stored for the covenant."""
+  """The calculated value stored for the as-of date."""
   stored: Float
+  """What Recalculate would store for the as-of date."""
+  recalculated: Float
   """A manual entry is overriding the calculation."""
   manualOverride: Boolean!
-  """The stored value no longer matches the definition and needs recalculating."""
+  """Recalculate would change the stored value."""
   stale: Boolean!
   """PASS, WATCH, BREACH, or NO_DATA."""
   status: String!
@@ -3675,6 +4444,14 @@ input CertifyInput {
 }
 
 type Query {
+  # Attributes whose values need a permission to read (a date of birth, an ID
+  # number), with whether this session holds it. A value a session may not read
+  # is not returned by any other query; show it as Restricted, not as a blank.
+  restrictedAttributes: [RestrictedAttribute!]!
+  # Which restricted values this session may not read are on file for the records
+  # (at most 500), with the last four characters of a long text value.
+  restrictedValues(entityIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): [RestrictedValue!]!
+
   # Generic entity queries
   entities(
     filter: EntityFilter
@@ -3691,7 +4468,12 @@ type Query {
   searchEntities(query: String!, limit: Int, domainCode: String): [EntitySearchHit!]!
 
   """Find a field from the words a person used: code, name, description, or a stored alias (Ending NAV is NAV). Chat's search_attributes reads the same search."""
-  searchAttributes(query: String!, limit: Int): AttributeSearchResult!
+  searchAttributes(
+    query: String!
+    limit: Int
+    """Leave out fields on entity types turned off for search, as record search does. A field on no entity type stays in."""
+    searchableOnly: Boolean
+  ): AttributeSearchResult!
 
   """What saving these manual entries from Excel would do. Writes nothing."""
   tapOverridePreview(overrides: [TapOverrideInput!]!): [TapOverridePlan!]!
@@ -3714,8 +4496,14 @@ type Query {
   
   # Metadata queries
   domainTypes: [DomainTypeRecord!]!
-  # What the client this session is working in calls an entity type, and the fields it hides.
+  # One client's catalog as a tree, without each type's fields.
+  clientCatalogTree(clientId: ID!): ClientCatalogTree!
+  # One entity type of a client's tree, with its sections and fields.
+  clientCatalogType(clientId: ID!, domainCode: String!): ClientCatalogTreeType
+  # For the client this session is working in: one entity type's fields with how many records hold a value.
   clientCatalogSettings(domainCode: String!): ClientCatalogSettings!
+  # The one client this session is working in, for a screen that edits that client's own names.
+  sessionCatalogClient: SessionCatalogClient!
   domainGroups: [DomainGroup!]!
   domainRecordCounts: [DomainRecordCount!]!
   """
@@ -3727,6 +4515,8 @@ type Query {
   previewStatementTemplate(input: PreviewStatementTemplateInput!): PreviewStatementTemplateResult!
   calcDefinitions: [CalcDefinition!]!
   calcBreakdown(entityId: ID!, attributeCode: String!, asOfDate: Date, knowledgeDate: DateTime): CalcBreakdown
+  # Null when the attribute is not an XIRR or MOIC formula. A start date asks for that period.
+  calcCashFlows(entityId: ID!, attributeCode: String!, startDate: Date, asOfDate: Date, knowledgeDate: DateTime): CalcCashFlows
   calculatedAttributeStates(entityId: ID!): [CalculatedAttributeState!]!
   expressionFunctions(category: String): [ExpressionFunction!]!
   matchRules: [MatchRule!]!
@@ -3740,10 +4530,22 @@ type Query {
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
   fundSurface(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): FundSurface!
+  """Every fund the caller may see with the same headline figures, grouped by fund type, with group and firm totals."""
+  fundSummaries(asOfDate: Date, knowledgeDate: DateTime): FundSummaryBook!
+  """Every investor with its headline capital, the strategies it is in and what is missing on it."""
+  investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
+  """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
+  investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
   """Close board: every fund with a close calendar, its current close, status, breaks, and what is still open."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
+  """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
+  cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
+  cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
+  cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
@@ -3778,12 +4580,19 @@ type Query {
   workflowReview(id: ID!): WorkflowReview
   """Who a review step can be assigned to: people holding workflow.review in the client, and the roles that grant it. Leave out clientId for a shared workflow."""
   workflowReviewerChoices(clientId: ID): WorkflowReviewerChoices!
-  """Who is responsible for a record or a domain. Filter by record, by domain, or to the caller's own."""
-  responsibilities(entityId: ID, domainCode: String, mine: Boolean): [Responsibility!]!
+  """Who is responsible for a record or a domain. Filter by record, by domain, to the caller's own, or to what one person holds by name or through a role."""
+  responsibilities(entityId: ID, domainCode: String, mine: Boolean, userId: ID): [Responsibility!]!
   """Who is responsible for one record right now, after the nearest assignment wins."""
   responsibleForEntity(entityId: ID!, activity: String): [ResponsiblePerson!]!
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
   agents(clientId: ID): [Agent!]!
+  """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
+  agentTrackRecord(clientId: ID!, agentCode: String!, days: Int): AgentTrackRecord!
+  """The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed."""
+  dqReviewer: DqReviewer!
+  """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
+  dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
+  dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -3840,6 +4649,10 @@ type Query {
   documentFileUrl(id: ID!): String
   """When the caller wants a summary, and whether delivery is on."""
   assistantSettings: AssistantSettings!
+  """The focus areas of the caller's brief, their persona's overlaid with their own choices."""
+  briefFocus: [BriefFocusArea!]!
+  """The brief personas the caller's client offers: the shipped ones, less any it hid, with its own replacements and additions."""
+  briefPersonas: [BriefPersonaOption!]!
   """What the caller has asked the assistant to follow."""
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
@@ -3868,9 +4681,10 @@ type Query {
   dqRulePreview(input: DQRulePreviewInput!): DQRulePreview!
   dqRules(filter: DQRuleFilter, pagination: PaginationInput): [DQRule!]!
   dqExceptions(filter: DQExceptionFilter, pagination: PaginationInput): DQExceptionConnection!
-  dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID): DataQualityDashboard!
-  dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID): AvailabilityDetail!
-  staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID): StaleAttributeReport!
+  """With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them."""
+  dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!
+  dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!
+  staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!
   
   # Source queries
   dataSources(type: String, isActive: Boolean): [DataSource!]!
@@ -3910,6 +4724,7 @@ type Query {
   clients: [Client!]!
   client(id: ID!): Client
   clientModuleCatalog: [ClientModule!]!
+  clientFeatures(clientId: ID!): ClientFeatures!
   clientUsers(clientId: ID!): [ClientUser!]!
   roles(clientId: ID): [Role!]!
   permissionsCatalog: [String!]!
@@ -3927,6 +4742,11 @@ type Query {
   complianceEvaluationRun(id: ID!): ComplianceEvaluationRun
   complianceResults(filter: ComplianceResultFilter, pagination: PaginationInput): ComplianceEvaluationResultConnection!
   complianceResultContributors(resultId: ID!): ComplianceResultContributors!
+  # What a stored result is made of: each amount as scored, the limit, the
+  # cushion and how to lay the drill out (compliance.explain_result).
+  complianceResultExplanation(resultId: ID!): JSON!
+  # The records behind one amount of a result. side is NUMERATOR, DENOMINATOR or LIMIT.
+  complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
   complianceFundBoard: ComplianceFundBoard!
   complianceDashboard(asOfDate: Date, knowledgeDate: DateTime): ComplianceDashboard!
@@ -3963,6 +4783,14 @@ type Query {
     probeAttributes: JSON
     probeParAttributes: [String!]
   ): ComplianceCapacity!
+  # One security's capacity in every fund: the security found, each fund's
+  # capacity and the rules the buy would worsen. security is an id, code or name.
+  securityCapacity(
+    security: String!
+    asOfDate: Date!
+    knowledgeDate: DateTime
+    limitKind: String
+  ): SecurityCapacityReport!
 
   # Reference List queries
   referenceLists(domainCode: String, isActive: Boolean): [ReferenceListSummary!]!
@@ -3972,6 +4800,10 @@ type Query {
   # Record experiences: editable multi-entity working screens
   recordExperiences(anchorDomainCode: String, isActive: Boolean): [RecordExperience!]!
   recordExperience(experienceCode: String!): RecordExperience
+  # What a section of each kind shows and needs, for the experience designer.
+  experienceSectionKinds: [ExperienceSectionKind!]!
+  # Checks a draft experience against the caller's data model without saving it.
+  checkRecordExperience(input: JSON!): ExperienceCheck!
 
   # Reporting (dashboards & narratives)
   dashboards(domainCode: String, isActive: Boolean): [Dashboard!]!
@@ -3981,16 +4813,30 @@ type Query {
   narrativeRuns(narrativeId: ID!, entityId: ID, first: Int, statuses: [String!]): [NarrativeRun!]!
   narrativeRun(id: ID!): NarrativeRun
   runDataQueries(queries: JSON!, entityId: ID, entityCode: String, params: JSON, asOfDate: String, knowledgeDate: String): DataQueryResponse!
+  # Report templates (docs/REPORT_BUILDER.md). Previews and runs are laid out by the app's /api/reports route.
+  reportTemplates(domainCode: String, includeInactive: Boolean): [ReportTemplate!]!
+  reportTemplate(id: ID, code: String): ReportTemplate
+  reportRuns(templateId: ID, entityId: ID, first: Int): [ReportRun!]!
+  "A signed link to a run's file for five minutes: format pdf (default), or pptx for a deck."
+  reportRunFileUrl(runId: ID!, format: String): String
   gridQuery(input: GridQueryInput!): GridResult!
   # Views: saved data tables for an entity type
   entityViews(domainCode: String!): [EntityView!]!
   entityView(id: ID!): EntityView
+  populationFilters(domainCode: String!): [PopulationFilter!]!
+  # View scopes: which records each person's lists show by default (lib/view-scope.ts)
+  viewScopes(clientId: ID): [ViewScope!]!
+  viewScopeRoleDefaults(clientId: ID!): [ViewScopeRoleDefault!]!
+  # The caller's view scope in the client they work in, and the scopes they may pick.
+  myViewScope: MyViewScope!
 
   # Surface composition
   surfaces: [SurfaceDefinition!]!
   surfaceCatalog(surfaceCode: String!): SurfaceCatalog
   resolveSurface(surfaceCode: String!, profileCode: String, entityId: ID, entityCode: String, facts: JSON): SurfaceResolution
   entitySurface(entityId: ID, entityCode: String): SurfaceResolution
+  "The surface each entity type's records open on: the default and each client's own rows."
+  recordSurfaces: [RecordSurface!]!
   reconciliationDefinitions(domainCode: String): [ReconciliationDefinition!]!
   reconciliationRuns(status: String, first: Int): [ReconciliationRun!]!
   reconciliationRun(id: ID!): ReconciliationRun
@@ -3998,6 +4844,10 @@ type Query {
 
 type Mutation {
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
+  "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
+  saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
+  "Remove a row, so the client follows the default again, or the type opens on the record."
+  removeRecordSurface(clientId: ID, domainCode: String!): Boolean!
   """Replace a covenant's definition from a first test date with a copy of a library definition. Earlier quarters keep the definition they were tested under."""
   copyCovenantDefinition(covenantId: ID!, fromCovenantId: ID!, effectiveFrom: Date!): CovenantTest!
   """Store the covenant's calculated value again for every quarter end."""
@@ -4030,14 +4880,18 @@ type Mutation {
   createDomainType(input: CreateDomainTypeInput!): CreateDomainTypeResult!
   createDomainGroup(input: CreateDomainGroupInput!): CreateDomainGroupResult!
   updateDomainType(input: UpdateDomainTypeInput!): UpdateDomainTypeResult!
-  # Set what the session's client calls an entity type. A blank name clears it.
-  setClientEntityTypeName(domainCode: String!, displayName: String): ClientCatalogResult!
-  # Hide or show fields for the session's client. A required field cannot be hidden.
-  setClientFieldsHidden(domainCode: String!, attributeIds: [ID!]!, hidden: Boolean!): ClientCatalogResult!
-  # Add a word the session's client uses for an entity type. Import mapping and search match on it.
-  addClientEntityTypeAlias(domainCode: String!, label: String!): ClientCatalogResult!
-  # Remove one of the session client's own words. A shared alias is not touched.
-  removeClientEntityTypeAlias(domainCode: String!, aliasId: ID!): ClientCatalogResult!
+  # Turn a whole entity type off or on for a client. Its records stay stored.
+  setClientTypeHidden(clientId: ID!, domainCode: String!, hidden: Boolean!): ClientCatalogTypeResult!
+  # Hide or show fields of one entity type for a client. A required field cannot be hidden.
+  setClientFieldsHidden(clientId: ID!, domainCode: String!, attributeIds: [ID!]!, hidden: Boolean!): ClientCatalogTypeResult!
+  # Set what a client calls an entity type. A blank name clears it.
+  setClientTypeName(clientId: ID!, domainCode: String!, displayName: String): ClientCatalogTypeResult!
+  # Add a word a client uses for an entity type. Import mapping and search match on it.
+  addClientTypeWord(clientId: ID!, domainCode: String!, label: String!): ClientCatalogTypeResult!
+  # Remove one of a client's own words. A shared alias is not touched.
+  removeClientTypeWord(clientId: ID!, domainCode: String!, aliasId: ID!): ClientCatalogTypeResult!
+  # Set what the client this session is working in calls a field. A blank name clears it.
+  setClientFieldName(attributeId: ID!, displayName: String): MutationResult!
   deleteDomainType(id: ID!): DeleteDomainTypeResult!
   createAttribute(input: CreateAttributeInput!): CreateAttributeResult!
   updateAttributeDefinition(input: UpdateAttributeDefinitionInput!): UpdateAttributeDefinitionResult!
@@ -4071,10 +4925,14 @@ type Mutation {
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
   # DQ mutations
+  """Switches a shared data quality rule off (or back on) for the caller's client. Switching it off needs a reason."""
+  setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!
   createDQRule(input: CreateDQRuleInput!): CreateDQRuleResult!
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
   recordDQDisposition(input: RecordDQDispositionInput!): RecordDQDispositionResult!
+  resolveConsensus(input: ResolveConsensusInput!): ResolveConsensusResult!
+  reopenConsensus(input: ReopenConsensusInput!): ReopenConsensusResult!
   confirmAttributeReceipt(entityId: ID!, attributeCode: String!): ConfirmAttributeReceiptResult!
   
   # Intersection mutations
@@ -4138,6 +4996,8 @@ type Mutation {
   # Tenancy mutations
   createClient(input: CreateClientInput!): MutationResult!
   setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!
+  # Switch one entity type, surface, workflow or tool on or off for a curated client.
+  setClientFeature(clientId: ID!, kind: String!, code: String!, on: Boolean!): MutationResult!
   createRole(input: CreateRoleInput!): MutationResult!
   inviteUser(input: InviteUserInput!): MutationResult!
   assignRole(input: AssignRoleInput!): MutationResult!
@@ -4148,6 +5008,8 @@ type Mutation {
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
   startImpersonation(clientId: ID!, reason: String): MutationResult!
   stopImpersonation: MutationResult!
+  # Called once per sign-in: returns platform staff to the client whose support session ran out.
+  resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!
@@ -4182,12 +5044,32 @@ type Mutation {
   createDashboard(input: CreateDashboardInput!): CreateDashboardResult!
   updateDashboard(id: ID!, input: UpdateDashboardInput!): UpdateDashboardResult!
   deleteDashboard(id: ID!): DeleteDashboardResult!
+  # Record experiences: working screens designed in the app, saved for the caller's client.
+  createRecordExperience(input: RecordExperienceInput!): RecordExperienceResult!
+  updateRecordExperience(id: ID!, input: RecordExperienceInput!): RecordExperienceResult!
+  deleteRecordExperience(id: ID!): DeleteRecordExperienceResult!
   saveEntityView(id: ID, input: EntityViewInput!): SaveEntityViewResult!
   deleteEntityView(id: ID!): DeleteEntityViewResult!
+  savePopulationFilter(id: ID, input: PopulationFilterInput!): SavePopulationFilterResult!
+  deletePopulationFilter(id: ID!): DeletePopulationFilterResult!
+  # Administrators only. Needs a code and a description. Withdrawn when the definition changes.
+  certifyPopulationFilter(id: ID!, note: String): SavePopulationFilterResult!
+  withdrawPopulationCertification(id: ID!): SavePopulationFilterResult!
+  saveViewScope(id: ID, input: ViewScopeInput!): SaveViewScopeResult!
+  deleteViewScope(id: ID!): ViewScopeMutationResult!
+  # A role's default scope: scopeId, or everyRecord, or neither to remove it.
+  setViewScopeRoleDefault(clientId: ID!, roleId: ID!, scopeId: ID, everyRecord: Boolean): ViewScopeMutationResult!
+  # The caller's own pick: scopeId, or everyRecord, or neither to go back to their roles' defaults.
+  chooseViewScope(scopeId: ID, everyRecord: Boolean): MyViewScope!
   createNarrative(input: CreateNarrativeInput!): CreateNarrativeResult!
   updateNarrative(id: ID!, input: UpdateNarrativeInput!): UpdateNarrativeResult!
   deleteNarrative(id: ID!): DeleteNarrativeResult!
   publishNarrativeRun(id: ID!, label: String): NarrativeRun!
+  saveReportDraft(templateId: ID!, definition: JSON!): ReportTemplateResult!
+  discardReportDraft(templateId: ID!): ReportTemplateResult!
+  "A new report template for the caller's client, from a blank document or deck or a copy of a shipped example."
+  createReportTemplate(input: CreateReportTemplateInput!): ReportTemplateResult!
+  publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!
   unpublishNarrativeRun(id: ID!): NarrativeRun!
 
   openReconciliationRun(input: OpenReconciliationRunInput!): ReconciliationRunResult!
@@ -4217,6 +5099,8 @@ type Mutation {
   retryWorkflowRun(id: ID!): WorkflowRunResult!
   """Approves or rejects the changes a run proposed, and lets the run continue."""
   decideWorkflowReview(input: DecideWorkflowReviewInput!): WorkflowReviewResult!
+  """Saves choices on an open review without deciding it. items is { <change id>: { decision: APPROVE | REJECT, answers, args, note } | null }; null clears a choice."""
+  chooseWorkflowReviewItems(reviewId: ID!, items: JSON!): WorkflowReviewResult!
   """Hands an open review to other people or roles. Empty lists open it to anyone who can review."""
   reassignWorkflowReview(input: ReassignWorkflowReviewInput!): WorkflowReviewResult!
   """Creates (no id) or changes a trigger. It starts runs as the caller."""
@@ -4260,6 +5144,10 @@ type Mutation {
   refineDocumentChunk(chunkId: ID!, summary: String, topics: [String!]): MutationResult!
 
   saveAssistantSettings(input: SaveAssistantSettingsInput!): SaveAssistantSettingsResult!
+  """Who the caller's brief is written for and how far back it looks. Null returns either to the default."""
+  saveBriefPersona(persona: String, windowDays: Int): SaveAssistantSettingsResult!
+  """Replaces the caller's focus choices. An empty list returns every area to the persona's default."""
+  saveBriefFocus(areas: [BriefFocusInput!]!): SaveBriefFocusResult!
   saveAssistantFollow(input: SaveAssistantFollowInput!): SaveAssistantFollowResult!
   deleteAssistantFollow(id: ID!): MutationResult!
   """Says whether one of the caller's follows also covers the records under it. Only a followed record can."""
@@ -4270,6 +5158,18 @@ type Mutation {
   """Creates or changes a named agent. A shared agent (no client) needs a tenant admin; a client's needs agent.manage."""
   saveAgent(input: SaveAgentInput!): SaveAgentResult!
   deleteAgent(id: ID!): MutationResult!
+  """Lets an agent's changes skip review in one client when it has earned them. Approvals are made in the caller's name."""
+  grantAgentAutonomy(input: GrantAgentAutonomyInput!): AgentAutonomyResult!
+  """Ends an agent's autonomy in one client. Any reviewer can."""
+  revokeAgentAutonomy(clientId: ID!, agentCode: String!, reason: String): AgentAutonomyResult!
+  """Creates the data quality reviewer agent if the open client has none, and saves and publishes the reviewer workflow."""
+  setUpDqReviewer: DqReviewerResult!
+  """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
+  askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
+  """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
+  setDqAutoReview(on: Boolean!): DqReviewerResult!
+  """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
+  decideDqRuleSuggestion(id: ID!, outcome: String!, note: String, scope: String): DqRuleSuggestionResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
@@ -5150,10 +6050,14 @@ input UpdateImportMapInput {
 
 input AnalyzeImportMapInput {
   importMapId: ID!
+  """The client the records are for. Defaults to the client being simulated, or the caller's only client."""
+  clientId: ID
 }
 
 input ExecuteImportMapInput {
   importMapId: ID!
+  """The client the records are for. Defaults to the client being simulated, or the caller's only client."""
+  clientId: ID
   dryRun: Boolean
   skipValidation: Boolean
   continueOnError: Boolean
@@ -5199,6 +6103,7 @@ input CreateRelationshipTypeInput {
   cardinality: String
   compositeKey: [String!]
   templateFromSide: String
+  coverageFromSide: String
   clientId: ID
 }
 
@@ -5213,6 +6118,7 @@ input UpdateRelationshipTypeInput {
   cardinality: String
   compositeKey: [String!]
   templateFromSide: String
+  coverageFromSide: String
 }
 
 
@@ -5252,6 +6158,45 @@ type RecordExperience {
   pipeline: ExperiencePipeline
   isDefault: Boolean!
   isActive: Boolean!
+  # The client the experience belongs to. Null for a shared experience.
+  clientId: ID
+  clientName: String
+  updatedAt: DateTime
+}
+
+type ExperienceSectionKind {
+  kind: String!
+  label: String!
+  purpose: String!
+  needs: String!
+}
+
+type ExperienceCheck {
+  valid: Boolean!
+  problems: [MutationError!]!
+}
+
+input RecordExperienceInput {
+  experienceName: String!
+  description: String
+  anchorDomainCode: String!
+  # Ordered sections: key, title, kind, placement, domainCode, relationshipCode, direction, columns, dashboardCode, templateCode.
+  sections: JSON!
+  pipeline: JSON
+  isDefault: Boolean
+  isActive: Boolean
+  # Set on create only. Defaults to the client the caller is working in.
+  clientId: ID
+}
+
+type RecordExperienceResult {
+  experience: RecordExperience
+  errors: [MutationError!]!
+}
+
+type DeleteRecordExperienceResult {
+  success: Boolean!
+  errors: [MutationError!]!
 }
 
 # Reporting: Custom Dashboards & Narratives
@@ -5354,14 +6299,132 @@ type EntityView {
   domainCode: String!
   viewName: String!
   description: String
-  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label? }]
+  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label?, pinned?, group?, aggregate? }]
+  # A column with group or aggregate makes the view a summary.
   columns: JSON!
   # [{ alias, direction: UP|DOWN, relationshipCode?, domainCode?, from?, label? }]
   lookups: JSON!
   sort: JSON!
+  # The saved population filter the view opens with, if any.
+  filterId: ID
   displayOrder: Int!
   createdAt: DateTime
   updatedAt: DateTime
+}
+
+# Reusable conditions that narrow the records a view reads. Same condition rows as a rule.
+type PopulationFilter {
+  id: ID!
+  clientId: ID
+  domainCode: String!
+  filterName: String!
+  # What an agent passes to ask for this population. Unique per client.
+  populationCode: String
+  description: String
+  conditions: JSON!
+  # Set when an administrator certified the definition. Cleared when it changes.
+  certifiedAt: DateTime
+  certifiedBy: ID
+  certificationNote: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PopulationFilterInput {
+  domainCode: String!
+  filterName: String!
+  populationCode: String
+  description: String
+  conditions: JSON!
+  clientId: ID
+}
+
+type SavePopulationFilterResult {
+  filter: PopulationFilter
+  errors: [MutationError!]!
+}
+
+type DeletePopulationFilterResult {
+  success: Boolean!
+  errors: [MutationError!]!
+}
+
+# A named lens over the records a person's lists show: one certified population per entity type.
+type ViewScope {
+  id: ID!
+  clientId: ID!
+  scopeCode: String!
+  scopeName: String!
+  description: String
+  displayOrder: Int!
+  isActive: Boolean!
+  populations: [ViewScopePopulation!]!
+}
+
+type ViewScopePopulation {
+  domainCode: String!
+  filterId: ID!
+  filterName: String
+  populationCode: String
+  # False once the population changed since it was certified. The scope does not narrow this type until it is certified again.
+  certified: Boolean!
+}
+
+# A role's default scope in a client. No scopeId: the role sees every record.
+type ViewScopeRoleDefault {
+  clientId: ID!
+  roleId: ID!
+  scopeId: ID
+}
+
+type ViewScopeInForce {
+  id: ID!
+  scopeCode: String!
+  scopeName: String!
+  domainCodes: [String!]!
+}
+
+type ViewScopeGap {
+  scopeName: String!
+  domainCode: String!
+  filterName: String!
+}
+
+type MyViewScope {
+  clientId: ID
+  # CHOICE (the person's own pick), ROLE (their roles' defaults) or NONE.
+  source: String!
+  everyRecord: Boolean!
+  inForce: [ViewScopeInForce!]!
+  # Populations in force that are not certified: those entity types are not narrowed.
+  gaps: [ViewScopeGap!]!
+  # The client's active scopes, to pick from.
+  options: [ViewScope!]!
+}
+
+input ViewScopePopulationInput {
+  domainCode: String!
+  filterId: ID!
+}
+
+input ViewScopeInput {
+  clientId: ID!
+  scopeCode: String!
+  scopeName: String!
+  description: String
+  displayOrder: Int
+  isActive: Boolean
+  populations: [ViewScopePopulationInput!]!
+}
+
+type SaveViewScopeResult {
+  scope: ViewScope
+  errors: [MutationError!]!
+}
+
+type ViewScopeMutationResult {
+  success: Boolean!
+  errors: [MutationError!]!
 }
 
 input EntityViewInput {
@@ -5371,6 +6434,7 @@ input EntityViewInput {
   columns: JSON!
   lookups: JSON
   sort: JSON
+  filterId: ID
   displayOrder: Int
   clientId: ID
 }
@@ -5396,6 +6460,16 @@ input GridQueryInput {
   asOfDate: String
   knowledgeDate: String
   filters: JSON
+  # Population filter: condition rows as the condition builder sends them. Only records they select are read.
+  populationConditions: JSON
+  # Further sets of condition rows; a record must match every set.
+  alsoPopulations: JSON
+  # A DOMAIN grid is narrowed by the caller's view scope. True reads every record.
+  ignoreViewScope: Boolean
+  # [{ fields, keys }]: a record must match one key of every entry. Null matches blank.
+  keyFilters: JSON
+  # Totals count each record's values once and carry record counts, group keys and a grand total.
+  recordTotals: Boolean
   columns: [String!]
   sort: JSON
   groupBy: [String!]
@@ -5544,6 +6618,26 @@ type DeleteNarrativeResult {
 #   unpublishNarrativeRun(id: ID!): NarrativeRun!
 
 
+# File: record-surface.graphql
+# The surface an entity type's records open on, per client.
+type RecordSurface {
+  id: ID!
+  "Null is the default for every client."
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  "Address in the app with {id} where the record's id goes. Null opens the record page."
+  surfaceUrl: String
+}
+
+input SaveRecordSurfaceInput {
+  clientId: ID
+  domainCode: String!
+  surfaceName: String
+  surfaceUrl: String
+}
+
+
 # File: surface.graphql
 # Surface composition
 #
@@ -5668,9 +6762,22 @@ type SurfaceResolution {
   templateCode: String
   note: String
   facts: [SurfaceFact!]!
+  """Mounted surface (surfaces/<code>) the record opens on instead of this page, from the first handoff that qualified. Null when none did."""
+  mountSurfaceCode: String
+  """Every handoff on the surface, with why it did or did not qualify."""
+  handoffs: [HandoffQualification!]!
   experiences: [ExperienceQualification!]!
   pages: [PageResolution!]!
   components: [ComponentResolution!]!
+}
+
+type HandoffQualification {
+  code: String!
+  name: String!
+  targetSurfaceCode: String!
+  """QUALIFIED, SUPERSEDED or NOT_QUALIFIED."""
+  status: String!
+  ruleTrace: String!
 }
 type ReconciliationCell {
   key: String!
@@ -5944,6 +7051,8 @@ type WorkflowReview {
   approvalsRequired: Int!
   """[{ id, name, at }] of each approval so far."""
   approvals: JSON!
+  """Choices made so far on an open review, by change id: { decision: APPROVE | REJECT, answers, args, note, by, at }. Saved as they are made, from the run page or the data quality screen; nothing is applied until the review is decided."""
+  draft: JSON!
 }
 
 type WorkflowTrigger {
@@ -6176,6 +7285,216 @@ type SaveResponsibilityResult {
   errors: [MutationError!]!
 }
 
+"""One run of the data quality reviewer: what it covered, found and proposed."""
+type DqReviewerRun {
+  id: ID!
+  status: String!
+  createdAt: DateTime!
+  finishedAt: DateTime
+  """What the person asked it to look at."""
+  focus: String
+  """How many records the run covered. Null when it was not limited to chosen records."""
+  recordCount: Int
+  """The agent's summary for the reviewer."""
+  summary: String
+  """Proposed changes to records."""
+  remediations: Int!
+  """Proposed rule changes: the client's own rules, switching a shared rule off, and suggestions for shared rules."""
+  ruleSuggestions: Int!
+  """Proposed changes the agent rated HIGH and did not flag."""
+  confident: Int!
+  waitingForReview: Boolean!
+  """Approved without waiting, by the agent's autonomy grant."""
+  approvedByGrant: Boolean!
+  errorMessage: String
+  """The records the run covers, when it was limited to chosen ones."""
+  entityIds: [ID!]!
+  """What it proposed, at most 40."""
+  items: [DqReviewerItem!]!
+}
+
+type DqRuleCurrent {
+  ruleName: String
+  severity: String
+  ruleExpression: String
+  active: Boolean!
+}
+
+"""A data quality rule change a client's reviewer asked for. A tenant admin accepts or declines it."""
+type DqRuleSuggestion {
+  id: ID!
+  clientName: String
+  """NEW_RULE, CHANGE_RULE or RETIRE_RULE."""
+  kind: String!
+  ruleCode: String!
+  ruleName: String
+  domainCode: String
+  attributeCode: String
+  ruleType: String
+  severity: String
+  """TRUE for records that fail."""
+  ruleExpression: String
+  ruleDescription: String
+  rationale: String!
+  evidence: [String!]!
+  """How many records the agent tried the expression on, and how many would fail."""
+  sampled: Int
+  wouldFail: Int
+  """OPEN, ACCEPTED or DECLINED."""
+  status: String!
+  sourceRunId: ID
+  decidedByName: String
+  decidedAt: DateTime
+  decisionNote: String
+  updatedAt: DateTime!
+  """The rule as it is today. Null for a new rule."""
+  current: DqRuleCurrent
+  """Whether the caller may accept or decline it: tenant admins only, since rules are shared by every client."""
+  canDecide: Boolean!
+}
+
+type DqReviewer {
+  clientId: ID
+  """Whether the reviewer workflow is published for the open client."""
+  ready: Boolean!
+  workflowId: ID
+  publishedVersion: Int
+  canManage: Boolean
+  """Whether the DQ_REVIEWER agent exists for the client."""
+  hasAgent: Boolean!
+  """The trigger that reviews new failures automatically, when there is one."""
+  autoReview: WorkflowTrigger
+  runs: [DqReviewerRun!]!
+  suggestions: [DqRuleSuggestion!]!
+  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  openReviews: [DqOpenReview!]!
+  """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
+  openItems: [DqSuggestion!]!
+}
+
+type DqOpenReview {
+  id: ID!
+  runId: ID!
+  createdAt: DateTime!
+  """Whether the caller may choose and decide it now."""
+  canReview: Boolean!
+  """Why not: no permission, they started the run, or it is assigned to someone else."""
+  blocker: String
+  total: Int!
+  approved: Int!
+  rejected: Int!
+}
+
+"""One change an open reviewer review proposed, keyed to where it belongs on the data quality screen."""
+type DqSuggestion {
+  reviewId: ID!
+  runId: ID!
+  """The change's id within its review."""
+  itemId: String!
+  tool: String!
+  """FIX (a record) or RULE."""
+  kind: String!
+  """HIGH, MEDIUM or LOW."""
+  confidence: String!
+  needsReview: Boolean!
+  summary: String!
+  rationale: String
+  evidence: [String!]!
+  entityId: ID
+  entityName: String
+  domainCode: String
+  attributeCode: String
+  """The value a fix would set."""
+  value: String
+  ruleCode: String
+  ruleName: String
+  """NEW_RULE, CHANGE_RULE, RETIRE_RULE, CLIENT_RULE or SWITCH_OFF."""
+  ruleKind: String
+  ruleExpression: String
+  sampled: Int
+  wouldFail: Int
+  """APPROVE or REJECT once chosen; null while undecided."""
+  choice: String
+  """When one decision about a group of records made this change and others: the decision, in words, and how many records it covers."""
+  groupKey: String
+  groupLabel: String
+  groupSize: Int
+}
+
+"""One change a reviewer run proposed."""
+type DqReviewerItem {
+  summary: String!
+  tool: String!
+  """FIX (a record) or RULE (a rule of this client, switching a shared one off, or a suggestion)."""
+  kind: String!
+  confidence: String!
+  needsReview: Boolean!
+  target: String!
+  entityId: ID
+  attributeCode: String
+  value: String
+}
+
+type DqAskRun {
+  id: ID!
+}
+
+type DqReviewPlan {
+  """The 40 groups worth most, ranked."""
+  groups: [DqPlanGroup!]!
+  totalGroups: Int!
+  totalRecords: Int!
+  """How many groups a run takes by default, and at most."""
+  defaultGroups: Int!
+  maxGroups: Int!
+  """A rough cost in dollars of a run over 1, 2, ... groups."""
+  costPerRun: [Float!]!
+}
+
+"""One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""
+type DqPlanGroup {
+  key: String!
+  """RULE or MISSING."""
+  kind: String!
+  domainCode: String
+  label: String!
+  ruleCode: String
+  ruleName: String
+  severity: String
+  attributeCode: String
+  attributeName: String
+  records: Int!
+  checked: Int!
+  values: [DqPlanValue!]!
+  usedBy: Int!
+  readBy: [String!]!
+  impact: Float!
+  why: String!
+}
+
+type DqPlanValue {
+  value: String!
+  count: Int!
+}
+
+type DqAskResult {
+  """The run started, when one was."""
+  run: DqAskRun
+  """An open review that already covers the records, when that is why nothing started."""
+  existing: DqReviewerRun
+  errors: [MutationError!]!
+}
+
+type DqReviewerResult {
+  reviewer: DqReviewer
+  errors: [MutationError!]!
+}
+
+type DqRuleSuggestionResult {
+  suggestion: DqRuleSuggestion
+  errors: [MutationError!]!
+}
+
 """A standing definition a workflow agent step can run as. It narrows the step and never widens it."""
 type Agent {
   id: ID!
@@ -6216,6 +7535,103 @@ input SaveAgentInput {
 
 type SaveAgentResult {
   agent: Agent
+  errors: [MutationError!]!
+}
+
+"""How people decided one agent's changes made with one tool."""
+type AgentToolRecord {
+  tool: String!
+  """Changes people decided. Changes a grant approved are not counted."""
+  decided: Int!
+  """Approved as the agent proposed them."""
+  approved: Int!
+  """Approved after the reviewer changed what they set."""
+  edited: Int!
+  rejected: Int!
+  """Approved by the agent's autonomy grant, without a person."""
+  byGrant: Int!
+  """approved / decided, from 0 to 1. Null when nothing was decided."""
+  approvalRate: Float
+  lastRejectedAt: DateTime
+  """Whether a confident change with this tool meets the grant's thresholds (or the defaults: 20 decided, 95% approved as proposed, 90 days)."""
+  earned: Boolean!
+  """Why it is or is not earned, in a sentence."""
+  earnedReason: String
+}
+
+type AgentTrackTotals {
+  decided: Int!
+  approved: Int!
+  edited: Int!
+  rejected: Int!
+  byGrant: Int!
+  reviews: Int!
+}
+
+"""A change people rejected or corrected. The agent is told about these before its next run."""
+type AgentCorrection {
+  reviewId: ID!
+  runId: ID!
+  decidedAt: DateTime
+  tool: String!
+  target: String!
+  summary: String!
+  """EDITED or REJECTED."""
+  outcome: String!
+  note: String
+  decidedByName: String
+}
+
+type AgentAutonomyGrant {
+  id: ID!
+  clientId: ID!
+  agentCode: String!
+  """The kinds of change the agent may make without a person, by tool."""
+  toolNames: [String!]!
+  minDecisions: Int!
+  minApprovalRate: Float!
+  windowDays: Int!
+  """The most changes one review may hold and still be approved by the grant."""
+  maxChanges: Int!
+  note: String
+  grantedBy: ID!
+  grantedByName: String
+  grantedAt: DateTime!
+  revokedAt: DateTime
+  revokeReason: String
+  """Why the grant approves nothing right now, such as its maker losing a permission. Null when it can."""
+  blocker: String
+}
+
+type AgentTrackRecord {
+  clientId: ID!
+  agentCode: String!
+  days: Int!
+  tools: [AgentToolRecord!]!
+  totals: AgentTrackTotals!
+  recentCorrections: [AgentCorrection!]!
+  grant: AgentAutonomyGrant
+  """Whether the caller may grant autonomy here: they manage agents, review, and change records."""
+  canGrant: Boolean!
+}
+
+input GrantAgentAutonomyInput {
+  clientId: ID!
+  agentCode: String!
+  toolNames: [String!]!
+  """Default 20."""
+  minDecisions: Int
+  """From 0.5 to 1. Default 0.95."""
+  minApprovalRate: Float
+  """Default 90."""
+  windowDays: Int
+  """Default 25."""
+  maxChanges: Int
+  note: String
+}
+
+type AgentAutonomyResult {
+  grant: AgentAutonomyGrant
   errors: [MutationError!]!
 }
 
@@ -6511,6 +7927,62 @@ type AssistantSettings {
   morningHour: Int!
   nextDeliveryAt: DateTime
   followCount: Int!
+  """Who the brief is written for: a code from briefPersonas."""
+  briefPersona: String!
+  """Where the persona came from: PERSON (chosen), ROLE, CLIENT or DEFAULT."""
+  briefPersonaSource: String!
+  """The role whose default applies, when the source is ROLE."""
+  briefPersonaRole: String
+  """How far back the brief looks, in days, when the person chose; null is the persona's default."""
+  briefWindowDays: Int
+}
+
+"""A persona the caller's client offers for the brief."""
+type BriefPersonaOption {
+  code: String!
+  name: String!
+  """Who it is for, in a phrase."""
+  audience: String!
+  description: String!
+  """How far back it looks by default, in days."""
+  windowDays: Int!
+  """SHIPPED (the platform's), REPLACED (the client's version of a shipped one) or ADDED (the client's own)."""
+  origin: String!
+}
+
+"""A focus area of the caller's brief: what it compares, and when a move counts."""
+type BriefFocusArea {
+  code: String!
+  name: String!
+  description: String!
+  enabled: Boolean!
+  """Always a card, even when nothing material moved."""
+  pinned: Boolean!
+  """A move this large, in percent, is material."""
+  minChangePct: Float!
+  """For rates, shares and multiples: a move of this many points is material."""
+  minChangePoints: Float!
+  defaultMinChangePct: Float!
+  defaultMinChangePoints: Float!
+  """Surface tabs compared: fund surface and CLO surface keys."""
+  surfaceTabs: [String!]!
+  """Field sections whose changes count."""
+  sections: [String!]!
+  """Whether the persona turns it on, rather than the caller."""
+  fromPersona: Boolean!
+}
+
+input BriefFocusInput {
+  code: String!
+  enabled: Boolean!
+  pinned: Boolean!
+  minChangePct: Float
+  minChangePoints: Float
+}
+
+type SaveBriefFocusResult {
+  areas: [BriefFocusArea!]
+  errors: [MutationError!]!
 }
 
 type AssistantFollow {

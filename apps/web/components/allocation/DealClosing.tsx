@@ -2,171 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { graphqlMutation, graphqlQuery, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
-import { attributeText } from '@/lib/experience';
+import { graphqlMutation, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
+import { pageRun } from '@/lib/deal-tabs/page-run';
 import { domainHref } from '@/lib/domain-routes';
 import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { closingFigures, closingTab, loadClosing, CLOSING_TAB, CONDITION_STATUS, DOCUMENT_STATUS, FUNDING_STATUS, LINK_TAB, OWNER, WORKSTREAM, daysBetween, formatDay, millions, named, plain, settled, type Condition, type DocumentRow, type FlowRow } from '@/lib/deal-tabs/closing';
 
-/** What the Closing tab is, for the assistant. The deal page publishes it before the tab has loaded. */
-export const CLOSING_TAB = {
-  label: 'Closing',
-  purpose: 'Whether the deal is on track to close and fund: closing conditions, documents and each fund\'s cash for the funding call.',
-};
+export { LINK_TAB };
 
-const WORKSTREAM: Record<string, string> = {
-  LEGAL: 'Legal and documentation',
-  DILIGENCE: 'Diligence and approvals',
-  COMPLIANCE: 'Compliance and funding',
-  AGENT: 'Agent and closing',
-};
-
-const OWNER: Record<string, string> = {
-  COUNSEL: 'Counsel',
-  DEAL_TEAM: 'Deal team',
-  COMPLIANCE: 'Compliance',
-  PORTFOLIO_MANAGER: 'Portfolio manager',
-  FINANCE: 'Finance',
-  AGENT: 'Agent',
-};
-
-const CONDITION_STATUS: Record<string, string> = {
-  OPEN: 'Open',
-  IN_PROGRESS: 'In progress',
-  COMPLETE: 'Complete',
-  BLOCKED: 'Blocked',
-  WAIVED: 'Waived',
-};
-
-const DOCUMENT_STATUS: Record<string, string> = {
-  DRAFT: 'Draft',
-  IN_REVIEW: 'In review',
-  EXECUTED: 'Executed',
-};
-
-const FUNDING_STATUS: Record<string, string> = {
-  DRAFT: 'Draft',
-  APPROVED: 'Approved',
-  ISSUED: 'Issued',
-  FUNDED: 'Funded',
-};
-
-const LINK_TAB: Record<string, string> = {
-  CAPITAL: 'Capital structure',
-  COMPLIANCE: 'Compliance',
-  FUNDING: 'Funding',
-};
-
-interface Rel {
-  childEntityId: string;
-  childEntityName: string;
-  relationshipCode: string;
-}
-
-interface Node {
-  id: string;
-  entityName: string;
-  attributes: Record<string, unknown>;
-  childRelationships: Rel[];
-}
-
-interface Condition {
-  id: string;
-  title: string;
-  workstream: string;
-  owner: string;
-  due: string;
-  status: string;
-  link: string;
-  order: number;
-}
-
-interface DocumentRow {
-  id: string;
-  title: string;
-  parties: string;
-  version: string;
-  required: number;
-  received: number;
-  status: string;
-  order: number;
-}
-
-interface FlowRow {
-  id: string;
-  fundId?: string;
-  fundName: string;
-  cash: number;
-  line: number;
-  call: number;
-  status: string;
-}
-
-const BOOK = `
-  query ClosingBook($asOfDate: Date, $knowledgeDate: DateTime) {
-    conditions: entities(filter: { domainCode: "CLOSING_CONDITION", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    documents: entities(filter: { domainCode: "DEAL_DOCUMENT", isActive: true }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    plans: entities(filter: { domainCode: "DEAL_FUNDING_PLAN", isActive: true }, pagination: { first: 300 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-  }
-`;
-
-function named(raw: unknown, labels: Record<string, string>): string {
-  const text = attributeText(raw).trim();
-  return labels[text] || text;
-}
-
-function codeOf(raw: unknown): string {
-  return attributeText(raw).trim();
-}
-
-function amountOf(raw: unknown): number {
-  const value = Number(attributeText(raw).replace(/[$,]/g, ''));
-  return Number.isFinite(value) ? value : 0;
-}
-
-function child(node: Node, code: string): Rel | undefined {
-  return node.childRelationships.find((rel) => rel.relationshipCode === code);
-}
-
-function dayNumber(value: string): number {
-  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-  if (!year || !month || !day) return NaN;
-  return Date.UTC(year, month - 1, day);
-}
-
-function formatDay(value: string): string {
-  const stamp = dayNumber(value);
-  if (!Number.isFinite(stamp)) return value || '—';
-  return new Date(stamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
-function daysBetween(later: string, earlier: string): number {
-  const end = dayNumber(later);
-  const start = dayNumber(earlier);
-  if (!Number.isFinite(end) || !Number.isFinite(start)) return 0;
-  return Math.round((end - start) / 86_400_000);
-}
-
-function millions(amount: number): string {
-  const value = amount / 1_000_000;
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}M`;
-}
-
-function plain(amount: number): string {
-  return (amount / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function settled(status: string): boolean {
-  return status === 'COMPLETE' || status === 'WAIVED';
-}
+export { CLOSING_TAB };
 
 export function DealClosing({
   dealId,
@@ -191,64 +39,16 @@ export function DealClosing({
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    const result = await graphqlQuery<{
-      conditions: { edges: Array<{ node: Node }> };
-      documents: { edges: Array<{ node: Node }> };
-      plans: { edges: Array<{ node: Node }> };
-    }>(BOOK, { asOfDate, knowledgeDate }, 'network-only', request.signal);
-    if (!request.current(result)) return;
-    if (result.error?.message) {
-      setError(result.error.message);
+    const result = await loadClosing(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    if (!request.current(result) || 'aborted' in result) return;
+    if ('error' in result) {
+      setError(result.error);
       setLoading(false);
       return;
     }
-    const nextConditions = (result.data?.conditions.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => child(node, 'CONDITION_DEAL')?.childEntityId === dealId)
-      .map((node): Condition => ({
-        id: node.id,
-        title: node.entityName,
-        workstream: codeOf(node.attributes.CONDITION_WORKSTREAM),
-        owner: codeOf(node.attributes.CONDITION_OWNER),
-        due: codeOf(node.attributes.CONDITION_DUE_DATE).slice(0, 10),
-        status: codeOf(node.attributes.CONDITION_STATUS) || 'OPEN',
-        link: codeOf(node.attributes.CONDITION_LINK_TAB),
-        order: amountOf(node.attributes.CONDITION_ORDER),
-      }))
-      .sort((a, b) => a.order - b.order);
-    const nextDocuments = (result.data?.documents.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => child(node, 'DOC_DEAL')?.childEntityId === dealId)
-      .map((node): DocumentRow => ({
-        id: node.id,
-        title: node.entityName,
-        parties: codeOf(node.attributes.DOC_PARTIES),
-        version: codeOf(node.attributes.DOC_VERSION) || 'Not started',
-        required: amountOf(node.attributes.DOC_SIGNATURES_REQUIRED),
-        received: amountOf(node.attributes.DOC_SIGNATURES_RECEIVED),
-        status: codeOf(node.attributes.DOC_STATUS) || 'DRAFT',
-        order: amountOf(node.attributes.DOC_ORDER),
-      }))
-      .sort((a, b) => a.order - b.order);
-    const nextFlows = (result.data?.plans.edges || [])
-      .map((edge) => edge.node)
-      .filter((node) => child(node, 'FUNDING_DEAL')?.childEntityId === dealId)
-      .map((node): FlowRow => {
-        const fund = child(node, 'FUNDING_FUND');
-        return {
-          id: node.id,
-          fundId: fund?.childEntityId,
-          fundName: fund?.childEntityName || node.entityName,
-          cash: amountOf(node.attributes.FUNDING_CASH_AMOUNT),
-          line: amountOf(node.attributes.FUNDING_LINE_AMOUNT),
-          call: amountOf(node.attributes.FUNDING_CALL_AMOUNT),
-          status: codeOf(node.attributes.FUNDING_STATUS) || 'DRAFT',
-        };
-      })
-      .sort((a, b) => a.fundName.localeCompare(b.fundName));
-    setConditions(nextConditions);
-    setDocuments(nextDocuments);
-    setFlows(nextFlows);
+    setConditions(result.value.conditions);
+    setDocuments(result.value.documents);
+    setFlows(result.value.flows);
     setLoading(false);
   }, [latest, asOfDate, dealId, knowledgeDate]);
 
@@ -282,52 +82,22 @@ export function DealClosing({
       .map((key) => ({ key, title: WORKSTREAM[key] || key, rows: seen.get(key) || [] }));
   }, [conditions]);
 
-  const complete = conditions.filter((row) => settled(row.status)).length;
-  const overdue = conditions.filter((row) => row.due && !settled(row.status) && daysBetween(asOfDate, row.due) > 0).length;
-  const blocked = conditions.filter((row) => row.status === 'BLOCKED').length;
-  const onTrack = overdue === 0 && blocked === 0;
-  const funded = flows.reduce((sum, row) => sum + row.cash + row.line + row.call, 0);
-  const flowStatus = flows.length && flows.every((row) => row.status === flows[0].status) ? flows[0].status : '';
-  const away = closeDate ? daysBetween(closeDate, asOfDate) : null;
-  const awayLabel = away === null
-    ? ''
-    : away > 1 ? `${away} days away`
-      : away === 1 ? 'Tomorrow'
-        : away === 0 ? 'Today'
-          : away === -1 ? '1 day past'
-            : `${Math.abs(away)} days past`;
+  const figures = useMemo(() => closingFigures({ conditions, flows, closeDate, asOfDate }), [conditions, flows, closeDate, asOfDate]);
+  const { complete, overdue, blocked, onTrack, funded, flowStatus, awayLabel } = figures;
 
-  usePublishTab('closing', {
-    ...CLOSING_TAB,
-    howToRead: 'onTrack, overdue and blocked count the closing conditions. funding is per fund: cash and credit line available against the call.',
-    data: {
-      closeDate: closeDate || null,
-      timing: awayLabel || null,
-      onTrack,
-      overdue,
-      blocked,
-      funded,
-      conditions: conditions.map((row) => ({
-        title: row.title,
-        workstream: row.workstream,
-        owner: row.owner,
-        due: row.due,
-        status: row.status,
-      })),
-      documents: documents.map((row) => ({
-        title: row.title,
-        status: row.status,
-        received: row.received,
-        required: row.required,
-      })),
-      funding: flows.map((row) => ({
-        fund: row.fundName,
-        cash: row.cash,
-        line: row.line,
-        call: row.call,
-        status: row.status,
-      })),
-    },
+  usePublishTab('closing', useMemo(() => closingTab({ conditions, documents, flows, closeDate, figures }), [conditions, documents, flows, closeDate, figures]));
+
+  const conditionRows = (pick: (row: (typeof conditions)[number]) => boolean) => conditions.filter(pick).slice(0, 12).map((row) => ({
+    label: row.title,
+    sub: row.due ? `Due ${formatDay(row.due)}` : undefined,
+    value: named(row.status, CONDITION_STATUS),
+    bind: attrBind(row.id, 'CLOSING_CONDITION', 'CONDITION_STATUS', 'Status', row.title),
+  }));
+  const countHow = (title: string, value: string, formula: string, pick: (row: (typeof conditions)[number]) => boolean): Derivation => ({
+    title, value, formula, rows: conditionRows(pick), more: Math.max(0, conditions.filter(pick).length - 12),
+  });
+  const fundingHow = (title: string, value: string, formula: string, pick: (row: (typeof flows)[number]) => number): Derivation => ({
+    title, value, formula, rows: flows.map((row) => ({ label: row.fundName, value: plain(pick(row)) })),
   });
 
   return (
@@ -350,22 +120,22 @@ export function DealClosing({
             </div>
             <div className="da-fact">
               <span>Conditions complete</span>
-              <strong>{complete} of {conditions.length}</strong>
-              <small>{conditions.length ? `${Math.round(complete / conditions.length * 100)}%` : '—'}</small>
+              <strong><Derived name="Conditions complete" how={() => countHow('Conditions complete', `${complete} of ${conditions.length}`, 'Closing conditions satisfied or waived, out of every condition on the deal.', (row) => settled(row.status))}>{complete} of {conditions.length}</Derived></strong>
+              <small>{conditions.length ? <Derived name="Share complete" how={() => countHow('Share complete', `${Math.round(complete / conditions.length * 100)}%`, `${complete} of ${conditions.length} conditions are satisfied or waived.`, (row) => settled(row.status))}>{`${Math.round(complete / conditions.length * 100)}%`}</Derived> : '—'}</small>
             </div>
             <div className="da-fact">
               <span>Overdue</span>
-              <strong>{overdue}</strong>
+              <strong><Derived name="Overdue" how={() => countHow('Overdue', String(overdue), `Open conditions whose due date is before ${formatDay(asOfDate)}.`, (row) => Boolean(row.due) && !settled(row.status) && daysBetween(asOfDate, row.due as string) > 0)}>{overdue}</Derived></strong>
               <small>{overdue ? 'Past due' : 'None'}</small>
             </div>
             <div className="da-fact">
               <span>Blocked</span>
-              <strong>{blocked}</strong>
+              <strong><Derived name="Blocked" how={() => countHow('Blocked', String(blocked), 'Conditions marked blocked.', (row) => row.status === 'BLOCKED')}>{blocked}</Derived></strong>
               <small>{blocked ? 'Needs a decision' : 'None'}</small>
             </div>
             <div className="da-fact">
               <span>Funds flow</span>
-              <strong>{millions(funded)}</strong>
+              <strong><Derived name="Funded at close" how={() => fundingHow('Funded at close', millions(funded), 'Cash, leverage line and capital call planned for each fund, added up.', (row) => row.cash + row.line + row.call)}>{millions(funded)}</Derived></strong>
               <small>{flowStatus ? FUNDING_STATUS[flowStatus] || flowStatus : '—'}</small>
             </div>
           </div>
@@ -464,7 +234,14 @@ export function DealClosing({
                         ? <Link href={`${domainHref('FUND')}/${row.fundId}`}>{row.fundName}</Link>
                         : row.fundName}
                     </td>
-                    <td className="num">{plain(row.cash + row.line + row.call)}</td>
+                    <td className="num"><Derived name={`${row.fundName} funded`} how={() => ({
+                      title: `${row.fundName}, funded at close`, value: plain(row.cash + row.line + row.call), formula: 'Cash, leverage line and capital call, added up.',
+                      rows: [
+                        { label: 'Cash', value: plain(row.cash), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CASH_AMOUNT', 'Cash', row.fundName) },
+                        { label: 'Leverage line', value: plain(row.line), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_LINE_AMOUNT', 'Leverage Line', row.fundName) },
+                        { label: 'Capital call', value: plain(row.call), bind: attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CALL_AMOUNT', 'Capital Call', row.fundName) },
+                      ],
+                    })}>{plain(row.cash + row.line + row.call)}</Derived></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CASH_AMOUNT', 'Cash', row.fundName)} value={row.cash}>{plain(row.cash)}</InspectValue></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_LINE_AMOUNT', 'Leverage Line', row.fundName)} value={row.line}>{plain(row.line)}</InspectValue></td>
                     <td className="num"><InspectValue bind={attrBind(row.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CALL_AMOUNT', 'Capital Call', row.fundName)} value={row.call}>{plain(row.call)}</InspectValue></td>
@@ -475,10 +252,10 @@ export function DealClosing({
               <tfoot>
                 <tr>
                   <td>Total</td>
-                  <td className="num">{plain(funded)}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.cash, 0))}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.line, 0))}</td>
-                  <td className="num">{plain(flows.reduce((sum, row) => sum + row.call, 0))}</td>
+                  <td className="num"><Derived name="Funded at close" how={() => fundingHow('Funded at close', plain(funded), "Every fund's funding at close, added up.", (row) => row.cash + row.line + row.call)}>{plain(funded)}</Derived></td>
+                  <td className="num"><Derived name="Cash" how={() => fundingHow('Cash', plain(flows.reduce((sum, row) => sum + row.cash, 0)), "Every fund's cash, added up.", (row) => row.cash)}>{plain(flows.reduce((sum, row) => sum + row.cash, 0))}</Derived></td>
+                  <td className="num"><Derived name="Leverage line" how={() => fundingHow('Leverage line', plain(flows.reduce((sum, row) => sum + row.line, 0)), "Every fund's leverage line draw, added up.", (row) => row.line)}>{plain(flows.reduce((sum, row) => sum + row.line, 0))}</Derived></td>
+                  <td className="num"><Derived name="Capital call" how={() => fundingHow('Capital call', plain(flows.reduce((sum, row) => sum + row.call, 0)), "Every fund's capital call, added up.", (row) => row.call)}>{plain(flows.reduce((sum, row) => sum + row.call, 0))}</Derived></td>
                   <td>{closeDate ? `Wire date ${formatDay(closeDate)}` : ''}</td>
                 </tr>
               </tfoot>

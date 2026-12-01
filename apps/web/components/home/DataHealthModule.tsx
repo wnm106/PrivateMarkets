@@ -86,14 +86,14 @@ export function DataHealthModule() {
         <div>
           <div className="home-kpi-label">Golden records</div>
           <div className="home-kpi-value">{loading ? '—' : health.totalRecords.toLocaleString()}</div>
-          <div className="home-kpi-sub">{loading ? '' : `across ${health.domainCount} domain${health.domainCount === 1 ? '' : 's'}`}</div>
+          <div className="home-kpi-sub">{loading ? '\u00a0' : `across ${health.domainCount} domain${health.domainCount === 1 ? '' : 's'}`}</div>
         </div>
       </Link>
       <Link href="/quality" className="home-kpi">
         <div>
           <div className="home-kpi-label">Match confidence</div>
           <div className="home-kpi-value">{health?.qualityPercent != null ? `${health.qualityPercent.toFixed(1)}%` : '—'}</div>
-          <div className="home-kpi-sub">{health?.qualityPercent != null ? 'From active quality rules' : 'Not configured yet'}</div>
+          <div className="home-kpi-sub">{loading ? '\u00a0' : health.qualityPercent != null ? 'From active quality rules' : 'Not configured yet'}</div>
         </div>
       </Link>
       <Link href="/quality" className="home-kpi">
@@ -101,7 +101,7 @@ export function DataHealthModule() {
           <div className="home-kpi-label">Open exceptions</div>
           <div className="home-kpi-value">{loading ? '—' : health.openExceptions.toLocaleString()}</div>
           <div className="home-kpi-sub">
-            {loading ? '' : health.highPriorityExceptions > 0 ? <span className="warn">{health.highPriorityExceptions} high priority</span> : 'No high-severity items'}
+            {loading ? '\u00a0' : health.highPriorityExceptions > 0 ? <span className="warn">{health.highPriorityExceptions} high priority</span> : 'No high-severity items'}
           </div>
         </div>
       </Link>
@@ -110,7 +110,7 @@ export function DataHealthModule() {
           <div className="home-kpi-label">Source health</div>
           <div className="home-kpi-value">{loading ? '—' : health.totalSources > 0 ? `${health.sourcesConnected}/${health.totalSources}` : '—'}</div>
           <div className="home-kpi-sub">
-            {loading ? '' : health.totalSources === 0 ? 'No sources connected' : sourcesHealthy ? <span className="up">All sources active</span> : `${health.totalSources - health.sourcesConnected} inactive`}
+            {loading ? '\u00a0' : health.totalSources === 0 ? 'No sources connected' : sourcesHealthy ? <span className="up">All sources active</span> : `${health.totalSources - health.sourcesConnected} inactive`}
           </div>
         </div>
       </Link>

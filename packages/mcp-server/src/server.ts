@@ -4,6 +4,7 @@ config({ path: resolve(__dirname, '../../../.env') });
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createClient } from '@supabase/supabase-js';
 import { createTapestraiServer } from './create-server';
+import { ASSISTANT_READER_HEADERS } from './lib/assistant-reader';
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
@@ -54,8 +55,10 @@ if (!supabaseAnonKey) {
   }
   console.error(`[tapestrai-mcp] Acting as user ${claims?.sub ?? 'unknown'} (role: ${claims?.role ?? 'unknown'}).`);
 
+  // Marked as the assistant, so row security hides restricted values from it.
   supabase = createClient(supabaseUrl, supabaseAnonKey, {
     accessToken: async () => accessToken,
+    global: { headers: { ...ASSISTANT_READER_HEADERS } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }

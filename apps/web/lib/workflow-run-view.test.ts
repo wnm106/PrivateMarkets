@@ -99,6 +99,17 @@ describe('the run page', () => {
     assert.match(theirs.detail || '', /someone else has to review it/);
   });
 
+  it('says a review whose changes share an id cannot be approved', () => {
+    const step = reviewNextStep(review({ proposal: { items: [item('c1', false), item('c1', false)] } as never }));
+    assert.equal(step.headline, 'This review cannot be approved.');
+    assert.match(step.detail || '', /share an id/);
+    // The run's checklist says it too, in place of "Decide 2 proposed changes".
+    const graph = { nodes: [{ id: 'start', type: 'start', label: 'Start', config: {} }, { id: 'review', type: 'review', label: 'Review', config: {} }], edges: [{ id: 'e1', from: 'start', to: 'review' }] } as never;
+    const records = checkRecords({ reviews: [review({ proposal: { items: [item('c1', false), item('c1', false)] } as never })] as never });
+    const list = runChecklist({ graph, status: 'WAITING', currentNode: 'review', steps: [], records });
+    assert.match(list.items[0].detail, /cannot be approved/);
+  });
+
   it('says what the run is waiting for', () => {
     assert.equal(runNextStep(run()).headline, 'Your review is needed: Review proposed values.');
     assert.equal(runNextStep(run({ reviews: [review({ canReview: false })] })).tone, 'wait');
@@ -150,7 +161,7 @@ describe('the run page', () => {
     assert.deepEqual(told.steps.items.slice(0, 3).map((entry) => [entry.step, entry.by, entry.state, entry.decision ?? null]), [
       ['Index for search', 'system', 'done', null],
       ['Understand the file', 'person', 'waiting', 1],
-      ['Map the file', 'person', 'ahead', 2],
+      ['Map the columns in the file', 'person', 'ahead', 2],
     ]);
     assert.equal(told.steps.items.find((entry) => entry.step === 'Promote to live records')?.onlyOnSomeChoices, true);
     assert.deepEqual(told.stillOpen.items, []);

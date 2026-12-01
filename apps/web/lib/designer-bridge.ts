@@ -11,7 +11,7 @@
  */
 
 export interface DesignerDraft {
-  kind: 'dashboard' | 'narrative';
+  kind: 'dashboard' | 'narrative' | 'experience';
   domainCode: string;
   sampleEntityCode?: string;
   /** The fields the assistant is allowed to propose. */
@@ -48,7 +48,8 @@ export function isDesignerProposal(value: unknown): value is Record<string, any>
   const keys = Object.keys(value);
   const known = ['dashboardName', 'narrativeName', 'name', 'description', 'htmlTemplate',
     'instructions', 'dataQueries', 'parameters', 'outputBlocks',
-    'sections', 'persona', 'audience', 'rules', 'exposedDomains', 'allowExternalSearch'];
+    'sections', 'persona', 'audience', 'rules', 'exposedDomains', 'allowExternalSearch',
+    'experienceName', 'anchorDomainCode', 'pipeline'];
   return keys.some((k) => known.includes(k));
 }
 

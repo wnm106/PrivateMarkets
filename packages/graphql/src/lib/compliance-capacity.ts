@@ -80,6 +80,17 @@ export interface CapacityLine {
   nativeHeadroom: number | null;
   capacityPar: number | null;
   binding: boolean;
+  /**
+   * The rule's figures on the booked book, as the evaluator returned them, so a reader can
+   * show the figure with an amount added (numerator + amount, over denominator + amount
+   * when denominatorSlope is above 0). Null when the evaluator gave none.
+   */
+  baseNumerator?: number | null;
+  baseDenominator?: number | null;
+  denominatorSlope?: number | null;
+  hardLimitValue?: number | null;
+  softLimitValue?: number | null;
+  resultUnit?: string | null;
 }
 
 export interface CapacityQuote {
@@ -382,7 +393,7 @@ export function buildCapacityQuote(args: {
     const limit = limitOf(sample, kind) ?? (booked ? limitOf(booked, kind) : null);
     const metric = args.weightedMetrics?.get(sample.ruleCode);
     const isWeighted = args.weightedMetrics?.has(sample.ruleCode) ?? false;
-    const solved = solveCapacityLine(observationFromProbes({
+    const observed = observationFromProbes({
       direction,
       limit,
       resultUnit: sample.resultUnit ?? booked?.resultUnit,
@@ -393,7 +404,8 @@ export function buildCapacityQuote(args: {
       base: levels(booked),
       probe: levels(probe.get(key)),
       probeAgain: levels(again.get(key)),
-    }));
+    });
+    const solved = solveCapacityLine(observed);
     if (solved.impact === 'neutral') continue;
     if (solved.impact === 'no_data' && !isWeighted) continue;
     lines.push({
@@ -407,6 +419,12 @@ export function buildCapacityQuote(args: {
       nativeHeadroom: solved.nativeHeadroom,
       capacityPar: solved.capacityPar,
       binding: false,
+      baseNumerator: observed.baseNum,
+      baseDenominator: observed.baseDen,
+      denominatorSlope: observed.denominatorSlope ?? null,
+      hardLimitValue: booked?.hardLimitValue ?? sample.hardLimitValue,
+      softLimitValue: booked?.softLimitValue ?? sample.softLimitValue,
+      resultUnit: sample.resultUnit ?? booked?.resultUnit ?? null,
     });
   }
 
@@ -605,6 +623,8 @@ export interface DealCapacityLine {
   resultUnit: string | null;
   baseNumerator: number | null;
   baseDenominator: number | null;
+  /** The evaluator's figure for the group on the book without the buy. */
+  baseValue?: number | null;
   hardLimit: number | null;
   softLimit: number | null;
   /** Per unit of par of this security. */
@@ -688,6 +708,7 @@ export function solveObservedLine(row: DealObservationRow, securityId: string, l
     resultUnit: row.result_unit,
     baseNumerator: base.num,
     baseDenominator: hasDenominator ? base.den : null,
+    baseValue: asNumber(row.base_value) ?? baseFigure(base.num, hasDenominator ? base.den : null, row.result_unit),
     hardLimit: limit,
     softLimit: asNumber(row.probe_soft_limit) ?? asNumber(row.base_soft_limit),
     numeratorSlope: a,
@@ -696,6 +717,18 @@ export function solveObservedLine(row: DealObservationRow, securityId: string, l
     capacity: downToCents(solved.capacityPar),
     rankSensitive: Boolean(row.rank_sensitive),
   };
+}
+
+/**
+ * The group's figure on the book without the buy, from its numerator and
+ * denominator, scaled as the evaluator scales the unit. The probe-first read
+ * returns no base row, so this is the reading the room is solved from.
+ */
+function baseFigure(num: number | null, den: number | null, unit: string | null): number | null {
+  if (num == null) return null;
+  if (den == null) return num;
+  if (den === 0) return null;
+  return (num / den) * scaleOf(unit);
 }
 
 /**
@@ -807,4 +840,61 @@ export async function walkRankedCapacity(
     known = downToCents(target) ?? target;
   }
   return known;
+}
+
+/**
+ * An exception basket (rule metadata `exception_basket`): a group may pass
+ * `perGroupLimit` while what every such group holds above it totals no more
+ * than `basketLimit`.
+ */
+export interface ExceptionBasket {
+  perGroupLimit: number;
+  basketLimit: number;
+}
+
+/** The group compliance.evaluate_rule reports the basket's total under. */
+const BASKET_GROUP = 'Exception basket';
+
+export function exceptionBasketOf(metadata: unknown): ExceptionBasket | null {
+  const basket = (metadata as { exception_basket?: Record<string, number | string | null> } | null)?.exception_basket;
+  const perGroupLimit = asNumber(basket?.per_group_limit);
+  const basketLimit = asNumber(basket?.basket_limit);
+  return perGroupLimit == null || basketLimit == null ? null : { perGroupLimit, basketLimit };
+}
+
+/**
+ * Room on a rule with an exception basket. The closed form stops at the
+ * per-group limit, but passing it is no breach while the basket has space, so
+ * the security's group may grow to that limit plus what the other groups leave
+ * of the basket. With no space left, the closed form's room stands.
+ * `baskets` are the baskets rules of this code carry; `observeAt` is as for
+ * walkRankedCapacity. The room found is confirmed with the evaluator.
+ */
+export async function basketCapacity(
+  line: DealCapacityLine,
+  baskets: ExceptionBasket[],
+  observeAt: (par: number) => Promise<DealObservationRow[]>,
+): Promise<number | null> {
+  if (line.capacity == null) return line.capacity;
+  const here = await observeAt(1);
+  const total = here.find((row) => row.group_value === BASKET_GROUP);
+  const basket = total && baskets.find((item) => item.basketLimit === asNumber(total.probe_hard_limit));
+  const own = here.find((row) => row.group_value === line.groupValue && row.contributions && row.contributions[line.securityId]);
+  if (!total || !basket || !own) return line.capacity;
+  const excess = asNumber(total.probe_value) ?? asNumber(total.probe_numerator);
+  const figure = baseFigure(asNumber(own.probe_numerator), asNumber(own.probe_denominator), own.result_unit) ?? asNumber(own.probe_value);
+  if (excess == null || figure == null) return line.capacity;
+  const others = excess - Math.max(0, figure - basket.perGroupLimit);
+  if (others >= basket.basketLimit) return line.capacity;
+  const solved = solveObservedLine(
+    { ...own, base_numerator: line.baseNumerator, base_denominator: line.baseDenominator },
+    line.securityId,
+    basket.perGroupLimit + basket.basketLimit - others,
+  );
+  const room = solved?.capacity;
+  if (room == null) return line.capacity;
+  if (room > 0 && newHardBreach(await observeAt(room))) {
+    return searchFeasiblePar(room, async (par) => !newHardBreach(await observeAt(par)));
+  }
+  return room;
 }

@@ -1,9 +1,11 @@
+import { populationRows } from '../lib/condition-rows';
 import { Context } from '../context';
 import {
   runDataQueries, validateDataQueries, runGrid, bindFilters, resolveEntityId, GridRequest,
 } from '../lib/data-query-engine';
 import { validateNarrative } from '../lib/narrative-engine';
 import { knowledgeInstant } from '../lib/temporal-attributes';
+import { viewScopeRows } from '../lib/view-scope';
 
 const err = (field: string, message: string, code = 'DATABASE_ERROR') => ({ field, message, code });
 
@@ -245,7 +247,8 @@ export const reportingResolvers = {
       return { ...response, validationErrors: [] };
     },
 
-    gridQuery: async (_: any, args: { input: any }, { supabase }: Context) => {
+    gridQuery: async (_: any, args: { input: any }, context: Context) => {
+      const { supabase } = context;
       const i = args.input || {};
       if (i.start !== 'CONTEXT' && i.start !== 'DOMAIN') throw new Error('start must be CONTEXT or DOMAIN');
       let contextEntityId: string | null = null;
@@ -266,6 +269,12 @@ export const reportingResolvers = {
         knowledgeDate: i.knowledgeDate ? knowledgeInstant(i.knowledgeDate) : null,
         // filters may carry "param" bindings (dashboard filter inputs) or literal values
         filters: bindFilters(Array.isArray(i.filters) ? i.filters : [], params),
+        populationConditions: Array.isArray(i.populationConditions) ? populationRows(i.populationConditions) : [],
+        alsoPopulations: Array.isArray(i.alsoPopulations)
+          ? i.alsoPopulations.filter(Array.isArray).map((set: any[]) => populationRows(set))
+          : [],
+        keyFilters: Array.isArray(i.keyFilters) ? i.keyFilters : [],
+        recordTotals: !!i.recordTotals,
         columns: i.columns || [],
         sort: Array.isArray(i.sort) ? i.sort : [],
         groupBy: i.groupBy || [],
@@ -276,6 +285,13 @@ export const reportingResolvers = {
         limit: i.limit ?? 50,
         export: !!i.export,
       };
+      // A grid of one entity type's records is narrowed by the caller's view
+      // scope, as one more set a record must match. A grid that starts at a
+      // record (its children) is not (lib/view-scope.ts).
+      if (i.start === 'DOMAIN' && !i.ignoreViewScope) {
+        const scopeRows = await viewScopeRows(context, req.domainCode);
+        if (scopeRows) req.alsoPopulations = [...(req.alsoPopulations || []), scopeRows];
+      }
       return runGrid(supabase, req);
     },
   },

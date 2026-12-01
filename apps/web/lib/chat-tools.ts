@@ -10,6 +10,7 @@ import { registerDocumentTools } from '@tapestrai/mcp-server/src/tools/document-
 import { registerOverrideTools } from '@tapestrai/mcp-server/src/tools/override-tools';
 import { registerDQTools } from '@tapestrai/mcp-server/src/tools/dq-tools';
 import { registerDQRuleTools } from '@tapestrai/mcp-server/src/tools/dq-rule-tools';
+import { registerDqReviewerTools } from '@tapestrai/mcp-server/src/tools/dq-reviewer-tools';
 import { registerWorkflowTools } from '@tapestrai/mcp-server/src/tools/workflow-tools';
 import { registerImportMapTools } from '@tapestrai/mcp-server/src/tools/import-map-tools';
 import { registerPositionFileTools } from '@tapestrai/mcp-server/src/tools/position-file-tools';
@@ -19,6 +20,11 @@ import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reportin
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
 import { registerExternalIdTools } from '@tapestrai/mcp-server/src/tools/external-id-tools';
+import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
+import { registerGuideTools } from '@tapestrai/mcp-server/src/tools/guide-tools';
+// Registers the guides that live with their features (surface manifests) before any tool reads them.
+import './app-guides';
 
 export const toolRegistry = new ToolRegistry();
 registerDomainTools(toolRegistry);
@@ -27,6 +33,7 @@ registerDocumentTools(toolRegistry);
 registerOverrideTools(toolRegistry);
 registerDQTools(toolRegistry);
 registerDQRuleTools(toolRegistry);
+registerDqReviewerTools(toolRegistry);
 registerWorkflowTools(toolRegistry);
 registerImportMapTools(toolRegistry);
 registerPositionFileTools(toolRegistry);
@@ -36,3 +43,6 @@ registerReportingTools(toolRegistry);
 registerQueryTools(toolRegistry);
 registerNarrativeTools(toolRegistry);
 registerExternalIdTools(toolRegistry);
+registerCovenantTools(toolRegistry);
+registerSurfaceTools(toolRegistry);
+registerGuideTools(toolRegistry);

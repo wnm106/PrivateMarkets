@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveSurfaceComposition, type SurfaceCatalogInput } from './resolve';
 
-// The deal record's real estate tabs, as 20261129120000_real_estate_credit.sql defines them.
+// The deal record's real estate tabs, as 20261202140000_real_estate_credit.sql defines them.
 function dealCatalog(): SurfaceCatalogInput {
   const reCredit = { attributeCode: 'DEAL_STRATEGY', operator: 'equals' as const, value: 'REAL_ESTATE_CREDIT' };
   return {

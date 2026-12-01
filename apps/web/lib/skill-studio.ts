@@ -163,6 +163,13 @@ const OPERATIONAL: Partial<Record<SkillId, {
     check: 'The rule reads back as one plain sentence the user accepted',
     example: { title: 'Rejected: "keep exposure under control"', body: 'User: Add a rule to keep exposure under control.\nAgent: That is not a limit I can test. What is added up, what is it compared with, and what number is the breach?' },
   },
+  'change-compliance-rule': {
+    notTrigger: 'Creating a new rule, deleting a rule, or asking which rules are breached.',
+    outcome: 'One change to one existing rule: its name or status, a new version of its limits or math, or a record added to or removed from its scope.',
+    done: 'The user saw the rule as it stands, was told what the change affects, accepted it, and the rule was read back with the change in place.',
+    check: 'The rule was read before it was changed, and a change to the limits was made as a new version, not an edit',
+    example: { title: 'Rejected: "make it stricter"', body: 'User: Make the issuer limit stricter.\nAgent: The limit is 5% hard, 4.5% soft today. What should the hard limit be, and from what date? Earlier results stay as they are.' },
+  },
   'start-workflow': {
     notTrigger: 'Designing or editing a workflow, or asking how a run went.',
     outcome: 'One run of a published workflow on named records with every value it asks for.',
@@ -373,7 +380,7 @@ export function publishedSkillDocument(skillId: SkillId): SkillDocument {
         load: 'always',
         phase: 'any',
         instruction: 'Apply to every build.',
-        content: 'One primary figure. One chart. Right-align numbers. Tabular numerals. One accent, used only for the primary figure.',
+        content: 'The surface standards (surfaces/README.md) apply. One primary figure, one chart, one table. Every figure answers right-click: data-attr on values read from an attribute, data-derived on figures worked out from others, each table cell bound. House tokens only, one accent. No text below 12px; names wrap, nothing cut off. One style block of x- classes. Loading, empty and error states, and the As Of date shown. Right-align numbers, tabular numerals.',
       },
       {
         id: 'r-transcript',

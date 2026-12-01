@@ -1,0 +1,77 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { graphqlClient } from '@/lib/graphql';
+import {
+  CHOOSE_VIEW_SCOPE_MUTATION,
+  MY_VIEW_SCOPE_QUERY,
+  gapNotice,
+  pickerValue,
+  scopeLabel,
+  type MyViewScope,
+} from '@/lib/view-scopes';
+
+/**
+ * Which records the lists show: the person's roles' default scope, one of the
+ * client's scopes, or every record. A lens, not a barrier: it narrows lists of
+ * the entity types a scope covers, never what is computed (lib/view-scopes.ts).
+ * Shown only in a client that has scopes, or for a person who has one in force.
+ */
+export function ViewScopePicker() {
+  const [my, setMy] = useState<MyViewScope | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    graphqlClient.query(MY_VIEW_SCOPE_QUERY, {}, { requestPolicy: 'network-only' }).toPromise().then((result) => {
+      if (live && result.data?.myViewScope) setMy(result.data.myViewScope);
+    });
+    return () => { live = false; };
+  }, []);
+
+  if (!my || (!my.options.length && my.everyRecord)) return null;
+
+  const choose = async (value: string) => {
+    setSaving(true);
+    setError(null);
+    const variables = value === 'all' ? { everyRecord: true } : value === 'default' ? {} : { scopeId: value };
+    const result = await graphqlClient.mutation(CHOOSE_VIEW_SCOPE_MUTATION, variables).toPromise();
+    if (result.error || !result.data?.chooseViewScope) {
+      setError(result.error?.message ?? 'Could not change the scope.');
+      setSaving(false);
+      return;
+    }
+    // Every list on the page was read with the old scope; read them again.
+    window.location.reload();
+  };
+
+  const notice = gapNotice(my);
+  const narrowed = !my.everyRecord;
+  const title = [
+    narrowed
+      ? `Lists of ${[...new Set(my.inForce.flatMap((s) => s.domainCodes))].join(', ')} show ${scopeLabel(my)} only. Records' own pages, totals and compliance still count every record.`
+      : 'Lists show every record.',
+    notice,
+    error,
+  ].filter(Boolean).join(' ');
+
+  return (
+    <div className={`view-scope-picker${narrowed ? ' view-scope-picker--narrowed' : ''}`} title={title}>
+      <label htmlFor="view-scope">Scope:</label>
+      <select
+        id="view-scope"
+        value={pickerValue(my)}
+        disabled={saving}
+        onChange={(event) => choose(event.target.value)}
+      >
+        <option value="default">{my.source === 'CHOICE' ? 'My default' : `My default: ${scopeLabel(my)}`}</option>
+        <option value="all">Every record</option>
+        {my.options.map((scope) => (
+          <option key={scope.id} value={scope.id}>{scope.scopeName}</option>
+        ))}
+      </select>
+      {(notice || error) && <span className="view-scope-picker__warn" aria-label={notice || error || ''}>!</span>}
+    </div>
+  );
+}

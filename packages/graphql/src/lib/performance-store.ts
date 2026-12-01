@@ -13,9 +13,10 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, knowledgeInstant, links, loadEntities, numeric, read, text, valuesFor, type Def, type Rel, type ValueRow } from './fund-surface';
+import { INDUSTRY_ATTRIBUTE, industryLabel, industryLabels } from './industry';
 import {
   groupBook, filtersPositionsOnly, standardWindows,
-  type BookAccount, type BookFilter, type BookPosition, type Flow, type Group, type Statement, type Window,
+  type BookAccount, type BookFilter, type BookPosition, type Flow, type Group, type SolvedLeg, type Statement, type Window,
 } from './performance';
 
 const REL = {
@@ -35,7 +36,8 @@ export const ATTR = {
   flowDate: 'CASHFLOW_DATE',
   flowType: 'CASHFLOW_TYPE',
   marketValue: 'MARKET_VALUE',
-  issuerSector: 'SECTOR',
+  // A position's industry is its issuer's Moody's industry, the platform's registered classification.
+  issuerIndustry: INDUSTRY_ATTRIBUTE,
   dealSector: 'DEAL_SECTOR',
   fundVintage: 'FUND_VINTAGE',
   fundStrategy: 'FUND_STRATEGY',
@@ -63,9 +65,9 @@ export interface WindowInput {
 export interface PerformanceBookResult {
   asOfDate: string;
   knowledgeDate: string;
-  windows: Array<{ key: string; label: string; startDate: string | null; endDate: string; netExcluded: boolean; total: LabelledGroup; groups: LabelledGroup[] }>;
+  windows: Array<{ key: string; label: string; startDate: string | null; endDate: string; netExcluded: boolean; total: LabelledGroup; groups: LabelledGroup[]; legs: SolvedLeg[] }>;
   funds: Array<{ id: string; code: string; name: string; familyId: string; isFamily: boolean; vintage: string | null; strategy: string | null; reportedNetIrr: number | null; reportedGrossIrr: number | null; nav: number | null }>;
-  positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | 'DEAL' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
+  positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
   deals: Array<{ id: string; name: string; sector: string | null }>;
   investors: Array<{ id: string; name: string; type: string | null }>;
   accounts: Array<{ id: string; investorId: string; fundId: string; statements: Array<Statement & { recordName: string }> }>;
@@ -87,7 +89,7 @@ export function resolveWindows(input: WindowInput[] | null | undefined, asOf: st
   });
 }
 
-async function defsFor(supabase: SupabaseClient, codes: string[]): Promise<Map<string, Def>> {
+export async function defsFor(supabase: SupabaseClient, codes: string[]): Promise<Map<string, Def>> {
   const { data, error } = await supabase.from('attribute_register').select('id, attribute_code').in('attribute_code', codes);
   if (error) throw new Error(error.message);
   const defs = new Map<string, Def>();
@@ -96,7 +98,7 @@ async function defsFor(supabase: SupabaseClient, codes: string[]): Promise<Map<s
 }
 
 /** Run in groups so a large id list is read in parallel without flooding the API. */
-async function inChunks<T>(ids: string[], size: number, run: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
+export async function inChunks<T>(ids: string[], size: number, run: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
   const out: T[] = [];
@@ -110,7 +112,7 @@ async function inChunks<T>(ids: string[], size: number, run: (chunk: string[]) =
 const PAGE = 1000;
 
 /** Ids one hop along a relationship from many records, through compliance.walk_relationship. */
-async function walk(supabase: SupabaseClient, ids: string[], code: string, direction: 'UP' | 'DOWN', asOf: string, knowledge: string): Promise<string[]> {
+export async function walk(supabase: SupabaseClient, ids: string[], code: string, direction: 'UP' | 'DOWN', asOf: string, knowledge: string): Promise<string[]> {
   // The ids travel in the request body; a few thousand at a time keeps each request small.
   const found = await inChunks(ids, 3000, (chunk) => walkPages(supabase, chunk, code, direction, asOf, knowledge));
   return [...new Set(found)];
@@ -118,24 +120,31 @@ async function walk(supabase: SupabaseClient, ids: string[], code: string, direc
 
 async function walkPages(supabase: SupabaseClient, ids: string[], code: string, direction: 'UP' | 'DOWN', asOf: string, knowledge: string): Promise<string[]> {
   if (!ids.length) return [];
+  const page = async (n: number) => {
+    const start = n * PAGE;
+    const { data, error } = await supabase.schema('compliance').rpc('walk_relationship', {
+      p_start_ids: ids, p_relationship_code: code, p_direction: direction, p_recursive: false, p_as_of_date: asOf, p_knowledge_date: knowledge,
+    }).order('entity_id').range(start, start + PAGE - 1);
+    if (error) throw new Error(error.message);
+    return (data || []) as Array<{ entity_id: string }>;
+  };
   const out = new Set<string>();
-  for (let from = 0; ; from += PAGE * 4) {
-    const pages = await Promise.all([0, 1, 2, 3].map(async (n) => {
-      const start = from + n * PAGE;
-      const { data, error } = await supabase.schema('compliance').rpc('walk_relationship', {
-        p_start_ids: ids, p_relationship_code: code, p_direction: direction, p_recursive: false, p_as_of_date: asOf, p_knowledge_date: knowledge,
-      }).order('entity_id').range(start, start + PAGE - 1);
-      if (error) throw new Error(error.message);
-      return (data || []) as Array<{ entity_id: string }>;
-    }));
-    for (const page of pages) for (const row of page) out.add(row.entity_id);
-    if (pages.some((page) => page.length < PAGE)) break;
+  // Every request recomputes the whole walk and slices it, so a walk that fits in one
+  // page (the usual case) should cost one request, not four. Ask for the rest only when
+  // the first page came back full.
+  const first = await page(0);
+  for (const row of first) out.add(row.entity_id);
+  if (first.length < PAGE) return [...out];
+  for (let from = 1; ; from += 4) {
+    const pages = await Promise.all([0, 1, 2, 3].map((n) => page(from + n)));
+    for (const rows of pages) for (const row of rows) out.add(row.entity_id);
+    if (pages.some((rows) => rows.length < PAGE)) break;
   }
   return [...out];
 }
 
 /** Both ends of a relationship code, from the records given: the other record for each. */
-async function neighbours(supabase: SupabaseClient, codes: readonly string[], ids: string[], asOf: string, knowledge: string): Promise<Array<{ from: string; to: string }>> {
+export async function neighbours(supabase: SupabaseClient, codes: readonly string[], ids: string[], asOf: string, knowledge: string): Promise<Array<{ from: string; to: string }>> {
   const mine = new Set(ids);
   const rows: Rel[] = [];
   for (const code of codes) {
@@ -153,7 +162,7 @@ async function neighbours(supabase: SupabaseClient, codes: readonly string[], id
   return out;
 }
 
-async function values(supabase: SupabaseClient, ids: string[], defs: Map<string, Def>, asOf: string, knowledge: string): Promise<Map<string, ValueRow>> {
+export async function values(supabase: SupabaseClient, ids: string[], defs: Map<string, Def>, asOf: string, knowledge: string): Promise<Map<string, ValueRow>> {
   const out = new Map<string, ValueRow>();
   const maps = await inChunks(ids, 200, async (chunk) => [await valuesFor(supabase, chunk, defs, asOf, knowledge)]);
   for (const map of maps) for (const [k, v] of map) out.set(k, v);
@@ -165,6 +174,17 @@ const firstOf = (pairs: Array<{ from: string; to: string }>) => {
   for (const pair of pairs) if (!map.has(pair.from)) map.set(pair.from, pair.to);
   return map;
 };
+
+/**
+ * The funds a fund's own performance is measured over: its family (its parent fund, or itself
+ * when it has none) and every vehicle under that family, as loadPerformanceBook groups them.
+ */
+export async function fundFamilyIds(supabase: SupabaseClient, fundId: string, asOfInput?: string | null, knowledgeInput?: string | null): Promise<string[]> {
+  const tie = [asOfDate(asOfInput), knowledgeInstant(knowledgeInput)] as const;
+  const parent = (await links(supabase, REL.fundParent, 'child_entity_id', [fundId], ...tie))[0]?.parent_entity_id ?? fundId;
+  const vehicles = await links(supabase, REL.fundParent, 'parent_entity_id', [parent], ...tie);
+  return [...new Set([parent, fundId, ...vehicles.map((row) => row.child_entity_id)])];
+}
 
 export async function loadPerformanceBook(
   supabase: SupabaseClient,
@@ -242,12 +262,13 @@ export async function loadPerformanceBook(
   ]);
   const relevantFunds = new Set<string>([...fundOf.values(), ...accountFund.values()]);
   for (const id of [...relevantFunds]) relevantFunds.add(familyOf(id));
-  const [issuerValues, dealValues, fundValues, investorValues, accountValues] = await Promise.all([
-    values(supabase, issuerIds, pick(ATTR.issuerSector), asOf, knowledge),
+  const [issuerValues, dealValues, fundValues, investorValues, accountValues, industries] = await Promise.all([
+    values(supabase, issuerIds, pick(ATTR.issuerIndustry), asOf, knowledge),
     values(supabase, dealIds, pick(ATTR.dealSector), asOf, knowledge),
     values(supabase, [...relevantFunds], pick(ATTR.fundVintage, ATTR.fundStrategy, ATTR.fundNetIrr, ATTR.fundGrossIrr, ATTR.fundNav), asOf, knowledge),
     values(supabase, investorIds, pick(ATTR.investorType), asOf, knowledge),
     values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
+    industryLabels(supabase),
   ]);
   const names = new Map((await inChunks([...measured, ...dealIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk))).map((row) => [row.id, row]));
   const nameOf = (id: string | null | undefined) => (id ? names.get(id)?.entity_name || names.get(id)?.entity_code || id : '');
@@ -266,11 +287,11 @@ export async function loadPerformanceBook(
     const dealId = trancheId ? dealOfTranche.get(trancheId) ?? null : null;
     const securityId = securityOf.get(id) ?? null;
     const issuerId = securityId ? issuerOf.get(securityId) ?? null : null;
-    const issuerSector = issuerId ? textOrNull(val(issuerValues, issuerId, ATTR.issuerSector)) : null;
-    const dealSector = dealId ? textOrNull(val(dealValues, dealId, ATTR.dealSector)) : null;
-    const sector = issuerSector ?? dealSector;
+    // Only the issuer's registered industry groups a position. A deal's own sector is a different scheme, so it is not a fallback.
+    const sector = issuerId ? industryLabel(industries, text(val(issuerValues, issuerId, ATTR.issuerIndustry))) : null;
     const flows = (flowsOf.get(id) || []).map((flowId) => ({
       id: flowId,
+      recordId: flowId,
       date: (textOrNull(val(latestFlows, flowId, ATTR.flowDate)) || '').slice(0, 10),
       amount: numeric(val(latestFlows, flowId, ATTR.flowAmount)) ?? 0,
       type: textOrNull(val(latestFlows, flowId, ATTR.flowType)),
@@ -280,7 +301,7 @@ export async function loadPerformanceBook(
     positions.push({ id, fundId, dealId, sector, flows, values: markValues });
     outPositions.push({
       id, name: nameOf(id), fundId, dealId, trancheId, securityId, issuerId, issuerName: issuerId ? nameOf(issuerId) : null,
-      sector, sectorFrom: issuerSector ? 'ISSUER' : dealSector ? 'DEAL' : null,
+      sector, sectorFrom: sector ? 'ISSUER' : null,
       flows, marks: markDates.map((date) => ({ date, value: markValues[date] })),
     });
   }
@@ -291,6 +312,7 @@ export async function loadPerformanceBook(
     return positions.map((p) => ({
       ...p,
       flows: (flowsOf.get(p.id) || []).map((flowId) => ({
+        recordId: flowId,
         date: (textOrNull(val(byEnd, flowId, ATTR.flowDate)) || '').slice(0, 10),
         amount: numeric(val(byEnd, flowId, ATTR.flowAmount)) ?? 0,
       })).filter((flow) => flow.date && flow.amount),
@@ -328,8 +350,8 @@ export async function loadPerformanceBook(
   const label = (g: Group): LabelledGroup => ({ ...g, label: labelOf(g) });
   const netExcluded = filtersPositionsOnly(args.filter);
   const solved = windows.map((window) => {
-    const { total, groups } = groupBook({ positions: positionsFor(window.end), accounts, familyOf, window, filter: args.filter });
-    return { key: window.key, label: window.label, startDate: window.start, endDate: window.end, netExcluded, total: label(total), groups: groups.map(label) };
+    const { total, groups, legs } = groupBook({ positions: positionsFor(window.end), accounts, familyOf, window, filter: args.filter });
+    return { key: window.key, label: window.label, startDate: window.start, endDate: window.end, netExcluded, total: label(total), groups: groups.map(label), legs };
   });
 
   const funds = [...relevantFunds].map((id) => ({

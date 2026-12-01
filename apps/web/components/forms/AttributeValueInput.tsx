@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
-import { attributeDisplayKind, editorFieldValue, editorInputMode, editorInputType, referenceTarget, type AttributeDisplay } from '@/lib/attribute-display';
+import { attributeDisplayKind, editorFieldValue, editorInputMode, editorInputType, isNumericKind, referenceTarget, sanitizeNumericInput, settleNumericInput, type AttributeDisplay } from '@/lib/attribute-display';
 import { EntityReferencePicker } from '@/components/forms/EntityReferencePicker';
 import { useRecordValues } from '@/components/forms/RecordValues';
 import { fillAncestors, optionsAtLevel, optionsUnder, outsideParent, type TreeField, type TreeOption } from '@/lib/list-tree';
@@ -257,6 +257,12 @@ export function useAttributeListOptions(attributeCode: string | null | undefined
   return options;
 }
 
+/** Reads these attributes and their lists. One that cannot be read is left for the next ask. */
+export async function loadAttributes(attributeCodes: Array<string | null | undefined>) {
+  const codes = [...new Set(attributeCodes.filter((code): code is string => Boolean(code)))];
+  await Promise.all(codes.map((code) => loadAttribute(code).catch(() => undefined)));
+}
+
 /**
  * Reads these attributes for a screen that formats them with the peek functions. The
  * returned count goes up as they arrive, so the screen draws again with their formats.
@@ -267,7 +273,7 @@ export function useAttributesLoaded(attributeCodes: Array<string | null | undefi
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
-    Promise.all(key.split(',').map((code) => loadAttribute(code).catch(() => undefined))).then(() => {
+    loadAttributes(key.split(',')).then(() => {
       if (!cancelled) setLoaded((count) => count + 1);
     });
     return () => {
@@ -501,6 +507,7 @@ export function AttributeValueInput({
   const kind = attributeDisplayKind(meta);
   const shown = editorFieldValue(value, meta, focused);
   const inputType = editorInputType(kind);
+  const numeric = isNumericKind(kind);
 
   return (
     <input
@@ -523,9 +530,13 @@ export function AttributeValueInput({
       }}
       onBlur={() => {
         setFocused(false);
+        if (numeric) {
+          const settled = settleNumericInput(value);
+          if (settled !== value) onChange(settled);
+        }
         onBlur?.();
       }}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => onChange(numeric ? sanitizeNumericInput(event.target.value, kind, meta) : event.target.value)}
     />
   );
 }

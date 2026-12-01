@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
-import { markdownToHtml } from '@/lib/markdown';
 import { cardOrder } from '@/lib/home-decisions';
 import { DecisionCards } from '@/components/home/DecisionCards';
+import { FollowingSkeleton, QueueSkeleton } from '@/components/home/HomeSkeletons';
 import {
   KIND_LABEL,
   groupNeedsYou,
@@ -268,24 +268,35 @@ export function NeedsYouQueue({
   reviews,
   hiddenReviews = 0,
   onShowEverything,
+  onSettled,
 }: {
   items: NeedsYouItem[] | null;
   reviews?: ReviewSource[];
   hiddenReviews?: number;
   onShowEverything?: () => void;
+  /** The queue and its decision cards are on screen. */
+  onSettled?: () => void;
 }) {
   const [filter, setFilter] = useState<QueueFilter>('all');
   const [showAll, setShowAll] = useState(false);
   const cardIds = useMemo(() => cardOrder(reviews || [], CARD_LIMIT).map((review) => review.id), [reviews]);
   // A review shown as a card is not listed again below. One whose card could not load stays listed.
-  const [carded, setCarded] = useState<string[]>([]);
+  // Null until the cards have loaded, so the queue is shown once with the cards already in place.
+  const [cardedIds, setCarded] = useState<string[] | null>(null);
+  const settled = cardedIds !== null;
+  const carded = useMemo(() => cardedIds ?? [], [cardedIds]);
+  useEffect(() => {
+    if (settled) onSettled?.();
+    // onSettled is a new function on each render of the caller; this fires when the queue settles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
   const groups = useMemo(() => {
     if (!items) return [];
     const hidden = new Set(carded.map((id) => `review-${id}`));
     return groupNeedsYou(items.filter((item) => !hidden.has(item.id)));
   }, [items, carded]);
 
-  if (!items) return <div className="home-empty">Checking what is waiting on you…</div>;
+  if (!items) return <QueueSkeleton />;
 
   const count = (lane: NeedsYouLane) =>
     groups.filter((group) => group.lane === lane).reduce((sum, group) => sum + group.count, 0) + (lane === 'decide' ? carded.length : 0);
@@ -299,142 +310,62 @@ export function NeedsYouQueue({
   const empty = filters[0].count === 0;
 
   return (
-    <div className="hx-queue">
-      {!empty && (
-        <div className="hx-filter" role="group" aria-label="Show">
-          {filters.map((entry) => (
-            <button
-              key={entry.key}
-              type="button"
-              className={`hx-filter-option${filter === entry.key ? ' is-on' : ''}`}
-              aria-pressed={filter === entry.key}
-              onClick={() => setFilter(entry.key)}
-            >
-              {entry.label} <span className="hx-filter-count">{entry.count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div hidden={filter === 'fix'}>
-        <DecisionCards reviewIds={cardIds} onShown={setCarded} />
-      </div>
-
-      {empty ? (
-        <div className="hx-clear">
-          <span className="hx-clear-mark" aria-hidden>✓</span>
-          <div>
-            <strong>You’re all caught up.</strong>
-            <p>Nothing is waiting on your decision and nothing is broken. Your agents will bring anything new back here.</p>
+    <>
+      {!settled && <QueueSkeleton />}
+      <div className="hx-queue" hidden={!settled}>
+        {!empty && (
+          <div className="hx-filter" role="group" aria-label="Show">
+            {filters.map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                className={`hx-filter-option${filter === entry.key ? ' is-on' : ''}`}
+                aria-pressed={filter === entry.key}
+                onClick={() => setFilter(entry.key)}
+              >
+                {entry.label} <span className="hx-filter-count">{entry.count}</span>
+              </button>
+            ))}
           </div>
-        </div>
-      ) : visible.length === 0 && (filter === 'fix' || carded.length === 0) ? (
-        <p className="hx-quiet hx-queue-empty">{filter === 'fix' ? 'Nothing is broken.' : 'No other decisions waiting.'}</p>
-      ) : (
-        <ul className="hx-rows">
-          {shown.map((group) => <GroupRow key={group.key} group={group} />)}
-        </ul>
-      )}
+        )}
 
-      {visible.length > QUEUE_LIMIT && (
-        <button type="button" className="home-link-button hx-queue-more" onClick={() => setShowAll((value) => !value)}>
-          {showAll ? 'Show fewer' : `Show ${visible.length - QUEUE_LIMIT} more`}
-        </button>
-      )}
-
-      {hiddenReviews > 0 && onShowEverything && (
-        <div className="hx-queue-note">
-          {hiddenReviews} review{hiddenReviews === 1 ? ' is' : 's are'} on records outside yours.{' '}
-          <button type="button" className="home-link-button" onClick={onShowEverything}>Show everything</button>
+        <div hidden={filter === 'fix'}>
+          <DecisionCards reviewIds={cardIds} onShown={setCarded} />
         </div>
-      )}
-    </div>
+
+        {empty ? (
+          <div className="hx-clear">
+            <span className="hx-clear-mark" aria-hidden>✓</span>
+            <div>
+              <strong>You’re all caught up.</strong>
+              <p>Nothing is waiting on your decision and nothing is broken. Your agents will bring anything new back here.</p>
+            </div>
+          </div>
+        ) : visible.length === 0 && (filter === 'fix' || carded.length === 0) ? (
+          <p className="hx-quiet hx-queue-empty">{filter === 'fix' ? 'Nothing is broken.' : 'No other decisions waiting.'}</p>
+        ) : (
+          <ul className="hx-rows">
+            {shown.map((group) => <GroupRow key={group.key} group={group} />)}
+          </ul>
+        )}
+
+        {visible.length > QUEUE_LIMIT && (
+          <button type="button" className="home-link-button hx-queue-more" onClick={() => setShowAll((value) => !value)}>
+            {showAll ? 'Show fewer' : `Show ${visible.length - QUEUE_LIMIT} more`}
+          </button>
+        )}
+
+        {hiddenReviews > 0 && onShowEverything && (
+          <div className="hx-queue-note">
+            {hiddenReviews} review{hiddenReviews === 1 ? ' is' : 's are'} on records outside yours.{' '}
+            <button type="button" className="home-link-button" onClick={onShowEverything}>Show everything</button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
-
-// ---------------------------------------------------------------------------
-// Your brief
-// ---------------------------------------------------------------------------
-
-export interface Brief {
-  available: boolean;
-  enabled: boolean;
-  preset: string;
-  nextDeliveryAt: string | null;
-  conversationId: string | null;
-  content: string | null;
-  deliveredAt: string | null;
-  followCount: number;
-}
-
-export function useBrief(): { brief: Brief | null; problem: string | null } {
-  const [brief, setBrief] = useState<Brief | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    graphqlQuery<{ homeBrief: Brief }>(
-      `query { homeBrief { available enabled preset nextDeliveryAt conversationId content deliveredAt followCount } }`,
-      {},
-      'network-only',
-    ).then((result) => {
-      if (cancelled) return;
-      if (result.data?.homeBrief) setBrief(result.data.homeBrief);
-      else setProblem(result.error?.message || 'Your brief could not be loaded.');
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return { brief, problem };
-}
-
-const BRIEF_PREVIEW_CHARS = 900;
-
-export function BriefView({ brief }: { brief: Brief }) {
-  const [expanded, setExpanded] = useState(false);
-  const content = brief.content || '';
-  const long = content.length > BRIEF_PREVIEW_CHARS;
-  // The renderer knows three heading levels. Deeper ones are shown as the third.
-  const html = useMemo(() => (content ? markdownToHtml(content.replace(/^#{4,}\s/gm, '### ')) : ''), [content]);
-
-  if (!brief.available) return <div className="home-empty">Choose one client to see your brief.</div>;
-
-  if (!brief.enabled && !content) {
-    return (
-      <div className="home-cta">
-        <p>Your assistant can watch the records and feeds you care about and send you a summary each morning.</p>
-        <Link href="/assistant" className="btn btn-sm btn-primary">Set up your brief</Link>
-      </div>
-    );
-  }
-
-  return (
-    <div className="home-brief">
-      <div className="home-brief-meta">
-        {brief.deliveredAt ? <>Delivered {relativeTime(brief.deliveredAt)}</> : 'No brief yet'}
-        {brief.enabled && brief.nextDeliveryAt && <> · next {relativeTime(brief.nextDeliveryAt)}</>}
-        {!brief.enabled && <> · paused</>}
-        {' · '}
-        {brief.followCount} followed
-      </div>
-      {content ? (
-        <>
-          <div className={`home-brief-body${long && !expanded ? ' is-clipped' : ''}`}>
-            <div className="markdown-content" dangerouslySetInnerHTML={{ __html: html }} />
-          </div>
-          {long && (
-            <button type="button" className="home-link-button" onClick={() => setExpanded((value) => !value)}>
-              {expanded ? 'Show less' : 'Read the whole brief'}
-            </button>
-          )}
-        </>
-      ) : (
-        <div className="home-empty">Nothing you follow has changed since you turned the assistant on.</div>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Setup: shown in place of an empty brief and an empty follow list
@@ -510,7 +441,7 @@ const TYPE_LABEL: Record<string, string> = { ENTITY: 'Record', FEED: 'Feed', KIN
 
 export function FollowingModule({ follows, problem }: { follows: HomeFollow[] | null; problem: string | null }) {
   if (problem) return <div className="home-empty">{problem}</div>;
-  if (!follows) return <div className="home-empty">Loading what you follow…</div>;
+  if (!follows) return <FollowingSkeleton />;
   if (follows.length === 0) {
     return (
       <div className="home-cta">

@@ -1,15 +1,15 @@
 /**
- * Registry of mounted surfaces. Adding a client surface = one entry here.
+ * Registry of mounted surfaces. Adding a client surface = its manifest in
+ * surface-manifests.ts and one entry here.
  *
  * Server-safe: it holds manifests (plain data) and lazy loaders. The loader is
  * only called from the client mount, so the host can gate access on the
  * server without importing any surface UI.
  */
 import type { SurfaceManifest, SurfaceModule } from '@tapestrai/surface-sdk';
-import { manifest as dealPipeline } from '@surfaces/deal-pipeline/src/manifest';
-import { manifest as fundIndex } from '@surfaces/fund-index/src/manifest';
-import { manifest as ocio } from '@surfaces/ocio/src/manifest';
-import { manifest as performance } from '@surfaces/performance/src/manifest';
+import { SURFACE_MANIFESTS } from './surface-manifests';
+
+const { clo, dealPipeline, fundIndex, investors, ocio, ocioPipeline, performance } = SURFACE_MANIFESTS;
 
 export interface SurfaceRegistration {
   manifest: SurfaceManifest;
@@ -17,9 +17,13 @@ export interface SurfaceRegistration {
 }
 
 export const SURFACES: readonly SurfaceRegistration[] = [
+  { manifest: clo, load: () => import('@surfaces/clo/src') },
   { manifest: dealPipeline, load: () => import('@surfaces/deal-pipeline/src') },
   { manifest: fundIndex, load: () => import('@surfaces/fund-index/src') },
+  { manifest: investors, load: () => import('@surfaces/investors/src') },
   { manifest: ocio, load: () => import('@surfaces/ocio/src') },
+  // The same package mounts Commitment Pipeline; it shares Client Management's records and engine.
+  { manifest: ocioPipeline, load: () => import('@surfaces/ocio/src/pipeline') },
   { manifest: performance, load: () => import('@surfaces/performance/src') },
 ];
 

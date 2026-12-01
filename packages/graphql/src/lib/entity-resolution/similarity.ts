@@ -120,9 +120,19 @@ export function exactSimilarity(left: string, right: string): number {
   return a === b ? 1 : 0;
 }
 
-/** Digits that distinguish a series, such as Fund 1 and Fund 3. */
+const ROMAN: Record<string, string> = {
+  ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', ix: '9', xi: '11', xii: '12', xiii: '13', xiv: '14', xv: '15',
+};
+
+/**
+ * Numbers that distinguish a series, such as Fund 1 and Fund 3, or Fund II and Fund III. Roman numerals count
+ * from II: a lone "I", "V" or "X" is as often a word or an initial as a number.
+ */
 export function seriesNumbers(value: string): string[] {
-  return normalizeName(value).match(/\d+/g) || [];
+  return normalizeName(value).split(' ').flatMap((token) => {
+    if (ROMAN[token]) return [ROMAN[token]];
+    return token.match(/\d+/g) || [];
+  });
 }
 
 export function conflictingSeriesNumbers(left: string, right: string): boolean {

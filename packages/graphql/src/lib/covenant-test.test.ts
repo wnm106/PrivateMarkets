@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { covenantCushion, covenantStatus, isStale, mapCovenantTest } from './covenant-test';
+import { covenantCushion, covenantFiguresApart, covenantStatus, isStale, mapCovenantTest } from './covenant-test';
 
 describe('covenant status', () => {
   it('passes, watches, and breaches a maximum', () => {
@@ -30,8 +30,28 @@ describe('stale stored value', () => {
     expect(isStale(null, null, false)).toBe(false);
   });
 
+  it('follows what Recalculate would store, not the figure on screen', () => {
+    // A quarter tested from a later date: the stored value is what Recalculate would write.
+    const settled = mapCovenantTest({ covenantId: 'c1', value: 3.805, stored: 3.811, recalculated: 3.811 });
+    expect(settled.stale).toBe(false);
+    const behind = mapCovenantTest({ covenantId: 'c1', value: 3.805, stored: 3.811, recalculated: 3.805 });
+    expect(behind.stale).toBe(true);
+    expect(behind.recalculated).toBe(3.805);
+    // Nothing to store is not the same as a database that does not say.
+    expect(mapCovenantTest({ covenantId: 'c1', value: 3.805, stored: null, recalculated: null }).stale).toBe(false);
+    expect(mapCovenantTest({ covenantId: 'c1', value: 3.805, stored: 3.805 }).recalculated).toBe(3.805);
+  });
+
   it('never calls a manual override behind', () => {
     expect(isStale(4, 2.97, true)).toBe(false);
+  });
+
+  it('prints a mismatch with enough decimals to tell the two apart', () => {
+    expect(covenantFiguresApart(3.811, 3.8050300390766212, 'MULTIPLE')).toEqual(['3.811x', '3.805x']);
+    expect(covenantFiguresApart(2.5, 2.97, 'MULTIPLE')).toEqual(['2.50x', '2.97x']);
+    expect(covenantFiguresApart(12_310_000, 12_340_000, 'CURRENCY')).toEqual(['$12.31M', '$12.34M']);
+    expect(covenantFiguresApart(-1_000_000, -1_000_001, 'CURRENCY')).toEqual(['($1.000000M)', '($1.000001M)']);
+    expect(covenantFiguresApart(null, 2.97, 'MULTIPLE')).toEqual(['—', '2.97x']);
   });
 });
 

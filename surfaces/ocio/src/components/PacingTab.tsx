@@ -1,12 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { ChartFrame } from '@tapestrai/ui';
 import type { Fund, OcioData } from '../lib/types';
 import { fmtDate, fmtUsd, fmtX, parseMeasure } from '../lib/format';
 import { endOf, velocityTone, type Pacing } from '../lib/pacing';
 import type { FundSummary } from '../lib/summary';
 import { fundBind, yearTargetBind } from '../lib/binds';
-import { cumVelocityHow, deployedHow, velocityHow } from '../lib/how';
+import { cumVelocityHow, deployedHow, runRateHow, velocityHow } from '../lib/how';
 import { Bound, Derived, Empty, useInputInspect, type BindTarget } from './common';
 
 const TONE: Record<string, string> = { bad: 'breach', warn: 'near', ok: 'ok', ahead: 'ok', '': 'na' };
@@ -52,17 +53,11 @@ export function PacingTab({ fund, summary, pacing, data, asOf, editable, onAnnua
     return <Empty>No annual deployment target and no commitments yet. Set an annual target to track pacing.</Empty>;
   }
   const max = Math.max(1, ...P.rows.map((r) => Math.max(r.target, r.deployed ?? 0))) * 1.1;
-  const W = 640;
-  const H = 230;
   const x0 = 50;
-  const slot = (W - x0 - 10) / P.rows.length;
-  const y = (v: number) => 200 - (v / max) * 180;
   const ticks = [0, max / 3, (2 * max) / 3, max * 0.999];
   const sleeves = fund.kind === 'client' ? data.funds.filter((s) => s.parentId === fund.id) : [];
   const cumRows = P.rows.filter((r) => !r.future);
   const cumMax = Math.max(1, fund.programUsd || 0, ...cumRows.map((r) => Math.max(r.cumDeployed ?? 0, r.cumTarget ?? 0))) * 1.1;
-  const cx = (i: number) => 50 + (cumRows.length > 1 ? (i * 350) / (cumRows.length - 1) : 0);
-  const cy = (v: number) => 200 - (v / cumMax) * 180;
   return (
     <section className="da-sec">
       <div className="da-toolbar x-set">
@@ -71,30 +66,44 @@ export function PacingTab({ fund, summary, pacing, data, asOf, editable, onAnnua
         <label>Annual deployment target{' '}
           <YearInput value={fund.annual} placeholder="e.g. 150M" label="Annual deployment target" disabled={!editable} bind={fundBind.annual(fund)} onCommit={(v) => { if (v != null) onAnnual(v); }} />
         </label>
+        <span>Run-rate, last 12 months <b><Derived name="Run-rate, last 12 months" how={() => runRateHow(summary)}>{fmtUsd(P.ltm) || '$0'}/yr</Derived></b>
+          {P.remaining != null && <span className="x-mut"> · {fmtUsd(P.remaining) || '$0'} left{P.yearsAtRunRate != null ? ` · ≈${P.yearsAtRunRate.toFixed(1)} yrs at this pace` : ''}</span>}
+        </span>
         <span className="da-note">The first year is prorated from the start date. Type a figure in any year&apos;s target to override it. Pacing is measured as of {fmtDate(asOf)}.</span>
       </div>
       <div className="x-charts">
         <div className="da-chart">
           <h4>Annual deployment vs target</h4>
           <p className="da-note">Bars are commitments by investment year; dark ticks are the yearly target, and the ring is where {asOf.getFullYear()} should be today.</p>
-          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Annual deployment against target by year">
-            {ticks.map((t) => <line key={`g${t}`} className="x-gl" x1={x0} x2={W - 10} y1={y(t)} y2={y(t)} />)}
-            {ticks.map((t) => <text key={`a${t}`} className="x-ax" x={44} y={y(t) + 4} textAnchor="end">{fmtUsd(t) || '$0'}</text>)}
-            {P.rows.map((r, i) => {
-              const cx0 = x0 + slot * i + slot / 2;
+          {/* Drawn in pixels at the size it is shown (docs/CHARTS.md). */}
+          <ChartFrame label="Annual deployment against target by year" min={200} max={280}>
+            {({ width, height }) => {
+              const base = height - 30;
+              const slot = (width - x0 - 10) / P.rows.length;
+              const bar = Math.min(44, slot * 0.6);
+              const y = (v: number) => base - (v / max) * (base - 20);
               return (
-                <g key={r.year}>
-                  {r.deployed != null && r.deployed > 0 && (
-                    <rect className="x-bar" x={cx0 - 22} y={y(r.deployed)} width={44} height={200 - y(r.deployed)}><title>{`${r.year} deployed: ${fmtUsd(r.deployed)}`}</title></rect>
-                  )}
-                  {r.target > 0 && <line className={`x-tk${r.future ? ' p' : ''}`} x1={cx0 - 28} x2={cx0 + 28} y1={y(r.target)} y2={y(r.target)}><title>{`${r.year} target: ${fmtUsd(r.target)}`}</title></line>}
-                  {r.current && r.targetToDate != null && r.targetToDate > 0 && <circle className="x-ring" cx={cx0} cy={y(r.targetToDate)} r={4}><title>{`Expected by ${fmtDate(asOf)}: ${fmtUsd(r.targetToDate)}`}</title></circle>}
-                  <text className="x-lb" x={cx0} y={y(Math.max(r.deployed ?? 0, r.target)) - 6} textAnchor="middle">{r.future ? fmtUsd(r.target) : fmtUsd(r.deployed) || '$0'}</text>
-                  <text className={r.current ? 'x-lb' : 'x-ax'} x={cx0} y={218} textAnchor="middle">{r.current ? `${r.year} YTD` : r.year}</text>
-                </g>
+                <>
+                  {ticks.map((t) => <line key={`g${t}`} className="x-gl" x1={x0} x2={width - 10} y1={y(t)} y2={y(t)} />)}
+                  {ticks.map((t) => <text key={`a${t}`} className="x-ax" x={44} y={y(t) + 4} textAnchor="end">{fmtUsd(t) || '$0'}</text>)}
+                  {P.rows.map((r, i) => {
+                    const cx0 = x0 + slot * i + slot / 2;
+                    return (
+                      <g key={r.year}>
+                        {r.deployed != null && r.deployed > 0 && (
+                          <rect className="x-bar" x={cx0 - bar / 2} y={y(r.deployed)} width={bar} height={base - y(r.deployed)}><title>{`${r.year} deployed: ${fmtUsd(r.deployed)}`}</title></rect>
+                        )}
+                        {r.target > 0 && <line className={`x-tk${r.future ? ' p' : ''}`} x1={cx0 - bar / 2 - 6} x2={cx0 + bar / 2 + 6} y1={y(r.target)} y2={y(r.target)}><title>{`${r.year} target: ${fmtUsd(r.target)}`}</title></line>}
+                        {r.current && r.targetToDate != null && r.targetToDate > 0 && <circle className="x-ring" cx={cx0} cy={y(r.targetToDate)} r={4}><title>{`Expected by ${fmtDate(asOf)}: ${fmtUsd(r.targetToDate)}`}</title></circle>}
+                        <text className="x-lb" x={cx0} y={y(Math.max(r.deployed ?? 0, r.target)) - 6} textAnchor="middle">{r.future ? fmtUsd(r.target) : fmtUsd(r.deployed) || '$0'}</text>
+                        <text className={r.current ? 'x-lb' : 'x-ax'} x={cx0} y={height - 12} textAnchor="middle">{r.current ? `${r.year} YTD` : r.year}</text>
+                      </g>
+                    );
+                  })}
+                </>
               );
-            })}
-          </svg>
+            }}
+          </ChartFrame>
           <div className="fs-legend">
             <span><i style={{ background: 'var(--accent-2)' }} />Deployed</span>
             <span><i style={{ height: 2, verticalAlign: 'middle', background: 'var(--ink)' }} />Target</span>
@@ -104,20 +113,30 @@ export function PacingTab({ fund, summary, pacing, data, asOf, editable, onAnnua
         <div className="da-chart">
           <h4>Cumulative deployment</h4>
           <p className="da-note">Committed since inception against the cumulative time-weighted target.</p>
-          <svg viewBox="0 0 420 230" role="img" aria-label="Cumulative deployment against cumulative target">
-            {[0, cumMax / 3, (2 * cumMax) / 3].map((t) => <line key={t} className="x-gl" x1={50} x2={410} y1={cy(t)} y2={cy(t)} />)}
-            {fund.programUsd ? <><line className="x-tk p" x1={50} x2={410} y1={cy(fund.programUsd)} y2={cy(fund.programUsd)} /><text className="x-ax" x={56} y={cy(fund.programUsd) - 6}>Program {fmtUsd(fund.programUsd)}</text></> : null}
-            {cumRows.length > 0 && (
-              <>
-                <polygon className="x-area" points={`${cumRows.map((r, i) => `${cx(i)},${cy(r.cumDeployed ?? 0)}`).join(' ')} ${cx(cumRows.length - 1)},200 50,200`} />
-                <polyline className="x-tl" points={cumRows.map((r, i) => `${cx(i)},${cy(r.cumTarget ?? 0)}`).join(' ')} />
-                <polyline className="x-dep" points={cumRows.map((r, i) => `${cx(i)},${cy(r.cumDeployed ?? 0)}`).join(' ')} />
-                {cumRows.map((r, i) => <text key={r.year} className="x-ax" x={cx(i)} y={218} textAnchor="middle">{r.year}</text>)}
-                <text className="x-lb" x={cx(cumRows.length - 1) - 6} y={cy(P.cumDeployed) - 8} textAnchor="end">{fmtUsd(P.cumDeployed)}</text>
-                <text className="x-ax" x={cx(cumRows.length - 1) - 6} y={cy(P.cumTarget) + 18} textAnchor="end">Target {fmtUsd(P.cumTarget)}</text>
-              </>
-            )}
-          </svg>
+          <ChartFrame label="Cumulative deployment against cumulative target" min={200} max={280}>
+            {({ width, height }) => {
+              const base = height - 30;
+              const right = width - 10;
+              const cx = (i: number) => 50 + (cumRows.length > 1 ? (i * (right - 50)) / (cumRows.length - 1) : 0);
+              const cy = (v: number) => base - (v / cumMax) * (base - 20);
+              return (
+                <>
+                  {[0, cumMax / 3, (2 * cumMax) / 3].map((t) => <line key={t} className="x-gl" x1={50} x2={right} y1={cy(t)} y2={cy(t)} />)}
+                  {fund.programUsd ? <><line className="x-tk p" x1={50} x2={right} y1={cy(fund.programUsd)} y2={cy(fund.programUsd)} /><text className="x-ax" x={56} y={cy(fund.programUsd) - 6}>Program {fmtUsd(fund.programUsd)}</text></> : null}
+                  {cumRows.length > 0 && (
+                    <>
+                      <polygon className="x-area" points={`${cumRows.map((r, i) => `${cx(i)},${cy(r.cumDeployed ?? 0)}`).join(' ')} ${cx(cumRows.length - 1)},${base} 50,${base}`} />
+                      <polyline className="x-tl" points={cumRows.map((r, i) => `${cx(i)},${cy(r.cumTarget ?? 0)}`).join(' ')} />
+                      <polyline className="x-dep" points={cumRows.map((r, i) => `${cx(i)},${cy(r.cumDeployed ?? 0)}`).join(' ')} />
+                      {cumRows.map((r, i) => <text key={r.year} className="x-ax" x={cx(i)} y={height - 12} textAnchor="middle">{r.year}</text>)}
+                      <text className="x-lb" x={cx(cumRows.length - 1) - 6} y={cy(P.cumDeployed) - 8} textAnchor="end">{fmtUsd(P.cumDeployed)}</text>
+                      <text className="x-ax" x={cx(cumRows.length - 1) - 6} y={cy(P.cumTarget) + 18} textAnchor="end">Target {fmtUsd(P.cumTarget)}</text>
+                    </>
+                  )}
+                </>
+              );
+            }}
+          </ChartFrame>
           <div className="fs-legend">
             <span><i style={{ background: 'var(--accent-2)' }} />Deployed</span>
             <span><i style={{ height: 2, verticalAlign: 'middle', background: 'var(--ink-3)' }} />Target to date</span>
