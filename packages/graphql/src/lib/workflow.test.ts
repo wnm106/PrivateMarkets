@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asGraph, evaluateCondition, isReadTool, nextNode, resolveTemplates, reviewRouting, validateGraph, type WorkflowGraph } from './workflow-graph';
-import { asDecision, checkDecision, finalArgs, inDependencyOrder, matchListValue, normalizeItems, proposalCounts, setPath, withFoundationGaps } from './workflow-proposal';
+import { SHARED_ID_PROBLEM, asDecision, checkDecision, finalArgs, hasSharedIds, inDependencyOrder, matchListValue, normalizeItems, proposalCounts, setPath, withFoundationGaps, withListIds } from './workflow-proposal';
 import { DEMO_WORKFLOWS, WORKFLOW_TEMPLATES } from './workflow-templates';
 
 const cleanup = (): WorkflowGraph => JSON.parse(JSON.stringify(WORKFLOW_TEMPLATES.find((template) => template.code === 'DATA_CLEANUP')!.graph));
@@ -132,6 +132,29 @@ describe('proposals', () => {
     const decision = asDecision({ items: { c1: { decision: 'REJECT' }, c2: { decision: 'APPROVE', answers: { value: '5.25' } } } });
     expect(checkDecision(proposal, decision)).toMatchObject({ ok: true, approved: ['c2'], rejected: ['c1'] });
     expect(finalArgs(proposal.items[1], decision.items.c2)).toEqual({ entityId: 'e7', value: '5.25' });
+  });
+
+  it('gives a change its own id when the one it asked for is taken, and keeps what depends on it', () => {
+    const change = (extra: Record<string, unknown>) => ({ tool: 'submit_manual_override', summary: 's', args: {}, ...extra });
+    const first = normalizeItems([change({ id: 'add' }), change({})]);
+    const second = normalizeItems([change({ dependsOn: ['add', 'c2'] }), change({ id: 'add' }), change({ id: 'add' })], first);
+    const ids = [...first, ...second].map((item) => item.id);
+    expect(new Set(ids).size).toBe(5);
+    // "add" means the one this call named so; "c2" the change recorded before it.
+    expect(second[0].dependsOn).toEqual([second[1].id, 'c2']);
+  });
+
+  it('will not approve a proposal whose changes share an id: one choice would cover them all', () => {
+    const [create, update] = items();
+    const proposal = { items: [create, { ...create, summary: 'Create LOAN-10' }, update] };
+    const check = checkDecision(proposal, asDecision({ items: { c1: { decision: 'APPROVE' }, c2: { decision: 'REJECT' } } }));
+    // The one choice approves both, and a step that applies by id would make only the first.
+    expect(check.approved).toEqual(['c1', 'c1']);
+    expect(inDependencyOrder(proposal.items.slice(0, 2))).toHaveLength(1);
+    expect(check).toMatchObject({ ok: false, problems: [SHARED_ID_PROBLEM] });
+    expect(hasSharedIds(proposal.items)).toBe(true);
+    expect(hasSharedIds(items())).toBe(false);
+    expect(withListIds(proposal.items).map((item) => item.id)).toEqual(['c1', 'c1#2', 'c2']);
   });
 
   it('lets a reviewer change the value a change sets, but not what it is aimed at', () => {

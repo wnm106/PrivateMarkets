@@ -539,7 +539,7 @@ function RunRow({ run, review, items, busy, onFinish }: { run: ReviewerRun; revi
           </Derived>
           {progress.open === 0 && review.canReview ? (
             <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy} onClick={() => onFinish(review)}>Finish review</button>
-          ) : progress.open > 0 ? (
+          ) : progress.open > 0 && review.canReview ? (
             <span className="dqr-quiet">Approve or reject each one beside its record below, or on the run page.</span>
           ) : null}
           {!review.canReview && review.blocker && <span className="dqs-blocker">{review.blocker}</span>}

@@ -689,6 +689,50 @@ describe('runAgentStep', () => {
     expect(results[0].content).toMatch(/covers 2 records of Position Currency missing; 1 left out/);
   });
 
+  it('gives every change its own id when one turn proposes from several calls at once', async () => {
+    const listSpecs = [...specs, { name: 'add_attribute_list_value', description: 'Add a list value', inputSchema: { type: 'object', properties: {} } }, { name: 'get_dq_group_members', description: 'List a group', inputSchema: { type: 'object', properties: {} } }];
+    const tools = {
+      names: () => new Set(listSpecs.map((spec) => spec.name)),
+      specs: () => listSpecs,
+      run: async (_name: string, args: Record<string, unknown>) => ({
+        group: { key: String(args.groupKey), label: 'Currency missing', attributeCode: 'POSITION_CURRENCY', domainCode: 'POSITION' },
+        count: 1,
+        records: [{ id: `member-${String(args.groupKey)}`, name: 'Loan', domainCode: 'POSITION' }],
+      }),
+      // Reading a list takes a moment, so calls recorded side by side would overlap here.
+      listValues: async () => (await new Promise((resolve) => setTimeout(resolve, 5)), [{ code: 'HEALTH_CARE', label: 'Health Care', synonyms: [] }]),
+    };
+    const one = (id: string, change: Record<string, unknown>) => ({ id, name: 'propose_changes', input: { changes: [{ action: 'UPDATE', target: { kind: 'Issuer', label: id }, tool: 'submit_manual_override', confidence: 'HIGH', rationale: 'r', ...change }] } });
+    const set = (id: string, sector: string, extra: Record<string, unknown> = {}) => one(id, { summary: `Set ${id}`, args: { entityId: id, attributeCode: 'SECTOR', value: sector }, ...extra });
+    const group = (id: string) => ({ id, name: 'propose_group_change', input: { groupKey: id, value: 'HEALTH_CARE', attributeCode: 'SECTOR', label: id, confidence: 'HIGH', rationale: 'r' } });
+    const model = scripted([
+      {
+        stop: 'tools',
+        calls: [
+          set('e1', 'HEALTH_CARE'),
+          set('e2', 'HEALTH_CARE'),
+          one('add', { id: 'new-sector', summary: 'Add Space', tool: 'add_attribute_list_value', args: { attributeCode: 'SECTOR', valueCode: 'SPACE' } }),
+          // Depends on a change another call of the same turn records.
+          set('e3', 'SPACE', { dependsOn: ['new-sector'] }),
+          group('g1'),
+          group('g2'),
+        ],
+      },
+      { stop: 'tools', calls: [set('e4', 'HEALTH_CARE'), set('e5', 'HEALTH_CARE')] },
+      { stop: 'end', text: 'Done.' },
+    ]);
+    const { request: built, checkpoints } = request({ instructions: 'Fill sectors', tools: ['get_dq_group_members'], proposable: ['submit_manual_override', 'add_attribute_list_value'] });
+    const result = await runAgentStep(built, { tools, model: () => model });
+
+    expect(result.items).toHaveLength(8);
+    expect(new Set(result.items.map((item) => item.id)).size).toBe(8);
+    expect(result.items.find((item) => item.summary === 'Set e3')?.dependsOn).toEqual(['new-sector']);
+    // Each call is told the id its own change got.
+    const told = (model.seen[1][2] as { results: Array<{ content: string }> }).results.map((entry) => /: ([\w-]+)\./.exec(entry.content)?.[1]);
+    expect(new Set(told).size).toBe(6);
+    expect((checkpoints.at(-1) as { items: unknown[] }).items).toHaveLength(8);
+  });
+
   it('shows the reviewer only the views its step allows, and keeps them with the proposal', async () => {
     const offered: string[][] = [];
     const tools = { names: () => new Set(specs.map((spec) => spec.name)), specs: () => specs, run: async () => ({ ok: true }) };

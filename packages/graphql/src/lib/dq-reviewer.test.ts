@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, openSuggestions, reviewerRun, reviewerWorkflow } from './dq-reviewer';
 import { DQ_REVIEWER_AGENT, WORKFLOW_TEMPLATES } from './workflow-templates';
 import { isReadTool, validateGraph } from './workflow-graph';
+import { SHARED_ID_PROBLEM } from './workflow-proposal';
 
 describe('the data quality reviewer', () => {
   it('reads what a run covered, found and proposed', () => {
@@ -91,5 +92,14 @@ describe('open reviewer suggestions', () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ itemId: 'c1', kind: 'FIX', entityId: 'p1', entityName: 'Pos 1', attributeCode: 'POSITION_CURRENCY', value: 'USD', choice: 'APPROVE', evidence: ['e'] });
     expect(items[1]).toMatchObject({ itemId: 'c2', kind: 'RULE', entityId: null, value: null, ruleCode: 'R1', ruleKind: 'CHANGE_RULE', sampled: 852, wouldFail: 1, choice: null, evidence: ['x'] });
+  });
+
+  it('takes no choices on a review whose changes share an id, and lists each one apart', () => {
+    const change = (entityId: string) => ({ id: 'c1', tool: 'submit_manual_override', args: { entityId } });
+    const { reviews, items } = openSuggestions([
+      { id: 'run1', reviews: [{ id: 'rev1', status: 'OPEN', can_review: true, draft: { c1: { decision: 'APPROVE' } }, proposal: { items: [change('p1'), change('p2')] } }] },
+    ]);
+    expect(reviews[0]).toMatchObject({ canReview: false, blocker: SHARED_ID_PROBLEM, total: 2, approved: 2 });
+    expect(items.map((item) => [item.itemId, item.entityId, item.choice])).toEqual([['c1', 'p1', 'APPROVE'], ['c1#2', 'p2', 'APPROVE']]);
   });
 });
