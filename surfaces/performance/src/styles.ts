@@ -70,7 +70,8 @@ export const PERF_CSS = `
 .performance .x-table tr.x-child td { color: var(--ink-2); }
 .performance .x-block { display: block; font-weight: 400; color: var(--ink-3); }
 .performance .x-namerow { display: flex; align-items: flex-start; gap: 4px; }
-.performance .x-indent { padding-left: 26px; }
+/* A child sits one step inside its parent's name: the caret column (22px + 4px gap) plus 20px. */
+.performance .x-indent { padding-left: 46px; }
 .performance .x-namebox { display: flex; flex-direction: column; min-width: 0; }
 .performance .x-namebox > a, .performance .x-namebox > b { overflow-wrap: anywhere; }
 .performance .x-namebox small { color: var(--ink-3); }
