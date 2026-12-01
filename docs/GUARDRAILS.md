@@ -47,6 +47,12 @@ checked by a machine, so they hold no matter who or what writes the change.
      an administrator certifies, and the database withdraws the certification
      when the definition changes. An agent does not rebuild a population as
      its own filter.
+   - Which records a person's lists show is their view scope
+     ([VIEW_SCOPES.md](VIEW_SCOPES.md)): `public.view_scope_for_caller` decides
+     which scopes are in force, `packages/graphql/src/lib/view-scope.ts` joins
+     their populations for an entity type, and the `entities` and `gridQuery`
+     resolvers narrow by it. A screen does not filter by strategy or desk itself,
+     and a scope never narrows what is computed.
    - Whether a record may exist without a parent is decided by
      `packages/graphql/src/lib/required-parents.ts`. A relationship type marked
      `is_required` means a record of its first entity type must be linked to a

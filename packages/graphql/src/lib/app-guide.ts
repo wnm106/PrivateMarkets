@@ -95,6 +95,15 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Switch client',
       steps: ['Open your name at the bottom of the sidebar.', 'Choose a client under Client. Your home page and saved views are kept per client.'],
     },
+    {
+      title: 'See only my book, or every record',
+      steps: [
+        'Scope at the top shows which records your lists show. It opens with your role\'s default, such as Direct Lending.',
+        'Choose another scope, or Every record, to change it. Your choice is kept until you change it; My default goes back to your role\'s.',
+        'A scope narrows lists and pickers of the entity types it names. A record\'s own page, totals and compliance still count every record.',
+        'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record.',
+      ],
+    },
   ],
   terms: [
     { term: 'Golden record', meaning: 'The one agreed version of a fund, issuer, security or other record, built from every source that sends data about it.' },
@@ -836,8 +845,20 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'Give a client a set of features at once', steps: ['Open Clients and go to Client experience.', 'Choose the client, tick Curated experience and the modules it should have, and choose Save experience. Items switched on or off one at a time on Features & Entities are kept.'] },
       { title: 'Set up single sign-on', steps: ['Open Authentication (tenant admins only).', 'Add the identity provider, such as Microsoft Entra ID, with its metadata, and list the email domains that sign in through it.'] },
       { title: 'Close a record to everyone but some people', steps: ['Open Entity Access and find the record.', 'Assign a role to it. Only that role, and people granted it, can then open the record and every child under it.'] },
+      {
+        title: 'Show a team only its own book, such as direct lending deals',
+        steps: [
+          'Make a population for each entity type the team works in: on that type\'s records, open Filter, set the conditions, choose Save as new filter, then Certify… it. Only a certified population can join a scope.',
+          'Open View Scopes, choose + New scope, give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope.',
+          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record.',
+        ],
+      },
     ],
-    terms: [{ term: 'Client', meaning: 'A firm whose data is kept apart from every other firm\'s. Everything you see is for the client chosen in your user menu.' }],
+    terms: [
+      { term: 'Client', meaning: 'A firm whose data is kept apart from every other firm\'s. Everything you see is for the client chosen in your user menu.' },
+      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar. To keep a record from someone, use Entity Access instead.' },
+      { term: 'Needs certifying', meaning: 'A population in a scope changed after it was certified. Until it is certified again, the scope does not narrow that entity type.' },
+    ],
   },
   {
     id: 'admin-responsibilities',
