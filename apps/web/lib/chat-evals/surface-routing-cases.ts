@@ -37,6 +37,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Financials tab: reported quarters, then the borrower's forecast plans after the last one reported.
+    name: 'deal financials',
+    question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
+    recordName: 'Project Cormorant',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     name: 'ocio',
     question: 'Is the Commonwealth Teachers’ Retirement program on track against its mandate targets and deployment pace?',
     recordName: 'Commonwealth Teachers\' Retirement',

@@ -48,6 +48,31 @@ export interface StatementPeriod {
   entityName?: string;
 }
 
+/** A plan statement's link to its borrower, and the field that says whether it is a budget or a forecast. */
+export const PLAN_STATEMENT_LINK = 'STATEMENT_PLAN_ISSUER';
+export const PLAN_BASIS_FIELD = 'STATEMENT_PLAN_BASIS';
+
+/**
+ * A borrower's reported quarters, then its forecast for the quarters after them.
+ * The forecast is the borrower's plan statements with basis FORECAST, kept apart
+ * from what it reports (STATEMENT_PLAN_ISSUER). Only quarters after the last one
+ * reported, and not yet ended at the As Of date, are taken from it: a reported
+ * quarter always wins over its forecast, and a quarter that has ended is waiting
+ * for its report, not a projection. Budgets are not a projection and are left out.
+ */
+export function withForecastQuarters(reported: StatementPeriod[], forecasts: StatementPeriod[], asOf: string): StatementPeriod[] {
+  const month = (iso: string) => iso.slice(0, 7);
+  const lastReported = reported.reduce((latest, period) => (month(period.end) > latest ? month(period.end) : latest), '');
+  const asOfMonth = month(asOf);
+  const taken = new Map<string, StatementPeriod>();
+  for (const period of forecasts) {
+    const key = month(period.end);
+    if (key <= lastReported || period.end.slice(0, 10) <= asOf.slice(0, 10) || key < asOfMonth) continue;
+    if (!taken.has(key)) taken.set(key, period);
+  }
+  return [...reported, ...[...taken.values()].sort((a, b) => a.end.localeCompare(b.end))];
+}
+
 export interface StatementColumn {
   key: string;
   label: string;

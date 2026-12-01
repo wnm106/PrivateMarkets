@@ -665,6 +665,154 @@ export async function understandImportFile(id: string, clientId: string, client?
   };
 }
 
+export interface FileLink {
+  /** A record id, or several (a find_file_record step's entityIds). */
+  entityId: string | string[] | null | undefined;
+  role?: string | null;
+}
+
+/**
+ * Keep a stored file as a searchable document of a kind, and attach it to the
+ * records it belongs to: a borrower's compliance certificate to the borrower
+ * and its deal. The file is indexed when it is not yet (indexImportFile), so its
+ * original is kept, chunked and embedded. The links are added to those the
+ * document already has, never in their place. A record that is not the
+ * client's is refused.
+ */
+export async function attachImportFile(
+  id: string,
+  clientId: string,
+  input: { typeCode?: string | null; links?: FileLink[] },
+  client?: SupabaseClient,
+) {
+  const db = useClient(client);
+  const typeCode = input.typeCode ? String(input.typeCode).toUpperCase() : null;
+  const types = await documentTypes(db, clientId);
+  const type = typeCode ? types.find((one) => one.code === typeCode) : null;
+  if (typeCode && !type) throw new Error(`This client files no documents as ${typeCode}.`);
+
+  const wanted = (input.links || []).flatMap((link) => {
+    const ids = Array.isArray(link.entityId) ? link.entityId : link.entityId ? [link.entityId] : [];
+    return ids.map(String).filter(Boolean).map((entityId) => ({ entityId, role: link.role ? String(link.role).toUpperCase() : 'SUBJECT' }));
+  });
+  if (wanted.length) {
+    const owned = await db.schema('entity_instances').from('master_entities').select('id').eq('client_id', clientId).in('id', [...new Set(wanted.map((link) => link.entityId))]);
+    if (owned.error) throw new Error(owned.error.message);
+    const mine = new Set((owned.data || []).map((row: { id: string }) => row.id));
+    const stranger = wanted.find((link) => !mine.has(link.entityId));
+    if (stranger) throw new Error("A record the file is to be attached to is not one of this client's.");
+  }
+
+  const indexed = await indexImportFile(id, clientId, { typeCode }, db);
+  if (!indexed.documentId) return { attached: false, documentId: null, note: indexed.note, typeCode, links: [] as Array<{ entityId: string; name: string; role: string }> };
+
+  const got = await db.rpc('document_get', { p_id: indexed.documentId });
+  if (got.error) throw new Error(got.error.message);
+  const held = (Array.isArray((got.data as any)?.entities) ? (got.data as any).entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), role: String(entity.role || 'SUBJECT') }));
+  const merged = [...held, ...wanted].filter((link, index, all) => all.findIndex((other) => other.entityId === link.entityId && other.role === link.role) === index);
+  const updated = await db.rpc('document_update', {
+    p_id: indexed.documentId,
+    p_title: null,
+    p_type_id: type?.id || null,
+    p_document_date: null,
+    p_clear_date: false,
+    p_tags: null,
+    p_entity_links: merged,
+  });
+  if (updated.error) throw new Error(updated.error.message);
+  const after = await db.rpc('document_get', { p_id: indexed.documentId });
+  const links = (Array.isArray((after.data as any)?.entities) ? (after.data as any).entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), name: String(entity.entity_name || ''), role: String(entity.role || '') }));
+  return { attached: true, documentId: indexed.documentId, note: indexed.note, typeCode: typeCode || null, links };
+}
+
+/** The role a document's record plays on it, by the kind of document. */
+export function roleForDocumentType(typeCode: string | null | undefined): string {
+  const code = String(typeCode || '').toUpperCase();
+  return code === 'FINANCIAL_STATEMENT' ? 'BORROWER' : code === 'NAV_STATEMENT' ? 'FUND' : 'SUBJECT';
+}
+
+/** A stored record found this surely, by a value the file prints, is the file's record without asking. */
+export const SURE_MATCH = 0.9;
+
+export interface FileSureness {
+  sure: boolean;
+  documentTypeCode: string | null;
+  entityId: string | null;
+  role: string;
+  /** Why a person is asked. Empty when sure. */
+  reasons: string[];
+}
+
+/**
+ * Whether what a file is can be settled without asking: the kind of document it
+ * is, and the one record it is about. What the run already settled is passed in
+ * (a reader that recognised the statements, a borrower found by name or chosen
+ * by a person) and checked against what the file holds. Any doubt is a reason to
+ * ask: no kind, a kind the client does not file, more than one record, a file
+ * about one record that names none surely, a file whose columns mostly fit
+ * nowhere, or no table chosen to load. Pure.
+ */
+export function fileSureness(found: FileUnderstanding, given: { documentTypeCode?: string | null; entityId?: string | string[] | null }): FileSureness {
+  const reasons: string[] = [];
+  const known = new Set(found.documentTypes.map((type) => type.code));
+  const typeCode = String(given.documentTypeCode || KIND_TYPE[found.kind.code] || '').toUpperCase() || null;
+  if (!typeCode) reasons.push('The reading could not tell what kind of document it is.');
+  else if (!known.has(typeCode)) reasons.push(`This client files no documents as ${typeCode}.`);
+
+  const ids = (Array.isArray(given.entityId) ? given.entityId : given.entityId ? [given.entityId] : []).map(String).filter(Boolean);
+  let entityId: string | null = null;
+  if (ids.length > 1) reasons.push('The run settled more than one record, and a file is about one.');
+  else if (ids.length === 1) entityId = ids[0];
+  else if (found.subject) {
+    const best = found.matches[0];
+    if (best && found.subjectBasis && found.subjectBasis.confidence >= SURE_MATCH) entityId = best.id;
+    else reasons.push(`The file is about one ${found.subject.domainCode.toLowerCase().replace(/_/g, ' ')}, and no stored record was found surely enough.`);
+  }
+
+  if (found.fit.poor || found.newRecordType) reasons.push('Most of its columns found nowhere to go, so the data model may need a record type for it.');
+  if (!found.tables.some((table) => table.selected)) reasons.push('No table in it is chosen to load.');
+  return { sure: reasons.length === 0, documentTypeCode: typeCode, entityId, role: roleForDocumentType(typeCode), reasons };
+}
+
+/**
+ * Settle what a file is when it can be settled without asking (fileSureness),
+ * and file its document under that kind and record, as a person confirming it
+ * would. When it cannot, nothing is written and the reasons are returned, so
+ * the run asks a person.
+ */
+export async function confirmImportWhenSure(
+  id: string,
+  clientId: string,
+  given: { documentTypeCode?: string | null; entityId?: string | string[] | null },
+  client?: SupabaseClient,
+) {
+  const db = useClient(client);
+  const found = await understandImportFile(id, clientId, db);
+  const sureness = fileSureness(found, given);
+  if (!sureness.sure) {
+    return {
+      confirmed: false,
+      headline: `${found.fileName} needs a person to say what it is: ${sureness.reasons.join(' ')}`,
+      reasons: sureness.reasons,
+      documentTypeCode: sureness.documentTypeCode,
+      entityId: sureness.entityId,
+    };
+  }
+  const confirmed = await confirmImportUnderstanding(id, clientId, { documentTypeCode: sureness.documentTypeCode, entityId: sureness.entityId, role: sureness.role }, db);
+  const record = sureness.entityId
+    ? confirmed.document?.linked.find((link) => link.entityId === sureness.entityId)?.name || found.matches.find((match) => match.id === sureness.entityId)?.name || null
+    : null;
+  const typeName = found.documentTypes.find((type) => type.code === sureness.documentTypeCode)?.name || sureness.documentTypeCode;
+  return {
+    confirmed: true,
+    headline: `${found.fileName} is a ${String(typeName).toLowerCase()}${record ? ` about ${record}` : ''}, settled without asking.${confirmed.document ? ' Its document is filed under that type' + (record ? ' and linked to it.' : '.') : ''}`,
+    reasons: [],
+    documentId: confirmed.document?.id || null,
+    documentTypeCode: sureness.documentTypeCode,
+    entityId: sureness.entityId,
+  };
+}
+
 /**
  * Record what a person confirmed about a file: the kind of document it is, and
  * the stored record it is about. Both are kept on the file's document, so a

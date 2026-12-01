@@ -130,7 +130,7 @@ export default function WorkflowEditorPage() {
     const added = addFileImport(graph, { x: (anchor?.position.x ?? 0) + 250, y: (anchor?.position.y ?? 100) + (anchor ? 140 : 0) });
     change(added.graph);
     setSelection({ kind: 'node', id: added.entry });
-    setNotice('File import added: nine steps, already connected to each other. Connect a step into “Receive the file”, then connect its open ends: “Promote to live records” for when the file is loaded, and each way it is not.');
+    setNotice('File import added: nine steps, already connected to each other. Connect a step into “Choose the file to load”, then connect its open ends: “Promote to live records” for when the file is loaded, and each way it is not.');
   };
 
   const save = async (): Promise<number | null> => {

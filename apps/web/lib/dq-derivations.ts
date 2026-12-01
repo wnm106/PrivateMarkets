@@ -94,9 +94,12 @@ export interface DqFigureInput {
   toDate: string;
   /** The records behind one required attribute, which the dashboard load does not carry. */
   readAvailability: (attributeCode: string, domainCode: string | null) => Promise<AvailabilityDetailData>;
+  /** Writes a stored value by its attribute's format, as the tabs do. */
+  valueText?: (attributeCode: string, value: string | null) => string;
 }
 
-export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability }: DqFigureInput) {
+export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability, valueText }: DqFigureInput) {
+  const written = (attributeCode: string, value: string | null) => (valueText ? valueText(attributeCode, value) : displayValue(value));
   const summary = dashboard?.summary;
   const from = formatDay(fromDate);
   const to = formatDay(toDate);
@@ -112,14 +115,14 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
   /* ---- rows shared by several figures ---- */
 
   const changeRows = (record: Record_, attributeCode: string, attributeName: string, change: Change, label = record.entityName): DerivationRow[] => [
-    { label, sub: `on ${from}`, value: displayValue(change.previousValue), bind: valueBind(record, attributeCode, attributeName, fromDate) },
-    { label, sub: `on ${to}`, value: displayValue(change.currentValue), bind: valueBind(record, attributeCode, attributeName, toDate) },
+    { label, sub: `on ${from}`, value: written(attributeCode, change.previousValue), bind: valueBind(record, attributeCode, attributeName, fromDate) },
+    { label, sub: `on ${to}`, value: written(attributeCode, change.currentValue), bind: valueBind(record, attributeCode, attributeName, toDate) },
   ];
 
   const failingRow = (rule: Rule, row: Rule['failingEntities'][number]): DerivationRow => {
     const code = row.attributeCode || rule.attributeCode;
     const name = row.attributeName || rule.attributeName || code || rule.ruleName;
-    const value = displayValue(row.actualValue);
+    const value = code ? written(code, row.actualValue) : displayValue(row.actualValue);
     return code
       ? { label: row.entityName, sub: name, value, bind: valueBind(row, code, name, toDate) }
       : { label: row.entityName, value, how: actualValue(rule.ruleName, value, row.message) };
@@ -130,18 +133,18 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
   );
 
   const staleRow = (row: StaleAttribute): DerivationRow => ({
-    label: `${row.entityName} · ${row.attributeName}`, sub: `${row.sourceName}, received ${n(row.ageDays)} days ago`, value: displayValue(row.value), bind: staleBind(row, toDate),
+    label: `${row.entityName} · ${row.attributeName}`, sub: `${row.sourceName}, received ${n(row.ageDays)} days ago`, value: written(row.attributeCode, row.value), bind: staleBind(row, toDate),
   });
 
   const conflictRows = (row: ConsensusConflict): DerivationRow[] => [
-    { label: `${row.entityName} · ${row.attributeName}`, sub: `${row.goldenSourceName} (golden)`, value: displayValue(row.goldenValue), bind: valueBind(row, row.attributeCode, row.attributeName, toDate) },
-    { label: `${row.entityName} · ${row.attributeName}`, sub: `${row.sourceName} disagrees`, value: displayValue(row.value), bind: valueBind(row, row.attributeCode, row.attributeName, toDate) },
+    { label: `${row.entityName} · ${row.attributeName}`, sub: `${row.goldenSourceName} (golden)`, value: written(row.attributeCode, row.goldenValue), bind: valueBind(row, row.attributeCode, row.attributeName, toDate) },
+    { label: `${row.entityName} · ${row.attributeName}`, sub: `${row.sourceName} disagrees`, value: written(row.attributeCode, row.value), bind: valueBind(row, row.attributeCode, row.attributeName, toDate) },
   ];
 
   const matchRow = (match: OverrideMatch): DerivationRow => ({
     label: `${match.entityName} · ${match.attributeName}`,
-    sub: match.prioritySourceName ? `${match.prioritySourceName} has ${displayValue(match.priorityValue)}` : 'No other source',
-    value: displayValue(match.overrideValue),
+    sub: match.prioritySourceName ? `${match.prioritySourceName} has ${written(match.attributeCode, match.priorityValue)}` : 'No other source',
+    value: written(match.attributeCode, match.overrideValue),
     bind: valueBind(match, match.attributeCode, match.attributeName, toDate),
   });
 
@@ -355,8 +358,8 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
       value: status,
       formula: 'Ready when the highest-ranked system source has the same value as the manual override. Differs when it has another value. No source when only the override exists.',
       rows: [
-        { label: 'Manual override', sub: match.overrideReason || undefined, value: displayValue(match.overrideValue), bind: valueBind(match, match.attributeCode, match.attributeName, toDate) },
-        { label: match.prioritySourceName || 'No other source', value: displayValue(match.priorityValue), bind: valueBind(match, match.attributeCode, match.attributeName, toDate) },
+        { label: 'Manual override', sub: match.overrideReason || undefined, value: written(match.attributeCode, match.overrideValue), bind: valueBind(match, match.attributeCode, match.attributeName, toDate) },
+        { label: match.prioritySourceName || 'No other source', value: written(match.attributeCode, match.priorityValue), bind: valueBind(match, match.attributeCode, match.attributeName, toDate) },
       ],
     });
   };
@@ -410,7 +413,7 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
     if (dimension === 'quality') {
       if (entity) {
         return entity.failingRules.map((row) => {
-          const value = displayValue(row.actualValue);
+          const value = row.attributeCode ? written(row.attributeCode, row.actualValue) : displayValue(row.actualValue);
           return row.attributeCode
             ? { label: row.ruleName, sub: row.severity, value, bind: valueBind(entity, row.attributeCode, row.attributeName || row.attributeCode, toDate) }
             : { label: row.ruleName, sub: row.severity, value, how: actualValue(row.ruleName, value, row.message) };

@@ -22,7 +22,7 @@ import {
   type CovenantOutcome,
   type CovenantPlan,
 } from './covenant-setup';
-import { asOfDate, knowledgeInstant, links, loadEntities } from './fund-surface';
+import { asOfDate, knowledgeInstant, links, loadEntities, loadEntityStates, text, valuesFor } from './fund-surface';
 import { writeGoldenValue } from './golden-write';
 
 /** Where a new covenant's values and links start, unless its first test is earlier. */
@@ -149,6 +149,40 @@ interface Prepared {
   statementLines: Map<string, string>;
   definitions: Map<string, LibraryDefinition>;
   statements: number;
+  /** The covenants the setup restates, by id. */
+  replaced: Map<string, { id: string; name: string; metric: string | null; components: string[] }>;
+}
+
+/** The covenants a setup restates, active or not, that are on the deal, with their metric and lines. */
+async function replacedCovenants(supabase: SupabaseClient, dealId: string, ids: string[]): Promise<Map<string, { id: string; name: string; metric: string | null; components: string[] }>> {
+  const found = new Map<string, { id: string; name: string; metric: string | null; components: string[] }>();
+  if (!ids.length) return found;
+  const asOf = asOfDate(null);
+  const knowledge = knowledgeInstant(null);
+  const onDeal = [...new Set((await links(supabase, 'COVENANT_DEAL', 'child_entity_id', [dealId], asOf, knowledge)).map((row) => row.parent_entity_id))].filter((id) => ids.includes(id));
+  if (!onDeal.length) return found;
+  const [records, metric, components] = await Promise.all([
+    loadEntityStates(supabase, onDeal),
+    supabase.from('attribute_register').select('id').eq('attribute_code', 'COVENANT_METRIC').maybeSingle(),
+    links(supabase, 'COMPONENT_COVENANT', 'child_entity_id', onDeal, asOf, knowledge),
+  ]);
+  const metrics = new Map<string, string>();
+  if (metric.data?.id) {
+    const values = await valuesFor(supabase, onDeal, new Map([['COVENANT_METRIC', { id: metric.data.id as string, code: 'COVENANT_METRIC' }]]), asOf, knowledge);
+    for (const id of onDeal) {
+      const value = text(values.get(`${id}|${metric.data.id}`));
+      if (value) metrics.set(id, value);
+    }
+  }
+  for (const row of records) {
+    found.set(row.id, {
+      id: row.id,
+      name: row.entity_name,
+      metric: metrics.get(row.id) || null,
+      components: components.filter((link) => link.child_entity_id === row.id).map((link) => link.parent_entity_id),
+    });
+  }
+  return found;
 }
 
 /** Everything that can be checked before a record is written. */
@@ -163,10 +197,16 @@ async function prepare(supabase: SupabaseClient, input: { dealId: string; covena
   ]);
   const definitions = new Map(library.map((definition) => [definition.id, definition]));
   const problems: string[] = [];
+  const replaced = await replacedCovenants(supabase, deal.id, plans.map((plan) => plan.replaces).filter((id): id is string => Boolean(id)));
   for (const plan of plans) {
     const label = COVENANT_METRICS[plan.metric].label.toLowerCase();
-    const same = existing.find((test) => test.metric === plan.metric);
-    if (same) problems.push(`${deal.name} already has a ${label} covenant, "${same.name}". It was not set up again; change that one on its own page.`);
+    if (plan.replaces) {
+      const old = replaced.get(plan.replaces);
+      if (!old) problems.push(`${plan.name} replaces a covenant that is not on ${deal.name}.`);
+      else if (old.metric && old.metric !== plan.metric) problems.push(`${plan.name} is a ${label} covenant, and the one it replaces, "${old.name}", is not.`);
+    }
+    const same = existing.find((test) => test.metric === plan.metric && test.covenantId !== plan.replaces);
+    if (same) problems.push(`${deal.name} already has a ${label} covenant, "${same.name}". It was not set up again; restate it by passing its id as replaces, or change it on its own page.`);
     if (!plan.definitionId) continue;
     const definition = definitions.get(plan.definitionId);
     if (!definition) problems.push(`${plan.name}: ${plan.definitionId} is not a library definition. Use a definitionId from get_covenant_options.`);
@@ -174,7 +214,7 @@ async function prepare(supabase: SupabaseClient, input: { dealId: string; covena
     else if (definition.lines.length === 0) problems.push(`"${definition.name}" has no lines in force.`);
   }
   if (problems.length > 0) throw new Error(problems.join(' '));
-  return { deal, plans, statementLines, definitions, statements };
+  return { deal, plans, statementLines, definitions, statements, replaced };
 }
 
 export interface CovenantSetupSummary {
@@ -346,7 +386,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** Sets the covenants up and reads each one back, so the answer is what the platform now calculates. */
 export async function setUpCovenants(supabase: SupabaseClient, input: { dealId: string; covenants: unknown }, now: Date = new Date()) {
-  const { deal, plans } = await prepare(supabase, input);
+  const { deal, plans, replaced } = await prepare(supabase, input);
   const to = await writer(supabase, deal);
   const stamp = now.getTime().toString(36).toUpperCase();
   const outcomes: CovenantOutcome[] = [];
@@ -363,6 +403,11 @@ export async function setUpCovenants(supabase: SupabaseClient, input: { dealId: 
       continue;
     }
     const notes: string[] = [];
+    const old = plan.replaces ? replaced.get(plan.replaces) : null;
+    if (old) {
+      // The restated covenant takes over; the old one and its lines stop being tested and keep their history.
+      if (!(await deactivate(supabase, [old.id, ...old.components]))) notes.push(`"${old.name}" could not be made inactive, so the deal has two ${COVENANT_METRICS[plan.metric].label.toLowerCase()} covenants until it is.`);
+    }
     if (plan.certificate) {
       try {
         await recordCovenantCertificate(supabase, { covenantId: id, testDate: plan.certificate.testDate, value: plan.certificate.value, note: plan.source || undefined });

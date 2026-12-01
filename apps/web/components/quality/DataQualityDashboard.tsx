@@ -1,11 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
+import { StoredValueText } from '@/components/detail/StoredValueText';
+import { readAttributeText, useAttributeText, type AttributeText } from '@/components/detail/useAttributeText';
+import { compareAttributeValues, tableCellAlign, type StoredValue } from '@/lib/attribute-display';
+import { dashboardValues } from '@/lib/dq-values';
 import { AVAILABILITY_TARGET, QUALITY_TARGET, dqFigures, staleBind, valueBind, valueMovement, type Dimension, type DqFigures } from '@/lib/dq-derivations';
 import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
 import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-reviewer';
@@ -13,7 +17,7 @@ import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
 import { DqReviewerPanel } from './DqReviewerPanel';
 import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
-import { fixesFor, forRule, indexSuggestions, splitFixes, suggestionsSummary, undecided, withChoice, type Suggestion } from '@/lib/dq-suggestions';
+import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -260,7 +264,9 @@ function qualityScope(scope: { domainCode: string; entityId?: string; mine?: boo
   return scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
 }
 
-const MINE_READING = 'My records is selected: every figure is limited to the records the user is accountable for under Data quality (the nearest assignment names them, on the record, a record above it, or its entity type). The firm score here is the score of those records, not of the firm.';
+const SUGGESTION_READING = 'reviewerSuggestions covers only the reviewer\'s open suggestions for records and entity types in this scope; suggestions for others are left out.';
+
+const MINE_READING ='My records is selected: every figure is limited to the records the user is accountable for under Data quality (the nearest assignment names them, on the record, a record above it, or its entity type). The firm score here is the score of those records, not of the firm.';
 
 /** The name, purpose and reading notes of each tab, published whether or not the dashboard has loaded. */
 function qualityTabInfo(where: string) {
@@ -268,12 +274,12 @@ function qualityTabInfo(where: string) {
     'dq-availability': {
       label: 'Data quality: Availability',
       purpose: `Whether the required attributes have values for ${where}, by attribute.`,
-      howToRead: `Required attributes come from the entity template. missing is a required value with no value. resolved means a gap at the start of the period now has a value. introduced means a value at the start is now missing. ${SCORE_READING}`,
+      howToRead: `Required attributes come from the entity template. missing is a required value with no value. resolved means a gap at the start of the period now has a value. introduced means a value at the start is now missing. ${SUGGESTION_READING} ${SCORE_READING}`,
     },
     'dq-quality': {
       label: 'Data quality: Quality',
       purpose: `Whether ${where} pass the data quality rules, by rule.`,
-      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. ${SCORE_READING}`,
+      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. ${SUGGESTION_READING} ${SCORE_READING}`,
     },
     'dq-trajectory': {
       label: 'Data quality: Trajectory',
@@ -317,8 +323,12 @@ function qualityTabs(
   stale: StaleReport | null,
   scope: { fromDate: string; toDate: string; domainCode: string; entityId?: string; mine?: boolean },
   suggestions: readonly Suggestion[] = [],
+  /** Writes a stored value as the tabs do, by its attribute's format. */
+  valueText: (attributeCode: string, value: string | null) => string = (_code, value) => displayValue(value),
 ): Record<string, TabPayload> {
   const where = qualityScope(scope);
+  // A blank stays blank, and a value no single attribute holds is told as it is.
+  const told = (attributeCode: string | null, value: string | null) => (attributeCode && value ? valueText(attributeCode, value) : value);
   const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
   const base = qualityTabInfo(where);
   const info = !scope.mine
@@ -327,7 +337,7 @@ function qualityTabs(
   // The freshness tab loads on its own, so it can publish before the dashboard does.
   const freshness = stale ? {
     scope: where, asOfDate: stale.asOfDate, olderThanDays: stale.olderThanDays, staleValues: stale.count,
-    values: top(stale.attributes, 80).map((row) => ({ ...ref(row), attribute: row.attributeName, source: row.sourceName, value: row.value, receivedAt: row.receivedAt, ageDays: row.ageDays })),
+    values: top(stale.attributes, 80).map((row) => ({ ...ref(row), attribute: row.attributeName, source: row.sourceName, value: told(row.attributeCode, row.value), receivedAt: row.receivedAt, ageDays: row.ageDays })),
   } : null;
   if (!dashboard) {
     return Object.fromEntries(Object.entries(info).map(([key, tab]) => [key, { ...tab, data: key === 'dq-freshness' ? freshness : null }]));
@@ -387,7 +397,7 @@ function qualityTabs(
         rules: top(dashboard.quality.filter((rule) => rule.failingCount > 0 || rule.resolvedCount > 0 || rule.introducedCount > 0), 60).map((rule) => ({
           rule: rule.ruleName, code: rule.ruleCode, severity: rule.severity, domain: rule.domainCode, attribute: rule.attributeName, evaluated: rule.evaluated,
           records: rule.entityCount, failing: rule.failingCount, passing: rule.passingCount, accepted: rule.acceptedCount, resolved: rule.resolvedCount, introduced: rule.introducedCount,
-          failingExamples: top(rule.failingEntities, 5).map((row) => ({ ...ref(row), message: row.message, value: row.actualValue })),
+          failingExamples: top(rule.failingEntities, 5).map((row) => ({ ...ref(row), message: row.message, value: told(row.attributeCode || rule.attributeCode, row.actualValue) })),
         })),
       },
     },
@@ -397,7 +407,7 @@ function qualityTabs(
         ...common, valuesChanged: summary.attributeChangeCount, recordsChanged: summary.changedEntityCount, attributesChanged: summary.changedAttributeCount,
         attributes: top(dashboard.trajectory, 60).map((row) => ({
           attribute: row.attributeName, domain: row.domainCode, changeCount: row.changeCount,
-          examples: top(row.changes, 5).map((change) => ({ ...ref(change), previous: change.previousValue, current: change.currentValue })),
+          examples: top(row.changes, 5).map((change) => ({ ...ref(change), previous: told(row.attributeCode, change.previousValue), current: told(row.attributeCode, change.currentValue) })),
         })),
       },
     },
@@ -405,7 +415,7 @@ function qualityTabs(
       ...info['dq-handoff'],
       data: {
         ...common, overridesReady: summary.overrideMatchCount,
-        overrides: top(dashboard.overrideMatches, 80).map((row) => ({ ...ref(row), attribute: row.attributeName, override: row.overrideValue, reason: row.overrideReason, prioritySource: row.prioritySourceName, priorityValue: row.priorityValue, ready: row.ready })),
+        overrides: top(dashboard.overrideMatches, 80).map((row) => ({ ...ref(row), attribute: row.attributeName, override: told(row.attributeCode, row.overrideValue), reason: row.overrideReason, prioritySource: row.prioritySourceName, priorityValue: told(row.attributeCode, row.priorityValue), ready: row.ready })),
       },
     },
     'dq-freshness': {
@@ -421,9 +431,9 @@ function qualityTabs(
           ...ref({ entityCode: row.entityCode, entityName: row.entityName, domainCode: row.domainCode }),
           attribute: row.attributeName,
           goldenSource: row.goldenSourceName,
-          goldenValue: row.goldenValue,
+          goldenValue: told(row.attributeCode, row.goldenValue),
           otherSource: row.sourceName,
-          otherValue: row.value,
+          otherValue: told(row.attributeCode, row.value),
         })),
       },
     },
@@ -474,6 +484,8 @@ export function DataQualityDashboard({
   const [staleDays, setStaleDays] = useState(STALE_AFTER_DAYS);
   const [staleReport, setStaleReport] = useState<StaleReport | null>(null);
   const [entitiesNeeded, setEntitiesNeeded] = useState(false);
+  /** What the figures on screen were asked for, which trails the filters while the next read is on its way. */
+  const [loadedAsk, setLoadedAsk] = useState<DashboardAsk | null>(null);
   const openRule = openKey?.startsWith('rule-')
     ? dashboard?.quality.find((rule) => `rule-${rule.ruleId}` === openKey)
     : undefined;
@@ -490,11 +502,17 @@ export function DataQualityDashboard({
   useEffect(() => {
     if (active) void loadReviewer();
   }, [active, loadReviewer]);
-  const openItems = useMemo(() => {
-    const items = reviewer?.openItems ?? [];
-    // On one record's dashboard, only that record's fixes; rule changes stay, since they are about the rules it is checked on.
-    return entityId ? items.filter((item) => item.kind === 'RULE' || item.entityId === entityId) : items;
-  }, [reviewer, entityId]);
+  // Only the suggestions for the records and entity types in the query on screen, here, on the cards and for the assistant.
+  const universe = useMemo(() => (loadedAsk ? universeOf(loadedAsk, dashboard, staleReport) : null), [loadedAsk, dashboard, staleReport]);
+  const openItems = useMemo(() => suggestionsInUniverse(reviewer?.openItems ?? [], universe), [reviewer, universe]);
+  const filedRuleSuggestions = useMemo(
+    () => (reviewer?.suggestions ?? []).filter((item) => item.status === 'OPEN' && ruleInUniverse({ ruleCode: item.ruleCode, domainCode: item.domainCode, ruleKind: item.kind }, universe)).length,
+    [reviewer, universe],
+  );
+  // Under My records, a record that only has a value missing is named in the per-record list, so load it when a fix could be for one.
+  useEffect(() => {
+    if (universe?.ask.mine && (reviewer?.openItems ?? []).some((item) => item.kind === 'FIX' && (!item.domainCode || universe.types.has(item.domainCode.toUpperCase())))) setEntitiesNeeded(true);
+  }, [universe, reviewer]);
   const suggestionIndex = useMemo(() => indexSuggestions(openItems), [openItems]);
   const chooseSuggestion = useCallback((item: Suggestion, choice: Suggestion['choice']) => {
     const key = itemKey(item);
@@ -686,6 +704,7 @@ export function DataQualityDashboard({
               return;
             }
             setError(null);
+            setLoadedAsk({ domainCode: job.domainCode, entityId: job.entityId, mine: job.mine });
             setDashboard(dashboardResult.data.dataQualityDashboard);
             setKnownDomains(dashboardResult.data.dataQualityDashboard.domains || []);
             if (staleResult.error || !staleResult.data?.staleAttributes) {
@@ -783,7 +802,9 @@ export function DataQualityDashboard({
       .sort((a, b) => compareScores({ score: a.scored.score, label: a.label }, { score: b.scored.score, label: b.label }))
   ), [dashboard]);
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems));
+  const shownValues = useMemo(() => dashboardValues(dashboard, staleReport), [dashboard, staleReport]);
+  const written = useAttributeText(shownValues);
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text));
   const filteredEntities = useMemo(() => {
     const rows = (dashboard?.entities ?? []).filter((entity) => {
       if (section === 'availability') return entity.missingCount > 0 || entity.availabilityResolvedCount > 0 || entity.availabilityIntroducedCount > 0;
@@ -900,10 +921,12 @@ export function DataQualityDashboard({
     if (result.error || !result.data?.dqAvailabilityDetail) {
       throw new Error(qualityError(result.error?.message, 'Could not load the entities for this attribute.'));
     }
-    return result.data.dqAvailabilityDetail;
+    const detail = result.data.dqAvailabilityDetail;
+    await readAttributeText([...detail.resolvedEntities, ...detail.introducedEntities].flatMap((row) => changedValues(attributeCode, row)));
+    return detail;
   };
   // What each figure opens on right-click, read from the same load the figure is drawn from.
-  const figures = dqFigures({ dashboard, stale: staleReport, fromDate, toDate, readAvailability });
+  const figures = dqFigures({ dashboard, stale: staleReport, fromDate, toDate, readAvailability, valueText: written.text });
   const typeScoreHow = (code: string) => figures.score(typeScoreByCode.get(code)?.weights, `${code ? domainLabel(code) : 'All types'} type score`, { domain: code || undefined });
   const typeCountHow = <T,>(title: string, items: readonly T[], formula: string, row: (item: T) => { label: string; value: string; how: () => Derivation }) =>
     () => figures.listed(title, items.length.toLocaleString(), formula, items, row);
@@ -1097,7 +1120,6 @@ export function DataQualityDashboard({
             )}
           </div>
           <div className="pillar-sub">required attributes populated</div>
-          <PillarSuggestions items={pillarFixes.other} what="missing and other values" />
           <div className="pillar-det">
             {summary ? (
               <>
@@ -1111,6 +1133,7 @@ export function DataQualityDashboard({
               </>
             ) : 'Loading required attributes'}
           </div>
+          <PillarSuggestions items={pillarFixes.other} what="missing and other values" />
         </button>
         <button
           type="button"
@@ -1129,7 +1152,6 @@ export function DataQualityDashboard({
             )}
           </div>
           <div className="pillar-sub">rule checks passing</div>
-          <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
           <div className="pillar-det">
             {summary ? (
               <>
@@ -1143,6 +1165,7 @@ export function DataQualityDashboard({
               </>
             ) : 'Loading rules'}
           </div>
+          <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
         </button>
         <button
           type="button"
@@ -1341,7 +1364,7 @@ export function DataQualityDashboard({
               <ExceptionScopeRadios name="dq-scope-quality" value={rowScope} onChange={setRowScope} />
             </div>
           </div>
-          <RuleSuggestionsStrip filed={(reviewer?.suggestions ?? []).filter((item) => item.status === 'OPEN').length} />
+          <RuleSuggestionsStrip filed={filedRuleSuggestions} />
           {loading && !dashboard && <div className="dq-empty">Loading rules…</div>}
           {dashboard && qualityGroups.length === 0 && (
             <div className="dq-empty">
@@ -1492,14 +1515,11 @@ export function DataQualityDashboard({
                 </button>
                 {open && (
                   <div className="dq-detail">
-                    <AppGrid
+                    <ChangeGrid
                       rows={row.changes.slice(0, detailLimit)}
-                      columns={trajectoryChangeColumns(fromDate, toDate, row, figures)}
+                      attributeOf={() => row.attributeCode}
+                      columns={(values) => trajectoryChangeColumns(fromDate, toDate, row, figures, values)}
                       getRowId={(change) => change.id}
-                      {...gridHeight(Math.min(row.changes.length, detailLimit))}
-                      suppressContextMenu
-                      autoRowHeight
-                      emptyMessage="No changes."
                     />
                     {row.changes.length > detailLimit && (
                       <button type="button" className="dq-more" onClick={() => setDetailLimit((count) => count + DETAIL_PAGE)}>
@@ -1977,9 +1997,9 @@ export function DataQualityDashboard({
                           <span className="dq-sub">
                             {handoffScope === 'all' && <><Derived name="Status" how={figures.matchStatus(match)}>{handoffStatusLabel(match)}</Derived> · </>}
                             {match.prioritySourceName
-                              ? <><Value bind={bind}>{match.prioritySourceName}</Value> has <Value bind={bind} value={match.priorityValue}>{displayValue(match.priorityValue)}</Value></>
+                              ? <><Value bind={bind}>{match.prioritySourceName}</Value> has <Value bind={bind} value={match.priorityValue}><StoredValueText attributeCode={match.attributeCode} value={match.priorityValue} /></Value></>
                               : 'No other source'}
-                            {handoffScope === 'all' && <> · override <Value bind={bind} value={match.overrideValue}>{displayValue(match.overrideValue)}</Value></>}
+                            {handoffScope === 'all' && <> · override <Value bind={bind} value={match.overrideValue}><StoredValueText attributeCode={match.attributeCode} value={match.overrideValue} /></Value></>}
                           </span>
                         </div>
                         <HandoffSources
@@ -2037,13 +2057,11 @@ export function DataQualityDashboard({
                     {entity.changes.length === 0 ? (
                       <div className="dq-sub">No attribute values changed between {formatDay(fromDate)} and {formatDay(toDate)}.</div>
                     ) : (
-                      <AppGrid
+                      <ChangeGrid
                         rows={entity.changes}
-                        columns={entityChangeColumns(fromDate, toDate, entity, figures)}
+                        attributeOf={(change) => change.attributeCode}
+                        columns={(values) => entityChangeColumns(fromDate, toDate, entity, figures, values)}
                         getRowId={(change) => change.attributeCode}
-                        {...gridHeight(entity.changes.length)}
-                        suppressContextMenu
-                        emptyMessage="No changes."
                       />
                     )}
                     <div><Link href={entityHref(entity.domainCode, entity.id)}>Open entity</Link></div>
@@ -2088,6 +2106,57 @@ function gridHeight(rows: number) {
 /** A grid cell holding one attribute's value. */
 function cell(bind: AttrBind, text: string) {
   return <Value bind={bind} value={text}>{text}</Value>;
+}
+
+/**
+ * A grid column of stored values: written, sorted and aligned as the attribute stipulates.
+ * A long value wraps and its row grows, so it never runs into the next column. Name the
+ * attribute when the whole column holds one, so its numbers and dates line up on the right.
+ */
+function storedValueColumn<T>(values: AttributeText, read: (data: T) => StoredValue, oneAttribute?: string): ColDef {
+  const right = Boolean(oneAttribute) && tableCellAlign(values.kind(oneAttribute as string)) === 'right';
+  const sortValue = (data: T) => {
+    const { attributeCode, value } = read(data);
+    return { kind: values.kind(attributeCode), raw: value, text: values.text(attributeCode, value) };
+  };
+  return {
+    minWidth: 160,
+    flex: 1,
+    wrapText: true,
+    autoHeight: true,
+    type: right ? 'rightAligned' : undefined,
+    // A column's own cell class replaces the one its type would add, so both are named here.
+    cellClass: right ? ['dq-value-cell', 'ag-right-aligned-cell'] : 'dq-value-cell',
+    valueGetter: (params) => (params.data ? sortValue(params.data).text : ''),
+    comparator: (_left, _right, nodeA, nodeB) => (nodeA?.data && nodeB?.data ? compareAttributeValues(sortValue(nodeA.data), sortValue(nodeB.data)) : 0),
+  };
+}
+
+/** The earlier and later value of one change, as stored. */
+function changedValues(attributeCode: string, change: { previousValue: string | null; currentValue: string | null }): StoredValue[] {
+  return [{ attributeCode, value: change.previousValue }, { attributeCode, value: change.currentValue }];
+}
+
+/** A grid of values on two dates. It reads the formats for the rows it shows. */
+function ChangeGrid<T extends { previousValue: string | null; currentValue: string | null }>({ rows, attributeOf, columns, getRowId }: {
+  rows: T[];
+  attributeOf: (row: T) => string;
+  columns: (values: AttributeText) => ColDef[];
+  getRowId: (row: T) => string;
+}) {
+  const values = useAttributeText(rows.flatMap((row) => changedValues(attributeOf(row), row)));
+  return (
+    <AppGrid
+      rows={rows}
+      columns={columns(values)}
+      getRowId={getRowId}
+      {...gridHeight(rows.length)}
+      suppressContextMenu
+      autoRowHeight
+      layoutKey={values.version}
+      emptyMessage="No changes."
+    />
+  );
 }
 
 /** What a person decided about a failure, and the reason they gave. */
@@ -2189,6 +2258,9 @@ function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, kn
         const bind = valueBind(row, row.attributeCode, row.attributeName, asOf);
         const others = conflicts.map((conflict) => conflict.sourceName).join(', ');
         const otherValues = conflicts.map((conflict) => displayValue(conflict.value)).join(', ');
+        const otherText = conflicts.map((conflict, index) => (
+          <Fragment key={conflict.sourceCode}>{index > 0 ? ', ' : ''}<StoredValueText attributeCode={conflict.attributeCode} value={conflict.value} /></Fragment>
+        ));
         return (
           <div className="dq-line" key={key}>
             <div
@@ -2212,9 +2284,9 @@ function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, kn
                 <SuggestionMark items={fixesFor(suggestions.index, row.id, row.attributeCode)} title={`${row.entityName}, ${row.attributeName}: reviewer suggestions`} />
               </span>
               <span><Value bind={bind}>{row.goldenSourceName}</Value></span>
-              <span className="dq-num"><Value bind={bind} value={row.goldenValue}>{displayValue(row.goldenValue)}</Value></span>
+              <span className="dq-value"><Value bind={bind} value={row.goldenValue}><StoredValueText attributeCode={row.attributeCode} value={row.goldenValue} /></Value></span>
               <span><Value bind={bind}>{others}</Value></span>
-              <span className="dq-num"><Value bind={bind} value={otherValues}>{otherValues}</Value></span>
+              <span className="dq-value"><Value bind={bind} value={otherValues}>{otherText}</Value></span>
               <span className="dq-row-action" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                 <button type="button" className={`btn btn-sm dq-cta ${open ? '' : 'btn-primary'}`} onClick={toggleRow}>{open ? 'Cancel' : 'Resolve'}</button>
               </span>
@@ -2320,7 +2392,7 @@ function ConflictSources({ conflicts, asOf, knownAt, onDone }: {
       {field.rule && <p className="dq-sub">{bound(field.rule)}</p>}
       {field.reopened && (
         <div className="conflict-reopened">
-          <strong>Reopened.</strong> The variance was accepted on {formatReceipt(field.reopened.resolvedAt)}, keeping {bound(displayValue(field.reopened.resolvedValue), field.reopened.resolvedValue)}.{' '}
+          <strong>Reopened.</strong> The variance was accepted on {formatReceipt(field.reopened.resolvedAt)}, keeping {bound(<StoredValueText attributeCode={attributeCode} value={field.reopened.resolvedValue} />, field.reopened.resolvedValue)}.{' '}
           {field.reopened.changedSources.length > 0
             ? `Since then ${field.reopened.changedSources.join(', ')} sent a different value.`
             : 'Since then the golden value changed.'}
@@ -2342,7 +2414,7 @@ function ConflictSources({ conflicts, asOf, knownAt, onDone }: {
               <input type="radio" name={radio} checked={choice === index} onChange={() => setPicked(index)} aria-label={`Keep ${candidate.sourceName || candidate.source}`} />
             </span>
             <span className="sa-drill-td">{bound(candidate.sourceName || candidate.source)}</span>
-            <span className="sa-drill-td sa-drill-value">{bound(displayValue(candidate.value), candidate.value)}</span>
+            <span className="sa-drill-td sa-drill-value">{bound(<StoredValueText attributeCode={attributeCode} value={candidate.value} />, candidate.value)}</span>
             <span className="sa-drill-td">{bound(candidate.precedenceRank || '—')}</span>
             <span className="sa-drill-td">{bound(candidate.receivedAt ? formatReceipt(candidate.receivedAt) : '—')}</span>
             <span className="sa-drill-td sa-drill-status">
@@ -2431,6 +2503,8 @@ function StaleTable({
   onMore: () => void;
   onConfirmed: () => void;
 }) {
+  const values = useAttributeText(rows);
+  const oneAttribute = showAttribute ? undefined : rows[0]?.attributeCode;
   const columns = useMemo<ColDef[]>(() => {
     const defs: ColDef[] = [];
     if (showEntity) {
@@ -2460,7 +2534,14 @@ function StaleTable({
     const bound = (params: any) => cell(staleBind(params.data, asOf), params.value);
     defs.push(
       { field: 'sourceName', headerName: 'Source', minWidth: 140, flex: 1, cellRenderer: bound },
-      { colId: 'value', headerName: 'Value', minWidth: 120, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.value), cellRenderer: bound },
+      {
+        ...storedValueColumn(values, (data: StaleAttribute) => data, oneAttribute),
+        colId: 'value',
+        headerName: 'Value',
+        minWidth: 200,
+        flex: 1.6,
+        cellRenderer: (params: any) => <Value bind={staleBind(params.data, asOf)} value={params.data.value}>{params.value}</Value>,
+      },
       {
         colId: 'received',
         headerName: 'Last received',
@@ -2490,7 +2571,7 @@ function StaleTable({
     return defs;
     // figures is rebuilt on every draw; the columns only change with what it was read from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOf, onConfirmed, showAttribute, showEntity]);
+  }, [asOf, onConfirmed, showAttribute, showEntity, oneAttribute, values.version]);
   return (
     <div className="dq-detail dq-stale">
       {recordHref && <div><Link href={recordHref}>Open entity</Link></div>}
@@ -2500,7 +2581,7 @@ function StaleTable({
         getRowId={(row) => `${row.entityId}-${row.attributeCode}`}
         {...gridHeight(Math.min(rows.length, limit))}
         suppressContextMenu
-        getRowHeight={() => 48}
+        layoutKey={values.version}
         emptyMessage="No stale values."
       />
       {rows.length > limit && (
@@ -2607,14 +2688,21 @@ function ShiftTables({
   limit: number;
   onMore: () => void;
 }) {
-  if (resolved.length === 0 && introduced.length === 0) return null;
   const rows = [
     ...resolved.map((row) => ({ ...row, kind: 'Resolved' as const })),
     ...introduced.map((row) => ({ ...row, kind: 'Introduced' as const })),
   ];
-  const shiftCell = (date: string) => (params: any) => (attribute
-    ? cell(valueBind(params.data, attribute.code, attribute.name, date), params.value)
-    : <Derived name="Value" how={figures.actualValue(ruleName || 'Rule', params.value, null)}>{params.value}</Derived>);
+  const code = attribute?.code ?? '';
+  const values = useAttributeText(rows.slice(0, limit).flatMap((row) => changedValues(code, row)));
+  if (rows.length === 0) return null;
+  const shiftColumn = (colId: string, date: string, read: (data: MeasureShift) => string | null): ColDef => ({
+    ...storedValueColumn(values, (data: MeasureShift) => ({ attributeCode: code, value: read(data) }), code),
+    colId,
+    headerName: formatDay(date),
+    cellRenderer: (params: any) => (attribute
+      ? <Value bind={valueBind(params.data, attribute.code, attribute.name, date)} value={read(params.data)}>{params.value}</Value>
+      : <Derived name="Value" how={figures.actualValue(ruleName || 'Rule', params.value, null)}>{params.value}</Derived>),
+  });
   return (
     <div>
       <div className="dq-section-title">Since {formatDay(fromDate)}</div>
@@ -2642,10 +2730,11 @@ function ShiftTables({
               </div>
             ),
           },
-          { colId: 'from', headerName: formatDay(fromDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.previousValue), cellRenderer: shiftCell(fromDate) },
-          { colId: 'to', headerName: formatDay(toDate), minWidth: 140, cellClass: 'dq-num', valueGetter: (params) => displayValue(params.data?.currentValue), cellRenderer: shiftCell(toDate) },
+          shiftColumn('from', fromDate, (data) => data.previousValue),
+          shiftColumn('to', toDate, (data) => data.currentValue),
         ]}
         getRowId={(row) => `${row.kind}-${row.id}`}
+        layoutKey={values.version}
         {...gridHeight(Math.min(rows.length, limit))}
         suppressContextMenu
         autoRowHeight
@@ -2750,8 +2839,8 @@ function HandoffMatch({
         <span>
           <Value bind={bind}>{match.prioritySourceName || 'No other source'}</Value>
         </span>
-        <span className="dq-num"><Value bind={bind} value={showStatus ? match.overrideValue : match.priorityValue}>{displayValue(showStatus ? match.overrideValue : match.priorityValue)}</Value></span>
-        {showStatus && <span className="dq-num"><Value bind={bind} value={match.priorityValue}>{displayValue(match.priorityValue)}</Value></span>}
+        <span className="dq-value"><Value bind={bind} value={showStatus ? match.overrideValue : match.priorityValue}><StoredValueText attributeCode={match.attributeCode} value={showStatus ? match.overrideValue : match.priorityValue} /></Value></span>
+        {showStatus && <span className="dq-value"><Value bind={bind} value={match.priorityValue}><StoredValueText attributeCode={match.attributeCode} value={match.priorityValue} /></Value></span>}
         <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
           {match.ready && (
             <ClearOverrideButton
@@ -2859,7 +2948,7 @@ function HandoffSources({
             <div key={`${row.source}-${index}`} className={`sa-drill-trow ${manual ? 'winner' : 'eligible'}`}>
               <div className="sa-drill-td sa-drill-row-num">{bound(index + 1)}</div>
               <div className="sa-drill-td">{bound(row.sourceName || row.source)}</div>
-              <div className="sa-drill-td sa-drill-value">{bound(hasValue ? displayValue(row.value) : '—', row.value)}</div>
+              <div className="sa-drill-td sa-drill-value">{bound(<StoredValueText attributeCode={attributeCode} value={row.value} />, row.value)}</div>
               <div className="sa-drill-td">{bound(row.precedenceRank)}</div>
               <div className="sa-drill-td">{bound(row.validFrom || '—')}</div>
               <div className="sa-drill-td sa-drill-status">
@@ -3113,7 +3202,7 @@ function ExceptionRow({ record, ruleId, ruleName, severity, severityHow, attribu
       </div>
       <div className="ex-actual">
         {bind
-          ? <Value bind={bind} value={actualValue}>{displayValue(actualValue)}</Value>
+          ? <Value bind={bind} value={actualValue}><StoredValueText attributeCode={attributeCode} value={actualValue} /></Value>
           : <Derived name="Actual value" how={actualHow}>{displayValue(actualValue)}</Derived>}
       </div>
       <div className="ex-edit">
@@ -3500,25 +3589,23 @@ function directionColumn(figures: DqFigures, attributeOf: (data: any) => { attri
 }
 
 /** The earlier and later value of one attribute, each opening its sources on its own date. */
-function changeColumns(fromDate: string, toDate: string, attributeOf: (data: any) => { attributeCode: string; attributeName: string; record: EntityRef | QualityEntity }): ColDef[] {
-  const column = (colId: string, date: string, read: (data: any) => string | null | undefined): ColDef => ({
+function changeColumns(fromDate: string, toDate: string, attributeOf: (data: any) => { attributeCode: string; attributeName: string; record: EntityRef | QualityEntity }, values: AttributeText, oneAttribute?: string): ColDef[] {
+  const column = (colId: string, date: string, read: (data: any) => string | null): ColDef => ({
+    ...storedValueColumn(values, (data: any) => ({ attributeCode: attributeOf(data).attributeCode, value: read(data) }), oneAttribute),
     colId,
     headerName: formatDay(date),
-    minWidth: 130,
-    cellClass: 'dq-num',
-    valueGetter: (params) => displayValue(read(params.data)),
     cellRenderer: (params: any) => {
       const attribute = attributeOf(params.data);
-      return cell(valueBind(attribute.record, attribute.attributeCode, attribute.attributeName, date), params.value);
+      return <Value bind={valueBind(attribute.record, attribute.attributeCode, attribute.attributeName, date)} value={read(params.data)}>{params.value}</Value>;
     },
   });
   return [
-    column('from', fromDate, (data) => data?.previousValue),
-    column('to', toDate, (data) => data?.currentValue),
+    column('from', fromDate, (data) => data.previousValue),
+    column('to', toDate, (data) => data.currentValue),
   ];
 }
 
-function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { attributeCode: string; attributeName: string }, figures: DqFigures): ColDef[] {
+function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { attributeCode: string; attributeName: string }, figures: DqFigures, values: AttributeText): ColDef[] {
   const attributeOf = (data: any) => ({ attributeCode: attribute.attributeCode, attributeName: attribute.attributeName, record: data as EntityRef });
   return [
     {
@@ -3532,21 +3619,21 @@ function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { 
         </div>
       ),
     },
-    ...changeColumns(fromDate, toDate, attributeOf),
+    ...changeColumns(fromDate, toDate, attributeOf, values, attribute.attributeCode),
     directionColumn(figures, attributeOf),
   ];
 }
 
-function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEntity, figures: DqFigures): ColDef[] {
+function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEntity, figures: DqFigures, values: AttributeText): ColDef[] {
   const attributeOf = (data: any) => ({ attributeCode: data.attributeCode as string, attributeName: data.attributeName as string, record: entity });
   return [
     { field: 'attributeName', headerName: 'Attribute', flex: 1, minWidth: 160 },
-    ...changeColumns(fromDate, toDate, attributeOf),
+    ...changeColumns(fromDate, toDate, attributeOf, values),
     directionColumn(figures, attributeOf),
   ];
 }
 
-/** How many reviewer suggestions wait under a pillar. Nothing when none do. */
+/** How many reviewer suggestions wait under a pillar, below its counts so the counts line up across the cards. Nothing when none do. */
 function PillarSuggestions({ items, what }: { items: readonly Suggestion[]; what: string }) {
   const open = undecided(items);
   if (open.length === 0) return null;

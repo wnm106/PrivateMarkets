@@ -26,6 +26,7 @@ import { registerPopulationTools } from './tools/population-tools';
 import { registerNarrativeTools } from './tools/narrative-tools';
 import { registerExternalIdTools } from './tools/external-id-tools';
 import { registerCovenantTools } from './tools/covenant-tools';
+import { registerFinancialPackageTools } from './tools/financial-package-tools';
 import { registerSurfaceTools } from './tools/surface-tools';
 import { registerGuideTools } from './tools/guide-tools';
 import { SERVER_INSTRUCTIONS } from './lib/narrative-guide';
@@ -60,6 +61,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerNarrativeTools(registry);
   registerExternalIdTools(registry);
   registerCovenantTools(registry);
+  registerFinancialPackageTools(registry);
   registerSurfaceTools(registry);
   registerGuideTools(registry);
   return registry;

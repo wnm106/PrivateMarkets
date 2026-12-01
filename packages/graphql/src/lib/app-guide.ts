@@ -417,6 +417,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Decide the reviewer\'s suggestions',
         steps: [
           'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
+          'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
           'Open the row. Each suggestion sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
           'Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',

@@ -332,7 +332,7 @@ An agent on the data quality screen (`/quality`, and the Data Quality tab of a r
 
 ### What it looks at
 
-A run decides groups of failures, not records one at a time. Before any model runs, the **Review plan** step (`get_dq_review_plan`) groups what fails in scope: one group per rule failing on one entity type, and one per required attribute missing on one type. Groups are ranked by impact: records affected, times the rule's severity (a missing required value counts as MEDIUM), times one plus how many compliance rules, calculations, reports and identifiers read the attribute (up to five). The person ticks the groups on the card (the top five by default, at most twelve); a run started by new failures takes the top five among those records.
+A run decides groups of failures, not records one at a time. Before any model runs, the **Group the failures** step (`get_dq_review_plan`) groups what fails in scope: one group per rule failing on one entity type, and one per required attribute missing on one type. Groups are ranked by impact: records affected, times the rule's severity (a missing required value counts as MEDIUM), times one plus how many compliance rules, calculations, reports and identifiers read the attribute (up to five). The person ticks the groups on the card (the top five by default, at most twelve); a run started by new failures takes the top five among those records.
 
 For each group the step builds an evidence pack: records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and six sample records. The agent decides each group from its pack, checks the cause on two or three samples, and proposes once for the group with `propose_group_change`: one value, narrowed with `where` when the value differs within the group (for example coupons containing "S +" are SOFR, so USD). The loop lists the records (`get_dq_group_members`) and writes one change per record, each carrying the group and the shared reasoning, so the agent never writes the records out. The grouping and ranking are in `packages/graphql/src/lib/dq-review-plan.ts`; the plan tools are in `packages/mcp-server/src/tools/dq-reviewer-tools.ts`; the group change is in `packages/worker/src/workflow/agent.ts`.
 
@@ -435,11 +435,11 @@ Leave `periodEnd` blank for the period each fund is now closing. The agents find
 |---|---|---|
 | Files received | Fixed | Lists the newest stored files |
 | Map the packs | Agent | For each fund, reads every table of its pack, maps each one, and tries the mapping without writing |
-| Review the mapping | Human | One change per table: what it is, where each column goes, what the trial load counted |
+| Approve the packs to load | Human | One change per table: what it is, where each column goes, what the trial load counted |
 | Load the packs | Fixed | Loads the approved tables and saves each mapping for next time |
 | Closes after loading | Fixed | Reads where each close stands again |
 | Reconcile and write notes | Agent | Fund by fund: works through cash, positions, and NAV; decides each open item; writes the notes |
-| Review the reconciliation | Human | Approve, edit, or reject each decision, cash pair, adjustment, and the notes |
+| Approve the reconciliation decisions | Human | Approve, edit, or reject each decision, cash pair, adjustment, and the notes |
 | Record the outcome | Fixed | Records what was approved |
 | Where the closes stand now | Fixed | Reads each close a last time. This is the run's result |
 
@@ -498,7 +498,7 @@ To run it on a schedule, queue `workflow.start` after the feed's poll:
 
 ## Borrower financials
 
-The Borrower financials template takes a borrower's quarterly financial statements from a received file to review notes. The run starts with the file, and the issuer is found from it. The file goes through the standard import, the covenants are tested, the borrower's certificate is set beside our calculation, and the quarter is written up.
+The Borrower financials template takes a borrower's quarterly financial statements from a received file to review notes. The run starts with the file, and the issuer is found from it. Every table in the file is read into statements by quarter, whatever its layout; the statements go through the standard import; the covenants are tested; the borrower's certificate is read covenant by covenant and set against the covenants on file; and the quarter is written up. How a package and a certificate are read is in [FINANCIAL_PACKAGES.md](FINANCIAL_PACKAGES.md).
 
 Start it with the quarter, and hand it the file. It needs no records chosen:
 
@@ -512,26 +512,29 @@ Leave `periodEnd` blank for the latest quarter that has ended. A run takes one f
 
 | Step | Kind | What it does |
 |---|---|---|
-| Receive the file, Index for search | [File import](#the-file-import-block) | The statements are handed to the run or uploaded, and indexed for search |
+| Choose the file to load, Index for search | [File import](#the-file-import-block) | The statements are handed to the run or uploaded, and indexed for search |
+| Read the statements in the file | Fixed | `read_financial_package`: reads every table into statements by quarter and basis, matches each line to a statement field, and keeps the result on the file as the table "Statements by period" (with "Lines in the file" beside it). Reports the lines the data model has no field for and the lines the borrower names differently. Puts the borrower's name from the document in the table for the next step |
 | Find the issuer in the file | Fixed | `find_file_record`: searches the file's values among the stored issuers |
 | Did the file name one issuer? | Fixed | Goes on when it did, and asks a person when it did not |
-| Choose the issuer | Human | The Choose the record screen. Only when the file did not name one surely |
+| Choose the borrower | Human | The Choose the record screen. Only when the file did not name one surely |
 | Issuer | Fixed | Settles the issuer, the one the file named or the one the person chose. Later steps read it as `steps.select.entityIds` |
-| Financials on file | Fixed | Reads the issuer's statements, covenants and certificate values as they stand, before anything is loaded |
-| Any statements or deals on file? | Fixed | Ends the run if the issuer holds no record with statements or deals |
-| Understand the file … Promote to live records | [File import](#the-file-import-block) | The rest of the import: confirmed, mapped, staged, checked and promoted. Each decision is on the loader's own screen |
+| Match the quarters to the borrower's statements | Fixed | `read_financial_package` again, with the issuer: each reported quarter loads onto the issuer's statement for that quarter, or a new one coded like the issuer's others; each budget or forecast quarter onto a plan statement of its own. The table is selected, so the import's screens show it |
+| Financials on file | Fixed | Reads the issuer's statements, covenants and certificate values as they stand, before anything is loaded. A borrower with nothing on file yet goes on: its quarters become its first statements |
+| Settle what the file is … Promote to live records | [File import](#the-file-import-block) | The rest of the import: settled, mapped, staged, checked and promoted. What the file is is settled without asking when the reader found statements in it and the issuer is settled, so the person is asked only when the file does not bear that out. Every file is loaded, even one that only repeats what is on file: each figure is received again. Each decision is on the loader's own screen |
 | Recalculate the covenants | Fixed | Stores every covenant on the borrower's deals again from the lines now on file |
+| Read the compliance certificate | Fixed | `get_borrower_compliance`: finds the borrower's certificate among the stored files, reads each covenant it certifies down to the statement lines it is calculated from, checks its arithmetic, and sets each against the covenants on the deal, inactive ones included. Proposes the `set_up_covenants` call that restates each covenant that is missing, inactive, or limited or defined differently |
+| File the compliance certificate | Fixed | `attach_stored_file`: keeps the certificate it read as a searchable document, filed as a Compliance certificate and attached to the borrower and its deal. With no certificate found it does nothing |
 | Financials and covenants now | Fixed | Reads each borrower again |
-| Review trends and covenants | Agent | Says how the lines moved and whether each covenant holds, reads the compliance certificate from the stored files and proposes each certified value, says why a certificate differs from our calculation, and writes the quarter's notes |
-| Review the quarter | Human | Approve each certificate value, approve or edit the notes, and any correction the agent proposed |
-| Keep the review | Fixed | Keeps what was approved |
+| Review trends and covenants | Agent | Says how the lines moved and whether each covenant holds. Proposes the certificate's restatement of the covenants (`set_up_covenants` with `replaces`), each certified value for a covenant that agrees, an alias for each line the borrower renamed (`add_attribute_alias`), says why a certificate differs from our calculation, lists the lines with no field, and writes the quarter's notes |
+| Approve the quarterly review | Human | Approve each covenant restatement, alias and certificate value, approve or edit the notes, and any correction the agent proposed |
+| Save the review notes | Fixed | Keeps what was approved |
 | Where each borrower stands now | Fixed | Reads each borrower a last time. This is the run's result |
 
-**No agent maps or loads the file.** A person does, on the mapping screen, with the file beside it. The agent's work starts once the lines are live: it reads, compares and writes.
+**No agent maps or loads the file.** The reading step proposes where each column goes, as a hint the mapping screen shows; a person confirms it there, with the file beside it and each figure boxed on its page. The agent's work starts once the lines are live: it reads, compares and proposes.
 
 Saying there is no file ends the run, because nothing says which issuer to review. Stopping the import part way (at the file, at the mapping, or by discarding the staged batch) ends the run: nothing is reviewed against a load nobody approved.
 
-The compliance certificate is read as a document, not loaded as a table. Upload it in Load data or on the Receive a file screen so it is stored; the reviewing agent finds it among the stored files, reads the figures and their footnotes, and proposes each certified value for a person to approve.
+The compliance certificate is read as a document, not loaded as a table. Upload it in Load data or on the Receive a file screen so it is stored; "Read the compliance certificate" finds it among the stored files (a file named like a certificate is read first; it must name the borrower and test the quarter), and the reviewing agent proposes what follows from it for a person to approve.
 
 ### What the tools read and change
 
@@ -543,6 +546,10 @@ The tools are in `packages/mcp-server/src/tools/borrower-tools.ts`. They read th
 | `recalculate_borrower_covenants` | Stores each covenant again (`recalculate_covenant`). It changes no statement line, limit or definition |
 | `record_borrower_covenant_value` | Files what the compliance certificate says a covenant was at a quarter end under the Borrower Compliance Certificate source. That source ranks behind the calculation, so the calculation stays the golden value and the two are compared |
 | `save_borrower_review` | Keeps the notes on the quarter's statement (`STATEMENT_REVIEW_NOTES`), with a one-line outcome the platform reads from the figures when they are saved (`STATEMENT_REVIEW_OUTCOME`) |
+| `read_financial_package` | Reads a stored package into statements (`packages/mcp-server/src/tools/financial-package-tools.ts`). Stores the tables "Statements by period" and "Lines in the file" on the file, with a hint for each column, and selects the first. Loads nothing |
+| `get_borrower_compliance` | Finds and reads the certificate, and compares it with the covenants on file. Returns the comparison per covenant and a `set_up_covenants` proposal. Changes nothing |
+| `set_up_covenants` | With `replaces`, restates a covenant on the deal: the new one is set up and the old one, with its lines, is made inactive and keeps its history ([COVENANTS.md](COVENANTS.md#the-assistant)) |
+| `add_attribute_alias` | Keeps a borrower's wording for a field, so the next file maps itself |
 
 Statement lines are loaded by the file import block, like any other file. A line that looks wrong is corrected with `submit_manual_override` only when a second source on file shows the right value.
 
@@ -557,6 +564,7 @@ The agent can put a borrower's quarter in front of the reviewer (`fin.borrower`)
 ### Setting up
 
 - Apply `supabase/migrations/20261123150000_statement_review_notes.sql`. Without it everything runs except keeping the notes, which fails and says so.
+- Apply `supabase/migrations/20261201210000_statement_plans.sql`, for budget and forecast quarters. Without it a package with forecast columns cannot load them as plans.
 - Publish the template for the client: `npx tsx scripts/publish-file-intake.mts <client code> BORROWER_FINANCIALS`.
 - Restart the worker after pulling this change, so it has the tools and the Receive a file screen.
 - To try it, `docs/samples/borrower-financials` holds a made-up package for the Halyard Systems sample borrower, and says what to expect from it.
@@ -788,13 +796,14 @@ A change that carries a list of records, such as a file load's column mappings, 
 
 | Step | Kind | What it does |
 |---|---|---|
-| Receive the file | Human | The Receive a file screen: choose a stored file or upload one, look at it, hand it to the run. Left out when the run was started on a file |
+| Choose the file to load | Human | The Receive a file screen: choose a stored file or upload one, look at it, hand it to the run. Left out when the run was started on a file |
 | Index for search | Fixed | `index_position_file_import`: keeps the file as a searchable document. A file that cannot be indexed is noted and the run goes on |
-| Understand the file | Human | The person confirms what the file is, which table to load, and the record it is about. The document is filed under that type and linked to that record |
-| Map the file | Human | The mapping screen. Confirming saves the mapping and the date on the file |
+| Settle what the file is, Was it settled without asking? | Fixed | Only on a block given `settle`. `confirm_file_when_sure` takes what the run already knows (the kind of document and the record it is about) and checks it against the file: a document type the client files, one record, a file about one record that names it at 90% or more when none is passed, columns that mostly fit, a table chosen. When all hold it files the document as a person confirming it would, and the run goes straight to the mapping. Otherwise it writes nothing, says why, and the person's step follows |
+| Confirm what the file is | Human | The person confirms what the file is, which table to load, and the record it is about. The document is filed under that type and linked to that record. On a block given `settle`, only when the file could not be settled without asking |
+| Map the columns in the file | Human | The mapping screen. Confirming saves the mapping and the date on the file |
 | Stage the values | Fixed | `stage_position_file_import`: keeps what a load would do as a batch. Nothing is live |
 | Was it staged? | Fixed | Leaves the block when nothing could be staged |
-| Check the values | Human | The quality screen. Correct, then approve or discard |
+| Fix and approve the values | Human | The quality screen. Correct, then approve or discard |
 | Promote to live records | Fixed | `promote_load_batch`, with the reason when a critical failure was approved |
 | Discard the batch | Fixed | `discard_load_batch`, when the person discarded it |
 
@@ -803,8 +812,8 @@ The block has three kinds of open end, and the workflow says where each goes (`b
 | Open end | Leaves from | Usually goes to |
 |---|---|---|
 | Loaded | Promote to live records | The steps that use the new values |
-| No file | Receive the file, when the person says there is none | The same steps, working on what is on file, or End |
-| Stopped | Understand the file and Map the file when stopped, Was it staged? when nothing staged, Discard the batch | End |
+| No file | Choose the file to load, when the person says there is none | The same steps, working on what is on file, or End |
+| Stopped | Confirm what the file is and Map the columns in the file when stopped, Was it staged? when nothing staged, Discard the batch | End |
 
 Later steps read the file as `{{steps.<receive step>.result.importInstanceId}}` and its name as `…result.fileName`. A workflow can hold more than one import: the editor gives each block's steps their own ids (`import_file`, `import2_file`).
 
@@ -812,7 +821,7 @@ A block is not a new kind of step, so the engine, the checklist and the step lis
 
 ### File intake
 
-The File intake template is the file import block on one stored file, given as `importInstanceId`. It works on a file and not on records chosen by filters, so it has no Receive the file step. Every open end of the block goes to End.
+The File intake template is the file import block on one stored file, given as `importInstanceId`. It works on a file and not on records chosen by filters, so it has no Choose the file to load step. Every open end of the block goes to End.
 
 Start it from Load data: **Guided intake** uploads a file and opens the run, and **Guided run** on a stored file's row does the same for a file already there. Both need the template published for the client under the code `FILE_INTAKE`. Staging, the checks and promote are described in [STAGING.md](STAGING.md).
 
@@ -932,6 +941,10 @@ Add an entry to `WORKFLOW_TEMPLATES` in `packages/graphql/src/lib/workflow-templ
 - A card for a statement load in a borrower review. The mapping is decided in the general table, as it is for an administrator pack.
 - Linking a file's document to the record a workflow loaded it for. File intake's Understand screen does; the other workflows leave the document unlinked, so an agent searches it by its `documentId`.
 - A trigger that starts Borrower financials when a borrower's package arrives.
+- A package and its certificate in one run. The certificate is found among the stored files, so it has to be uploaded too.
+- Asking a person a question before the review. What the reading could not settle (a line with no field, a renamed line, a covenant that cannot be restated) is listed as open items and in the review, not asked on a form.
+- Creating a new issuer from a file. A borrower not on file is chosen on the Choose the record screen, so it has to exist first; a borrower with no statements yet does load.
+- Adding a field for a line with no field from the review. It is listed with its figures; a person adds the field.
 - Fund reconciliation still has an agent map its packs and propose each load (`load_position_file_table`). It has not been moved onto the file import block. A pack is several files and several tables, and the block takes one file and one table a run.
 - A file import that takes several files in one run. Today it is one file a run, and a second file needs a second block or a second run.
 - The checklist on the home page and in the hub. It is on the run's page.

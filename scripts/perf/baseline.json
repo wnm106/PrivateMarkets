@@ -1,10 +1,10 @@
 {
-  "recordedAt": "2026-11-30T21:57:43.451Z",
+  "recordedAt": "2026-12-01T17:18:51.914Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
     "asOf": "2026-11-28",
-    "knowledge": "2026-11-30T23:59:59Z",
+    "knowledge": "2026-12-01T23:59:59Z",
     "domainCode": "CASH_FLOW",
     "entityId": "3b8ddc9b-ebb8-46e1-9cfe-e76cffb23ff9",
     "pageIds": [
@@ -83,8 +83,8 @@
   },
   "dataSize": {
     "records": 4797,
-    "values": 65892,
-    "links": 6499
+    "values": 65896,
+    "links": 6503
   },
   "cases": {
     "readable_entity_ids": {
@@ -182,6 +182,12 @@
       "temp": 0,
       "rows": 1,
       "ms": 1334
+    },
+    "compliance_rule_versions": {
+      "blocks": 322,
+      "temp": 0,
+      "rows": 1,
+      "ms": 37
     }
   }
 }

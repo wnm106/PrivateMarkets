@@ -1,0 +1,97 @@
+# Financial packages and compliance certificates
+
+A borrower sends its quarter as a package: statements, a reconciliation of adjusted EBITDA, a cash flow, a debt schedule, an outlook. With it comes a compliance certificate. No two borrowers lay these out the same way. Lines run down the side or across the top, figures come in thousands or millions, and columns mix quarters, year to date, last twelve months, budget, forecast and variance. The same figure goes by many names.
+
+The reader in `packages/graphql/src/lib/financial-package/` reads any of them the same way. Nothing in it names a borrower, a layout or a page. The Borrower financials workflow uses it ([WORKFLOWS.md](WORKFLOWS.md#borrower-financials)), and so can the assistant.
+
+## Where the tables come from
+
+| File | Read by |
+|---|---|
+| A PDF with a text layer | `page-lines.ts` and `page-tables.ts`, on the server. Nothing leaves it |
+| A scan, a picture, a Word file | The tables the outside reader stored with the file (LlamaParse, Azure) |
+| A spreadsheet, a CSV | Its sheets as stored |
+
+**Lines.** Two runs of text share a line when their boxes overlap by half the smaller height, so a label and its figures stay together even when one is set a point higher. A short raised run in smaller type (1, 2, A, *) is a footnote mark. It is kept apart from the words.
+
+**Tables.** No table is found by its title. A table is a run of lines whose figures line up in the same columns. Its headings are the lines just above whose words sit over those columns. Its title and context are the short lines above them, and its notes are the numbered lines below. A heading line between figure lines ("Assets", "Operating activities") is a section of the table. A second row of column headings starts a table of its own. Two tables printed side by side (assets on the left, liabilities on the right) are cut apart at the last label before the next run of figures. A label that wraps onto a second line ("Prepaid expenses and other current" above "assets") is joined to its row. A line repeated at the same place on most pages, such as a running head or page number, is left out of every table. Every figure keeps its box on the page.
+
+The fund 10-Q reader (`import-intake/financial-report.ts`) reads only a fund's report: one with a schedule of investments, or net assets. Any other report goes to the readers above, so its columns are not taken for a fund's.
+
+## Statements
+
+`statement-reading.ts` turns tables into one statement per quarter end and basis.
+
+**Columns** (`periods.ts`). Each heading is read for the date it ends on, how many months it covers, and whether it is actual, budget or forecast, or a change between other columns. It reads forms such as "Q3 2026", "3Q26", "Q3'26", "Sep 30, 2026", "9/30/2026", "Three months ended September 30" above "2026", "YTD 2026", "Nine months ended", "LTM", "TTM", "FY 2026E", "Q4 2026F", "Budget", "Fav / (unfav)" and "% chg". A budget or forecast column with no date of its own covers the period of the dated column beside it. A table with one row per period, whether from a period end column or with periods as its row labels, is turned so its periods run across the top. A two-digit year is read as this century ("9/30/26"), and a quarter can be written out ("Third quarter 2026"). A table or sheet named as a budget, plan, forecast or outlook is read as that basis even where its columns carry only dates, so a forecast sheet never loads as reported quarters.
+
+| Column | Used for |
+|---|---|
+| A quarter, or balances at a quarter end | A statement for that quarter and basis |
+| A date and no span, in an income or cash flow table, or a period end column | The quarter to that date, reported for review (`period_assumed`) |
+| Year to date, last twelve months, a full year | A check: the sum of its quarters (or, for a balance, the balance at its end) |
+| A change, a variance, a month | Nothing |
+
+**Units.** A figure is multiplied out by the table's scale ("USD in thousands", "($ in millions)", "$000s"), taken from the words nearest above it or the page's title lines. Percents, multiples, days and counts are left as they are. A deduction printed in brackets under a "Less:" label is the line itself. A table with no scale is read as printed, and that is reported.
+
+**Lines.** A label is matched with its number, footnote marks, sign words ("plus", "Less:"), references ("(lines 1 + 2)", "(clause (v))") and trailing dates and pricing taken off. It is matched to a field of the statement record in this order:
+
+| How | When | Reported as |
+|---|---|---|
+| name | The field's own name or code, or the same words | Nothing |
+| alias | A stored alias of the field (`attribute_aliases`) | `known_alias`, for information |
+| synonym | The label and the field fall in the same group of finance wording (`vocabulary.ts`: net sales and revenue, cost of sales and cost of revenue, capex and capital expenditures) | `renamed`: confirm, and keep the label as an alias |
+| similar | Nearly the same words | `renamed` |
+| none | No field holds it | `not_in_model`: a figure the data model has no place for |
+
+Words are matched in any order and without filler ("expense", "net", "outstanding"), so "Sales, net" is net sales and "Selling and marketing expense" is selling and marketing. A movement in a balance ("(Increase) decrease in trade receivables", "Change in accounts receivable") matches that balance's movement, never the balance, and an opening balance ("Cash at beginning of period") never matches the closing one. A label never matches a field without a word that changes what the figure is: "Adjusted EBITDA" is not EBITDA, and "LTM revenue" is not revenue (`QUALIFIERS`). Units must agree, so a percent never matches an amount. Among fields of the same name, the one on the table's own statement wins: net income on a cash flow statement is the cash flow's. When two fields fit nearly as well, the line is reported as `ambiguous`.
+
+**What is loaded.** Only the fields the platform stores are loaded. A line the platform calculates (gross profit, EBITDA, net debt) is checked against the platform's own formula on the file's figures (`calculation_differs`), and the platform's figure is the one kept. When the same figure for the same quarter is printed rounded on one page ("$46.2 million") and in full on another (46,197), the finer one is kept and no conflict is reported. A running total such as retained earnings is not checked, because a file never holds every quarter since the first. A line printed two ways for the same quarter is a `conflict`. Each figure may differ from another by half its printed step from rounding alone: a whole figure in thousands is good to 500, and 51.5 in millions to 50,000.
+
+## Against the statements on file
+
+Every figure a file holds is loaded, whether it matches what is stored or not. Once the borrower is known, `on-file.ts` sets each quarter read against the borrower's statement for that quarter and basis, so the person who approves the load sees what it will do:
+
+| What the file prints | When it loads | Reported as |
+|---|---|---|
+| The figure the statement holds | It is received again, so its received date is refreshed (`golden_master.value_receipts`); no new value row | `matches_file` |
+| The stored figure rounded (66,782 in thousands for $66,781,731.84) | The rounded figure takes the exact one's place; the exact one stays in the record's history | `rounded_on_file`, with examples |
+| A figure further from the stored one than its rounding | The file's figure, as provided; the earlier one stays in history | `restated`, with both figures |
+| A figure for a field the statement does not hold yet | The file's figure | Counted as new |
+| The quarter dated a day or two from the stored date, in the same month (December 31 against December 30) | Onto the same statement, with the file's date | `period_end_on_file` |
+
+Nothing is taken out of the load or changed. A file that only repeats the quarters on file still goes through the import, so each figure it holds is received again.
+
+**The borrower.** Before the borrower is known, the names the document repeats (its cover, running heads and captions) are offered for the issuer search. A cover that sets a name in spaced-out letters ("C O R M O R A N T  S U P P L Y") is read as the name. A file whose pages never name the borrower, as most spreadsheets do not, is searched by the name its file name gives ("Cormorant_Supply_3Q26_Financial_Data.xlsx" is Cormorant Supply). A workbook is read sheet by sheet from the stored file, not only the sheet the upload mapped.
+
+## The table the import loads
+
+`load-table.ts` turns the statements into one table, "Statements by period", kept on the stored file beside "Lines in the file":
+
+| Column | Goes to |
+|---|---|
+| Statement | The statement's code: the issuer's statement for the quarter, or a new code shaped like the issuer's others |
+| Statement name | Its name |
+| Borrower | The issuer, as a reported statement (`STATEMENT_ISSUER`) |
+| Plan of, Basis | For a budget or forecast quarter: the issuer as a plan (`STATEMENT_PLAN_ISSUER`), and `STATEMENT_PLAN_BASIS` |
+| Period end | `STATEMENT_END` |
+| As of | The date each row's figures are dated from: its own quarter end, so a restated quarter restates that quarter |
+| One per field | The figure, with the box it was read from |
+
+Each column carries a hint (role, field, the link it makes), which the mapping screen shows for a person to confirm. A plan statement is a statement of its own, so a reported quarter that arrives later never lands on its forecast. Readers of reported statements (the statement book, the covenant tests, the borrower review) follow `STATEMENT_ISSUER` and leave plans out. Where a reader projects past the last reported quarter (the deal's Financials tab, the borrower review), the projection is the borrower's forecast: `withForecastQuarters` in `statement-book.ts` takes its FORECAST plans for the quarters after the last one reported that have not yet ended, so a reported quarter always wins over its forecast and a budget is never shown as one.
+
+## Certificates
+
+`certificate-reading.ts` reads a covenant wherever the certificate states it:
+
+| Where | Read as |
+|---|---|
+| A summary row: "(a) Maximum Total Leverage Ratio 7.11(a) Not more than 5.00:1.00 3.55:1.00 ☒ Yes" | Metric, direction and level from the words beside the figure, the certified figure, the clause, the ticked box |
+| Prose: "Total leverage was 3.55x against a 5.00x maximum", or "2.81 to 1.00, compared with a minimum required ... of 2.75 to 1.00" running onto the next line | The same. A part, annex or item number ("Part 1") is never read as a level |
+| A schedule: a table titled by the covenant, or a part of one table headed by it ("Part 2. Interest Coverage Ratio (Section 6.11)") | Each step of its calculation, with its line number (1, 4(a), A, (ii)), sign and references ("(line C ÷ line F)", "(D + E)", "(Annex II, line H)"). A row that says "Minimum required" or "Maximum permitted" is the limit, not a step. An amount covenant that ends on a line pointing at one other ("Liquidity (line H)") is certified at that line's figure |
+| A spreadsheet row per covenant | Columns for the covenant, the certified figure, the limit, the requirement and the result |
+
+The metric comes from the words (`METRIC_WORDS`). A covenant the platform does not test, such as senior secured leverage, debt service coverage or minimum EBITDA, is kept and reported as `covenant_not_in_model`. The certificate's own arithmetic is checked: each subtotal against the lines it names, each ratio against its two lines, and the compliance answer against the figure and the limit.
+
+**Down to the statement lines** (`definitionOf`). A schedule's final ratio names its numerator and denominator lines. Each is followed through its references: "(lines 1 + 2)" to those lines, "(Schedule 3, line 10)" to that schedule's line, and a line with the same words as one that has references elsewhere to that line. The walk stops at a line that is a statement field, even when the certificate also shows how it is built ("EBITDA (lines 1 to 4)"). A cap ("Limit: 10% of EBITDA ... (line 5)") applies to the add-back named just above it. A cap written as a note ("Limit on line F: restructuring charges added back may not exceed 10% of EBITDA (line E)") applies to the line it names. A balance tested at a date ("Liquidity at September 30, 2026") is a point in time, not twelve months. A step that comes down to no field is reported, and that covenant is not restated from the certificate.
+
+`covenant-check.ts` sets each certified covenant against the covenants on the deal, and says how far inside its limit each runs by the platform's watch rule (`covenantCushion` and `WATCH_CUSHION` in `covenant-test.ts`, the Servicing tab's rule). One that passes inside the cushion is `on_watch` ("passes with 2.1% headroom"); one past its limit is `breach`. `get_borrower_compliance` returns the result ([COVENANTS.md](COVENANTS.md#the-assistant)).

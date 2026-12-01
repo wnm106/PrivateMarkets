@@ -585,6 +585,17 @@ export async function loadEntities(supabase: SupabaseClient, ids: string[]): Pro
     .range(from, to));
 }
 
+/** Records by id with whether each is active, for readers that must see inactive records too (a covenant to restate). */
+export async function loadEntityStates(supabase: SupabaseClient, ids: string[]): Promise<Array<EntityRow & { is_active: boolean }>> {
+  if (!ids.length) return [];
+  return readInBatches<EntityRow & { is_active: boolean }>(ids, (batch, from, to) => supabase
+    .from('master_entities')
+    .select('id, entity_code, entity_name, domain_code, client_id, is_active')
+    .in('id', batch)
+    .order('id')
+    .range(from, to));
+}
+
 /** Every active record of one entity type the caller may read. */
 export async function loadEntitiesOfDomain(supabase: SupabaseClient, domainCode: string): Promise<EntityRow[]> {
   const out: EntityRow[] = [];

@@ -106,13 +106,13 @@ Records are optional. The fund comes from the report: the entity name it gives i
 | Select records | Fixed | The fund, when the run was started on one |
 | Read the report | Fixed | `get_nav_report`: the fund, how the report maps, a trial load, and whether anything holds it (`autoLoad`) |
 | Can it load on its own? | Fixed | Goes straight to the load when nothing holds the report |
-| Check the report | Stage | `nav.report`, only for a held report: why it was held, the fund to choose, the mapping, the report's own checks, the lines left out, the schedule and a trial load. Confirming loads it as checked by that person |
+| Check the report before it loads | Stage | `nav.report`, only for a held report: why it was held, the fund to choose, the mapping, the report's own checks, the lines left out, the schedule and a trial load. Confirming loads it as checked by that person |
 | Load the report | Fixed | `load_nav_report`. Refuses a held report no one confirmed |
-| Review the NAV | Fixed | `get_nav_breaks` |
+| Find the breaks | Fixed | `get_nav_breaks` |
 | Keep the summary | Fixed | `save_nav_notes`: the summary as the period's reconciliation notes, written from the reconciliation, not by a model. Refused on a certified period |
 | Anything to decide? | Fixed | Ends the run when nothing breaks and no review item is open |
 | Explain the breaks | Agent | Explains each break, proposes a decision or a query for each open item |
-| Decide the breaks | Human | Approve, edit or reject each decision and the notes |
+| Decide the NAV breaks and open items | Human | Approve, edit or reject each decision and the notes |
 | Record the outcome | Fixed | Applies what was approved |
 | Where the NAV stands now | Fixed | `get_nav_breaks` again |
 

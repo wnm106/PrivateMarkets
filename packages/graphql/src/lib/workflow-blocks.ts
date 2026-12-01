@@ -15,7 +15,7 @@ import type { WorkflowEdge, WorkflowGraph, WorkflowNode } from './workflow-graph
  */
 
 /** The steps of a file import, by what each does. */
-export type FileImportStep = 'file' | 'index' | 'understand' | 'map' | 'stage' | 'staged' | 'quality' | 'promote' | 'discard';
+export type FileImportStep = 'file' | 'index' | 'settle' | 'settled' | 'understand' | 'map' | 'stage' | 'staged' | 'quality' | 'promote' | 'discard';
 
 export interface FileImportOptions {
   /** Put before each step's id, so a workflow can hold more than one import. */
@@ -33,6 +33,12 @@ export interface FileImportOptions {
   about?: string;
   /** Where the block's first step sits on the canvas. */
   at?: { x: number; y: number };
+  /**
+   * Settle what the file is without asking when that can be done surely (confirm_file_when_sure), and ask
+   * only when it cannot. Placeholders for what the run already knows: the kind of document and the record
+   * it is about. Left out, a person always confirms the file.
+   */
+  settle?: { documentTypeCode?: string; entityId?: string };
 }
 
 /** A connection the block leaves open, for the workflow to take on. */
@@ -55,6 +61,8 @@ export interface WorkflowBlock {
   stopped: BlockExit[];
   /** The stored file, as later steps read it. */
   file: string;
+  /** Where the file is understood: the step that settles it when the block may, else the person's step. */
+  understandEntry: string;
 }
 
 const GAP = 220;
@@ -79,7 +87,7 @@ export function fileImportBlock(options: FileImportOptions = {}): WorkflowBlock 
   const nodes: WorkflowNode[] = [];
   if (asks) {
     nodes.push(
-      stage('file', 'Receive the file', 'load.receive', 'Hand this run its file', 'Choose the file from those stored in Load data, or upload it. Look at it before you hand it on. If there is no file to load, say so and the run goes on without one.', {
+      stage('file', 'Choose the file to load', 'load.receive', 'Choose the file to load', 'Choose the file from those stored in Load data, or upload it. Look at it before you hand it on. If there is no file to load, say so and the run goes on without one.', {
         expecting: options.expecting || 'The file this run loads',
         about: options.about || '',
       }),
@@ -87,8 +95,22 @@ export function fileImportBlock(options: FileImportOptions = {}): WorkflowBlock 
   }
   nodes.push(
     { id: id('index'), type: 'tool', label: 'Index for search', position: place(), config: { tool: 'index_position_file_import', args: { instanceId: file }, allowWrite: true } },
-    stage('understand', 'Understand the file', 'intake.understand', 'Confirm what this file is', 'Check what was read from the file, the kind of document it is, and the record it is about, before mapping its columns.', { importInstanceId: file }),
-    stage('map', 'Map the file', 'load.map', 'Confirm where each column goes', 'Check what was found in the file, decide any column the reading was unsure of, and set the date the values are as of.', { importInstanceId: file }),
+  );
+  if (options.settle) {
+    nodes.push(
+      {
+        id: id('settle'),
+        type: 'tool',
+        label: 'Settle what the file is',
+        position: place(),
+        config: { tool: 'confirm_file_when_sure', args: { instanceId: file, ...options.settle }, allowWrite: true },
+      },
+      { id: id('settled'), type: 'branch', label: 'Was it settled without asking?', position: place(), config: { path: `steps.${id('settle')}.confirmed`, op: 'truthy', value: null } },
+    );
+  }
+  nodes.push(
+    stage('understand', 'Confirm what the file is', 'intake.understand', 'Confirm what the file is', 'Check what was read from the file, the kind of document it is, and the record it is about, before mapping its columns.', { importInstanceId: file }),
+    stage('map', 'Map the columns in the file', 'load.map', 'Map the columns in the file', 'Check what was found in the file, decide any column the reading was unsure of, and set the date the values are as of.', { importInstanceId: file }),
     {
       id: id('stage'),
       type: 'tool',
@@ -97,7 +119,7 @@ export function fileImportBlock(options: FileImportOptions = {}): WorkflowBlock 
       config: { tool: 'stage_position_file_import', args: { instanceId: file, resolutions: `{{steps.${id('map')}.result.resolutions}}` }, allowWrite: true },
     },
     { id: id('staged'), type: 'branch', label: 'Was it staged?', position: place(), config: { path: `steps.${id('stage')}.kind`, op: 'eq', value: 'staged' } },
-    stage('quality', 'Check the values', 'load.quality', 'Check the staged values', 'Correct any value that fails a check, then approve the batch to make it live, or discard it.', { batchId: `{{steps.${id('stage')}.batch.id}}` }),
+    stage('quality', 'Fix and approve the values', 'load.quality', 'Fix and approve the values', 'Correct any value that fails a check, then approve the batch to make it live, or discard it.', { batchId: `{{steps.${id('stage')}.batch.id}}` }),
   );
   const at = place(-80);
   nodes.push(
@@ -114,7 +136,14 @@ export function fileImportBlock(options: FileImportOptions = {}): WorkflowBlock 
   const edges: WorkflowEdge[] = [];
   const connect = (from: FileImportStep, to: FileImportStep, when?: string) => edges.push({ id: `${prefix}i${edges.length + 1}`, from: id(from), to: id(to), ...(when ? { when } : {}) });
   if (asks) connect('file', 'index', 'received');
-  connect('index', 'understand');
+  if (options.settle) {
+    connect('index', 'settle');
+    connect('settle', 'settled');
+    connect('settled', 'map', 'true');
+    connect('settled', 'understand', 'false');
+  } else {
+    connect('index', 'understand');
+  }
   connect('understand', 'map', 'confirmed');
   connect('map', 'stage', 'confirmed');
   connect('stage', 'staged');
@@ -135,6 +164,7 @@ export function fileImportBlock(options: FileImportOptions = {}): WorkflowBlock 
       { from: id('discard') },
     ],
     file,
+    understandEntry: options.settle ? id('settle') : id('understand'),
   };
 }
 

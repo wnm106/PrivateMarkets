@@ -62,7 +62,7 @@ const NAV_EVENTS: StoryEventInput[] = [
 ];
 
 function navStory() {
-  const records = checkRecords({ reviews: [{ id: 'r1', nodeId: 'reviewRec', status: 'OPEN', title: 'Decide what breaks or is open', canReview: true, proposal: { items: [{}, {}] } }] });
+  const records = checkRecords({ reviews: [{ id: 'r1', nodeId: 'reviewRec', status: 'OPEN', title: 'Decide the NAV breaks and open items', canReview: true, proposal: { items: [{}, {}] } }] });
   const checklist = runChecklist({ graph: NAV, status: 'WAITING', currentNode: 'reviewRec', steps: NAV_STEPS, records });
   return runStory({ graph: NAV, status: 'WAITING', currentNode: 'reviewRec', steps: NAV_STEPS, events: NAV_EVENTS, checklist, deciding: ['perf'] });
 }
@@ -77,11 +77,11 @@ describe('a run as a story of its steps', () => {
         'Read the report:done',
         'Can it load on its own?:done',
         'Load the report:done',
-        'Review the NAV:done',
+        'Find the breaks:done',
         'Write the notes:done',
         'Anything to decide?:done',
         'Explain the breaks:done',
-        'Decide what breaks or is open:waiting',
+        'Decide the NAV breaks and open items:waiting',
         'Record the decisions:ahead',
         'Where the NAV stands now:ahead',
       ],
@@ -123,7 +123,7 @@ describe('a run as a story of its steps', () => {
 
   it('lists what the run leaves open, and marks what a waiting change decides', () => {
     const story = navStory();
-    assert.equal(story.openFrom, 'Review the NAV');
+    assert.equal(story.openFrom, 'Find the breaks');
     assert.deepEqual(
       story.open.map((item) => `${item.title}|${item.owner}|${item.blocking}|${item.decidedHere}`),
       ['Closing cash vs bank statement|Fund accountant|false|false', 'Incentive fee on income|Fund accountant|true|true'],
@@ -190,17 +190,21 @@ describe('a run as a story of its steps', () => {
       step('start'),
       step('file', { outcome: 'received', result: { importInstanceId: 'f1', fileName: 'halyard-q3-2026-statements.csv', loadedBefore: false } }, { outcome: 'received' }),
       step('index', { indexed: true }),
+      step('read', { headline: 'Read 5 reported quarters and 4 budget or forecast quarters from halyard-q3-2026-statements.pdf, 160 figures in all.', statements: [{ basis: 'ACTUAL' }, { basis: 'ACTUAL' }, { basis: 'FORECAST' }], counts: { notInModel: 2, renamed: 1, checks: 40, checksFailing: 0 } }),
       step('identify', { identified: true, filtered: true, entityIds: ['b1'], records: [{ id: 'b1', name: 'Halyard Systems', how: 'its name is exactly this value' }] }),
       step('identified', { result: true }, { outcome: 'true' }),
       step('select', { identified: true, filtered: true, entityIds: ['b1'], records: [{ id: 'b1', name: 'Halyard Systems', how: 'its name is exactly this value' }] }),
+      step('match', { headline: 'Read 2 reported quarters.', issuer: { id: 'b1' }, statements: [{ basis: 'ACTUAL', onFile: true }, { basis: 'ACTUAL', onFile: false }], counts: { notInModel: 0, renamed: 0, checks: 0 } }),
       step('before', financials),
-      step('any', { result: true }, { outcome: 'true' }),
+      // What the file is could not be settled without asking, so the person's step follows.
+      step('settle', { confirmed: false, reasons: ['Most of its columns found nowhere to go, so the data model may need a record type for it.'] }),
+      step('settled', { result: false }, { outcome: 'false' }),
       { nodeId: 'understand', status: 'WAITING', outcome: null, output: null },
     ];
     const records = checkRecords({
       stages: [
-        { id: 's1', nodeId: 'file', status: 'COMPLETED', title: 'Hand this run its file', canAct: false, completedByName: 'Ada', outcome: 'received' },
-        { id: 's2', nodeId: 'understand', status: 'OPEN', title: 'Confirm what this file is', canAct: true },
+        { id: 's1', nodeId: 'file', status: 'COMPLETED', title: 'Choose the file to load', canAct: false, completedByName: 'Ada', outcome: 'received' },
+        { id: 's2', nodeId: 'understand', status: 'OPEN', title: 'Confirm what the file is', canAct: true },
       ],
     });
     const checklist = runChecklist({ graph, status: 'WAITING', currentNode: 'understand', steps, records });
@@ -216,8 +220,14 @@ describe('a run as a story of its steps', () => {
     assert.equal(by.index.did, 'The file is indexed for search.');
     assert.equal(by.understand.state, 'waiting');
     // The steps are listed in the order the run reaches them: the whole import, then the review that follows it.
-    assert.deepEqual(story.steps.map((entry) => entry.nodeId).slice(4), ['select', 'before', 'any', 'understand', 'map', 'stage', 'staged', 'quality', 'promote', 'discard', 'recalculate', 'after', 'analyze', 'review', 'record', 'final']);
-    assert.deepEqual(checklist.items.filter((item) => item.number !== null).map((item) => item.label), ['Hand this run its file', 'Confirm what this file is', 'Map the file', 'Check the values', 'Review the quarter']);
+    assert.equal(by.settle.did, 'A person is asked what the file is.');
+    assert.deepEqual(by.settle.facts, [{ label: 'Why', value: 'Most of its columns found nowhere to go, so the data model may need a record type for it.', tone: 'warn' }]);
+    assert.deepEqual(story.steps.map((entry) => entry.nodeId).slice(5), ['select', 'match', 'before', 'settle', 'settled', 'understand', 'map', 'stage', 'staged', 'quality', 'promote', 'discard', 'recalculate', 'certificate', 'file_certificate', 'after', 'analyze', 'review', 'record', 'final']);
+    // Reading the file says what it held and what the data model has no place for.
+    assert.equal(by.read.did, 'Read 5 reported quarters and 4 budget or forecast quarters from halyard-q3-2026-statements.pdf, 160 figures in all.');
+    assert.deepEqual(by.read.facts.map((fact) => `${fact.label}: ${fact.value}`), ['Quarters read: 2 reported, 1 budget or forecast', 'Lines with no field: 2', 'Lines named differently: 1', "The file's own totals: 40 of 40 tie"]);
+    assert.deepEqual(by.match.facts.map((fact) => `${fact.label}: ${fact.value}`).slice(-1), ["On the borrower's statements: 1 on file, 1 new"]);
+    assert.deepEqual(checklist.items.filter((item) => item.number !== null).map((item) => item.label), ['Choose the file to load', 'Confirm what the file is', 'Map the columns in the file', 'Fix and approve the values', 'Approve the quarterly review']);
     // Discarding the staged batch only stops the run, so it does not put the review in doubt.
     assert.equal(by.discard.certain, false);
     assert.equal(by.review.certain, true);

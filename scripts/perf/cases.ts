@@ -208,6 +208,13 @@ export const CASES: PerfCase[] = [
     needs: (f) => !!f.anchorFundId,
   },
   {
+    name: 'compliance_rule_versions',
+    why: 'Compliance Rules list: every rule\'s current version in one call (one call per rule ran past the Worker subrequest limit)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.resolve_rule_versions(ARRAY(SELECT id FROM compliance.rules), $1::date, $2::timestamptz)`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
     name: 'data_quality_dashboard',
     why: 'Data quality dashboard for the largest domain (6.8s mean in live stats)',
     signedIn: true,

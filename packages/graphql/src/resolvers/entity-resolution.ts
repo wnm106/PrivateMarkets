@@ -12,6 +12,7 @@ import {
   type MatchRule,
 } from '../lib/entity-resolution/match';
 import { MATCH_ALGORITHMS, type MatchAlgorithm } from '../lib/entity-resolution/similarity';
+import { matchRuleFromRows } from '../lib/entity-resolution/resolve';
 
 const ALGORITHMS = new Set<string>(MATCH_ALGORITHMS);
 const POPULATION_CAP = 8000;
@@ -38,30 +39,18 @@ function safeParse(value: string): unknown {
   }
 }
 
-function mapClause(row: any): MatchClause & { id: string } {
-  return {
-    id: row.id,
-    clauseCode: row.clause_code,
-    attributeCodes: row.attribute_codes || [],
-    useEntityName: Boolean(row.use_entity_name),
-    algorithm: row.algorithm,
-    threshold: Number(row.threshold),
-    weight: Number(row.weight),
-    deterministic: Boolean(row.deterministic),
-    isActive: row.is_active !== false,
-  };
+/** A rule's auto-match score: blank keeps the default, otherwise 0 to 100. */
+function autoScoreInput(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const score = Number(value);
+  if (!Number.isFinite(score) || score < 0 || score > 100) throw new Error('Auto-match score must be between 0 and 100.');
+  return score;
 }
 
-function mapRule(row: any, clauses: any[]): MatchRule & { id: string } {
-  return {
-    id: row.id,
-    ruleCode: row.rule_code,
-    ruleName: row.rule_name,
-    description: row.description || null,
-    minScore: Number(row.min_score),
-    isActive: row.is_active !== false,
-    clauses: clauses.filter((clause) => clause.rule_id === row.id).map(mapClause),
-  };
+/** Record types, upper-cased, each once. */
+function domainCodesInput(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((code) => String(code ?? '').trim().toUpperCase()).filter((code) => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)))];
 }
 
 async function loadRules(supabase: SupabaseClient): Promise<Array<MatchRule & { id: string }>> {
@@ -69,7 +58,7 @@ async function loadRules(supabase: SupabaseClient): Promise<Array<MatchRule & { 
   if (error) throw error;
   const { data: clauses, error: clauseError } = await supabase.from('match_rule_clauses').select('*').order('clause_code');
   if (clauseError) throw clauseError;
-  return (rules || []).map((rule) => mapRule(rule, clauses || []));
+  return (rules || []).map((rule) => matchRuleFromRows(rule, clauses || []));
 }
 
 async function loadPopulation(supabase: SupabaseClient): Promise<{ entities: MatchableEntity[]; truncated: boolean }> {
@@ -487,6 +476,8 @@ export const entityResolutionResolvers = {
           if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) throw new Error('Minimum score must be between 0 and 100.');
           patch.min_score = minScore;
         }
+        if (input.autoScore !== undefined) patch.auto_score = autoScoreInput(input.autoScore);
+        if (input.domainCodes !== undefined) patch.domain_codes = domainCodesInput(input.domainCodes);
         if (input.isActive != null) patch.is_active = input.isActive;
         const { data: updated, error } = await context.supabase.from('match_rules').update(patch).eq('id', input.id).select('id');
         if (error) throw error;
@@ -512,6 +503,8 @@ export const entityResolutionResolvers = {
             rule_name: input.ruleName,
             description: input.description || null,
             min_score: minScore,
+            ...(input.autoScore !== undefined ? { auto_score: autoScoreInput(input.autoScore) } : {}),
+            ...(input.domainCodes !== undefined ? { domain_codes: domainCodesInput(input.domainCodes) } : {}),
             is_active: true,
           })
           .select('id')

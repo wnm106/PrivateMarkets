@@ -2,6 +2,7 @@ import { extractTableWithAgent } from './agent-extract';
 import { azureConfigured, extractTablesWithAzure } from './azure-extract';
 import { readImportFile } from './intake';
 import { extractPdfFragments, readFinancialReport, reportTables, REPORT_SCHEDULE_TABLE } from '@tapestrai/graphql/src/lib/import-intake';
+import { pageLines, readPageTables } from '@tapestrai/graphql/src/lib/financial-package';
 import { refineLocations } from './locate';
 import { extractTablesWithLlamaParse, llamaParseConfigured, profileDocument, type DocumentProfile } from './llama-parse';
 import { parseFlexibleTable, parseJsonRecords, parseWorkbook, type NamedTable } from './parse-table';
@@ -15,7 +16,7 @@ export interface IntakeTable {
 }
 
 export interface FileIntake {
-  method: 'tabular' | 'json' | 'azure_layout' | 'llamaparse' | 'agent' | 'needs_extract' | 'financial_report';
+  method: 'tabular' | 'json' | 'azure_layout' | 'llamaparse' | 'agent' | 'needs_extract' | 'financial_report' | 'page_tables';
   note: string;
   tables: IntakeTable[];
   /** How a document was assessed and which reader it was sent to. */
@@ -77,6 +78,48 @@ export async function intakeFile(fileName: string, mediaType: string, bytes: Buf
 }
 
 /**
+ * The tables of a PDF with a text layer, found from how its figures line up
+ * (financial-package/page-tables.ts). Each table keeps a box for every figure.
+ * Empty for a scan.
+ */
+export async function readPageTablesIntake(bytes: Buffer): Promise<IntakeTable[]> {
+  let pages;
+  try {
+    pages = await extractPdfFragments(new Uint8Array(bytes));
+  } catch {
+    return [];
+  }
+  const sizes = pages.map((page) => ({ page: page.page, width: page.width, height: page.height }));
+  return readPageTables(pageLines(pages)).map((table) => {
+    const seen = new Map<string, number>();
+    const columns = table.columns.map((column, index) => {
+      const label = column.label || `Column ${index + 1}`;
+      const count = (seen.get(label) || 0) + 1;
+      seen.set(label, count);
+      return count === 1 ? label : `${label} (${count})`;
+    });
+    const headers = ['Line', 'Section', ...columns];
+    const cell = (box: { page: number; x: number; y: number; w: number; h: number } | null) => (box ? { ...box, precision: 'cell' as const } : null);
+    return {
+      id: table.id,
+      name: table.title ? `Page ${table.page} · ${table.title}` : `Page ${table.page} · Table`,
+      table: {
+        headers,
+        rows: table.rows.map((row) => Object.fromEntries([['Line', row.lineNo ? `${row.lineNo}. ${row.label}` : row.label], ['Section', row.heading ? '' : row.section], ...columns.map((label, index) => [label, row.values[index] || ''])])),
+        locations: table.rows.map((row) => [cell(row.labelBox), null, ...row.boxes.map(cell)]),
+        pages: sizes.filter((size) => size.page === table.page),
+      },
+    };
+  });
+}
+
+/** A fund's report: it schedules its investments, or its balance sheet ends in net assets. */
+export function isFundReport(report: { schedules: unknown[]; statements: Array<{ kind: string; lines: Array<{ label: string }> }> }): boolean {
+  if (report.schedules.length > 0) return true;
+  return report.statements.some((statement) => statement.lines.some((line) => /\bnet assets\b|\bnet asset value\b|\bpartners'? capital\b/i.test(line.label)));
+}
+
+/**
  * A filed financial report with a text layer (a 10-Q, a 10-K, an annual
  * report) read on this server: one table per primary statement, one per
  * schedule of investments, and the report's checks of itself. Null when the
@@ -92,6 +135,10 @@ export async function readReportTables(fileName: string, bytes: Buffer): Promise
   }
   const report = readFinancialReport(pages);
   if (!report) return null;
+  // This reader maps a fund's report onto its NAV statement. A company's package (a borrower's
+  // statements) has no schedule of investments and no net assets: it is left to the readers that
+  // read any table, so its columns are not taken for a fund's.
+  if (!isFundReport(report)) return null;
   const tables = reportTables(report, pages.map((page) => ({ page: page.page, width: page.width, height: page.height })));
   const investments = report.schedules.reduce((count, schedule) => count + schedule.rows.filter((row) => row.kind === 'investment').length, 0);
   const ties = report.checks.filter((check) => check.result === 'Ties').length;
@@ -174,6 +221,19 @@ async function intakeDocument(fileName: string, mediaType: string, bytes: Buffer
       tables: extracted.tables.map((table, index) => ({ id: `azure-${index}`, name: `Table ${index + 1}`, table })),
       profile,
     };
+  }
+
+  // A PDF with a text layer can still be read here: its tables are found from how its figures line up.
+  if (profile.format === 'pdf') {
+    const tables = await readPageTablesIntake(bytes);
+    if (tables.length) {
+      return {
+        method: 'page_tables',
+        note: [...notes, `Read ${tables.length} table${tables.length === 1 ? '' : 's'} on this server from how the figures line up on each page. Check the columns before loading.`].join(' ').trim(),
+        tables,
+        profile,
+      };
+    }
   }
 
   return {

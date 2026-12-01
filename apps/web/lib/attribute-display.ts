@@ -47,6 +47,29 @@ export function formatAttributeDisplay(value: string | null | undefined, meta?: 
   return raw;
 }
 
+/** A value as stored, with the attribute that says how to write it. */
+export interface StoredValue {
+  attributeCode: string;
+  value: string | null;
+}
+
+/**
+ * Orders two values of one column: numbers by amount, dates by day, anything else by
+ * the words on screen, which a formatted number or date would sort wrongly.
+ */
+export function compareAttributeValues(
+  left: { kind: DisplayKind; raw: string | null | undefined; text: string },
+  right: { kind: DisplayKind; raw: string | null | undefined; text: string },
+): number {
+  if (left.kind === right.kind && left.kind === 'date') return String(left.raw ?? '').localeCompare(String(right.raw ?? ''));
+  if (NUMERIC_KINDS.has(left.kind) && NUMERIC_KINDS.has(right.kind)) {
+    const a = left.raw ? parseNumericToken(left.raw) : Number.NaN;
+    const b = right.raw ? parseNumericToken(right.raw) : Number.NaN;
+    if (Number.isFinite(a) && Number.isFinite(b)) return a - b;
+  }
+  return left.text.localeCompare(right.text, undefined, { numeric: true });
+}
+
 export type TableCellAlign = 'left' | 'right' | 'center';
 
 /** Text stays left. Numbers and dates line up on the right. Yes/no values sit in the center. */

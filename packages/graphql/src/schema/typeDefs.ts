@@ -3108,6 +3108,10 @@ type MatchRule {
   ruleName: String!
   description: String
   minScore: Float!
+  """A file's value matches a record on its own at this score or above. Null: 97."""
+  autoScore: Float
+  """Record types whose names a file load scores with this rule. Empty: none."""
+  domainCodes: [String!]!
   isActive: Boolean!
   clauses: [MatchRuleClause!]!
 }
@@ -3245,6 +3249,8 @@ input UpdateMatchRuleInput {
   ruleName: String
   description: String
   minScore: Float
+  autoScore: Float
+  domainCodes: [String!]
   isActive: Boolean
   clauses: [MatchClauseInput!]
 }
@@ -3254,6 +3260,8 @@ input CreateMatchRuleInput {
   ruleName: String!
   description: String
   minScore: Float!
+  autoScore: Float
+  domainCodes: [String!]
   clauses: [MatchClauseInput!]!
 }
 

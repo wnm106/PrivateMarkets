@@ -74,6 +74,10 @@ const setUpCovenantsTool: ToolDefinition = {
               properties: { testDate: { type: 'string', description: 'Quarter end it tests, YYYY-MM-DD.' }, value: { type: 'number' } },
               required: ['testDate', 'value'],
             },
+            replaces: {
+              type: 'string',
+              description: "The covenant on the deal this one restates (its covenantId), active or not, such as when the borrower's certificate gives a different limit or definition. The old covenant is made inactive and keeps its history.",
+            },
           },
           required: ['name', 'metric', 'level', 'firstTest'],
         },

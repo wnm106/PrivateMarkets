@@ -228,7 +228,7 @@ export default function FundThresholdsPage() {
   return (
     <div className="view-fade da">
       <div className="da-crumbs">
-        <Link href="/">Master Data</Link>
+        <Link href="/">Home</Link>
         <span>/</span>
         <Link href="/admin/compliance">Compliance</Link>
         <span>/</span>

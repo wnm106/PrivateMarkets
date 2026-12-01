@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue } from '@/components/detail/InspectValue';
+import { StoredValueText } from '@/components/detail/StoredValueText';
 import { valueBind } from '@/lib/dq-derivations';
 import {
   EMPTY_INDEX,
@@ -113,7 +114,7 @@ function SuggestionLine({ item }: { item: Suggestion }) {
       <div className="dqs-text">
         <span className="dqs-tag">✦ Reviewer suggests</span>{' '}
         {item.value !== null && bind
-          ? <InspectValue bind={bind} value={item.value}><strong>{item.value}</strong></InspectValue>
+          ? <InspectValue bind={bind} value={item.value}><strong><StoredValueText attributeCode={item.attributeCode} value={item.value} /></strong></InspectValue>
           : <strong>{item.summary}</strong>}
         {' · '}
         <Derived name="Why" how={reasonHow(item)}>

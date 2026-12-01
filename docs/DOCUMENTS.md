@@ -171,7 +171,7 @@ A file loaded through Load data can be kept as a document too, so it is searchab
 
 A file is indexed when a workflow loads it (`load_position_file_table`, `load_nav_report`), when it is stored by a workflow step (`create_position_file_import`, for a document), and by the File intake workflow's first step. `get_position_file_text` gives the same words a page at a time, or the passages that hold what is asked for, before the file is indexed and without the embedding service.
 
-The document is filed as a Financial statement, a NAV statement or a Data file, tagged `source:load-data`, and kept on the file (`import_instances.document_id`). The same content is held once: a second file with the same content uses the document already there. A file that cannot be indexed still loads; the reason is kept on the file.
+The document is filed as a Financial statement, a NAV statement or a Data file, tagged `source:load-data`, and kept on the file (`import_instances.document_id`). A workflow that knows what the file is and who it is about settles both without asking (`confirm_file_when_sure`): Borrower financials files the statements it loads as a Financial statement linked to the borrower. A file a workflow reads but does not load is kept the same way with `attach_stored_file`, which indexes it if it is not yet and adds links to the records it belongs to without dropping those it has: Borrower financials files the compliance certificate it reads as a Compliance certificate, linked to the borrower (`BORROWER`) and its deal (`DEAL`). The same content is held once: a second file with the same content uses the document already there. A file that cannot be indexed still loads; the reason is kept on the file.
 
 ## Permissions
 

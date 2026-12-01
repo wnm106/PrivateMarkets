@@ -55,6 +55,11 @@ export interface CovenantPlan {
   /** Where the definition or the level comes from, such as a clause of the credit agreement. */
   source: string | null;
   certificate: { testDate: string; value: number } | null;
+  /**
+   * A covenant on the deal this one restates, active or not. It is set up anew
+   * and the old one is made inactive, so its history stays where it was.
+   */
+  replaces: string | null;
 }
 
 type Row = Record<string, unknown>;
@@ -178,7 +183,7 @@ export function parseCovenantPlans(raw: unknown, statementLines: ReadonlyMap<str
     }
 
     if (problems.length === before) {
-      plans.push({ name, metric, direction, unit: known.unit, level: level as number, stepDowns, firstTest: firstTest as string, definitionId, lines, source: text(entry.source) || null, certificate });
+      plans.push({ name, metric, direction, unit: known.unit, level: level as number, stepDowns, firstTest: firstTest as string, definitionId, lines, source: text(entry.source) || null, certificate, replaces: text(entry.replaces) || null });
     }
   });
 
@@ -253,6 +258,9 @@ export function covenantFacts(
       ? `Library definition "${definition.name}"${plan.source ? `. ${plan.source}` : ''}`
       : plan.source || 'Entered for this deal. No document clause was given.',
   });
+  if (plan.replaces) {
+    facts.push({ label: 'Restates', value: 'The covenant of this metric on the deal. It is made inactive and keeps its history.' });
+  }
   if (plan.certificate) {
     facts.push({ label: "Borrower's certificate", value: `${covenantFigureWords(plan.unit, plan.certificate.value)} for ${dayWords(plan.certificate.testDate)}, kept beside the calculation for comparison` });
   }

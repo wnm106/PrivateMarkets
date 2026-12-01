@@ -287,6 +287,49 @@ const TOOL_TOLD: Record<string, (out: Record<string, unknown>) => Told | null> =
     }
     return { did: text(out.headline) ? firstSentence(text(out.headline), 260) : 'Read the financials on file.', facts };
   },
+  read_financial_package(out) {
+    const counts = record(out.counts);
+    const statements = list(out.statements).map(record);
+    const plans = statements.filter((statement) => text(statement.basis) && text(statement.basis) !== 'ACTUAL').length;
+    const reported = statements.length - plans;
+    const facts: StoryFact[] = [];
+    if (statements.length > 0) {
+      facts.push({ label: 'Quarters read', value: `${num(reported)} reported${plans ? `, ${num(plans)} budget or forecast` : ''}`, tone: 'good' });
+      facts.push({ label: 'Lines with no field', value: num(count(counts.notInModel) || 0), tone: count(counts.notInModel) ? 'warn' : 'good' });
+      facts.push({ label: 'Lines named differently', value: num(count(counts.renamed) || 0), tone: count(counts.renamed) ? 'warn' : 'good' });
+      const checks = count(counts.checks) || 0;
+      if (checks > 0) facts.push({ label: "The file's own totals", value: `${num(checks - (count(counts.checksFailing) || 0))} of ${num(checks)} tie`, tone: count(counts.checksFailing) ? 'warn' : 'good' });
+      const onFile = statements.filter((statement) => statement.onFile === true).length;
+      if (record(out.issuer).id) facts.push({ label: "On the borrower's statements", value: `${num(onFile)} on file, ${num(statements.length - onFile)} new` });
+      if (record(out.issuer).id && counts.matchOnFile != null) {
+        const restated = count(counts.restated) || 0;
+        const rounded = count(counts.roundedOnFile) || 0;
+        facts.push({ label: 'Figures matching what is on file', value: `${num(count(counts.matchOnFile) || 0)}, received again` });
+        if (rounded) facts.push({ label: 'Rounded from the figure on file', value: num(rounded), tone: 'warn' });
+        facts.push({ label: 'Figures restated', value: num(restated), tone: restated ? 'warn' : 'good' });
+        facts.push({ label: 'New figures', value: num(count(counts.new) || 0) });
+      }
+    }
+    return { did: text(out.headline) ? firstSentence(text(out.headline), 260) : 'Read the statements in the file.', facts };
+  },
+  get_borrower_compliance(out) {
+    const certificate = record(out.certificate);
+    if (!certificate.fileName) return { did: text(out.headline) ? firstSentence(text(out.headline), 260) : 'No compliance certificate was found.', facts: [{ label: 'Certificate', value: 'Not stored', tone: 'bad' }] };
+    const comparisons = list(out.comparisons).map(record);
+    const restated = list(record(out.proposal).covenants).length;
+    const differing = comparisons.filter((comparison) => list(comparison.differences).length > 0).length;
+    const facts: StoryFact[] = [
+      { label: 'Certificate', value: text(certificate.fileName) },
+      { label: 'Covenants certified', value: num(list(certificate.covenants).length) },
+      { label: 'Differ from the covenants on file', value: num(differing), tone: differing ? 'warn' : 'good' },
+    ];
+    if (restated) facts.push({ label: 'Proposed to restate', value: num(restated), tone: 'warn' });
+    const watched = comparisons.filter((comparison) => text(comparison.status) === 'WATCH');
+    const breached = comparisons.filter((comparison) => text(comparison.status) === 'BREACH');
+    if (watched.length) facts.push({ label: 'On watch', value: watched.map((comparison) => `${text(comparison.name)}, ${((count(comparison.cushion) || 0) * 100).toFixed(1)}% headroom`).join('; '), tone: 'warn' });
+    if (breached.length) facts.push({ label: 'In breach', value: breached.map((comparison) => text(comparison.name)).join('; '), tone: 'bad' });
+    return { did: text(out.headline) ? firstSentence(text(out.headline), 260) : 'Read the compliance certificate.', facts };
+  },
   list_fund_closes(out) {
     const funds = list(out.funds);
     return { did: funds.length === 0 ? 'No fund in the selection has a close to work on.' : `Read where ${plural(funds.length, 'close')} ${funds.length === 1 ? 'stands' : 'stand'}.`, facts: [] };
@@ -301,6 +344,16 @@ const TOOL_TOLD: Record<string, (out: Record<string, unknown>) => Told | null> =
     const found = list(out.exceptions).length;
     const total = count(out.totalCount);
     return { did: found === 0 ? 'No open data quality exception was found.' : `Found ${plural(found, 'open data quality exception')}${total !== null && total > found ? ` of ${num(total)}` : ''}.`, facts: [] };
+  },
+  attach_stored_file(out) {
+    if (out.attached !== true) return { did: text(out.note) || 'There was no file to keep.', facts: [] };
+    const links = list(out.links).map(record).map((link) => `${text(link.name)} (${text(link.role).toLowerCase()})`).filter((words) => words.trim() !== '()');
+    return { did: `Kept the file as a searchable document${links.length ? `, attached to ${links.join(' and ')}` : ''}.`, facts: [] };
+  },
+  confirm_file_when_sure(out) {
+    if (out.confirmed === true) return { did: text(out.headline) ? firstSentence(text(out.headline), 260) : 'Settled what the file is without asking.', facts: [] };
+    const reasons = list(out.reasons).map(text).filter(Boolean);
+    return { did: 'A person is asked what the file is.', facts: reasons.length ? [{ label: 'Why', value: reasons.join(' '), tone: 'warn' as const }] : [] };
   },
   index_position_file_import(out) {
     return { did: text(out.note) || (out.indexed === true ? 'The file is indexed for search.' : 'The file could not be indexed for search. The run went on.'), facts: [] };

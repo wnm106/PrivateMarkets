@@ -3371,9 +3371,11 @@
     to { transform: rotate(360deg); }
   }
 
+  /* The cards share the grid's rows (head, figure, caption, counts, suggestion marker), so each line is level across them. */
   .pillar {
     display: grid;
-    grid-template-rows: 26px 36px 2.7em minmax(2.9em, auto);
+    grid-row: span 5;
+    grid-template-rows: subgrid;
     row-gap: 8px;
     align-content: start;
     background: var(--surface);
@@ -3456,8 +3458,8 @@
     margin-bottom: 0;
   }
 
-  .pillar-sub { font-size: 12px; line-height: 1.35; color: var(--ink-2); margin-bottom: 0; }
-  .pillar-det { font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+  .pillar-sub { min-height: 2.7em; font-size: 12px; line-height: 1.35; color: var(--ink-2); margin-bottom: 0; }
+  .pillar-det { min-height: 2.9em; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 
   .quality-matrix {
     background: var(--surface);
@@ -6464,6 +6466,7 @@ button.pillar.active {
 /* The resize grip hangs past a head cell's edge. The words inside are still cut by their own box. */
 .dq-dash .app-grid .ag-header-cell { overflow: visible; }
 .dq-source-table .sa-drill-thead, .dq-source-table .sa-status-badge { font-size: 12px; }
+.dq-source-table .sa-drill-value { overflow: visible; overflow-wrap: anywhere; }
 
 .dq-detail {
   padding: 0 22px 16px 46px;
@@ -6622,7 +6625,6 @@ a.ex-rule:hover { text-decoration: underline; }
 
 .ex-actual {
   color: var(--red);
-  font-family: var(--font-ibm-plex-mono), monospace;
   font-size: 13px;
   line-height: 1.4;
   white-space: normal;
@@ -6789,6 +6791,13 @@ a.ex-rule:hover { text-decoration: underline; }
 }
 
 .dq-stale .ag-cell { display: flex; align-items: center; }
+.dq-stale .ag-cell > * { min-width: 0; }
+.dq-stale .ag-cell.ag-right-aligned-cell { justify-content: flex-end; text-align: right; }
+/* A stored value wraps inside its column. */
+.dq-dash .ag-cell.dq-value-cell { overflow-wrap: anywhere; }
+/* On the freshness grid it also fills its column, and the padding keeps a row of one line 48px tall. */
+.dq-stale .ag-cell.dq-value-cell { min-height: 48px; padding-top: 13px; padding-bottom: 13px; line-height: 20px; }
+.dq-stale .ag-cell.dq-value-cell .ag-cell-wrapper, .dq-stale .ag-cell.dq-value-cell .ag-cell-value { width: 100%; min-width: 0; }
 .dq-row-action { display: flex; justify-content: flex-end; }
 
 .dq-check {
@@ -6830,7 +6839,7 @@ a.ex-rule:hover { text-decoration: underline; }
 }
 .dq-hand > * { min-width: 0; }
 .dq-hand-all { grid-template-columns: 28px 96px minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1fr) 148px; }
-.dq-hand .dq-num {
+.dq-hand .dq-value {
   overflow-wrap: anywhere;
 }
 .dq-hand.dq-cons { grid-template-columns: 28px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 0.8fr) 120px; }
@@ -12292,13 +12301,13 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .fs .da-title h1 { margin: 2px 0; }
 .fs .da-title p { font-size: 12px; }
 .fs .da-fact { padding: 7px 10px; }
-.fs .da-fact span { font-size: 11px; }
+.fs .da-fact span { font-size: 12px; }
 .fs .da-fact strong { font-size: 13px; }
 .fs .da-fact.big strong { font-size: 18px; }
 .fs .da-holdbox { padding: 8px 12px; min-width: 200px; gap: 4px; }
-.fs .da-holdtop { font-size: 11px; }
+.fs .da-holdtop { font-size: 12px; }
 .fs .da-holdtop b { font-size: 16px; }
-.fs .da-holdbox p, .fs .da-note { font-size: 11px; }
+.fs .da-holdbox p, .fs .da-note { font-size: 12px; }
 .fs .da-tabs { margin: 8px 0; }
 .fs .da-tabs button { padding: 6px 10px; font-size: 13px; }
 .fs .da-sechead h2 { font-size: 14px; }
@@ -12308,9 +12317,10 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .fs-tiles { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; margin: 0 0 8px; }
 .fs-tile { padding: 7px 10px; }
 .fs-tile b { font-size: 16px; margin: 0; }
-.fs-tile span, .fs-tile small { font-size: 11px; }
+.fs-tile span, .fs-tile small { font-size: 12px; }
 /* A sourced value keeps the look of the figure it wraps; the label rules above target spans too. */
-.fs .fs-tile b .attr-inspectable, .fs .da-fact strong .attr-inspectable { font: inherit; color: inherit; }
+.fs .fs-tile b .attr-inspectable, .fs .da-fact strong .attr-inspectable,
+.fs .fs-tile b .cb-derived, .fs .da-fact strong .cb-derived { font: inherit; color: inherit; }
 .fs-panel { padding: 8px 10px; }
 .fs-main { grid-template-columns: minmax(0, 1.6fr) minmax(240px, 0.7fr); gap: 12px; }
 .fs-block { margin-top: 12px; }
@@ -12319,13 +12329,13 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .fs-sth .k { font-size: 12px; }
 .fs-stmt { margin: 8px 0; }
 .fs select, .fs input[type="search"] { padding: 2px 6px; font-size: 12.5px; }
-.fs-tbadge { font-size: 11px; font-weight: 600; background: #faefdb; color: #8f5400; border-radius: 999px; padding: 0 7px; margin-left: 6px; }
+.fs-tbadge { font-size: 12px; font-weight: 600; background: #faefdb; color: #8f5400; border-radius: 999px; padding: 0 7px; margin-left: 6px; }
 .fs-stmt { background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; margin: 12px 0; }
 .fs-sth { text-align: center; padding: 16px 12px 12px; border-bottom: 1px solid var(--da-line); }
 .fs-sth h3 { margin: 4px 0; font-family: var(--da-serif); font-weight: 600; font-size: 23px; }
 .fs-sth .k { color: var(--da-muted); font-size: 13px; }
 .fs-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
-.fs-head td { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--da-muted); }
+.fs-head td { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--da-muted); }
 .fs-sub td { font-weight: 600; }
 .fs-tol { display: flex; align-items: center; gap: 8px; color: var(--da-muted); font-size: 13px; }
 .fs-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
@@ -14624,7 +14634,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
   vertical-align: middle;
 }
 .dqs-mark.is-decided { background: var(--bg-alt); color: var(--ink-3); }
-.pillar-sug { margin-top: 4px; }
+.pillar-sug { min-width: 0; }
 .pillar-sug .dqs-mark { margin-left: 0; white-space: normal; max-width: 100%; }
 .dqs-lines {
   grid-column: 1 / -1;

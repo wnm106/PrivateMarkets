@@ -25,7 +25,7 @@ import {
 } from '../feeds/import-instances';
 import { getImportTables, loadImportTable, previewImportTable } from '../feeds/pack-tables';
 import { userIdOf } from '../agent/harness';
-import { fileKind, identifyFileRecord, indexImportFile, readImportText, understandImportFile } from '../feeds/import-document';
+import { attachImportFile, confirmImportWhenSure, fileKind, identifyFileRecord, indexImportFile, readImportText, understandImportFile } from '../feeds/import-document';
 import {
   discardBatch,
   editStagedValue,
@@ -467,7 +467,56 @@ const identifyRecordTool: ToolDefinition = {
   execute: async (args, supabase) => identifyFileRecord(String(args.instanceId), await sessionClientId(supabase), String(args.recordType), args.entityId ? String(args.entityId) : null),
 };
 
+const confirmWhenSureTool: ToolDefinition = {
+  name: 'confirm_file_when_sure',
+  effect: 'stage',
+  description:
+    "Settle what a stored file is without asking a person, when that can be done surely: the kind of document it is and the one record it is about. Pass what the run already settled: documentTypeCode (for example FINANCIAL_STATEMENT, from a reader that recognised the statements) and entityId (the record a find_file_record step or a person settled). It checks them against the file: a document type the client files, at most one record, a file about one record that names it surely (90% or more) when none is passed, columns that mostly fit, and a table chosen to load. When all hold it files the file's document under that type and links the record, as a person confirming the file would, and returns confirmed: true. Otherwise it writes nothing and returns confirmed: false with the reasons, so the run asks a person. Loads no records.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      instanceId: { type: 'string', description: 'The stored file.' },
+      documentTypeCode: { type: 'string', description: 'The kind of document the run settled the file is. Leave out to use the kind the file was read as.' },
+      entityId: { description: 'The record the file is about, or the entityIds a find_file_record step returns. Leave out to take the record the file names, when it names one surely.' },
+    },
+    required: ['instanceId'],
+  },
+  execute: async (args, supabase) => {
+    const entity = Array.isArray(args.entityId) ? args.entityId.map(String) : args.entityId ? String(args.entityId) : null;
+    return confirmImportWhenSure(String(args.instanceId), await requireLoadWrite(supabase), { documentTypeCode: args.documentTypeCode ? String(args.documentTypeCode) : null, entityId: entity });
+  },
+};
+
+const attachFileTool: ToolDefinition = {
+  name: 'attach_stored_file',
+  effect: 'stage',
+  description:
+    "Keep a stored file as a searchable document of a given kind and attach it to the records it belongs to, such as a borrower's compliance certificate to the borrower and its deal. The file is indexed if it is not yet (its original kept, chunked and embedded, as index_position_file_import does). typeCode is the document type (for example COMPLIANCE_CERTIFICATE). links are the records, each with its role on the document (BORROWER, DEAL); an entityId may be a list, such as a find_file_record step's entityIds. The links are added to those the document already has. With no instanceId it does nothing and says so. Loads no records.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      instanceId: { type: 'string', description: 'The stored file. Leave out when there is none, and the step says so.' },
+      typeCode: { type: 'string', description: 'The document type to file it under.' },
+      links: {
+        type: 'array',
+        description: 'The records to attach it to.',
+        items: { type: 'object', properties: { entityId: { description: 'A record id, or a list of them.' }, role: { type: 'string', description: 'Its role on the document, such as BORROWER or DEAL.' } } },
+      },
+    },
+  },
+  execute: async (args, supabase) => {
+    const clientId = await requireLoadWrite(supabase);
+    if (!args.instanceId) return { attached: false, documentId: null, note: 'There is no stored file to attach.', typeCode: null, links: [] };
+    const links = Array.isArray(args.links) ? (args.links as Array<Record<string, unknown>>).map((link) => ({ entityId: link.entityId as string | string[], role: link.role ? String(link.role) : null })) : [];
+    return attachImportFile(String(args.instanceId), clientId, { typeCode: args.typeCode ? String(args.typeCode) : null, links });
+  },
+};
+
 export function registerPositionFileTools(registry: ToolRegistry): void {
+  registry.registerTool(confirmWhenSureTool);
+  registry.registerTool(attachFileTool);
   registry.registerTool(identifyRecordTool);
   registry.registerTool(indexImportTool);
   registry.registerTool(getPositionFileTextTool);

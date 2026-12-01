@@ -62,9 +62,9 @@ export function TopBar() {
   }, [asOfDate]);
 
   const entityCrumbs = pathname === '/'
-    ? [{ href: '/', label: 'Master Data' }, { href: '/', label: 'Overview' }]
+    ? [{ href: '/', label: 'Home' }, { href: '/', label: 'Overview' }]
     : [
-        { href: '/', label: 'Master Data' },
+        { href: '/', label: 'Home' },
         ...pathname.split('/').filter(Boolean).reduce<Array<{ href: string; label: string }>>((items, segment, index) => {
           const prev = index === 0 ? '' : `/${pathname.split('/').filter(Boolean).slice(0, index).join('/')}`;
           // /s/<surface>: "s" is part of the address, not a page, so it gets no crumb.

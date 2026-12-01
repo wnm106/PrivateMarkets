@@ -257,6 +257,12 @@ export function useAttributeListOptions(attributeCode: string | null | undefined
   return options;
 }
 
+/** Reads these attributes and their lists. One that cannot be read is left for the next ask. */
+export async function loadAttributes(attributeCodes: Array<string | null | undefined>) {
+  const codes = [...new Set(attributeCodes.filter((code): code is string => Boolean(code)))];
+  await Promise.all(codes.map((code) => loadAttribute(code).catch(() => undefined)));
+}
+
 /**
  * Reads these attributes for a screen that formats them with the peek functions. The
  * returned count goes up as they arrive, so the screen draws again with their formats.
@@ -267,7 +273,7 @@ export function useAttributesLoaded(attributeCodes: Array<string | null | undefi
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
-    Promise.all(key.split(',').map((code) => loadAttribute(code).catch(() => undefined))).then(() => {
+    loadAttributes(key.split(',')).then(() => {
       if (!cancelled) setLoaded((count) => count + 1);
     });
     return () => {

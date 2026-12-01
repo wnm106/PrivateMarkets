@@ -27,6 +27,8 @@ First that applies (`ops.brief_persona_for`):
 
 A choice of a persona the client hid is passed over, so the next rule applies.
 
+A person in several clients has a brief in each, with each client's persona and focus. A brief runs in its own client whatever the person has open: `ops.act_as` pins the job to its client, so support mode elsewhere does not stop it (migration `20261201190000_jobs_run_in_their_own_client.sql`). Support mode lets a job run in the client being supported only while the session lasts. A standing brief there needs a membership.
+
 ### What a focus area gathers
 
 A focus area names the evidence it needs, never a code the worker tests for:
