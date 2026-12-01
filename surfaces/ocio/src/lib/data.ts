@@ -679,7 +679,7 @@ const CREATE_PLAN = `mutation OcioStagePlan($input: CreateEntityInput!) {
 
 /**
  * Make a draft funding plan for one sleeve and one deal: the pending commitment the
- * attestations and the agreement hang on. Nothing is booked until it is approved.
+ * attestations hang on. Nothing is booked until it is approved.
  */
 export async function createPlan(
   host: SurfaceHost,
@@ -704,56 +704,6 @@ export async function createPlan(
   const id = r.data?.createEntity.entity?.id ?? null;
   const failed = r.error?.message || r.data?.createEntity.errors?.[0]?.message;
   return { id, error: id && !failed ? null : failed || 'The funding plan was not created.' };
-}
-
-// ---------- agreements: the LPA or co-invest agreement behind a deal ----------
-
-export interface AgreementLink { entityId: string; entityName: string; role: string }
-export interface Agreement {
-  id: string;
-  title: string;
-  typeName: string;
-  fileName: string;
-  documentDate: string | null;
-  status: string;
-  entities: AgreementLink[];
-}
-
-/** What a document is to the record it is linked to. Free text on the link; AGREEMENT for these. */
-export const AGREEMENT_ROLE = 'AGREEMENT';
-
-const DOC_FIELDS = 'id title typeName fileName documentDate status entities { entityId entityName role }';
-const DOCS_FOR = `query OcioAgreements($entityId: ID, $first: Int) { documents(entityId: $entityId, first: $first) { ${DOC_FIELDS} } }`;
-const UPDATE_DOC = `mutation OcioLinkAgreement($input: UpdateDocumentInput!) { updateDocument(input: $input) { document { ${DOC_FIELDS} } errors { message } } }`;
-
-/** The documents linked to each record asked for, by record. One request per record. */
-export async function loadAgreements(host: SurfaceHost, entityIds: string[]): Promise<{ byEntity: Record<string, Agreement[]>; error: string | null }> {
-  const byEntity: Record<string, Agreement[]> = {};
-  let error: string | null = null;
-  await Promise.all(entityIds.map(async (entityId) => {
-    const r = await host.query<{ documents: Agreement[] }>(DOCS_FOR, { entityId, first: 50 }, 'network-only');
-    if (r.error) error = r.error.message;
-    byEntity[entityId] = r.data?.documents || [];
-  }));
-  return { byEntity, error };
-}
-
-/** Documents a person can pick to link: the most recent first. */
-export async function loadDocuments(host: SurfaceHost): Promise<{ list: Agreement[]; error: string | null }> {
-  const r = await host.query<{ documents: Agreement[] }>(DOCS_FOR, { entityId: null, first: 200 }, 'network-only');
-  return { list: r.data?.documents || [], error: r.error?.message || null };
-}
-
-/**
- * Link a document to a record, or unlink it. The API replaces a document's links as a set, so
- * the links it already has are sent back with the change.
- */
-export async function setAgreementLink(host: SurfaceHost, doc: Agreement, entityId: string, linked: boolean): Promise<{ doc: Agreement | null; error: string | null }> {
-  const others = doc.entities.filter((e) => e.entityId !== entityId).map((e) => ({ entityId: e.entityId, role: e.role }));
-  const entities = linked ? [...others, { entityId, role: AGREEMENT_ROLE }] : others;
-  const r = await host.mutate<{ updateDocument: { document: Agreement | null; errors: Array<{ message: string }> } }>(UPDATE_DOC, { input: { id: doc.id, entities } });
-  const failed = r.error?.message || r.data?.updateDocument.errors?.[0]?.message;
-  return { doc: r.data?.updateDocument.document ?? null, error: failed || null };
 }
 
 /** Set one attestation on a position or a plan, or clear it when the value is empty. */

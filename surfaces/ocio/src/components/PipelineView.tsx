@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { Deal, OcioData } from '../lib/types';
 import { fmtDate, fmtPct, fmtUsd, parseDay } from '../lib/format';
 import type { Trees } from '../lib/tree';
-import { ATTEST, DEAL_CANCELLED, PLAN, isPendingPlan, isTradePlan, loadAgreements, loadDocuments, setAgreementLink, type Agreement } from '../lib/data';
+import { ATTEST, DEAL_CANCELLED, PLAN, isPendingPlan, isTradePlan } from '../lib/data';
 import { cancelDeal } from '../lib/trades';
 import { dealBind, planBind, trancheBind } from '../lib/binds';
 import { Bound, Derived, Empty, ErrorPanel, type Derivation } from './common';
@@ -15,114 +15,6 @@ import { dealViews, LIVE_STAGES, type DealView, type OpenDealSummary } from '../
 export type { OpenDealSummary };
 
 
-
-// ---------- agreements: the LPA or co-invest agreement behind the deal ----------
-
-function Agreements({ deal, data, editable }: { deal: Deal; data: OcioData; editable: boolean }) {
-  const host = useSurfaceHost();
-  const plans = deal.plans;
-  const ids = useMemo(() => [deal.id, ...plans.map((p) => p.id)], [deal.id, plans]);
-  const [byEntity, setByEntity] = useState<Record<string, Agreement[]> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [docs, setDocs] = useState<Agreement[] | null>(null);
-  const [query, setQuery] = useState('');
-  const [target, setTarget] = useState(deal.id);
-  const [busy, setBusy] = useState(false);
-  const key = ids.join(',');
-
-  const reload = async () => {
-    const r = await loadAgreements(host, ids);
-    setByEntity(r.byEntity);
-    setError(r.error);
-  };
-  useEffect(() => { setByEntity(null); void reload(); }, [key]);
-  useEffect(() => {
-    if (!picking || docs) return;
-    void loadDocuments(host).then((r) => { setDocs(r.list); if (r.error) setError(r.error); });
-  }, [picking]);
-
-  const link = async (doc: Agreement, entityId: string, linked: boolean) => {
-    setBusy(true);
-    const r = await setAgreementLink(host, doc, entityId, linked);
-    setBusy(false);
-    if (r.error) { setError(r.error); return; }
-    if (r.doc && docs) setDocs(docs.map((d) => (d.id === r.doc!.id ? r.doc! : d)));
-    setPicking(false);
-    await reload();
-  };
-
-  const dealDocs = byEntity?.[deal.id] || [];
-  const nameOf = (fundId: string) => data.funds.find((f) => f.id === fundId)?.name || 'Sleeve';
-  const q = query.trim().toLowerCase();
-  const pickable = (docs || []).filter((d) => !d.entities.some((e) => e.entityId === target) && (!q || `${d.title} ${d.typeName} ${d.fileName}`.toLowerCase().includes(q))).slice(0, 12);
-  const docLink = (d: Agreement) => <a href={host.href(`/documents/${d.id}`)}>{d.title}</a>;
-
-  return (
-    <section className="x-dsec">
-      <div className="da-sechead">
-        <div>
-          <h2>Agreements</h2>
-          <p className="da-note">The fund agreement (LPA) or co-invest agreement every mandate signs is linked to the deal and applies to each sleeve’s plan. A side letter for one sleeve is linked to that sleeve’s plan.</p>
-        </div>
-        <div className="cr-tools">
-          <button className="btn btn-sm" disabled={!editable} onClick={() => { setPicking((v) => !v); setTarget(deal.id); }}>{picking ? 'Cancel' : 'Link a document'}</button>
-        </div>
-      </div>
-      {error && <ErrorPanel message={error} />}
-      {picking && (
-        <div className="x-picker">
-          <div className="da-toolbar">
-            <label>Link to <select value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value={deal.id}>The deal: applies to every sleeve</option>
-              {plans.map((p) => <option key={p.id} value={p.id}>{nameOf(p.fundId)}’s plan only</option>)}
-            </select></label>
-            <input className="pipe-search" type="search" placeholder="Search documents by title or type" aria-label="Search documents" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </div>
-          {!docs ? <p className="da-note">Loading documents…</p> : !pickable.length ? <p className="da-note">No document matches. Upload it on the Documents page first, then link it here.</p> : (
-            <table className="da-grid fit">
-              <thead><tr><th>Document</th><th>Type</th><th>Dated</th><th /></tr></thead>
-              <tbody>
-                {pickable.map((d) => (
-                  <tr key={d.id}>
-                    <td>{d.title}<small> {d.fileName}</small></td>
-                    <td>{d.typeName}</td>
-                    <td>{d.documentDate ? fmtDate(parseDay(d.documentDate)!) : ''}</td>
-                    <td><button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void link(d, target, true)}>Link</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-      {!byEntity ? <p className="da-note">Loading agreements…</p> : (
-        <table className="da-grid fit x-agree">
-          <thead><tr><th>Applies to</th><th>Agreement</th><th>Type</th><th /></tr></thead>
-          <tbody>
-            {!dealDocs.length && <tr><td>The deal</td><td colSpan={3}><span className="da-note">No agreement linked yet.</span></td></tr>}
-            {dealDocs.map((d) => (
-              <tr key={d.id}>
-                <td>The deal · every sleeve</td>
-                <td>{docLink(d)}</td>
-                <td>{d.typeName}</td>
-                <td><button className="btn btn-sm" disabled={!editable || busy} onClick={() => void link(d, deal.id, false)}>Unlink</button></td>
-              </tr>
-            ))}
-            {plans.flatMap((p) => (byEntity[p.id] || []).map((d) => (
-              <tr key={`${p.id}-${d.id}`}>
-                <td>{nameOf(p.fundId)} only</td>
-                <td>{docLink(d)}</td>
-                <td>{d.typeName}</td>
-                <td><button className="btn btn-sm" disabled={!editable || busy} onClick={() => void link(d, p.id, false)}>Unlink</button></td>
-              </tr>
-            )))}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
-}
 
 // ---------- the deal's own page ----------
 
@@ -193,7 +85,6 @@ function DealPage({ view, data, trees, asOf, editable, backHref, onReload, onSum
       {deal.tranches.length === 0
         ? <ErrorPanel message="This deal has no tranche to allocate." />
         : <DealAllocation key={deal.id} deal={deal} data={data} trees={trees} asOf={asOf} editable={editable} onReload={onReload} onSummary={onSummary} />}
-      <Agreements deal={deal} data={data} editable={editable} />
     </main>
   );
 }

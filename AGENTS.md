@@ -36,6 +36,7 @@ This is required for every surface, existing and new. Read "What every value and
 
 - Every value on every tab answers right-click: a value from an attribute opens its sources, and a figure worked out from others opens how it is worked out. That includes each cell of a grid, editable inputs, rails and side lists. One link under a table is not a binding.
 - Nothing is clipped, cut off or below 12px, an empty row is not a row of empty boxes, and the surface has one stylesheet with each class defined once.
+- Sections stand apart: each headed section in a panel has a highlighted heading (a tinted band or boxed block with an accent edge, bolder than the text under it), never a flat line of text. In a side panel, `<section><h4>…</h4>…</section>` directly under `.da-panel` gets it from the kit.
 - When you build from a Surface Builder brief, ask the questions it lists before you build, use its attribute codes, and keep a "Left out or changed" list. Do not drop a control or a binding quietly.
 - Do not report a surface as done from reading your code. Open it in the browser, run the acceptance script on every tab at 1440x900 and 1920x1080, and hand back the results. If a line fails, say which and why.
 

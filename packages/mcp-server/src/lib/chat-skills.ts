@@ -140,6 +140,8 @@ Dense, but nothing clipped, cut off or too small.
 - A row with nothing in it is one quiet line, not a row of empty boxes.
 - A table that can grow taller than its panel scrolls in its own frame with a sticky header.
 - The page never scrolls sideways at 1100px wide.
+Sections stand apart.
+- Where a panel stacks headed sections, each heading is highlighted: on a tinted band or at the top of its own boxed block, with an accent edge, and bolder than the text under it. In a side panel, put each in <section><h4>…</h4>…</section> directly under .da-panel, and the house kit draws the band.
 One stylesheet.
 - One <style> block. What the house classes lack goes in x- classes, each defined once and built from the tokens.
 States and dates.

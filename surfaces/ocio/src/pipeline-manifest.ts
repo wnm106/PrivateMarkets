@@ -19,7 +19,7 @@ export const pipelineManifest: SurfaceManifest = {
   guide: {
     summary: "Every deal in the pipeline by category and stage, and for each deal which mandate sleeves are eligible, what each would take, and what the investment does to its compliance. Client targets are kept on Client Management.",
     tasks: [
-      { title: "Find a deal or document", steps: ["Search deal, manager or sector in the list, or Search documents by title or type on a deal's page."] },
+      { title: "Find a deal", steps: ["Search deal, manager or sector in the list."] },
       { title: "Allocate a deal across sleeves", steps: ["Select a deal in the list. It opens on its own page, with its own link.", "In the Allocation grid, select a sleeve. The panel beside it shows its Tranche allocations, the Bridge to pacing capital (program to annual pace to what it takes), its Attestations and Compliance with this allocation.", "Answer the three attestations in the panel; each saves at once.", "Choose Stage funding plans. Back to pipeline returns to the list."] },
       { title: "Test an investment before committing", steps: ["Open the deal and select a sleeve. Compliance with this allocation shows the tightest headroom and each rule now and with the deal.", "Choose Run the pre-trade check in the panel for that sleeve, or Pre-trade check above the grid for every sleeve. It scores the investment against the program's compliance requirements."] },
     ],

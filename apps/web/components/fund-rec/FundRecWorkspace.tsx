@@ -531,7 +531,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
 
         {shownTab !== 'cash' && <aside className="da-panel" aria-label="Review queue">
           <section>
-            <h2 className="da-qtitle">{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
+            <h2>{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
             <p className="da-note">
               {queue.length - queueOpen} of {queue.length} items decided. Accept, propose an adjustment, or query the admin.{' '}
               {stage.itemTabs.length > 0 && (
@@ -587,29 +587,29 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
             })}
             {!queue.length && rec.items.length > 0 && <p className="da-note">Nothing to decide in this stage.</p>}
             {!rec.items.length && <p className="da-note">{rec.steps[0].state === 'Done' ? 'Nothing to review for this period.' : 'The review queue fills when the administrator pack is loaded.'}</p>}
-            <div className="da-ai">
-              <h3>From the model</h3>
-              <p className="da-note">Written from this period&apos;s reconciliation. These points do not decide the close.</p>
-              {insights == null && !insightError && <p className="da-note">Reading this period…</p>}
-              {insightError && (
-                <div className="da-note">
-                  <p>{insightError}</p>
-                  <button type="button" className="btn btn-sm" onClick={() => setInsightTry((tryCount) => tryCount + 1)}>Try again</button>
+          </section>
+          <section className="da-ai">
+            <h3>From the model</h3>
+            <p className="da-note">Written from this period&apos;s reconciliation. These points do not decide the close.</p>
+            {insights == null && !insightError && <p className="da-note">Reading this period…</p>}
+            {insightError && (
+              <div className="da-note">
+                <p>{insightError}</p>
+                <button type="button" className="btn btn-sm" onClick={() => setInsightTry((tryCount) => tryCount + 1)}>Try again</button>
+              </div>
+            )}
+            {insights?.map((point) => (
+              <div key={point.title} className="da-q">
+                <div className="da-qhead">
+                  <b>{point.title}</b>
+                  <span className={`da-st ${point.severity === 'break' ? 'breach' : point.severity === 'watch' ? 'near' : 'ok'}`}>
+                    {point.severity === 'break' ? 'Break' : point.severity === 'watch' ? 'Watch' : 'Note'}
+                  </span>
                 </div>
-              )}
-              {insights?.map((point) => (
-                <div key={point.title} className="da-q">
-                  <div className="da-qhead">
-                    <b>{point.title}</b>
-                    <span className={`da-st ${point.severity === 'break' ? 'breach' : point.severity === 'watch' ? 'near' : 'ok'}`}>
-                      {point.severity === 'break' ? 'Break' : point.severity === 'watch' ? 'Watch' : 'Note'}
-                    </span>
-                  </div>
-                  <p>{point.detail}</p>
-                </div>
-              ))}
-              {insights?.length === 0 && !insightError && <p className="da-note">Nothing further beyond the rules.</p>}
-            </div>
+                <p>{point.detail}</p>
+              </div>
+            ))}
+            {insights?.length === 0 && !insightError && <p className="da-note">Nothing further beyond the rules.</p>}
           </section>
         </aside>}
       </div>
