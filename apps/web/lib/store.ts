@@ -18,6 +18,8 @@ interface TemporalState {
   chatOpen: boolean;
   /** A question asked from outside the panel, waiting for the panel to send it. */
   chatDraft: string | null;
+  /** How many changes the person has confirmed in the assistant. A page that shows what they change asks again. */
+  changesConfirmed: number;
   /** Set while a surface reads at fixed dates (a certification). Null otherwise. */
   pinnedDates: PinnedDates | null;
   setPinnedDates: (dates: PinnedDates | null) => void;
@@ -29,6 +31,7 @@ interface TemporalState {
   /** Opens the assistant and has it send this question. */
   askAssistant: (text: string) => void;
   clearChatDraft: () => void;
+  noteChangeConfirmed: () => void;
   resetToToday: () => void;
 }
 
@@ -40,6 +43,7 @@ export const useTemporalStore = create<TemporalState>((set) => ({
   persona: 'ops',
   chatOpen: false,
   chatDraft: null,
+  changesConfirmed: 0,
   pinnedDates: null,
   setPinnedDates: (pinnedDates) => set({ pinnedDates }),
   setAsOfDate: (date) => set({ asOfDate: date }),
@@ -52,5 +56,6 @@ export const useTemporalStore = create<TemporalState>((set) => ({
     if (draft) set({ chatOpen: true, chatDraft: draft });
   },
   clearChatDraft: () => set({ chatDraft: null }),
+  noteChangeConfirmed: () => set((state) => ({ changesConfirmed: state.changesConfirmed + 1 })),
   resetToToday: () => set({ asOfDate: getToday(), knowledgeDate: getToday() }),
 }));

@@ -1,62 +1,12 @@
 /**
- * The home page composer: one box that either asks the assistant now or hands
- * the request to a workflow that runs in the background. Everything here is pure.
+ * The home page composer: one box that asks the assistant. The assistant reads
+ * the work already under way before it answers, and offers to start a workflow
+ * only when nothing covers the request. Everything here is pure.
  */
 
-import { parseRunSetup } from '@tapestrai/graphql/src/lib/workflow-filters';
 import type { HomeSummary } from './home';
 
-export interface ComposeWorkflow {
-  id: string;
-  name: string;
-  description?: string | null;
-  publishedVersion: number | null;
-  runSetup?: unknown;
-}
-
-export const COMPOSE_WORKFLOWS_QUERY = `query HomeComposeWorkflows { workflows { id name description publishedVersion runSetup } }`;
-
-/** Where a request goes. */
-export interface ComposeTarget {
-  /** 'assistant', or 'workflow:<id>'. */
-  key: string;
-  label: string;
-  hint: string;
-}
-
-export const ASSISTANT_TARGET: ComposeTarget = {
-  key: 'assistant',
-  label: 'Assistant',
-  hint: 'Answers now, in the assistant panel.',
-};
-
-/**
- * The workflows a typed request can be handed to: published, and able to start
- * without records being chosen first. The request reaches the workflow as its
- * `request` input, which every agent step is shown. The rest are started from
- * the Workflows page, where their records are picked.
- */
-export function composeTargets(workflows: readonly ComposeWorkflow[]): ComposeTarget[] {
-  const handoff = workflows
-    .filter((workflow) => workflow.publishedVersion != null && !parseRunSetup(workflow.runSetup).requiresRecords)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((workflow) => ({
-      key: `workflow:${workflow.id}`,
-      label: workflow.name,
-      hint: 'Runs in the background. Its answer appears under Agents at work, and any changes it proposes come back for your decision.',
-    }));
-  return [ASSISTANT_TARGET, ...handoff];
-}
-
-/** The workflow id of a target, or null for the assistant. */
-export function targetWorkflowId(key: string): string | null {
-  return key.startsWith('workflow:') ? key.slice('workflow:'.length) || null : null;
-}
-
-/** What a run handed off from the composer starts with. */
-export function handoffInput(text: string): { request: string } {
-  return { request: text.trim() };
-}
+export const COMPOSE_HINT = 'The assistant answers in its panel, starting from the work already under way. It asks before it starts anything.';
 
 /** Why the box cannot be sent yet, or null when it can. */
 export function composeProblem(text: string): string | null {

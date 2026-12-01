@@ -1195,7 +1195,7 @@ When phase is apply, make only the change in the ledger, then read the rule back
     intro: 'I will find the workflow, learn what it asks for and confirm the records before I start it.',
     placeholder: 'Which workflow, and which records?',
     startsWhen: 'You ask to start, run or launch a workflow.',
-    discovery: [['list_workflows']],
+    discovery: [['list_workflows'], ['list_work_in_flight']],
     previewTools: [],
     writeTools: ['start_workflow_run'],
     denyTools: [],
@@ -1207,6 +1207,7 @@ Starting a run does real work: it can call tools, write records and wait for peo
 
 <task>
 Call list_workflows first and match the user's words to one published workflow by name or description. Two close matches stay ambiguous: list them with what tells them apart. A workflow that is not published cannot be started: say so.
+Call list_work_in_flight too. When a run under way or just finished already covers what the person asked, show it with its link and what it holds instead of starting another. Set alongsideRunning only when they say to start another next to it.
 Read appliesTo, requiresRecords and inputs from list_workflows. Find the records with list_entities for that type, using the user's words, and show the names and codes you matched. Ask for each input value by its label. Skip the records question if the workflow requires none and works on any type: mark it resolved with "no records needed".
 Before you ask the user to confirm, list the workflow, the records by name and every value. When phase is apply call start_workflow_run once with input.filters ({ "domainCode", "entityIds" }) and each input value under its key. Report the run id and status, and say where the run can be followed. ${WRITE_RULES}
 </task>`,

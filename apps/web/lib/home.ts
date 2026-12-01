@@ -549,7 +549,7 @@ export function agentLine(board: AgentsSummary | null): string {
   if (board.running > 0) now.push(`${plural(board.running, 'run')} ${board.running === 1 ? 'is' : 'are'} in progress`);
   if (board.waiting > 0) now.push(`${plural(board.waiting, 'run')} ${board.waiting === 1 ? 'is' : 'are'} paused for a review`);
   if (now.length) sentences.push(`${now.join(' and ')}.`.replace(/^./, (first) => first.toUpperCase()));
-  if (!sentences.length) return 'Your agents are idle. Hand them a task below and they will bring back what they find.';
+  if (!sentences.length) return 'Your agents are idle. Ask below to find or start work.';
   return sentences.join(' ');
 }
 

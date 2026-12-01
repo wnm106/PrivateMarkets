@@ -7843,14 +7843,8 @@ button.sidebar-logo:hover {
   border-top: 1px solid var(--line);
 }
 
-.home-composer-target { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; flex: 0 0 auto; }
-.home-composer-target select { max-width: 240px; }
 .home-composer-hint { flex: 1; min-width: 0; font-size: 12px; white-space: normal; }
 .home-composer-bar .btn { flex: 0 0 auto; white-space: nowrap; }
-
-.home-composer-note { font-size: 12.5px; color: var(--ink-2); margin-top: 8px; }
-.home-composer-note a { color: var(--entity-link); }
-.home-composer-note.is-problem { color: var(--red); }
 
 .home-composer-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
@@ -12977,7 +12971,6 @@ details.rb-step[open] { overflow: visible; }
 .hx-customize { margin-left: auto; }
 /* Room for the large buttons before they arrive. */
 .hx-hero-actions { min-height: 58px; }
-.hx .home-composer-target select { width: 240px; }
 
 /* At a glance */
 .hx-glance {
