@@ -53,6 +53,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Right-click any value on any screen, including cells in a grid.',
         'A value read from a record opens its Sources: each source that supplied it, its date, and which one won.',
+        'A calculated field opens on its Calculation tab. When the record takes its value from a source instead, such as a manual entry, or a feed because the formula has no result, that WINNER value and its source are at the top and the Calculation under them is marked NOT USED, with the reason.',
         'A figure worked out from others opens How this is worked out: the formula and each input, and you can right-click those inputs in turn.',
       ],
     },

@@ -2036,10 +2036,12 @@
   }
 
   /* One grid for the whole source sequence, so Source, Value, and the
-     columns to the right line up across the header and every row. */
+     columns to the right line up across the header and every row. The columns
+     share the width they are given and their contents wrap, so nothing is cut
+     off in the side panel or on a record. */
   .sa-source-seq {
     display: grid;
-    grid-template-columns: 32px max-content minmax(9.5rem, 1.7fr) max-content max-content;
+    grid-template-columns: 32px minmax(6.5rem, 1.15fr) minmax(9.5rem, 1.7fr) minmax(5.5rem, 1.25fr) minmax(min-content, 1.2fr);
   }
 
   .sa-source-seq > .sa-drill-thead,
@@ -2052,6 +2054,25 @@
 
   .sa-source-seq > .sa-drill-trow {
     border-left-color: var(--row-color, var(--ink-4));
+  }
+
+  .sa-source-seq .sa-drill-th { white-space: normal; }
+  .sa-source-seq .sa-drill-value { overflow: visible; overflow-wrap: anywhere; }
+  .sa-source-seq .sa-source-value { min-width: 0; }
+  .sa-source-seq .sa-drill-td .src-pill-sm { white-space: normal; overflow: visible; text-overflow: unset; }
+  .sa-source-seq .sa-drill-updated { flex-wrap: wrap; gap: 2px 6px; white-space: normal; }
+  /* The badge and Delete sit side by side where there is room, and stack where there is not. */
+  .sa-source-seq .sa-drill-status { flex-wrap: wrap; gap: 6px 8px; }
+  .sa-source-seq .src-pill-sm,
+  .sa-source-seq .sa-status-badge { font-size: 12px; }
+  /* Confirming a delete takes a line of its own under the row. */
+  .sa-source-seq .sa-drill-confirm {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 8px 4px 0;
   }
 
   .sa-drill-thead {
@@ -4852,18 +4873,12 @@
   .chat-inspect-body .sa-source-seq {
     min-width: 0;
     width: 100%;
-    grid-template-columns: 20px minmax(6.5rem, 1.15fr) minmax(9.5rem, 1.7fr) minmax(5.5rem, 0.95fr) max-content;
+    grid-template-columns: 20px minmax(6.5rem, 1.15fr) minmax(9.5rem, 1.7fr) minmax(5.5rem, 0.95fr) minmax(min-content, 1fr);
   }
 
   .chat-inspect-body .sa-drill-th {
     white-space: normal;
     line-height: 1.25;
-  }
-
-  .chat-inspect-body .sa-drill-td .src-pill-sm {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: unset;
   }
 
   .chat-inspect-body .sa-drill-thead,
@@ -4874,13 +4889,6 @@
 
   .chat-inspect-body .sa-drill-td {
     padding: 4px 4px;
-  }
-
-  .chat-inspect-body .sa-drill-received,
-  .chat-inspect-body .sa-drill-updated {
-    white-space: normal;
-    flex-wrap: wrap;
-    gap: 2px 6px;
   }
 
   .attr-inspect-note {
@@ -9233,6 +9241,74 @@ button.sidebar-logo:hover {
   border-top: 1px dashed var(--line-strong);
   background: var(--bg-alt);
 }
+/* Another source won: its value leads, and the calculation sits under it, set back as not used. */
+.calc-winner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 11px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--winner-color, var(--ink-4));
+  border-radius: 6px;
+  background: var(--surface);
+}
+.calc-winner-head, .calc-unused-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.calc-winner-value {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.calc-winner-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.calc-winner .src-pill-sm { font-size: 13px; white-space: normal; }
+.calc-winner .sa-status-badge, .calc-unused .sa-status-badge, .calc-winner .sa-drill-rel-time { font-size: 12px; }
+.sa-status-badge.not-used {
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+}
+.calc-unused {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 11px 10px;
+  padding: 10px 0 2px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-alt);
+}
+.calc-unused-head, .calc-unused-reason, .calc-unused > .calc-break-note { padding: 0 11px; }
+.calc-unused > .calc-break-note:last-child { padding-bottom: 8px; }
+.calc-unused-reason { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.calc-unused .calc-break-formula { padding-bottom: 2px; }
+.calc-unused .calc-break-english, .calc-unused .calc-break-worked, .calc-unused .calc-break-equals { color: var(--ink-3); }
+.calc-unused .calc-break-worked { font-size: 13px; font-weight: 500; }
+/* The block's own border narrows the table, so a long input value wraps rather than being cut off. In a
+   very narrow record column the table scrolls sideways instead of stacking its text letter by letter. */
+.calc-unused .calc-break-table { margin: 0 6px 6px; overflow-x: auto; }
+.calc-unused .calc-break-head, .calc-unused .calc-break-row { min-width: 360px; }
+.calc-unused .sa-drill-value { overflow: visible; overflow-wrap: anywhere; }
+.calc-winner-head, .calc-unused-head { flex-wrap: wrap; }
 @media (max-width: 860px) {
   .calc-expr { grid-template-columns: 1fr; }
 }
