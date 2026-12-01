@@ -2018,6 +2018,8 @@ input EntityFilter {
   # Relationship filters
   hasParent: EntityRelationshipFilter
   hasChild: EntityRelationshipFilter
+  # A list of one entity type is narrowed by the caller's view scope. True reads every record.
+  ignoreViewScope: Boolean
 }
 
 input EntityRelationshipFilter {
@@ -4794,6 +4796,11 @@ type Query {
   entityViews(domainCode: String!): [EntityView!]!
   entityView(id: ID!): EntityView
   populationFilters(domainCode: String!): [PopulationFilter!]!
+  # View scopes: which records each person's lists show by default (lib/view-scope.ts)
+  viewScopes(clientId: ID): [ViewScope!]!
+  viewScopeRoleDefaults(clientId: ID!): [ViewScopeRoleDefault!]!
+  # The caller's view scope in the client they work in, and the scopes they may pick.
+  myViewScope: MyViewScope!
 
   # Surface composition
   surfaces: [SurfaceDefinition!]!
@@ -5020,6 +5027,12 @@ type Mutation {
   # Administrators only. Needs a code and a description. Withdrawn when the definition changes.
   certifyPopulationFilter(id: ID!, note: String): SavePopulationFilterResult!
   withdrawPopulationCertification(id: ID!): SavePopulationFilterResult!
+  saveViewScope(id: ID, input: ViewScopeInput!): SaveViewScopeResult!
+  deleteViewScope(id: ID!): ViewScopeMutationResult!
+  # A role's default scope: scopeId, or everyRecord, or neither to remove it.
+  setViewScopeRoleDefault(clientId: ID!, roleId: ID!, scopeId: ID, everyRecord: Boolean): ViewScopeMutationResult!
+  # The caller's own pick: scopeId, or everyRecord, or neither to go back to their roles' defaults.
+  chooseViewScope(scopeId: ID, everyRecord: Boolean): MyViewScope!
   createNarrative(input: CreateNarrativeInput!): CreateNarrativeResult!
   updateNarrative(id: ID!, input: UpdateNarrativeInput!): UpdateNarrativeResult!
   deleteNarrative(id: ID!): DeleteNarrativeResult!
@@ -6306,6 +6319,84 @@ type DeletePopulationFilterResult {
   errors: [MutationError!]!
 }
 
+# A named lens over the records a person's lists show: one certified population per entity type.
+type ViewScope {
+  id: ID!
+  clientId: ID!
+  scopeCode: String!
+  scopeName: String!
+  description: String
+  displayOrder: Int!
+  isActive: Boolean!
+  populations: [ViewScopePopulation!]!
+}
+
+type ViewScopePopulation {
+  domainCode: String!
+  filterId: ID!
+  filterName: String
+  populationCode: String
+  # False once the population changed since it was certified. The scope does not narrow this type until it is certified again.
+  certified: Boolean!
+}
+
+# A role's default scope in a client. No scopeId: the role sees every record.
+type ViewScopeRoleDefault {
+  clientId: ID!
+  roleId: ID!
+  scopeId: ID
+}
+
+type ViewScopeInForce {
+  id: ID!
+  scopeCode: String!
+  scopeName: String!
+  domainCodes: [String!]!
+}
+
+type ViewScopeGap {
+  scopeName: String!
+  domainCode: String!
+  filterName: String!
+}
+
+type MyViewScope {
+  clientId: ID
+  # CHOICE (the person's own pick), ROLE (their roles' defaults) or NONE.
+  source: String!
+  everyRecord: Boolean!
+  inForce: [ViewScopeInForce!]!
+  # Populations in force that are not certified: those entity types are not narrowed.
+  gaps: [ViewScopeGap!]!
+  # The client's active scopes, to pick from.
+  options: [ViewScope!]!
+}
+
+input ViewScopePopulationInput {
+  domainCode: String!
+  filterId: ID!
+}
+
+input ViewScopeInput {
+  clientId: ID!
+  scopeCode: String!
+  scopeName: String!
+  description: String
+  displayOrder: Int
+  isActive: Boolean
+  populations: [ViewScopePopulationInput!]!
+}
+
+type SaveViewScopeResult {
+  scope: ViewScope
+  errors: [MutationError!]!
+}
+
+type ViewScopeMutationResult {
+  success: Boolean!
+  errors: [MutationError!]!
+}
+
 input EntityViewInput {
   domainCode: String!
   viewName: String!
@@ -6343,6 +6434,8 @@ input GridQueryInput {
   populationConditions: JSON
   # Further sets of condition rows; a record must match every set.
   alsoPopulations: JSON
+  # A DOMAIN grid is narrowed by the caller's view scope. True reads every record.
+  ignoreViewScope: Boolean
   # [{ fields, keys }]: a record must match one key of every entry. Null matches blank.
   keyFilters: JSON
   # Totals count each record's values once and carry record counts, group keys and a grand total.

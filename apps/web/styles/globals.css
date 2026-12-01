@@ -236,6 +236,65 @@
     color: rgb(251, 191, 36);
   }
 
+  /* Which records the lists show (ViewScopePicker). Accent when a scope narrows them. */
+  .view-scope-picker {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.75rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+  }
+
+  .view-scope-picker:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-light);
+  }
+
+  .view-scope-picker label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .view-scope-picker select {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-family: inherit;
+    max-width: 180px;
+    cursor: pointer;
+  }
+
+  .view-scope-picker select:focus {
+    outline: none;
+  }
+
+  .view-scope-picker--narrowed {
+    border-color: var(--accent);
+    background: var(--accent-light);
+  }
+
+  .view-scope-picker--narrowed label {
+    color: var(--accent);
+  }
+
+  .view-scope-picker__warn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: rgb(251, 191, 36);
+    color: var(--bg);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
   .reset-date-btn {
     padding: 0.25rem 0.5rem;
     background: rgb(251, 191, 36);
@@ -14553,3 +14612,39 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .xd-preview-head .xd-h { margin: 0; }
 .xd-sample { max-width: 320px; }
 @media (max-width: 1280px) { .xd-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* Admin, Security, View Scopes (components/admin/ViewScopes.tsx): a list of
+   Role defaults and scopes on the left, one subject in the panel. */
+.vs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.vs-list { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 8px; max-height: calc(100vh - 160px); overflow-y: auto; }
+.vs-list__heading { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 8px 4px; }
+.vs-list__count { font-weight: 500; }
+.vs-list__item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font-size: 13px; padding: 6px 8px; border-radius: 6px; background: transparent; border: none; color: var(--text); cursor: pointer; }
+.vs-list__item:hover { background: var(--bg-secondary); }
+.vs-list__item.is-selected { background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.vs-list__new { color: var(--accent); }
+.vs-tag { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--bg-secondary); color: var(--text-secondary); white-space: nowrap; }
+.vs-tag--warn { background: rgba(251, 191, 36, 0.18); color: rgb(146, 104, 0); }
+.vs-panel { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 16px 18px; }
+.vs-panel__head h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.vs-panel__head p { margin: 0 0 14px; font-size: 13px; color: var(--text-secondary); max-width: 72ch; }
+.vs-form { display: grid; grid-template-columns: repeat(2, minmax(0, 280px)); gap: 10px 16px; margin-bottom: 14px; }
+.vs-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.vs-form input:not([type="checkbox"]) { font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+.vs-form__wide { grid-column: 1 / -1; }
+.vs-form .vs-form__check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+.vs-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.vs-table--populations th:last-child, .vs-table--populations td:last-child { width: 84px; }
+.vs-table--populations th:nth-child(3), .vs-table--populations td:nth-child(3) { width: 132px; }
+.vs-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.vs-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.vs-table select { font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.vs-note { font-size: 12px; color: var(--text-secondary); margin: 10px 0 0; max-width: 80ch; }
+.vs-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.vs-actions__spacer { flex: 1; }
+.vs-link { background: none; border: none; color: var(--accent); font-size: 13px; cursor: pointer; padding: 0; }
+.vs-button { font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+.vs-button:disabled { opacity: 0.6; cursor: default; }
+.vs-button--danger { background: transparent; color: rgb(185, 28, 28); border-color: rgb(185, 28, 28); }
+.vs-empty { font-size: 13px; color: var(--text-secondary); padding: 24px; }
+@media (max-width: 900px) { .vs-layout { grid-template-columns: minmax(0, 1fr); } .vs-list { position: static; } }

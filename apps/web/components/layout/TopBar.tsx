@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { AsOfDatePicker } from './AsOfDatePicker';
+import { ViewScopePicker } from './ViewScopePicker';
 import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
@@ -96,6 +97,7 @@ export function TopBar() {
       <div className="topbar-right">
         <GuideButton />
         <TasksButton />
+        <ViewScopePicker />
         <AsOfDatePicker />
         <div className={`status-pill ${live ? '' : 'is-historical'}`}>
           <span className="status-dot"></span>{live ? 'Live' : 'Historical'}

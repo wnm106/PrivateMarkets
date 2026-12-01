@@ -40,6 +40,7 @@ import { dqReviewerResolvers } from './dq-reviewer';
 import { covenantResolvers } from './covenants';
 import { excelResolvers } from './excel';
 import { viewResolvers } from './views';
+import { viewScopeResolvers } from './view-scopes';
 import { certificationResolvers } from './certification';
 import { clientCatalogResolvers } from './client-catalog';
 import { reportTemplateResolvers } from './report-templates';
@@ -101,6 +102,7 @@ export const resolvers = {
     ...agentUsageResolvers.Query,
     ...excelResolvers.Query,
     ...viewResolvers.Query,
+    ...viewScopeResolvers.Query,
     ...certificationResolvers.Query,
     ...clientCatalogResolvers.Query,
     ...reportTemplateResolvers.Query,
@@ -155,6 +157,7 @@ export const resolvers = {
     ...covenantResolvers.Mutation,
     ...excelResolvers.Mutation,
     ...viewResolvers.Mutation,
+    ...viewScopeResolvers.Mutation,
     ...certificationResolvers.Mutation,
     ...clientCatalogResolvers.Mutation,
     ...reportTemplateResolvers.Mutation,
