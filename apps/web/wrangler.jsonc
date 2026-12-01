@@ -11,7 +11,11 @@
   "services": [
     { "binding": "WORKER_SELF_REFERENCE", "service": "tapestrai-web" }
   ],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Cloudflare refuses more than 60 MiB of source maps, and the report writers
+  // (exceljs, pptxgenjs, packed fonts) took the Worker's past that. Logs show
+  // minified stack traces instead.
+  "upload_source_maps": false
   // Secrets are set with `npx wrangler secret put <NAME>`, never written here:
   // SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
   // LLAMA_CLOUD_API_KEY, VOYAGE_API_KEY.
