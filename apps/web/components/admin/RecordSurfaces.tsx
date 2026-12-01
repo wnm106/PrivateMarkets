@@ -223,8 +223,9 @@ export function RecordSurfaces() {
 
           {selected && !loadError && (
             <Setting
-              // A new choice of type or client starts from what is saved for it.
-              key={`${scope}|${selected.domainCode}|${rowFor(clientId, selected.domainCode)?.id ?? 'none'}`}
+              // A new choice of type or client starts from what is saved for it. The row is not
+              // part of the key: a first save or a removal would remount this and lose "Saved."
+              key={`${scope}|${selected.domainCode}`}
               type={selected}
               clientId={clientId}
               own={rowFor(clientId, selected.domainCode)}
