@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knowledgeCutoff, loadOnReadValues, mergeOnReadLineage, type OnReadLineage } from './on-read-values';
+import { applyOnReadAttributes, knowledgeCutoff, loadOnReadValues, mergeOnReadLineage, type OnReadLineage } from './on-read-values';
 
 function row(partial: Partial<OnReadLineage> & Pick<OnReadLineage, 'attributeCode'>): OnReadLineage {
   return {
@@ -22,7 +22,7 @@ describe('mergeOnReadLineage', () => {
     expect(merged[0].resolutionRule).toBe('Calculated');
   });
 
-  it('keeps a manual entry ahead of the calculation', () => {
+  it('puts a calculation that works out ahead of a manual entry, which stays under it', () => {
     const merged = mergeOnReadLineage([
       row({
         attributeCode: 'EBITDA_LTM',
@@ -30,7 +30,16 @@ describe('mergeOnReadLineage', () => {
         competingValues: [{ source: 'MANUAL', value: '1' }],
       }),
     ], [{ attributeCode: 'EBITDA_LTM', attributeName: 'LTM EBITDA', valueText: '40000000' }], '2026-11-07');
-    expect(merged[0].currentValue).toBe('1');
+    expect(merged[0].currentValue).toBe('40000000');
+    expect(merged[0].competingValues.map((value) => value.source)).toEqual(['CALCULATED', 'MANUAL']);
+  });
+
+  it('keeps the stored value as the winner when the calculation has no result', () => {
+    const merged = mergeOnReadLineage([
+      row({ attributeCode: 'STATEMENT_EBITDA', currentValue: '52000000', competingValues: [{ source: 'IMPORT', value: '52000000' }] }),
+    ], [], '2026-11-07');
+    expect(merged[0].currentValue).toBe('52000000');
+    expect(merged[0].competingValues.map((value) => value.source)).toEqual(['IMPORT']);
   });
 
   it('replaces a feed value with the calculation', () => {
@@ -75,5 +84,14 @@ describe('loadOnReadValues', () => {
       p_as_of: '2026-06-30',
       p_knowledge: '2020-01-15T23:59:59.999Z',
     }]);
+  });
+});
+
+describe('applyOnReadAttributes', () => {
+  it('puts a calculation that works out over a stored value, and leaves a field it did not work out', () => {
+    const entity = { id: 'e', attributes: { STATEMENT_EBITDA: { value: '52000000', source_code: 'IMPORT' }, STATEMENT_GROSS: { value: '31000000', source_code: 'IMPORT' } } as Record<string, unknown> };
+    applyOnReadAttributes(entity, [{ attributeCode: 'STATEMENT_EBITDA', attributeName: 'EBITDA', valueText: '51999999.99' }]);
+    expect(entity.attributes.STATEMENT_EBITDA).toEqual({ value: '51999999.99', source_code: 'CALCULATED' });
+    expect(entity.attributes.STATEMENT_GROSS).toEqual({ value: '31000000', source_code: 'IMPORT' });
   });
 });

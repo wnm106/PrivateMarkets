@@ -14,6 +14,8 @@
 
 import { buildPack, emptyPack, feeSegments, type PackComponentKey, type PackInput, type PackReview } from './nav-pack';
 import { FUND_ADMIN_SOURCE, INTERNAL_SOURCE } from './nav-statement-lines';
+import type { Curve } from './cashflow-engine';
+import { DEFAULT_INCOME_TOLERANCE_PCT, expectedIncome, incomeOff, type IncomeCheck, type IncomePosition } from './income-check';
 
 export const TIE = 5000;
 export const MARK_TOLERANCE_PTS = 1;
@@ -179,6 +181,8 @@ export interface RecInput {
     mgmtFeeStepDownDate?: string | null;
     mgmtFeeStepDownRatePct?: number | null;
     mgmtFeeStepDownBasis?: MgmtFeeBasis | null;
+    /** How far interest and PIK income may sit from what the positions should earn before it is a review item. Blank is 5. */
+    incomeTolerancePct?: number | null;
   };
   periodEnd: string;
   /** Valid date of the prior period. Comparative attributes are read as of this day. */
@@ -200,6 +204,8 @@ export interface RecInput {
   } | null;
   /** The rest of the administrator's NAV pack on file for the period: trial balance, capital accounts, valuation support, FX, notices. */
   pack?: PackInput | null;
+  /** The fund's positions with their par and terms, and the forward curves, for the income the positions should have earned. */
+  income?: { positions: IncomePosition[]; curves: Curve[] } | null;
   /** The checks the report made of itself, kept on the statement when it was loaded. */
   sourceChecks?: { total: number; ties: number; checks: RecSourceCheck[] } | null;
   evidence: {
@@ -630,6 +636,8 @@ export interface RecReview {
   }>;
   /** The NAV pack, part by part. */
   pack: PackReview;
+  /** Interest and PIK income the positions should have earned at their own terms, against the statement. Null when no positions are on file. */
+  income: IncomeCheck | null;
   /** Our positions against the administrator's schedule, position by position. */
   holdings: RecHoldings;
   mgmtFee: {
@@ -1429,6 +1437,30 @@ export function buildReview(input: RecInput): RecReview {
     }
   }
 
+  // income from positions: what the book should have earned at its own terms, against the statement of operations
+  const incomeCheck = input.income && input.income.positions.length
+    ? expectedIncome({
+      previous, periodEnd, positions: input.income.positions, curves: input.income.curves,
+      reported: { cash: A('cashInt'), pik: A('pik'), cashSources: binds(lineOf('cashInt')), pikSources: binds(lineOf('pik')) },
+      tolerancePct: fund.incomeTolerancePct ?? DEFAULT_INCOME_TOLERANCE_PCT,
+    })
+    : null;
+  if (incomeCheck) {
+    const left = incomeCheck.incomplete ? ` ${incomeCheck.incomplete} position${incomeCheck.incomplete === 1 ? '' : 's'} could not be worked out and ${incomeCheck.incomplete === 1 ? 'is' : 'are'} not in the expected figure.` : '';
+    const index = incomeCheck.impliedIndex.length ? ` With no forward curve on file, floating positions use the index level the administrator's schedule implies (${incomeCheck.impliedIndex.map((level) => `${level.index} ${(level.rate * 100).toFixed(2)}%`).join(', ')}).` : '';
+    for (const [id, title, reportedValue, expected, difference, pct, reportedSources, expectedSources] of [
+      ['income', 'Interest income from positions', incomeCheck.reportedCash, incomeCheck.expectedCash, incomeCheck.cashDifference, incomeCheck.cashDifferencePct, incomeCheck.sources.reportedCash, incomeCheck.sources.expectedCash],
+      ['pikIncome', 'PIK income from positions', incomeCheck.reportedPik, incomeCheck.expectedPik, incomeCheck.pikDifference, incomeCheck.pikDifferencePct, incomeCheck.sources.reportedPik, incomeCheck.sources.expectedPik],
+    ] as const) {
+      if (!incomeOff(difference, pct, incomeCheck.tolerancePct) || reportedValue == null) continue;
+      addItem({
+        id, tab: 'val', title, admin: reportedValue, ours: expected, effect: expected - reportedValue, unit: 'USD', drift: false,
+        why: `The statement reports $${money3(reportedValue)}M; the positions should have earned $${money3(expected)}M at their own par and coupons over the period, ${Math.abs(pct!).toFixed(1)}% ${difference! > 0 ? 'more' : 'less'} than expected, beyond the ${incomeCheck.tolerancePct}% tolerance.${index}${left} Ask the administrator for the income by position: a missing or extra position, a non-accrual, a repayment date or a rate reset explains most differences.`,
+        adminSources: reportedSources, oursSources: expectedSources, effectSources: binds(reportedSources, expectedSources),
+      });
+    }
+  }
+
   // marks
   const marks = input.positions.filter((item) => present(item.mark) && present(item.agentMark)).map((item) => {
     const fv = item.roll?.endFv ?? item.marketValue ?? 0;
@@ -1795,6 +1827,7 @@ export function buildReview(input: RecInput): RecReview {
     marks,
     accruals,
     pack,
+    income: incomeCheck,
     holdings,
     mgmtFee: {
       basis: mgmtFeeBasis,

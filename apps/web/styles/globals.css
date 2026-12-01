@@ -9458,6 +9458,14 @@ button.sidebar-logo:hover {
 .calc-unused .calc-break-head, .calc-unused .calc-break-row { min-width: 360px; }
 .calc-unused .sa-drill-value { overflow: visible; overflow-wrap: anywhere; }
 .calc-winner-head, .calc-unused-head { flex-wrap: wrap; }
+/* Figures sources reported for a calculated field, beside the calculation in use. */
+.calc-reported { display: flex; flex-direction: column; gap: 6px; margin: 4px 11px 10px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent, #2563eb); border-radius: 6px; background: var(--bg-alt); }
+.calc-reported-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.calc-reported-note { margin: 0; font-size: 12px; color: var(--ink-3); }
+.calc-reported-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; font-size: 13px; align-items: baseline; }
+.calc-reported-source { color: var(--ink-2); overflow-wrap: anywhere; }
+.calc-reported-value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.calc-reported-gap { font-size: 12px; color: var(--ink-3); }
 @media (max-width: 860px) {
   .calc-expr { grid-template-columns: 1fr; }
 }

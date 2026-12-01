@@ -4,9 +4,9 @@
  * record's master id.
  */
 
-import type { MatchRule } from '@tapestrai/graphql/src/lib/entity-resolution/match';
-import { resolveRecord, type MatchSuggestion, type RecordCandidate } from '@tapestrai/graphql/src/lib/entity-resolution/resolve';
-import { normalizeName } from '@tapestrai/graphql/src/lib/entity-resolution/similarity';
+import type { MatchRule } from '../../../graphql/src/lib/entity-resolution/match';
+import { resolveRecord, type MatchSuggestion, type RecordCandidate } from '../../../graphql/src/lib/entity-resolution/resolve';
+import { normalizeName } from '../../../graphql/src/lib/entity-resolution/similarity';
 
 export interface ReferenceCandidate {
   id: string;
@@ -28,6 +28,8 @@ export interface ReferenceIndex {
   candidates: Map<string, RecordCandidate>;
   /** The match rules that score names. None: only exact, alias and identifier matches. */
   rules: MatchRule[];
+  /** The attribute codes that identify a record of this type. */
+  identifierCodes: string[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,8 +42,8 @@ function key(value: string | null | undefined): string {
   return (value || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-export function emptyReferenceIndex(rules: MatchRule[] = []): ReferenceIndex {
-  return { byId: new Map(), byCode: new Map(), byName: new Map(), candidates: new Map(), rules };
+export function emptyReferenceIndex(rules: MatchRule[] = [], identifierCodes: string[] = []): ReferenceIndex {
+  return { byId: new Map(), byCode: new Map(), byName: new Map(), candidates: new Map(), rules, identifierCodes };
 }
 
 /** Adds stored records a value may name though it matches none of them exactly. */
@@ -95,7 +97,7 @@ export function matchReference(index: ReferenceIndex, raw: string): ReferenceMat
   if (byName === null) return { kind: 'ambiguous' };
   if (!index.candidates.size) return { kind: 'none' };
   // Nothing matches exactly: an alias, an identifier, then a name scored by the match rules.
-  const resolved = resolveRecord({ text: raw }, [...index.candidates.values()], index.rules);
+  const resolved = resolveRecord({ text: raw, identifierCodes: index.identifierCodes }, [...index.candidates.values()], index.rules);
   if (resolved.kind === 'match') {
     const held = index.candidates.get(resolved.id);
     return { kind: 'match', id: resolved.id, matchType: resolved.matchedBy, confidence: resolved.confidence, matchedOn: resolved.matchedOn, name: held?.name || undefined };

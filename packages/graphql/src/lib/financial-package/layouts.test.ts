@@ -13,6 +13,7 @@ import { labelMatcher, readStatements, readingTableFromGrid, readingTableFromPag
 import { definitionOf, readCertificate } from './certificate-reading';
 import { checkCovenants } from './covenant-check';
 import { compareWithFile } from './on-file';
+import { statementLoadTable } from './load-table';
 import { linesOfPage as linesOf } from './page-lines';
 import { nameFromFileName, namesInDocument } from './statement-reading';
 
@@ -268,5 +269,20 @@ describe('forecast quarters', () => {
     expect(shown.map((one) => one.entityId)).toEqual(['jun', 'sep', 'dec-fc', 'mar-fc']);
     // A forecast quarter that has ended is waiting for its report, not a projection.
     expect(withForecastQuarters([period('2026-09-30', 'sep')], [period('2026-12-30', 'dec-fc')], '2027-01-15').map((one) => one.entityId)).toEqual(['sep']);
+  });
+});
+
+describe('lines the platform calculates', () => {
+  it('loads them as the borrower reported them, beside the fields it stores', () => {
+    const catalog = [...CATALOG, line('S_GROSS', 'Gross profit', 'Income statement', { derived: true })];
+    const table = readingTableFromGrid({
+      id: 'is', name: 'Income statement', preamble: ['USD in thousands'], headers: ['Line', 'Q3 2026'],
+      rows: [{ Line: 'Net sales', 'Q3 2026': '46,197' }, { Line: 'Cost of goods sold', 'Q3 2026': '14,136' }, { Line: 'Gross profit', 'Q3 2026': '32,061' }],
+    });
+    const reading = readStatements([table], catalog);
+    expect(Object.keys(reading.statements[0].calculated)).toEqual(['S_GROSS']);
+    const load = statementLoadTable(reading, { issuer: { code: 'ISS', name: 'ISS' }, recordFor: (end) => ({ code: `ISS-${end}`, name: end, existing: true }), catalog });
+    expect(load.rows[0]['Gross profit']).toBe('32061000');
+    expect(load.hints.find((hint) => hint.attributeCode === 'S_GROSS')?.reason).toMatch(/calculation is the value in use whenever it works out/);
   });
 });

@@ -137,7 +137,7 @@ SET rule_name = 'Legal entity',
     updated_at = NOW()
 WHERE rule_code = 'LEGAL_ENTITY' AND rule_name = 'Legal entity across types';
 
--- Seed: the record types a file load scores names for with LEGAL_ENTITY (needs 20261201230000). Funds,
+-- Seed: the record types a file load scores names for with LEGAL_ENTITY (needs 20261202110000). Funds,
 -- issuers and investors; not securities or positions, whose tranches share their issuer's name. A rule
 -- a client has already given types keeps them.
 DO $$

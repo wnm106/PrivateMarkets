@@ -1,13 +1,27 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FinancialReport, ReportLine, ReportStatement, ReportStatementKind } from './import-intake/financial-report';
 import { chartFromAttributes, issuerCode, mapStatement, monthsBetween, normalizeReportLabel, planNavReport, positionCode, securityCode, securityTerms, type ChartLine } from './nav-report-map';
 
-/** The chart exactly as the migration writes it, so the rules tested are the rules shipped. */
+/**
+ * The chart exactly as the migrations write it, so the rules tested are the rules shipped: the chart's own
+ * migration, then each later migration's $nav_match$ block, in order, replacing a line's match rules.
+ */
 function migrationChart(): ChartLine[] {
-  const sql = readFileSync(resolve(__dirname, '../../../../supabase/migrations/20261122100000_nav_report_chart.sql'), 'utf8');
+  const folder = resolve(__dirname, '../../../../supabase/migrations');
+  const sql = readFileSync(resolve(folder, '20261122100000_nav_report_chart.sql'), 'utf8');
   const lines = JSON.parse(sql.split('$chart$')[1]) as Array<Record<string, unknown>>;
+  const later = readdirSync(folder).filter((name) => /^\d{14}_.*\.sql$/.test(name) && name > '20261122100000').sort();
+  for (const name of later) {
+    const block = readFileSync(resolve(folder, name), 'utf8').split('$nav_match$')[1];
+    if (!block) continue;
+    for (const [code, match] of Object.entries(JSON.parse(block) as Record<string, unknown>)) {
+      const line = lines.find((item) => item.code === code);
+      if (!line) throw new Error(`${name} changes the match rules of ${code}, which is not on the chart`);
+      line.match = match;
+    }
+  }
   return chartFromAttributes(lines.map((line, index) => ({
     attribute_code: String(line.code),
     attribute_name: String(line.name),
@@ -165,6 +179,25 @@ describe('mapStatement', () => {
     expect(valueOf('OPERATIONS', 'NAV_OP_UNREALIZED', 1)).toBe(-5);
     expect(valueOf('OPERATIONS', 'NAV_OP_UNREALIZED_TOTAL', 1)).toBe(-4);
     expect(valueOf('OPERATIONS', 'NAV_OP_NET_INCREASE', 1)).toBe(6);
+  });
+
+  it('keeps realized and unrealized apart under one "net realized and unrealized" heading', () => {
+    const heading = 'Net realized and unrealized gain (loss) on investments';
+    const operations = statement('OPERATIONS', [['2026-09-30', 3]], [
+      ['Net investment income', '', 7.4],
+      [heading],
+      ['Net realized gain on investments', heading, 2.1],
+      ['Net realized gain on foreign currency transactions', heading, 0.2],
+      ['Net change in unrealized appreciation (depreciation) on investments', heading, 0.8],
+      ['Net change in unrealized depreciation on foreign currency translation', heading, -0.1],
+      ['Net realized and unrealized gain on investments', heading, 3],
+      ['Net increase in net assets resulting from operations', '', 10.4],
+    ]);
+    const lines = Object.fromEntries(mapStatement(operations, chart).lines.map((line) => [line.code, line.values[0]]));
+    expect(lines).toMatchObject({
+      NAV_OP_REALIZED: 2.1, NAV_OP_REALIZED_OTHER: 0.2, NAV_OP_UNREALIZED: 0.8, NAV_OP_UNREALIZED_OTHER: -0.1,
+      NAV_OP_TOTAL_GAIN: 3, NAV_OP_NET_INCREASE: 10.4,
+    });
   });
 
   it('takes the report total for distributions and adds up share transactions across classes', () => {

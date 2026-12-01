@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileSureness, renderTables, type FileUnderstanding } from './import-document';
+import { fileSureness, renderTables, reportFiling, type FileUnderstanding } from './import-document';
 
 describe('renderTables', () => {
   it('writes a table of records as a heading and a markdown table', () => {
@@ -46,6 +46,24 @@ describe('renderTables', () => {
     const rendered = renderTables('big.csv', [{ id: 't', name: 'Positions', headers: ['Id', 'Par', 'Mark'], rows }]);
     expect(rendered.cut).toBe(true);
     expect(rendered.rows).toBe(3000);
+  });
+});
+
+describe('reportFiling', () => {
+  const about = (rows: Array<[string, string]>) => [{ id: 'report-about', name: 'About the report', headers: ['Field', 'Value'], rows: rows.map(([Field, Value]) => ({ Field, Value })) }];
+
+  it('files an administrator pack as a NAV statement dated and tagged with its period', () => {
+    expect(reportFiling({ intake_method: 'financial_report', tables: about([['Entity', 'Halyard Senior Credit Fund II'], ['Form', ''], ['Period end', '2026-06-30']]) }))
+      .toEqual({ typeCode: 'NAV_STATEMENT', documentDate: '2026-06-30', tags: ['period:2026-06-30', 'report:nav-pack'] });
+  });
+
+  it('tags a filed report with its form', () => {
+    expect(reportFiling({ tables: about([['Form', '10-Q'], ['Period end', '2026-06-30']]) })?.tags).toEqual(['period:2026-06-30', 'report:10-q']);
+  });
+
+  it('is nothing for a file that is not a report, and has no date when the period is unreadable', () => {
+    expect(reportFiling({ intake_method: 'tabular', tables: [] })).toBeNull();
+    expect(reportFiling({ intake_method: 'financial_report', tables: about([['Period end', 'June 30']]) })).toEqual({ typeCode: 'NAV_STATEMENT', documentDate: null, tags: ['report:nav-pack'] });
   });
 });
 

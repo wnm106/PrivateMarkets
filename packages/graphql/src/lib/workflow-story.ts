@@ -237,6 +237,14 @@ const TOOL_TOLD: Record<string, (out: Record<string, unknown>) => Told | null> =
     const name = text(out.fileName) || 'the report';
     return { did: text(fund.name) ? `Read ${name} and found the fund it is for.` : `Read ${name}. The fund it is for was not found.`, facts };
   },
+  keep_nav_report(out) {
+    const links = list(out.links).map(record);
+    const fund = links.find((link) => text(link.role) === 'FUND');
+    if (out.kept !== true) return { did: `Did not keep the report for search. ${firstSentence(text(out.note), 160)}`.trim(), facts: [{ label: 'Kept for search', value: 'No', tone: 'warn' }] };
+    const facts: StoryFact[] = [{ label: 'Kept for search', value: 'Every page, as a NAV statement', tone: 'good' }];
+    facts.push(fund ? { label: 'Filed under', value: text(fund.name) || 'The fund' } : { label: 'Filed under', value: 'No fund yet', tone: 'warn' });
+    return { did: fund ? `Kept the report for search as a NAV statement of ${text(fund.name) || 'its fund'}.` : 'Kept the report for search. It is linked to its fund once the fund is known.', facts };
+  },
   load_nav_report(out) {
     const fund = record(out.fund);
     const checks = record(out.reportChecks);

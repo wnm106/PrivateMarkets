@@ -50,14 +50,26 @@ export interface TagResult {
  * result. Works for a signed-in person with document.manage and for the worker.
  * With an embedding key, headings the words did not place are compared by meaning.
  */
+/** The template a document is tagged against: its client's own published template for its type, else the shared one. */
+async function publishedTemplateOf(supabase: SupabaseClient, document: Row): Promise<Row | null> {
+  const templates = await call<Row[] | null>(supabase, 'document_templates_list', { p_type_id: document.type_id });
+  return (templates || [])
+    .filter((template) => template.status === 'PUBLISHED' && (template.client_id === document.client_id || template.client_id === null))
+    .sort((a, b) => Number(a.client_id === null) - Number(b.client_id === null) || Number(b.version) - Number(a.version))[0] || null;
+}
+
+/** The headings the reader should know for a document: its template's section titles and their other wordings. */
+async function templateHeadings(supabase: SupabaseClient, documentId: string): Promise<string[]> {
+  const document = await call<Row | null>(supabase, 'document_get', { p_id: documentId });
+  const published = document ? await publishedTemplateOf(supabase, document) : null;
+  if (!published) return [];
+  return cleanTemplateSections(published.sections).flatMap((section) => [section.title, ...section.aliases]).filter(Boolean);
+}
+
 export async function tagDocument(supabase: SupabaseClient, documentId: string, embed: EmbedConfig | null, pacing: EmbedPacing = {}): Promise<TagResult> {
   const document = await call<Row | null>(supabase, 'document_get', { p_id: documentId });
   if (!document) throw new Error('Document was not found');
-  const templates = await call<Row[] | null>(supabase, 'document_templates_list', { p_type_id: document.type_id });
-  // The client's own published template, else the shared one.
-  const published = (templates || [])
-    .filter((template) => template.status === 'PUBLISHED' && (template.client_id === document.client_id || template.client_id === null))
-    .sort((a, b) => Number(a.client_id === null) - Number(b.client_id === null) || Number(b.version) - Number(a.version))[0];
+  const published = await publishedTemplateOf(supabase, document);
   const sections = outlineRows(document.sections || []);
 
   if (!published) {
@@ -170,7 +182,8 @@ export async function processDocument(supabase: SupabaseClient, documentId: stri
     let read;
     try {
       // unpdf takes over the buffer it is given, so the reader below gets its own copy.
-      read = await readDocument(String(context.file_name), context.media_type, new Uint8Array(bytes));
+      // Headings the type's template names are known, so a page title that is not numbered still opens a section.
+      read = await readDocument(String(context.file_name), context.media_type, new Uint8Array(bytes), { headings: await templateHeadings(supabase, documentId) });
     } catch (error) {
       if (!(error instanceof UnreadableDocument)) throw error;
       // No text of its own: the reading kept when the file was loaded, or a new one from the outside reader.

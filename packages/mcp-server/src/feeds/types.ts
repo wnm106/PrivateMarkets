@@ -238,4 +238,6 @@ export interface FeedLoadResult {
   rejects?: LoadReject[];
   rejectCount?: number;
   resolutions: EntityResolution[];
+  /** Values and rows matched on an alias, an identifier or a scored name rather than exactly, capped at 500. */
+  matched?: LoadMatchNote[];
 }

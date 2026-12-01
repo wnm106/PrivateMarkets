@@ -97,9 +97,12 @@ function plain(value: number): string {
 /** The statements as a table to load, with where each column goes. */
 export function statementLoadTable(reading: StatementReading, plan: LoadPlan): LoadTable {
   const byCode = new Map(plan.catalog.map((line) => [line.code, line]));
-  const statements = reading.statements.filter((statement) => Object.keys(statement.figures).length > 0);
-  const codes = [...new Set(statements.flatMap((statement) => Object.keys(statement.figures)))]
-    .filter((code) => byCode.has(code) && !byCode.get(code)!.derived)
+  // A line the platform calculates is loaded too, as the borrower reported it: the calculation is the value in
+  // use whenever it works out, and the reported figure is kept beside it for the record and for comparison.
+  const figuresOf = (statement: ReadStatement) => ({ ...statement.calculated, ...statement.figures });
+  const statements = reading.statements.filter((statement) => Object.keys(figuresOf(statement)).length > 0);
+  const codes = [...new Set(statements.flatMap((statement) => Object.keys(figuresOf(statement))))]
+    .filter((code) => byCode.has(code))
     .sort((a, b) => (plan.catalog.findIndex((line) => line.code === a)) - (plan.catalog.findIndex((line) => line.code === b)));
 
   const used = new Set<string>(Object.values(COLUMN));
@@ -132,8 +135,9 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
       row[COLUMN.basis] = BASIS_WORDS[statement.basis];
     }
     const boxes: Array<CellBox | null> = headers.map(() => null);
+    const all = figuresOf(statement);
     for (const code of codes) {
-      const figure = statement.figures[code];
+      const figure = all[code];
       const header = headerOf.get(code)!;
       row[header] = figure ? plain(figure.value) : '';
       if (figure) boxes[headers.indexOf(header)] = cellBox(figure.box);
@@ -157,8 +161,8 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
   }
   for (const code of codes) {
     const line = byCode.get(code)!;
-    const labels = [...new Set(statements.map((statement) => statement.figures[code]?.label).filter(Boolean))];
-    const how = statements.map((statement) => statement.figures[code]?.how).find(Boolean);
+    const labels = [...new Set(statements.map((statement) => figuresOf(statement)[code]?.label).filter(Boolean))];
+    const how = statements.map((statement) => figuresOf(statement)[code]?.how).find(Boolean);
     hints.push({
       sourceColumn: headerOf.get(code)!,
       role: 'attribute',
@@ -166,7 +170,7 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
       attributeCode: code,
       parentDomainCode: null,
       confidence: how === 'name' || how === 'alias' ? 0.98 : 0.8,
-      reason: `Read from "${labels.join('", "')}"${how === 'synonym' || how === 'similar' ? `, which the borrower calls what the platform calls ${line.name}` : ''}.`,
+      reason: `Read from "${labels.join('", "')}"${how === 'synonym' || how === 'similar' ? `, which the borrower calls what the platform calls ${line.name}` : ''}.${line.derived ? ' The platform calculates it: its calculation is the value in use whenever it works out, and this figure is kept as the borrower reported it.' : ''}`,
     });
   }
 
@@ -184,7 +188,7 @@ export function linesTable(reading: StatementReading, pages?: LoadTable['pages']
   const rows: Record<string, string>[] = [];
   const locations: Array<Array<CellBox | null>> = [];
   for (const line of reading.lines) {
-    const loaded = line.match ? (line.match.derived ? 'Checked: the platform calculates it' : 'Loaded') : 'Not loaded';
+    const loaded = line.match ? (line.match.derived ? 'Loaded as reported; the platform calculates it' : 'Loaded') : 'Not loaded';
     rows.push({
       Line: line.label,
       Page: line.page == null ? '' : String(line.page),

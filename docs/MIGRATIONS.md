@@ -38,6 +38,22 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 2. Apply it: `npx supabase db push` once nothing else is pending, or `npx supabase db query --linked -f <file>` followed by `npx supabase migration repair --status applied <version>`.
 3. A request through `db query --linked` is cut off after about two minutes. A migration that does more than that, such as solving a formula for every record, has to be split, or run over a direct connection with `psql`.
 
+**Not applied:** `20261202120000_fund_income_tolerance` adds the fund setting `FUND_INCOME_TOLERANCE_PCT` (metadata only). Without it the income check runs with its 5% default; only setting a fund's own tolerance needs it.
+
+## Run on 2026-12-01: supabase/seed/nav_pack_document_template.sql
+
+Dry-run in a transaction that rolled back, then run over a direct connection. It published the shared NAV statement document template, version 1 (16 sections for the parts of the NAV pack, 7 topics). Minutes later its five statement and schedule sections were made top-level in place (they had been nested under a "Financial statements" heading packs do not print), its search routes were cleared to be rebuilt, and the seed file was changed to match; no other document had used it. The Halyard Senior Credit Fund II Q2 and Q3 2026 packs and the T. Rowe Price OHA Select 10-Q were then kept as NAV statements of their funds and read again, so each is tagged by part. The NAV reconciliation was republished for BILL_MCMahON as version 3, with the "Keep the report for search" step.
+
+## Applied on 2026-12-01: 20261202110000_match_rule_auto_score
+
+Dry-run in a transaction that rolled back, then applied over a direct connection in one transaction together with the match-rule block of `supabase/seed/001_seed_data.sql`, and recorded with `migration repair`. Renumbered from `20261201230000` so it comes after the version above. It adds `auto_score` and `domain_codes` to `metadata_register.match_rules` and grants the service role read access to the rules and their clauses, which the file loader had been refused. The seed gave `LEGAL_ENTITY`, the only rule, the types FUND, ISSUER and INVESTOR; its auto score is left blank (97). Afterwards the loader read the rule with its five clauses, and a check of Halyard Senior Credit Fund II's positions matched an exact name and suggested a close one (95%). See [MATCHING.md](MATCHING.md).
+
+## Applied on 2026-12-01: 20261202100000_nav_chart_gains_heading
+
+Dry-run in a transaction that rolled back, applied with `db query --linked -f`, checked, and recorded with `migration repair`. It replaces the match rules of three NAV chart lines (`NAV_OP_REALIZED`, `NAV_OP_REALIZED_OTHER`, `NAV_OP_UNREALIZED`) so that, under the usual "Net realized and unrealized gain (loss)" heading, unrealized gains no longer load as realized. It changes no record.
+
+**Older and not applied:** `20261201220000_compliance_certificate_document_type` is on this branch but not on the hosted project. Its version is now earlier than the latest recorded one, so a plain `db push` passes over it. Apply it by hand (`db query --linked -f`, then `migration repair --status applied`), or push with `--include-all`.
+
 ## Applied on 2026-11-30: 20261201130000_grid_summaries
 
 Applied over a direct connection (`pg` with `.env` `DATABASE_URL`) in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before it ran, the script checked that `reporting.grid` was still the definition the migration was built from. It replaces only that function, adding summary views (group by, totals, orderings, key filters), and keeps the population filter. Afterwards `scripts/db-tests/view-summaries.ts` and `npm run perf` passed. A later change to `reporting.grid` starts from this version.

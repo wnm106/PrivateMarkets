@@ -78,12 +78,14 @@ export function compareWithFile(reading: StatementReading, held: StatementHeld[]
 
   for (const statement of reading.statements) {
     const onFile = held.find((one) => one.basis === statement.basis && month(one.end) === month(statement.end));
+    // The lines the platform calculates are loaded as reported too, so they are set against what is stored as well.
+    const figures = { ...statement.calculated, ...statement.figures };
     if (!onFile) {
-      added += Object.keys(statement.figures).length;
+      added += Object.keys(figures).length;
       continue;
     }
     if (onFile.end !== statement.end) redated.push({ statement: onFile.code, read: statement.end, stored: onFile.end });
-    for (const [code, figure] of Object.entries(statement.figures)) {
+    for (const [code, figure] of Object.entries(figures)) {
       const stored = onFile.stored?.[code];
       if (typeof stored !== 'number') {
         added += 1;

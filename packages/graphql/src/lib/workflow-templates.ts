@@ -1186,6 +1186,19 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           position: { x: 440, y: 160 },
           config: { tool: 'get_nav_report', args: { instanceId: '{{input.importInstanceId}}', entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' }, allowWrite: false },
         },
+        {
+          // Kept for search as soon as it is read, so a report that is held or stopped can still be found: a NAV
+          // statement of the fund the report names, dated and tagged with its period. Loading it later adds nothing twice.
+          id: 'keep',
+          type: 'tool',
+          label: 'Keep the report for search',
+          position: { x: 550, y: 40 },
+          config: {
+            tool: 'keep_nav_report',
+            args: { instanceId: '{{input.importInstanceId}}', fundId: '{{steps.read.fund.id}}' },
+            allowWrite: true,
+          },
+        },
         { id: 'auto', type: 'branch', label: 'Can it load on its own?', position: { x: 660, y: 160 }, config: { path: 'steps.read.autoLoad', op: 'truthy', value: null } },
         {
           id: 'check',
@@ -1274,7 +1287,8 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
       edges: [
         { id: 'e0', from: 'start', to: 'select' },
         { id: 'e1', from: 'select', to: 'read' },
-        { id: 'e2', from: 'read', to: 'auto' },
+        { id: 'e2', from: 'read', to: 'keep' },
+        { id: 'e2b', from: 'keep', to: 'auto' },
         { id: 'e3', from: 'auto', to: 'ready', when: 'true' },
         { id: 'e4', from: 'auto', to: 'check', when: 'false' },
         { id: 'e5', from: 'check', to: 'ready', when: 'confirmed' },

@@ -201,8 +201,17 @@ function recordPlan(input: PackageInput) {
   };
 }
 
+/** Every figure a statement loads: the fields the platform stores, and the lines it calculates, as reported. */
+function loadedCount(statement: StatementReading['statements'][number]): number {
+  return Object.keys({ ...statement.calculated, ...statement.figures }).length;
+}
+
 function figureCount(reading: StatementReading) {
-  return reading.statements.reduce((total, statement) => total + Object.keys(statement.figures).length, 0);
+  return reading.statements.reduce((total, statement) => total + loadedCount(statement), 0);
+}
+
+function calculatedCount(reading: StatementReading) {
+  return reading.statements.reduce((total, statement) => total + Object.keys(statement.calculated).filter((code) => !(code in statement.figures)).length, 0);
 }
 
 /**
@@ -241,7 +250,7 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
     }
   }
   const lines = linesTable(reading, file.pages);
-  const statementsRead = reading.statements.filter((statement) => Object.keys(statement.figures).length > 0);
+  const statementsRead = reading.statements.filter((statement) => loadedCount(statement) > 0);
 
   // Once the borrower is known the table is always replaced, so a table read before the borrower was settled
   // can never load quarters onto new statements.
@@ -260,14 +269,14 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
   const count = (kind: string) => findings.filter((finding) => finding.kind === kind).length;
   const checks = reading.checks;
   const failing = checks.filter((check) => !check.ties).length;
-  const allRead = read.statements.filter((statement) => Object.keys(statement.figures).length > 0);
+  const allRead = read.statements.filter((statement) => loadedCount(statement) > 0);
   const reported = allRead.filter((statement) => statement.basis === 'ACTUAL');
   const plans = allRead.filter((statement) => statement.basis !== 'ACTUAL');
   const onFileWords = compared
     ? ` Against the statements on file: ${compared.same} match (received again), ${compared.rounded.length} are the stored figure rounded, ${compared.restated.length} restated, ${compared.added} new${compared.redated.length ? `; ${compared.redated.length} quarter${compared.redated.length === 1 ? ' is' : 's are'} dated differently` : ''}. All are loaded.`
     : '';
   const headline = allRead.length
-    ? `Read ${reported.length} reported quarter${reported.length === 1 ? '' : 's'}${plans.length ? ` and ${plans.length} budget or forecast quarter${plans.length === 1 ? '' : 's'}` : ''} from ${file.fileName}, ${figureCount(read)} figures in all. ${count('not_in_model')} line${count('not_in_model') === 1 ? ' has' : 's have'} no field in the data model and ${count('renamed')} ${count('renamed') === 1 ? 'is' : 'are'} named differently from the platform; ${checks.length - failing} of ${checks.length} of the file's own totals tie.${onFileWords}`
+    ? `Read ${reported.length} reported quarter${reported.length === 1 ? '' : 's'}${plans.length ? ` and ${plans.length} budget or forecast quarter${plans.length === 1 ? '' : 's'}` : ''} from ${file.fileName}, ${figureCount(read)} figures in all${calculatedCount(read) ? `, ${calculatedCount(read)} of them lines the platform calculates, kept as reported beside its calculation` : ''}. ${count('not_in_model')} line${count('not_in_model') === 1 ? ' has' : 's have'} no field in the data model and ${count('renamed')} ${count('renamed') === 1 ? 'is' : 'are'} named differently from the platform; ${checks.length - failing} of ${checks.length} of the file's own totals tie.${onFileWords}`
     : `No statement was read from ${file.fileName}: no table in it has periods in its headings.`;
 
   return {
@@ -288,7 +297,7 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
         basis: statement.basis,
         statement: record.code,
         onFile: record.existing,
-        lines: Object.keys(statement.figures).length,
+        lines: loadedCount(statement),
         rounded: compared ? compared.rounded.filter((one) => one.statement === record.code && one.end === statement.end).length : 0,
         restated: compared ? compared.restated.filter((one) => one.statement === record.code && one.end === statement.end).length : 0,
         checked: Object.keys(statement.calculated).length,
@@ -301,6 +310,7 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
       tables: reading.tables.length,
       lines: reading.lines.length,
       figures: figureCount(read),
+      calculatedAsReported: calculatedCount(read),
       matchOnFile: compared?.same ?? 0,
       roundedOnFile: compared?.rounded.length ?? 0,
       restated: compared?.restated.length ?? 0,

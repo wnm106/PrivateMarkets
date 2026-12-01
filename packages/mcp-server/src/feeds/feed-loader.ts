@@ -7,8 +7,11 @@ import { POSITION_FILE_MAP } from './position-file-map';
 import { normalizeSourceCode, resolveRowContext } from './row-context';
 import { compactIdentifier } from '../../../graphql/src/lib/entity-resolution/similarity';
 import { requiredParentMessage, requiredParentRules, unmetRequiredParents } from '../../../graphql/src/lib/required-parents';
-import type { DomainLoadStats, EntityResolution, EntityResolutionDecision, FeedLoadResult, FeedMap, FeedPreview, LoadReject, NormalizationHit, ParsedTable } from './types';
-import { emptyReferenceIndex, indexReferences, matchReference, referenceLookups, type ReferenceIndex } from './references';
+import type { DomainLoadStats, EntityResolution, EntityResolutionDecision, FeedLoadResult, FeedMap, FeedPreview, LoadMatchNote, LoadReject, NormalizationHit, ParsedTable } from './types';
+import { addCandidates, emptyReferenceIndex, indexReferences, matchReference, referenceLookups, searchWords, type ReferenceIndex } from './references';
+import type { MatchRule } from '../../../graphql/src/lib/entity-resolution/match';
+import { describeSuggestion, rulesForDomain, suggestListValues, type ListEntry } from '../../../graphql/src/lib/entity-resolution/resolve';
+import { loadMatchRules } from './match-rules';
 import { applyTransform, coerceAttributeValue, dayBefore, planPeriod, indexListParents, indexReferenceLists, listLevelKey, normalizeToList, parseUsDate, type ListValueRow } from './values';
 import { planTreeValues, type ListParents, type TreeAttribute } from './tree-values';
 
@@ -80,8 +83,12 @@ interface Catalog {
   templates: Map<string, string>;
   attributes: Map<string, AttributeMeta>;
   lists: ReturnType<typeof indexReferenceLists>;
+  /** Each list's values with their synonyms, by list code and by list level, for suggesting the closest to wording off the list. */
+  listEntries: Map<string, ListEntry[]>;
   listParents: ListParents;
   relationshipTypes: RelationshipTypeRow[];
+  /** The match rules. Each scores names only for the record types it lists. */
+  rules: MatchRule[];
 }
 
 function allowedDatabaseHosts(): Set<string> {
@@ -264,6 +271,7 @@ async function loadCatalog(db: SupabaseClient, map: FeedMap, clientId: string): 
       .then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error: { message: error.message } })),
     db.schema('metadata_register').from('relationship_types').select('relationship_code, parent_domain_code, child_domain_code, is_required, required_unless_attribute_code').eq('is_active', true),
   ]);
+  const rules = await loadMatchRules(db);
 
   const failure = source.error || templates.error || attributes.error || listValues.error || relationshipTypes.error;
   if (failure) throw new Error(failure.message);
@@ -278,6 +286,17 @@ async function loadCatalog(db: SupabaseClient, map: FeedMap, clientId: string): 
     level: row.level ?? null,
     parent_code: row.parent_value_id ? codeById.get(row.parent_value_id) ?? null : null,
   }));
+  const listEntries = new Map<string, ListEntry[]>();
+  for (const row of listValues.data || []) {
+    const listCode = row.list?.list_code;
+    if (!listCode) continue;
+    const entry: ListEntry = { id: row.id, code: row.value_code, label: row.value_label, synonyms: Array.isArray(row.synonyms) ? row.synonyms : [] };
+    for (const key of row.level ? [listCode, listLevelKey(listCode, row.level)] : [listCode]) {
+      const list = listEntries.get(key) || [];
+      list.push(entry);
+      listEntries.set(key, list);
+    }
+  }
 
   // Fields above a mapped tree field are loaded too, so a file that sends only the
   // lowest level can fill them in.
@@ -299,8 +318,10 @@ async function loadCatalog(db: SupabaseClient, map: FeedMap, clientId: string): 
     templates: new Map((templates.data || []).map((row: any) => [row.template_code, row.id])),
     attributes: new Map(attributeRows.map((row: any) => [row.attribute_code, row])),
     lists: indexReferenceLists(lists.filter((row) => row.list_code)),
+    listEntries,
     listParents: indexListParents(lists.filter((row) => row.list_code)),
     relationshipTypes: (relationshipTypes.data || []) as RelationshipTypeRow[],
+    rules,
   };
 }
 
@@ -351,7 +372,8 @@ function normalizationFor(
   if (!meta?.reference_list_code) return { stored: raw, hit: null };
   // A field on one level of a tree list matches within that level.
   const levelKey = listLevelKey(meta.reference_list_code, meta.reference_list_level);
-  const normalized = normalizeToList(catalog.lists, catalog.lists.has(levelKey) ? levelKey : meta.reference_list_code, raw);
+  const listKey = catalog.lists.has(levelKey) ? levelKey : meta.reference_list_code;
+  const normalized = normalizeToList(catalog.lists, listKey, raw);
   if (!normalized) return { stored: raw, hit: null };
   const hit: NormalizationHit = {
     attributeCode,
@@ -361,6 +383,11 @@ function normalizationFor(
     canonicalLabel: normalized.canonicalLabel,
     matchType: normalized.matchType,
   };
+  // Off the list: the closest values on it, for a person to accept. A list value is never taken on a score.
+  if (normalized.matchType === 'unmapped' && raw.trim()) {
+    const suggestions = suggestListValues(raw, catalog.listEntries.get(listKey) || catalog.listEntries.get(meta.reference_list_code) || [], catalog.rules.filter((rule) => rule.isActive));
+    if (suggestions.length) hit.suggestions = suggestions;
+  }
   return { stored: normalized.canonicalCode || raw, hit };
 }
 
@@ -389,7 +416,9 @@ async function loadReferenceIndexes(
 
   const indexes = new Map<string, ReferenceIndex>();
   for (const [target, raws] of rawsByDomain) {
-    const index = emptyReferenceIndex();
+    const { catalog: identifiers, attributeIds } = await loadIdentifierCatalog(db, target);
+    const rules = rulesForDomain(catalog.rules, target);
+    const index = emptyReferenceIndex(rules, identifiers.singles);
     const inFile = fileIds.get(target);
     if (inFile) {
       indexReferences(index, (drafts.get(target) || []).flatMap((draft) => {
@@ -414,6 +443,22 @@ async function loadReferenceIndexes(
         if (found.error) throw new Error(found.error.message);
         indexReferences(index, (found.data || []).map((row: any) => ({ id: row.id, code: row.entity_code, name: row.entity_name })));
       }
+    }
+    // Values no record holds as its id, code or name: the records they may name by an alias, an identifier, or
+    // (when a match rule scores this type) a close name, read the way file rows are matched (readMatchData).
+    const unresolved = [...raws].filter((raw) => matchReference(index, raw).kind === 'none');
+    if (unresolved.length) {
+      const incoming = unresolved.map((raw) => ({ code: raw, name: raw, attributes: new Map<string, string>() }));
+      const data = await readMatchData(db, target, catalog.clientId, incoming, identifiers, attributeIds, rules.length > 0);
+      addCandidates(index, data.rows
+        .filter((row: any) => row.domain_code === target && row.client_id === catalog.clientId && row.is_active !== false && !row.merged_into_id)
+        .map((row: any) => ({
+          id: row.id,
+          code: row.entity_code,
+          name: row.entity_name,
+          aliases: data.aliasByEntity.get(row.id) || [],
+          identifiers: Object.fromEntries([...(data.terms.get(row.id) || new Map()).entries()].flatMap(([code, terms]) => (terms[0]?.value ? [[code, terms[0].value]] : []))),
+        })));
     }
     indexes.set(target, index);
   }
@@ -556,6 +601,8 @@ async function clientEntityIds(db: SupabaseClient, clientId: string, ids: readon
 const MATCH_COLUMNS = 'id, entity_code, entity_name, domain_code, client_id, is_active, merged_into_id, match_code_key';
 /** Name keys per request: each is two contains-filters in one or=(...), which must fit in a URL. */
 const NAME_KEYS_PER_CALL = 40;
+/** Records read to score names against, at most, per record type and load. */
+const SCORED_CANDIDATE_CAP = 5000;
 
 /**
  * The stored records of this domain the file's rows could match, by code,
@@ -570,6 +617,7 @@ async function matchCandidates(
   incoming: readonly IncomingEntity[],
   catalog: IdentifierCatalog,
   attributeIdList: string[],
+  scored = false,
 ): Promise<any[]> {
   const rows = new Map<string, any>();
   const ids = new Set<string>();
@@ -627,6 +675,23 @@ async function matchCandidates(
   };
   await fetchIds();
 
+  // Names are scored for this type: also every record sharing a distinctive word with a row's name or alias,
+  // so a close name that is not the same name can be scored. Capped, so a file of common words reads little.
+  if (scored) {
+    const words = searchWords(incoming.flatMap((item) => [item.name, ...(item.aliases || [])]));
+    let read = 0;
+    for (let offset = 0; offset < words.length && read < SCORED_CANDIDATE_CAP; offset += NAME_KEYS_PER_CALL) {
+      const chunk = `{${words.slice(offset, offset + NAME_KEYS_PER_CALL).join(',')}}`;
+      const found = await pageRows((from, to) => entities().or(`match_name_tokens.ov.${chunk},match_code_tokens.ov.${chunk}`).order('id').range(from, to));
+      read += found.length;
+      keep(found);
+      const aliased = await pageRows((from, to) => db.schema('entity_instances').from('entity_aliases').select('id, entity_id')
+        .eq('is_active', true).filter('match_tokens', 'ov', chunk).order('id').range(from, to));
+      for (const row of aliased) ids.add(row.entity_id);
+    }
+    await fetchIds();
+  }
+
   // A record whose name is its code is matched through the records of that name.
   const asked = new Set(names.map((words) => words.join(' ')));
   const twins = twinNameKeys([...rows.values()].map((row) => ({ code: row.entity_code || '', name: row.entity_name || '' })))
@@ -663,10 +728,11 @@ async function loadEntityMatchIndex(
   catalog: IdentifierCatalog,
   attributeIds: Map<string, string>,
   cache?: Map<string, MatchData>,
+  rules: MatchRule[] = [],
 ): Promise<EntityMatchIndex> {
-  const data = cache?.get(domainCode) || await readMatchData(db, domainCode, clientId, incoming, catalog, attributeIds);
+  const data = cache?.get(domainCode) || await readMatchData(db, domainCode, clientId, incoming, catalog, attributeIds, rules.length > 0);
   cache?.set(domainCode, data);
-  const index = new EntityMatchIndex(catalog, domainCode, clientId);
+  const index = new EntityMatchIndex(catalog, domainCode, clientId, rules);
   for (const row of data.rows) {
     index.add({
       id: row.id,
@@ -691,9 +757,10 @@ async function readMatchData(
   incoming: readonly IncomingEntity[],
   catalog: IdentifierCatalog,
   attributeIds: Map<string, string>,
+  scored = false,
 ): Promise<MatchData> {
   const codes = incoming.map((item) => item.code);
-  const domainRows = await matchCandidates(db, domainCode, clientId, incoming, catalog, [...attributeIds.values()]);
+  const domainRows = await matchCandidates(db, domainCode, clientId, incoming, catalog, [...attributeIds.values()], scored);
   const codeRows: any[] = [];
   for (let offset = 0; offset < codes.length; offset += 100) {
     const chunk = codes.slice(offset, offset + 100);
@@ -847,7 +914,10 @@ function resolutionFrom(domainCode: string, entity: EntityDraft, hit: Extract<Re
     via: hit.via,
     message: hit.message,
     // These go back to the person loading the file, so only their own client's records are named.
-    candidates: hit.entities.filter((item) => !item.provisional && item.clientId === clientId).map((item) => ({ id: item.id, code: item.code, name: item.name })),
+    candidates: hit.entities.filter((item) => !item.provisional && item.clientId === clientId).map((item) => {
+      const score = hit.scores?.find((suggestion) => suggestion.id === item.id);
+      return { id: item.id, code: item.code, name: item.name, ...(score ? { confidence: score.confidence, matchedOn: score.matchedOn } : {}) };
+    }),
     identifiers: sharedIdentifiers(entity, catalog),
   };
 }
@@ -1124,6 +1194,10 @@ export async function executeParsedFeed(
   const relationshipStats = { created: 0, matched: 0, failed: 0 };
   const receivedAt = new Date().toISOString();
   const resolutions: EntityResolution[] = [];
+  const matched: LoadMatchNote[] = [];
+  const noteMatch = (note: LoadMatchNote) => {
+    if (matched.length < MAX_REJECTS) matched.push(note);
+  };
 
   // A "map" decision names the stored record a file row is. The id comes from the caller, so it is
   // checked against the database before anything else: it must be a record of this client.
@@ -1139,7 +1213,7 @@ export async function executeParsedFeed(
     if (!domain) continue;
     const entities = drafts.get(domainCode) || [];
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData);
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
     for (const entity of entities) {
       const incoming = incomingOf(entity);
       const hit = index.resolve(incoming, entity.asOf || asOfDate);
@@ -1246,7 +1320,7 @@ export async function executeParsedFeed(
     );
 
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData);
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
     const idByCode = new Map<string, string>();
     const linkedTo = new Map<string, string>();
     const pending = new Map<string, EntityDraft>();
@@ -1275,7 +1349,9 @@ export async function executeParsedFeed(
           if (index.codeReserved(entity.code)) {
             hit = { kind: 'rejected', message: codeUnavailableMessage(entity.code) };
           } else {
-            cleanseIds.set(entity.code, hit.entities.filter((item) => !item.provisional && item.clientId === catalog.clientId).map((item) => item.id));
+            // Told apart from records that share its identifiers: those lose them. A record that was only close
+            // in name shares nothing to take away, so it is left as it is.
+            if (hit.via !== 'fuzzy') cleanseIds.set(entity.code, hit.entities.filter((item) => !item.provisional && item.clientId === catalog.clientId).map((item) => item.id));
             hit = { kind: 'none' };
           }
         }
@@ -1292,6 +1368,12 @@ export async function executeParsedFeed(
         errors.push(hit.message);
         reject({ kind: 'record', domainCode, entityCode: entity.code, message: hit.message });
         continue;
+      }
+      if (hit.kind === 'match' && hit.via === 'fuzzy') {
+        noteMatch({
+          kind: 'record', domainCode, entityCode: entity.code, value: entity.name || entity.code, matchedBy: 'fuzzy',
+          targetId: hit.entity.id, targetName: hit.entity.name || hit.entity.code, confidence: hit.confidence ?? 0, matchedOn: hit.matchedOn || hit.entity.name,
+        });
       }
       if (hit.kind === 'match') {
         // A stored record is held to the same rule as a new one: the row must name every parent its
@@ -1543,29 +1625,44 @@ export async function executeParsedFeed(
         // A reference stores the id of the record it names, found by id, code or name.
         const referenceDomain = referenceDomainOf(meta);
         let referenceMatch: string | null = null;
+        let referenceConfidence: number | null = null;
         if (referenceDomain) {
           const match = matchReference(referenceIndexes.get(referenceDomain) || emptyReferenceIndex(), raw);
           if (match.kind === 'match') {
             stored = match.id;
             referenceMatch = match.matchType;
+            referenceConfidence = match.confidence ?? 100;
+            if (match.matchType === 'alias' || match.matchType === 'identifier' || match.matchType === 'fuzzy') {
+              noteMatch({
+                kind: 'reference', domainCode, entityCode: entity.code, attributeCode, value: raw, matchedBy: match.matchType,
+                targetId: match.id, targetName: match.name || match.id, confidence: match.confidence ?? 100, matchedOn: match.matchedOn || raw,
+              });
+            }
           } else {
             referenceMatch = match.kind;
+            const closest = match.kind === 'suggest' ? ` Closest: ${match.suggestions.map(describeSuggestion).join('; ')}.` : '';
             const why = match.kind === 'ambiguous'
               ? `More than one ${referenceDomain} record is named "${raw}". Stored as typed.`
-              : `No ${referenceDomain} record matches "${raw}". Stored as typed.`;
+              : `No ${referenceDomain} record matches "${raw}".${closest} Stored as typed.`;
             warnings.push(`${domainCode} ${entity.code}: ${attributeCode} ${why}`);
-            reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: why, row: origin?.row, column: origin?.column });
+            reject({
+              kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: why, row: origin?.row, column: origin?.column,
+              ...(match.kind === 'suggest' ? { suggestions: match.suggestions, suggestionTarget: { kind: 'record' as const, domainCode: referenceDomain } } : {}),
+            });
           }
         }
         if (hit?.matchType === 'unmapped') {
           warnings.push(`${domainCode} ${entity.code}: ${attributeCode} value "${raw}" is not in ${hit.listCode}`);
           // A column that holds a classification stores only what is on its list. Typed text would be a
           // classification nobody registered, so it is refused and the record keeps what it had.
+          const closest = hit.suggestions?.length ? ` Closest on the list: ${hit.suggestions.map(describeSuggestion).join('; ')}.` : '';
+          const offered = hit.suggestions?.length ? { suggestions: hit.suggestions, suggestionTarget: { kind: 'list' as const, listCode: hit.listCode } } : {};
           if (domain.attributes.find((attribute) => attribute.attributeCode === attributeCode)?.onlyListed) {
-            reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}. Not stored: add the wording to the list as a synonym of its category.`, row: origin?.row, column: origin?.column });
+            reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}. Not stored: add the wording to the list as a synonym of its category.${closest}`, row: origin?.row, column: origin?.column, ...offered });
             continue;
           }
-          reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}. Stored as typed.`, row: origin?.row, column: origin?.column });
+          // The closest values go before the ending the hold reads ("Stored as typed.").
+          reject({ kind: 'value', domainCode, entityCode: entity.code, attributeCode, value: raw, message: `Not on list ${hit.listCode}.${closest} Stored as typed.`, row: origin?.row, column: origin?.column, ...offered });
         }
         const coerced = coerceAttributeValue(stored, meta.data_type, map.valueFormat);
         if (!coerced) continue;
@@ -1588,7 +1685,7 @@ export async function executeParsedFeed(
           raw_value: referenceDomain ? raw.trim() : coerced.raw_value,
           list_code: hit?.listCode || null,
           match_type: hit?.matchType || null,
-          ...(referenceDomain ? { reference_domain: referenceDomain, reference_match: referenceMatch } : {}),
+          ...(referenceDomain ? { reference_domain: referenceDomain, reference_match: referenceMatch, ...(referenceConfidence != null && referenceConfidence < 100 ? { reference_confidence: referenceConfidence } : {}) } : {}),
           ...(filledFrom.has(attributeCode) ? { filled_from: filledFrom.get(attributeCode) } : {}),
           ...(origin && options.provenance ? { source_ref: sourceRef(table, origin, options.provenance) } : {}),
         };
@@ -1857,6 +1954,7 @@ export async function executeParsedFeed(
     rejects,
     rejectCount,
     resolutions,
+    matched,
   };
 }
 

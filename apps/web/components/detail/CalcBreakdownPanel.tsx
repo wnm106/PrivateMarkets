@@ -19,6 +19,22 @@ export interface DisplayedSource {
   receivedAt?: string | null;
 }
 
+/** A value a source reported for a field the platform calculates, kept beside the calculation. */
+export interface ReportedValue {
+  sourceName: string;
+  value: string;
+}
+
+/** How far a reported figure is from the calculation, in the field's own format. Blank when either is not a number. */
+function apartFrom(reported: string, calculated: string, display?: AttributeDisplay | null): string {
+  const a = Number(String(reported).replace(/[$,%\s]/g, ''));
+  const b = Number(String(calculated).replace(/[$,%\s]/g, ''));
+  if (!Number.isFinite(a) || !Number.isFinite(b) || reported === '' || calculated === '') return '';
+  if (Math.abs(a - b) < 1e-9) return 'Same as the calculation';
+  const gap = formatPart(String(Math.abs(a - b)), display);
+  return `${gap} ${a > b ? 'above' : 'below'} the calculation`;
+}
+
 function formatPart(value: string, meta?: AttributeDisplay | null): string {
   if (!meta?.dataType) return value;
   return formatAttributeDisplay(value, meta) || value;
@@ -127,6 +143,7 @@ export function CalcBreakdownPanel({
   displayedValue,
   displayedSource,
   onShowSources,
+  reported = [],
   refreshKey = '',
   depth = 0,
 }: {
@@ -139,6 +156,8 @@ export function CalcBreakdownPanel({
   displayedValue?: string;
   displayedSource?: DisplayedSource;
   onShowSources?: () => void;
+  /** Values sources reported for this field. Shown beside the calculation when it is the value in use. */
+  reported?: ReportedValue[];
   refreshKey?: string;
   depth?: number;
 }) {
@@ -221,6 +240,19 @@ export function CalcBreakdownPanel({
           </div>
         )}
       </div>
+      {!winner && formulaValue && reported.length > 0 && (
+        <section className="calc-reported" aria-label="Also reported">
+          <div className="calc-reported-head">Also reported</div>
+          <p className="calc-reported-note">The calculation is the value in use. What sources reported is kept for comparison.</p>
+          {reported.map((item, index) => (
+            <div key={`${item.sourceName}-${index}`} className="calc-reported-row">
+              <span className="calc-reported-source">{item.sourceName}</span>
+              <span className="calc-reported-value">{formatPart(item.value, display)}</span>
+              <span className="calc-reported-gap">{apartFrom(item.value, result, display)}</span>
+            </div>
+          ))}
+        </section>
+      )}
       {!winner && !formulaValue && missingInputs.length > 0 && (
         <div className="calc-break-note">
           {missingInputs.map((component) => component.attributeName).join(' and ')} {missingInputs.length === 1 ? 'has' : 'have'} no stored value, so this formula did not produce a result.

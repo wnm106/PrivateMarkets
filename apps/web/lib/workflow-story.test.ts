@@ -24,6 +24,7 @@ const NAV_STEPS: StoryStepInput[] = [
     holds: [],
     problems: [],
   }),
+  step('keep', { kept: true, documentId: 'd1', note: 'The file itself is indexed for search.', fundLinked: true, links: [{ entityId: 'f1', name: 'Harbor Credit Fund', role: 'FUND' }] }),
   step('auto', { result: true }, { outcome: 'true' }),
   step('ready', { joined: ['auto'] }),
   step(
@@ -75,6 +76,7 @@ describe('a run as a story of its steps', () => {
       [
         'Select records:done',
         'Read the report:done',
+        'Keep the report for search:done',
         'Can it load on its own?:done',
         'Load the report:done',
         'Find the breaks:done',
@@ -86,8 +88,8 @@ describe('a run as a story of its steps', () => {
         'Where the NAV stands now:ahead',
       ],
     );
-    assert.equal(story.doneCount, 8);
-    assert.equal(storySummary(story), '8 of 10 steps done by the system and the agent, 2 still to run');
+    assert.equal(story.doneCount, 9);
+    assert.equal(storySummary(story), '9 of 11 steps done by the system and the agent, 2 still to run');
   });
 
   it('says what each step did, with its figures', () => {

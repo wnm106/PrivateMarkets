@@ -9,7 +9,9 @@ import { MENTION_KIND_LABEL, type ChatMention } from '@/lib/chat-mentions';
 /**
  * The list that opens over the assistant's message box when the person types @.
  * Entities and attributes are grouped under their entity type, each type with a
- * header; the client's people follow under People. The message box keeps the caret:
+ * header; the client's people follow under People. Only entity types that are
+ * searchable (Enabled for Search) are listed, for records and for fields alike, the
+ * same types the search box at the top finds. The message box keeps the caret:
  * it passes the arrow keys, Enter, Tab and Escape here through `handleKey`.
  */
 
@@ -28,7 +30,7 @@ const SEARCH_ENTITIES = `
 
 const SEARCH_ATTRIBUTES = `
   query MentionAttributes($query: String!, $limit: Int) {
-    searchAttributes(query: $query, limit: $limit) {
+    searchAttributes(query: $query, limit: $limit, searchableOnly: true) {
       attributes { attributeCode attributeName dataType domainCode matchedAlias }
       entityTypes { domainCode domainName }
     }

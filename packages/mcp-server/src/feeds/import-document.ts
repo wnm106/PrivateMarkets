@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DOCUMENT_BUCKET, decodeBytes, formatOfFile, loadReading, readHtml, saveReading, sha256Hex, type DocumentReading, type ReadingPage } from '@tapestrai/graphql/src/lib/document-content';
-import { extractPdfPages } from '@tapestrai/graphql/src/lib/import-intake';
+import { extractPdfPages, REPORT_ABOUT_TABLE } from '@tapestrai/graphql/src/lib/import-intake';
 import { assertLocalSupabase, localSupabase } from './feed-loader';
 import { llamaParseConfigured, readWithLlamaParse } from './llama-parse';
 import { couldBeName, rankHits, type EntityLookup, type StoredHit } from './entity-values';
@@ -104,6 +104,34 @@ const KIND_LABEL: Record<string, string> = {
   POSITION_FILE: 'Position file',
 };
 const KIND_TYPE: Record<string, string> = { FINANCIAL_STATEMENT: 'FINANCIAL_STATEMENT', NAV_STATEMENT: 'NAV_STATEMENT' };
+/** How a filed report (a 10-Q, a 10-K, an administrator's NAV pack) is kept as a document. */
+export interface ReportFiling {
+  typeCode: 'NAV_STATEMENT';
+  /** The report's period end. */
+  documentDate: string | null;
+  /** period:YYYY-MM-DD, and report:10-q (the form it names) or report:nav-pack (an administrator's pack, which names none). */
+  tags: string[];
+}
+
+/**
+ * How a stored file read as a filed report is filed: as a NAV statement, dated at its period end, tagged with the
+ * period and the form. Read from the About table the report reader keeps with the file. Null for any other file.
+ * The fund is not here: the NAV reconciliation links it once it knows which fund the report is for.
+ */
+export function reportFiling(file: { intake_method?: unknown; tables?: unknown }): ReportFiling | null {
+  const tables = Array.isArray(file.tables) ? (file.tables as StoredTable[]) : [];
+  const about = tables.find((table) => table.id === REPORT_ABOUT_TABLE);
+  if (!about && file.intake_method !== 'financial_report') return null;
+  const field = (name: string) => String(about?.rows.find((row) => row.Field === name)?.Value || '').trim();
+  const period = /^\d{4}-\d{2}-\d{2}$/.test(field('Period end')) ? field('Period end') : null;
+  const form = field('Form').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return {
+    typeCode: 'NAV_STATEMENT',
+    documentDate: period,
+    tags: [...(period ? [`period:${period}`] : []), form ? `report:${form}` : 'report:nav-pack'],
+  };
+}
+
 /** A rendering longer than this is cut. A search index of a very large table adds little. */
 const MAX_RENDER_CHARS = 600_000;
 const MAX_RENDER_ROWS = 3_000;
@@ -241,7 +269,8 @@ export async function indexImportFile(id: string, clientId: string, input: { typ
     }
 
     const types = await documentTypes(db, clientId);
-    const wanted = (input.typeCode || KIND_TYPE[String(file.map_code)] || 'DATA_FILE').toUpperCase();
+    const filing = reportFiling(file);
+    const wanted = (input.typeCode || KIND_TYPE[String(file.map_code)] || filing?.typeCode || 'DATA_FILE').toUpperCase();
     const type = types.find((item) => item.code === wanted) || types.find((item) => item.code === 'DATA_FILE') || types.find((item) => item.code === 'OTHER');
     if (!type) return failed('No document type is set up for files loaded this way. Apply supabase/migrations/20261119140000_intake_documents.sql.');
 
@@ -259,8 +288,8 @@ export async function indexImportFile(id: string, clientId: string, input: { typ
       p_size_bytes: bytes.length,
       p_sha256: createHash('sha256').update(bytes).digest('hex'),
       p_storage_path: path,
-      p_document_date: file.as_of_date || null,
-      p_tags: ['source:load-data'],
+      p_document_date: file.as_of_date || filing?.documentDate || null,
+      p_tags: ['source:load-data', ...(filing?.tags || [])],
       p_entity_links: [],
     });
     const row = created.data as { id: string; duplicate?: boolean } | null;
@@ -708,15 +737,24 @@ export async function attachImportFile(
 
   const got = await db.rpc('document_get', { p_id: indexed.documentId });
   if (got.error) throw new Error(got.error.message);
-  const held = (Array.isArray((got.data as any)?.entities) ? (got.data as any).entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), role: String(entity.role || 'SUBJECT') }));
+  const document = (got.data as any) || {};
+  const held = (Array.isArray(document.entities) ? document.entities : []).map((entity: any) => ({ entityId: String(entity.entity_id), role: String(entity.role || 'SUBJECT') }));
   const merged = [...held, ...wanted].filter((link, index, all) => all.findIndex((other) => other.entityId === link.entityId && other.role === link.role) === index);
+  // A filed report carries its period and form, also when it was indexed before they were kept. Tags a person
+  // added stay; a date already on the document is not replaced.
+  const file = await readFile(db, id, clientId);
+  const filing = reportFiling(file);
+  const heldTags: string[] = Array.isArray(document.tags) ? document.tags.map(String) : Array.isArray(document.document?.tags) ? document.document.tags.map(String) : [];
+  const tags = filing ? [...new Set([...heldTags, 'source:load-data', ...filing.tags])] : null;
+  const heldDate = document.document_date ?? document.document?.document_date ?? null;
+  const filingType = !type && filing ? types.find((one) => one.code === filing.typeCode) : null;
   const updated = await db.rpc('document_update', {
     p_id: indexed.documentId,
     p_title: null,
-    p_type_id: type?.id || null,
-    p_document_date: null,
+    p_type_id: type?.id || filingType?.id || null,
+    p_document_date: !heldDate && filing?.documentDate ? filing.documentDate : null,
     p_clear_date: false,
-    p_tags: null,
+    p_tags: tags && tags.length !== heldTags.length ? tags : null,
     p_entity_links: merged,
   });
   if (updated.error) throw new Error(updated.error.message);

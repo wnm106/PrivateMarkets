@@ -908,7 +908,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
               kind: 'calculation_differs',
               severity: 'problem',
               title: `${field?.name || code} for ${periodWords(statement.end, basis)} does not follow from the file's own lines`,
-              detail: `The file prints ${formatValue(printed.value, isRatio)}; the platform's formula on the file's figures gives ${formatValue(computed, isRatio)}, a difference of ${formatValue(printed.value - computed, isRatio)}. The platform's figure is the one kept.`,
+              detail: `The file prints ${formatValue(printed.value, isRatio)}; the platform's formula on the file's figures gives ${formatValue(computed, isRatio)}, a difference of ${formatValue(printed.value - computed, isRatio)}. Both are kept: the file's figure as reported, and the platform's calculation, which is the value in use.`,
               code,
               codeName: field?.name,
               label: printed.label,

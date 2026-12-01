@@ -30,6 +30,9 @@ import {
 } from '@tapestrai/graphql/src/lib/import-intake';
 import { chartFromAttributes, planNavReport, type NavReportPlan } from '@tapestrai/graphql/src/lib/nav-report-map';
 import { assertLocalSupabase, executeParsedFeed, localSupabase, type LoadRecorder } from './feed-loader';
+import type { MatchRule } from '@tapestrai/graphql/src/lib/entity-resolution/match';
+import { describeSuggestion, resolveRecord, rulesForDomain, type MatchSuggestion, type RecordCandidate } from '@tapestrai/graphql/src/lib/entity-resolution/resolve';
+import { loadMatchRules } from './match-rules';
 import { finishDirectBatch, openDirectBatch, resultDigest, writeJournal, type JournalEntry } from './load-batch-store';
 import type { CellLocation, FeedLoadResult, FeedMap, PageSize, ParsedTable } from './types';
 import { STORED_FILE_COLUMNS, importFileBytes, saveImportRows } from './import-file-store';
@@ -122,9 +125,13 @@ export interface FundResolution {
   fund: FundRow | null;
   /** How the fund was found: given to the run or chosen by a person, the run's selection, or the report's own name. */
   matchedBy: 'chosen' | 'selection' | 'report' | null;
+  /** When found from the report's name: by the name, an alias, or a scored name, and how close (0 to 100). */
+  nameMatch?: { by: 'name' | 'alias' | 'fuzzy'; confidence: number; matchedOn: string } | null;
   note: string;
   /** The client's funds, closest to the report's name first, for a person to choose from. */
   choices: FundChoice[];
+  /** Funds whose name is close to the report's, with how close. Accepting one adds the report's name as its alias. */
+  suggestions?: MatchSuggestion[];
 }
 
 /** A name as it is compared: lower case, "&" as "and", no punctuation. */
@@ -143,8 +150,10 @@ function overlap(left: string, right: string): number {
 
 /**
  * The fund a report is for. A fund given to the run wins, then the run's
- * selection, then a fund whose name or alias is the report's entity name.
- * Never a near match: those are offered as choices.
+ * selection, then a fund whose name or alias is the report's entity name
+ * (legal suffixes such as "L.P." ignored), then a close name scored by the
+ * match rules that list funds: matched on its own at the rule's auto score,
+ * otherwise offered first among the choices with how close it is.
  */
 export async function resolveFund(
   database: SupabaseClient,
@@ -173,18 +182,171 @@ export async function resolveFund(
   const selected = (input.entityIds || []).map((id) => funds.find((fund) => fund.id === id)).find(Boolean);
   if (selected) return { fund: selected, matchedBy: 'selection', note: 'The fund the run was started on.', choices };
   if (!name) return { fund: null, matchedBy: null, note: 'The report does not name the entity it is for, so a person chooses the fund.', choices };
-  const wanted = comparableName(name);
   const aliases = funds.length
     ? await database.schema('entity_instances').from('entity_aliases').select('entity_id, alias_label').eq('is_active', true).in('entity_id', funds.map((fund) => fund.id))
     : { data: [], error: null };
   if (aliases.error) throw new Error(aliases.error.message);
-  const byAlias = new Set((aliases.data || []).filter((row) => comparableName(String(row.alias_label || '')) === wanted).map((row) => row.entity_id as string));
-  const matches = funds.filter((fund) => comparableName(fund.entity_name) === wanted || byAlias.has(fund.id));
-  if (matches.length === 1) return { fund: matches[0], matchedBy: 'report', note: `The report is for ${name}, which is ${matches[0].entity_name} (${matches[0].entity_code}).`, choices };
-  if (matches.length > 1) {
+  const aliasesOf = new Map<string, string[]>();
+  for (const row of aliases.data || []) {
+    const label = String(row.alias_label || '').trim();
+    if (label) aliasesOf.set(row.entity_id as string, [...(aliasesOf.get(row.entity_id as string) || []), label]);
+  }
+  const candidates: RecordCandidate[] = funds.map((fund) => ({ id: fund.id, code: fund.entity_code, name: fund.entity_name, aliases: aliasesOf.get(fund.id) || [] }));
+  const rules = rulesForDomain(await loadMatchRules(database), 'FUND');
+  // The report names the fund; it is not its code or id, so only names, aliases and scored names count.
+  const result = resolveRecord({ text: name }, candidates.map((candidate) => ({ ...candidate, code: null })), rules);
+  const fundById = new Map(funds.map((fund) => [fund.id, fund]));
+  if (result.kind === 'match' && (result.matchedBy === 'name' || result.matchedBy === 'alias' || result.matchedBy === 'fuzzy')) {
+    const fund = fundById.get(result.id)!;
+    const how = result.matchedBy === 'name' ? '' : result.matchedBy === 'alias' ? ` by its alias "${result.matchedOn}"` : ` by a close name (${Math.round(result.confidence)}% to "${result.matchedOn}")`;
+    return {
+      fund, matchedBy: 'report', nameMatch: { by: result.matchedBy, confidence: result.confidence, matchedOn: result.matchedOn },
+      note: `The report is for ${name}, which is ${fund.entity_name} (${fund.entity_code})${how}.`, choices,
+    };
+  }
+  if (result.kind === 'ambiguous') {
+    const matches = result.ids.map((id) => fundById.get(id)!).filter(Boolean);
     return { fund: null, matchedBy: null, note: `${matches.length} funds are named ${name}: ${matches.map((fund) => fund.entity_code).join(', ')}. A person chooses which.`, choices: [...matches.map((fund) => ({ id: fund.id, code: fund.entity_code, name: fund.entity_name })), ...choices.filter((choice) => !matches.some((fund) => fund.id === choice.id))] };
   }
+  if (result.kind === 'suggest') {
+    const near = result.suggestions.map((suggestion) => fundById.get(suggestion.id)).filter((fund): fund is FundRow => Boolean(fund));
+    return {
+      fund: null, matchedBy: null, suggestions: result.suggestions,
+      note: `No fund is named ${name}. Closest: ${result.suggestions.map(describeSuggestion).join('; ')}. A person chooses the fund; accepting one adds the report's name as its alias, so the next report finds it.`,
+      choices: [...near.map((fund) => ({ id: fund.id, code: fund.entity_code, name: fund.entity_name })), ...choices.filter((choice) => !near.some((fund) => fund.id === choice.id))],
+    };
+  }
   return { fund: null, matchedBy: null, note: `No fund is named ${name}. A person chooses the fund, or adds the name as an alias of it so the next report finds it.`, choices };
+}
+
+/** A link known now and in force at the date. */
+function linkOpen(row: { valid_to?: string | null; system_to?: string | null }, date: string | null): boolean {
+  if (row.system_to && !String(row.system_to).startsWith('9999')) return false;
+  if (!date || !row.valid_to) return true;
+  return String(row.valid_to).slice(0, 10) >= date;
+}
+
+/** A schedule row and the fund's position it was matched to, or the positions it is close to. */
+export interface SchedulePositionMatch {
+  row: number;
+  company: string;
+  /** The code the load writes the row to: the matched position's, or a new one. */
+  code: string;
+  matched: { id: string; code: string; name: string; by: 'name' | 'alias' | 'fuzzy'; confidence: number; matchedOn: string } | null;
+  /** Positions it is close to, for a person to accept. Accepting one adds the company's wording as an alias of that position. */
+  suggestions: MatchSuggestion[];
+  /** Why it was not matched though something holds its name: two of the fund's positions, or two rows, share it. */
+  note: string | null;
+}
+
+/**
+ * Each schedule row against the fund's positions already on file, so a report updates the positions it shows
+ * rather than adding them again under new codes. A row's company is compared with each position's name, its
+ * security's and its issuer's names, and their aliases: exactly, then scored by the match rules that list
+ * issuers. A row takes a position only when that position is the only one of the fund's to match it and no other
+ * row takes it too; tranches of one company are left as new positions and say so. The matched position keeps
+ * its own code, name, security and issuer.
+ */
+export async function matchSchedulePositions(database: SupabaseClient, clientId: string, fund: FundRow, plan: NavReportPlan, rules: MatchRule[]): Promise<SchedulePositionMatch[]> {
+  if (!plan.positions.length) return [];
+  const linked = async (code: string, ids: string[], from: 'parent' | 'child') => {
+    const out: Array<{ from: string; to: string }> = [];
+    for (let offset = 0; offset < ids.length; offset += 150) {
+      const column = from === 'parent' ? 'parent_entity_id' : 'child_entity_id';
+      const other = from === 'parent' ? 'child_entity_id' : 'parent_entity_id';
+      const found = await database.schema('entity_instances').from('entity_relationships')
+        .select('parent_entity_id, child_entity_id, valid_to, system_to').eq('relationship_code', code).in(column, ids.slice(offset, offset + 150));
+      if (found.error) throw new Error(found.error.message);
+      for (const row of (found.data || []).filter((item) => linkOpen(item, plan.periodEnd))) out.push({ from: row[column] as string, to: row[other] as string });
+    }
+    return out;
+  };
+  // Links can run either way round (a fund as parent or as child of POSITION_FUND), so both are read.
+  const both = async (code: string, ids: string[]) => [...await linked(code, ids, 'parent'), ...await linked(code, ids, 'child')];
+  const records = async (ids: string[]) => {
+    const out = new Map<string, { id: string; code: string; name: string; domain: string }>();
+    for (let offset = 0; offset < ids.length; offset += 150) {
+      const found = await database.schema('entity_instances').from('master_entities')
+        .select('id, entity_code, entity_name, domain_code, is_active').eq('client_id', clientId).in('id', ids.slice(offset, offset + 150));
+      if (found.error) throw new Error(found.error.message);
+      for (const row of found.data || []) if (row.is_active !== false) out.set(row.id, { id: row.id, code: row.entity_code, name: row.entity_name || '', domain: row.domain_code });
+    }
+    return out;
+  };
+  const positionIds = [...new Set((await both('POSITION_FUND', [fund.id])).map((link) => link.to))];
+  const positions = [...(await records(positionIds)).values()].filter((row) => row.domain === 'POSITION');
+  if (!positions.length) return plan.positions.map((position, row) => ({ row, company: position.company, code: position.code, matched: null, suggestions: [], note: null }));
+  const securityOf = new Map((await both('POSITION_SECURITY', positions.map((row) => row.id))).map((link) => [link.from, link.to]));
+  const securities = await records([...new Set(securityOf.values())]);
+  const issuerOf = new Map((await both('SECURITY_ISSUER', [...securities.keys()])).map((link) => [link.from, link.to]));
+  const issuers = await records([...new Set(issuerOf.values())]);
+  const aliasIds = [...positions.map((row) => row.id), ...securities.keys(), ...issuers.keys()];
+  const aliasesOf = new Map<string, string[]>();
+  for (let offset = 0; offset < aliasIds.length; offset += 150) {
+    const found = await database.schema('entity_instances').from('entity_aliases').select('entity_id, alias_label').eq('is_active', true).in('entity_id', aliasIds.slice(offset, offset + 150));
+    if (found.error) throw new Error(found.error.message);
+    for (const row of found.data || []) aliasesOf.set(row.entity_id, [...(aliasesOf.get(row.entity_id) || []), String(row.alias_label || '')].filter(Boolean));
+  }
+  const candidates: RecordCandidate[] = positions.map((position) => {
+    const security = securities.get(securityOf.get(position.id) || '');
+    const issuer = security ? issuers.get(issuerOf.get(security.id) || '') : undefined;
+    const names = [security?.name, issuer?.name, ...(aliasesOf.get(position.id) || []), ...(security ? aliasesOf.get(security.id) || [] : []), ...(issuer ? aliasesOf.get(issuer.id) || [] : [])];
+    return { id: position.id, code: null, name: position.name, aliases: names.filter((name): name is string => Boolean(name)) };
+  });
+  const issuerRules = rulesForDomain(rules, 'ISSUER');
+  const results = plan.positions.map((position) => resolveRecord({ text: position.company }, candidates, issuerRules));
+  // A position two rows would take is taken by neither: the rows are tranches the fund's book holds as one.
+  const takers = new Map<string, number>();
+  for (const result of results) if (result.kind === 'match') takers.set(result.id, (takers.get(result.id) || 0) + 1);
+  const byId = new Map(positions.map((position) => [position.id, position]));
+  return plan.positions.map((position, row) => {
+    const result = results[row];
+    const base = { row, company: position.company, code: position.code, matched: null, suggestions: [] as MatchSuggestion[], note: null as string | null };
+    if (result.kind === 'ambiguous') return { ...base, note: `${result.ids.length} of the fund's positions are ${position.company} (${result.ids.map((id) => byId.get(id)?.code).filter(Boolean).join(', ')}), so the row loads as a new position.` };
+    if (result.kind === 'suggest') return { ...base, suggestions: result.suggestions };
+    if (result.kind !== 'match' || !['name', 'alias', 'fuzzy'].includes(result.matchedBy)) return base;
+    const held = byId.get(result.id)!;
+    if ((takers.get(result.id) || 0) > 1) return { ...base, note: `More than one row of the schedule is ${position.company}, and the fund holds it as one position (${held.code}), so each row loads as a new position.` };
+    return { ...base, code: held.code, matched: { id: held.id, code: held.code, name: held.name, by: result.matchedBy as 'name' | 'alias' | 'fuzzy', confidence: result.confidence, matchedOn: result.matchedOn } };
+  });
+}
+
+/** Points each matched row of the plan at the position on file: its code, name, security and issuer. */
+async function applyScheduleMatches(database: SupabaseClient, clientId: string, plan: NavReportPlan, matches: SchedulePositionMatch[]): Promise<void> {
+  const matched = matches.filter((match) => match.matched);
+  if (!matched.length) return;
+  for (const match of matched) {
+    const position = plan.positions[match.row];
+    position.code = match.matched!.code;
+    position.name = match.matched!.name;
+  }
+  // The matched position's security and issuer, so the load does not relink it to new ones.
+  const ids = matched.map((match) => match.matched!.id);
+  const pick = async (code: string, from: string[]) => {
+    const out = new Map<string, string>();
+    for (const [column, other] of [['parent_entity_id', 'child_entity_id'], ['child_entity_id', 'parent_entity_id']] as const) {
+      const found = await database.schema('entity_instances').from('entity_relationships').select('parent_entity_id, child_entity_id, valid_to, system_to')
+        .eq('relationship_code', code).in(column, from);
+      if (found.error) throw new Error(found.error.message);
+      for (const row of (found.data || []).filter((item) => linkOpen(item, plan.periodEnd))) if (!out.has(row[column])) out.set(row[column], row[other]);
+    }
+    return out;
+  };
+  const securityOf = await pick('POSITION_SECURITY', ids);
+  const issuerOf = securityOf.size ? await pick('SECURITY_ISSUER', [...securityOf.values()]) : new Map<string, string>();
+  const wanted = [...new Set([...securityOf.values(), ...issuerOf.values()])];
+  const found = wanted.length
+    ? await database.schema('entity_instances').from('master_entities').select('id, entity_code, entity_name').eq('client_id', clientId).in('id', wanted)
+    : { data: [], error: null };
+  if (found.error) throw new Error(found.error.message);
+  const record = new Map((found.data || []).map((row) => [row.id as string, row as { id: string; entity_code: string; entity_name: string }]));
+  for (const match of matched) {
+    const position = plan.positions[match.row];
+    const security = record.get(securityOf.get(match.matched!.id) || '');
+    const issuer = security ? record.get(issuerOf.get(security.id) || '') : undefined;
+    if (security) position.security = { ...position.security, code: security.entity_code, name: security.entity_name };
+    if (issuer) position.security = { ...position.security, issuerCode: issuer.entity_code, issuerName: issuer.entity_name };
+  }
 }
 
 async function fundOf(database: SupabaseClient, clientId: string, ref: string): Promise<FundRow> {
@@ -481,7 +643,16 @@ function digestLoad(result: FeedLoadResult) {
     resolutions: result.resolutions.length,
     rejectCount: result.rejectCount ?? rejects.length,
     storedAsTyped: typed.length,
-    typedExamples: [...new Set(typed.map((reject) => `${reject.attributeCode} "${reject.value}"`))].slice(0, 3),
+    typedExamples: [...new Set(typed.map((reject) => `${reject.attributeCode} "${reject.value}"${reject.suggestions?.length ? ` (closest: ${describeSuggestion(reject.suggestions[0])})` : ''}`))].slice(0, 3),
+    /** Values off their list or naming no record that are close to one, for a person to accept. One per attribute and value. */
+    suggestions: [...new Map(rejects.filter((reject) => reject.suggestions?.length && reject.suggestionTarget)
+      .map((reject) => [`${reject.attributeCode}|${reject.value}`, {
+        attributeCode: reject.attributeCode || '', value: reject.value || '', target: reject.suggestionTarget!, suggestions: reject.suggestions!,
+      }])).values()].slice(0, 25),
+    /** Values and records matched on an alias, an identifier or a scored name: loaded, and listed so a person can see how. */
+    matched: (result.matched || []).slice(0, 25),
+    /** Rows close to a stored record but not the same: the load waits for a person to use one or create a new record. */
+    closeRecords: result.resolutions.filter((resolution) => resolution.via === 'fuzzy').length,
     rejects: rejects.slice(0, 15),
     warnings: result.warnings.slice(0, 10),
     errors: result.errors.slice(0, 10),
@@ -495,10 +666,13 @@ async function prepare(database: SupabaseClient, instanceId: string, clientId: s
   const chart = await chartOf(database);
   const plan = planNavReport(report, chart, { fundCode: resolution.fund?.entity_code || 'FUND', periodEnd: input.periodEnd || null });
   const statement = resolution.fund ? await statementOf(database, resolution.fund) : null;
+  // The schedule's rows onto the fund's positions already on file, so the load updates them.
+  const positionMatches = resolution.fund ? await matchSchedulePositions(database, clientId, resolution.fund, plan, await loadMatchRules(database)) : [];
+  await applyScheduleMatches(database, clientId, plan, positionMatches);
   const stored = Array.isArray(instance.tables) ? instance.tables : [];
   const pages = stored.find((table) => Array.isArray(table.pages) && table.pages.length)?.pages ?? [];
   const allPages = [...new Map(stored.flatMap((table) => table.pages || []).map((page) => [page.page, page])).values()];
-  return { instance, report, resolution, plan, statement, pages: allPages.length ? allPages : pages };
+  return { instance, report, resolution, plan, statement, positionMatches, pages: allPages.length ? allPages : pages };
 }
 
 /** Lines left out because nothing on the chart takes their wording, with a figure in a column that loads. */
@@ -523,9 +697,15 @@ export function holdsFor(
   resolution: FundResolution,
   reportChecks: Array<{ label: string; result: string }>,
   trial: { statement: ReturnType<typeof digestLoad>; positions: ReturnType<typeof digestLoad> | null } | null,
+  positionMatches: SchedulePositionMatch[] = [],
 ): string[] {
   const holds: string[] = [];
   if (!resolution.fund) holds.push(resolution.note);
+  // A row close to a position on file would otherwise load as a second one.
+  const close = positionMatches.filter((match) => !match.matched && match.suggestions.length);
+  if (close.length) {
+    holds.push(`${close.length} investment${close.length === 1 ? ' in the schedule is' : 's in the schedule are'} close to a position the fund already holds but not the same: ${close.slice(0, 3).map((match) => `${match.company} → ${describeSuggestion(match.suggestions[0])}`).join('; ')}${close.length > 3 ? '; …' : ''}. Accept the match to load onto that position, or confirm to load ${close.length === 1 ? 'it' : 'them'} as new.`);
+  }
   holds.push(...plan.problems);
   if (!plan.rows.length || !plan.rows[0].values.length) holds.push('Nothing in the report maps onto the NAV statement at its period end.');
   const broken = reportChecks.filter((check) => check.result === 'Break');
@@ -538,7 +718,9 @@ export function holdsFor(
     const refused = load.records.reduce((total, record) => total + record.failed, 0) + load.rejectCount - typed;
     if (refused) holds.push(`${what}: the trial load refuses ${refused} record${refused === 1 ? '' : 's'} or value${refused === 1 ? '' : 's'}.`);
     if (typed) holds.push(`${what}: ${typed} value${typed === 1 ? ' is' : 's are'} not on ${typed === 1 ? 'its list' : 'their lists'} or name${typed === 1 ? 's' : ''} no record, so ${typed === 1 ? 'it' : 'they'} would be stored as typed (${(load.typedExamples ?? []).join(', ')}). Add the wording as a synonym on the list, or correct it, before the report loads.`);
-    if (load.resolutions) holds.push(`${what}: ${load.resolutions} record${load.resolutions === 1 ? ' matches' : 's match'} more than one stored record.`);
+    const several = load.resolutions - (load.closeRecords ?? 0);
+    if (several > 0) holds.push(`${what}: ${several} record${several === 1 ? ' matches' : 's match'} more than one stored record.`);
+    if (load.closeRecords) holds.push(`${what}: ${load.closeRecords} record${load.closeRecords === 1 ? ' is' : 's are'} close to a stored record but not the same. Use the stored record or create a new one.`);
     if (load.values.updated) holds.push(`${what}: the report changes ${load.values.updated} figure${load.values.updated === 1 ? '' : 's'} already on file for this period, so it restates them.`);
   }
   return holds;
@@ -551,7 +733,7 @@ export function holdsFor(
  */
 export async function readNavReport(instanceId: string, clientId: string, input: NavReportInput, client?: SupabaseClient) {
   const database = db(client);
-  const { instance, report, resolution, plan, statement, pages } = await prepare(database, instanceId, clientId, input);
+  const { instance, report, resolution, plan, statement, positionMatches, pages } = await prepare(database, instanceId, clientId, input);
   const fund = resolution.fund;
   const schedule = report.schedules.find((item) => item.date === plan.periodEnd) ?? null;
   const investments = schedule ? schedule.rows.filter((row) => row.kind === 'investment') : [];
@@ -563,9 +745,13 @@ export async function readNavReport(instanceId: string, clientId: string, input:
     instanceId: instance.id,
     fileName: instance.file_name,
     fileStatus: instance.status,
-    fund: fund ? { id: fund.id, code: fund.entity_code, name: fund.entity_name, matchedBy: resolution.matchedBy } : null,
+    fund: fund ? { id: fund.id, code: fund.entity_code, name: fund.entity_name, matchedBy: resolution.matchedBy, nameMatch: resolution.nameMatch ?? null } : null,
     fundNote: resolution.note,
     fundChoices: resolution.choices,
+    /** Funds close to the report's name, when none has it. Accepting one adds the name as its alias. */
+    fundSuggestions: resolution.suggestions ?? [],
+    /** Each schedule row against the fund's positions on file: matched (and how), close, or new. */
+    positionMatches,
     statement: statement ? { code: statement.code, name: statement.name, exists: statement.exists } : null,
     report: {
       entityName: report.entityName,
@@ -628,7 +814,7 @@ export async function readNavReport(instanceId: string, clientId: string, input:
     const positionTrial = second ? await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true }) : null;
     out.trial = { statement: digestLoad(statementTrial), positions: positionTrial ? digestLoad(positionTrial) : null };
   }
-  out.holds = holdsFor(plan, resolution, report.checks, out.trial);
+  out.holds = holdsFor(plan, resolution, report.checks, out.trial, positionMatches);
   if (input.trial === false && out.ready) out.holds.push('The trial load was not run.');
   out.autoLoad = out.ready && out.holds.length === 0;
   return out;
@@ -660,6 +846,7 @@ function combined(results: FeedLoadResult[], plan: NavReportPlan, fileName: stri
     rejects: results.flatMap((result) => result.rejects || []),
     rejectCount: results.reduce((total, result) => total + (result.rejectCount ?? result.rejects?.length ?? 0), 0),
     resolutions: results.flatMap((result) => result.resolutions),
+    matched: results.flatMap((result) => result.matched || []),
     normalizations: results.flatMap((result) => result.normalizations),
     loadWaves: results.flatMap((result) => result.loadWaves),
   };
@@ -678,7 +865,7 @@ export async function loadNavReport(
   client?: SupabaseClient,
 ) {
   const database = db(client);
-  const { instance, report, resolution, plan, statement: found, pages } = await prepare(database, instanceId, clientId, input, true);
+  const { instance, report, resolution, plan, statement: found, positionMatches, pages } = await prepare(database, instanceId, clientId, input, true);
   const fund = resolution.fund;
   if (!fund || !found) throw new Error(`${resolution.note} Nothing was loaded.`);
   const statement = found;
@@ -691,7 +878,7 @@ export async function loadNavReport(
       statement: digestLoad(await executeParsedFeed(first.map, instance.file_name, first.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true })),
       positions: second ? digestLoad(await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true })) : null,
     };
-    const holds = holdsFor(plan, resolution, report.checks, trial);
+    const holds = holdsFor(plan, resolution, report.checks, trial, positionMatches);
     if (holds.length) throw new Error(`This report needs a person before it loads. ${holds.join(' ')} Nothing was loaded.`);
   }
   if (!plan.rows.length || !plan.rows[0].values.length) {
@@ -722,10 +909,18 @@ export async function loadNavReport(
         batchId: batchId || undefined,
       }));
       if (second) {
+        // A person who confirms the report has seen the rows close to a record on file and left them: those load
+        // as new records. A row that matches two records exactly still stops the load, as before.
+        const close = input.confirmed === true
+          ? (await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true }))
+            .resolutions.filter((item) => item.via === 'fuzzy')
+            .map((item) => ({ domainCode: item.domainCode, fileCode: item.fileCode, action: 'create' as const }))
+          : [];
         results.push(await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, {
           provenance: { instanceId: instance.id, tableId: 'nav-report-positions' },
           recorder,
           batchId: batchId || undefined,
+          ...(close.length ? { decisions: close } : {}),
         }));
       }
     } finally {

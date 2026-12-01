@@ -4466,7 +4466,12 @@ type Query {
   searchEntities(query: String!, limit: Int, domainCode: String): [EntitySearchHit!]!
 
   """Find a field from the words a person used: code, name, description, or a stored alias (Ending NAV is NAV). Chat's search_attributes reads the same search."""
-  searchAttributes(query: String!, limit: Int): AttributeSearchResult!
+  searchAttributes(
+    query: String!
+    limit: Int
+    """Leave out fields on entity types turned off for search, as record search does. A field on no entity type stays in."""
+    searchableOnly: Boolean
+  ): AttributeSearchResult!
 
   """What saving these manual entries from Excel would do. Writes nothing."""
   tapOverridePreview(overrides: [TapOverrideInput!]!): [TapOverridePlan!]!

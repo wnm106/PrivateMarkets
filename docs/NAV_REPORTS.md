@@ -16,7 +16,7 @@ The run needs no one until there is something only a person can decide. A report
 | Load | `packages/mcp-server/src/feeds/nav-report.ts` | Reads a stored report back, and loads it through the standard loader as one batch |
 | Reconciliation | `packages/graphql/src/lib/fund-rec.ts`, `fund-rec-store.ts` | The same engine every fund close uses |
 | Break summary | `packages/graphql/src/lib/nav-breaks.ts` | What breaks, what is missing, what is open, with the cause, the next step and the owner |
-| Tools | `packages/mcp-server/src/tools/nav-report-tools.ts` | `get_nav_report`, `load_nav_report`, `get_nav_breaks`, `save_nav_notes` |
+| Tools | `packages/mcp-server/src/tools/nav-report-tools.ts` | `get_nav_report`, `keep_nav_report`, `load_nav_report`, `get_nav_breaks`, `save_nav_notes` |
 | Screen | `apps/web/components/workflows/stages/NavReportStage.tsx` | Check a filed report (`nav.report`), only when a report is held |
 | Report trigger | `supabase/migrations/20261122110000_report_trigger.sql` | A stored report starts a run (trigger source `REPORT`) |
 | Page | `apps/web/components/fund-rec/FundRecWorkspace.tsx` | The Breaks tab of the fund's reconciliation |
@@ -49,7 +49,9 @@ Every NAV chart line carries the report wording it takes, as data on the attribu
 | `combine` | `sum` (the default) adds the lines that fill it, such as three share classes' share transactions; `equal` takes a per-share amount only when every class agrees |
 | `unit` | `AMOUNT`, `SHARES` or `PER_SHARE` |
 
-Labels are compared in lower case with "(decrease)", "(loss)" and the like taken out, and with any parenthesis that holds an amount or a note reference taken out. A line that matches nothing is listed with the reason: supplemental disclosure, share-class detail, or no chart line takes the wording. The mapper has no wording of its own; to take a new administrator's wording, add a rule to the chart line.
+Labels are compared in lower case with "(decrease)", "(loss)" and the like taken out, and with any parenthesis that holds an amount or a note reference taken out. A line that matches nothing is listed with the reason: supplemental disclosure, share-class detail, or no chart line takes the wording. The mapper has no wording of its own; to take a new administrator's wording, add a rule to the chart line. A later migration changes a line's rules with a dollar-quoted JSON block tagged `nav_match`, keyed by chart line, as `20261202100000_nav_chart_gains_heading.sql` does. `nav-report-map.test.ts` reads the chart's migration and then every such block in order, so the rules tested are the rules shipped.
+
+A rule's heading is the nearest heading above the line, and most reports print realized and unrealized gains under one heading ("Net realized and unrealized gain (loss) on investments"). So a realized rule that relies on its heading leaves out labels that say "unrealized", and the unrealized rule leaves out "realized and unrealized" (the heading's own total).
 
 ### Which columns load
 
@@ -60,7 +62,7 @@ The balance sheet loads at the period end and at the date it is compared with. T
 All as the administrator's figures (`FUND_ADMIN`), through the loader every file uses, as one batch that Load data can revert:
 
 - The fund's NAV statement record (its existing one, or `<fund code>-STMT`): every mapped line at the period end and at the comparative date, the period end, the comparative date, the received date, a label, and the report's own checks (`STATEMENT_SOURCE_CHECKS`: every check that does not tie, and the headline totals).
-- One position per investment in the schedule at the period end, linked to the fund: its type, par, cost, fair value, coupon, currency, and the schedule's date (`METRIC_DATE`). The type is the broad one on the position type list (Debt, Equity): the schedule's asset class ("First Lien Debt", "Common Stocks") is a synonym on that list. A class the list does not take holds the report, with the wording to add. A position's code is the fund code, the company, and a short hash of its class, maturity and spread, so the same tranche gets the same code next quarter.
+- One position per investment in the schedule at the period end, linked to the fund. An investment whose company is one of the fund's positions on file (by its name, its security's or issuer's name, an alias, or a close name) loads onto that position and keeps its code, name, security and issuer; the rest are new. Each carries its type, par, cost, fair value, coupon, currency, and the schedule's date (`METRIC_DATE`). The type is the broad one on the position type list (Debt, Equity): the schedule's asset class ("First Lien Debt", "Common Stocks") is a synonym on that list. A class the list does not take holds the report, with the wording to add. A position's code is the fund code, the company, and a short hash of its class, maturity and spread, so the same tranche gets the same code next quarter.
 
 Loading the same report again changes nothing already on file.
 
@@ -80,6 +82,7 @@ The reconciliation is the one every fund close gets. What a filed report needed 
 | Capital model (`FUND_CAPITAL_MODEL`) | `EVERGREEN` funds issue and repurchase shares, so contributions are not tied to call notices |
 | Management fee basis (`FUND_MGMT_FEE_BASIS`) | `COMMITMENTS`, or `NET_ASSETS` or `TOTAL_ASSETS` averaged over the span |
 | Performance fee basis (`FUND_PERF_FEE_BASIS`) | `WATERFALL` (carried interest), or `INCOME`: the carry rate on pre-incentive net investment income over the preferred return as a hurdle on opening net assets, with the catch-up. Pre-incentive income is before the incentive fee and before class distribution and servicing fees |
+| Income from positions (`FUND_INCOME_TOLERANCE_PCT`) | What the fund's positions should have earned over the period at their own par and terms, against interest and PIK income in the statement of operations (`income-check.ts`). Each position is accrued by the cashflow engine's own rules: its interest contract, its security's terms or its coupon (`S+575`, `12.5% fixed`, `S + 5.50% (2.00% PIK)`), the rate built with floor and cap, and the day count, on the average of opening and closing par. A floating position uses a forward curve when one is loaded; otherwise, stated as an assumption, the index the administrator's schedule implies (its all-in rates less their spreads, the median). Our book's par and coupon come first and the administrator's schedule fills in. A non-accrual position earns nothing. A difference beyond the tolerance (blank is 5%) and above $5,000 is a review item on Marks and accruals; the agent and the break summary explain it like any other |
 
 Lines of the chart with no figure are not shown, so a partnership's pack and a BDC's 10-Q each show only their own. Working capital lines whose move the cash flow statement accounts for (unsettled trades, accrued liabilities) are not flagged as unexplained drift when they tie to it.
 
@@ -99,12 +102,13 @@ Template `NAV_RECONCILIATION`. A trigger starts it (below), or a person starts i
 { "importInstanceId": "<stored file id>", "periodEnd": "" }
 ```
 
-Records are optional. The fund comes from the report: the entity name it gives is matched to a fund's name or one of its aliases, ignoring case, punctuation and "&" against "and". A fund the run was started on, or one given as `fundId`, wins over the name.
+Records are optional. The fund comes from the report: the entity name it gives is matched to a fund's name or one of its aliases, ignoring case, punctuation, legal suffixes and "&" against "and", and then to a close name scored by the match rules ([MATCHING.md](MATCHING.md)). A close name at the rule's auto score loads on its own; a closer call holds the report with the close funds first. A fund the run was started on, or one given as `fundId`, wins over the name.
 
 | Step | Kind | What it does |
 |---|---|---|
 | Select records | Fixed | The fund, when the run was started on one |
 | Read the report | Fixed | `get_nav_report`: the fund, how the report maps, a trial load, and whether anything holds it (`autoLoad`) |
+| Keep the report for search | Fixed | `keep_nav_report`: every page kept as a searchable document, filed as a NAV statement of the fund the report names, dated and tagged with its period and form. Never fails the run |
 | Can it load on its own? | Fixed | Goes straight to the load when nothing holds the report |
 | Check the report before it loads | Stage | `nav.report`, only for a held report: why it was held, the fund to choose, the mapping, the report's own checks, the lines left out, the schedule and a trial load. Confirming loads it as checked by that person |
 | Load the report | Fixed | `load_nav_report`. Refuses a held report no one confirmed |
@@ -124,13 +128,14 @@ A report loads on its own unless one of these is true. Each is a reason a load c
 
 | Hold | Why a person is needed |
 |---|---|
-| No fund, or more than one, has the report's name | Which fund's books it goes on. Adding the name as an alias of the fund lets the next report find it |
+| No fund, or more than one, has the report's name | Which fund's books it goes on. Accepting a close fund under Close matches, or adding the name as an alias of the fund, lets the next report find it |
+| An investment in the schedule is close to a position the fund holds but not the same | Whether it is that position. Accept loads it onto the position; otherwise it loads as a new one |
 | A statement has no column for the period, or the flow statements do not span to the date the balance sheet is compared with | The figures would load at the wrong dates |
 | Nothing maps at the period end | The report was not read |
 | One of the report's own subtotals or totals does not add up | The report may have been read wrong |
 | A line of a primary statement has no place on the chart | A figure would be left out. Supplemental disclosures, share-class detail and blank lines do not hold |
 | The trial load refuses a record, matches one to more than one stored record, or changes a figure already on file for the period | A restatement, or a collision, someone should see before it is written |
-| A value is not on its list or names no record, so it would be stored as typed | The list needs the wording as a synonym, or the value is wrong. The hold names the values |
+| A value is not on its list or names no record, so it would be stored as typed | The list needs the wording as a synonym, or the value is wrong. The hold names the values and the closest on the list; Accept adds the wording as a synonym |
 
 The reasons are in the run's step output and at the top of the screen, and confirming records who checked them.
 
@@ -156,5 +161,4 @@ The fund needs a close calendar (`FUND_CLOSE_FREQUENCY`, `FUND_CLOSE_LAG_DAYS`) 
 - Ending a position that has left the schedule. The schedule check counts only positions dated the period end.
 - Fund terms from the report's notes. They are set on the fund record.
 - Creating the fund from a report that names none on file. The run holds and a person chooses it.
-- Matching the report's investments to positions already in our own book under other codes.
 - Keeping the lien or seniority of each investment. A position has only its broad type; the full asset class stays in the stored report's schedule. Lien priority is a field of a security record, which the load does not create.

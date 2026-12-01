@@ -194,6 +194,12 @@ export function AttributeSourcePanel({
           displayedValue={field.value}
           displayedSource={{ code: field.source, name: dbSource?.name || field.storedSourceName || src.name, hex: src.hex, receivedAt: field.receivedAt }}
           onShowSources={() => setDrillTab('sources')}
+          reported={(field.competingValues || [])
+            .filter((cv) => !isCalculationSource(String(cv.source || '').toLowerCase()) && cv.value && cv.value !== '—')
+            .map((cv) => ({
+              sourceName: allSources.find((source) => source.key === String(cv.source || '').toLowerCase())?.name || cv.sourceName || String(cv.source),
+              value: String(cv.value),
+            }))}
         />
       ) : (
         <>

@@ -96,7 +96,7 @@ const listFundCloses: ToolDefinition = {
 const getNavReconciliation: ToolDefinition = {
   name: 'get_nav_reconciliation',
   description:
-    'The NAV reconciliation of one fund for one period. Returns whether the administrator pack and our books are on file (readiness), every tie-out check with both figures and the difference, the statement lines where the administrator and the internal amount disagree or that moved sharply, the review items waiting for a decision (each with an itemId), the management and performance fee recalculation, unexplained drift since the prior period, the close steps, and any reconciliation notes already kept. Amounts are whole dollars.',
+    'The NAV reconciliation of one fund for one period. Returns whether the administrator pack and our books are on file (readiness), every tie-out check with both figures and the difference, the statement lines where the administrator and the internal amount disagree or that moved sharply, the review items waiting for a decision (each with an itemId), the management and performance fee recalculation, unexplained drift since the prior period, the income the positions should have earned at their own par and coupons against the interest and PIK in the statements (incomeFromPositions: each position with its rate, index and where its terms came from, and the assumptions made, such as an index implied by the administrator schedule when no curve is on file), the close steps, and any reconciliation notes already kept. Amounts are whole dollars.',
   category: 'reconciliation',
   inputSchema: { type: 'object', properties: { ...period }, required: ['fundId'] },
   execute: async (args, supabase) => navDigest(await loadFundRec(supabase, fund(args), periodEnd(args), null, null)),

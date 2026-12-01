@@ -3298,6 +3298,8 @@ export const MATCH_RULES_QUERY = `
       ruleName
       description
       minScore
+      autoScore
+      domainCodes
       isActive
       clauses {
         id

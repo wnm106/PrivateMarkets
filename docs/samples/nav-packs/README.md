@@ -92,7 +92,7 @@ The other review items the Q3 close already has (interest accruals and the cash 
 
 ## Known issues found while building them
 
-1. **Gains wording.** Under the common heading "Net realized and unrealized gain (loss) on investments", the chart's rule for `NAV_OP_REALIZED` ("investments$" under a heading starting "net realized") also takes the unrealized line and the total, so realized would load as realized plus unrealized. The packs print the heading as "Gain (loss) on investments" to avoid this. A filed report with the usual heading would load realized gains wrong.
+1. **Gains wording.** Under the common heading "Net realized and unrealized gain (loss) on investments", the chart's rule for `NAV_OP_REALIZED` ("investments$" under a heading starting "net realized") also takes the unrealized line and the total, so realized would load as realized plus unrealized. The packs print the heading as "Gain (loss) on investments" to avoid this. **Fixed by `supabase/migrations/20261202100000_nav_chart_gains_heading.sql`**, not yet applied on the hosted project. With it, these packs printed with the usual heading load realized $2.1M / $3.9M and unrealized $0.8M / $(1.6)M. The packs keep their heading, and they map the same either way.
 2. **Asset-based loans.** `POSITION_TYPE` has no asset-based wording, so an "Asset-Based Loans" class would hold the report as typed.
 3. **Schedule matching.** Positions from a report never match the fund's existing positions (see Q3 above). NAV_REPORTS.md lists this under "Not built yet".
 4. **Undated fund figures.** `FUND_UNDRAWN_COMMITMENTS` is $240M from 2020 onwards; at June 30 unfunded is $270M. When capital accounts are loaded for Q2, the unfunded check will compare $270M with $240M.

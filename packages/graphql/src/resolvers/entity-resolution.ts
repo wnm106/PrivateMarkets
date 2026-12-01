@@ -47,6 +47,11 @@ function autoScoreInput(value: unknown): number | null {
   return score;
 }
 
+/** The database has no auto_score or domain_codes column yet. */
+function missingLoadColumns(error: { code?: string; message?: string }): boolean {
+  return (error.code === '42703' || error.code === 'PGRST204') && /auto_score|domain_codes/.test(error.message || '');
+}
+
 /** Record types, upper-cased, each once. */
 function domainCodesInput(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -479,13 +484,22 @@ export const entityResolutionResolvers = {
         if (input.autoScore !== undefined) patch.auto_score = autoScoreInput(input.autoScore);
         if (input.domainCodes !== undefined) patch.domain_codes = domainCodesInput(input.domainCodes);
         if (input.isActive != null) patch.is_active = input.isActive;
-        const { data: updated, error } = await context.supabase.from('match_rules').update(patch).eq('id', input.id).select('id');
+        let { data: updated, error } = await context.supabase.from('match_rules').update(patch).eq('id', input.id).select('id');
+        // Before migration 20261202110000 the two load settings have no column: save the rest, and say so if they were set.
+        let unsaved = '';
+        if (error && missingLoadColumns(error)) {
+          const asked = (patch.auto_score != null) || (Array.isArray(patch.domain_codes) && patch.domain_codes.length > 0);
+          delete patch.auto_score;
+          delete patch.domain_codes;
+          ({ data: updated, error } = await context.supabase.from('match_rules').update(patch).eq('id', input.id).select('id'));
+          if (asked) unsaved = 'Auto-match score and Scores names for were not saved: they need migration 20261202110000.';
+        }
         if (error) throw error;
         // Row level security hides a rule the caller may not change: nothing is updated and no error comes back.
         if (!updated?.length) throw new Error('The match rule was not saved. It may not exist, or you may not edit it.');
         if (input.clauses) await replaceClauses(context.supabase, input.id, input.clauses);
         const rules = await loadRules(context.supabase);
-        return { rule: rules.find((rule) => rule.id === input.id) || null, errors: [] };
+        return { rule: rules.find((rule) => rule.id === input.id) || null, errors: unsaved ? [{ field: 'autoScore', message: unsaved, code: 'MIGRATION_PENDING' }] : [] };
       } catch (error: any) {
         return { rule: null, errors: [{ field: '', message: error.message || 'Could not save the match rule', code: 'MATCH_RULE_FAILED' }] };
       }

@@ -2,7 +2,7 @@ import type { GraphQLResolveInfo } from 'graphql';
 import { Context } from '../context';
 import { loadAttributeSequences, pickPersistedWinner, sequenceLabel, sequencePosition, storedRuleLabel } from '../lib/attribute-sequence';
 import { fetchEntitySearchHits } from '../lib/entity-search';
-import { fillBlankOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
+import { applyOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
 import { needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
 import { entityListColumns, entityListSelection, entitySelection } from '../lib/entity-list-selection';
 import { templateSide } from '../lib/template-inheritance';
@@ -485,7 +485,7 @@ export const entityResolvers = {
       // The master projection keeps every still-open value. Replace it with the
       // values in force at this as-of and knowledge time, so a later value cannot
       // fill an attribute that was blank then. The entity itself stays.
-      // The three reads are independent; on-read values fill blanks after the overlay.
+      // The three reads are independent; on-read values are put in after the overlay, and a calculation that works out wins.
       const [, reads] = await Promise.all([
         withLinks ? attachCompositeMembers(entity, context) : null,
         loadOnReadValues(context.supabase, entity.id, args.asOfDate, args.knowledgeDate),
@@ -497,7 +497,7 @@ export const entityResolvers = {
           entity.domainCode,
         ),
       ]);
-      fillBlankOnReadAttributes(entity, reads);
+      applyOnReadAttributes(entity, reads);
       return entity;
     },
 

@@ -53,7 +53,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Right-click any value on any screen, including cells in a grid.',
         'A value read from a record opens its Sources: each source that supplied it, its date, and which one won.',
-        'A calculated field opens on its Calculation tab. When the record takes its value from a source instead, such as a manual entry, or a feed because the formula has no result, that WINNER value and its source are at the top and the Calculation under them is marked NOT USED, with the reason.',
+        'A calculated field opens on its Calculation tab. The calculation is the value whenever it works out, even when a source or a manual entry supplied the field too: those are listed under Also reported, with how far each is from the calculation. When the formula has no result, the stored value wins: that WINNER value and its source are at the top and the Calculation under them is marked NOT USED, with the reason.',
         'A figure worked out from others opens How this is worked out: the formula and each input, and you can right-click those inputs in turn.',
       ],
     },
@@ -80,7 +80,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Open the assistant with the button at the top right.',
         'It already sees the page you are on, every tab of it, and your dates, so you can ask about what is on screen without copying anything.',
         'Ask how to do something on any page and it answers from this guide.',
-        'Type @ in the message box to name an entity, an attribute or a person. The list groups entities and attributes under their entity type, with People last; use the arrow keys and Enter, or click. Name as many as you like: each shows above the box under Research, and the assistant looks each one up before it answers, together when you name several.',
+        'Type @ in the message box to name an entity, an attribute or a person. The list groups entities and attributes under their entity type, with People last, and shows only entity types turned on for search, as the search box at the top does; use the arrow keys and Enter, or click. Name as many as you like: each shows above the box under Research, and the assistant looks each one up before it answers, together when you name several.',
         'When it proposes a change, nothing happens until you press Confirm under its reply.',
       ],
     },
@@ -377,8 +377,20 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Decide what happens to children',
         steps: ['When the merged records have children, choose to move them, send child matches to review, or leave new duplicates in place. Nothing below the parent merges until you confirm.'],
       },
+      {
+        title: 'Set how files match names',
+        steps: [
+          'Choose How matches are scored, then the rule.',
+          'In Scores names for, list the record types whose names a loaded file is scored against, such as FUND, ISSUER, INVESTOR. Blank scores none, so those types match only on an exact name, an alias or an identifier.',
+          'Set Auto-match score: a name scoring this or more, well ahead of the next record, is matched without asking. Blank is 97. Between Minimum score and it, the record is suggested for a person to accept.',
+          'Choose Save rule.',
+        ],
+      },
     ],
-    terms: [{ term: 'Exact / Very likely / Possible', meaning: 'How closely the names and identifiers match. How matches are scored explains the methods.' }],
+    terms: [
+      { term: 'Exact / Very likely / Possible', meaning: 'How closely the names and identifiers match. How matches are scored explains the methods.' },
+      { term: 'Auto-match score', meaning: 'The score from which a name in a file is matched to a record on its own. Values on a list are never matched on a score, only suggested.' },
+    ],
   },
   {
     id: 'record-reviews',
@@ -688,7 +700,17 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'A workflow run',
     paths: ['/workflows/runs', '/workflows/runs/:id'],
     summary: 'What one run did step by step, and the decisions it needs from people, in order.',
-    tasks: [{ title: 'Decide the open step', steps: ['The checklist numbers every decision. The open one is highlighted with its screen beside it.', 'Decide it; the run carries on.'] }],
+    tasks: [
+      { title: 'Decide the open step', steps: ['The checklist numbers every decision. The open one is highlighted with its screen beside it.', 'Decide it; the run carries on.'] },
+      {
+        title: 'Accept a close match on a held report',
+        steps: [
+          'Under Close matches, each wording not on file shows the closest fund, position or list value and how close it is.',
+          'Choose Accept to store the wording as an alias of that record or a synonym of that value. The report is read again and matches it exactly, now and next quarter.',
+          'Leave a suggestion that is wrong; a schedule row you do not accept loads as a new position when you load the report.',
+        ],
+      },
+    ],
   },
   {
     id: 'workflow-design',
