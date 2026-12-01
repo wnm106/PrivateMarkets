@@ -87,7 +87,8 @@ export function buildTabs(args: {
       rows: (args.shown || pipeline.investors).slice(0, 80).map((row) => pipelineRow(row, args.owners)),
     }),
     investments: detail('investments', (open) => ({
-      totals: { ...open.totals, dpi: round(open.totals.dpi), rvpi: round(open.totals.rvpi), tvpi: round(open.totals.tvpi), netIrrPct: round(open.totals.netIrr, 1), calledPct: round(open.totals.calledPct, 1), estimatedPct: round(open.totals.estimatedPct, 1) },
+      // The dated flows behind the IRR are for the drill-down and Excel, not part of the tab's story.
+      totals: { ...open.totals, irrFlows: undefined, dpi: round(open.totals.dpi), rvpi: round(open.totals.rvpi), tvpi: round(open.totals.tvpi), netIrrPct: round(open.totals.netIrr, 1), calledPct: round(open.totals.calledPct, 1), estimatedPct: round(open.totals.estimatedPct, 1) },
       byStrategy: open.byStrategy.map((group) => ({ strategy: group.label, investments: group.investments, commitment: group.commitment, called: group.called, distributed: group.distributed, nav: group.nav, sharePct: round(group.sharePct, 1), dpi: round(group.dpi), tvpi: round(group.tvpi) })),
       byVehicleRole: open.byRole.map((group) => ({ role: group.label, investments: group.investments, commitment: group.commitment, nav: group.nav, sharePct: round(group.sharePct, 1), tvpi: round(group.tvpi) })),
       investments: open.holdings.slice(0, 60).map((holding) => ({

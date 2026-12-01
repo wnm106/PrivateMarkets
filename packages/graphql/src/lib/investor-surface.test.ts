@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { xirr } from './calc-engine';
 import {
   buildInvestorBook, buildLookthrough, quarterEnd, quarterEndsBetween, quarterLabel,
   type BookAccount, type BookInput, type Labels,
@@ -140,6 +141,28 @@ describe('buildInvestorBook', () => {
     const none = book.holdings.find((holding) => holding.fundId === 'est')!;
     expect(none).toMatchObject({ source: 'NONE', called: null, nav: null, sharePct: null });
     expect(none.gaps).toEqual(expect.arrayContaining(['The fund has no vehicle role', 'The fund has no total commitments, so there is no look-through']));
+  });
+
+  it('lists every cash flow behind each IRR, ending with the value left', () => {
+    const book = buildInvestorBook(input(), 'inv')!;
+    const solve = (flows: Array<{ date: string; amount: number }>) => xirr(flows.map((flow) => flow.date), flows.map((flow) => flow.amount))! * 100;
+    for (const rated of [...book.holdings, book.totals]) {
+      expect(rated.irrFlows[0].amount).toBeLessThan(0);
+      expect(solve(rated.irrFlows)).toBeCloseTo(rated.netIrr!, 6);
+      expect(rated.irrFlows.reduce((sum, flow) => sum + flow.amount, 0)).toBeCloseTo((rated.nav ?? 0) + (rated.distributed ?? 0) - (rated.called ?? 0), 2);
+    }
+    const main = book.holdings.find((holding) => holding.fundId === 'main')!;
+    expect(main.irrFlows.at(-1)).toMatchObject({ kind: 'NAV', date: '2026-06-30', amount: 81 * M, recordId: 's3', estimated: false });
+    // The pooled rate values every fund on one day: today, when any figure is an estimate.
+    expect(new Set(book.totals.irrFlows.filter((flow) => flow.kind === 'NAV').map((flow) => flow.date)).size).toBe(1);
+  });
+
+  it('lists no cash flows where there is no IRR', () => {
+    const late = input();
+    late.accounts = late.accounts.slice(1);
+    const book = buildInvestorBook(late, 'inv')!;
+    expect(book.holdings.find((holding) => holding.fundId === 'main')!.irrFlows).toEqual([]);
+    expect(book.totals.irrFlows).toEqual([]);
   });
 
   it('ignores statements dated after the As Of date', () => {

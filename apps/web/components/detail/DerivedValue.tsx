@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InspectValue, type AttrBind } from './InspectValue';
 import { useAttributeInspect, type DerivedInspectRow, type DerivedInspectTarget } from './AttributeInspect';
+import type { CashFlowLine } from './CashFlowArray';
 
 /** How a figure with no attribute of its own is worked out, and the records behind it. */
 export interface Derivation {
@@ -14,8 +15,10 @@ export interface Derivation {
   rows?: DerivationRow[];
   /** How many more records count beyond the rows listed. */
   more?: number;
-  /** Reads the records behind the figure when they were not loaded with it. */
-  load?: () => Promise<{ rows: DerivationRow[]; more?: number }>;
+  /** Reads the records or cash flows behind the figure when they were not loaded with it. */
+  load?: () => Promise<{ rows: DerivationRow[]; more?: number; cashFlows?: CashFlowLine[] }>;
+  /** What the cash flows are solved for, when it is not an IRR. The sources panel lists them. */
+  solve?: 'XIRR' | 'MOIC';
 }
 
 export interface DerivationRow {
@@ -145,9 +148,10 @@ function toPanel(how: Derivation): DerivedInspectTarget {
     formula: how.formula,
     more: how.more,
     rows: how.rows?.map(toPanelRow),
+    solve: how.solve,
     load: load ? async () => {
       const result = await load();
-      return { rows: result.rows.map(toPanelRow), more: result.more };
+      return { rows: result.rows.map(toPanelRow), more: result.more, cashFlows: result.cashFlows };
     } : undefined,
   };
 }

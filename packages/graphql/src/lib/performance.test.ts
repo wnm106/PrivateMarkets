@@ -120,6 +120,40 @@ describe('groupBook', () => {
   });
 });
 
+describe('the cash flows behind a return', () => {
+  const positions: BookPosition[] = [
+    { id: 'p1', fundId: 'f1', dealId: 'd1', sector: null, flows: [{ date: '2024-01-01', amount: -100, recordId: 'c1' }, { date: '2024-07-01', amount: 5, recordId: 'c2' }], values: { '2024-06-30': 101, '2025-12-31': 110 } },
+    { id: 'p2', fundId: 'f1', dealId: 'd1', sector: null, flows: [{ date: '2024-03-01', amount: -50, recordId: 'c3' }], values: { '2024-06-30': 52, '2025-12-31': 60 } },
+    // A value with nothing put in is not measured, so it lists no flows.
+    { id: 'p3', fundId: 'f1', dealId: 'd1', sector: null, flows: [], values: { '2025-12-31': 5000 } },
+  ];
+  const accounts: BookAccount[] = [
+    { id: 'i1|f1', investorId: 'i1', fundId: 'f1', statements: [
+      { recordId: 's1', periodEnd: '2024-03-31', contributions: 20, distributions: 0, closing: 21 },
+      { recordId: 's2', periodEnd: '2024-09-30', contributions: 5, distributions: 2, closing: 26 },
+    ] },
+  ];
+
+  for (const start of [null, '2024-06-30']) {
+    it(`are the whole list its IRR solves, ${start ? 'over a window' : 'since inception'}`, () => {
+      const { total, legs } = groupBook({ positions, accounts, familyOf: (id) => id, window: { key: 'W', label: 'W', start, end: '2025-12-31' } });
+      for (const [basis, metrics] of [['GROSS', total.gross!], ['NET', total.net!]] as const) {
+        const flows = legs.filter((leg) => leg.basis === basis).flatMap((leg) => leg.flows).sort((a, b) => a.date.localeCompare(b.date));
+        expect(flows[0].amount).toBeLessThan(0);
+        expect(xirr(flows.map((f) => f.date), flows.map((f) => f.amount))).toBeCloseTo(metrics.irr!, 8);
+        expect(flows.reduce((sum, f) => sum + f.amount, 0)).toBeCloseTo(metrics.gain, 8);
+      }
+    });
+  }
+
+  it('name the record each amount is read from', () => {
+    const { legs } = groupBook({ positions, accounts, familyOf: (id) => id, window: { key: 'ITD', label: 'ITD', start: null, end: '2025-12-31' } });
+    expect(legs.map((leg) => leg.id).sort()).toEqual(['i1|f1', 'p1', 'p2']);
+    expect(legs.find((leg) => leg.id === 'p1')!.flows.map((f) => [f.kind, f.recordId])).toEqual([['FLOW', 'c1'], ['FLOW', 'c2'], ['CLOSING', null]]);
+    expect(legs.find((leg) => leg.id === 'i1|f1')!.flows.map((f) => [f.amount, f.recordId])).toEqual([[-20, 's1'], [-5, 's2'], [2, 's2'], [26, 's2']]);
+  });
+});
+
 describe('legs with nothing put in', () => {
   it('leaves out a value with no money in, and counts it', () => {
     const funded = positionLeg([{ date: '2024-01-01', amount: -100 }], { start: null, end: '2025-01-01' }, null, 110);

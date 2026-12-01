@@ -8,6 +8,8 @@ import type { DocumentRow, Investor, ListValue, Pipeline } from './types';
 
 const PROFILE = 'id code name typeCode typeLabel domicileCode domicileLabel taxStatusCode taxStatusLabel aum pmTargetPct since kycStatusCode kycStatusLabel consultant commitmentPctOfAum gaps';
 const TOTALS = 'investments funds commitment called distributed nav unfunded gain dpi rvpi tvpi netIrr irrNote calledPct estimatedPct estimatedInvestments pastDue lastStatementDate missingStatements coInvestCommitment';
+/** The cash flows behind an IRR, for the open investor only: the pipeline does not draw them. */
+const IRR_FLOWS = 'irrFlows { date amount kind fundId recordId estimated }';
 const GROUP = 'code label investments commitment called distributed nav unfunded sharePct dpi tvpi';
 const BAR = 'key label entityId amount pctOfTotal holdings funds';
 
@@ -28,8 +30,9 @@ const INVESTOR = `query InvestorSurface($investorId: ID!, $asOfDate: Date, $know
     investor {
       asOf
       profile { ${PROFILE} }
-      totals { ${TOTALS} }
+      totals { ${TOTALS} ${IRR_FLOWS} }
       holdings {
+        ${IRR_FLOWS}
         commitmentId commitmentName fundId fundCode fundName programId programName roleCode roleLabel strategyCode strategyLabel
         vintage commitmentDate status statusLabel pastDue commitment called distributed nav unfunded gain dpi rvpi tvpi netIrr irrNote
         source statementDate statementId statementCount missingPeriods fundCommitments sharePct ownershipPct fundCalled fundDistributed fundNav gaps

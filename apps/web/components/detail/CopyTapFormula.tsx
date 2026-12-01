@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { tapFormulaForValue } from '@tapestrai/graphql/src/lib/tap-formula';
+import { copyText } from '@/lib/clipboard';
 import { graphqlQuery } from '@/lib/graphql';
 
 const ENTITY_IDENTITY_QUERY = `
@@ -13,25 +14,6 @@ const ENTITY_IDENTITY_QUERY = `
 /** Today as the page's dates count it (the temporal store's default). */
 function today(): string {
   return new Date().toISOString().slice(0, 10);
-}
-
-/** The older copy route, for browsers or frames that refuse the clipboard API. */
-function copyWithSelection(text: string): boolean {
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.appendChild(area);
-  area.select();
-  let done = false;
-  try {
-    done = document.execCommand('copy');
-  } catch {
-    done = false;
-  }
-  area.remove();
-  return done;
 }
 
 /**
@@ -86,13 +68,7 @@ export function CopyTapFormula({
 
   const copy = async () => {
     if (!formula) return;
-    let done = false;
-    try {
-      await navigator.clipboard.writeText(formula);
-      done = true;
-    } catch {
-      done = copyWithSelection(formula);
-    }
+    const done = await copyText(formula);
     setCopied(done ? 'ok' : 'failed');
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setCopied(null), 1500);
