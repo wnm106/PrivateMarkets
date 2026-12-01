@@ -80,6 +80,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Open the assistant with the button at the top right.',
         'It already sees the page you are on, every tab of it, and your dates, so you can ask about what is on screen without copying anything.',
         'Ask how to do something on any page and it answers from this guide.',
+        'Type @ in the message box to name an entity, an attribute or a person. The list groups entities and attributes under their entity type, with People last; use the arrow keys and Enter, or click. Name as many as you like: each shows above the box under Research, and the assistant looks each one up before it answers, together when you name several.',
         'When it proposes a change, nothing happens until you press Confirm under its reply.',
       ],
     },

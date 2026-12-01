@@ -2,7 +2,7 @@
 
 import { ChatGlyph, ChatIcon } from './ChatIcon';
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { followInternalLink, markdownToHtml } from '@/lib/markdown';
 import { changeSummary } from '@/lib/change-summary';
@@ -42,6 +42,16 @@ import {
   type SkillView,
 } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { AttributeInspectPanel, useDetailDrawer } from '@/components/detail/AttributeInspect';
+import { ChatMentionPicker, type MentionPickerHandle } from './ChatMentionPicker';
+import {
+  MENTION_KIND_LABEL,
+  activeMentionQuery,
+  encodeMentions,
+  mentionPlainText,
+  mentionsStillInText,
+  splitMentions,
+  type ChatMention,
+} from '@/lib/chat-mentions';
 
 /** A file the user has staged but not yet sent. */
 interface StagedAttachment {
@@ -134,6 +144,15 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const [heldStates, setHeldStates] = useState<Record<string, HeldState>>({});
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [skillView, setSkillView] = useState<SkillView | null>(null);
+  /** Entities, attributes and people picked with @ for the message being typed. */
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
+  /** The @ being typed at the caret, while the list is open. */
+  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
+  const mentionPickerRef = useRef<MentionPickerHandle>(null);
+  /** Where the caret goes once a pick is in the box. */
+  const pendingCaretRef = useRef<number | null>(null);
+  /** The @ the person closed with Escape. It stays closed until the caret leaves it. */
+  const dismissedMentionRef = useRef<number | null>(null);
   const skillStateRef = useRef<SkillState | null>(null);
 
   const messagesBoxRef = useRef<HTMLDivElement>(null);
@@ -445,9 +464,11 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     const ready = staged.filter((s) => s.uploadedId);
     if ((!input.trim() && !ready.length) || isLoading || staged.some((s) => s.uploading)) return;
 
+    // Each @ pick still in the text is sent as a token the assistant is told to research.
+    const encoded = encodeMentions(input, mentions);
     const userMessage: PanelMessage = {
       role: 'user',
-      text: input,
+      text: encoded.text,
       timestamp: Date.now(),
       attachments: ready.map((s) => ({
         id: s.uploadedId ?? undefined,
@@ -461,6 +482,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
 
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
+    setMentions([]);
+    setMentionQuery(null);
     // Hand ownership of the previews to the message list; don't revoke them.
     setStaged([]);
     setIsLoading(true);
@@ -550,6 +573,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     setConfirmingDeleteId(null);
     setStaged([]);
     setInput('');
+    setMentions([]);
+    setMentionQuery(null);
     setSkillView(null);
     skillStateRef.current = null;
   };
@@ -606,7 +631,59 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     }
   };
 
+  /** Opens, narrows or closes the @ list from the text and caret. */
+  const readMentionQuery = (field: HTMLTextAreaElement) => {
+    const caret = field.selectionStart === field.selectionEnd ? field.selectionStart : -1;
+    const open = caret < 0 ? null : activeMentionQuery(field.value, caret);
+    if (!open || open.start !== dismissedMentionRef.current) dismissedMentionRef.current = null;
+    // The caret just past a pick, "@Acme Fund |", is not a new search.
+    const onPick = open && mentions.some((m) => field.value.startsWith(`@${m.label}`, open.start));
+    setMentionQuery(onPick || dismissedMentionRef.current != null ? null : open);
+  };
+
+  const changeInput = (field: HTMLTextAreaElement) => {
+    setInput(field.value);
+    setMentions((prev) => mentionsStillInText(field.value, prev));
+    readMentionQuery(field);
+  };
+
+  /** Puts @Label in place of the typed @query and keeps the pick for sending. */
+  const pickMention = useCallback((picked: ChatMention) => {
+    const field = inputRef.current;
+    const open = mentionQuery;
+    if (!field || !open) return;
+    const already = mentions.find((m) => m.kind === picked.kind && m.id === picked.id);
+    // Two different picks with the same name are told apart by their type.
+    const clash = !already && mentions.some((m) => m.label === picked.label);
+    const mention = already ?? (clash ? { ...picked, label: `${picked.label} (${picked.domainName || MENTION_KIND_LABEL[picked.kind]})` } : picked);
+    // The typed "@query" is replaced by its own length, not up to wherever the caret is.
+    const end = Math.min(open.start + 1 + open.query.length, input.length);
+    const insert = `@${mention.label} `;
+    setInput(`${input.slice(0, open.start)}${insert}${input.slice(end).replace(/^ /, '')}`);
+    if (!already) setMentions((prev) => [...prev, mention]);
+    setMentionQuery(null);
+    pendingCaretRef.current = open.start + insert.length;
+  }, [input, mentionQuery, mentions]);
+
+  // Put the caret after a pick as soon as the new text is in the box, before the next key.
+  useLayoutEffect(() => {
+    const at = pendingCaretRef.current;
+    const field = inputRef.current;
+    if (at == null || !field) return;
+    pendingCaretRef.current = null;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(at, at);
+  }, [input]);
+
+  const removeMention = (mention: ChatMention) => {
+    const needle = `@${mention.label}`;
+    setInput((prev) => prev.split(`${needle} `).join('').split(needle).join(''));
+    setMentions((prev) => prev.filter((m) => m !== mention));
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
   const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (mentionQuery && mentionPickerRef.current?.handleKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -923,13 +1000,25 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
                       type="button"
                       className="btn btn-sm chat-copy"
                       aria-label={copiedIndex === idx ? 'Copied' : 'Copy message'}
-                      onClick={() => { void copyMessage(idx, msg.text); }}
+                      onClick={() => { void copyMessage(idx, msg.role === 'user' ? mentionPlainText(msg.text) : msg.text); }}
                     >
                       {copiedIndex === idx ? 'Copied' : 'Copy'}
                     </button>
                   )}
                   {msg.role === 'user' ? (
-                    msg.text
+                    splitMentions(msg.text).map((part, pi) => (
+                      part.kind === 'text' ? (
+                        <span key={pi}>{part.text}</span>
+                      ) : (
+                        <span
+                          key={pi}
+                          className={`chat-mention-pill is-${part.mention.kind}`}
+                          title={[MENTION_KIND_LABEL[part.mention.kind], part.mention.domainName, part.mention.kind === 'attribute' ? part.mention.id : part.mention.detail].filter(Boolean).join(' · ')}
+                        >
+                          @{part.mention.label}
+                        </span>
+                      )
+                    ))
                   ) : (
                     <div
                       className="markdown-content"
@@ -1084,6 +1173,34 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
 
       {historyError && staged.length === 0 && <div className="chat-inline-error">{historyError}</div>}
 
+      <div className="chat-composer">
+      {mentionQuery && (
+        <ChatMentionPicker
+          ref={mentionPickerRef}
+          query={mentionQuery.query}
+          picked={mentions}
+          onPick={pickMention}
+          onClose={() => {
+            dismissedMentionRef.current = mentionQuery.start;
+            setMentionQuery(null);
+          }}
+        />
+      )}
+      {mentions.length > 0 && (
+        <div className="chat-mentions" aria-label="Named for the assistant to research">
+          <span className="chat-mentions-label">Research</span>
+          {mentions.map((mention) => (
+            <span key={`${mention.kind}:${mention.id}`} className={`chat-mention-chip is-${mention.kind}`}>
+              <span className="chat-mention-chip-kind">{MENTION_KIND_LABEL[mention.kind]}</span>
+              <span className="chat-mention-chip-name" title={[mention.label, mention.domainName].filter(Boolean).join(' · ')}>{mention.label}</span>
+              <button type="button" onClick={() => removeMention(mention)} aria-label={`Remove ${mention.label}`} title="Remove">
+                <ChatGlyph name="close" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Input Area */}
       <div className="chat-input-area">
         <input
@@ -1110,12 +1227,16 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           ref={inputRef}
           className="chat-textarea"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => changeInput(e.target)}
           onKeyDown={handleKeyPress}
+          onSelect={(e) => readMentionQuery(e.currentTarget)}
+          onBlur={() => setMentionQuery(null)}
+          aria-autocomplete="list"
+          aria-expanded={mentionQuery != null}
           onPaste={handlePaste}
           placeholder={
             guidedSkill?.placeholder ??
-            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask me anything...')
+            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask me anything. Type @ to name an entity, attribute or person.')
           }
           rows={2}
           disabled={isLoading}
@@ -1129,6 +1250,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         >
           {isLoading ? <ChatGlyph name="clock" /> : <ChatGlyph name="send" />}
         </button>
+      </div>
       </div>
       </div>
       <AttributeInspectPanel />

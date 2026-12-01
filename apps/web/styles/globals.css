@@ -5412,6 +5412,11 @@
   .chat-typing span:nth-child(2) { animation-delay: 0.2s; }
   .chat-typing span:nth-child(3) { animation-delay: 0.4s; }
 
+  .chat-composer {
+    position: relative;
+    flex-shrink: 0;
+  }
+
   .chat-input-area {
     padding: 8px;
     border-top: 1px solid var(--line);
@@ -5682,6 +5687,141 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 190px;
+  }
+
+  /* @ mentions: the list over the message box, the picks above it, and the pills in a sent question. */
+  .chat-mention-menu {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: calc(100% + 4px);
+    z-index: 30;
+    max-height: min(360px, 55vh);
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.14);
+  }
+
+  .chat-mention-group {
+    margin: 6px 2px 2px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border-left: 3px solid var(--brand-blue);
+    background: color-mix(in srgb, var(--brand-blue) 9%, var(--surface));
+    color: var(--brand-blue);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .chat-mention-group:first-child { margin-top: 2px; }
+
+  .chat-mention-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px 6px 14px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .chat-mention-option.is-active { background: var(--bg); }
+
+  .chat-mention-kind,
+  .chat-mention-chip-kind {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+
+  .chat-mention-kind.is-entity,
+  .chat-mention-chip.is-entity .chat-mention-chip-kind { background: #e6f0f7; color: #0b4f7a; }
+  .chat-mention-kind.is-attribute,
+  .chat-mention-chip.is-attribute .chat-mention-chip-kind { background: #eef4e8; color: #3d6421; }
+  .chat-mention-kind.is-user,
+  .chat-mention-chip.is-user .chat-mention-chip-kind { background: #f4ecf7; color: #6b3483; }
+
+  .chat-mention-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .chat-mention-name,
+  .chat-mention-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-mention-meta { color: var(--ink-3); font-size: 12px; }
+  .chat-mention-meta:empty { display: none; }
+
+  .chat-mention-picked { flex-shrink: 0; color: var(--ink-3); font-size: 12px; }
+
+  .chat-mention-note { padding: 8px 10px; color: var(--ink-3); font-size: 12px; }
+
+  .chat-mentions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 0;
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+
+  .chat-mentions-label { color: var(--ink-3); font-size: 12px; font-weight: 600; }
+
+  .chat-mention-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 2px 2px 2px 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 12px;
+  }
+
+  .chat-mention-chip-name {
+    min-width: 0;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+
+  .chat-mention-chip button {
+    display: inline-flex;
+    padding: 3px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+
+  .chat-mention-chip button:hover { background: var(--bg); color: var(--ink); }
+
+  .chat-mention-pill {
+    padding: 0 4px;
+    border-radius: 4px;
+    font-weight: 600;
+    background: rgb(255 255 255 / 0.18);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
   }
 
   .chat-staged {
