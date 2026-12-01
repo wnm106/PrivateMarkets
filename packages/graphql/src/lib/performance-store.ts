@@ -16,7 +16,7 @@ import { asOfDate, knowledgeInstant, links, loadEntities, numeric, read, text, v
 import { INDUSTRY_ATTRIBUTE, industryLabel, industryLabels } from './industry';
 import {
   groupBook, filtersPositionsOnly, standardWindows,
-  type BookAccount, type BookFilter, type BookPosition, type Flow, type Group, type Statement, type Window,
+  type BookAccount, type BookFilter, type BookPosition, type Flow, type Group, type SolvedLeg, type Statement, type Window,
 } from './performance';
 
 const REL = {
@@ -65,7 +65,7 @@ export interface WindowInput {
 export interface PerformanceBookResult {
   asOfDate: string;
   knowledgeDate: string;
-  windows: Array<{ key: string; label: string; startDate: string | null; endDate: string; netExcluded: boolean; total: LabelledGroup; groups: LabelledGroup[] }>;
+  windows: Array<{ key: string; label: string; startDate: string | null; endDate: string; netExcluded: boolean; total: LabelledGroup; groups: LabelledGroup[]; legs: SolvedLeg[] }>;
   funds: Array<{ id: string; code: string; name: string; familyId: string; isFamily: boolean; vintage: string | null; strategy: string | null; reportedNetIrr: number | null; reportedGrossIrr: number | null; nav: number | null }>;
   positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
   deals: Array<{ id: string; name: string; sector: string | null }>;
@@ -291,6 +291,7 @@ export async function loadPerformanceBook(
     const sector = issuerId ? industryLabel(industries, text(val(issuerValues, issuerId, ATTR.issuerIndustry))) : null;
     const flows = (flowsOf.get(id) || []).map((flowId) => ({
       id: flowId,
+      recordId: flowId,
       date: (textOrNull(val(latestFlows, flowId, ATTR.flowDate)) || '').slice(0, 10),
       amount: numeric(val(latestFlows, flowId, ATTR.flowAmount)) ?? 0,
       type: textOrNull(val(latestFlows, flowId, ATTR.flowType)),
@@ -311,6 +312,7 @@ export async function loadPerformanceBook(
     return positions.map((p) => ({
       ...p,
       flows: (flowsOf.get(p.id) || []).map((flowId) => ({
+        recordId: flowId,
         date: (textOrNull(val(byEnd, flowId, ATTR.flowDate)) || '').slice(0, 10),
         amount: numeric(val(byEnd, flowId, ATTR.flowAmount)) ?? 0,
       })).filter((flow) => flow.date && flow.amount),
@@ -348,8 +350,8 @@ export async function loadPerformanceBook(
   const label = (g: Group): LabelledGroup => ({ ...g, label: labelOf(g) });
   const netExcluded = filtersPositionsOnly(args.filter);
   const solved = windows.map((window) => {
-    const { total, groups } = groupBook({ positions: positionsFor(window.end), accounts, familyOf, window, filter: args.filter });
-    return { key: window.key, label: window.label, startDate: window.start, endDate: window.end, netExcluded, total: label(total), groups: groups.map(label) };
+    const { total, groups, legs } = groupBook({ positions: positionsFor(window.end), accounts, familyOf, window, filter: args.filter });
+    return { key: window.key, label: window.label, startDate: window.start, endDate: window.end, netExcluded, total: label(total), groups: groups.map(label), legs };
   });
 
   const funds = [...relevantFunds].map((id) => ({

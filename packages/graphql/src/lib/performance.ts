@@ -26,14 +26,16 @@ import { xirr } from './calc-engine';
 export interface Flow {
   date: string;
   amount: number;
+  /** The cash flow or capital account statement the amount is read from. */
+  recordId?: string;
 }
 
 /** One position or capital account inside a window. */
 export interface Leg {
   /** Value counted as money put in on its date (a window's opening value). */
-  open?: { date: string; value: number } | null;
+  open?: { date: string; value: number; recordId?: string } | null;
   /** Value counted as money back on its date (the closing value). */
-  close?: { date: string; value: number } | null;
+  close?: { date: string; value: number; recordId?: string } | null;
   /** Signed flows already inside the window. */
   flows: Flow[];
 }
@@ -80,6 +82,29 @@ export function hasCost(leg: Leg): boolean {
   return Boolean(leg.open && leg.open.value > 0) || leg.flows.some((flow) => flow.amount < 0);
 }
 
+/** One dated amount a return is solved from, signed from the investor's side: money in negative. */
+export interface SolvedFlow {
+  date: string;
+  amount: number;
+  kind: 'OPENING' | 'FLOW' | 'CLOSING';
+  /** The record the amount is read from. Null for a position's market value, which the position holds. */
+  recordId: string | null;
+}
+
+/**
+ * The dated amounts one leg puts into a return: its opening value, its flows and its closing
+ * value. Empty for a leg with nothing put in, which is not measured. `pool` solves exactly
+ * these, so the cash flows shown to a person are the ones behind the figure.
+ */
+export function legFlows(leg: Leg): SolvedFlow[] {
+  if (!hasCost(leg)) return [];
+  const out: SolvedFlow[] = [];
+  if (leg.open && leg.open.value) out.push({ date: leg.open.date, amount: -leg.open.value, kind: 'OPENING', recordId: leg.open.recordId ?? null });
+  for (const flow of leg.flows) if (flow.amount) out.push({ date: flow.date, amount: flow.amount, kind: 'FLOW', recordId: flow.recordId ?? null });
+  if (leg.close && leg.close.value) out.push({ date: leg.close.date, amount: leg.close.value, kind: 'CLOSING', recordId: leg.close.recordId ?? null });
+  return out;
+}
+
 /**
  * Pool legs into one return. A leg that adds nothing (no opening, flows or closing) is not
  * counted. A leg with a value but nothing put in is left out and counted in `excluded`.
@@ -98,29 +123,18 @@ export function pool(legs: Leg[]): Metrics {
       if (leg.flows.length || (leg.close && leg.close.value)) excluded += 1;
       continue;
     }
-    let used = false;
-    if (leg.open && leg.open.value) {
-      dates.push(leg.open.date);
-      amounts.push(-leg.open.value);
-      paidIn += leg.open.value;
-      opening += leg.open.value;
-      used = true;
-    }
-    for (const flow of leg.flows) {
-      if (!flow.amount) continue;
+    const solved = legFlows(leg);
+    for (const flow of solved) {
       dates.push(flow.date);
       amounts.push(flow.amount);
-      if (flow.amount < 0) paidIn -= flow.amount;
+      if (flow.kind === 'CLOSING') closing += flow.amount;
+      else if (flow.kind === 'OPENING') {
+        paidIn -= flow.amount;
+        opening -= flow.amount;
+      } else if (flow.amount < 0) paidIn -= flow.amount;
       else distributed += flow.amount;
-      used = true;
     }
-    if (leg.close && leg.close.value) {
-      dates.push(leg.close.date);
-      amounts.push(leg.close.value);
-      closing += leg.close.value;
-      used = true;
-    }
-    if (used) counted += 1;
+    if (solved.length) counted += 1;
   }
   if (!counted) return { ...EMPTY_METRICS, excluded };
   const order = dates.map((date, index) => index).sort((a, b) => (dates[a] < dates[b] ? -1 : dates[a] > dates[b] ? 1 : a - b));
@@ -177,12 +191,12 @@ export function accountLeg(statements: Statement[], window: Pick<Window, 'start'
   const last = inside[inside.length - 1];
   const flows: Flow[] = [];
   for (const s of inside) {
-    if (s.contributions) flows.push({ date: s.periodEnd, amount: -Math.abs(s.contributions) });
-    if (s.distributions) flows.push({ date: s.periodEnd, amount: Math.abs(s.distributions) });
+    if (s.contributions) flows.push({ date: s.periodEnd, amount: -Math.abs(s.contributions), recordId: s.recordId });
+    if (s.distributions) flows.push({ date: s.periodEnd, amount: Math.abs(s.distributions), recordId: s.recordId });
   }
   return {
-    open: before && before.closing ? { date: before.periodEnd, value: before.closing } : null,
-    close: last.closing ? { date: last.periodEnd, value: last.closing } : null,
+    open: before && before.closing ? { date: before.periodEnd, value: before.closing, recordId: before.recordId } : null,
+    close: last.closing ? { date: last.periodEnd, value: last.closing, recordId: last.recordId } : null,
     flows,
   };
 }
@@ -252,6 +266,14 @@ export interface Group {
   accountIds: string[];
 }
 
+/** The cash flows one position or account puts into a window's returns. A group's return solves its members' legs together. */
+export interface SolvedLeg {
+  basis: 'GROSS' | 'NET';
+  /** The position's id, or the account's. */
+  id: string;
+  flows: SolvedFlow[];
+}
+
 export const NO_SECTOR = 'Unclassified';
 
 const listed = (values?: string[] | null) => (values && values.length ? new Set(values) : null);
@@ -304,7 +326,7 @@ export function groupBook(input: {
   familyOf: (fundId: string) => string;
   window: Window;
   filter?: BookFilter | null;
-}): { total: Group; groups: Group[] } {
+}): { total: Group; groups: Group[]; legs: SolvedLeg[] } {
   const { window, familyOf } = input;
   const positions = input.positions.filter((p) => keepPosition(p, input.filter));
   const accounts = input.accounts.filter((a) => keepAccount(a, input.filter));
@@ -352,5 +374,7 @@ export function groupBook(input: {
     positionIds: positions.map((p) => p.id),
     accountIds: accounts.map((a) => a.id),
   };
-  return { total, groups };
+  const solved = (basis: SolvedLeg['basis'], byId: Map<string, Leg>): SolvedLeg[] =>
+    [...byId].map(([id, leg]) => ({ basis, id, flows: legFlows(leg) })).filter((leg) => leg.flows.length);
+  return { total, groups, legs: [...solved('GROSS', legs), ...solved('NET', accountLegs)] };
 }

@@ -1,5 +1,6 @@
 import { Context } from '../context';
 import { planAggregateUpdate, type AggregateBinding } from '../lib/calc-aggregate';
+import { loadCalcCashFlows } from '../lib/calc-cash-flows';
 import { listExpressionFunctions } from '../lib/expression-library';
 import { knowledgeCutoff } from '../lib/on-read-values';
 
@@ -285,6 +286,17 @@ export const calculationResolvers = {
       }
       return asBreakdown(data);
     },
+    calcCashFlows: async (
+      _: unknown,
+      args: { entityId: string; attributeCode: string; startDate?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => loadCalcCashFlows(context.supabase, {
+      entityId: args.entityId,
+      attributeCode: args.attributeCode,
+      startDate: args.startDate || null,
+      endDate: args.asOfDate || null,
+      knowledge: knowledgeCutoff(args.knowledgeDate),
+    }),
     expressionFunctions: async (
       _: unknown,
       args: { category?: string | null },

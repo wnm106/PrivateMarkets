@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import type { SurfaceAttributeTarget, SurfaceDerivation } from '@tapestrai/surface-sdk';
 import type { ListValue } from '../lib/types';
 
 /** One attribute on one record: what a displayed value points back to. */
@@ -51,34 +52,59 @@ export interface Derivation {
   value?: string;
   /** One or two sentences: what is added up or divided, at which dates. */
   formula: string;
-  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget }>;
+  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget; how?: () => Derivation }>;
   /** How many more records count beyond the rows listed. */
   more?: number;
+  /** Every dated amount an IRR is solved from. */
+  cashFlows?: Array<{ date: string; amount: number; label: string; sub?: string; bind?: BindTarget; dateBind?: BindTarget; how?: () => Derivation }>;
+}
+
+const target = (bind: BindTarget, value?: string): SurfaceAttributeTarget => ({
+  entityId: bind.entityId,
+  entityName: bind.entityName,
+  domainCode: bind.domainCode,
+  attributeCode: bind.code,
+  attributeName: bind.name,
+  value,
+});
+
+/** A derivation as the host's sources panel takes it. */
+function toPanel(d: Derivation): SurfaceDerivation {
+  return {
+    title: d.title,
+    value: d.value,
+    formula: d.formula,
+    more: d.more,
+    rows: d.rows?.map((row) => {
+      const how = row.how;
+      return {
+        label: row.label,
+        sub: row.sub,
+        value: row.value,
+        source: row.bind ? target(row.bind, row.value) : undefined,
+        how: !row.bind && how ? () => toPanel(how()) : undefined,
+      };
+    }),
+    cashFlows: d.cashFlows?.map((flow) => {
+      const how = flow.how;
+      return {
+        date: flow.date,
+        amount: flow.amount,
+        label: flow.label,
+        sub: flow.sub,
+        source: flow.bind ? target(flow.bind) : undefined,
+        dateSource: flow.dateBind ? target(flow.dateBind) : undefined,
+        how: !flow.bind && how ? () => toPanel(how()) : undefined,
+      };
+    }),
+  };
 }
 
 /** Open how a figure is worked out in the platform's sources panel. Each bound row opens its own sources there. */
 export function useShowDerivation() {
   const host = useSurfaceHost();
   return useCallback((how: Derivation) => {
-    host.inspectDerived({
-      title: how.title,
-      value: how.value,
-      formula: how.formula,
-      more: how.more,
-      rows: how.rows?.map((row) => ({
-        label: row.label,
-        sub: row.sub,
-        value: row.value,
-        source: row.bind ? {
-          entityId: row.bind.entityId,
-          entityName: row.bind.entityName,
-          domainCode: row.bind.domainCode,
-          attributeCode: row.bind.code,
-          attributeName: row.bind.name,
-          value: row.value,
-        } : undefined,
-      })),
-    });
+    host.inspectDerived(toPanel(how));
   }, [host]);
 }
 

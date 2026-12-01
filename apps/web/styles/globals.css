@@ -4805,6 +4805,16 @@
   .derived-inspect-link { padding: 0; border: 0; border-bottom: 1px dotted var(--ink-3); background: none; color: var(--accent); font: inherit; cursor: pointer; }
   .derived-inspect-link:hover { border-bottom-style: solid; }
   .derived-inspect-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-3); }
+  .derived-flows { margin: 0 0 12px; }
+  .derived-flows-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .derived-flows-head + .derived-inspect-note { margin: 6px 0 8px; }
+  .derived-flows-rows { width: 100%; border-collapse: collapse; }
+  .derived-flows-rows th { padding: 4px 0; text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+  .derived-flows-rows td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .derived-flows-rows th + th, .derived-flows-rows td + td { padding-left: 10px; }
+  .derived-flows-rows td:first-child, .derived-flows-rows td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .derived-flows-rows th:last-child, .derived-flows-rows td:last-child { text-align: right; }
+  .derived-flows-rows small { display: block; font-size: 12px; color: var(--ink-3); }
 
   .chat-inspect-title {
     font-size: 14px;

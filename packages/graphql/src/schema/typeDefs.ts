@@ -328,6 +328,28 @@ type CalcBreakdown {
   components: [CalcComponent!]!
 }
 
+# The dated amounts one record's XIRR or MOIC attribute is solved from.
+type CalcCashFlows {
+  # XIRR or MOIC.
+  function: String!
+  flows: [CalcCashFlow!]!
+}
+
+type CalcCashFlow {
+  date: String!
+  # Signed as stored: money in negative. An opening value is negative.
+  amount: Float!
+  # OPENING and CLOSING are the period's values; FLOW is cash that moved.
+  kind: String!
+  recordId: ID!
+  recordName: String!
+  recordDomainCode: String!
+  attributeCode: String!
+  attributeName: String!
+  dateAttributeCode: String
+  dateAttributeName: String
+}
+
 input CalcOperandInput {
   attributeCode: String!
   traversal: String!
@@ -3356,6 +3378,27 @@ type PerformanceWindowResult {
   netExcluded: Boolean!
   total: PerformanceGroup!
   groups: [PerformanceGroup!]!
+  # The cash flows each measured position and capital account puts into this window's returns.
+  # A group's IRR is the XIRR of its positionIds' (gross) or accountIds' (net) legs together.
+  # Large: ask for it when a drill-down opens, with ids set to that group's members.
+  legs(ids: [String!]): [PerformanceLeg!]!
+}
+
+type PerformanceLeg {
+  # GROSS: a position. NET: a capital account series.
+  basis: String!
+  id: String!
+  flows: [PerformanceSolvedFlow!]!
+}
+
+type PerformanceSolvedFlow {
+  date: String!
+  # Signed from the investor's side: money in negative.
+  amount: Float!
+  # OPENING and CLOSING are the window's values; FLOW is cash that moved.
+  kind: String!
+  # The cash flow or statement record. Null for a position's market value.
+  recordId: ID
 }
 
 type PerformanceFund {
@@ -3992,6 +4035,8 @@ type InvestorTotals {
   netIrr: Float
   """Why there is no IRR, when there is none."""
   irrNote: String
+  """Every dated amount the pooled IRR is solved from, in date order. Empty when there is no IRR."""
+  irrFlows: [InvestorIrrFlow!]!
   calledPct: Float
   """Commitment whose figures are an estimate, as a percent of all commitment."""
   estimatedPct: Float
@@ -4014,6 +4059,20 @@ type InvestorGroup {
   sharePct: Float
   dpi: Float
   tvpi: Float
+}
+
+"""One dated amount a net IRR is solved from."""
+type InvestorIrrFlow {
+  date: String!
+  """Money in negative, money back and the value left positive."""
+  amount: Float!
+  """CONTRIBUTION, DISTRIBUTION or NAV (the value left)."""
+  kind: String!
+  fundId: ID!
+  """The statement or capital activity the amount is read from. Null for a share of the fund's NAV."""
+  recordId: ID
+  """True when the amount is the investor's commitment share of the fund's."""
+  estimated: Boolean!
 }
 
 """One commitment of the investor to one fund vehicle."""
@@ -4045,6 +4104,8 @@ type InvestorHolding {
   tvpi: Float
   netIrr: Float
   irrNote: String
+  """Every dated amount the IRR is solved from, in date order. Empty when there is no IRR."""
+  irrFlows: [InvestorIrrFlow!]!
   """STATEMENT: from the capital account statement. ESTIMATE: the commitment share of the fund. NONE: no figures."""
   source: String!
   statementDate: String
@@ -4427,6 +4488,8 @@ type Query {
   previewStatementTemplate(input: PreviewStatementTemplateInput!): PreviewStatementTemplateResult!
   calcDefinitions: [CalcDefinition!]!
   calcBreakdown(entityId: ID!, attributeCode: String!, asOfDate: Date, knowledgeDate: DateTime): CalcBreakdown
+  # Null when the attribute is not an XIRR or MOIC formula. A start date asks for that period.
+  calcCashFlows(entityId: ID!, attributeCode: String!, startDate: Date, asOfDate: Date, knowledgeDate: DateTime): CalcCashFlows
   calculatedAttributeStates(entityId: ID!): [CalculatedAttributeState!]!
   expressionFunctions(category: String): [ExpressionFunction!]!
   matchRules: [MatchRule!]!

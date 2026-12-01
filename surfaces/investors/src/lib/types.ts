@@ -34,6 +34,8 @@ export interface Totals {
   tvpi: number | null;
   netIrr: number | null;
   irrNote: string | null;
+  /** Read for the open investor; the pipeline leaves it out. */
+  irrFlows?: IrrFlow[];
   calledPct: number | null;
   estimatedPct: number | null;
   estimatedInvestments: number;
@@ -58,6 +60,16 @@ export interface Group {
 }
 
 export type Source = 'STATEMENT' | 'ESTIMATE' | 'NONE';
+
+/** One dated amount a net IRR is solved from: money in negative. */
+export interface IrrFlow {
+  date: string;
+  amount: number;
+  kind: 'CONTRIBUTION' | 'DISTRIBUTION' | 'NAV';
+  fundId: string;
+  recordId: string | null;
+  estimated: boolean;
+}
 
 export interface Holding {
   commitmentId: string;
@@ -87,6 +99,7 @@ export interface Holding {
   tvpi: number | null;
   netIrr: number | null;
   irrNote: string | null;
+  irrFlows?: IrrFlow[];
   source: Source;
   statementDate: string | null;
   statementId: string | null;

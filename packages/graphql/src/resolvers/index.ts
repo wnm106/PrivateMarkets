@@ -107,6 +107,7 @@ export const resolvers = {
   },
   
   Certification: certificationResolvers.Certification,
+  PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
     ...entityAliasResolvers.Mutation,

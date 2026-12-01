@@ -9,6 +9,7 @@ import {
 import type { AllocationAdjustment } from '../lib/allocation-engine';
 import { storeDealPerformance } from '../lib/deal-performance-store';
 import { loadPerformanceBook } from '../lib/performance-store';
+import { loadPeriodReturns } from '../lib/period-returns';
 import { activeCertification } from '../lib/certification-store';
 
 /** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
@@ -71,28 +72,22 @@ export const allocationResolvers = {
     ) => {
       const day = (value: string | null | undefined) => (value && /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? String(value).slice(0, 10) : null);
       const end = day(args.endDate) || new Date().toISOString().slice(0, 10);
-      const start = day(args.startDate);
-      if (!args.entityIds.length || !args.attributeCodes.length) return [];
-      const { data, error } = await context.supabase.schema('golden_master').rpc('period_returns', {
-        p_entity_ids: args.entityIds,
-        p_attribute_codes: args.attributeCodes,
-        p_start: start,
-        p_end: end,
+      return loadPeriodReturns(context.supabase, {
+        entityIds: args.entityIds, attributeCodes: args.attributeCodes, startDate: day(args.startDate), endDate: end,
       });
-      if (error) throw new Error(error.message);
-      return ((data || []) as Array<{ entity_id: string; attribute_code: string; value: number | string | null }>).map((row) => ({
-        entityId: row.entity_id,
-        attributeCode: row.attribute_code,
-        startDate: start,
-        endDate: end,
-        value: row.value == null ? null : Number(row.value),
-      }));
     },
     performanceBook: async (
       _: unknown,
       args: { fundIds: string[]; windows?: any[] | null; filter?: any | null; asOfDate?: string | null; knowledgeDate?: string | null },
       context: Context,
     ) => loadPerformanceBook(context.supabase, args),
+  },
+  PerformanceWindowResult: {
+    legs: (window: { legs: Array<{ id: string }> }, args: { ids?: string[] | null }) => {
+      if (!args.ids) return window.legs;
+      const wanted = new Set(args.ids);
+      return window.legs.filter((leg) => wanted.has(leg.id));
+    },
   },
   Mutation: {
     commitAllocation: async (

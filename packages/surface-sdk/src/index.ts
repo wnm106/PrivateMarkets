@@ -30,6 +30,26 @@ export interface SurfaceAttributeTarget {
   attributeName: string;
   /** The value as shown, for the drawer header. */
   value?: string;
+  /** Valid date to open, when the figure was read at a date other than the page's As Of. */
+  asOfDate?: string;
+}
+
+/** One dated amount a return (IRR) is solved from. */
+export interface SurfaceCashFlow {
+  /** YYYY-MM-DD */
+  date: string;
+  /** Signed from the investor's side: money in negative, money back positive. Unrounded. */
+  amount: number;
+  /** What it is, e.g. "Purchase" or "Closing market value". */
+  label: string;
+  /** Whose it is: the position, account or fund. */
+  sub?: string;
+  /** The attribute the amount comes from. Right-click on the amount opens its sources. */
+  source?: SurfaceAttributeTarget;
+  /** The attribute the date comes from, when the record holds it. */
+  dateSource?: SurfaceAttributeTarget;
+  /** How the amount is worked out, when no record holds it. */
+  how?: () => SurfaceDerivation;
 }
 
 /** A figure worked out from other values: how, and the records behind it. */
@@ -40,10 +60,23 @@ export interface SurfaceDerivation {
   value?: string;
   /** One or two sentences: what is pooled or divided, at which dates. */
   formula: string;
-  /** The records it is worked out from. A row with a source opens that attribute's sources. */
-  rows?: Array<{ label: string; sub?: string; value: string; source?: SurfaceAttributeTarget }>;
+  /**
+   * The records it is worked out from. A row with a source opens that attribute's sources; a row
+   * that is itself worked out opens how.
+   */
+  rows?: Array<{ label: string; sub?: string; value: string; source?: SurfaceAttributeTarget; how?: () => SurfaceDerivation }>;
   /** Rows left out of the list. */
   more?: number;
+  /**
+   * Every dated amount an IRR is solved from. Give all of them: the drawer lists them in date
+   * order and copies them for Excel's XIRR.
+   */
+  cashFlows?: SurfaceCashFlow[];
+  /**
+   * Reads what was not loaded with the figure, when the drawer opens it: cash flows too large to
+   * hold for every figure, or records.
+   */
+  load?: () => Promise<{ rows?: SurfaceDerivation['rows']; more?: number; cashFlows?: SurfaceCashFlow[] }>;
 }
 
 /** The record the host mounted the surface for. */
