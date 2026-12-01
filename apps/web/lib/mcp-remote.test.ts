@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  CLIENT_REFUSED,
   REMOTE_TOOL_EFFECTS,
   bearerChallenge,
+  clientForRef,
   consentReturnHost,
+  mcpPathFor,
   protectedResourceMetadata,
   publicOrigin,
+  resourcePathFrom,
   signInRefusal,
 } from './mcp-remote';
 import { isPublicPath } from './public-paths';
@@ -102,5 +106,55 @@ describe('what an outside assistant is offered', () => {
     assert.equal(consentReturnHost('https://claude.ai/api/mcp/auth_callback'), 'claude.ai');
     assert.equal(consentReturnHost('http://localhost:6274/oauth/callback'), 'localhost:6274');
     assert.equal(consentReturnHost('not a url'), 'not a url');
+  });
+});
+
+describe('per-client endpoint', () => {
+  const choices = [
+    { client_id: '0b8f1c5e-0000-4000-8000-000000000001', client_code: 'ACME', client_name: 'Acme Pension', is_chosen: false },
+    { client_id: '0b8f1c5e-0000-4000-8000-000000000002', client_code: 'globex', client_name: 'Globex', is_chosen: false },
+  ];
+
+  it('is /api/mcp/<client> for a code or id, and the shared address otherwise', () => {
+    assert.equal(mcpPathFor('acme'), '/api/mcp/acme');
+    assert.equal(mcpPathFor('0b8f1c5e-0000-4000-8000-000000000001'), '/api/mcp/0b8f1c5e-0000-4000-8000-000000000001');
+    assert.equal(mcpPathFor(), '/api/mcp');
+    assert.equal(mcpPathFor('../admin'), '/api/mcp');
+    assert.equal(mcpPathFor('a b'), '/api/mcp');
+    assert.equal(mcpPathFor('x'.repeat(65)), '/api/mcp');
+  });
+
+  it('answers a metadata request for the endpoint it was asked about', () => {
+    assert.equal(resourcePathFrom(undefined), '/api/mcp');
+    assert.equal(resourcePathFrom(['api', 'mcp']), '/api/mcp');
+    assert.equal(resourcePathFrom(['api', 'mcp', 'acme']), '/api/mcp/acme');
+    assert.equal(resourcePathFrom(['api', 'mcp', 'a/b']), '/api/mcp');
+    assert.equal(resourcePathFrom(['api', 'other', 'acme']), '/api/mcp');
+    assert.equal(
+      protectedResourceMetadata('https://app.example.com', 'https://abc.supabase.co', '/api/mcp/acme').resource,
+      'https://app.example.com/api/mcp/acme'
+    );
+    assert.equal(isPublicPath('/.well-known/oauth-protected-resource/api/mcp/acme'), true);
+  });
+
+  it('points a 401 at the metadata for that client\'s endpoint', () => {
+    assert.equal(
+      bearerChallenge('https://app.example.com', undefined, '/api/mcp/acme'),
+      'Bearer resource_metadata="https://app.example.com/.well-known/oauth-protected-resource/api/mcp/acme"'
+    );
+  });
+
+  it('finds the client an address names, by code or id, without regard to case', () => {
+    assert.equal(clientForRef(choices, 'acme')?.client_id, choices[0].client_id);
+    assert.equal(clientForRef(choices, 'GLOBEX')?.client_id, choices[1].client_id);
+    assert.equal(clientForRef(choices, choices[1].client_id.toUpperCase())?.client_id, choices[1].client_id);
+  });
+
+  it('finds nothing for a client the sign-in may not work in', () => {
+    assert.equal(clientForRef(choices, 'initech'), null);
+    assert.equal(clientForRef([], 'acme'), null);
+    // After a choice the list holds that client only, so another address finds nothing.
+    assert.equal(clientForRef([{ ...choices[0], is_chosen: true }], 'globex'), null);
+    assert.match(CLIENT_REFUSED, /separate connector/);
   });
 });
