@@ -693,25 +693,29 @@ export const complianceResolvers = {
     },
 
     currentVersion: async (parent: any, args: { asOfDate?: string; knowledgeDate?: string }, context: Context) => {
-      const asOfDate = args.asOfDate || new Date().toISOString().slice(0, 10);
-      const knowledgeDate = args.knowledgeDate || new Date().toISOString();
-      const { data } = ok(await cx(context).rpc('resolve_rule_version', {
-        p_rule_id: parent.id,
-        p_as_of_date: asOfDate,
-        p_knowledge_date: knowledgeDate,
-      }));
-      if (!data || !data.id) return null;
-      // The version's conditions and amounts, read with every other rule's in this request.
-      return loaderFor(context, 'complianceVersionWithLines', async (versionIds) => {
-        const [{ data: versions }, { data: conditions }] = await Promise.all([
-          cx(context).from('rule_versions').select('*').in('id', [...versionIds]).then(ok),
-          cx(context).from('rule_conditions').select('*').in('rule_version_id', [...versionIds]).then(ok),
-        ]);
+      // Every rule in the list is resolved in one call, with its conditions and
+      // amounts. One call per rule ran past the Worker's subrequest limit on a
+      // long rule book. The loader is keyed by the dates asked for, and the
+      // "now" defaults are taken once per batch so every rule reads the same instant.
+      const key = `complianceCurrentVersion:${args.asOfDate || ''}:${args.knowledgeDate || ''}`;
+      return loaderFor(context, key, async (ruleIds) => {
+        const now = new Date().toISOString();
+        const { data: versions } = ok(await cx(context).rpc('resolve_rule_versions', {
+          p_rule_ids: [...ruleIds],
+          p_as_of_date: args.asOfDate || now.slice(0, 10),
+          p_knowledge_date: args.knowledgeDate || now,
+        }));
+        const rows = ((versions || []) as any[]).filter((row) => row?.id);
+        if (!rows.length) return new Map<string, any>();
+        const { data: conditions } = ok(await cx(context)
+          .from('rule_conditions')
+          .select('*')
+          .in('rule_version_id', rows.map((row) => row.id)));
         const byVersion = groupBy((conditions || []) as any[], 'rule_version_id');
-        const rows = (versions || []).map((row: any) => ({ ...row, conditions: byVersion.get(row.id) || [] }));
-        const mapped = await withMeasureLines(context, rows);
-        return new Map(rows.map((row: any, index: number) => [row.id as string, mapped[index]]));
-      }, () => null as any).load(data.id);
+        const withConditions = rows.map((row) => ({ ...row, conditions: byVersion.get(row.id) || [] }));
+        const mapped = await withMeasureLines(context, withConditions);
+        return new Map(withConditions.map((row, index) => [row.rule_id as string, mapped[index]]));
+      }, () => null as any).load(parent.id);
     },
 
     scopeAssignments: async (parent: any, _: any, context: Context) => {
