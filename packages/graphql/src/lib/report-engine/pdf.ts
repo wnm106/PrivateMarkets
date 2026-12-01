@@ -7,7 +7,9 @@ import type { LaidReport } from './model';
 import { FEATURES, type FontFiles } from './typesetter';
 
 export async function writePdf(report: LaidReport, fonts: FontFiles, info: { title: string; subject?: string } = { title: report.code }): Promise<Uint8Array> {
-  const doc = new PDFDocument({ autoFirstPage: false, margin: 0, info: { Title: info.title, Subject: info.subject ?? '', Creator: 'Tapestry report builder' } });
+  // No default font: pdfkit would load its built-in Helvetica from its package
+  // folder, which a Cloudflare Worker does not have. Every line names its own font.
+  const doc = new PDFDocument({ autoFirstPage: false, margin: 0, font: null as unknown as string, info: { Title: info.title, Subject: info.subject ?? '', Creator: 'Tapestry report builder' } });
   doc.registerFont('regular', Buffer.from(fonts.regular));
   doc.registerFont('bold', Buffer.from(fonts.bold));
   doc.registerFont('italic', Buffer.from(fonts.italic ?? fonts.regular));

@@ -3,8 +3,9 @@ import { PDFDocument } from 'pdf-lib';
 import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder } from './index';
 import investorReport from './templates/FUND_INVESTOR_REPORT.json';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { definitionsInSeed, SEED_FILE, shippedTemplates } from './template-seed';
-import { houseFonts } from './fonts-node';
+import { HOUSE_FONT_FILES, houseFontFile, houseFonts, type HouseWeight } from './fonts-node';
 import { writePdf } from './pdf';
 
 // A small fund. The grid leaves out fields with no value, as report_grid does.
@@ -190,6 +191,15 @@ describe('interpreting a definition', () => {
     const texts = built.spec.blocks.filter((b) => b.kind === 'paragraph').map((b: any) => b.text);
     expect(texts).toContain('Deal One: 1 tranche(s), $50.0M.');
     expect(texts).toContain('Deal Two: 0 tranche(s), n/a.');
+  });
+});
+
+describe('the packed fonts', () => {
+  it('are the bytes of the installed package (run scripts/embed-house-fonts.mjs when this fails)', () => {
+    const need = createRequire(import.meta.url);
+    for (const [weight, source] of Object.entries(HOUSE_FONT_FILES)) {
+      expect(Buffer.from(houseFontFile(weight as HouseWeight)).equals(readFileSync(need.resolve(source))), weight).toBe(true);
+    }
   });
 });
 
