@@ -170,6 +170,8 @@ export interface InvestorHolding {
   netIrr: number | null;
   /** Why there is no IRR, when there is none. */
   irrNote: string;
+  /** Every dated amount the IRR is solved from, in date order. Empty when there is no IRR. */
+  irrFlows: InvestorIrrFlow[];
   source: CapitalSource;
   /** The period end of the statement the figures come from. */
   statementDate: string;
@@ -256,6 +258,7 @@ export interface InvestorTotals {
   tvpi: number | null;
   netIrr: number | null;
   irrNote: string;
+  irrFlows: InvestorIrrFlow[];
   calledPct: number | null;
   /** Commitment whose figures are an estimate, as a percent of all commitment. */
   estimatedPct: number | null;
@@ -338,7 +341,19 @@ export function quarterEndsBetween(from: string, to: string): string[] {
   return out;
 }
 
-interface Flow { date: string; amount: number; estimated: boolean }
+/**
+ * One dated amount a net IRR is solved from: money in negative, money back and the value left
+ * positive. The record is the statement or capital activity it is read from; an estimated amount
+ * is the investor's share of the fund's.
+ */
+export interface InvestorIrrFlow {
+  date: string;
+  amount: number;
+  kind: 'CONTRIBUTION' | 'DISTRIBUTION' | 'NAV';
+  fundId: string;
+  recordId: string | null;
+  estimated: boolean;
+}
 
 function rolled(account: BookAccount): number | null {
   if (!present(account.opening) || !present(account.closing)) return null;
@@ -346,9 +361,10 @@ function rolled(account: BookAccount): number | null {
     + (account.pnl ?? 0) + (account.carry ?? 0) + (account.other ?? 0);
 }
 
-function irrOf(flows: Flow[], nav: number | null, navDate: string): number | null {
-  if (!flows.length || !present(nav)) return null;
-  const rate = xirr([...flows.map((flow) => flow.date), navDate], [...flows.map((flow) => flow.amount), nav]);
+/** The rate that solves a series: the cash flows and the value left, as one list. In percent. */
+function irrOf(series: InvestorIrrFlow[]): number | null {
+  if (!series.some((flow) => flow.kind !== 'NAV')) return null;
+  const rate = xirr(series.map((flow) => flow.date), series.map((flow) => flow.amount));
   return rate == null ? null : rate * 100;
 }
 
@@ -383,7 +399,7 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
   if (!investor) return null;
   const { asOf, labels } = input;
   const funds = new Map(input.funds.map((fund) => [fund.id, fund]));
-  const flows: Array<Flow & { fundId: string }> = [];
+  const flows: InvestorIrrFlow[] = [];
   const statements: InvestorStatement[] = [];
   let irrBlocked = '';
 
@@ -396,7 +412,8 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
       const share = present(commitment.amount) && present(fundCommitments) && fundCommitments > 0 ? commitment.amount / fundCommitments : null;
       const fundCapital = fund ? capitalToDate(fund.activities, asOf) : null;
       const gaps: string[] = [];
-      const own: Flow[] = [];
+      const own: InvestorIrrFlow[] = [];
+      const ofFund = { fundId: commitment.fundId };
 
       // One rule for an investor's capital in a fund, shared with the fund surface (investor-capital.ts).
       const canEstimate = share != null && !!fundCapital && !!fund && (fund.activities.length > 0 || present(fund.nav));
@@ -412,8 +429,8 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
         ownershipPct = last.ownershipPct;
         const paidIn = capital.paidIn ?? 0;
         for (const account of accounts) {
-          if (present(account.contributions) && account.contributions !== 0) own.push({ date: account.periodEnd, amount: -account.contributions, estimated: false });
-          if (present(account.distributions) && account.distributions !== 0) own.push({ date: account.periodEnd, amount: Math.abs(account.distributions), estimated: false });
+          if (present(account.contributions) && account.contributions !== 0) own.push({ ...ofFund, date: account.periodEnd, amount: -account.contributions, kind: 'CONTRIBUTION', recordId: account.id, estimated: false });
+          if (present(account.distributions) && account.distributions !== 0) own.push({ ...ofFund, date: account.periodEnd, amount: Math.abs(account.distributions), kind: 'DISTRIBUTION', recordId: account.id, estimated: false });
         }
         // An IRR needs every flow since the first dollar: statements that start part way through do not have them.
         if (present(first.opening) && Math.abs(first.opening) >= TIE) irrNote = 'The statements on file start after the first contribution.';
@@ -425,8 +442,8 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
         for (const activity of fund.activities) {
           const date = day(activity.date);
           if (!date || date > asOf) continue;
-          if (activity.kind === 'CAPITAL_CALL' && activity.status === 'FUNDED') own.push({ date, amount: -activity.amount * share, estimated: true });
-          else if (activity.kind === 'DISTRIBUTION' && activity.status === 'PAID') own.push({ date, amount: activity.amount * share, estimated: true });
+          if (activity.kind === 'CAPITAL_CALL' && activity.status === 'FUNDED') own.push({ ...ofFund, date, amount: -activity.amount * share, kind: 'CONTRIBUTION', recordId: activity.id, estimated: true });
+          else if (activity.kind === 'DISTRIBUTION' && activity.status === 'PAID') own.push({ ...ofFund, date, amount: activity.amount * share, kind: 'DISTRIBUTION', recordId: activity.id, estimated: true });
         }
         gaps.push('No capital account statement on file: figures are the commitment share of the fund');
       } else {
@@ -442,11 +459,15 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
       if (!present(fundCommitments)) gaps.push('The fund has no total commitments, so there is no look-through');
       if (!present(commitment.amount)) gaps.push('The commitment has no amount');
 
-      const netIrr = irrNote ? null : irrOf(own, nav, statementDate || asOf);
+      const left: InvestorIrrFlow[] = present(nav)
+        ? [{ ...ofFund, date: statementDate || asOf, amount: nav, kind: 'NAV', recordId: source === 'STATEMENT' ? statementId : null, estimated: source === 'ESTIMATE' }]
+        : [];
+      const series = left.length ? [...own, ...left].sort((a, b) => a.date.localeCompare(b.date)) : [];
+      const netIrr = irrNote ? null : irrOf(series);
       if (netIrr == null && !irrNote && source !== 'NONE') irrNote = own.length ? 'The flows do not give a rate.' : 'No contributions yet.';
       if (source === 'NONE') irrNote = 'No capital figures.';
       if (netIrr == null && source !== 'NONE') irrBlocked = irrNote;
-      for (const flow of own) flows.push({ ...flow, fundId: commitment.fundId });
+      flows.push(...own);
       for (const account of accounts) {
         const total = rolled(account);
         statements.push({
@@ -473,7 +494,7 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
         gain: present(nav) && present(called) ? nav + (distributed ?? 0) - called : null,
         dpi: ratio(distributed, called), rvpi: ratio(nav, called),
         tvpi: present(nav) ? ratio(nav + (distributed ?? 0), called) : null,
-        netIrr, irrNote: netIrr == null ? irrNote : '',
+        netIrr, irrNote: netIrr == null ? irrNote : '', irrFlows: netIrr == null ? [] : series,
         source, statementDate, statementId, statementCount: accounts.length, missingPeriods,
         fundCommitments, sharePct: share == null ? null : share * 100, ownershipPct,
         fundCalled: fundCapital && fund?.activities.length ? fundCapital.called : null,
@@ -493,9 +514,15 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
   const statementDates = holdings.map((holding) => holding.statementDate).filter(Boolean).sort();
   const navDate = statementDates[statementDates.length - 1] || asOf;
   // Pooled across funds: every flow, and what is left in each, valued on one date.
-  const pooledIrr = !irrBlocked && measured.length
-    ? irrOf([...flows].sort((a, b) => a.date.localeCompare(b.date)), nav, estimated.length ? asOf : navDate)
-    : null;
+  const pooledOn = estimated.length ? asOf : navDate;
+  const pooledSeries: InvestorIrrFlow[] = [
+    ...flows,
+    ...holdings.filter((holding) => present(holding.nav)).map((holding): InvestorIrrFlow => ({
+      date: pooledOn, amount: holding.nav!, kind: 'NAV', fundId: holding.fundId,
+      recordId: holding.source === 'STATEMENT' ? holding.statementId : null, estimated: holding.source === 'ESTIMATE',
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const pooledIrr = !irrBlocked && measured.length ? irrOf(pooledSeries) : null;
 
   const quarters = new Map<string, InvestorQuarter>();
   const quarter = (periodEnd: string) => {
@@ -552,6 +579,7 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
       dpi: ratio(distributed, called), rvpi: ratio(nav, called), tvpi: ratio(nav + distributed, called),
       netIrr: pooledIrr,
       irrNote: pooledIrr == null ? (irrBlocked || (measured.length ? 'The flows do not give a rate.' : 'No capital figures.')) : '',
+      irrFlows: pooledIrr == null ? [] : pooledSeries,
       calledPct: commitment > 0 ? called / commitment * 100 : null,
       estimatedPct: commitment > 0 ? sum(estimated.map((holding) => holding.commitment)) / commitment * 100 : null,
       estimatedInvestments: estimated.length,

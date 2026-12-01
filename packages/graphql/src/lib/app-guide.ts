@@ -288,6 +288,14 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Certify the allocation',
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
+      {
+        title: 'Check a deal or tranche IRR in Excel',
+        steps: [
+          'Open the Performance tab and find Actual returns.',
+          'Right-click an IRR or MOIC. For Inception to date the Calculation view lists every cash flow it is solved from; for another period the list opens with the value on the start date.',
+          'Select Copy for Excel, paste into cell A1, then enter the formula shown above the list.',
+        ],
+      },
     ],
     terms: [
       { term: 'Portfolio', meaning: 'A top-level fund. Its sub-portfolios are its sleeves and add up to it.' },

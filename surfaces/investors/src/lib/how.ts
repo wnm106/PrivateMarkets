@@ -6,7 +6,7 @@
  */
 import type { BindTarget, Derivation } from '../components/common';
 import { exact, money, multiple, pct } from './format';
-import type { Group, Holding, Investor, LookBar, LookFund, LookRow, Pipeline, PipelineRow, Profile, Quarter, Statement, Totals } from './types';
+import type { Group, Holding, Investor, IrrFlow, LookBar, LookFund, LookRow, Pipeline, PipelineRow, Profile, Quarter, Statement, Totals } from './types';
 
 export const PROFILE_ATTR = {
   type: ['INVESTOR_TYPE', 'Investor Type'],
@@ -135,6 +135,42 @@ export function ratioHow(holding: Holding, kind: 'dpi' | 'tvpi' | 'gain'): Deriv
   return { title: 'TVPI', value: multiple(holding.tvpi), formula: 'NAV plus distributions to date, over capital called to date.', rows: [capitalRow(holding, 'nav'), capitalRow(holding, 'distributed'), capitalRow(holding, 'called')] };
 }
 
+type CashFlowLine = NonNullable<Derivation['cashFlows']>[number];
+
+/** One flow the platform solved the IRR from, tied to the record it is read from. */
+function irrLine(holding: Holding, flow: IrrFlow): CashFlowLine {
+  const kind = flow.kind === 'CONTRIBUTION' ? 'Contribution' : flow.kind === 'DISTRIBUTION' ? 'Distribution' : 'NAV';
+  const line = { date: flow.date, amount: flow.amount, label: `${kind}${flow.estimated ? ' (estimated)' : ''}`, sub: holding.fundName };
+  if (!flow.estimated) {
+    if (!flow.recordId) return line;
+    const statement = { id: flow.recordId, name: `${holding.fundName} statement` };
+    const key = flow.kind === 'CONTRIBUTION' ? 'contributions' : flow.kind === 'DISTRIBUTION' ? 'distributions' : 'closing';
+    // A pooled rate dates every NAV on one day, which need not be this statement's period end.
+    const onPeriodEnd = flow.kind !== 'NAV' || holding.statementDate === flow.date;
+    return { ...line, bind: statementBind(statement, key), dateBind: onPeriodEnd ? statementBind(statement, 'periodEnd') : undefined };
+  }
+  // An estimated NAV is the share of the fund's NAV, worked out as the NAV column is.
+  if (flow.kind === 'NAV') return { ...line, how: () => capitalHow(holding, 'nav') };
+  if (!flow.recordId) return line;
+  const record = flow.recordId;
+  const name = `${holding.fundName} ${flow.kind === 'CONTRIBUTION' ? 'capital call' : 'distribution'}`;
+  const activity = (code: string, label: string): BindTarget => ({ entityId: record, entityName: name, domainCode: 'CAPITAL_ACTIVITY', code, name: label });
+  const share = (holding.sharePct ?? 0) / 100;
+  return {
+    ...line,
+    dateBind: activity('ACTIVITY_DATE', 'Date'),
+    how: () => ({
+      title: `${kind} (estimated)`,
+      value: money(Math.abs(flow.amount)),
+      formula: `The commitment share (${pct(holding.sharePct, 2)}) of the fund's ${flow.kind === 'CONTRIBUTION' ? 'funded capital call' : 'paid distribution'} on this date.`,
+      rows: [
+        ...shareRows(holding),
+        { label: 'Fund amount', sub: holding.fundName, value: money(share ? Math.abs(flow.amount) / share : null), bind: activity('ACTIVITY_AMOUNT', 'Amount') },
+      ],
+    }),
+  };
+}
+
 export function irrHow(holding: Holding): Derivation {
   const basis = holding.source === 'STATEMENT'
     ? `Each statement's contributions and distributions, dated at its period end, with closing capital on ${holding.statementDate} as the value left. ${holding.statementCount} statement${holding.statementCount === 1 ? '' : 's'} on file.`
@@ -142,7 +178,10 @@ export function irrHow(holding: Holding): Derivation {
   return {
     title: 'Net IRR', value: holding.netIrr == null ? '—' : pct(holding.netIrr),
     formula: holding.netIrr == null ? `No rate: ${holding.irrNote || 'the flows do not give one.'}` : `The yearly rate that discounts the investor's flows to zero (actual/365). ${basis}`,
-    rows: [capitalRow(holding, 'called'), capitalRow(holding, 'distributed'), capitalRow(holding, 'nav')],
+    // A rate is shown with every cash flow it is solved from; with no rate, the figures on file.
+    ...(holding.irrFlows?.length
+      ? { cashFlows: holding.irrFlows.map((flow) => irrLine(holding, flow)) }
+      : { rows: [capitalRow(holding, 'called'), capitalRow(holding, 'distributed'), capitalRow(holding, 'nav')] }),
   };
 }
 
@@ -195,12 +234,19 @@ export function totalRatioHow(kind: 'dpi' | 'tvpi' | 'calledPct' | 'gain', total
 
 export function pooledIrrHow(investor: Investor): Derivation {
   const totals = investor.totals;
+  const holdings = new Map(investor.holdings.map((holding) => [holding.fundId, holding]));
+  const flows = totals.irrFlows ?? [];
+  const valuedOn = flows.find((flow) => flow.kind === 'NAV')?.date;
   return {
     title: 'Net IRR, all investments', value: totals.netIrr == null ? '—' : pct(totals.netIrr),
     formula: totals.netIrr == null
       ? `No rate: ${totals.irrNote || 'the flows do not give one.'}`
-      : 'The yearly rate that discounts every contribution and distribution across the investor\'s funds, and the NAV left in them, to zero (actual/365). Statement flows are dated at their period end.',
-    rows: investor.holdings.slice(0, 12).map((holding) => ({ label: 'Net IRR', sub: holding.fundName, value: holding.netIrr == null ? '—' : pct(holding.netIrr) })),
+      : `The yearly rate that discounts every contribution and distribution across the investor's funds, and the NAV left in them, to zero (actual/365). Statement flows are dated at their period end.${valuedOn ? ` Every NAV is dated ${valuedOn}.` : ''}`,
+    cashFlows: flows.flatMap((flow) => {
+      const holding = holdings.get(flow.fundId);
+      return holding ? [irrLine(holding, flow)] : [];
+    }),
+    rows: investor.holdings.map((holding) => ({ label: 'Net IRR', sub: holding.fundName, value: holding.netIrr == null ? '—' : pct(holding.netIrr), how: () => irrHow(holding) })),
   };
 }
 

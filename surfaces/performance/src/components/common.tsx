@@ -2,6 +2,7 @@
 
 import { useCallback, type MouseEvent, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import type { SurfaceAttributeTarget, SurfaceCashFlow, SurfaceDerivation, SurfaceHost } from '@tapestrai/surface-sdk';
 
 /** One attribute on one record: what a displayed value points back to. */
 export interface BindTarget {
@@ -10,6 +11,8 @@ export interface BindTarget {
   domainCode: string;
   code: string;
   name: string;
+  /** Valid date to open, when the figure was read at a date other than the page's As Of. */
+  asOfDate?: string;
 }
 
 /** A value that points back to its attribute. Right-click opens its sources. */
@@ -41,8 +44,53 @@ export interface Derivation {
   value?: string;
   /** One or two sentences: what is pooled or divided, at which dates. */
   formula: string;
-  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget }>;
+  rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget; how?: () => Derivation }>;
   more?: number;
+  /** Reads every dated amount an IRR is solved from, when the drill-down opens. */
+  load?: (host: SurfaceHost) => Promise<CashFlow[]>;
+}
+
+export interface CashFlow { date: string; amount: number; label: string; sub?: string; bind?: BindTarget; dateBind?: BindTarget }
+
+const target = (bind: BindTarget, value?: string): SurfaceAttributeTarget => ({
+  entityId: bind.entityId,
+  entityName: bind.entityName,
+  domainCode: bind.domainCode,
+  attributeCode: bind.code,
+  attributeName: bind.name,
+  asOfDate: bind.asOfDate,
+  value,
+});
+
+const flowLine = (flow: CashFlow): SurfaceCashFlow => ({
+  date: flow.date,
+  amount: flow.amount,
+  label: flow.label,
+  sub: flow.sub,
+  source: flow.bind ? target(flow.bind) : undefined,
+  dateSource: flow.dateBind ? target(flow.dateBind) : undefined,
+});
+
+/** A derivation as the host's sources panel takes it. */
+function toPanel(d: Derivation, host: SurfaceHost): SurfaceDerivation {
+  const load = d.load;
+  return {
+    title: d.title,
+    value: d.value,
+    formula: d.formula,
+    more: d.more,
+    rows: d.rows?.map((row) => {
+      const how = row.how;
+      return {
+        label: row.label,
+        sub: row.sub,
+        value: row.value,
+        source: row.bind ? target(row.bind, row.value) : undefined,
+        how: !row.bind && how ? () => toPanel(how(), host) : undefined,
+      };
+    }),
+    load: load ? async () => ({ cashFlows: (await load(host)).map(flowLine) }) : undefined,
+  };
 }
 
 /** A figure worked out from other values. Right-click opens how, and the records behind it, in the sources panel. */
@@ -56,26 +104,7 @@ export function Derived({ name, how, children, className }: { name: string; how:
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        const d = how();
-        host.inspectDerived({
-          title: d.title,
-          value: d.value,
-          formula: d.formula,
-          more: d.more,
-          rows: d.rows?.map((row) => ({
-            label: row.label,
-            sub: row.sub,
-            value: row.value,
-            source: row.bind ? {
-              entityId: row.bind.entityId,
-              entityName: row.bind.entityName,
-              domainCode: row.bind.domainCode,
-              attributeCode: row.bind.code,
-              attributeName: row.bind.name,
-              value: row.value,
-            } : undefined,
-          })),
-        });
+        host.inspectDerived(toPanel(how(), host));
       }}
     >
       {children}

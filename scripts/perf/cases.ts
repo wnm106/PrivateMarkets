@@ -164,6 +164,14 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.dealIds.length > 0,
   },
   {
+    name: 'period_returns_figure',
+    why: 'One deal return, the statement the Actual returns tab sends: all at once passed the 8s signed-in limit',
+    signedIn: true,
+    sql: `SELECT count(*) FROM golden_master.period_returns($1::uuid[], $2::text[], NULL, $3::date)`,
+    params: (f) => [f.dealIds.slice(0, 1), RETURN_CODES.slice(0, 1), f.asOf],
+    needs: (f) => f.dealIds.length > 0,
+  },
+  {
     name: 'view_summary',
     why: 'A summary view: every record of the largest domain grouped by one attribute and counted on a page of them (reporting.grid totals)',
     signedIn: true,

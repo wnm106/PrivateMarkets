@@ -11,6 +11,7 @@ import {
 import { useTemporalStore } from '@/lib/store';
 import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
+import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
 import { CopyTapFormula } from './CopyTapFormula';
 import { fieldFromLineage, type FieldData, type LineageField } from './attribute-source';
 
@@ -50,8 +51,12 @@ export interface DerivedInspectTarget {
   formula: string;
   rows?: DerivedInspectRow[];
   more?: number;
-  /** Reads the records behind the figure when they were not loaded with it. */
-  load?: () => Promise<{ rows: DerivedInspectRow[]; more?: number }>;
+  /** Every dated amount an IRR is solved from, listed in date order and copyable for Excel. */
+  cashFlows?: CashFlowLine[];
+  /** What the cash flows are solved for, when it is not an IRR. */
+  solve?: 'XIRR' | 'MOIC';
+  /** Reads the records or cash flows behind the figure when they were not loaded with it. */
+  load?: () => Promise<{ rows?: DerivedInspectRow[]; more?: number; cashFlows?: CashFlowLine[] }>;
 }
 
 /** What the assistant's sources panel is showing. Add a kind here when another action should fill it. */
@@ -223,7 +228,7 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
   onOpen: (target: AttributeInspectTarget) => void;
   onOpenDerived: (derivation: DerivedInspectTarget) => void;
 }) {
-  const [loaded, setLoaded] = useState<{ for: DerivedInspectTarget; rows: DerivedInspectRow[]; more?: number; error?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ for: DerivedInspectTarget; rows?: DerivedInspectRow[]; more?: number; cashFlows?: CashFlowLine[]; error?: string } | null>(null);
   useEffect(() => {
     if (!derivation.load) return undefined;
     let cancelled = false;
@@ -235,11 +240,14 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
     return () => { cancelled = true; };
   }, [derivation]);
   const read = loaded && loaded.for === derivation ? loaded : null;
-  const rows = (derivation.load ? read?.rows : derivation.rows) || [];
-  const more = derivation.load ? read?.more : derivation.more;
+  // What loads replaces only what the figure did not come with.
+  const rows = read?.rows || derivation.rows || [];
+  const more = read?.more ?? derivation.more;
+  const cashFlows = read?.cashFlows || derivation.cashFlows || [];
   return (
     <div className="derived-inspect">
       <p className="derived-inspect-formula">{derivation.formula}</p>
+      {cashFlows.length > 0 && <CashFlowArray flows={cashFlows} solve={derivation.solve} onOpen={onOpen} onOpenDerived={onOpenDerived} />}
       {derivation.load && !read && <p className="derived-inspect-note">Reading the records…</p>}
       {read?.error && <p className="derived-inspect-note">{read.error}</p>}
       {rows.length > 0 && (
@@ -277,7 +285,7 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
         </table>
       )}
       {more ? <p className="derived-inspect-note">and {more.toLocaleString()} more</p> : null}
-      {rows.some((row) => row.source || row.how) && <p className="derived-inspect-note">Select a figure to see its sources or how it is worked out. Closing it brings you back here.</p>}
+      {(rows.some((row) => row.source || row.how) || cashFlows.some((flow) => flow.source || flow.dateSource || flow.how)) && <p className="derived-inspect-note">Select a figure to see its sources or how it is worked out. Closing it brings you back here.</p>}
     </div>
   );
 }
