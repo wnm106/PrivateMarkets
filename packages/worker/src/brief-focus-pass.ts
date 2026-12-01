@@ -97,7 +97,7 @@ export async function focusPass(
   const { quarterEnd, yearEarlier } = comparisonDates(now);
   const pass: FocusPass = { records: [], quietPinned: [], unread: [], dates: { window: since.toISOString(), quarterEnd, yearEarlier }, minNavBps };
   const areas = choices.filter((choice) => choice.enabled && choice.area.surfaceTabs.length > 0);
-  const creditOn = choices.some((choice) => choice.enabled && choice.area.code === 'CREDIT');
+  const creditOn = choices.some((choice) => choice.enabled && choice.area.passes.includes('BORROWER_FINANCIALS'));
   if ((areas.length === 0 && !creditOn) || records.length === 0) {
     pass.quietPinned = choices.filter((choice) => choice.enabled && choice.pinned).map((choice) => choice.area.name);
     return pass;

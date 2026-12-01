@@ -4636,6 +4636,8 @@ type Query {
   assistantSettings: AssistantSettings!
   """The focus areas of the caller's brief, their persona's overlaid with their own choices."""
   briefFocus: [BriefFocusArea!]!
+  """The brief personas the caller's client offers: the shipped ones, less any it hid, with its own replacements and additions."""
+  briefPersonas: [BriefPersonaOption!]!
   """What the caller has asked the assistant to follow."""
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
@@ -7819,7 +7821,7 @@ type AssistantSettings {
   morningHour: Int!
   nextDeliveryAt: DateTime
   followCount: Int!
-  """Who the brief is written for: EXECUTIVE, PORTFOLIO_MANAGER, INVESTOR_RELATIONS, RISK or OPERATIONS."""
+  """Who the brief is written for: a code from briefPersonas."""
   briefPersona: String!
   """Where the persona came from: PERSON (chosen), ROLE, CLIENT or DEFAULT."""
   briefPersonaSource: String!
@@ -7827,6 +7829,19 @@ type AssistantSettings {
   briefPersonaRole: String
   """How far back the brief looks, in days, when the person chose; null is the persona's default."""
   briefWindowDays: Int
+}
+
+"""A persona the caller's client offers for the brief."""
+type BriefPersonaOption {
+  code: String!
+  name: String!
+  """Who it is for, in a phrase."""
+  audience: String!
+  description: String!
+  """How far back it looks by default, in days."""
+  windowDays: Int!
+  """SHIPPED (the platform's), REPLACED (the client's version of a shipped one) or ADDED (the client's own)."""
+  origin: String!
 }
 
 """A focus area of the caller's brief: what it compares, and when a move counts."""

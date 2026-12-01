@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { entityTypeName, groupRecordsByType } from '@/lib/entity-groups';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { usePublishPageData, usePublishViewContext } from '@/lib/view-context';
-import { BRIEF_PERSONAS, BRIEF_PERSONA_CODES, BRIEF_WINDOWS, briefPersona, windowLabel } from '@tapestrai/graphql/src/lib/brief-personas';
+import { BRIEF_PERSONAS, BRIEF_WINDOWS, windowLabel } from '@tapestrai/graphql/src/lib/brief-personas';
 
 /**
  * The assistant page is a guided setup in four steps:
@@ -27,6 +27,7 @@ const FOLLOW_FIELDS = `id subjectType subjectId subjectCode label delivery inclu
 const PAGE_QUERY = `
   query AssistantPage {
     assistantSettings { ${SETTINGS_FIELDS} }
+    briefPersonas { code name description windowDays origin }
     assistantFollows { ${FOLLOW_FIELDS} }
     feeds { id feedName feedCode isActive connectionName lastReceivedAt lastFileStatus expectedCron }
     domainTypes { domainCode domainName description isActive displayOrder enabledForSearch parentDomainCode group { groupName displayOrder } }
@@ -63,6 +64,18 @@ const SAVE_FOCUS = `
     }
   }
 `;
+
+/** A persona the client offers (the query briefPersonas). */
+interface PersonaOption {
+  code: string;
+  name: string;
+  description: string;
+  windowDays: number;
+  origin?: string;
+}
+
+/** The shipped personas, shown until the client's own list loads. */
+const SHIPPED_PERSONAS: PersonaOption[] = Object.values(BRIEF_PERSONAS).map((item) => ({ code: item.code, name: item.name, description: item.description, windowDays: item.windowDays }));
 
 interface FocusArea {
   code: string;
@@ -289,6 +302,8 @@ export default function AssistantPage() {
   });
 
   const [persona, setPersona] = useState<string>('EXECUTIVE');
+  const [personas, setPersonas] = useState<PersonaOption[]>(SHIPPED_PERSONAS);
+  const personaOf = (code: string | null | undefined) => personas.find((item) => item.code === code) || personas[0];
   const [windowDays, setWindowDays] = useState<number | null>(null);
   const [savingPersona, setSavingPersona] = useState(false);
   const [focus, setFocus] = useState<FocusArea[] | null>(null);
@@ -335,12 +350,14 @@ export default function AssistantPage() {
       domainTypes: DomainRow[];
       domainRecordCounts: { domainCode: string; totalCount: number }[];
       responsibilities: Responsibility[];
+      briefPersonas: PersonaOption[];
     }>(PAGE_QUERY, {}, 'network-only');
     if (result.error || !result.data) {
       setMessage(result.error?.message || 'The assistant could not be loaded.');
       setLoading(false);
       return;
     }
+    if (result.data.briefPersonas?.length) setPersonas(result.data.briefPersonas);
     apply(result.data.assistantSettings);
     void loadFocus();
     setFollows(result.data.assistantFollows);
@@ -506,7 +523,7 @@ export default function AssistantPage() {
     }
     if (saved.settings) apply(saved.settings);
     void loadFocus();
-    setMessage(`Saved. Your next brief is written for a ${BRIEF_PERSONAS[persona as keyof typeof BRIEF_PERSONAS]?.name.toLowerCase() || 'reader'}. Use Summarize now to see it.`);
+    setMessage(`Saved. Your next brief is written for a ${personas.find((item) => item.code === persona)?.name.toLowerCase() || 'reader'}. Use Summarize now to see it.`);
   };
 
   const addFollow = async (
@@ -632,7 +649,7 @@ export default function AssistantPage() {
             whatYouFollow: { count: follows.length },
             whenToTellYou: { done: step3Done, status },
             whoTheBriefIsFor: {
-              persona: briefPersona(settings.briefPersona).name,
+              persona: personaOf(settings.briefPersona).name,
               focusAreas: (focus || []).map((area) => ({
                 area: area.name,
                 on: area.enabled,
@@ -641,8 +658,8 @@ export default function AssistantPage() {
                 compares: area.surfaceTabs.map((key) => TAB_NAMES[key] || key),
               })),
               from: PERSONA_SOURCE[settings.briefPersonaSource] || settings.briefPersonaSource,
-              looksBack: windowLabel(settings.briefWindowDays ?? briefPersona(settings.briefPersona).windowDays),
-              choices: BRIEF_PERSONA_CODES.map((code) => ({ persona: BRIEF_PERSONAS[code].name, covers: BRIEF_PERSONAS[code].description })),
+              looksBack: windowLabel(settings.briefWindowDays ?? personaOf(settings.briefPersona).windowDays),
+              choices: personas.map((item) => ({ persona: item.name, covers: item.description })),
             },
           },
           paths: {
@@ -1087,15 +1104,15 @@ export default function AssistantPage() {
                 <h2 className="as-step-title">Who is your brief for?</h2>
                 <p className="as-note">
                   Your analyst writes for the job you do: what it looks for, and how far back it looks for what changed. Now:{' '}
-                  <strong>{briefPersona(settings.briefPersona).name}</strong> ({(PERSONA_SOURCE[settings.briefPersonaSource] || '').toLowerCase()}
+                  <strong>{personaOf(settings.briefPersona).name}</strong> ({(PERSONA_SOURCE[settings.briefPersonaSource] || '').toLowerCase()}
                   {settings.briefPersonaSource === 'ROLE' && settings.briefPersonaRole ? `, ${settings.briefPersonaRole}` : ''}).
                 </p>
               </div>
             </header>
             <div className="as-panel">
               <div className="as-presets" role="radiogroup" aria-label="Brief persona">
-                {BRIEF_PERSONA_CODES.map((code) => {
-                  const item = BRIEF_PERSONAS[code];
+                {personas.map((item) => {
+                  const code = item.code;
                   return (
                     <button
                       key={code}
@@ -1119,7 +1136,7 @@ export default function AssistantPage() {
                     value={windowDays === null ? '' : String(windowDays)}
                     onChange={(event) => setWindowDays(event.target.value ? Number(event.target.value) : null)}
                   >
-                    <option value="">{`Persona default (${windowLabel(briefPersona(persona).windowDays)})`}</option>
+                    <option value="">{`Persona default (${windowLabel(personaOf(persona).windowDays)})`}</option>
                     {BRIEF_WINDOWS.map((days) => (
                       <option key={days} value={days}>{windowLabel(days).replace(/^./, (letter) => letter.toUpperCase())}</option>
                     ))}

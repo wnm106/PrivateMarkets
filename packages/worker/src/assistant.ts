@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { renderBrief } from '@tapestrai/graphql/src/lib/brief-format';
+import type { BriefConfigRows } from '@tapestrai/graphql/src/lib/brief-config';
 import type { FocusRow } from '@tapestrai/graphql/src/lib/brief-focus';
 import { writeBrief, type BriefFollow, type BriefWriterDeps } from './brief-writer';
 import { JobError, type JobHandler, type JobRun } from './worker';
@@ -47,6 +48,7 @@ interface Collected {
   windowDays?: unknown;
   lastBriefAt?: unknown;
   focus?: unknown;
+  briefConfig?: unknown;
 }
 
 interface Committed {
@@ -168,6 +170,7 @@ async function deliver(supabase: SupabaseClient, run: JobRun, mode: BriefMode, w
         windowDays: typeof data.windowDays === 'number' ? data.windowDays : null,
         lastBriefAt: typeof data.lastBriefAt === 'string' ? data.lastBriefAt : null,
         focus: Array.isArray(data.focus) ? (data.focus as FocusRow[]) : null,
+        config: data.briefConfig && typeof data.briefConfig === 'object' ? (data.briefConfig as BriefConfigRows) : null,
       },
       writer,
     );

@@ -18,6 +18,11 @@
  */
 
 export type FocusCompare = 'WINDOW' | 'QUARTER' | 'YEAR';
+export const FOCUS_COMPARES: FocusCompare[] = ['WINDOW', 'QUARTER', 'YEAR'];
+
+/** Extra evidence the worker gathers when an area is on. BORROWER_FINANCIALS: new borrower financials, quarter over quarter and year over year (brief-credit-pass.ts). */
+export type FocusPassCode = 'BORROWER_FINANCIALS';
+export const FOCUS_PASSES: FocusPassCode[] = ['BORROWER_FINANCIALS'];
 
 export interface FocusArea {
   code: string;
@@ -35,6 +40,8 @@ export interface FocusArea {
   minChangePoints: number;
   /** What each surface tab is compared against. */
   compare: FocusCompare[];
+  /** Extra evidence gathered when the area is on. */
+  passes: FocusPassCode[];
 }
 
 export const FOCUS_AREAS: Record<string, FocusArea> = {
@@ -48,6 +55,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 1,
     minChangePoints: 0.25,
     compare: ['WINDOW', 'QUARTER'],
+    passes: [],
   },
   DEPLOYMENT: {
     code: 'DEPLOYMENT',
@@ -59,18 +67,20 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 1,
     minChangePoints: 0.5,
     compare: ['WINDOW', 'QUARTER'],
+    passes: [],
   },
   CREDIT: {
     code: 'CREDIT',
     name: 'Company financials and covenants',
     description: 'New borrower financials quarter over quarter and year over year: revenue, EBITDA, leverage, coverage, covenant headroom.',
-    // Borrower financials are read by the worker itself (brief-credit-pass.ts), not from a surface tab.
+    // Borrower financials are read by the worker itself (the BORROWER_FINANCIALS pass), not from a surface tab.
     surfaceTabs: [],
     sections: ['Income statement', 'Balance sheet', 'Cash flow statement', 'Covenant', 'Highlights'],
     domains: ['STATEMENT_PERIOD', 'FINANCIAL_PERIOD', 'DEAL_COVENANT'],
     minChangePct: 5,
     minChangePoints: 0.25,
     compare: ['QUARTER', 'YEAR'],
+    passes: ['BORROWER_FINANCIALS'],
   },
   CONCENTRATION: {
     code: 'CONCENTRATION',
@@ -82,6 +92,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 5,
     minChangePoints: 0.5,
     compare: ['WINDOW', 'QUARTER'],
+    passes: [],
   },
   LIQUIDITY: {
     code: 'LIQUIDITY',
@@ -93,6 +104,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 5,
     minChangePoints: 1,
     compare: ['WINDOW', 'QUARTER'],
+    passes: [],
   },
   INVESTORS: {
     code: 'INVESTORS',
@@ -104,6 +116,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 1,
     minChangePoints: 0.5,
     compare: ['WINDOW', 'QUARTER'],
+    passes: [],
   },
   CLO_DRIFT: {
     code: 'CLO_DRIFT',
@@ -115,6 +128,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 2,
     minChangePoints: 0.25,
     compare: ['WINDOW'],
+    passes: [],
   },
   CLOSE: {
     code: 'CLOSE',
@@ -126,6 +140,7 @@ export const FOCUS_AREAS: Record<string, FocusArea> = {
     minChangePct: 0,
     minChangePoints: 0,
     compare: ['WINDOW'],
+    passes: [],
   },
 };
 
@@ -155,14 +170,17 @@ export interface FocusRow {
   minChangePoints: number | null;
 }
 
-/** The persona's areas, overlaid with the person's own choices. An area they saved but the persona does not turn on is added. */
-export function resolveFocus(defaults: FocusDefault[], saved: FocusRow[] | null | undefined): FocusChoice[] {
-  const rows = new Map((saved || []).filter((row) => FOCUS_AREAS[row.areaCode]).map((row) => [row.areaCode, row]));
+/**
+ * The persona's areas, overlaid with the person's own choices. An area they saved but the persona does not turn on is added.
+ * `areas` is the client's set (brief-config.ts); an area it does not have is left out.
+ */
+export function resolveFocus(defaults: FocusDefault[], saved: FocusRow[] | null | undefined, areas: Record<string, FocusArea> = FOCUS_AREAS): FocusChoice[] {
+  const rows = new Map((saved || []).filter((row) => areas[row.areaCode]).map((row) => [row.areaCode, row]));
   const codes = [...defaults.map((item) => item.area), ...[...rows.keys()].filter((code) => !defaults.some((item) => item.area === code))];
   const seen = new Set<string>();
   const out: FocusChoice[] = [];
   for (const code of codes) {
-    const area = FOCUS_AREAS[code];
+    const area = areas[code];
     if (!area || seen.has(code)) continue;
     seen.add(code);
     const row = rows.get(code);
