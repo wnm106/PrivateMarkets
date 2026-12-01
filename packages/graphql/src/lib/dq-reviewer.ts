@@ -4,6 +4,7 @@
  * suggestions waiting for a tenant admin. Pure: the resolver reads the rows.
  */
 
+import { SHARED_ID_PROBLEM, hasSharedIds, withListIds } from './workflow-proposal';
 import { DQ_REVIEWER_CODE, DQ_REVIEW_WORKFLOW_CODE } from './workflow-templates';
 
 type Row = Record<string, any>;
@@ -286,17 +287,20 @@ export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; item
         const decision = String(draft[id]?.decision || '').toUpperCase();
         return decision === 'APPROVE' || decision === 'REJECT' ? decision : null;
       };
+      // A review whose changes share ids takes no choices here: one would be saved for all of them.
+      const shared = hasSharedIds(proposed);
       reviews.push({
         id: String(review.id),
         runId: String(run.id),
         createdAt: String(review.created_at || ''),
-        canReview: review.can_review === true,
-        blocker: text(review.blocker),
+        canReview: review.can_review === true && !shared,
+        blocker: shared ? SHARED_ID_PROBLEM : text(review.blocker),
         total: proposed.length,
         approved: proposed.filter((item) => choiceOf(String(item.id)) === 'APPROVE').length,
         rejected: proposed.filter((item) => choiceOf(String(item.id)) === 'REJECT').length,
       });
-      for (const item of proposed) {
+      const listed = withListIds(proposed);
+      for (const [index, item] of proposed.entries()) {
         const args: Row = item.args && typeof item.args === 'object' ? item.args : {};
         const tool = String(item.tool || '');
         const rule = isRuleChange(tool);
@@ -305,7 +309,7 @@ export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; item
         items.push({
           reviewId: String(review.id),
           runId: String(run.id),
-          itemId: String(item.id),
+          itemId: String(listed[index].id),
           tool,
           kind: rule ? 'RULE' : 'FIX',
           confidence: String(item.confidence || '').toUpperCase(),

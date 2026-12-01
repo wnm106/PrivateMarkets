@@ -1,5 +1,6 @@
 import type { TabPayload } from '@/lib/view-context';
 import { settles } from '@tapestrai/graphql/src/lib/borrower-financials';
+import { SHARED_ID_PROBLEM, hasSharedIds } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import { reviewView } from '@tapestrai/graphql/src/lib/workflow-views';
 import { reviewSections } from '@/lib/review-sections';
 import { checklistSummary, progressText, type Checklist } from '@/lib/workflow-checklist';
@@ -57,6 +58,9 @@ export function reviewNextStep(review: ReviewView): NextStep {
   if (review.status !== 'OPEN') {
     const outcome = review.status === 'APPROVED' ? 'Approved' : review.status === 'REJECTED' ? 'Rejected' : 'Cancelled';
     return { tone: 'done', headline: `${outcome}${review.decidedByName ? ` by ${review.decidedByName}` : ''}.` };
+  }
+  if (hasSharedIds(items)) {
+    return { tone: review.canReview ? 'act' : 'wait', headline: 'This review cannot be approved.', detail: SHARED_ID_PROBLEM };
   }
   if (!review.canReview) {
     return {

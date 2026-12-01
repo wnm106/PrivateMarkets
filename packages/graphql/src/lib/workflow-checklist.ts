@@ -1,4 +1,5 @@
 import type { WorkflowGraph, WorkflowNode } from './workflow-graph';
+import { hasSharedIds } from './workflow-proposal';
 import { stageScreen } from './workflow-screens';
 
 /**
@@ -50,6 +51,8 @@ export interface CheckRecord {
   by?: string | null;
   /** What it holds: proposed changes for a review, questions for a form. */
   size?: number;
+  /** A review whose changes share ids, which can only be rejected. */
+  rejectOnly?: boolean;
 }
 
 export interface ChecklistItem {
@@ -236,6 +239,7 @@ function doneNote(outcome: string | null | undefined, by: string | null | undefi
 function detailOf(kind: CheckKind, node: WorkflowNode, found: CheckRecord | undefined): string {
   if (kind === 'stage') return stageScreen(node.config.screen)?.label || 'A screen to work through';
   if (kind === 'form') return found?.size !== undefined ? `Answer ${plural(found.size, 'question')}` : 'Answer a form';
+  if (found?.rejectOnly) return 'These changes cannot be approved. Reject them and run it again';
   if (found?.size === undefined) return 'Decide the proposed changes';
   return found.size === 0 ? 'Nothing was proposed' : `Decide ${plural(found.size, 'proposed change')}`;
 }
@@ -351,6 +355,7 @@ export function checkRecords(source: {
       outcome: review.status === 'OPEN' ? null : review.status.toLowerCase(),
       by: review.decidedByName,
       size: review.proposal?.items.length ?? review.itemCount,
+      ...(review.status === 'OPEN' && hasSharedIds((review.proposal?.items || []) as Array<{ id?: unknown }>) ? { rejectOnly: true } : {}),
     });
   }
   for (const form of source.forms || []) {

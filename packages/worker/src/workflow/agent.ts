@@ -341,7 +341,7 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
     return found;
   };
 
-  const propose = async (input: Record<string, unknown>): Promise<{ content: string; isError: boolean }> => {
+  const recordChanges = async (input: Record<string, unknown>): Promise<{ content: string; isError: boolean }> => {
     const added = normalizeItems(input.changes, state.items);
     const refused: string[] = [];
     const notes: string[] = [];
@@ -375,6 +375,15 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
     if (notes.length > 0) lines.push(notes.join(' '));
     if (refused.length > 0) lines.push(`Not recorded, fix and propose again: ${refused.join(' ')}`);
     return { content: lines.join(' '), isError: kept.length === 0 && refused.length > 0 };
+  };
+
+  // A turn's calls run side by side, but changes are recorded one call at a time. Each call is numbered
+  // and checked against everything recorded before it; two numbered together would share their ids.
+  let recording: Promise<unknown> = Promise.resolve();
+  const propose = (input: Record<string, unknown>) => {
+    const next = recording.then(() => recordChanges(input));
+    recording = next.catch(() => undefined);
+    return next;
   };
 
   /** One decision about a group, written out as one change per record it covers. */
