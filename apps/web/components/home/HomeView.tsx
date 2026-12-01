@@ -11,6 +11,7 @@ import { goToSignIn } from '@/components/layout/UserMenu';
 import { browserSessionIsActive } from '@/lib/auth-token';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { isUnauthenticatedGraphqlError } from '@/lib/safe-next-path';
+import { useTemporalStore } from '@/lib/store';
 import {
   HOME_MODULES,
   ROLE_LABEL,
@@ -99,8 +100,8 @@ export function HomeView({
   const [customizing, setCustomizing] = useState(false);
   const [saveProblem, setSaveProblem] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
-  // Bumped when the composer starts a run, so the agents panel shows it at once.
-  const [runsStarted, setRunsStarted] = useState(0);
+  // A change confirmed in the assistant may have started a run, so the agents panel asks again.
+  const changesConfirmed = useTemporalStore((state) => state.changesConfirmed);
   // What the person follows and is responsible for, and whether the page is narrowed to it.
   const [universe, setUniverse] = useState<Universe | null>(null);
   const [scope, setScope] = useState<HomeScope>('mine');
@@ -233,7 +234,7 @@ export function HomeView({
   const allGroups = useMemo(() => (needsYou ? groupNeedsYou(needsYou.items) : null), [needsYou]);
   const firstStep = allGroups?.[0] || null;
   const lead = useMemo(() => (allGroups ? heroLead(allGroups) : null), [allGroups]);
-  const agents = useAgentsBoard(runsStarted, narrowed, universeSettled);
+  const agents = useAgentsBoard(changesConfirmed, narrowed, universeSettled);
   const agentsSettled = Boolean(agents.board || agents.problem);
   const heroReady = Boolean(lead) && agentsSettled;
 
@@ -466,7 +467,7 @@ export function HomeView({
           { id: 'brief', title: 'Your daily brief', className: 'hx-panel-lead', shape: 'brief' },
         )}
 
-      <HomeComposer summary={summary} onStarted={() => setRunsStarted((count) => count + 1)} />
+      <HomeComposer summary={summary} />
 
       {shows('places') && (
         <section className="hx-jump" aria-label="Jump back in">

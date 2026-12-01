@@ -122,7 +122,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         title: 'Ask a question from home',
-        steps: ['Type in the box at the top of the page, or choose one of the suggested questions under it.', 'The assistant opens with your question.'],
+        steps: ['Type in the box on the home page and choose Ask, or choose one of the suggested questions under it.', 'The assistant opens with your question. It starts from the work already under way and links each review, step or run it names.'],
+      },
+      {
+        title: 'Hand off a piece of work',
+        steps: [
+          'Type what you need in the box and choose Ask.',
+          'The assistant shows any run that already covers it, with a link.',
+          'When nothing covers it, the assistant can start a workflow. Check the workflow and records it shows, then choose Confirm. The run appears under Agents at work.',
+        ],
       },
     ],
   },
