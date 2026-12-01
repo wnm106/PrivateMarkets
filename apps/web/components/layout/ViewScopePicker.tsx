@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clearGraphqlCache, graphqlClient } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import {
@@ -20,9 +20,11 @@ import {
  */
 export function ViewScopePicker() {
   const [my, setMy] = useState<MyViewScope | null>(null);
-  const [saving, setSaving] = useState(false);
+  // The pick shows at once, while it is saved and the lists read again behind it.
+  const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const bumpViewScope = useTemporalStore((state) => state.bumpViewScope);
+  const latest = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -35,25 +37,29 @@ export function ViewScopePicker() {
   if (!my || (!my.options.length && my.everyRecord)) return null;
 
   const choose = async (value: string) => {
-    setSaving(true);
+    setPicked(value);
     setError(null);
+    const request = ++latest.current;
     const variables = value === 'all' ? { everyRecord: true } : value === 'default' ? {} : { scopeId: value };
     const result = await graphqlClient.mutation(CHOOSE_VIEW_SCOPE_MUTATION, variables).toPromise();
+    // A later pick wins; an earlier one finishing late changes nothing.
+    if (request !== latest.current) return;
     if (result.error || !result.data?.chooseViewScope) {
       setError(result.error?.message ?? 'Could not change the scope.');
-      setSaving(false);
+      setPicked(null);
       return;
     }
     // The lists on screen were read with the old scope. Drop the cached answers and
     // tell the screens to read them again; the page itself stays as it is.
     setMy(result.data.chooseViewScope);
+    setPicked(null);
     clearGraphqlCache();
     bumpViewScope();
-    setSaving(false);
   };
 
   const notice = gapNotice(my);
-  const narrowed = !my.everyRecord;
+  // While a pick is saved, the highlight follows the pick, not the old scope.
+  const narrowed = picked === null || picked === 'default' ? !my.everyRecord : picked !== 'all';
   const title = [
     narrowed
       ? `Lists of ${[...new Set(my.inForce.flatMap((s) => s.domainCodes))].join(', ')} show ${scopeLabel(my)} only. Records' own pages, totals and compliance still count every record.`
@@ -67,8 +73,7 @@ export function ViewScopePicker() {
       <label htmlFor="view-scope">Scope:</label>
       <select
         id="view-scope"
-        value={pickerValue(my)}
-        disabled={saving}
+        value={picked ?? pickerValue(my)}
         onChange={(event) => choose(event.target.value)}
       >
         <option value="default">{my.source === 'CHOICE' ? 'My default' : `My default: ${scopeLabel(my)}`}</option>

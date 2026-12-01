@@ -59,9 +59,13 @@ async function loadScopes(context: Context, filter: { clientId?: string | null; 
   return (scopes || []).map((s: any) => mapScope(s, populations || []));
 }
 
-async function myViewScope(context: Context) {
-  const scope = await callerViewScope(context);
-  const options = scope.clientId ? await loadScopes(context, { clientId: scope.clientId, activeOnly: true }) : [];
+async function myViewScope(context: Context, knownClientId?: string | null) {
+  // After a pick the client is already known, so its scopes are read alongside the caller's scope.
+  const [scope, early] = await Promise.all([
+    callerViewScope(context),
+    knownClientId ? loadScopes(context, { clientId: knownClientId, activeOnly: true }) : Promise.resolve(null),
+  ]);
+  const options = early ?? (scope.clientId ? await loadScopes(context, { clientId: scope.clientId, activeOnly: true }) : []);
   return {
     clientId: scope.clientId,
     source: scope.source,
@@ -184,7 +188,7 @@ export const viewScopeResolvers = {
         : await context.supabase.from('view_scope_choices').delete().eq('client_id', clientId).eq('user_id', context.user.id);
       if (error) throw new Error(friendly(error.message));
       forgetCallerViewScope(context);
-      return myViewScope(context);
+      return myViewScope(context, clientId);
     },
   },
 };
