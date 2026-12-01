@@ -44,6 +44,7 @@ import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
+import { viewScopePromptBlock } from '@/lib/view-scopes';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -406,13 +407,17 @@ export async function POST(request: NextRequest) {
     const profile = getContextProfile(skill?.toolContext ?? toolContext);
     // How the assistant speaks, and what this person has told it about themselves, are
     // kept on their profile so they follow them to any browser.
-    const { data: chatPrefs } = await auth.supabase
-      .schema('tenancy')
-      .from('profiles')
-      .select('chat_voice, chat_instructions')
-      .eq('id', auth.userId)
-      .maybeSingle();
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context);
+    // Their view scope narrows the lists they see; the assistant says so when it answers from one.
+    const [{ data: chatPrefs }, { data: viewScope }] = await Promise.all([
+      auth.supabase
+        .schema('tenancy')
+        .from('profiles')
+        .select('chat_voice, chat_instructions')
+        .eq('id', auth.userId)
+        .maybeSingle(),
+      auth.supabase.rpc('view_scope_for_caller').then((r: { data: unknown }) => r, () => ({ data: null })),
+    ]);
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + viewScopePromptBlock(viewScope) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context);
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {

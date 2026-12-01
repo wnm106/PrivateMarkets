@@ -177,6 +177,24 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.pageAttributeIds.length > 0,
   },
   {
+    name: 'view_scope_for_caller',
+    why: 'Read once per GraphQL request that lists records, to know whether a view scope narrows them (20261201200000)',
+    signedIn: true,
+    sql: `SELECT public.view_scope_for_caller() IS NOT NULL`,
+    params: () => [],
+  },
+  {
+    name: 'view_scope_deal_list',
+    why: 'The deal list narrowed by a view scope: the matcher runs once per deal under row security (about 28ms each on 2026-12-01)',
+    signedIn: true,
+    sql: `WITH d AS (SELECT domain_code FROM entity_instances.master_entities WHERE id = $1::uuid),
+               c AS (SELECT jsonb_build_array(jsonb_build_object('attribute_code', a.attribute_code, 'operator', 'is_not_null')) AS j
+                     FROM metadata_register.attribute_register a, d WHERE a.domain_code = d.domain_code ORDER BY a.attribute_code LIMIT 1)
+          SELECT count(*) FROM d, c, LATERAL public.entity_master_matching(d.domain_code::text, c.j, $2::date, $3::timestamptz) m`,
+    params: (f) => [f.dealIds[0], f.asOf, f.knowledge],
+    needs: (f) => f.dealIds.length > 0,
+  },
+  {
     name: 'report_bind_holdings',
     why: 'A report run binds a fund\'s positions with their security and issuer (the investor report and the schedule of investments)',
     signedIn: true,

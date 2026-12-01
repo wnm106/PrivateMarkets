@@ -3,7 +3,8 @@ import { Context } from '../context';
 import { loadAttributeSequences, pickPersistedWinner, sequenceLabel, sequencePosition, storedRuleLabel } from '../lib/attribute-sequence';
 import { fetchEntitySearchHits } from '../lib/entity-search';
 import { fillBlankOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
-import { needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
+import { calendarDay, knowledgeInstant, needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
+import { viewScopeRows } from '../lib/view-scope';
 import { entityListColumns, entityListSelection, entitySelection } from '../lib/entity-list-selection';
 import { templateSide } from '../lib/template-inheritance';
 import { dirtyAttributeCodes } from './calculation';
@@ -357,11 +358,27 @@ export const entityResolvers = {
             linkedIds.push(await linkedEntityIds(context.supabase, filter[key], listed, asOfDate, knowledgeDate));
           }
         }
+        // The caller's view scope narrows a list of one entity type. Not a record
+        // looked up by code, nor the records linked to one: a record's own page
+        // shows all of its children (lib/view-scope.ts).
+        const scopeRows = filter?.domainCode && !filter.entityCode && !filter.hasParent && !filter.hasChild && !filter.ignoreViewScope
+          ? await viewScopeRows(context, filter.domainCode)
+          : null;
+        const source = (columns: string, options?: { count: 'exact'; head?: boolean }) => {
+          if (!scopeRows) return context.supabase.from('entity_master').select(columns, options);
+          // The same rows as entity_master, kept to the scope's records; filtered and paged as it is.
+          const narrowed = context.supabase.rpc('entity_master_matching', {
+            p_domain_code: filter.domainCode,
+            p_conditions: scopeRows,
+            p_as_of_date: calendarDay(asOfDate),
+            p_knowledge_date: knowledgeInstant(knowledgeDate),
+          }, options ? { count: options.count } : undefined).select(columns);
+          // A count alone reads one row, not none: a head request would send the conditions in the URL.
+          return options?.head ? narrowed.limit(1) : narrowed;
+        };
         const filtered = (columns: string, options?: { count: 'exact'; head?: boolean }) => {
-          let query = context.supabase
-            .from('entity_master')
-            .select(columns, options);
-        
+          let query = source(columns, options) as any;
+
           // Apply filters
           if (filter) {
             if (filter.domainCode) {
