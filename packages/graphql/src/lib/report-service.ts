@@ -8,14 +8,27 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { bindReport, REPORT_ENGINE_VERSION, ReportAccessError } from './report-bind';
 import { Binder, compileFormula, deckTheme, Evaluator, formatValue, renderDocument, themeFor, validateDefinition, HOUSE_THEME, TypeSetter, type Binding, type CheckResult, type LaidReport, type LayoutEvents, type ReportDefinition, type Scope } from './report-engine';
-import { reportFonts } from './report-engine/fonts-node';
+import { familiesFor, reportFonts } from './report-engine/fonts-node';
 import { writePdf } from './report-engine/pdf';
 
 export { ReportAccessError };
 
-let typesetter: TypeSetter | null = null;
-/** Every shipped family is loaded, so a template's theme can choose any of them. */
-const house = () => (typesetter ??= new TypeSetter(reportFonts()));
+/**
+ * A typesetter for the families a template's theme uses, the house family first. Each
+ * set is loaded once and kept; a report in the house font unpacks and parses three font
+ * files, not every shipped family (a Worker's CPU and memory are limited).
+ */
+const typesetters = new Map<string, TypeSetter>();
+function typesetterFor(definition: ReportDefinition): TypeSetter {
+  const names = familiesFor(definition.theme);
+  const key = names.join('|');
+  let ts = typesetters.get(key);
+  if (!ts) {
+    ts = new TypeSetter(reportFonts(names));
+    typesetters.set(key, ts);
+  }
+  return ts;
+}
 
 export interface TemplateRecord {
   id: string;
@@ -168,7 +181,7 @@ export async function previewReport(supabase: any, input: PreviewInput): Promise
   }
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
   const t0 = Date.now();
-  const out = renderDocument(definition, bound.data, house(), HOUSE_THEME);
+  const out = renderDocument(definition, bound.data, typesetterFor(definition), HOUSE_THEME);
   const layoutMs = Date.now() - t0;
   return {
     ...head,
@@ -220,14 +233,15 @@ export async function runReport(supabase: any, input: Omit<PreviewInput, 'use' |
   const invalid = validateDefinition(definition);
   if (invalid.length) throw new Error(`The published template is not valid: ${invalid.join('; ')}`);
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
-  const out = renderDocument(definition, bound.data, house(), HOUSE_THEME);
+  const ts = typesetterFor(definition);
+  const out = renderDocument(definition, bound.data, ts, HOUSE_THEME);
   const info = { title: `${definition.name}: ${bound.data.subject.name}`, subject: `As of ${bound.data.dates.asOfDate}` };
-  const pdf = await writePdf(out.report, house().families, info);
+  const pdf = await writePdf(out.report, ts.families, info);
   // A deck is also written as PowerPoint, its charts native, and a workbook as Excel; the PDF stays the reference.
   // Each writer is loaded only when it is needed.
   const extra: { format: 'pptx' | 'xlsx'; bytes: Uint8Array } | null =
     definition.canvas === 'deck'
-      ? { format: 'pptx', bytes: await (await import('./report-engine/pptx')).writePptx(out.report, house().families, themeFor(definition.theme, deckTheme(HOUSE_THEME)), info) }
+      ? { format: 'pptx', bytes: await (await import('./report-engine/pptx')).writePptx(out.report, ts.families, themeFor(definition.theme, deckTheme(HOUSE_THEME)), info) }
       : definition.canvas === 'workbook' && out.workbook
         ? { format: 'xlsx', bytes: await (await import('./report-engine/xlsx')).writeXlsx(out.workbook, themeFor(definition.theme, HOUSE_THEME), info) }
         : null;

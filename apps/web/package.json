@@ -5,7 +5,7 @@
   "scripts": {
     "predev": "npm --prefix ../excel-addin run build",
     "dev": "next dev",
-    "prebuild": "npm --prefix ../excel-addin run build",
+    "prebuild": "npm --prefix ../excel-addin run build && node ../../scripts/patch-worker-packages.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

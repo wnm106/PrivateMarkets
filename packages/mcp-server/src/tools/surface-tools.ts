@@ -28,7 +28,6 @@ import {
   CLIENT_TAB_INFO as OCIO_TAB_INFO,
   PIPELINE_TAB_INFO as OCIO_PIPELINE_TAB_INFO,
 } from '../../../../surfaces/ocio/src/lib/publish';
-import { previewReport } from '@tapestrai/graphql/src/lib/report-service';
 import { REPORT_TAB_INFO, reportTabs } from '@tapestrai/graphql/src/lib/report-tabs';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
@@ -213,6 +212,9 @@ registerReadableSurface('REPORTS', {
     const template = templates?.[0];
     if (!template) return reportTabs(null, null);
     const day = (asOfDate ?? new Date().toISOString()).slice(0, 10);
+    // Loaded only when a report is read: the PDF libraries behind it must never be
+    // able to stop the assistant and the MCP server, which import this file.
+    const { previewReport } = await import('@tapestrai/graphql/src/lib/report-service');
     const [preview, runs] = await Promise.all([
       previewReport(supabase, { templateId: template.id, entityId, asOfDate: day, knowledgeDate: knowledgeDate ?? null }),
       supabase

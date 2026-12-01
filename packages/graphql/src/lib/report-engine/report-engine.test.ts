@@ -9,8 +9,9 @@ import { writeXlsx } from './xlsx';
 import ExcelJS from 'exceljs';
 import backingBook from './templates/FUND_BACKING_BOOK.json';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { definitionsInSeed, SEED_FILE, shippedTemplates } from './template-seed';
-import { houseFonts, reportFonts } from './fonts-node';
+import { FONT_FILES, familiesFor, fontFile, houseFonts, reportFonts } from './fonts-node';
 import { writePdf } from './pdf';
 
 // A small fund. The grid leaves out fields with no value, as report_grid does.
@@ -196,6 +197,22 @@ describe('interpreting a definition', () => {
     const texts = built.spec.blocks.filter((b) => b.kind === 'paragraph').map((b: any) => b.text);
     expect(texts).toContain('Deal One: 1 tranche(s), $50.0M.');
     expect(texts).toContain('Deal Two: 0 tranche(s), n/a.');
+  });
+});
+
+describe('the packed fonts', () => {
+  it('are the bytes of the installed package (run scripts/embed-house-fonts.mjs when this fails)', () => {
+    const need = createRequire(import.meta.url);
+    expect(Object.keys(FONT_FILES)).toHaveLength(15);
+    for (const [slug, source] of Object.entries(FONT_FILES)) {
+      expect(Buffer.from(fontFile(slug)).equals(readFileSync(need.resolve(source))), slug).toBe(true);
+    }
+  });
+
+  it('are loaded only for the families a theme uses', () => {
+    expect(familiesFor(undefined)).toEqual(['Inter']);
+    expect(familiesFor({ family: 'Carlito', styles: { title: { family: 'Source Serif 4' } } })).toEqual(['Inter', 'Carlito', 'Source Serif 4']);
+    expect(reportFonts(['Carlito']).map((f) => f.family)).toEqual(['Inter', 'Carlito']);
   });
 });
 

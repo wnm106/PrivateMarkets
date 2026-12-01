@@ -291,7 +291,7 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 | Engine: definition types and validation, formulas, bindings, checks, interpreter, layout, typesetter, theme, formats | `packages/graphql/src/lib/report-engine/` (pure, tested). It sits beside the narrative spec, not in a package of its own, because the GraphQL package calls it and it uses the expression library that lives there |
 | Formula text | `packages/graphql/src/lib/expression-text.ts`: the one parser, shared with calculated attributes; report formulas turn on dotted names and comparisons |
 | Writers | `report-engine/pdf.ts` now; `pptx.ts`, `docx.ts`, `xlsx.ts` in their phases. Node only, imported by path |
-| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same files, from `/api/reports/font/<weight>` |
+| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same bytes, from `/api/reports/font/<weight>`. The server reads no file at run time (a Cloudflare Worker has none): `scripts/embed-house-fonts.mjs` packs the files into `house-fonts.generated.ts`, and a test fails when they differ from the package. For the same reason `scripts/patch-worker-packages.mjs` runs before the web build, and `pdf.ts` loads no built-in PDF font |
 | Shipped templates | `report-engine/templates/*.json`: definitions are data; they reach the database as seed records |
 | Bind (queries for a subject or a slice of a population) | `packages/graphql/src/lib/report-bind.ts`, calling `data-query-engine` |
 | GraphQL | `packages/graphql/src/resolvers/reports.ts`, added to `typeDefs.ts` by hand (it is hand-edited) |
@@ -392,7 +392,12 @@ Checked 2026-11-30:
 
 Native charts are drawn by PowerPoint, so they match the PDF in data and colours, not to the point. `nativeCharts: false` writes them drawn instead. Charts native in PowerPoint are drawn by PowerPoint, so they match the PDF in data and colours, not to the point; `nativeCharts: false` writes them drawn instead.
 
-**Before this branch merges** (from the session fixing the Worker on master, 2026-11-30): the fonts must be packed for the Worker like Inter (`scripts/embed-house-fonts.mjs`, keyed by the slugs in `fonts-node.ts`'s `FONT_FILES`, about 3 MB of base64 for all fifteen files, inside the 64 MiB limit); `pdf.ts` needs that fix's `font: null` again; and the PDF, deck and workbook writers must each be run once in a local Worker, because pptxgenjs, jszip and exceljs have not run in one.
+**Before this branch merges to master.** Master's Worker fix (c8f6d60) was merged in on 2026-12-01.
+- All fifteen font files are now packed into code: `scripts/embed-house-fonts.mjs` writes `report-fonts.generated.ts`, about 3.1 MB, keyed by the slugs in `fonts.ts`. `fonts-node.ts` unpacks a file only on first use.
+- The service loads only the families a template's theme uses (`familiesFor`), so a report in the house font parses three files.
+- `pdf.ts` keeps the fix's `font: null`.
+- Still to do: run the PDF, deck and workbook writers once in a local Worker, because pptxgenjs, jszip and exceljs have not run in one.
+- Still to do: retest a signed-in preview on the live site. It returned Cloudflare 1102 (CPU or memory) on master even with only Inter, so the cause is not the number of fonts; retest after the plan upgrade.
 
 ### Phase 4: workbooks (Excel)
 
