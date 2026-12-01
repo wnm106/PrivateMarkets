@@ -64,6 +64,10 @@ interface MatchRule {
   ruleName: string;
   description?: string | null;
   minScore: number;
+  /** A file load takes a scored name on its own from this score. Null: 97. */
+  autoScore?: number | null;
+  /** Record types a file load scores names for with this rule. */
+  domainCodes?: string[];
   isActive: boolean;
   clauses: MatchClause[];
 }
@@ -489,6 +493,8 @@ export default function MergePage() {
           ruleName: ruleDraft.ruleName,
           description: ruleDraft.description,
           minScore: Number(ruleDraft.minScore),
+          autoScore: ruleDraft.autoScore == null || (ruleDraft.autoScore as unknown) === '' ? null : Number(ruleDraft.autoScore),
+          domainCodes: ruleDraft.domainCodes || [],
           isActive: ruleDraft.isActive,
           clauses: ruleDraft.clauses.map((clause) => ({
             clauseCode: clause.clauseCode,
@@ -660,6 +666,12 @@ export default function MergePage() {
                 </label>
                 <label style={{ fontSize: 12 }}>Minimum score
                   <input className="text-input" type="number" min={0} max={100} value={ruleDraft.minScore} onChange={(event) => setRuleDraft({ ...ruleDraft, minScore: Number(event.target.value) })} style={{ display: 'block', width: 100 }} />
+                </label>
+                <label style={{ fontSize: 12 }} title="A file load matches a record on a name score this high on its own. Below it, down to the minimum score, the record is only suggested. Blank: 97.">Auto-match score
+                  <input className="text-input" type="number" min={0} max={100} placeholder="97" value={ruleDraft.autoScore ?? ''} onChange={(event) => setRuleDraft({ ...ruleDraft, autoScore: event.target.value === '' ? null : Number(event.target.value) })} style={{ display: 'block', width: 100 }} />
+                </label>
+                <label style={{ fontSize: 12 }} title="Record types whose names a file load scores with this rule, such as FUND, ISSUER, INVESTOR. Blank: none. Securities and positions share their issuer's name, so they are best left off.">Scores names for
+                  <input className="text-input" value={(ruleDraft.domainCodes || []).join(', ')} placeholder="FUND, ISSUER" onChange={(event) => setRuleDraft({ ...ruleDraft, domainCodes: event.target.value.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean) })} style={{ display: 'block', width: 220 }} />
                 </label>
                 <label style={{ fontSize: 12, alignSelf: 'end' }}>
                   <input type="checkbox" checked={ruleDraft.isActive} onChange={(event) => setRuleDraft({ ...ruleDraft, isActive: event.target.checked })} /> Active

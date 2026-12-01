@@ -25,9 +25,9 @@ function mapAttributeHit(hit: AttributeSearchHit) {
 
 export const excelResolvers = {
   Query: {
-    searchAttributes: async (_: unknown, args: { query: string; limit?: number }, context: Context) => {
+    searchAttributes: async (_: unknown, args: { query: string; limit?: number; searchableOnly?: boolean | null }, context: Context) => {
       requireUser(context);
-      const found = await fetchAttributeSearch(context.supabase, args.query, args.limit);
+      const found = await fetchAttributeSearch(context.supabase, args.query, args.limit, { searchableOnly: args.searchableOnly === true });
       return {
         attributes: found.attributes.map(mapAttributeHit),
         entityNames: found.entityNames.map(mapAttributeHit),

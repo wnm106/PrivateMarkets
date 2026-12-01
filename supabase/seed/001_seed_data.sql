@@ -136,3 +136,15 @@ SET rule_name = 'Legal entity',
     description = 'Exact legal and instrument keys, plus Jaro-Winkler, Levenshtein, and Jaccard on names, between records of the same type. A conflicting exact key rejects the pair.',
     updated_at = NOW()
 WHERE rule_code = 'LEGAL_ENTITY' AND rule_name = 'Legal entity across types';
+
+-- Seed: the record types a file load scores names for with LEGAL_ENTITY (needs 20261202110000). Funds,
+-- issuers and investors; not securities or positions, whose tranches share their issuer's name. A rule
+-- a client has already given types keeps them.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'metadata_register' AND table_name = 'match_rules' AND column_name = 'domain_codes') THEN
+        UPDATE metadata_register.match_rules
+        SET domain_codes = ARRAY['FUND', 'ISSUER', 'INVESTOR'], updated_at = NOW()
+        WHERE rule_code = 'LEGAL_ENTITY' AND (domain_codes IS NULL OR cardinality(domain_codes) = 0);
+    END IF;
+END $$;

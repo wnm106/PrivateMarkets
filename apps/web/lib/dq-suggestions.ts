@@ -104,6 +104,79 @@ export function forRule(index: SuggestionIndex, rule: { ruleCode: string; attrib
   return [...new Set([...fixes, ...(index.byRule.get(rule.ruleCode.toUpperCase()) ?? [])])];
 }
 
+/** What the dashboard on screen was asked for. An empty domain code means every entity type. */
+export interface DashboardAsk {
+  domainCode: string;
+  entityId?: string | null;
+  mine: boolean;
+}
+
+type Ids = ReadonlyArray<{ id: string }>;
+
+/** The parts of a loaded dashboard that say which records and entity types it covers. */
+export interface CoveredDashboard {
+  summary: { entityCount: number };
+  entityTypeScores: ReadonlyArray<{ domainCode: string | null; entityCount: number }> | null;
+  quality: ReadonlyArray<{ ruleCode: string; domainCode: string | null; failingEntities: Ids; acceptedEntities: Ids; resolvedEntities: Ids; introducedEntities: Ids }>;
+  trajectory: ReadonlyArray<{ changes: Ids }>;
+  overrideMatches: Ids;
+  consensusConflicts?: Ids | null;
+  entities?: Ids;
+}
+
+export interface Universe {
+  ask: DashboardAsk;
+  /** Entity types with at least one record in the query. */
+  types: Set<string>;
+  /** Records in the query that the dashboard names. */
+  records: Set<string>;
+  rules: Map<string, { domainCode: string | null }>;
+}
+
+/** The entity types, records and rules a loaded dashboard covers. Null when it covers no record. */
+export function universeOf(ask: DashboardAsk, dashboard: CoveredDashboard | null, stale: { attributes: ReadonlyArray<{ entityId: string }> } | null = null): Universe | null {
+  if (!dashboard || dashboard.summary.entityCount === 0) return null;
+  const types = new Set((dashboard.entityTypeScores ?? []).flatMap((row) => (row.domainCode && row.entityCount > 0 ? [row.domainCode.toUpperCase()] : [])));
+  const named: Ids[] = [
+    dashboard.entities ?? [], dashboard.overrideMatches, dashboard.consensusConflicts ?? [],
+    ...dashboard.quality.flatMap((rule) => [rule.failingEntities, rule.acceptedEntities, rule.resolvedEntities, rule.introducedEntities]),
+    ...dashboard.trajectory.map((row) => row.changes),
+  ];
+  const records = new Set(named.flatMap((list) => list.map((row) => row.id)));
+  for (const row of stale?.attributes ?? []) records.add(row.entityId);
+  return { ask, types, records, rules: new Map(dashboard.quality.map((rule) => [rule.ruleCode.toUpperCase(), { domainCode: rule.domainCode }])) };
+}
+
+/** Whether a rule change concerns a record in the query: through its entity type, or the rule being checked there. */
+export function ruleInUniverse(rule: { ruleCode: string | null; domainCode: string | null; ruleKind: string | null }, universe: Universe | null): boolean {
+  if (!universe) return false;
+  const checked = rule.ruleCode ? universe.rules.get(rule.ruleCode.toUpperCase()) : undefined;
+  const domain = rule.domainCode || checked?.domainCode;
+  if (domain) return universe.types.has(domain.toUpperCase());
+  // No entity type: a rule checked here, or a new one, covers every type.
+  if (checked || rule.ruleKind === 'NEW_RULE' || rule.ruleKind === 'CLIENT_RULE') return true;
+  return !universe.ask.domainCode && !universe.ask.mine && !universe.ask.entityId;
+}
+
+/**
+ * The suggestions that belong to the query on screen. A fix needs its record in
+ * it: under My records or on one record, that record itself; otherwise its
+ * entity type. A rule change needs its entity type, as `ruleInUniverse` says.
+ */
+export function suggestionsInUniverse(items: readonly Suggestion[], universe: Universe | null): Suggestion[] {
+  if (!universe) return [];
+  const { ask, types, records } = universe;
+  return items.filter((item) => {
+    if (item.kind === 'RULE') return ruleInUniverse(item, universe);
+    if (!item.entityId) return false;
+    if (ask.entityId) return item.entityId === ask.entityId;
+    // The query lists every one of the person's records that has something to fix, so a record it does not name is not offered.
+    if (ask.mine) return records.has(item.entityId);
+    if (item.domainCode) return types.has(item.domainCode.toUpperCase());
+    return !ask.domainCode || records.has(item.entityId);
+  });
+}
+
 /** Fixes that answer a rule failure, and the rest (missing values and other fixes). */
 export function splitFixes(index: SuggestionIndex, rules: ReadonlyArray<{ ruleCode: string; attributeCode: string | null; failingEntities: ReadonlyArray<{ id: string; attributeCode?: string | null }> }>) {
   const quality = new Set(rules.flatMap((rule) => forRule(index, rule).filter((item) => item.kind === 'FIX')));

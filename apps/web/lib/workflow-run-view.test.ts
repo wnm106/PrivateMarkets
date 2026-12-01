@@ -161,7 +161,7 @@ describe('the run page', () => {
     assert.deepEqual(told.steps.items.slice(0, 3).map((entry) => [entry.step, entry.by, entry.state, entry.decision ?? null]), [
       ['Index for search', 'system', 'done', null],
       ['Understand the file', 'person', 'waiting', 1],
-      ['Map the file', 'person', 'ahead', 2],
+      ['Map the columns in the file', 'person', 'ahead', 2],
     ]);
     assert.equal(told.steps.items.find((entry) => entry.step === 'Promote to live records')?.onlyOnSomeChoices, true);
     assert.deepEqual(told.stillOpen.items, []);

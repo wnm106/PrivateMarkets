@@ -289,6 +289,30 @@ describe('review items', () => {
   });
 });
 
+describe('income from positions', () => {
+  const book = (id: string, coupon: string, par: number) => ({
+    id, name: id, openingPar: par * M, closingPar: par * M, parFrom: 'BOOK' as const, coupon, adminCoupon: null, nonAccrual: false,
+    security: null, contracts: [], sources: { par: [], coupon: [], adminCoupon: [], security: [], nonAccrual: [] },
+  });
+
+  it('raises an item when the statement income is beyond the tolerance of what the positions should earn', () => {
+    // Three fixed loans earn about $3.0M in the quarter; the statement reports $12.4M of interest.
+    const review = buildReview(input({ income: { positions: [book('A', '12.0% fixed', 40), book('B', '12.0% fixed', 30), book('C', '12.0% fixed', 30)], curves: [] } }));
+    expect(review.income?.expectedCash! / M).toBeCloseTo(3.0, 6);
+    expect(review.income?.reportedCash! / M).toBeCloseTo(12.4, 6);
+    const item = review.items.find((entry) => entry.id === 'income');
+    expect(item).toMatchObject({ tab: 'val', title: 'Interest income from positions' });
+    expect(item!.why).toContain('Ask the administrator for the income by position');
+  });
+
+  it('raises nothing when the positions explain the income, and has no check without positions', () => {
+    const review = buildReview(input({ income: { positions: [book('A', '12.4% fixed', 400)], curves: [] } }));
+    expect(review.income?.cashDifferencePct).toBeCloseTo(0, 6);
+    expect(review.items.find((entry) => entry.id === 'income')).toBeUndefined();
+    expect(buildReview(input()).income).toBeNull();
+  });
+});
+
 describe('positions against the administrator', () => {
   /** The administrator's schedule: every position at our value, except the ones changed. */
   const schedule = (change: (id: string, value: number) => number | null = (_id, value) => value) => {

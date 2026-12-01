@@ -157,7 +157,11 @@ export const HOUSE_EXAMPLE = `<div class="da">
           </tbody>
         </table>
       </div>
-      <aside class="da-panel"><h3>Credit Opportunities II</h3><div class="da-big">$96.0M</div><p class="da-note">40.0% of the allocated hold, 12.8% of the facility.</p></aside>
+      <aside class="da-panel">
+        <div class="da-ph"><h3>Credit Opportunities II</h3><div class="da-big">$96.0M</div><p class="da-note">40.0% of the allocated hold, 12.8% of the facility.</p></div>
+        <section><h4>Tranche allocations</h4><table class="da-mini"><tbody><tr><td>Term loan B</td><td class="num">96.00</td></tr></tbody></table></section>
+        <section><h4>Liquidity</h4><p class="da-note">Takes 23% of available capital.</p></section>
+      </aside>
     </div>
   </section>
 </div>`;

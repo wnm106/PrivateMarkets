@@ -228,6 +228,18 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     references: ['surfaces/README.md'],
   },
   {
+    id: 'section-headings',
+    area: 'ux',
+    title: 'Sections stand apart',
+    rule: 'Where a panel stacks headed sections, each heading is highlighted so a reader finds a section without reading the text around it: on a tinted band or at the top of its own boxed block, with an accent edge, and bolder than the text under it. A heading in body weight and colour, or only a hairline or a gap between sections, is not accepted. Where a file in views/ draws a flat heading, the rule wins over the view: fix it and say so.',
+    howTo: 'In a side panel, write each section as <section><h4>Heading</h4> then its content</section>, a direct child of .da-panel with the heading first: the house stylesheet draws the band, so do not restyle it. A panel of your own does the same in its scoped x- styles, from kit tokens (--bg-alt, --accent-2, --line-strong).',
+    accept: [
+      'On every tab, each headed section of a panel has a highlighted heading that differs from the text under it by more than size: a band or box with an accent edge.',
+      'Seen in a screenshot of each panel that stacks sections.',
+    ],
+    references: ['surfaces/README.md', 'apps/web/styles/globals.css (.da-panel > section)'],
+  },
+  {
     id: 'charts-drawn-to-size',
     area: 'ux',
     title: 'Charts are drawn at the size they are shown',

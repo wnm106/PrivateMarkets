@@ -192,7 +192,14 @@ export function AttributeSourcePanel({
           refreshKey={calcRefreshKey}
           formula={field.formula}
           displayedValue={field.value}
-          displayedSourceName={src.name}
+          displayedSource={{ code: field.source, name: dbSource?.name || field.storedSourceName || src.name, hex: src.hex, receivedAt: field.receivedAt }}
+          onShowSources={() => setDrillTab('sources')}
+          reported={(field.competingValues || [])
+            .filter((cv) => !isCalculationSource(String(cv.source || '').toLowerCase()) && cv.value && cv.value !== '—')
+            .map((cv) => ({
+              sourceName: allSources.find((source) => source.key === String(cv.source || '').toLowerCase())?.name || cv.sourceName || String(cv.source),
+              value: String(cv.value),
+            }))}
         />
       ) : (
         <>
@@ -214,6 +221,8 @@ export function AttributeSourcePanel({
                 : (sources[normalizedSrc as SourceKey] ?? { name: c.src, hex: '#475569' });
               const receivedAge = receiptAgeDays(c.receivedAt);
               const receivedStale = isStaleReceipt(c.receivedAt, c.src);
+              const deletable = Boolean(onDeleteSourceValue) && !calculationRow && Boolean(c.value) && c.value !== '—';
+              const confirming = deletable && pendingDelete === String(c.src);
 
               return (
                 <div key={i} className={`sa-drill-trow ${c.status}`} style={{ '--row-color': cSrc.hex } as React.CSSProperties}>
@@ -263,33 +272,32 @@ export function AttributeSourcePanel({
                     {c.status === 'no-data' && <span className="sa-status-badge no-data">NO DATA</span>}
                     {c.status === 'skipped' && <span className="sa-status-badge skipped">SKIPPED</span>}
                     {c.status === 'applied' && <span className="sa-status-badge applied">APPLIED</span>}
-                    {onDeleteSourceValue && !calculationRow && c.value && c.value !== '—' && (
-                      pendingDelete === String(c.src) ? (
-                        <span onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-                          <button
-                            className="btn btn-sm"
-                            onClick={() => onDeleteSourceValue(field.attributeCode || field.label, String(c.src))}
-                            title={startsOnAsOf(c.updated, asOfDate)
-                              ? 'This value starts on the As Of date. It is removed and this source\'s prior value runs on.'
-                              : 'Ends this source\'s value the day before the As Of date. Earlier dates keep it.'}
-                          >
-                            {startsOnAsOf(c.updated, asOfDate) ? 'Remove, prior value resumes' : `End as of ${asOfDate || 'today'}`}
-                          </button>
-                          <button className="btn btn-sm" onClick={() => setPendingDelete(null)}>Cancel</button>
-                        </span>
-                      ) : (
-                        <button
-                          className="btn btn-sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingDelete(String(c.src));
-                          }}
-                        >
-                          Delete
-                        </button>
-                      )
+                    {deletable && !confirming && (
+                      <button
+                        className="btn btn-sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDelete(String(c.src));
+                        }}
+                      >
+                        Delete
+                      </button>
                     )}
                   </div>
+                  {confirming && (
+                    <div className="sa-drill-confirm" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => onDeleteSourceValue?.(field.attributeCode || field.label, String(c.src))}
+                        title={startsOnAsOf(c.updated, asOfDate)
+                          ? 'This value starts on the As Of date. It is removed and this source\'s prior value runs on.'
+                          : 'Ends this source\'s value the day before the As Of date. Earlier dates keep it.'}
+                      >
+                        {startsOnAsOf(c.updated, asOfDate) ? 'Remove, prior value resumes' : `End as of ${asOfDate || 'today'}`}
+                      </button>
+                      <button className="btn btn-sm" onClick={() => setPendingDelete(null)}>Cancel</button>
+                    </div>
+                  )}
                 </div>
               );
             })}

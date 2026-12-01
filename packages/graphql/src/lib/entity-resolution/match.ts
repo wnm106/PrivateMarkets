@@ -30,6 +30,10 @@ export interface MatchRule {
   ruleName: string;
   description?: string | null;
   minScore: number;
+  /** A file's value matches a record on its own at this score or above. Below it, down to minScore, it is only suggested. Blank: 97. */
+  autoScore?: number | null;
+  /** The record types a file load scores names for with this rule. Empty: none. */
+  domainCodes?: string[] | null;
   isActive: boolean;
   clauses: MatchClause[];
 }

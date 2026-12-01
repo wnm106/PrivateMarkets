@@ -1,4 +1,6 @@
 import { compactIdentifier, normalizeName } from '../../../graphql/src/lib/entity-resolution/similarity';
+import type { MatchRule } from '../../../graphql/src/lib/entity-resolution/match';
+import { describeSuggestion, resolveRecord, type MatchSuggestion } from '../../../graphql/src/lib/entity-resolution/resolve';
 
 /**
  * Match a file row to an existing entity before inserting another one.
@@ -20,6 +22,12 @@ import { compactIdentifier, normalizeName } from '../../../graphql/src/lib/entit
  * nothing here: a new record may take a code another client also uses. A code
  * the caller says is unavailable (reserveCode) is refused with a message that
  * gives no reason.
+ *
+ * When nothing matches exactly and a match rule names this record type, the
+ * row's name is scored against the stored records' names and aliases
+ * (resolve.ts). A score at the rule's auto score, well ahead of the next,
+ * matches; closer calls come back as ambiguous, with each record's score, for
+ * a person to decide.
  */
 
 export interface IdentifierCatalog {
@@ -54,9 +62,11 @@ export interface IncomingEntity {
   aliases?: string[];
 }
 
+export type MatchVia = 'code' | 'identifier' | 'name' | 'fuzzy';
+
 export type ResolveHit =
-  | { kind: 'match'; entity: MatchEntity; via: 'code' | 'identifier' | 'name' }
-  | { kind: 'ambiguous'; via: 'code' | 'identifier' | 'name'; entities: MatchEntity[]; message: string }
+  | { kind: 'match'; entity: MatchEntity; via: MatchVia; confidence?: number; matchedOn?: string }
+  | { kind: 'ambiguous'; via: MatchVia; entities: MatchEntity[]; message: string; scores?: MatchSuggestion[] }
   | { kind: 'rejected'; message: string }
   | { kind: 'none' };
 
@@ -190,6 +200,8 @@ export class EntityMatchIndex {
     private readonly catalog: IdentifierCatalog,
     private readonly domainCode: string,
     private readonly clientId: string,
+    /** The match rules that score names of this record type. None: exact matches only. */
+    private readonly rules: readonly MatchRule[] = [],
   ) {}
 
   /** A code a new record here cannot take. */
@@ -259,8 +271,55 @@ export class EntityMatchIndex {
     }
 
     const named = this.collectNames(incoming);
-    if (!named.length) return { kind: 'none' };
-    return this.choose(named, 'name', incoming.code) || { kind: 'none' };
+    if (named.length) return this.choose(named, 'name', incoming.code) || { kind: 'none' };
+    return this.resolveScored(incoming, values);
+  }
+
+  /** Nothing matched exactly: the row's name scored against the stored records of this type. */
+  private resolveScored(incoming: IncomingEntity, values: Map<string, string[]>): ResolveHit {
+    if (!this.rules.length) return { kind: 'none' };
+    const name = nameKey(incoming.name);
+    // A row with only a code has no name to score.
+    if (!name || name === nameKey(incoming.code)) return { kind: 'none' };
+    const stored = [...this.byId.values()].filter((entity) => this.matchable(entity) && !entity.provisional);
+    if (!stored.length) return { kind: 'none' };
+    const identifiers: Record<string, string> = {};
+    for (const code of this.catalog.singles) {
+      const value = (values.get(code) || [])[0];
+      if (value) identifiers[code] = value;
+    }
+    const result = resolveRecord(
+      { text: incoming.name, identifiers, identifierCodes: this.catalog.singles },
+      stored.map((entity) => ({
+        id: entity.id,
+        code: entity.code,
+        name: entity.name,
+        aliases: entity.aliases || [],
+        identifiers: Object.fromEntries(this.catalog.singles.flatMap((code) => {
+          const value = (entity.identifiers.get(code) || [])[0] ?? (entity.identifierTerms?.get(code) || [])[0]?.value;
+          return value ? [[code, value]] : [];
+        })),
+      })),
+      this.rules,
+    );
+    const byId = new Map(stored.map((entity) => [entity.id, entity]));
+    if (result.kind === 'match' && result.matchedBy === 'fuzzy') {
+      const entity = byId.get(result.id);
+      if (entity) return { kind: 'match', entity, via: 'fuzzy', confidence: result.confidence, matchedOn: result.matchedOn };
+    }
+    if (result.kind === 'suggest' && result.suggestions.length) {
+      const entities = result.suggestions.map((suggestion) => byId.get(suggestion.id)).filter((entity): entity is MatchEntity => Boolean(entity));
+      if (entities.length) {
+        return {
+          kind: 'ambiguous',
+          via: 'fuzzy',
+          entities,
+          scores: result.suggestions,
+          message: `${incoming.name || incoming.code} is close to ${result.suggestions.map(describeSuggestion).join('; ')}. Use one of them or create a new record.`,
+        };
+      }
+    }
+    return { kind: 'none' };
   }
 
   private tracks(code: string): boolean {

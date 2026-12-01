@@ -257,7 +257,7 @@ export default function WelcomePage() {
             ))}
           </div>
           <iframe
-            title="One record, every dimension: the same record across sources and Front, Middle and Back Office"
+            title="One record, every dimension: the same record across sources and the Deal Team, Operations and Finance"
             srcDoc={RECORD_CUBE_HTML}
             sandbox="allow-scripts"
             loading="lazy"

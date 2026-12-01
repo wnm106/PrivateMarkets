@@ -17,6 +17,7 @@ function formatLongDate(iso: string) {
 function viaLabel(via: EntityResolution['via']) {
   if (via === 'code') return 'the record code';
   if (via === 'name') return 'the name';
+  if (via === 'fuzzy') return 'a close name';
   return 'an identifier';
 }
 
@@ -42,7 +43,7 @@ export function EntityResolutionStep({
       <div className="load-sh">
         <span className="load-step-n">!</span>
         <div>
-          <h2>Some rows match more than one record</h2>
+          <h2>{resolutions.every((item) => item.via === 'fuzzy') ? 'Some rows are close to a record on file' : 'Some rows match more than one record'}</h2>
           <p className="load-sub">Nothing was written. For each row, use an existing record, create a new one, or skip it.</p>
         </div>
       </div>
@@ -71,7 +72,7 @@ export function EntityResolutionStep({
                   />
                   <span>
                     <b>Use {candidate.name || candidate.code}</b>
-                    <small>{candidate.code}</small>
+                    <small>{candidate.code}{candidate.confidence != null ? ` · ${Math.round(candidate.confidence)}% close${candidate.matchedOn && candidate.matchedOn !== candidate.name ? ` to “${candidate.matchedOn}”` : ''}` : ''}</small>
                   </span>
                 </label>
               ))}

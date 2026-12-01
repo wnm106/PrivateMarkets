@@ -132,6 +132,26 @@ export function navDigest(review: Review) {
       carryPct: review.perfFee.carryPct,
       catchUpPct: review.perfFee.catchUpPct,
     },
+    // What the positions should have earned at their own par and terms, against the statement. Null when no position has par on file.
+    incomeFromPositions: review.income ? {
+      expectedCash: round(review.income.expectedCash),
+      reportedCash: round(review.income.reportedCash),
+      cashDifference: round(review.income.cashDifference),
+      cashDifferencePct: round(review.income.cashDifferencePct),
+      expectedPik: round(review.income.expectedPik),
+      reportedPik: round(review.income.reportedPik),
+      pikDifference: round(review.income.pikDifference),
+      pikDifferencePct: round(review.income.pikDifferencePct),
+      tolerancePct: review.income.tolerancePct,
+      impliedIndexes: review.income.impliedIndex.map((level) => ({ index: level.index, ratePct: round(level.rate * 100), from: level.from })),
+      notWorkedOut: review.income.incomplete,
+      notInterestBearing: review.income.notInterestBearing,
+      assumptions: review.income.assumptions,
+      positions: review.income.rows.map((row) => ({
+        name: row.name, averagePar: round(row.averagePar), ratePct: row.rate == null ? null : round(row.rate * 100), pikRatePct: row.pikRate == null ? null : round(row.pikRate * 100),
+        indexFrom: row.indexFrom, dayCount: row.dayCount, expectedCash: round(row.expectedCash), expectedPik: round(row.expectedPik), termsFrom: row.termsFrom, note: row.note,
+      })),
+    } : null,
     drift: review.drift
       .filter((row) => row.flagged)
       .map((row) => ({ id: row.id, label: row.label, prior: round(row.prior), current: round(row.current), change: round(row.change), changePct: round(row.changePct), explained: row.explained })),

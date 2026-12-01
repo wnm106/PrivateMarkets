@@ -5,7 +5,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { TERM_ATTRIBUTES, type ChildRecord, type DealCashflowRecords, type TermRecord } from './cashflow-engine';
+import { curvesFrom, TERM_ATTRIBUTES, type ChildRecord, type Curve, type DealCashflowRecords, type TermRecord } from './cashflow-engine';
 import { knowledgeInstant, links, loadEntities, loadEntitiesOfDomain } from './fund-surface';
 
 const CURVE_ATTRIBUTES = ['CURVE_NAME', 'CURVE_CURRENCY', 'CURVE_INDEX', 'CURVE_AS_OF_DATE'];
@@ -56,6 +56,51 @@ async function childLinks(supabase: SupabaseClient, relationshipCode: string, pa
 async function recordsOf(supabase: SupabaseClient, ids: string[]): Promise<Array<{ id: string; name: string }>> {
   const rows = await loadEntities(supabase, [...new Set(ids)]);
   return rows.map((row) => ({ id: row.id, name: row.entity_name || '' }));
+}
+
+/**
+ * Securities with their interest contracts, and the forward curves, for accruing positions that hang off a
+ * security rather than a deal: a fund's book. The same readers and attribute lists as a deal's records, so a
+ * position's income is worked from the terms a deal's projection would read.
+ */
+export async function loadSecurityTermRecords(
+  supabase: SupabaseClient,
+  input: { securityIds: string[]; asOf: string },
+): Promise<{ securities: Map<string, TermRecord>; contracts: Map<string, TermRecord[]>; curves: Curve[] }> {
+  const securityIds = [...new Set(input.securityIds.filter(Boolean))];
+  const [contractLinks, curveRows] = await Promise.all([
+    securityIds.length ? childLinks(supabase, 'SECURITY_CONTRACT', securityIds, input.asOf) : Promise.resolve([]),
+    loadEntitiesOfDomain(supabase, 'FORWARD_CURVE').then((rows) => rows.map((row) => ({ id: row.id, name: row.entity_name || '' }))),
+  ]);
+  const rateLinks = curveRows.length ? await childLinks(supabase, 'CURVE_FORWARD_RATE', curveRows.map((row) => row.id), input.asOf) : [];
+  const [contractRows, rateRows] = await Promise.all([
+    recordsOf(supabase, contractLinks.map((link) => link.child)),
+    recordsOf(supabase, rateLinks.map((link) => link.child)),
+  ]);
+  const ids = await attributeIds(supabase, [...TERM_ATTRIBUTES.INTEREST_CONTRACT, ...TERM_ATTRIBUTES.SECURITY, ...CURVE_ATTRIBUTES, ...RATE_ATTRIBUTES]);
+  const [securityAttrs, contractAttrs, curveAttrs, rateAttrs] = await Promise.all([
+    attributesOf(supabase, securityIds, ids, TERM_ATTRIBUTES.SECURITY, input.asOf),
+    attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf),
+    attributesOf(supabase, curveRows.map((row) => row.id), ids, CURVE_ATTRIBUTES, input.asOf),
+    attributesOf(supabase, rateRows.map((row) => row.id), ids, RATE_ATTRIBUTES, input.asOf),
+  ]);
+  const securities = new Map<string, TermRecord>();
+  for (const id of securityIds) {
+    const attributes = securityAttrs.get(id) || {};
+    // A security with no terms of its own adds nothing; the position's coupon is read instead.
+    if (Object.values(attributes).some((value) => value != null && value !== '')) securities.set(id, { id, name: null, attributes });
+  }
+  const contracts = new Map<string, TermRecord[]>();
+  for (const row of contractRows) {
+    const parent = contractLinks.find((link) => link.child === row.id)?.parent;
+    if (!parent) continue;
+    contracts.set(parent, [...(contracts.get(parent) || []), { id: row.id, name: row.name, attributes: contractAttrs.get(row.id) || {} }]);
+  }
+  const curves = curvesFrom(
+    curveRows.map((row) => ({ id: row.id, name: row.name, attributes: curveAttrs.get(row.id) || {} })),
+    rateRows.map((row) => ({ id: row.id, name: row.name, attributes: rateAttrs.get(row.id) || {}, parentId: rateLinks.find((link) => link.child === row.id)?.parent || null })),
+  );
+  return { securities, contracts, curves };
 }
 
 export async function loadDealCashflowRecords(

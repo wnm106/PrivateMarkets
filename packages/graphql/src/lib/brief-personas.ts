@@ -14,6 +14,10 @@
  *   3. the client's default (the same table, with no role)
  *   4. EXECUTIVE
  *
+ * These are the personas the platform ships. A client adds its own, replaces
+ * one, or hides one with rows in ops.brief_personas; brief-config.ts reads
+ * those over this set.
+ *
  * Kinds of record are named by domain code, the platform's entity types. No
  * client, rule or record is named here.
  */
@@ -32,7 +36,8 @@ export interface BriefTheme {
 }
 
 export interface BriefPersona {
-  code: BriefPersonaCode;
+  /** A shipped code (BriefPersonaCode) or one a client added (brief-config.ts). */
+  code: string;
   name: string;
   /** Who it is for, in a phrase. */
   audience: string;

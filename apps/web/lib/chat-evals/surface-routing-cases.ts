@@ -37,6 +37,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Financials tab: reported quarters, then the borrower's forecast plans after the last one reported.
+    name: 'deal financials',
+    question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
+    recordName: 'Project Cormorant',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     name: 'ocio',
     question: 'Is the Commonwealth Teachers’ Retirement program on track against its mandate targets and deployment pace?',
     recordName: 'Commonwealth Teachers\' Retirement',
@@ -58,6 +66,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     // A standalone surface: a fund with a report template set up is covered, listed under alsoOn.
+    surfaceName: 'Reports',
+  },
+  {
+    // The Design tab: the template's blocks, charts, queries and theme, from the same tab builder.
+    name: 'report design',
+    question: 'How is the report to investors for Halyard Senior Credit Fund II laid out: which charts and tables does it have, and what font does it use?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
     surfaceName: 'Reports',
   },
   {

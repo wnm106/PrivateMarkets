@@ -445,7 +445,7 @@ export async function selectImportTable(id: string, clientId: string, tableId: s
   const tables = (Array.isArray(existing.data.tables) ? existing.data.tables : []) as StoredImportTable[];
   const chosen = tables.find((table) => table.id === tableId);
   if (!chosen) throw new Error('That table is not in this file.');
-  const upload: UploadTable = { headers: chosen.headers, rows: chosen.rows, hints: [], kind: null, context: { fileName: existing.data.file_name, note: existing.data.intake_note } };
+  const upload: UploadTable = { headers: chosen.headers, rows: chosen.rows, hints: chosen.hints || [], kind: null, context: { fileName: existing.data.file_name, note: existing.data.intake_note } };
   const planned = await runAsFeedClient({ clientId, activity: 'feed.import', metadata: { fileName: existing.data.file_name } }, () =>
     planColumns(client, clientId, upload),
   );
@@ -834,6 +834,8 @@ interface StoredImportTable {
   /** Where each value sits in the original document. Same shape as rows by headers. */
   locations?: (CellLocation | null)[][];
   pages?: PageSize[];
+  /** Where each column goes, when the table was built by a reader that knows (financial-package.ts). */
+  hints?: ColumnHint[];
 }
 
 interface UploadTable {
@@ -902,7 +904,7 @@ function activeStoredTable(row: { tables?: unknown; table_id?: string | null }):
 
 /** A document read by an outside reader is not read again. Its stored tables are used. */
 function storedUpload(row: { intake_method?: string | null; tables?: unknown; table_id?: string | null }): UploadTable | null {
-  if (!row.intake_method || !['llamaparse', 'azure_layout', 'agent', 'financial_report'].includes(row.intake_method)) return null;
+  if (!row.intake_method || !['llamaparse', 'azure_layout', 'agent', 'financial_report', 'page_tables'].includes(row.intake_method)) return null;
   const tables = (Array.isArray(row.tables) ? row.tables : []) as StoredImportTable[];
   if (tables.length === 0) return null;
   return uploadFromTables(

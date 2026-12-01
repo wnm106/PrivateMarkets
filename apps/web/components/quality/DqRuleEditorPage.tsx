@@ -110,7 +110,7 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
 
   // The top bar carries the trail; the page has no second one.
   useSurfaceNav([
-    { label: 'Master Data', href: '/' },
+    { label: 'Home', href: '/' },
     ...(basePath.startsWith('/admin') ? [{ label: 'Admin' }] : [{ label: 'Data Quality', href: '/quality' }]),
     { label: 'DQ Rules', href: LIST_HREF },
     { label: creating ? 'New rule' : rule?.ruleName || ruleCode || 'Rule' },

@@ -1,12 +1,13 @@
 'use client';
 
 /**
- * One report template for one record: Preview, Data, Checks and Runs. The page is
- * laid out on the server and drawn here as it prints. Every figure answers
- * right-click. A designer clicks a figure to edit its formula, previews the change,
- * saves it as a draft and publishes it.
+ * One report template for one record: Design, Preview, Data, Checks and Runs. The page
+ * is laid out on the server and drawn here as it prints. Every figure answers
+ * right-click. Design is the visual designer (ReportDesigner); in Preview a designer
+ * clicks a figure to edit its formula. Changes are previewed at once, saved as a draft
+ * and published.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
@@ -27,10 +28,12 @@ import {
   type ReportTemplateRow,
 } from '@/lib/report-builder';
 import { ReportCanvas } from './ReportCanvas';
+import { ReportDesigner } from './ReportDesigner';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
 
-export type ReportTab = 'preview' | 'data' | 'checks' | 'runs';
+export type ReportTab = 'design' | 'preview' | 'data' | 'checks' | 'runs';
 export const REPORT_TABS: Array<{ key: ReportTab; label: string }> = [
+  { key: 'design', label: 'Design' },
   { key: 'preview', label: 'Preview' },
   { key: 'data', label: 'Data' },
   { key: 'checks', label: 'Checks' },
@@ -63,6 +66,8 @@ export function ReportWorkspace({
   onTab,
   onTemplateChanged,
   publish = true,
+  band: bandProp,
+  onBand,
 }: {
   template: ReportTemplateRow;
   entityId: string | null;
@@ -71,6 +76,9 @@ export function ReportWorkspace({
   onTemplateChanged: (template: ReportTemplateRow) => void;
   /** Publish the tabs to the assistant (off when embedded in another page that publishes its own). */
   publish?: boolean;
+  /** The Design tab's selected band or setting, when the page keeps it in the URL. */
+  band?: string | null;
+  onBand?: (band: string | null) => void;
 }) {
   const asOfDate = useTemporalStore((s) => s.asOfDate);
   const knowledgeDate = useTemporalStore((s) => s.knowledgeDate);
@@ -85,7 +93,17 @@ export function ReportWorkspace({
   const [formula, setFormula] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  /** The Design tab's zoom; 0 fits the page to the width the designer leaves it. */
+  const [designZoom, setDesignZoom] = useState(0);
   const [jsonDraft, setJsonDraft] = useState<string | null>(null);
+  const [bandLocal, setBandLocal] = useState<string | null>(null);
+  const band = onBand ? bandProp ?? null : bandLocal;
+  const setBand = onBand ?? setBandLocal;
+  // Undo and redo for the designer: earlier definitions, and those undone.
+  const [undo, setUndo] = useState<ReportDefinition[]>([]);
+  const [redo, setRedo] = useState<ReportDefinition[]>([]);
+  const lastKey = useRef<{ key: string; at: number } | null>(null);
+  const relayout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const shown: ReportDefinition = working ?? (using === 'draft' && template.draft ? template.draft : template.definition);
   const { openDerived } = useAttributeInspect();
@@ -132,13 +150,63 @@ export function ReportWorkspace({
   useEffect(() => {
     setWorking(null);
     setSelected(null);
+    setUndo([]);
+    setRedo([]);
     void load(null);
   }, [load]);
+  useEffect(() => () => {
+    if (relayout.current) clearTimeout(relayout.current);
+  }, []);
+
+  /** Lay the page out again shortly after the last change, so typing does not send a request per key. */
+  const scheduleLoad = (next: ReportDefinition) => {
+    if (relayout.current) clearTimeout(relayout.current);
+    relayout.current = setTimeout(() => void load(next), 450);
+  };
+  /** A designer's change. Quick edits of one input (same key within two seconds) are one undo step. */
+  const edit = (next: ReportDefinition, key?: string) => {
+    const now = Date.now();
+    const same = key && lastKey.current?.key === key && now - lastKey.current.at < 2000;
+    if (!same) setUndo((u) => [...u.slice(-49), shown]);
+    lastKey.current = key ? { key, at: now } : null;
+    setRedo([]);
+    setWorking(next);
+    setNote(null);
+    scheduleLoad(next);
+  };
+  const stepBack = () => {
+    const prev = undo[undo.length - 1];
+    if (!prev) return;
+    setUndo(undo.slice(0, -1));
+    setRedo((r) => [...r, shown]);
+    lastKey.current = null;
+    setWorking(prev);
+    scheduleLoad(prev);
+  };
+  const stepForward = () => {
+    const next = redo[redo.length - 1];
+    if (!next) return;
+    setRedo(redo.slice(0, -1));
+    setUndo((u) => [...u, shown]);
+    lastKey.current = null;
+    setWorking(next);
+    scheduleLoad(next);
+  };
+  /** The expression builder's "Try it": the formula worked out for this record against the definition being edited. */
+  const probe = async (formula: string, from?: string, format?: string) => {
+    if (!entityId) return null;
+    try {
+      const p = await fetchPreview({ templateId: template.id, entityId, asOfDate, knowledgeDate, use: 'edit', definition: shown, probes: [{ formula, from, format }] });
+      return p.probes?.[0] ?? null;
+    } catch (e) {
+      return { formula, from, value: null, display: null, error: (e as Error).message, rows: 0 };
+    }
+  };
   useEffect(() => {
     void loadRuns();
   }, [loadRuns]);
 
-  const story = useMemo(() => (preview ? reportTabs(preview as any, runs) : reportTabs(null, runs)), [preview, runs]);
+  const story = useMemo(() => reportTabs(preview ? (preview as any) : null, runs, shown), [preview, runs, shown]);
   usePublishTabs(publish ? story : {});
 
   const canDesign = template.canDesign;
@@ -153,6 +221,8 @@ export function ReportWorkspace({
   const previewChange = async () => {
     if (!selected?.origin) return;
     const next = withPointer(shown, selected.origin, formula);
+    setUndo((u) => [...u.slice(-49), shown]);
+    setRedo([]);
     setWorking(next);
     await load(next);
   };
@@ -184,6 +254,8 @@ export function ReportWorkspace({
   const discard = async () => {
     setWorking(null);
     setSelected(null);
+    setUndo([]);
+    setRedo([]);
     if (template.draft) await mutate(DISCARD_DRAFT_MUTATION, { templateId: template.id }, 'Draft discarded.');
     // Show the published version again, even when nothing else changed to trigger a reload.
     if (using === 'published') await load(null);
@@ -196,7 +268,11 @@ export function ReportWorkspace({
     setNote(null);
     try {
       const r = await startRun({ templateId: template.id, entityId, asOfDate, knowledgeDate });
-      setNote(r.status === 'COMPLETED' ? `Run kept: ${r.pageCount} pages, ${r.figureCount} figures.` : `The run was kept, but its file was not: ${r.error}`);
+      setNote(
+        r.status === 'COMPLETED'
+          ? `Run kept: ${r.pageCount} ${template.canvas === 'deck' ? 'slides' : 'pages'}, ${r.figureCount} figures, as ${r.formats.map((f) => (f === 'pptx' ? 'PowerPoint' : f === 'xlsx' ? 'Excel' : 'PDF')).join(' and ')}.${r.error ? ` ${r.error}` : ''}`
+          : `The run was kept, but its file was not: ${r.error}`,
+      );
       await loadRuns();
     } catch (e) {
       setNote((e as Error).message);
@@ -205,8 +281,8 @@ export function ReportWorkspace({
     }
   };
 
-  const download = async (runId: string) => {
-    const r = await graphqlQuery<{ reportRunFileUrl: string | null }>(REPORT_FILE_QUERY, { runId }, 'network-only');
+  const download = async (runId: string, format = 'pdf') => {
+    const r = await graphqlQuery<{ reportRunFileUrl: string | null }>(REPORT_FILE_QUERY, { runId, format }, 'network-only');
     if (r.data?.reportRunFileUrl) window.open(r.data.reportRunFileUrl, '_blank', 'noopener');
     else setNote('The file for this run is not available.');
   };
@@ -232,10 +308,12 @@ export function ReportWorkspace({
             </label>
           )}
           {working && <span className="rpt-badge">Unsaved change</span>}
-          {tab === 'preview' && (
+          {(tab === 'preview' || tab === 'design') && (
             <label>
               Zoom
-              <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))}>
+              <select value={tab === 'design' ? designZoom : zoom} onChange={(e) => (tab === 'design' ? setDesignZoom : setZoom)(Number(e.target.value))}>
+                {tab === 'design' && <option value={0}>Fit to width</option>}
+                <option value={0.6}>60%</option>
                 <option value={0.75}>75%</option>
                 <option value={1}>100%</option>
                 <option value={1.25}>125%</option>
@@ -261,6 +339,24 @@ export function ReportWorkspace({
           <ul>{preview.invalid.slice(0, 12).map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
       ) : null}
+
+      {tab === 'design' && (
+        <ReportDesigner
+          definition={shown}
+          preview={preview}
+          loading={loading}
+          readOnly={!canDesign}
+          selection={band}
+          onSelect={setBand}
+          onChange={edit}
+          onUndo={stepBack}
+          onRedo={stepForward}
+          canUndo={undo.length > 0}
+          canRedo={redo.length > 0}
+          probe={probe}
+          zoom={designZoom}
+        />
+      )}
 
       {tab === 'preview' && (
         <>
@@ -324,6 +420,8 @@ export function ReportWorkspace({
                   onClick={async () => {
                     try {
                       const next = JSON.parse(jsonDraft ?? JSON.stringify(shown));
+                      setUndo((u) => [...u.slice(-49), shown]);
+                      setRedo([]);
                       setWorking(next);
                       setJsonDraft(null);
                       await load(next);
@@ -378,7 +476,7 @@ export function ReportWorkspace({
       {tab === 'runs' && (
         <div className="rpt-panel">
           <div className="rpt-formula-actions">
-            <button className="btn btn-primary" onClick={run} disabled={running}>{running ? 'Running…' : 'Run and keep the PDF'}</button>
+            <button className="btn btn-primary" onClick={run} disabled={running}>{running ? 'Running…' : template.canvas === 'deck' ? 'Run and keep the PowerPoint and PDF' : template.canvas === 'workbook' ? 'Run and keep the Excel and PDF' : 'Run and keep the PDF'}</button>
             <span className="rpt-quiet">Runs the published version (v{template.version}) as of {asOfDate}.</span>
           </div>
           {runs === null ? (
@@ -401,7 +499,15 @@ export function ReportWorkspace({
                     <td className="num" {...counted('Figures', String(r.figureCount ?? ''), 'The figures this run printed and kept in its figure ledger, each with the record it was read from or the formula it was worked out from.')}>{r.figureCount ?? ''}</td>
                     <td className={checkTone(r.checks)}>{checkSummary(r.checks)}</td>
                     <td className="num">v{r.templateVersion}</td>
-                    <td>{r.hasFile ? <button className="rpt-link" onClick={() => download(r.id)}>PDF</button> : r.errorMessage ?? ''}</td>
+                    <td>
+                      {r.hasFile
+                        ? (r.formats?.length ? r.formats : ['pdf']).map((f) => (
+                            <button key={f} className="rpt-link rpt-file" onClick={() => download(r.id, f)}>
+                              {f === 'pptx' ? 'PowerPoint' : f === 'xlsx' ? 'Excel' : 'PDF'}
+                            </button>
+                          ))
+                        : r.errorMessage ?? ''}
+                    </td>
                   </tr>
                 ))}
               </tbody>

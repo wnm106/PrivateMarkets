@@ -39,6 +39,12 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 
 **Pick a thing in a tree, pick a view of it in tabs.** Items that nest, or more than about eight peers, are chosen from a tree beside the panel; one item's facets are tabs; a panel shows one subject, with no more than four headed sections. New content goes where `docs/NAVIGATION.md` says, never appended at the bottom or nested under an unrelated heading. Keep the open tab and the selected item in the URL with `host.useQueryParam`.
 
+**Sections stand apart.** A reader finds a section by its heading without reading the text around it.
+
+- Where a panel stacks headed sections, each heading is highlighted: on a tinted band or at the top of its own boxed block, with an accent edge, and bolder than the text under it.
+- A heading in body weight and colour, or only a hairline or a gap between sections, does not pass.
+- In a side panel, write each section as `<section><h4>…</h4>…</section>`, a direct child of `.da-panel` with the heading first. The kit draws the band; do not restyle it. A panel of your own does the same in its `x-` styles.
+
 **Fetch only what the tab shows.** A tab asks the server for the records it shows and no others.
 
 - Filter in the query, not in the browser. Link to the open record with `hasChild` or `hasParent` on `entities` (`entityId` or `entityIds`, plus the `relationshipCode`), and follow links a level at a time: a borrower's statements, then those statements' structures, then their tranches. Never fetch `pagination: { first: 800 }` of an entity type and `.filter()` it on `childRelationships`.

@@ -23,7 +23,7 @@ function plan(overrides: Partial<NavReportPlan> = {}): NavReportPlan {
 }
 
 const clean = {
-  statement: { dryRun: true, rowCount: 2, records: [{ domainCode: 'NAV_STATEMENT', distinct: 1, created: 1, matched: 0, failed: 0, errors: [] }], values: { created: 80, updated: 0, unchanged: 0 }, links: { created: 1, matched: 0, failed: 0 }, resolutions: 0, rejectCount: 0, storedAsTyped: 0, typedExamples: [] as string[], rejects: [], warnings: [], errors: [] },
+  statement: { dryRun: true, rowCount: 2, records: [{ domainCode: 'NAV_STATEMENT', distinct: 1, created: 1, matched: 0, failed: 0, errors: [] }], values: { created: 80, updated: 0, unchanged: 0 }, links: { created: 1, matched: 0, failed: 0 }, resolutions: 0, rejectCount: 0, storedAsTyped: 0, typedExamples: [] as string[], rejects: [], warnings: [], errors: [], suggestions: [], matched: [], closeRecords: 0 },
   positions: null,
 };
 

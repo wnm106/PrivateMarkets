@@ -245,8 +245,6 @@ export const OCIO_CSS = `
 .ocio .x-att.pending { border-color: var(--amber); color: var(--amber); }
 .ocio .x-att.fail { border-color: var(--red); color: var(--red); }
 .ocio .x-att.missing { color: var(--ink-3); }
-.ocio .x-picker { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.ocio .x-picker .pipe-search { min-width: 280px; }
 .ocio .x-alloc tr.sub { cursor: pointer; }
 .ocio .x-alloc { min-width: 0; }
 .ocio .x-alloc thead th { white-space: normal; }
@@ -263,7 +261,6 @@ export const OCIO_CSS = `
 .ocio .x-attest td { vertical-align: middle; }
 .ocio .x-attest .x-att { width: 132px; }
 .ocio .x-check { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
-.ocio .x-agree td:first-child { white-space: nowrap; }
 
 @media (max-width: 1100px) {
   .ocio .x-shell, .ocio .x-work, .ocio .x-work.x-noside { grid-template-columns: minmax(0, 1fr); }

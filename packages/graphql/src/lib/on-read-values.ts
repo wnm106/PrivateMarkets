@@ -79,17 +79,15 @@ export async function loadOnReadValues(
   });
 }
 
-function manualWinner(row: OnReadLineage): boolean {
-  const winner = row.competingValues?.[0];
-  return String(winner?.source || '').toUpperCase() === 'MANUAL' && winner?.value != null && String(winner.value) !== '';
-}
-
-/** A manual entry stays. Every other open value yields to the calculation. */
+/**
+ * A calculation that works out wins: every stored value, a manual entry or a figure a file reported,
+ * stays in the lineage under it for comparison. Where the calculation has no result (reads leaves it
+ * out), the stored value is the winner as it was.
+ */
 export function mergeOnReadLineage<T extends OnReadLineage>(rows: T[], reads: OnReadValue[], asOf: string): T[] {
   const byCode = new Map(rows.map((row) => [row.attributeCode, row]));
   for (const read of reads) {
     const existing = byCode.get(read.attributeCode);
-    if (existing && manualWinner(existing)) continue;
     const calculated = {
       source: 'CALCULATED',
       sourceName: 'Calculated',
@@ -122,20 +120,17 @@ export function mergeOnReadLineage<T extends OnReadLineage>(rows: T[], reads: On
   return [...byCode.values()];
 }
 
-/** Fill the record's blank attributes from its on-read values (loadOnReadValues). */
-export function fillBlankOnReadAttributes(
+/**
+ * Put the record's on-read values (loadOnReadValues) in its attributes. A calculation that works out
+ * wins over a stored value of the same field; one with no result is not in reads, so the stored value
+ * stays.
+ */
+export function applyOnReadAttributes(
   entity: { id: string; attributes?: Record<string, unknown> },
   reads: OnReadValue[],
 ): void {
   if (!reads.length) return;
   const attributes = entity.attributes || {};
-  for (const read of reads) {
-    const current = attributes[read.attributeCode];
-    const value = current && typeof current === 'object' && 'value' in (current as Record<string, unknown>)
-      ? (current as { value?: unknown }).value
-      : current;
-    if (value !== null && value !== undefined && String(value) !== '') continue;
-    attributes[read.attributeCode] = { value: read.valueText, source_code: 'CALCULATED' };
-  }
+  for (const read of reads) attributes[read.attributeCode] = { value: read.valueText, source_code: 'CALCULATED' };
   entity.attributes = attributes;
 }

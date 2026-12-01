@@ -180,6 +180,28 @@ describe('finding headings', () => {
   });
 });
 
+describe('headings a type is known to have', () => {
+  const pages = [
+    'Contents\n1. NAV summary and bridge\n2. Capital account summary',
+    'Halyard Senior Credit Fund II\nNAV Summary and Bridge\nNet assets, beginning of period 287,200,000',
+    'Capital Account Summary\nBeginning Capital Contributions Ending Capital\nAshford Endowment 23,933,333',
+    'Capital account summary (continued)\nBrandt Holdings 19,146,667',
+  ];
+
+  it('reads a page title the template names as a heading, though it is not numbered or bold', () => {
+    const outline = buildOutline(readPdfPages(pages, { headings: ['NAV summary and bridge', 'Capital account summary'] }));
+    expect(outline.sections.map((section) => section.heading)).toEqual(['NAV Summary and Bridge', 'Capital Account Summary', 'Capital account summary (continued)']);
+  });
+
+  it('leaves the contents entries and every other line as they were', () => {
+    const plain = readPdfPages(pages);
+    expect(buildOutline(plain).sections).toHaveLength(0);
+    const known = readPdfPages(pages, { headings: ['NAV summary and bridge'] });
+    expect(known.body).toContain('1. NAV summary and bridge');
+    expect(known.blocks.filter((block) => block.headingLevel === 1).map((block) => block.text)).toEqual(['NAV Summary and Bridge']);
+  });
+});
+
 describe('cutting chunks', () => {
   const document = readHtml(AGREEMENT);
   const outline = buildOutline(document);

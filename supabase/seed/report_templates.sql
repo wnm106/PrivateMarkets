@@ -2,6 +2,762 @@
 -- packages/graphql/src/lib/report-engine/templates/*.json by template-seed.ts; do not edit by hand.
 -- A template already in the database is left as it is, so a designer's changes survive a re-seed.
 
+-- FUND_BACKING_BOOK: Fund backing book
+INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
+SELECT NULL, 'FUND_BACKING_BOOK', 'Fund backing book', 'The figures behind a fund''s quarterly report as an Excel workbook: a summary, the statements, holdings by industry with subtotals, commitments, partners'' capital and capital activity. Totals are live Excel formulas over the rows.', 'FUND', ARRAY[]::TEXT[], 'workbook', $definition${
+  "code": "FUND_BACKING_BOOK",
+  "name": "Fund backing book",
+  "description": "The figures behind a fund's quarterly report as an Excel workbook: a summary, the statements, holdings by industry with subtotals, commitments, partners' capital and capital activity. Totals are live Excel formulas over the rows.",
+  "domainCode": "FUND",
+  "canvas": "workbook",
+  "theme": {
+    "family": "Carlito"
+  },
+  "page": {
+    "width": 792,
+    "height": 612,
+    "margin": {
+      "top": 36,
+      "right": 36,
+      "bottom": 36,
+      "left": 36
+    }
+  },
+  "footer": {
+    "left": "Fund backing book · {{ SUBJECT_NAME }} · As of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}"
+  },
+  "queries": [
+    {
+      "key": "fund",
+      "start": "CONTEXT",
+      "includeAnchor": true,
+      "path": [],
+      "select": [
+        "entity_code",
+        "entity_name",
+        "NAV",
+        "FUND_NET_IRR",
+        "FUND_TOTAL_COMMITMENTS"
+      ]
+    },
+    {
+      "key": "statement",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "STATEMENT_FUND",
+          "domainCode": "NAV_STATEMENT"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "STATEMENT_PERIOD_END",
+          "dir": "desc"
+        }
+      ],
+      "limit": 1,
+      "select": [
+        "STATEMENT_PERIOD_END",
+        "NAV_BS_INVESTMENTS",
+        "NAV_BS_CASH",
+        "NAV_BS_RECEIVABLE",
+        "NAV_BS_TOTAL_ASSETS",
+        "NAV_BS_FACILITY",
+        "NAV_BS_ACCRUED_FEE",
+        "NAV_BS_ACCRUED_EXPENSES",
+        "NAV_BS_TOTAL_LIABILITIES",
+        "NAV_BS_NET_ASSETS",
+        "NAV_OP_CASH_INTEREST",
+        "NAV_OP_PIK",
+        "NAV_OP_FEE_INCOME",
+        "NAV_OP_TOTAL_INCOME",
+        "NAV_OP_MGMT_FEE",
+        "NAV_OP_FACILITY_INTEREST",
+        "NAV_OP_PROFESSIONAL",
+        "NAV_OP_OTHER",
+        "NAV_OP_TOTAL_EXPENSES",
+        "NAV_OP_NET_INVESTMENT_INCOME",
+        "NAV_OP_REALIZED",
+        "NAV_OP_UNREALIZED",
+        "NAV_OP_NET_INCREASE",
+        "NAV_CH_BEGINNING",
+        "NAV_CH_CONTRIBUTIONS",
+        "NAV_CH_DISTRIBUTIONS",
+        "NAV_CH_NET_INVESTMENT_INCOME",
+        "NAV_CH_REALIZED",
+        "NAV_CH_UNREALIZED",
+        "NAV_CH_ENDING"
+      ]
+    },
+    {
+      "key": "commitments",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "COMMITMENT_FUND",
+          "domainCode": "INVESTOR_COMMITMENT"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "inv",
+          "direction": "DOWN",
+          "relationshipCode": "COMMITMENT_INVESTOR",
+          "domainCode": "INVESTOR",
+          "label": "Investor"
+        }
+      ],
+      "select": [
+        "inv.entity_id",
+        "inv.entity_name",
+        "inv.INVESTOR_TYPE",
+        "COMMITMENT_AMOUNT",
+        "COMMITMENT_DATE",
+        "COMMITMENT_STATUS"
+      ],
+      "orderBy": [
+        {
+          "field": "COMMITMENT_AMOUNT",
+          "dir": "desc"
+        }
+      ]
+    },
+    {
+      "key": "capitalAccounts",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "CAPACCT_FUND",
+          "domainCode": "CAPITAL_ACCOUNT"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "inv",
+          "direction": "DOWN",
+          "relationshipCode": "CAPACCT_INVESTOR",
+          "domainCode": "INVESTOR",
+          "label": "Investor"
+        }
+      ],
+      "select": [
+        "inv.entity_id",
+        "inv.entity_name",
+        "CAPACCT_PERIOD_END",
+        "CAPACCT_COMMITMENT",
+        "CAPACCT_OPENING",
+        "CAPACCT_CONTRIBUTIONS",
+        "CAPACCT_DISTRIBUTIONS",
+        "CAPACCT_PNL",
+        "CAPACCT_MGMT_FEE",
+        "CAPACCT_CLOSING",
+        "CAPACCT_UNFUNDED",
+        "CAPACCT_OWNERSHIP_PCT"
+      ],
+      "orderBy": [
+        {
+          "field": "CAPACCT_PERIOD_END",
+          "dir": "desc"
+        }
+      ]
+    },
+    {
+      "key": "activity",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "ACTIVITY_FUND",
+          "domainCode": "CAPITAL_ACTIVITY"
+        }
+      ],
+      "select": [
+        "ACTIVITY_KIND",
+        "ACTIVITY_DATE",
+        "ACTIVITY_AMOUNT",
+        "ACTIVITY_STATUS",
+        "ACTIVITY_NOTICE"
+      ],
+      "orderBy": [
+        {
+          "field": "ACTIVITY_DATE",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "holdings",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "POSITION_FUND",
+          "domainCode": "POSITION"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "sec",
+          "direction": "DOWN",
+          "relationshipCode": "POSITION_SECURITY",
+          "domainCode": "SECURITY",
+          "label": "Security"
+        },
+        {
+          "alias": "iss",
+          "from": "sec",
+          "direction": "DOWN",
+          "relationshipCode": "SECURITY_ISSUER",
+          "domainCode": "ISSUER",
+          "label": "Issuer"
+        }
+      ],
+      "select": [
+        "entity_name",
+        "MARKET_VALUE",
+        "iss.entity_id",
+        "iss.entity_name",
+        "iss.SECTOR",
+        "iss.MOODYS_INDUSTRY_CODE",
+        "sec.entity_id",
+        "sec.LIEN_PRIORITY"
+      ],
+      "orderBy": [
+        {
+          "field": "MARKET_VALUE",
+          "dir": "desc"
+        }
+      ]
+    }
+  ],
+  "names": [
+    {
+      "name": "PERIOD_END",
+      "label": "Statement period",
+      "formula": "COALESCE(statement.STATEMENT_PERIOD_END, AS_OF)",
+      "format": "date"
+    },
+    {
+      "name": "NET_ASSETS",
+      "label": "Net assets",
+      "formula": "COALESCE(statement.NAV_BS_NET_ASSETS, fund.NAV)",
+      "format": "usd_m"
+    },
+    {
+      "name": "COMMITTED",
+      "label": "Total commitments",
+      "formula": "SUM(commitments.COMMITMENT_AMOUNT)",
+      "format": "usd_m"
+    },
+    {
+      "name": "HOLDINGS",
+      "label": "Investments at fair value",
+      "formula": "SUM(holdings.MARKET_VALUE)",
+      "format": "usd_m"
+    },
+    {
+      "name": "LATEST_ACCOUNTS",
+      "label": "Latest capital account period",
+      "formula": "MAX(capitalAccounts.CAPACCT_PERIOD_END)",
+      "format": "quarter"
+    },
+    {
+      "name": "HAS_STATEMENT",
+      "label": "A NAV statement is on file",
+      "formula": "NOT(ISBLANK(statement.STATEMENT_PERIOD_END))"
+    }
+  ],
+  "checks": [
+    {
+      "key": "changes",
+      "label": "beginning net assets plus each movement equals ending net assets",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_CH_BEGINNING + statement.NAV_CH_CONTRIBUTIONS + statement.NAV_CH_DISTRIBUTIONS + statement.NAV_CH_NET_INVESTMENT_INCOME + statement.NAV_CH_REALIZED + statement.NAV_CH_UNREALIZED - statement.NAV_CH_ENDING"
+    },
+    {
+      "key": "operations",
+      "label": "total investment income less total expenses equals net investment income",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_OP_TOTAL_INCOME - statement.NAV_OP_TOTAL_EXPENSES - statement.NAV_OP_NET_INVESTMENT_INCOME"
+    },
+    {
+      "key": "balance",
+      "label": "total assets less total liabilities equals net assets",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_BS_TOTAL_ASSETS - statement.NAV_BS_TOTAL_LIABILITIES - statement.NAV_BS_NET_ASSETS"
+    }
+  ],
+  "body": [
+    {
+      "kind": "sheet",
+      "name": "Summary",
+      "tabColor": "1B3A4B",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "{{ SUBJECT_NAME }}",
+          "level": 1
+        },
+        {
+          "kind": "paragraph",
+          "text": "Backing book as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}. Every figure is read from Tapestry at those dates; totals on each sheet are Excel formulas over the rows above them.",
+          "tone": "muted"
+        },
+        {
+          "kind": "kpis",
+          "items": [
+            {
+              "label": "Net assets",
+              "value": "NET_ASSETS",
+              "format": "usd"
+            },
+            {
+              "label": "Holdings at fair value",
+              "value": "HOLDINGS",
+              "format": "usd"
+            },
+            {
+              "label": "Commitments",
+              "value": "COMMITTED",
+              "format": "usd"
+            },
+            {
+              "label": "Positions",
+              "value": "COUNT(holdings)",
+              "format": "int"
+            }
+          ]
+        },
+        {
+          "kind": "check",
+          "key": "balance"
+        },
+        {
+          "kind": "check",
+          "key": "operations"
+        },
+        {
+          "kind": "check",
+          "key": "changes"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Statements",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Statements, {{ PERIOD_END | quarter }}",
+          "level": 1
+        },
+        {
+          "kind": "lines",
+          "caption": "Statement of assets and liabilities",
+          "columnHeader": "{{ PERIOD_END | date }}",
+          "empty": "No NAV statement is on file.",
+          "lines": [
+            {
+              "label": "Investments at fair value",
+              "value": "statement.NAV_BS_INVESTMENTS",
+              "format": "usd"
+            },
+            {
+              "label": "Cash and equivalents",
+              "value": "statement.NAV_BS_CASH",
+              "format": "usd"
+            },
+            {
+              "label": "Interest receivable",
+              "value": "statement.NAV_BS_RECEIVABLE",
+              "format": "usd"
+            },
+            {
+              "label": "Total assets",
+              "value": "statement.NAV_BS_TOTAL_ASSETS",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Credit facility",
+              "value": "statement.NAV_BS_FACILITY",
+              "format": "usd"
+            },
+            {
+              "label": "Accrued management fee",
+              "value": "statement.NAV_BS_ACCRUED_FEE",
+              "format": "usd"
+            },
+            {
+              "label": "Accrued expenses",
+              "value": "statement.NAV_BS_ACCRUED_EXPENSES",
+              "format": "usd"
+            },
+            {
+              "label": "Total liabilities",
+              "value": "statement.NAV_BS_TOTAL_LIABILITIES",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net assets",
+              "value": "statement.NAV_BS_NET_ASSETS",
+              "format": "usd",
+              "kind": "total"
+            }
+          ]
+        },
+        {
+          "kind": "lines",
+          "caption": "Statement of operations",
+          "columnHeader": "{{ PERIOD_END | quarter }}",
+          "empty": "No NAV statement is on file.",
+          "lines": [
+            {
+              "label": "Cash interest",
+              "value": "statement.NAV_OP_CASH_INTEREST",
+              "format": "usd"
+            },
+            {
+              "label": "PIK interest",
+              "value": "statement.NAV_OP_PIK",
+              "format": "usd"
+            },
+            {
+              "label": "Fee and other income",
+              "value": "statement.NAV_OP_FEE_INCOME",
+              "format": "usd"
+            },
+            {
+              "label": "Total investment income",
+              "value": "statement.NAV_OP_TOTAL_INCOME",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Management fee",
+              "value": "statement.NAV_OP_MGMT_FEE",
+              "format": "usd"
+            },
+            {
+              "label": "Facility interest",
+              "value": "statement.NAV_OP_FACILITY_INTEREST",
+              "format": "usd"
+            },
+            {
+              "label": "Professional fees",
+              "value": "statement.NAV_OP_PROFESSIONAL",
+              "format": "usd"
+            },
+            {
+              "label": "Other expenses",
+              "value": "statement.NAV_OP_OTHER",
+              "format": "usd"
+            },
+            {
+              "label": "Total expenses",
+              "value": "statement.NAV_OP_TOTAL_EXPENSES",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net investment income",
+              "value": "statement.NAV_OP_NET_INVESTMENT_INCOME",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net realized gain",
+              "value": "statement.NAV_OP_REALIZED",
+              "format": "usd"
+            },
+            {
+              "label": "Net change in unrealized",
+              "value": "statement.NAV_OP_UNREALIZED",
+              "format": "usd"
+            },
+            {
+              "label": "Net increase from operations",
+              "value": "statement.NAV_OP_NET_INCREASE",
+              "format": "usd",
+              "kind": "total"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Holdings",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Holdings by industry",
+          "from": "holdings",
+          "sort": [
+            {
+              "by": "MARKET_VALUE",
+              "dir": "desc"
+            }
+          ],
+          "groupBy": {
+            "value": "IF(ISBLANK(iss.MOODYS_INDUSTRY_CODE), COALESCE(iss.SECTOR, \"Unclassified\"), WORDS(iss.MOODYS_INDUSTRY_CODE))",
+            "sortBy": "SUM(MARKET_VALUE)",
+            "dir": "desc",
+            "subtotals": "always"
+          },
+          "columns": [
+            {
+              "header": "Issuer",
+              "width": 200,
+              "value": "iss.entity_name"
+            },
+            {
+              "header": "Position",
+              "width": 220,
+              "value": "entity_name"
+            },
+            {
+              "header": "Lien",
+              "width": 90,
+              "value": "sec.LIEN_PRIORITY",
+              "format": "words"
+            },
+            {
+              "header": "Fair value ($)",
+              "width": 100,
+              "align": "right",
+              "value": "MARKET_VALUE",
+              "format": "usd",
+              "total": "SUM(MARKET_VALUE)"
+            },
+            {
+              "header": "Share of holdings",
+              "width": 90,
+              "align": "right",
+              "value": "MARKET_VALUE / HOLDINGS",
+              "format": "ratio_pct:1"
+            }
+          ],
+          "total": {
+            "label": "Total holdings"
+          },
+          "empty": "No positions are held at this date."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Commitments",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Commitments by investor",
+          "from": "commitments",
+          "sort": [
+            {
+              "by": "COMMITMENT_AMOUNT",
+              "dir": "desc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Investor",
+              "width": 220,
+              "value": "inv.entity_name"
+            },
+            {
+              "header": "Type",
+              "width": 110,
+              "value": "inv.INVESTOR_TYPE",
+              "format": "words"
+            },
+            {
+              "header": "Committed on",
+              "width": 90,
+              "align": "right",
+              "value": "COMMITMENT_DATE",
+              "format": "date"
+            },
+            {
+              "header": "Commitment ($)",
+              "width": 110,
+              "align": "right",
+              "value": "COMMITMENT_AMOUNT",
+              "format": "usd",
+              "total": "SUM(COMMITMENT_AMOUNT)"
+            },
+            {
+              "header": "Status",
+              "width": 90,
+              "value": "COMMITMENT_STATUS",
+              "format": "words"
+            }
+          ],
+          "total": {
+            "label": "Total commitments"
+          },
+          "empty": "No commitments are recorded."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Partners' capital",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Partners' capital, {{ LATEST_ACCOUNTS | quarter }}",
+          "from": "capitalAccounts",
+          "where": "CAPACCT_PERIOD_END = LATEST_ACCOUNTS",
+          "columns": [
+            {
+              "header": "Investor",
+              "width": 200,
+              "value": "inv.entity_name"
+            },
+            {
+              "header": "Commitment",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_COMMITMENT",
+              "format": "usd",
+              "total": "SUM(CAPACCT_COMMITMENT)"
+            },
+            {
+              "header": "Opening",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_OPENING",
+              "format": "usd",
+              "total": "SUM(CAPACCT_OPENING)"
+            },
+            {
+              "header": "Paid in",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_CONTRIBUTIONS",
+              "format": "usd",
+              "total": "SUM(CAPACCT_CONTRIBUTIONS)"
+            },
+            {
+              "header": "Paid out",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_DISTRIBUTIONS",
+              "format": "usd",
+              "total": "SUM(CAPACCT_DISTRIBUTIONS)"
+            },
+            {
+              "header": "Income",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_PNL",
+              "format": "usd",
+              "total": "SUM(CAPACCT_PNL)"
+            },
+            {
+              "header": "Fees",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_MGMT_FEE",
+              "format": "usd",
+              "total": "SUM(CAPACCT_MGMT_FEE)"
+            },
+            {
+              "header": "Closing",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_CLOSING",
+              "format": "usd",
+              "total": "SUM(CAPACCT_CLOSING)"
+            },
+            {
+              "header": "Unfunded",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_UNFUNDED",
+              "format": "usd",
+              "total": "SUM(CAPACCT_UNFUNDED)"
+            },
+            {
+              "header": "Unfunded share",
+              "width": 80,
+              "align": "right",
+              "value": "CAPACCT_UNFUNDED / CAPACCT_COMMITMENT",
+              "format": "ratio_pct:1"
+            }
+          ],
+          "total": {
+            "label": "Total"
+          },
+          "empty": "No capital accounts are on file."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Activity",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Capital calls and distributions",
+          "from": "activity",
+          "columns": [
+            {
+              "header": "Date",
+              "width": 90,
+              "value": "ACTIVITY_DATE",
+              "format": "date"
+            },
+            {
+              "header": "Kind",
+              "width": 110,
+              "value": "ACTIVITY_KIND",
+              "format": "words"
+            },
+            {
+              "header": "Amount ($)",
+              "width": 110,
+              "align": "right",
+              "value": "ACTIVITY_AMOUNT",
+              "format": "usd",
+              "total": "SUM(ACTIVITY_AMOUNT)"
+            },
+            {
+              "header": "Status",
+              "width": 90,
+              "value": "ACTIVITY_STATUS",
+              "format": "words"
+            },
+            {
+              "header": "Notice",
+              "width": 220,
+              "value": "ACTIVITY_NOTICE"
+            }
+          ],
+          "total": {
+            "label": "Net"
+          },
+          "empty": "No capital calls or distributions are recorded."
+        }
+      ]
+    }
+  ]
+}$definition$::jsonb, 1
+WHERE NOT EXISTS (SELECT 1 FROM public.report_templates WHERE client_id IS NULL AND template_code = 'FUND_BACKING_BOOK');
+
+INSERT INTO public.report_template_versions (template_id, version, definition, note)
+SELECT t.id, 1, t.definition, 'Shipped template' FROM public.report_templates t
+WHERE t.client_id IS NULL AND t.template_code = 'FUND_BACKING_BOOK'
+  AND NOT EXISTS (SELECT 1 FROM public.report_template_versions v WHERE v.template_id = t.id AND v.version = 1);
+
 -- FUND_INVESTOR_REPORT: Report to investors
 INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
 SELECT NULL, 'FUND_INVESTOR_REPORT', 'Report to investors', 'Quarterly report to a fund''s investors: the quarter in brief, the NAV statements with their tie-outs, the portfolio, commitments, capital activity and partners'' capital.', 'FUND', ARRAY[]::TEXT[], 'document', $definition${
@@ -927,4 +1683,1038 @@ WHERE NOT EXISTS (SELECT 1 FROM public.report_templates WHERE client_id IS NULL 
 INSERT INTO public.report_template_versions (template_id, version, definition, note)
 SELECT t.id, 1, t.definition, 'Shipped template' FROM public.report_templates t
 WHERE t.client_id IS NULL AND t.template_code = 'FUND_INVESTOR_REPORT'
+  AND NOT EXISTS (SELECT 1 FROM public.report_template_versions v WHERE v.template_id = t.id AND v.version = 1);
+
+-- IC_DECK: Investment Committee deck
+INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
+SELECT NULL, 'IC_DECK', 'Investment Committee deck', 'The Investment Committee review of one deal, as a PowerPoint deck: the summary, thesis and returns, risks, the borrower''s financials, structure and covenants, our position, and approvals and open items.', 'DEAL', ARRAY[]::TEXT[], 'deck', $definition${
+  "code": "IC_DECK",
+  "name": "Investment Committee deck",
+  "description": "The Investment Committee review of one deal, as a PowerPoint deck: the summary, thesis and returns, risks, the borrower's financials, structure and covenants, our position, and approvals and open items.",
+  "domainCode": "DEAL",
+  "canvas": "deck",
+  "theme": {
+    "family": "Carlito"
+  },
+  "page": {
+    "width": 960,
+    "height": 540,
+    "margin": {
+      "top": 84,
+      "right": 40,
+      "bottom": 40,
+      "left": 40
+    }
+  },
+  "footer": {
+    "left": "Investment Committee · {{ SUBJECT_NAME }} · Confidential · Data as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}"
+  },
+  "queries": [
+    {
+      "key": "deal",
+      "label": "The deal",
+      "start": "CONTEXT",
+      "includeAnchor": true,
+      "path": [],
+      "select": [
+        "entity_code",
+        "entity_name",
+        "DEAL_STAGE",
+        "DEAL_TYPE",
+        "DEAL_STRATEGY",
+        "DEAL_SECTOR",
+        "DEAL_DESCRIPTION",
+        "DEAL_TEAM",
+        "DEAL_IC_DATE",
+        "DEAL_TARGET_CLOSE_DATE",
+        "DEAL_FACILITY_SIZE",
+        "DEAL_TARGET_HOLD",
+        "DEAL_ALLOCATED_AMOUNT",
+        "DEAL_PRICING_SUMMARY",
+        "DEAL_OID_PRICE",
+        "DEAL_MATURITY_DATE",
+        "DEAL_EBITDA",
+        "DEAL_LEVERAGE_TOTAL",
+        "DEAL_LEVERAGE_SENIOR",
+        "DEAL_INTEREST_COVERAGE",
+        "DEAL_GROSS_IRR",
+        "DEAL_NET_IRR",
+        "DEAL_GROSS_MOIC",
+        "DEAL_NET_MOIC",
+        "DEAL_ALL_IN_YIELD",
+        "DEAL_CASH_YIELD",
+        "DEAL_WAL_YEARS",
+        "DEAL_WEIGHTED_SPREAD",
+        "DEAL_GROSS_TO_NET_SPREAD_BPS"
+      ]
+    },
+    {
+      "key": "issuer",
+      "label": "Borrower",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "DOWN",
+          "relationshipCode": "DEAL_ISSUER",
+          "domainCode": "ISSUER"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "SECTOR",
+        "COUNTRY_OF_DOMICILE"
+      ]
+    },
+    {
+      "key": "sponsor",
+      "label": "Sponsor",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "DOWN",
+          "relationshipCode": "DEAL_SPONSOR",
+          "domainCode": "SPONSOR"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "SPONSOR_NAME",
+        "SPONSOR_TYPE"
+      ]
+    },
+    {
+      "key": "tranches",
+      "label": "Tranches",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "TRANCHE_DEAL",
+          "domainCode": "DEAL_TRANCHE"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "TRANCHE_RANK",
+        "TRANCHE_SENIORITY",
+        "TRANCHE_SIZE",
+        "TRANCHE_HOLD_AMOUNT",
+        "TRANCHE_HOLD_PCT",
+        "TRANCHE_PRICING",
+        "TRANCHE_CALL_PROTECTION"
+      ],
+      "orderBy": [
+        {
+          "field": "TRANCHE_RANK",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "memo",
+      "label": "Memo points",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "MEMO_POINT_DEAL",
+          "domainCode": "DEAL_MEMO_POINT"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "MEMO_POINT_KIND",
+        "MEMO_POINT_ORDER",
+        "MEMO_POINT_TITLE",
+        "MEMO_POINT_BODY"
+      ],
+      "orderBy": [
+        {
+          "field": "MEMO_POINT_ORDER",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "covenants",
+      "label": "Covenants",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "COVENANT_DEAL",
+          "domainCode": "DEAL_COVENANT"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "COVENANT_METRIC",
+        "COVENANT_DIRECTION",
+        "COVENANT_UNIT",
+        "COVENANT_LEVEL",
+        "COVENANT_CURRENT",
+        "COVENANT_FIRST_TEST"
+      ]
+    },
+    {
+      "key": "approvals",
+      "label": "Committee",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "APPROVAL_DEAL",
+          "domainCode": "IC_APPROVAL"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "APPROVAL_MEMBER",
+        "APPROVAL_ROLE",
+        "APPROVAL_DECISION",
+        "APPROVAL_DATE",
+        "APPROVAL_ORDER"
+      ],
+      "orderBy": [
+        {
+          "field": "APPROVAL_ORDER",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "openItems",
+      "label": "Open items",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "OPEN_ITEM_DEAL",
+          "domainCode": "DEAL_OPEN_ITEM"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "OPEN_ITEM_TITLE",
+        "OPEN_ITEM_STATUS",
+        "OPEN_ITEM_ORDER"
+      ],
+      "orderBy": [
+        {
+          "field": "OPEN_ITEM_ORDER",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "funding",
+      "label": "Funding plan",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "FUNDING_DEAL",
+          "domainCode": "DEAL_FUNDING_PLAN"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "fund",
+          "direction": "DOWN",
+          "relationshipCode": "FUNDING_FUND",
+          "domainCode": "FUND",
+          "label": "Fund"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "fund.entity_id",
+        "fund.entity_name",
+        "FUNDING_CASH_AMOUNT",
+        "FUNDING_LINE_AMOUNT",
+        "FUNDING_CALL_AMOUNT",
+        "FUNDING_STATUS"
+      ]
+    },
+    {
+      "key": "financials",
+      "label": "Borrower financials",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "DOWN",
+          "relationshipCode": "DEAL_ISSUER",
+          "domainCode": "ISSUER"
+        },
+        {
+          "direction": "UP",
+          "relationshipCode": "STATEMENT_ISSUER",
+          "domainCode": "STATEMENT_PERIOD"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "STATEMENT_END",
+        "STATEMENT_REVENUE",
+        "STATEMENT_COGS",
+        "STATEMENT_SM",
+        "STATEMENT_RD",
+        "STATEMENT_GA",
+        "STATEMENT_COV_NET_LEVERAGE",
+        "STATEMENT_COV_INTEREST_COVERAGE"
+      ],
+      "orderBy": [
+        {
+          "field": "STATEMENT_END",
+          "dir": "asc"
+        }
+      ]
+    }
+  ],
+  "names": [
+    {
+      "name": "TOTAL_HOLD",
+      "label": "Our hold across tranches",
+      "formula": "SUM(tranches.TRANCHE_HOLD_AMOUNT)",
+      "format": "usd_m"
+    },
+    {
+      "name": "TOTAL_FACILITY",
+      "label": "Facility across tranches",
+      "formula": "SUM(tranches.TRANCHE_SIZE)",
+      "format": "usd_m"
+    },
+    {
+      "name": "TOTAL_FUNDING",
+      "label": "Funding planned across funds",
+      "formula": "SUM(funding.FUNDING_CASH_AMOUNT) + SUM(funding.FUNDING_LINE_AMOUNT) + SUM(funding.FUNDING_CALL_AMOUNT)",
+      "format": "usd_m"
+    }
+  ],
+  "checks": [
+    {
+      "key": "FUNDING_TIES_HOLD",
+      "label": "The funding plan covers our hold",
+      "formula": "IF(COUNT(funding) > 0, TOTAL_FUNDING - TOTAL_HOLD, 0)",
+      "tolerance": 0.5,
+      "format": "usd_m"
+    }
+  ],
+  "body": [
+    {
+      "kind": "slide",
+      "master": "title",
+      "title": "{{ SUBJECT_NAME }}",
+      "subtitle": "Investment Committee review · {{ AS_OF | date }}",
+      "frames": [
+        {
+          "x": 56,
+          "y": 360,
+          "w": 848,
+          "h": 76,
+          "name": "Headline figures",
+          "block": {
+            "kind": "kpis",
+            "items": [
+              {
+                "label": "Facility size",
+                "value": "deal.DEAL_FACILITY_SIZE",
+                "format": "usd_m"
+              },
+              {
+                "label": "Our target hold",
+                "value": "deal.DEAL_TARGET_HOLD",
+                "format": "usd_m"
+              },
+              {
+                "label": "Total leverage",
+                "value": "deal.DEAL_LEVERAGE_TOTAL",
+                "format": "x:1"
+              },
+              {
+                "label": "Net IRR",
+                "value": "deal.DEAL_NET_IRR",
+                "format": "pct:1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: summary",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 880,
+          "h": 76,
+          "name": "Headline figures",
+          "block": {
+            "kind": "kpis",
+            "items": [
+              {
+                "label": "Facility size",
+                "value": "deal.DEAL_FACILITY_SIZE",
+                "format": "usd_m"
+              },
+              {
+                "label": "Our target hold",
+                "value": "deal.DEAL_TARGET_HOLD",
+                "format": "usd_m"
+              },
+              {
+                "label": "Pricing",
+                "value": "deal.DEAL_PRICING_SUMMARY"
+              },
+              {
+                "label": "Total leverage",
+                "value": "deal.DEAL_LEVERAGE_TOTAL",
+                "format": "x:1"
+              }
+            ]
+          }
+        },
+        {
+          "x": 40,
+          "y": 180,
+          "w": 440,
+          "h": 20,
+          "block": {
+            "kind": "heading",
+            "text": "The deal",
+            "level": 2
+          }
+        },
+        {
+          "x": 40,
+          "y": 204,
+          "w": 440,
+          "h": 290,
+          "name": "Description",
+          "overflow": "shrink",
+          "block": {
+            "kind": "paragraph",
+            "text": "{{ IF(ISBLANK(deal.DEAL_DESCRIPTION), \"No description is recorded on the deal.\", deal.DEAL_DESCRIPTION) }}"
+          }
+        },
+        {
+          "x": 520,
+          "y": 180,
+          "w": 400,
+          "h": 310,
+          "name": "Facts",
+          "block": {
+            "kind": "lines",
+            "caption": "",
+            "columnHeader": "",
+            "empty": "No facts are recorded on the deal.",
+            "lines": [
+              {
+                "label": "Borrower",
+                "value": "issuer.entity_name"
+              },
+              {
+                "label": "Sponsor",
+                "value": "sponsor.SPONSOR_NAME"
+              },
+              {
+                "label": "Sector",
+                "value": "deal.DEAL_SECTOR"
+              },
+              {
+                "label": "Strategy",
+                "value": "deal.DEAL_STRATEGY",
+                "format": "words"
+              },
+              {
+                "label": "Stage",
+                "value": "deal.DEAL_STAGE",
+                "format": "words"
+              },
+              {
+                "label": "IC date",
+                "value": "deal.DEAL_IC_DATE",
+                "format": "date"
+              },
+              {
+                "label": "Target close",
+                "value": "deal.DEAL_TARGET_CLOSE_DATE",
+                "format": "date"
+              },
+              {
+                "label": "Maturity",
+                "value": "deal.DEAL_MATURITY_DATE",
+                "format": "date"
+              },
+              {
+                "label": "Deal team",
+                "value": "deal.DEAL_TEAM"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: investment thesis and returns",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 480,
+          "h": 410,
+          "name": "Thesis",
+          "overflow": "shrink",
+          "block": {
+            "kind": "table",
+            "caption": "Why we like it",
+            "from": "memo",
+            "where": "MEMO_POINT_KIND = \"THESIS\"",
+            "columns": [
+              {
+                "header": "Thesis",
+                "width": 480,
+                "value": "MEMO_POINT_BODY"
+              }
+            ],
+            "empty": "No thesis is recorded on the memo."
+          }
+        },
+        {
+          "x": 560,
+          "y": 84,
+          "w": 360,
+          "h": 400,
+          "name": "Returns",
+          "block": {
+            "kind": "lines",
+            "caption": "Underwritten returns",
+            "columnHeader": "Model",
+            "empty": "No returns are modelled.",
+            "lines": [
+              {
+                "label": "Gross IRR",
+                "value": "deal.DEAL_GROSS_IRR",
+                "format": "pct:1"
+              },
+              {
+                "label": "Net IRR",
+                "value": "deal.DEAL_NET_IRR",
+                "format": "pct:1"
+              },
+              {
+                "label": "Gross MOIC",
+                "value": "deal.DEAL_GROSS_MOIC",
+                "format": "x:2"
+              },
+              {
+                "label": "Net MOIC",
+                "value": "deal.DEAL_NET_MOIC",
+                "format": "x:2"
+              },
+              {
+                "label": "All-in yield",
+                "value": "deal.DEAL_ALL_IN_YIELD",
+                "format": "pct:2"
+              },
+              {
+                "label": "Cash yield",
+                "value": "deal.DEAL_CASH_YIELD",
+                "format": "pct:2"
+              },
+              {
+                "label": "Weighted spread",
+                "value": "deal.DEAL_WEIGHTED_SPREAD",
+                "format": "pct:2"
+              },
+              {
+                "label": "Gross to net spread",
+                "value": "deal.DEAL_GROSS_TO_NET_SPREAD_BPS",
+                "format": "bps"
+              },
+              {
+                "label": "Weighted average life (years)",
+                "value": "deal.DEAL_WAL_YEARS",
+                "format": "num:1"
+              },
+              {
+                "label": "OID price",
+                "value": "deal.DEAL_OID_PRICE",
+                "format": "num:1"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: key risks and mitigants",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 880,
+          "h": 410,
+          "name": "Risks",
+          "overflow": "continue",
+          "block": {
+            "kind": "table",
+            "caption": "",
+            "from": "memo",
+            "where": "MEMO_POINT_KIND = \"RISK\"",
+            "columns": [
+              {
+                "header": "Risk",
+                "width": 230,
+                "value": "IF(ISBLANK(MEMO_POINT_TITLE), entity_name, MEMO_POINT_TITLE)"
+              },
+              {
+                "header": "Assessment and mitigant",
+                "width": 650,
+                "value": "MEMO_POINT_BODY"
+              }
+            ],
+            "empty": "No risks are recorded on the memo."
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: {{ issuer.entity_name }} financials",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 430,
+          "h": 300,
+          "name": "EBITDA chart",
+          "block": {
+            "kind": "chart",
+            "type": "column",
+            "caption": "Quarterly EBITDA",
+            "from": "financials",
+            "where": "STATEMENT_END <= AS_OF",
+            "category": "STATEMENT_END",
+            "categoryFormat": "quarter",
+            "order": "category",
+            "series": [
+              {
+                "label": "EBITDA",
+                "value": "SUM(STATEMENT_REVENUE - STATEMENT_COGS - STATEMENT_SM - STATEMENT_RD - STATEMENT_GA)",
+                "format": "m:1"
+              }
+            ],
+            "axisFormat": "m",
+            "labels": false,
+            "empty": "No financial statements are on file for the borrower."
+          }
+        },
+        {
+          "x": 40,
+          "y": 400,
+          "w": 430,
+          "h": 90,
+          "name": "How EBITDA is worked out",
+          "overflow": "shrink",
+          "block": {
+            "kind": "paragraph",
+            "text": "EBITDA is revenue less cost of goods sold, sales and marketing, research and development, and general and administrative costs, from {{ issuer.entity_name }}'s reported statements to {{ AS_OF | date }}."
+          }
+        },
+        {
+          "x": 500,
+          "y": 84,
+          "w": 420,
+          "h": 410,
+          "name": "Quarterly table",
+          "overflow": "continue",
+          "block": {
+            "kind": "table",
+            "caption": "",
+            "from": "financials",
+            "where": "STATEMENT_END <= AS_OF",
+            "sort": [
+              {
+                "by": "STATEMENT_END",
+                "dir": "desc"
+              }
+            ],
+            "columns": [
+              {
+                "header": "Quarter",
+                "width": 70,
+                "value": "STATEMENT_END",
+                "format": "quarter"
+              },
+              {
+                "header": "Revenue ($M)",
+                "width": 72,
+                "align": "right",
+                "value": "STATEMENT_REVENUE",
+                "format": "m:1"
+              },
+              {
+                "header": "EBITDA ($M)",
+                "width": 70,
+                "align": "right",
+                "value": "STATEMENT_REVENUE - STATEMENT_COGS - STATEMENT_SM - STATEMENT_RD - STATEMENT_GA",
+                "format": "m:1"
+              },
+              {
+                "header": "Margin",
+                "width": 60,
+                "align": "right",
+                "value": "(STATEMENT_REVENUE - STATEMENT_COGS - STATEMENT_SM - STATEMENT_RD - STATEMENT_GA) / STATEMENT_REVENUE",
+                "format": "ratio_pct:1"
+              },
+              {
+                "header": "Net leverage",
+                "width": 74,
+                "align": "right",
+                "value": "STATEMENT_COV_NET_LEVERAGE",
+                "format": "x:2"
+              },
+              {
+                "header": "Interest cover",
+                "width": 74,
+                "align": "right",
+                "value": "STATEMENT_COV_INTEREST_COVERAGE",
+                "format": "x:2"
+              }
+            ],
+            "empty": "No financial statements are on file for the borrower."
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: structure and terms",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 880,
+          "h": 180,
+          "name": "Tranches",
+          "overflow": "shrink",
+          "block": {
+            "kind": "table",
+            "caption": "Tranches",
+            "from": "tranches",
+            "columns": [
+              {
+                "header": "Tranche",
+                "width": 230,
+                "value": "entity_name"
+              },
+              {
+                "header": "Seniority",
+                "width": 150,
+                "value": "TRANCHE_SENIORITY",
+                "format": "words"
+              },
+              {
+                "header": "Size ($M)",
+                "width": 76,
+                "align": "right",
+                "value": "TRANCHE_SIZE",
+                "format": "m:1",
+                "total": "SUM(TRANCHE_SIZE)"
+              },
+              {
+                "header": "Our hold ($M)",
+                "width": 92,
+                "align": "right",
+                "value": "TRANCHE_HOLD_AMOUNT",
+                "format": "m:1",
+                "total": "SUM(TRANCHE_HOLD_AMOUNT)"
+              },
+              {
+                "header": "Hold",
+                "width": 56,
+                "align": "right",
+                "value": "TRANCHE_HOLD_PCT",
+                "format": "pct:0"
+              },
+              {
+                "header": "Pricing",
+                "width": 106,
+                "value": "TRANCHE_PRICING"
+              },
+              {
+                "header": "Call protection",
+                "width": 170,
+                "value": "TRANCHE_CALL_PROTECTION"
+              }
+            ],
+            "total": {
+              "label": "Total"
+            },
+            "empty": "No tranches are recorded on the deal."
+          }
+        },
+        {
+          "x": 40,
+          "y": 284,
+          "w": 880,
+          "h": 210,
+          "name": "Covenants",
+          "overflow": "shrink",
+          "block": {
+            "kind": "table",
+            "caption": "Financial covenants",
+            "from": "covenants",
+            "columns": [
+              {
+                "header": "Covenant",
+                "width": 220,
+                "value": "entity_name"
+              },
+              {
+                "header": "Metric",
+                "width": 150,
+                "value": "COVENANT_METRIC",
+                "format": "words"
+              },
+              {
+                "header": "Test",
+                "width": 90,
+                "value": "IF(COVENANT_DIRECTION = \"MIN\", \"Minimum\", \"Maximum\")"
+              },
+              {
+                "header": "Level (x, % or $M)",
+                "width": 100,
+                "align": "right",
+                "value": "IF(COVENANT_UNIT = \"CURRENCY\", COVENANT_LEVEL / 1000000, COVENANT_LEVEL)",
+                "format": "num:2"
+              },
+              {
+                "header": "Current (x, % or $M)",
+                "width": 100,
+                "align": "right",
+                "value": "IF(COVENANT_UNIT = \"CURRENCY\", COVENANT_CURRENT / 1000000, COVENANT_CURRENT)",
+                "format": "num:2"
+              },
+              {
+                "header": "Headroom",
+                "width": 100,
+                "align": "right",
+                "value": "IF(COVENANT_DIRECTION = \"MIN\", (COVENANT_CURRENT - COVENANT_LEVEL) / ABS(COVENANT_LEVEL), (COVENANT_LEVEL - COVENANT_CURRENT) / ABS(COVENANT_LEVEL))",
+                "format": "ratio_pct:1"
+              },
+              {
+                "header": "First test",
+                "width": 120,
+                "align": "right",
+                "value": "COVENANT_FIRST_TEST",
+                "format": "date"
+              }
+            ],
+            "empty": "No financial covenants are recorded on the deal."
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: our position",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 430,
+          "h": 300,
+          "name": "Size and hold chart",
+          "block": {
+            "kind": "chart",
+            "type": "column",
+            "caption": "Facility and our hold by tranche ($M)",
+            "from": "tranches",
+            "category": "entity_name",
+            "order": "category",
+            "series": [
+              {
+                "label": "Facility",
+                "value": "SUM(TRANCHE_SIZE)",
+                "format": "m:1"
+              },
+              {
+                "label": "Our hold",
+                "value": "SUM(TRANCHE_HOLD_AMOUNT)",
+                "format": "m:1"
+              }
+            ],
+            "axisFormat": "m",
+            "empty": "No tranches are recorded on the deal."
+          }
+        },
+        {
+          "x": 500,
+          "y": 84,
+          "w": 420,
+          "h": 300,
+          "name": "Funding chart",
+          "block": {
+            "kind": "chart",
+            "type": "bar",
+            "caption": "Funding plan by fund ($M)",
+            "from": "funding",
+            "category": "fund.entity_name",
+            "stack": "stacked",
+            "series": [
+              {
+                "label": "Cash",
+                "value": "SUM(FUNDING_CASH_AMOUNT)",
+                "format": "m:1"
+              },
+              {
+                "label": "Credit line",
+                "value": "SUM(FUNDING_LINE_AMOUNT)",
+                "format": "m:1"
+              },
+              {
+                "label": "Capital call",
+                "value": "SUM(FUNDING_CALL_AMOUNT)",
+                "format": "m:1"
+              }
+            ],
+            "axisFormat": "m",
+            "empty": "No funding plan is recorded yet."
+          }
+        },
+        {
+          "x": 40,
+          "y": 404,
+          "w": 880,
+          "h": 76,
+          "name": "Position figures",
+          "block": {
+            "kind": "kpis",
+            "items": [
+              {
+                "label": "Facility across tranches",
+                "value": "TOTAL_FACILITY",
+                "format": "usd_m"
+              },
+              {
+                "label": "Our hold",
+                "value": "TOTAL_HOLD",
+                "format": "usd_m"
+              },
+              {
+                "label": "Share of the facility",
+                "value": "IF(TOTAL_FACILITY > 0, TOTAL_HOLD / TOTAL_FACILITY, 0)",
+                "format": "ratio_pct:0"
+              },
+              {
+                "label": "Funding planned",
+                "value": "TOTAL_FUNDING",
+                "format": "usd_m"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "title": "{{ SUBJECT_NAME }}: approvals and open items",
+      "frames": [
+        {
+          "x": 40,
+          "y": 84,
+          "w": 480,
+          "h": 380,
+          "name": "Open items",
+          "overflow": "continue",
+          "block": {
+            "kind": "table",
+            "caption": "Open items",
+            "from": "openItems",
+            "columns": [
+              {
+                "header": "Item",
+                "width": 370,
+                "value": "OPEN_ITEM_TITLE"
+              },
+              {
+                "header": "Status",
+                "width": 110,
+                "value": "OPEN_ITEM_STATUS",
+                "format": "words"
+              }
+            ],
+            "empty": "No open items."
+          }
+        },
+        {
+          "x": 550,
+          "y": 84,
+          "w": 370,
+          "h": 300,
+          "name": "Committee",
+          "overflow": "shrink",
+          "block": {
+            "kind": "table",
+            "caption": "Investment Committee",
+            "from": "approvals",
+            "columns": [
+              {
+                "header": "Member",
+                "width": 140,
+                "value": "APPROVAL_MEMBER"
+              },
+              {
+                "header": "Role",
+                "width": 70,
+                "value": "APPROVAL_ROLE",
+                "format": "words"
+              },
+              {
+                "header": "Decision",
+                "width": 80,
+                "value": "APPROVAL_DECISION",
+                "format": "words"
+              },
+              {
+                "header": "Date",
+                "width": 80,
+                "align": "right",
+                "value": "APPROVAL_DATE",
+                "format": "date"
+              }
+            ],
+            "empty": "No committee members are assigned."
+          }
+        },
+        {
+          "x": 550,
+          "y": 400,
+          "w": 370,
+          "h": 60,
+          "name": "Funding check",
+          "block": {
+            "kind": "check",
+            "key": "FUNDING_TIES_HOLD"
+          }
+        }
+      ]
+    }
+  ]
+}$definition$::jsonb, 1
+WHERE NOT EXISTS (SELECT 1 FROM public.report_templates WHERE client_id IS NULL AND template_code = 'IC_DECK');
+
+INSERT INTO public.report_template_versions (template_id, version, definition, note)
+SELECT t.id, 1, t.definition, 'Shipped template' FROM public.report_templates t
+WHERE t.client_id IS NULL AND t.template_code = 'IC_DECK'
   AND NOT EXISTS (SELECT 1 FROM public.report_template_versions v WHERE v.template_id = t.id AND v.version = 1);

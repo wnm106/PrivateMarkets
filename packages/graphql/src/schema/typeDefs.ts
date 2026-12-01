@@ -99,10 +99,22 @@ type ReportRun {
   checks: JSON!
   problems: JSON!
   hasFile: Boolean!
+  "The files the run kept: pdf, and pptx for a deck."
+  formats: [String!]!
   fileBytes: Int
   errorMessage: String
   createdAt: DateTime!
   createdByLabel: String
+}
+
+input CreateReportTemplateInput {
+  name: String!
+  "Capital letters, digits and _, starting with a letter. Unique for the client."
+  code: String!
+  "The record type: taken from the example when copying one."
+  domainCode: String
+  "BLANK_DOCUMENT, BLANK_DECK, or a shipped template's code (lib/report-engine/starters.ts)."
+  starter: String!
 }
 
 # Temporal Types
@@ -3098,6 +3110,10 @@ type MatchRule {
   ruleName: String!
   description: String
   minScore: Float!
+  """A file's value matches a record on its own at this score or above. Null: 97."""
+  autoScore: Float
+  """Record types whose names a file load scores with this rule. Empty: none."""
+  domainCodes: [String!]!
   isActive: Boolean!
   clauses: [MatchRuleClause!]!
 }
@@ -3235,6 +3251,8 @@ input UpdateMatchRuleInput {
   ruleName: String
   description: String
   minScore: Float
+  autoScore: Float
+  domainCodes: [String!]
   isActive: Boolean
   clauses: [MatchClauseInput!]
 }
@@ -3244,6 +3262,8 @@ input CreateMatchRuleInput {
   ruleName: String!
   description: String
   minScore: Float!
+  autoScore: Float
+  domainCodes: [String!]
   clauses: [MatchClauseInput!]!
 }
 
@@ -4448,7 +4468,12 @@ type Query {
   searchEntities(query: String!, limit: Int, domainCode: String): [EntitySearchHit!]!
 
   """Find a field from the words a person used: code, name, description, or a stored alias (Ending NAV is NAV). Chat's search_attributes reads the same search."""
-  searchAttributes(query: String!, limit: Int): AttributeSearchResult!
+  searchAttributes(
+    query: String!
+    limit: Int
+    """Leave out fields on entity types turned off for search, as record search does. A field on no entity type stays in."""
+    searchableOnly: Boolean
+  ): AttributeSearchResult!
 
   """What saving these manual entries from Excel would do. Writes nothing."""
   tapOverridePreview(overrides: [TapOverrideInput!]!): [TapOverridePlan!]!
@@ -4626,6 +4651,8 @@ type Query {
   assistantSettings: AssistantSettings!
   """The focus areas of the caller's brief, their persona's overlaid with their own choices."""
   briefFocus: [BriefFocusArea!]!
+  """The brief personas the caller's client offers: the shipped ones, less any it hid, with its own replacements and additions."""
+  briefPersonas: [BriefPersonaOption!]!
   """What the caller has asked the assistant to follow."""
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
@@ -4790,7 +4817,8 @@ type Query {
   reportTemplates(domainCode: String, includeInactive: Boolean): [ReportTemplate!]!
   reportTemplate(id: ID, code: String): ReportTemplate
   reportRuns(templateId: ID, entityId: ID, first: Int): [ReportRun!]!
-  reportRunFileUrl(runId: ID!): String
+  "A signed link to a run's file for five minutes: format pdf (default), or pptx for a deck."
+  reportRunFileUrl(runId: ID!, format: String): String
   gridQuery(input: GridQueryInput!): GridResult!
   # Views: saved data tables for an entity type
   entityViews(domainCode: String!): [EntityView!]!
@@ -5039,6 +5067,8 @@ type Mutation {
   publishNarrativeRun(id: ID!, label: String): NarrativeRun!
   saveReportDraft(templateId: ID!, definition: JSON!): ReportTemplateResult!
   discardReportDraft(templateId: ID!): ReportTemplateResult!
+  "A new report template for the caller's client, from a blank document or deck or a copy of a shipped example."
+  createReportTemplate(input: CreateReportTemplateInput!): ReportTemplateResult!
   publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!
   unpublishNarrativeRun(id: ID!): NarrativeRun!
 
@@ -7897,7 +7927,7 @@ type AssistantSettings {
   morningHour: Int!
   nextDeliveryAt: DateTime
   followCount: Int!
-  """Who the brief is written for: EXECUTIVE, PORTFOLIO_MANAGER, INVESTOR_RELATIONS, RISK or OPERATIONS."""
+  """Who the brief is written for: a code from briefPersonas."""
   briefPersona: String!
   """Where the persona came from: PERSON (chosen), ROLE, CLIENT or DEFAULT."""
   briefPersonaSource: String!
@@ -7905,6 +7935,19 @@ type AssistantSettings {
   briefPersonaRole: String
   """How far back the brief looks, in days, when the person chose; null is the persona's default."""
   briefWindowDays: Int
+}
+
+"""A persona the caller's client offers for the brief."""
+type BriefPersonaOption {
+  code: String!
+  name: String!
+  """Who it is for, in a phrase."""
+  audience: String!
+  description: String!
+  """How far back it looks by default, in days."""
+  windowDays: Int!
+  """SHIPPED (the platform's), REPLACED (the client's version of a shipped one) or ADDED (the client's own)."""
+  origin: String!
 }
 
 """A focus area of the caller's brief: what it compares, and when a move counts."""

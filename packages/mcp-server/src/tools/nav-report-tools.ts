@@ -3,7 +3,7 @@ import { loadFundRec } from '@tapestrai/graphql/src/lib/fund-rec-store';
 import { summarizeBreaks } from '@tapestrai/graphql/src/lib/nav-breaks';
 import { saveRecNotes } from '@tapestrai/graphql/src/lib/rec-actions';
 import { userIdOf } from '../agent/harness';
-import { indexImportFile } from '../feeds/import-document';
+import { attachImportFile } from '../feeds/import-document';
 import { loadNavReport, readNavReport } from '../feeds/nav-report';
 import { sessionClientId } from '../feeds/session-client';
 import { ToolRegistry } from '../lib/tool-registry';
@@ -70,7 +70,7 @@ const readNavReportTool: ToolDefinition = {
 const loadNavReportTool: ToolDefinition = {
   name: 'load_nav_report',
   description:
-    'Load a stored financial report onto its fund as the administrator\'s figures: the NAV statement at the period end and at the date it compares with, the flows for the months between, the report\'s own checks, and one position per investment in the schedule of investments at the period end. One batch, which Load data can revert. A report with holds (see get_nav_report) is refused unless confirmed is true, which only a person\'s confirmation should set. Loading the same report again changes nothing already on file. The report is also kept as a searchable document if it is not one already, every page of it, so its notes and footnotes can be read and searched.',
+    'Load a stored financial report onto its fund as the administrator\'s figures: the NAV statement at the period end and at the date it compares with, the flows for the months between, the report\'s own checks, and one position per investment in the schedule of investments at the period end. One batch, which Load data can revert. A report with holds (see get_nav_report) is refused unless confirmed is true, which only a person\'s confirmation should set. Loading the same report again changes nothing already on file. The report is also kept as a searchable document, every page of it, so its notes and footnotes can be read and searched: filed as a NAV statement of the fund, dated at its period end and tagged with the period and the form.',
   category: 'reconciliation',
   inputSchema: {
     type: 'object',
@@ -94,9 +94,12 @@ const loadNavReportTool: ToolDefinition = {
       confirmed: args.confirmed === true || args.confirmed === 'true',
       userId: await userIdOf(supabase),
     });
-    // Never fails the load: a report that cannot be indexed still loaded, and the note says why it was not.
-    const document = await indexImportFile(String(args.instanceId), clientId).catch(() => null);
-    return document ? { ...loaded, document: { indexed: document.indexed, documentId: document.documentId, note: document.note } } : loaded;
+    // Kept as a NAV statement of the fund it loaded onto, dated and tagged with its period. Never fails the load:
+    // a report that cannot be indexed still loaded, and the note says why it was not.
+    const document = await attachImportFile(String(args.instanceId), clientId, { typeCode: 'NAV_STATEMENT', links: [{ entityId: loaded.fund.id, role: 'FUND' }] })
+      .then((kept) => ({ indexed: kept.attached, documentId: kept.documentId, note: kept.note }))
+      .catch((error: Error) => ({ indexed: false, documentId: null, note: `The report loaded but was not kept for search. ${error.message}` }));
+    return { ...loaded, document };
   },
 };
 
@@ -145,7 +148,33 @@ const saveNavNotesTool: ToolDefinition = {
   },
 };
 
+const keepNavReportTool: ToolDefinition = {
+  name: 'keep_nav_report',
+  description:
+    'Keep a stored financial report as a searchable document as soon as it is read, before it loads: every page, chunked and embedded, filed as a NAV statement dated at its period end and tagged with the period (period:YYYY-MM-DD) and the form (report:10-q, or report:nav-pack for a pack from the administrator), and linked to its fund when fundId is given. Keeping it again adds the link without making a second document. Never fails the run: a report that cannot be kept says why. Loads no figures.',
+  category: 'reconciliation',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      instanceId: { type: 'string', description: 'The stored file, from list_position_file_imports.' },
+      fundId: { type: 'string', description: 'The fund the report is for, when it is known. Leave out to keep it without a fund.' },
+    },
+    required: ['instanceId'],
+  },
+  execute: async (args, supabase) => {
+    const clientId = await sessionClientId(supabase);
+    const fundId = text(args.fundId);
+    try {
+      const kept = await attachImportFile(String(args.instanceId), clientId, { typeCode: 'NAV_STATEMENT', links: fundId ? [{ entityId: fundId, role: 'FUND' }] : [] });
+      return { kept: kept.attached, documentId: kept.documentId, note: kept.note, fundLinked: kept.links.some((link: { entityId: string }) => link.entityId === fundId), links: kept.links };
+    } catch (error) {
+      return { kept: false, documentId: null, note: `The report was not kept for search. ${error instanceof Error ? error.message : ''}`.trim(), fundLinked: false, links: [] };
+    }
+  },
+};
+
 export function registerNavReportTools(registry: ToolRegistry): void {
+  registry.registerTool(keepNavReportTool);
   registry.registerTool(readNavReportTool);
   registry.registerTool(loadNavReportTool);
   registry.registerTool(summarizeBreaksTool);

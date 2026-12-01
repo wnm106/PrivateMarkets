@@ -6,6 +6,8 @@
  */
 import type { Context } from '../context';
 import { validateDefinition, type ReportDefinition } from '../lib/report-engine/definition';
+import { starter } from '../lib/report-engine/starters';
+import { callerClientId } from './jobs';
 
 const TEMPLATE_COLUMNS = 'id, client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, version, definition, draft, draft_updated_at, is_active, updated_at';
 const RUN_COLUMNS = 'id, template_id, template_version, engine_version, entity_id, as_of_date, knowledge_at, status, page_count, figure_count, checks, problems, layout_events, file_path, file_bytes, error_message, created_at, created_by_label';
@@ -52,6 +54,8 @@ function mapRun(r: any) {
     checks: r.checks ?? [],
     problems: r.problems ?? [],
     hasFile: !!r.file_path,
+    // The files a run kept: its PDF, and a deck's PowerPoint (layout_events.outputs).
+    formats: r.file_path ? ['pdf', ...(/^The (PowerPoint|Excel) file could not be stored/.test(String(r.error_message ?? '')) ? [] : ((r.layout_events?.outputs ?? []) as Array<{ format: string }>).map((o) => o.format))] : [],
     fileBytes: r.file_bytes,
     errorMessage: r.error_message,
     createdAt: r.created_at,
@@ -92,15 +96,45 @@ export const reportTemplateResolvers = {
       if (error) throw new Error(`Failed to list report runs: ${error.message}`);
       return (data ?? []).map(mapRun);
     },
-    reportRunFileUrl: async (_: unknown, args: { runId: string }, context: Context) => {
-      const { data, error } = await context.supabase.from('report_runs').select('file_path').eq('id', args.runId).maybeSingle();
+    reportRunFileUrl: async (_: unknown, args: { runId: string; format?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.from('report_runs').select('file_path, layout_events').eq('id', args.runId).maybeSingle();
       if (error) throw new Error(`Failed to read the run: ${error.message}`);
       if (!data?.file_path) return null;
-      const signed = await context.supabase.storage.from('reports').createSignedUrl(String(data.file_path), 300);
+      const format = args.format ?? 'pdf';
+      // Other files sit beside the PDF, under the run's client: <client>/<run>.pptx.
+      const output = format === 'pdf' ? null : ((data.layout_events as any)?.outputs ?? []).find((o: { format: string }) => o.format === format);
+      if (format !== 'pdf' && !output?.file) return null;
+      const path = format === 'pdf' ? String(data.file_path) : String(data.file_path).replace(/[^/]+$/, String(output.file));
+      const signed = await context.supabase.storage.from('reports').createSignedUrl(path, 300);
       return signed.data?.signedUrl ?? null;
     },
   },
   Mutation: {
+    /**
+     * A new template for the caller's client, from a blank document or deck or a copy of a
+     * shipped example. It starts as a draft over a first published version, so it can be
+     * previewed at once and runs use it only once it is published again.
+     */
+    createReportTemplate: async (_: unknown, args: { input: { name: string; code: string; domainCode?: string | null; starter: string } }, context: Context) => {
+      const { name, code } = args.input;
+      const from = starter(args.input.starter);
+      if (!from) return { template: null, errors: [err('starter', 'Choose what the template starts from.')] };
+      const domainCode = from.domainCode ?? args.input.domainCode ?? '';
+      if (!domainCode) return { template: null, errors: [err('domainCode', 'Choose the type of record the report is for.')] };
+      const clientId = await callerClientId(context);
+      if (!(await designer(context, clientId))) return { template: null, errors: [err('starter', 'Only report designers can make a template.', 'FORBIDDEN')] };
+      const definition = from.make(code, name, domainCode);
+      const problems = validateDefinition(definition);
+      if (problems.length) return { template: null, errors: problems.map((p) => err(p.startsWith('code') ? 'code' : 'definition', p)) };
+      const { data, error } = await context.supabase
+        .from('report_templates')
+        .insert({ client_id: clientId, template_code: code, template_name: name, description: definition.description ?? null, domain_code: domainCode, exposed_domains: definition.exposedDomains ?? [], canvas: definition.canvas, definition, version: 1 })
+        .select(TEMPLATE_COLUMNS)
+        .single();
+      if (error) return { template: null, errors: [err('code', error.code === '23505' ? `A template called ${code} already exists.` : error.message, error.code === '23505' ? 'DUPLICATE' : 'DATABASE_ERROR')] };
+      await context.supabase.from('report_template_versions').insert({ template_id: data.id, version: 1, definition, note: `Started from ${from.label.toLowerCase()}` });
+      return { template: await mapTemplate(context, data), errors: [] };
+    },
     saveReportDraft: async (_: unknown, args: { templateId: string; definition: ReportDefinition }, context: Context) => {
       const row = await readTemplate(context, args.templateId);
       if (!row) return { template: null, errors: [err('templateId', 'No such report template.', 'NOT_FOUND')] };

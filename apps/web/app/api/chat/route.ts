@@ -45,6 +45,7 @@ import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
 import { viewScopePromptBlock } from '@/lib/view-scopes';
+import { mentionPlainText, mentionResearchBlock, parseMentions } from '@/lib/chat-mentions';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -335,7 +336,7 @@ export async function POST(request: NextRequest) {
             .from('chat_conversations')
             .insert({
               created_by: auth.userId,
-              title: deriveTitle(lastUser.content ?? lastUser.text ?? ''),
+              title: deriveTitle(mentionPlainText(lastUser.content ?? lastUser.text ?? '')),
               tool_context: toolContext ?? null,
               page_context: context?.page ?? null,
               domain_code: context?.domainCode ?? null,
@@ -385,7 +386,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const userText = lastUser?.content ?? lastUser?.text ?? '';
+    // What the person typed, with each @ pick as its label. The picks themselves become
+    // research instructions in the system prompt below.
+    const rawUserText = String(lastUser?.content ?? lastUser?.text ?? '');
+    const userText = mentionPlainText(rawUserText);
     const clientLedger = skillById(clientSkillState?.skillId) ? clientSkillState : null;
     const storedRaw = clientLedger ?? conversation?.skill_state;
     const storedSkill = skillById(storedRaw?.skillId);
@@ -420,7 +424,7 @@ export async function POST(request: NextRequest) {
         .maybeSingle(),
       auth.supabase.rpc('view_scope_for_caller').then((r: { data: unknown }) => r, () => ({ data: null })),
     ]);
-    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + viewScopePromptBlock(viewScope) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context);
+    let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + viewScopePromptBlock(viewScope) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context) + mentionResearchBlock(parseMentions(rawUserText));
 
     // Report designer: give the model the current draft and the query format up front.
     if (profile.name === 'report-designer') {

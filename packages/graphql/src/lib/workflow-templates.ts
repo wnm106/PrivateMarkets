@@ -245,7 +245,7 @@ const REPORT_PERIOD: RunInputField = { key: 'periodEnd', label: 'Period end', ty
 
 const NAV_BREAKS_INSTRUCTIONS = `Explain what breaks or is open in this fund's NAV reconciliation, and propose the decisions.
 
-The run covers one fund and one filed report. The "Load the report" step says which fund (its fund.id and fund.code) and which period end; use those with every tool, and propose nothing on any other fund. The "Review the NAV" step summarized the reconciliation after the load: every check that breaks, every check with a figure missing, every review item still open, and every input not on file, each with both figures. The "Write the notes" step already kept that summary as the close's notes.
+The run covers one fund and one filed report. The "Load the report" step says which fund (its fund.id and fund.code) and which period end; use those with every tool, and propose nothing on any other fund. The "Find the breaks" step summarized the reconciliation after the load: every check that breaks, every check with a figure missing, every review item still open, and every input not on file, each with both figures. The "Write the notes" step already kept that summary as the close's notes.
 
 Start by reading the summary yourself (get_nav_breaks with that fund and period end), then the reconciliation (get_nav_reconciliation) when you need the detail of a figure. What the report says about itself is in get_nav_report. The report's notes are in the stored file ("Load the report" gives its instanceId): the fee terms, the basis of each accrual, what was restated and why. ${FILE_TEXT_RULE} Recalculate nothing by hand: the reconciliation already has every figure, and your job is to explain the difference from the statements, the fund's terms, and the report.
 
@@ -631,6 +631,8 @@ const QUARTER_END: RunInputField = { key: 'periodEnd', label: 'Quarter end', typ
 
 const BORROWER_READ_TOOLS = [
   'get_borrower_financials',
+  'get_borrower_compliance',
+  'get_covenant_options',
   'list_position_file_imports',
   'get_position_file_import',
   'get_position_file_tables',
@@ -652,16 +654,23 @@ Quarter end: "{{input.periodEnd}}" (blank means the latest quarter that has ende
 
 The borrower is the issuer the statements name. The "Issuer" step says which one: the file named it, or a person chose it. Work on that issuer and no other, and do not propose a change to any other record. The "Financials and covenants now" step holds each borrower as it stands now: the statement lines by quarter, how each key line moved, every covenant tested under the deal's own definition with the certificate beside it, and what is open.
 
-The file came in through the standard import, and a person did each part of it. "Receive the file" names the file handed to the run (result.fileName, result.importInstanceId). "Map the file" is where they confirmed where each column goes, "Check the values" where they approved the staged batch, and "Promote to live records" says what was written. Values the promotion refused are a gap in everything that follows, so name them.
+The file came in through the standard import, and a person did each part of it. "Choose the file to load" names the file handed to the run (result.fileName, result.importInstanceId). "Map the columns in the file" is where they confirmed where each column goes, "Fix and approve the values" where they approved the staged batch, and "Promote to live records" says what was written. Values the promotion refused are a gap in everything that follows, so name them.
 
 Work one borrower at a time. Start by reading it yourself with every line (get_borrower_financials with allLines true), so you have all of it and not a cut-down copy.
 
 ${FILE_TEXT_RULE} In a borrower's package the notes are where an add-back is described, a covenant figure is said to be pro forma, and a prior quarter is restated.
 
+What the file held
+"Read the statements in the file" and "Match the quarters to the borrower's statements" read every table in the package, whatever its layout, into statements by quarter: reported quarters onto the borrower's statements, budget and forecast quarters onto statements of their own. Their results say what was read and what was not:
+- fieldProposals are lines the data model has no field for (an adjusted EBITDA, days sales outstanding, total debt). They were not loaded. List each in the notes with its figure and page, and say whether the review needs it. Do not create fields.
+- aliasProposals are lines the borrower names differently from the platform ("Operating income" for Operating income (EBIT)). For each one the loaded figure confirms, propose add_attribute_alias with the borrower's wording exactly as printed, so the next file maps itself. Leave out one you doubt, and say why.
+- findings of kind calculation_differs, sum_differs and conflict are the file disagreeing with itself or with the platform's formula: a total that is not the sum of its parts, a line printed two ways. Each is a question for the borrower. Say what each means for the quarter. A definition that differs (the file's net debt is not the platform's) is a finding, not an error in the file.
+
 The compliance certificate
-- Find it. It is the file handed to the run when that file holds a certificate, or more often a file of its own beside the statements: list_position_file_imports lists stored files newest first, and list_documents the documents kept. Judge by the file's name, its date, and what is in it (get_position_file_tables, get_position_file_text). Leave another borrower's or another quarter's certificate alone. With no certificate to be found, say so: it is a gap, and asking the borrower for it is an action.
-- For each covenant the certificate certifies, find the covenant on the borrower's deal (covenantId) by its metric. Where no certificate value is on file for the quarter, or the one on file differs from the certificate, propose one record_borrower_covenant_value with the figure exactly as certified, the quarter end as testDate, and where it is in the file as the note: the file's name, the page or table, and the line. Do not adjust the figure. A certified covenant you cannot match to one on file is not proposed: name it in the notes.
-- A certificate often says how a figure was reached in a footnote (an add-back taken, cash netted, a pro forma adjustment). Read it (get_position_file_text with find) and put what it says in the evidence, in its own words with the page.
+- "Read the compliance certificate" found the borrower's certificate among the stored files and read every covenant it certifies down to the statement lines it is calculated from, then set each against the covenants on the borrower's deal, inactive ones included. With no certificate found, say so: it is a gap, and asking the borrower for it is an action.
+- When its proposal is not empty, the certificate restates covenants on file: one is missing, inactive, tested against a different limit, or defined differently. The certificate is the borrower's statement of the agreement's terms, so propose set_up_covenants with that proposal exactly as it stands (dealId and covenants, each with replaces set where it restates one on file). Check each line it reads against comparisons[].lines first; a line marked as renamed or a figure that differs from the statements on file goes in the evidence. A covenant the check could not restate (cannot_define) is not proposed: name what supplies it.
+- For a certified covenant that agrees with the one on file (no proposal for it), propose record_borrower_covenant_value with the figure exactly as certified, the quarter end as testDate, and where it is in the file as the note. Do not adjust the figure. A restated covenant carries its certified figure itself.
+- A certificate often says how a figure was reached in a footnote (an add-back taken, cash netted, a pro forma adjustment). Read it (get_position_file_text with find) and put what it says in the evidence, in its own words with the page. Cash interest and cash taxes shown at their book amounts, and an add-back with no cap, are worth naming.
 
 Trends
 - Read revenue, the margins, EBITDA, cash, debt and cash from operations across the quarters. Say what moved and by how much, on the quarter and on the year, using the tool's own figures. Lines the tool marks as notable come first.
@@ -687,7 +696,9 @@ One bullet per line that matters: the figure, the move on the quarter and the ye
 ## Covenants
 One bullet per covenant: calculated against the limit, the cushion, the certificate's figure, and whether the two agree. Past the limit first.
 ## Certificate differences
-Each difference: both figures, the gap, the cause if established, and what settles it. Leave the section out when there is none.
+Each difference: both figures, the gap, the cause if established, and what settles it. Name each covenant the certificate restates, and what changes (limit, lines, made active). Leave the section out when there is none.
+## What the file held that the platform does not
+The lines with no field (fieldProposals) with their figures, and the lines the borrower renamed (aliasProposals). Leave the section out when there is none.
 ## Actions
 A numbered list. Each says what is to be done, who does it (credit analyst, deal team, the borrower, the agent bank), and by when if the agreement sets a date. What bears on a covenant past its limit comes first.
 ## Questions for the borrower
@@ -721,41 +732,69 @@ function borrowerFinancialsGraph(): WorkflowGraph {
   const block = fileImportBlock({
     expecting: 'The quarterly financial statements the borrower sent. Its compliance certificate is read later from the stored files, so upload that too if it is not there yet.',
     at: { x: 220, y: 160 },
+    // By the time the file is understood the run knows what it is: the reader recognised statements in it, and
+    // the borrower was found or chosen. A person is asked only when the file does not bear that out.
+    settle: { documentTypeCode: '{{steps.read.documentTypeCode}}', entityId: '{{steps.select.entityIds}}' },
   });
   // The issuer is settled between indexing the file and understanding it, and the "before" figures are read
   // there too, so they are the figures as they stood before anything was loaded.
   const GAP_X = 220;
-  const extra = 6;
+  const extra = 7;
   const shifted = block.nodes.map((node) => (node.id === 'file' || node.id === 'index' ? node : { ...node, position: { ...node.position, x: node.position.x + GAP_X * extra } }));
   const lead = 220 + GAP_X * 2;
   const after = 220 + blockWidth(block) + GAP_X * extra;
   const figures = { entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' };
   const issuer = { instanceId: block.file, recordType: 'ISSUER' };
+  const packageArgs = { instanceId: block.file, periodEnd: '{{input.periodEnd}}' };
   return {
     nodes: [
       startStep({ inputs: [QUARTER_END] }),
       ...shifted,
-      { id: 'identify', type: 'tool', label: 'Find the issuer in the file', position: { x: lead, y: 160 }, config: { tool: 'find_file_record', args: issuer, allowWrite: false } },
-      { id: 'identified', type: 'branch', label: 'Did the file name one issuer?', position: { x: lead + GAP_X, y: 160 }, config: { path: 'steps.identify.identified', op: 'truthy', value: null } },
+      { id: 'read', type: 'tool', label: 'Read the statements in the file', position: { x: lead, y: 160 }, config: { tool: 'read_financial_package', args: packageArgs, allowWrite: true } },
+      { id: 'identify', type: 'tool', label: 'Find the issuer in the file', position: { x: lead + GAP_X, y: 160 }, config: { tool: 'find_file_record', args: issuer, allowWrite: false } },
+      { id: 'identified', type: 'branch', label: 'Did the file name one issuer?', position: { x: lead + GAP_X * 2, y: 160 }, config: { path: 'steps.identify.identified', op: 'truthy', value: null } },
       {
         id: 'pick',
         type: 'stage',
-        label: 'Choose the issuer',
-        position: { x: lead + GAP_X * 2, y: 280 },
+        label: 'Choose the borrower',
+        position: { x: lead + GAP_X * 3, y: 280 },
         config: {
           screen: 'intake.record',
-          title: 'Choose the issuer',
-          instructions: 'The file did not name an issuer surely enough. Choose the issuer these statements are about, from those the file resembles or by searching.',
+          title: 'Choose the borrower',
+          instructions: 'The file did not name the borrower surely enough. Choose the borrower these statements are about, from those the file resembles or by searching.',
           args: { importInstanceId: block.file, recordType: 'ISSUER' },
           people: [],
           roles: [],
           dueInHours: null,
         },
       },
-      { id: 'select', type: 'tool', label: 'Issuer', position: { x: lead + GAP_X * 3, y: 160 }, config: { tool: 'find_file_record', args: { ...issuer, entityId: '{{steps.pick.result.entityId}}' }, allowWrite: false } },
-      { id: 'before', type: 'tool', label: 'Financials on file', position: { x: lead + GAP_X * 4, y: 160 }, config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
-      { id: 'any', type: 'branch', label: 'Any statements or deals on file?', position: { x: lead + GAP_X * 5, y: 160 }, config: { path: 'steps.before.borrowers', op: 'truthy', value: null } },
+      { id: 'select', type: 'tool', label: 'Issuer', position: { x: lead + GAP_X * 4, y: 160 }, config: { tool: 'find_file_record', args: { ...issuer, entityId: '{{steps.pick.result.entityId}}' }, allowWrite: false } },
+      { id: 'match', type: 'tool', label: "Match the quarters to the borrower's statements", position: { x: lead + GAP_X * 5, y: 160 }, config: { tool: 'read_financial_package', args: { ...packageArgs, issuerId: '{{steps.select.entityIds}}' }, allowWrite: true } },
+      { id: 'before', type: 'tool', label: 'Financials on file', position: { x: lead + GAP_X * 6, y: 160 }, config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
       { id: 'recalculate', type: 'tool', label: 'Recalculate the covenants', position: { x: after, y: -20 }, config: { tool: 'recalculate_borrower_covenants', args: figures, allowWrite: true } },
+      {
+        id: 'certificate',
+        type: 'tool',
+        label: 'Read the compliance certificate',
+        position: { x: after + 120, y: 300 },
+        config: { tool: 'get_borrower_compliance', args: { issuerId: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}', packageInstanceId: block.file }, allowWrite: false },
+      },
+      {
+        // The certificate the run read is kept with the borrower and its deal, searchable, like the statements.
+        id: 'file_certificate',
+        type: 'tool',
+        label: 'File the compliance certificate',
+        position: { x: after + 120, y: 420 },
+        config: {
+          tool: 'attach_stored_file',
+          args: {
+            instanceId: '{{steps.certificate.certificate.instanceId}}',
+            typeCode: 'COMPLIANCE_CERTIFICATE',
+            links: [{ entityId: '{{steps.select.entityIds}}', role: 'BORROWER' }, { entityId: '{{steps.certificate.deal.id}}', role: 'DEAL' }],
+          },
+          allowWrite: true,
+        },
+      },
       { id: 'after', type: 'tool', label: 'Financials and covenants now', position: { x: after + 240, y: 160 }, config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
       {
         id: 'analyze',
@@ -765,7 +804,7 @@ function borrowerFinancialsGraph(): WorkflowGraph {
         config: {
           instructions: BORROWER_REVIEW_INSTRUCTIONS,
           tools: BORROWER_READ_TOOLS,
-          proposable: ['save_borrower_review', 'record_borrower_covenant_value', 'submit_manual_override'],
+          proposable: ['save_borrower_review', 'record_borrower_covenant_value', 'set_up_covenants', 'add_attribute_alias', 'submit_manual_override'],
           showable: ['fin.borrower'],
           maxRounds: 40,
           provider: 'claude',
@@ -774,36 +813,40 @@ function borrowerFinancialsGraph(): WorkflowGraph {
       {
         id: 'review',
         type: 'review',
-        label: 'Review the quarter',
+        label: 'Approve the quarterly review',
         position: { x: after + 720, y: 160 },
         config: {
           source: 'analyze',
-          title: 'Review the quarter',
+          title: 'Approve the quarterly review',
           instructions:
             'Check each certificate value is the figure the borrower certified, read where the borrower stands, then the notes. Approve the notes to keep them on the quarter, and edit them first if you disagree with a finding. Waivers, cures and any notice to the borrower stay with you and the deal team.',
           skipWhenEmpty: true,
         },
       },
-      { id: 'record', type: 'apply', label: 'Keep the review', position: { x: after + 960, y: 80 }, config: { review: 'review' } },
+      { id: 'record', type: 'apply', label: 'Save the review notes', position: { x: after + 960, y: 80 }, config: { review: 'review' } },
       { id: 'final', type: 'tool', label: 'Where each borrower stands now', position: { x: after + 1200, y: 80 }, config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
       { id: 'end', type: 'end', label: 'End', position: { x: after + 1440, y: 160 }, config: {} },
     ],
     edges: [
       { id: 'e0', from: 'start', to: block.entry },
       // The block's own link from indexing to understanding is replaced by the steps that settle the issuer.
-      ...block.edges.filter((edge) => !(edge.from === 'index' && edge.to === 'understand')),
-      { id: 'e1', from: 'index', to: 'identify' },
+      ...block.edges.filter((edge) => !(edge.from === 'index' && edge.to === block.understandEntry)),
+      { id: 'e1', from: 'index', to: 'read' },
+      { id: 'e1b', from: 'read', to: 'identify' },
       { id: 'e2', from: 'identify', to: 'identified' },
       { id: 'e3', from: 'identified', to: 'select', when: 'true' },
       { id: 'e4', from: 'identified', to: 'pick', when: 'false' },
       { id: 'e5', from: 'pick', to: 'select', when: 'chosen' },
       { id: 'e6', from: 'pick', to: 'end', when: 'none' },
-      { id: 'e7', from: 'select', to: 'before' },
-      { id: 'e8', from: 'before', to: 'any' },
-      { id: 'e9', from: 'any', to: 'understand', when: 'true' },
-      { id: 'e10', from: 'any', to: 'end', when: 'false' },
+      { id: 'e7', from: 'select', to: 'match' },
+      { id: 'e8', from: 'match', to: 'before' },
+      // A borrower with no statements yet is loaded too: its quarters become its first statements.
+      // A file that repeats what is on file is loaded too: each figure it holds is received again.
+      { id: 'e9', from: 'before', to: block.understandEntry },
       ...blockExits(block, { loaded: 'recalculate', noFile: 'end', stopped: 'end' }),
-      { id: 'e11', from: 'recalculate', to: 'after' },
+      { id: 'e11', from: 'recalculate', to: 'certificate' },
+      { id: 'e11b', from: 'certificate', to: 'file_certificate' },
+      { id: 'e11c', from: 'file_certificate', to: 'after' },
       { id: 'e12', from: 'after', to: 'analyze' },
       { id: 'e13', from: 'analyze', to: 'review' },
       { id: 'e14', from: 'review', to: 'record', when: 'approved' },
@@ -856,7 +899,7 @@ export const DQ_REVIEWER_AGENT = {
 
 const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the groups this run covers, in context, and propose what would improve it.
 
-The "Review plan" step grouped the failures before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them.
+The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them.
 
 The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
 
@@ -899,7 +942,7 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
       {
         id: 'plan',
         type: 'tool',
-        label: 'Review plan',
+        label: 'Group the failures',
         position: { x: 360, y: 260 },
         config: {
           tool: 'get_dq_review_plan',
@@ -928,11 +971,11 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
       {
         id: 'review',
         type: 'review',
-        label: 'Review remediations and rule suggestions',
+        label: 'Approve data fixes and rule suggestions',
         position: { x: 760, y: 160 },
         config: {
           source: 'review_data',
-          title: 'Review data quality remediations and rule suggestions',
+          title: 'Approve data fixes and rule suggestions',
           instructions: 'Approve the fixes you agree with and answer any question on a value. A rule suggestion you approve is filed for a tenant admin; it does not change the rule yet.',
           skipWhenEmpty: true,
         },
@@ -985,11 +1028,11 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'review',
           type: 'review',
-          label: 'Review proposed fixes',
+          label: 'Approve the data fixes',
           position: { x: 1260, y: 60 },
           config: {
             source: 'investigate',
-            title: 'Review proposed data fixes',
+            title: 'Approve the data fixes',
             instructions: 'Approve the fixes you agree with. Answer the questions on any fix that needs a value from you. Reject what should not change.',
             skipWhenEmpty: true,
           },
@@ -1053,11 +1096,11 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'reviewLoad',
           type: 'review',
-          label: 'Review the mapping',
+          label: 'Approve the packs to load',
           position: { x: 1420, y: 60 },
           config: {
             source: 'map',
-            title: 'Review the pack mapping before it loads',
+            title: 'Approve the packs to load',
             instructions: 'Each change loads one table of a pack. Check which fund it is for, what the table is, where each column goes, and what the preview counted. Reject a table that should not load. Rejecting every table ends the run without reconciling.',
             skipWhenEmpty: true,
           },
@@ -1087,11 +1130,11 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'reviewRec',
           type: 'review',
-          label: 'Review the reconciliation',
+          label: 'Approve the reconciliation decisions',
           position: { x: 2380, y: 0 },
           config: {
             source: 'reconcile',
-            title: 'Review the reconciliation',
+            title: 'Approve the reconciliation decisions',
             instructions: 'Approve the decisions, cash pairs, and adjustments you agree with, and edit a note or a query before it is kept. Read each fund\'s notes last: they describe the reconciliation as it will stand if everything for that fund is approved, so edit them if you reject something. Sign-off and certification stay on the reconciliation page.',
             skipWhenEmpty: true,
           },
@@ -1143,15 +1186,28 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           position: { x: 440, y: 160 },
           config: { tool: 'get_nav_report', args: { instanceId: '{{input.importInstanceId}}', entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' }, allowWrite: false },
         },
+        {
+          // Kept for search as soon as it is read, so a report that is held or stopped can still be found: a NAV
+          // statement of the fund the report names, dated and tagged with its period. Loading it later adds nothing twice.
+          id: 'keep',
+          type: 'tool',
+          label: 'Keep the report for search',
+          position: { x: 550, y: 40 },
+          config: {
+            tool: 'keep_nav_report',
+            args: { instanceId: '{{input.importInstanceId}}', fundId: '{{steps.read.fund.id}}' },
+            allowWrite: true,
+          },
+        },
         { id: 'auto', type: 'branch', label: 'Can it load on its own?', position: { x: 660, y: 160 }, config: { path: 'steps.read.autoLoad', op: 'truthy', value: null } },
         {
           id: 'check',
           type: 'stage',
-          label: 'Check the report',
+          label: 'Check the report before it loads',
           position: { x: 880, y: 300 },
           config: {
             screen: 'nav.report',
-            title: 'This report needs you before it loads',
+            title: 'Check the report before it loads',
             instructions: 'The run stopped here for the reasons listed at the top. Choose the fund if it was not found, check what is held, and load the report or stop the run.',
             args: { importInstanceId: '{{input.importInstanceId}}', entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' },
             people: [],
@@ -1180,7 +1236,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'review',
           type: 'tool',
-          label: 'Review the NAV',
+          label: 'Find the breaks',
           position: { x: 1540, y: 160 },
           config: { tool: 'get_nav_breaks', args: { fundId: '{{steps.load.fund.id}}', periodEnd: '{{steps.load.periodEnd}}' }, allowWrite: false },
         },
@@ -1209,11 +1265,11 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'reviewRec',
           type: 'review',
-          label: 'Decide the breaks',
+          label: 'Decide the NAV breaks and open items',
           position: { x: 2420, y: 60 },
           config: {
             source: 'explain',
-            title: 'Decide what breaks or is open',
+            title: 'Decide the NAV breaks and open items',
             instructions: 'Each change decides one item: accept the figure, query the administrator, or adjust. Approve what you agree with and edit a query before it is kept. The notes describe the reconciliation as it will stand if everything is approved. Sign-off and certification stay on the reconciliation page.',
             skipWhenEmpty: true,
           },
@@ -1231,7 +1287,8 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
       edges: [
         { id: 'e0', from: 'start', to: 'select' },
         { id: 'e1', from: 'select', to: 'read' },
-        { id: 'e2', from: 'read', to: 'auto' },
+        { id: 'e2', from: 'read', to: 'keep' },
+        { id: 'e2b', from: 'keep', to: 'auto' },
         { id: 'e3', from: 'auto', to: 'ready', when: 'true' },
         { id: 'e4', from: 'auto', to: 'check', when: 'false' },
         { id: 'e5', from: 'check', to: 'ready', when: 'confirmed' },
@@ -1254,7 +1311,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     code: 'BORROWER_FINANCIALS',
     name: 'Borrower financials',
     description:
-      'Takes the financial statements of a quarter from received file to review notes. A person hands the run the file, or uploads it. The issuer is found from the file by searching its values among the stored issuers; when the file does not name one surely enough, a person chooses it. The file then goes through the standard import: read and indexed for search, confirmed, mapped onto the statement lines, staged, checked against the data quality rules and promoted. The covenants are stored again from the new lines. An agent then reads the trends, tests each covenant against its limit, reads the compliance certificate the borrower sent and checks it against our calculation, and writes the review notes for a person to approve. With no file the run ends, because nothing says which issuer to review; stopping the import part way ends the run. A run takes one file.',
+      "Takes the financial statements of a quarter from received file to review notes. A person hands the run the file, or uploads it. Every table in it is read into statements by quarter, whatever its layout (a PDF package, a spreadsheet, a CSV), with each line matched to a statement field; lines the data model has no field for, and lines the borrower names differently, are reported. The issuer is found from the file; when the file does not name one surely enough, a person chooses it. Each reported quarter is matched to the borrower's own statement, and budget and forecast quarters become statements of their own. The statements then go through the standard import: confirmed, mapped, staged, checked against the data quality rules and promoted. The covenants are stored again from the new lines. The borrower's compliance certificate is found among the stored files and each covenant it certifies is read down to the statement lines it is calculated from and set against the covenants on file. An agent then reads the trends, proposes restating any covenant the certificate defines or limits differently, the certificate values, aliases for renamed lines, and the review notes, for a person to approve. With no file the run ends, because nothing says which issuer to review; stopping the import part way ends the run. A run takes one file: upload the certificate too, so it is stored.",
     inputExample: { periodEnd: '' },
     graph: borrowerFinancialsGraph(),
   },
@@ -1337,7 +1394,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           provider: 'claude',
         },
       },
-      { id: 'review', type: 'review', label: 'Review proposed values', config: { source: 'check', title: 'Review proposed values', instructions: 'Approve only what you want written to the record. Reject the rest.', skipWhenEmpty: true } },
+      { id: 'review', type: 'review', label: 'Approve the missing values', config: { source: 'check', title: 'Approve the missing values', instructions: 'Approve only what you want written to the record. Reject the rest.', skipWhenEmpty: true } },
       { id: 'apply', type: 'apply', label: 'Apply approved values', config: { review: 'review' } },
     ]),
   },

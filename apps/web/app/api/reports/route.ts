@@ -5,8 +5,9 @@ import type { ReportDefinition } from '@tapestrai/graphql/src/lib/report-engine'
 
 /**
  * Report templates, laid out on the server (docs/REPORT_BUILDER.md).
- *   POST { action: 'preview', templateId, entityId, asOfDate, knowledgeDate?, use?, definition? }
- *     -> the laid-out pages, every figure's binding, the checks and what each query read.
+ *   POST { action: 'preview', templateId, entityId, asOfDate, knowledgeDate?, use?, definition?, probes? }
+ *     -> the laid-out pages, every figure's binding, the checks and what each query read; for a
+ *        designer, each probe formula worked out for the record (the expression builder's trial).
  *   POST { action: 'run', templateId, entityId, asOfDate, knowledgeDate? }
  *     -> runs the published definition, stores the PDF and the figures it printed.
  * Every read is the caller's own: the request carries their access token.
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
         params: body.params ?? undefined,
         use,
         definition: use === 'edit' ? (body.definition as ReportDefinition) : undefined,
+        probes: Array.isArray(body.probes) ? body.probes.filter((p: any) => p && typeof p.formula === 'string').map((p: any) => ({ formula: String(p.formula), from: typeof p.from === 'string' ? p.from : undefined, format: typeof p.format === 'string' ? p.format : undefined })) : undefined,
       });
       return NextResponse.json(preview);
     }

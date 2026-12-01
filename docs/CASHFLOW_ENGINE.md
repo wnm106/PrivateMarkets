@@ -159,6 +159,7 @@ New schema `cashflow`:
 
 - Deal servicing and performance tabs, replacing `projectSchedule`.
 - Cash rec: expected vs received for each payment.
+- The NAV reconciliation's income from positions (`income-check.ts`): each fund position is resolved by `resolveTerms`, with its average par as the face and its coupon as the pricing label, and accrued over the quarter with `buildRate` and `yearFraction`. Securities, contracts and curves come from `loadSecurityTermRecords` in `cashflow-engine-store.ts`. `parsePricing` reads a schedule's shorthand too: `S` and `L` are SOFR and LIBOR, and a spread with a percent sign is in percent (`S + 6.25%`), without one in basis points (`SOFR + 575`).
 - Fund liquidity and unfunded commitment ladders.
 - CLO WAL and coverage tests.
 - Capacity and pro forma: a hypothetical position is projected the same way.

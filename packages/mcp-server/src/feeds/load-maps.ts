@@ -102,6 +102,8 @@ export function overlayStoredMap(discovered: ColumnAssignment[], template: Colum
       domainCode: saved.domainCode,
       attributeCode: saved.attributeCode,
       parentDomainCode: saved.parentDomainCode,
+      ...(saved.relationshipCode ? { relationshipCode: saved.relationshipCode } : {}),
+      ...(saved.parentExisting ? { parentExisting: true } : {}),
       filterEquals: saved.filterEquals,
       transform: saved.transform || assignment.transform,
       suggestion: {

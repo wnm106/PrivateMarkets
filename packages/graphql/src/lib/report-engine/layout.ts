@@ -8,6 +8,7 @@
  *  - a table may leave out columns with no value in any row;
  *  - text that does not fit a fixed slide frame shrinks, never below 9pt, and an overflow is counted.
  */
+import { chartHeight, drawChart, type ChartBlock } from './chart-layout';
 import { noEvents, type Align, type Box, type LaidReport, type LayoutEvents, type Page, type TextBox, type TextStyle } from './model';
 import { MIN_TEXT_PT, type Theme } from './theme';
 import type { TypeSetter } from './typesetter';
@@ -39,13 +40,37 @@ export interface BarItem {
   origin?: string;
 }
 
-export type DocBlock =
+export type { ChartBlock, ChartPoint, ChartSeries } from './chart-layout';
+
+/** Every block carries `at`: where its band is in the definition (/body/3), for the designer. */
+export type DocBlock = (
   | { kind: 'heading'; text: string; level: 1 | 2; bind?: string; origin?: string }
   | { kind: 'paragraph'; text: string; tone: 'body' | 'muted' | 'note'; bind?: string; origin?: string; after?: number }
   | { kind: 'kpis'; items: Array<{ label: string; value: string; bind?: string; origin?: string }> }
   | { kind: 'table'; caption: string; columns: Column[]; rows: Row[]; empty: string; hideEmpty?: boolean }
   | { kind: 'bars'; caption: string; items: BarItem[]; labelWidth?: number }
-  | { kind: 'pagebreak' };
+  | ChartBlock
+  | { kind: 'pagebreak' }
+) & { at?: string };
+
+/** One slide as the interpreter built it: its frames each hold a built block. */
+export interface SlideSpec {
+  /** Where the slide is in the definition (/body/2). */
+  at: string;
+  title: string;
+  subtitle?: string;
+  master: 'content' | 'title' | 'section' | 'blank';
+  frames: Array<{ at: string; x: number; y: number; w: number; h: number; overflow?: 'shrink' | 'continue' | 'fail'; block: DocBlock }>;
+}
+
+/** One sheet of a workbook as the interpreter built it: its blocks in order down the sheet. */
+export interface SheetSpec {
+  at: string;
+  name: string;
+  blocks: DocBlock[];
+  freezeHeader: boolean;
+  tabColor?: string;
+}
 
 export interface DocSpec {
   code: string;
@@ -55,18 +80,23 @@ export interface DocSpec {
   header: { left: string; right: string };
   footer: { left: string };
   blocks: DocBlock[];
+  /** A deck's slides; a document has none. */
+  slides?: SlideSpec[];
+  /** A workbook's sheets. */
+  sheets?: SheetSpec[];
 }
 
 const PAD_X = 4;
 
-interface TableStyles {
+export interface TableStyles {
   cell: TextStyle;
   cellBold: TextStyle;
   head: TextStyle;
   padY: number;
 }
 
-class Tables {
+/** Table rows laid out in a theme's styles: the header band, rules, group bands and totals. */
+export class Tables {
   constructor(private readonly ts: TypeSetter, private readonly theme: Theme, private readonly styles: TableStyles) {}
 
   row(columns: Column[], row: Row | null, x: number, y: number): { boxes: Box[]; h: number } {
@@ -146,12 +176,22 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
     if (block.kind === 'heading') return 20;
     if (block.kind === 'pagebreak') return 0;
     if (block.kind === 'bars') return 20 + Math.min(3, block.items.length) * 16;
+    if (block.kind === 'chart') return 20 + chartHeight(block, contentW, ts, theme);
     const cap = ts.text(block.caption, S.h2, 0, 0, contentW).h + 4;
     if (!block.rows.length) return cap + S.body.lineHeight;
     return cap + tables.height(block.columns, null) + block.rows.slice(0, 2).reduce((s, r) => s + tables.height(block.columns, r), 0);
   };
 
   spec.blocks.forEach((block, index) => {
+    const startPage = pages.length - 1;
+    const startLen = page.boxes.length;
+    placeBlock(block, index);
+    // Tag what the block drew with where it is in the definition, so the designer can select it on the page.
+    if (block.at)
+      for (let p = startPage; p < pages.length; p++) for (const b of pages[p].boxes.slice(p === startPage ? startLen : 0)) b.block ??= block.at;
+  });
+
+  function placeBlock(block: DocBlock, index: number) {
     const next = spec.blocks[index + 1];
     if (block.kind === 'pagebreak') {
       if (y > top) newPage();
@@ -204,7 +244,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
         page.boxes.push(ts.text(item.label, S.kpiLabel, x + 8, y + 6, w - 16));
         // A figure too long for its card shrinks, never below the minimum.
         let st = S.kpiValue;
-        while (ts.measure(item.value, st.font, st.size) > w - 16 && st.size > MIN_TEXT_PT) {
+        while (ts.measure(item.value, st.font, st.size, st.family) > w - 16 && st.size > MIN_TEXT_PT) {
           st = { ...st, size: st.size - 0.5 };
           events.shrunk++;
         }
@@ -230,6 +270,16 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
         y += rowH;
       }
       y += 12;
+      return;
+    }
+    if (block.kind === 'chart') {
+      const capH = ts.text(block.caption, S.h2, left, 0, contentW).h;
+      const h = chartHeight(block, contentW, ts, theme);
+      if (capH + 4 + h > space() && y > top) newPage();
+      page.boxes.push(ts.text(block.caption, S.h2, left, y, contentW));
+      y += capH + 4;
+      page.boxes.push(...drawChart(block, ts, theme, left, y, contentW, h));
+      y += h + 14;
       return;
     }
 
@@ -270,7 +320,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
       y += laid.h;
     });
     y += 14;
-  });
+  }
 
   // Page masters: header and footer, "Page x of y" once every page is placed.
   pages.forEach((p, i) => {
@@ -281,6 +331,7 @@ export function layoutDocument(spec: DocSpec, ts: TypeSetter, theme: Theme, blan
     const fy = spec.height - spec.margin.bottom + 16;
     if (spec.footer.left) p.boxes.push(ts.text(spec.footer.left, S.small, left, fy, contentW * 0.75));
     p.boxes.push(ts.text(`Page ${i + 1} of ${pages.length}`, { ...S.small, align: 'right' }, left + contentW * 0.75, fy, contentW * 0.25));
+    for (const b of p.boxes) if (!b.block && b.kind !== 'path') b.block = b.y >= fy - 1 ? '/footer' : b.y < spec.margin.top ? '/header' : undefined;
   });
 
   return { report: { code: spec.code, canvas: 'document', pages }, events };

@@ -4,7 +4,7 @@ import { mapCovenantTest, type CovenantTest } from './covenant-test';
 import { asOfDate, knowledgeInstant, links, loadEntities, numeric, text, valuesFor } from './fund-surface';
 import { writeGoldenValue } from './golden-write';
 import { setAttributes } from './rec-actions';
-import { periodEndValue, readStatementAmounts, statementAttributesFromRegister, type RegisterAttribute, type StatementPeriod } from './statement-book';
+import { PLAN_BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters, type RegisterAttribute, type StatementPeriod } from './statement-book';
 
 /**
  * Reads and changes a borrower's financials for the tools and the review.
@@ -54,24 +54,35 @@ export interface BorrowerLoad {
   notesKept: boolean;
 }
 
-/** One borrower's financials for a quarter, as known on the caller's dates. */
-export async function loadBorrowerFinancials(
+/** The statement record's fields as registered. */
+export async function readStatementRegister(supabase: SupabaseClient): Promise<RegisterAttribute[]> {
+  return statementRegister(supabase);
+}
+
+export interface StatementSeries {
+  register: RegisterAttribute[];
+  /** One per statement linked to the borrower by the link asked for, with its stored lines. */
+  periods: StatementPeriod[];
+  notesOf: Map<string, string>;
+  /** Each statement's stored figures and dates, by field code, as stored (nothing worked out). */
+  storedOf: Map<string, Record<string, number | string>>;
+}
+
+/**
+ * The statements linked to a borrower, each with its stored lines, as known on
+ * the dates given. Reported quarters by default; a plan link reads budgets and
+ * forecasts, which are kept as statements of their own.
+ */
+export async function readStatementSeries(
   supabase: SupabaseClient,
   borrowerId: string,
-  periodEnd?: string | null,
-  asOfInput?: string | null,
-  knowledgeInput?: string | null,
-  quarters?: number,
-): Promise<BorrowerLoad> {
-  const asOf = asOfDate(asOfInput);
-  const knowledge = knowledgeInstant(knowledgeInput);
-  const [found] = await loadEntities(supabase, [borrowerId]);
-  if (!found) throw new Error('The borrower was not found, or you may not see it.');
-  const borrower = { id: found.id, code: found.entity_code, name: found.entity_name };
-
+  asOf: string,
+  knowledge: string,
+  linkCode: string = STATEMENT_OF_BORROWER,
+): Promise<StatementSeries> {
   const register = await statementRegister(supabase);
   const attributes = statementAttributesFromRegister(register);
-  const statementLinks = await links(supabase, STATEMENT_OF_BORROWER, 'child_entity_id', [borrowerId], asOf, knowledge);
+  const statementLinks = await links(supabase, linkCode, 'child_entity_id', [borrowerId], asOf, knowledge);
   const statementIds = [...new Set(statementLinks.map((row) => row.parent_entity_id))];
   const statements = await loadEntities(supabase, statementIds);
 
@@ -92,13 +103,45 @@ export async function loadBorrowerFinancials(
   };
   const periods: StatementPeriod[] = [];
   const notesOf = new Map<string, string>();
+  const storedOf = new Map<string, Record<string, number | string>>();
   for (const statement of statements) {
     const raw = rawOf(statement.id);
+    storedOf.set(statement.id, Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number | string] => typeof entry[1] === 'number' || typeof entry[1] === 'string')));
     const end = periodEndValue(attributes, raw, (value) => String(value ?? ''));
     if (!end) continue;
     periods.push({ end, entityId: statement.id, entityName: statement.entity_name, values: readStatementAmounts(attributes, raw, (value) => (typeof value === 'number' ? value : Number(value) || 0)) });
     if (typeof raw[REVIEW_NOTES_CODE] === 'string') notesOf.set(end.slice(0, 7), raw[REVIEW_NOTES_CODE] as string);
   }
+  return { register, periods, notesOf, storedOf };
+}
+
+/** The borrower's forecast quarters: its plan statements whose basis is FORECAST. */
+export async function readForecastPeriods(supabase: SupabaseClient, borrowerId: string, asOf: string, knowledge: string): Promise<StatementPeriod[]> {
+  const { periods, storedOf } = await readStatementSeries(supabase, borrowerId, asOf, knowledge, PLAN_STATEMENT_LINK);
+  return periods.filter((period) => String(storedOf.get(period.entityId || '')?.[PLAN_BASIS_FIELD] ?? '').toUpperCase() === 'FORECAST');
+}
+
+/** One borrower's financials for a quarter, as known on the caller's dates. */
+export async function loadBorrowerFinancials(
+  supabase: SupabaseClient,
+  borrowerId: string,
+  periodEnd?: string | null,
+  asOfInput?: string | null,
+  knowledgeInput?: string | null,
+  quarters?: number,
+): Promise<BorrowerLoad> {
+  const asOf = asOfDate(asOfInput);
+  const knowledge = knowledgeInstant(knowledgeInput);
+  const [found] = await loadEntities(supabase, [borrowerId]);
+  if (!found) throw new Error('The borrower was not found, or you may not see it.');
+  const borrower = { id: found.id, code: found.entity_code, name: found.entity_name };
+
+  const [{ register, periods: reported, notesOf }, forecasts] = await Promise.all([
+    readStatementSeries(supabase, borrowerId, asOf, knowledge),
+    readForecastPeriods(supabase, borrowerId, asOf, knowledge),
+  ]);
+  // The quarters after the last one reported come from the borrower's forecast.
+  const periods = withForecastQuarters(reported, forecasts, asOf);
 
   const dealLinks = await links(supabase, DEAL_OF_BORROWER, 'child_entity_id', [borrowerId], asOf, knowledge);
   const dealIds = [...new Set(dealLinks.map((row) => row.parent_entity_id))];

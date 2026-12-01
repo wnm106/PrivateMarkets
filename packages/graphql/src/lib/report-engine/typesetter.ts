@@ -27,37 +27,63 @@ interface LoadedFont {
   layout(text: string, features?: unknown): { advanceWidth: number };
 }
 
+/** A key for the pdf writer and caches: the family and the weight. */
+export const fontId = (family: string, key: FontKey) => `${family}|${key}`;
+
 export class TypeSetter {
+  /** The house family: what a style with no family is drawn in. */
   readonly family: string;
-  private readonly fonts: Record<FontKey, LoadedFont>;
+  readonly families: FontFiles[];
+  private readonly fonts = new Map<string, LoadedFont>();
   private readonly widths = new Map<string, number>();
 
-  constructor(readonly files: FontFiles) {
-    this.family = files.family;
+  /** The first family is the house family; the others are those a theme may choose. */
+  constructor(files: FontFiles | FontFiles[]) {
+    this.families = Array.isArray(files) ? files : [files];
+    this.family = this.families[0].family;
     const load = (bytes: Uint8Array) => (fontkit as any).create(typeof Buffer !== 'undefined' ? Buffer.from(bytes) : bytes) as LoadedFont;
-    const regular = load(files.regular);
-    this.fonts = { regular, bold: load(files.bold), italic: files.italic ? load(files.italic) : regular };
+    for (const f of this.families) {
+      const regular = load(f.regular);
+      this.fonts.set(fontId(f.family, 'regular'), regular);
+      this.fonts.set(fontId(f.family, 'bold'), load(f.bold));
+      this.fonts.set(fontId(f.family, 'italic'), f.italic ? load(f.italic) : regular);
+    }
+  }
+
+  /** The house family's files. */
+  get files(): FontFiles {
+    return this.families[0];
+  }
+
+  /** Whether a family's files are loaded; a style naming any other is drawn in the house family. */
+  has(family: string | undefined): boolean {
+    return !!family && this.fonts.has(fontId(family, 'regular'));
+  }
+
+  private font(key: FontKey, family?: string): LoadedFont {
+    return this.fonts.get(fontId(this.has(family) ? family! : this.family, key))!;
   }
 
   /** Advance width of `text` in points. */
-  measure(text: string, key: FontKey, size: number): number {
-    const cacheKey = `${key}|${text}`;
+  measure(text: string, key: FontKey, size: number, family?: string): number {
+    const f = this.font(key, family);
+    const cacheKey = `${family ?? ''}|${key}|${text}`;
     let units = this.widths.get(cacheKey);
     if (units === undefined) {
-      units = this.fonts[key].layout(text, FEATURES).advanceWidth;
+      units = f.layout(text, FEATURES).advanceWidth;
       this.widths.set(cacheKey, units);
     }
-    return (units * size) / this.fonts[key].unitsPerEm;
+    return (units * size) / f.unitsPerEm;
   }
 
-  metrics(key: FontKey, size: number): { ascent: number; descent: number } {
-    const f = this.fonts[key];
+  metrics(key: FontKey, size: number, family?: string): { ascent: number; descent: number } {
+    const f = this.font(key, family);
     return { ascent: (f.ascent * size) / f.unitsPerEm, descent: (-f.descent * size) / f.unitsPerEm };
   }
 
   /** Where the baseline sits in one exact line: the font's ascent-to-descent box centred in the line. */
   baselineOffset(style: TextStyle): number {
-    const { ascent, descent } = this.metrics(style.font, style.size);
+    const { ascent, descent } = this.metrics(style.font, style.size, style.family);
     return (style.lineHeight - (ascent + descent)) / 2 + ascent;
   }
 
@@ -78,7 +104,7 @@ export class TypeSetter {
       for (let i = 0; i < opportunities.length; i++) {
         const pos = opportunities[i];
         const candidate = para.slice(start, pos).trimEnd();
-        if (this.measure(candidate, style.font, style.size) <= maxWidth + 0.01) {
+        if (this.measure(candidate, style.font, style.size, style.family) <= maxWidth + 0.01) {
           lastFit = pos;
           continue;
         }
@@ -91,7 +117,7 @@ export class TypeSetter {
         }
         // One word longer than the line: break it by characters.
         let cut = start + 1;
-        while (cut < pos && this.measure(para.slice(start, cut + 1), style.font, style.size) <= maxWidth) cut++;
+        while (cut < pos && this.measure(para.slice(start, cut + 1), style.font, style.size, style.family) <= maxWidth) cut++;
         out.push(para.slice(start, cut));
         start = cut;
         lastFit = -1;
@@ -107,7 +133,7 @@ export class TypeSetter {
     const raw = this.breakLines(text, style, w);
     const offset = this.baselineOffset(style);
     const lines = raw.map((t, i) => {
-      const width = this.measure(t, style.font, style.size);
+      const width = this.measure(t, style.font, style.size, style.family);
       const lx = style.align === 'right' ? x + w - width : style.align === 'center' ? x + (w - width) / 2 : x;
       return { text: t, x: lx, baseline: y + i * style.lineHeight + offset, width };
     });

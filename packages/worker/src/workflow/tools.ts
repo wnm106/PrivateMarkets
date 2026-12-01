@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { ToolRegistry } from '@tapestrai/mcp-server/src/lib/tool-registry';
 import { registerBorrowerTools } from '@tapestrai/mcp-server/src/tools/borrower-tools';
+import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
+import { registerFinancialPackageTools } from '@tapestrai/mcp-server/src/tools/financial-package-tools';
 import { registerComplianceTools } from '@tapestrai/mcp-server/src/tools/compliance-tools';
 import { registerDocumentTools } from '@tapestrai/mcp-server/src/tools/document-tools';
 import { registerDomainTools } from '@tapestrai/mcp-server/src/tools/domain-tools';
@@ -111,6 +113,8 @@ export function buildRegistry(): ToolRegistry {
   registerSelectionTools(registry);
   registerDocumentTools(registry);
   registerBorrowerTools(registry);
+  registerCovenantTools(registry);
+  registerFinancialPackageTools(registry);
   registerSurfaceTools(registry);
   return registry;
 }

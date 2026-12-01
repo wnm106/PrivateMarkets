@@ -100,16 +100,21 @@ export interface PricingText {
   floor: number | null;
 }
 
+/** The shorthand a schedule of investments uses for an index: "S + 6.25%" is SOFR, "L + 550" is LIBOR. */
+const INDEX_SHORTHAND: Record<string, string> = { S: 'SOFR', L: 'LIBOR', E: 'EURIBOR', SN: 'SONIA', C: 'CORRA' };
+
 export function parsePricing(label: string | null | undefined): PricingText {
   const value = label || '';
-  const floating = value.match(/\b(SOFR|EURIBOR|SONIA|ESTR|CORRA|SARON|TONA|BBSW|PRIME|LIBOR)\s*\+\s*(\d+(?:\.\d+)?)/i);
+  const floating = value.match(/(?<![A-Za-z])(SOFR|EURIBOR|SONIA|ESTR|CORRA|SARON|TONA|BBSW|PRIME|LIBOR|SN|S|L|E|C)\s*\+\s*(\d+(?:\.\d+)?)(\s*%)?/i);
   const floor = value.match(/(\d+(?:\.\d+)?)\s*%\s*floor/i);
   const pik = value.match(/(\d+(?:\.\d+)?)\s*%\s*PIK/i);
   const cash = value.match(/(\d+(?:\.\d+)?)\s*%\s*cash/i);
   const bare = !floating && !cash && !pik ? value.match(/(\d+(?:\.\d+)?)\s*%/) : null;
+  const word = floating ? floating[1].toUpperCase() : null;
   return {
-    index: floating ? floating[1].toUpperCase() : null,
-    spread: floating ? Number(floating[2]) / 10000 : null,
+    index: word ? INDEX_SHORTHAND[word] || word : null,
+    // A spread with a percent sign is in percent ("S + 6.25%"); without one it is in basis points ("SOFR + 575").
+    spread: floating ? Number(floating[2]) / (floating[3] ? 100 : 10000) : null,
     fixed: cash ? Number(cash[1]) / 100 : bare ? Number(bare[1]) / 100 : null,
     pik: pik ? Number(pik[1]) / 100 : null,
     floor: floor ? Number(floor[1]) / 100 : null,

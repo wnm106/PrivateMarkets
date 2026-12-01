@@ -11,6 +11,10 @@ export interface ColumnHint {
   domainCode: string | null;
   attributeCode: string | null;
   parentDomainCode: string | null;
+  /** The relationship type a parent column stores, when more than one connects the two entity types. */
+  relationshipCode?: string | null;
+  /** The parent column holds codes of records already stored. */
+  parentExisting?: boolean;
   confidence: number;
   reason: string;
 }
@@ -57,6 +61,8 @@ export interface ColumnAssignment {
   parentDomainCode: string | null;
   /** Parent codes are resolved from entities already stored, not loaded from this file. */
   parentExisting?: boolean;
+  /** The relationship type the link is stored as, when more than one connects the two entity types. */
+  relationshipCode?: string | null;
   filterEquals: string | null;
   transform: ColumnTransform;
   suggestion: {
@@ -541,6 +547,8 @@ function assignmentFromHint(
     domainCode,
     attributeCode: hint.role === 'attribute' ? hint.attributeCode : null,
     parentDomainCode: hint.role === 'parent' ? hint.parentDomainCode : null,
+    ...(hint.role === 'parent' && hint.relationshipCode ? { relationshipCode: hint.relationshipCode } : {}),
+    ...(hint.role === 'parent' && hint.parentExisting ? { parentExisting: true } : {}),
     filterEquals: hint.role === 'filter' ? mostCommon(rows, column) || null : null,
     transform: hint.role === 'as_of'
       ? { kind: 'date' }
@@ -970,6 +978,7 @@ export function feedMapFromAssignments(
         column: assignment.sourceColumn,
         parentDomainCode: assignment.parentDomainCode,
         existing: assignment.parentExisting || undefined,
+        ...(assignment.relationshipCode ? { relationshipCode: assignment.relationshipCode } : {}),
       });
     }
   }

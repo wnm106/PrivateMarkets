@@ -5,7 +5,7 @@
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import {
   applyStatementLayout, gridSections, headlineAttributes, linesForSection, mergeStatementLayouts, periodEndValue,
-  projectStatementBook, readStatementAmounts, statementAttributesFromRegister,
+  PLAN_BASIS_FIELD, PLAN_STATEMENT_LINK, projectStatementBook, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters,
   type RegisterAttribute, type RegisterSection, type StatementAttribute, type StatementColumn, type StatementLayout, type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
 import { type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
@@ -28,10 +28,13 @@ export interface Node {
   childRelationships: Rel[];
 }
 
-// Only the borrower's statements: the periods linked to it as their issuer.
+// Only the borrower's statements: the periods linked to it as their issuer, and its plans (budgets and forecasts).
 export const BOOK = `
   query StatementBook($borrowerId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
     periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_ISSUER" } }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
+    }
+    plans: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_PLAN_ISSUER" } }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
     }
     attributeRegister(domainCode: "STATEMENT_PERIOD") {
@@ -200,6 +203,7 @@ export async function loadFinancials(
   const { borrowerId, asOfDate, knowledgeDate } = input;
     const result = await run<{
       periods: { edges: Array<{ node: Node }> };
+      plans?: { edges: Array<{ node: Node }> };
       attributeRegister: RegisterAttribute[];
       attributeSections: RegisterSection[];
       domainTemplates: TemplateNode[];
@@ -212,9 +216,9 @@ export async function loadFinancials(
     if (!current(result)) return null;
     if (result.error?.message) return { error: result.error.message };
     const catalog = statementAttributesFromRegister(result.data?.attributeRegister || []);
-    const next = (result.data?.periods.edges || [])
+    const periodsOf = (edges: Array<{ node: Node }>, link: string) => edges
       .map((edge) => edge.node)
-      .filter((node) => !borrowerId || node.childRelationships.some((rel) => rel.relationshipCode === 'STATEMENT_ISSUER' && rel.childEntityId === borrowerId))
+      .filter((node) => !borrowerId || node.childRelationships.some((rel) => rel.relationshipCode === link && rel.childEntityId === borrowerId))
       .map((node): StatementPeriod | null => {
         const end = periodEndValue(catalog, node.attributes, text);
         if (!end) return null;
@@ -226,6 +230,10 @@ export async function loadFinancials(
         };
       })
       .filter((period): period is StatementPeriod => period != null);
+    const reported = periodsOf(result.data?.periods.edges || [], 'STATEMENT_ISSUER');
+    // The projection is the borrower's forecast: its plan statements with basis FORECAST, after the last reported quarter.
+    const forecastEdges = (result.data?.plans?.edges || []).filter((edge) => text(edge.node.attributes[PLAN_BASIS_FIELD]).toUpperCase() === 'FORECAST');
+    const next = withForecastQuarters(reported, periodsOf(forecastEdges, PLAN_STATEMENT_LINK), asOfDate || new Date().toISOString().slice(0, 10));
     const shown = borrowerId ? next : [];
 
     // The statement lists the lines its template assigns. Periods that changed
@@ -291,7 +299,7 @@ export function financialsTab(input: {
   const { book, openSection, pinned, headlines, columns, visibleLines } = input.view;
   return {
   ...FINANCIALS_TAB,
-  howToRead: 'Each column is a period. actual is true for reported periods and false for projected ones. headlines are the latest reported figures. Only the open section\'s lines are included.',
+  howToRead: 'Each column is a period. actual is true for reported periods and false for projected ones, which are the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. Only the open section\'s lines are included.',
   data: loading ? null : {
     borrower: borrowerName || null,
     grain,

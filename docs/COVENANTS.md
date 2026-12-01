@@ -74,6 +74,10 @@ The assistant sets covenants up with one tool, `set_up_covenants` (`packages/gra
 
 Before anything is written the person sees the setup in words (the tool's `review`): the test, later levels, first test, each side of the calculation, and where it came from.
 
+**Restating a covenant.** A deal has one covenant per metric, so a second one is refused. When the terms change (a borrower's compliance certificate gives a different limit or definition, or the covenant on file was switched off), pass the covenant on file as `replaces`. It may be active or inactive, but must be on the deal and of the same metric. The new covenant is set up whole, then the old one and its lines are made inactive. Its values and history stay, so earlier quarters read as they were known.
+
+**From a certificate.** `get_borrower_compliance` reads each covenant a certificate certifies down to the statement lines its schedule is calculated from ([FINANCIAL_PACKAGES.md](FINANCIAL_PACKAGES.md#certificates)). It sets each covenant against the one on file (missing, inactive, a different level or direction, lines added or left out) and values each line from the statements on file. When they differ it proposes the `set_up_covenants` call that restates them, with `replaces` and the certified figure. A line the statements keep with the opposite sign (capital expenditure as a negative, debt repaid as a fall in the balance) is signed so it adds up the way the certificate does. A percent cap is measured the platform's way, on the side's other uncapped lines. When the certificate measures it on EBITDA before any adjustment, the check says so.
+
 ## The workflow
 
 The Borrower financials workflow ([WORKFLOWS.md](WORKFLOWS.md#borrower-financials)) takes a borrower's quarterly statements through the standard file import, stores the covenants again, and sets each test beside the certificate. Its tools read `deal_covenant_tests` and `covenant_test` and calculate nothing themselves. `record_borrower_covenant_value` writes a certificate reading on `COVENANT_CURRENT` under the `BORROWER_CERTIFICATE` source, the same place the Test tab reads it from.

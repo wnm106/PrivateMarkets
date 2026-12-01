@@ -108,8 +108,8 @@ const REC_TAB_INFO = {
   },
   val: {
     label: 'Marks and accruals',
-    purpose: 'Whether the administrator\'s valuation marks and accruals agree with our own, and the effect of each difference on NAV.',
-    howToRead: 'admin is the administrator\'s mark and agent is the agent\'s. effect is the NAV impact of the difference. flagged marks are outside tolerance.',
+    purpose: 'Whether the administrator\'s valuation marks and accruals agree with our own, the effect of each difference on NAV, and whether the interest and PIK income in the statements is what the positions should have earned at their own terms.',
+    howToRead: 'admin is the administrator\'s mark and agent is the agent\'s. effect is the NAV impact of the difference. flagged marks are outside tolerance. income compares expectedCash and expectedPik (each position\'s average par times its rate over the period by its day count, in dollars) with reportedCash and reportedPik from the statement of operations; difference is reported minus expected, and differencePct is that as a share of expected. A row\'s rate and index are decimals (0.1035 is 10.35%); indexFrom IMPLIED means no forward curve is on file and the index is the one the administrator\'s schedule implies. termsFrom says whose terms the rate came from: BOOK (our coupon), ADMINISTRATOR (the schedule\'s, because ours has none), SECURITY or CONTRACT. A row with a note and no expectedCash could not be worked out and is not in the total.',
   },
   drift: {
     label: 'Period drift',
@@ -243,7 +243,20 @@ function recTabs(
     },
     val: {
       ...REC_TAB_INFO.val,
-      data: { marks: head(rec.marks, 100), accruals: head(rec.accruals, 100), items: rec.items.filter((row) => row.tab === 'val').map(item) },
+      data: {
+        marks: head(rec.marks, 100),
+        accruals: head(rec.accruals, 100),
+        income: rec.income ? {
+          expectedCash: rec.income.expectedCash, reportedCash: rec.income.reportedCash, difference: rec.income.cashDifference, differencePct: rec.income.cashDifferencePct,
+          expectedPik: rec.income.expectedPik, reportedPik: rec.income.reportedPik, pikDifference: rec.income.pikDifference, pikDifferencePct: rec.income.pikDifferencePct,
+          tolerancePct: rec.income.tolerancePct, impliedIndex: rec.income.impliedIndex, notWorkedOut: rec.income.incomplete, notInterestBearing: rec.income.notInterestBearing, assumptions: rec.income.assumptions,
+          rows: head(rec.income.rows, 100).map((row) => ({
+            name: row.name, averagePar: row.averagePar, kind: row.kind, rate: row.rate, pikRate: row.pikRate, index: row.index, indexFrom: row.indexFrom,
+            dayCount: row.dayCount, expectedCash: row.expectedCash, expectedPik: row.expectedPik, termsFrom: row.termsFrom, note: row.note,
+          })),
+        } : null,
+        items: rec.items.filter((row) => row.tab === 'val').map(item),
+      },
     },
     drift: {
       ...REC_TAB_INFO.drift,
@@ -531,7 +544,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
 
         {shownTab !== 'cash' && <aside className="da-panel" aria-label="Review queue">
           <section>
-            <h2 className="da-qtitle">{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
+            <h2>{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
             <p className="da-note">
               {queue.length - queueOpen} of {queue.length} items decided. Accept, propose an adjustment, or query the admin.{' '}
               {stage.itemTabs.length > 0 && (
@@ -587,29 +600,29 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
             })}
             {!queue.length && rec.items.length > 0 && <p className="da-note">Nothing to decide in this stage.</p>}
             {!rec.items.length && <p className="da-note">{rec.steps[0].state === 'Done' ? 'Nothing to review for this period.' : 'The review queue fills when the administrator pack is loaded.'}</p>}
-            <div className="da-ai">
-              <h3>From the model</h3>
-              <p className="da-note">Written from this period&apos;s reconciliation. These points do not decide the close.</p>
-              {insights == null && !insightError && <p className="da-note">Reading this period…</p>}
-              {insightError && (
-                <div className="da-note">
-                  <p>{insightError}</p>
-                  <button type="button" className="btn btn-sm" onClick={() => setInsightTry((tryCount) => tryCount + 1)}>Try again</button>
+          </section>
+          <section className="da-ai">
+            <h3>From the model</h3>
+            <p className="da-note">Written from this period&apos;s reconciliation. These points do not decide the close.</p>
+            {insights == null && !insightError && <p className="da-note">Reading this period…</p>}
+            {insightError && (
+              <div className="da-note">
+                <p>{insightError}</p>
+                <button type="button" className="btn btn-sm" onClick={() => setInsightTry((tryCount) => tryCount + 1)}>Try again</button>
+              </div>
+            )}
+            {insights?.map((point) => (
+              <div key={point.title} className="da-q">
+                <div className="da-qhead">
+                  <b>{point.title}</b>
+                  <span className={`da-st ${point.severity === 'break' ? 'breach' : point.severity === 'watch' ? 'near' : 'ok'}`}>
+                    {point.severity === 'break' ? 'Break' : point.severity === 'watch' ? 'Watch' : 'Note'}
+                  </span>
                 </div>
-              )}
-              {insights?.map((point) => (
-                <div key={point.title} className="da-q">
-                  <div className="da-qhead">
-                    <b>{point.title}</b>
-                    <span className={`da-st ${point.severity === 'break' ? 'breach' : point.severity === 'watch' ? 'near' : 'ok'}`}>
-                      {point.severity === 'break' ? 'Break' : point.severity === 'watch' ? 'Watch' : 'Note'}
-                    </span>
-                  </div>
-                  <p>{point.detail}</p>
-                </div>
-              ))}
-              {insights?.length === 0 && !insightError && <p className="da-note">Nothing further beyond the rules.</p>}
-            </div>
+                <p>{point.detail}</p>
+              </div>
+            ))}
+            {insights?.length === 0 && !insightError && <p className="da-note">Nothing further beyond the rules.</p>}
           </section>
         </aside>}
       </div>
@@ -1055,7 +1068,88 @@ function MarksTab({ rec }: { rec: FundRec }) {
           </tbody>
         </table></div>
       </section>
+      <IncomeSection rec={rec} />
     </>
+  );
+}
+
+const ratePct = (value: number | null | undefined) => (value == null ? '' : `${(value * 100).toFixed(2)}%`);
+const DAY_COUNT_LABEL: Record<string, string> = { ACT_360: 'Act/360', ACT_365F: 'Act/365', THIRTY_360: '30/360', ACT_ACT_ISDA: 'Act/Act' };
+const TERMS_FROM_LABEL: Record<string, string> = { BOOK: 'Our coupon', ADMINISTRATOR: 'Administrator', SECURITY: 'Security', CONTRACT: 'Contract' };
+
+/** What the positions should have earned at their own par and terms, against the interest and PIK the statement reports. */
+function IncomeSection({ rec }: { rec: FundRec }) {
+  const income = rec.income;
+  if (!income) {
+    return (
+      <section className="da-sec">
+        <div className="da-sechead"><h2>Income from positions</h2><p>No position has par on file for the period, so the income cannot be worked out from the book.</p></div>
+      </section>
+    );
+  }
+  const rows = income.rows;
+  const lines: Array<{ key: string; label: string; expected: number; reported: number | null; difference: number | null; pct: number | null; expectedSources: RecBind[]; reportedSources: RecBind[] }> = [
+    { key: 'cash', label: 'Interest income', expected: income.expectedCash, reported: income.reportedCash, difference: income.cashDifference, pct: income.cashDifferencePct, expectedSources: income.sources.expectedCash, reportedSources: income.sources.reportedCash },
+    { key: 'pik', label: 'PIK income', expected: income.expectedPik, reported: income.reportedPik, difference: income.pikDifference, pct: income.pikDifferencePct, expectedSources: income.sources.expectedPik, reportedSources: income.sources.reportedPik },
+  ];
+  return (
+    <section className="da-sec">
+      <div className="da-sechead">
+        <h2>Income from positions</h2>
+        <p>
+          What each position should have earned over the period at its own par and coupon, against the statement of operations.
+          A difference over {income.tolerancePct}% goes to the review queue.
+        </p>
+      </div>
+      <div className="da-gridwrap"><table className="da-grid">
+        <thead><tr><th>Income</th><th className="num">From positions</th><th className="num">Statement</th><th className="num">Difference</th><th className="num">%</th><th className="num">Result</th></tr></thead>
+        <tbody>
+          {lines.map((line) => {
+            const both = joinSources(line.reportedSources, line.expectedSources);
+            const off = line.difference != null && line.pct != null && Math.abs(line.difference) >= 5000 && Math.abs(line.pct) > income.tolerancePct;
+            const reported = line.reported == null ? 'Not reported' : millions(line.reported);
+            const difference = line.difference == null ? '' : signedMillions(line.difference);
+            const pct = line.pct == null ? '' : `${line.pct < 0 ? '\u2212' : '+'}${Math.abs(line.pct).toFixed(1)}%`;
+            const result = line.difference == null ? 'Not compared' : off ? 'Review' : 'Within';
+            return (
+              <tr key={line.key} className={off ? 'flag' : ''}>
+                <RecCell sources={both} display={line.label}>{line.label}</RecCell>
+                <RecCell className="num" sources={line.expectedSources} display={millions(line.expected)}>{millions(line.expected)}</RecCell>
+                <RecCell className="num" sources={line.reportedSources} display={reported}>{reported}</RecCell>
+                <RecCell className={`num ${line.difference != null ? moveTone(line.difference) : ''}`} sources={both} display={difference}>{difference}</RecCell>
+                <RecCell className="num" sources={both} display={pct}>{pct}</RecCell>
+                <RecCell className="num" sources={both} display={result}><span className={`da-st ${off ? 'near' : 'ok'}`}>{result}</span></RecCell>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+      <div className="da-gridwrap"><table className="da-grid">
+        <thead><tr><th>Position</th><th className="num">Average par</th><th className="num">Rate</th><th className="num">Index</th><th>Day count</th><th className="num">Interest</th><th className="num">PIK</th><th>Terms from</th></tr></thead>
+        <tbody>
+          {rows.map((row) => {
+            const index = row.index == null ? '' : `${ratePct(row.index)}${row.indexFrom === 'IMPLIED' ? ' implied' : ''}`;
+            const cash = row.expectedCash == null ? (row.note || '') : millions(row.expectedCash);
+            const pik = row.expectedPik == null || row.expectedPik === 0 ? '' : millions(row.expectedPik);
+            const dayCount = row.dayCount ? (DAY_COUNT_LABEL[row.dayCount] || row.dayCount) : '';
+            const terms = row.termsFrom ? TERMS_FROM_LABEL[row.termsFrom] : '';
+            return (
+              <tr key={row.id} className={row.expectedCash == null ? 'flag' : ''}>
+                <RecCell sources={row.sources.expected} display={row.name}>{row.name}</RecCell>
+                <RecCell className="num" sources={row.sources.par} display={millions(row.averagePar)}>{millions(row.averagePar)}</RecCell>
+                <RecCell className="num" sources={row.sources.rate} display={ratePct(row.rate)}>{ratePct(row.rate)}</RecCell>
+                <RecCell className="num" sources={row.sources.rate} display={index}>{index}</RecCell>
+                <RecCell sources={row.sources.rate} display={dayCount}>{dayCount}</RecCell>
+                <RecCell className="num" sources={row.sources.expected} display={cash}>{cash}</RecCell>
+                <RecCell className="num" sources={row.sources.expected} display={pik}>{pik}</RecCell>
+                <RecCell sources={row.sources.rate} display={terms}>{terms}</RecCell>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+      {income.assumptions.map((line) => <p key={line} className="da-note">{line}</p>)}
+    </section>
   );
 }
 

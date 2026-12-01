@@ -1,6 +1,7 @@
 import { appPath, type BriefDoc, type BriefStatus, type BriefTopic } from '@tapestrai/graphql/src/lib/brief-format';
 import { resolveFocus, type FocusChoice, type FocusRow } from '@tapestrai/graphql/src/lib/brief-focus';
 import { BRIEF_LEVELS, DEFAULT_MIN_NAV_BPS, LEVEL_ORDER, LEVEL_TITLE, type BriefLevel } from '@tapestrai/graphql/src/lib/brief-hierarchy';
+import { briefConfig, personaIn, type BriefConfigRows } from '@tapestrai/graphql/src/lib/brief-config';
 import { briefPersona, briefWindow, themesToCheck, windowLabel, type BriefPersona } from '@tapestrai/graphql/src/lib/brief-personas';
 import { domainHref } from '@tapestrai/graphql/src/lib/domain-routes';
 import { runWithAgentContext } from '@tapestrai/mcp-server/src/agent/harness';
@@ -63,6 +64,8 @@ export interface BriefRequest {
   lastBriefAt?: string | null;
   /** The person's own focus choices (ops.brief_focus); missing areas follow the persona. */
   focus?: FocusRow[] | null;
+  /** The client's own personas and focus areas (ops.brief_config_rows); missing is the shipped set. */
+  config?: BriefConfigRows | null;
 }
 
 export interface BriefTools {
@@ -430,11 +433,12 @@ export async function writeBrief(request: BriefRequest, deps: BriefWriterDeps): 
 }
 
 async function compose(request: BriefRequest, deps: BriefWriterDeps): Promise<WrittenBrief> {
-  const persona = briefPersona(request.persona);
+  const config = briefConfig(request.config);
+  const persona = personaIn(config, request.persona);
   const windowDays = briefWindow(request.windowDays, persona);
   const since = new Date(request.now.getTime() - windowDays * 86_400_000);
   const lens = `${persona.name} brief · ${windowLabel(windowDays)}`;
-  const choices = resolveFocus(persona.focus, request.focus);
+  const choices = resolveFocus(persona.focus, request.focus, config.focusAreas);
   const enabled = choices.filter((choice) => choice.enabled);
   const scanDomains = [...new Set(enabled.flatMap((choice) => choice.area.domains))];
   const sections = [...new Set(enabled.flatMap((choice) => choice.area.sections))];
@@ -450,7 +454,7 @@ async function compose(request: BriefRequest, deps: BriefWriterDeps): Promise<Wr
     label: follow.label,
     parentId: parentsOf(snapshots.get(follow.subjectId as string)).find((id) => followedIds.has(id)) ?? null,
   }));
-  const creditOn = enabled.some((choice) => choice.area.code === 'CREDIT');
+  const creditOn = enabled.some((choice) => choice.area.passes.includes('BORROWER_FINANCIALS'));
   const pass = await focusPass(deps.tools, request.actor, records, choices, since, request.now).catch(() => null);
   // After the funds are read, so each borrower can be placed under the funds that hold it.
   const credit = creditOn ? await creditPass(deps.tools, request.actor, scan, pass?.records ?? []).catch(() => null) : null;

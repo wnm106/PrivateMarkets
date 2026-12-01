@@ -26,8 +26,8 @@ Gross profit and EBITDA are in the file but are calculated by the platform, so t
 ## Running it
 
 1. Start Borrower financials on Halyard Systems (`HALY-ISS-HALYARD`) with the quarter end 2026-09-30.
-2. On "Hand this run its file", upload both files, choose the statements file, and use it. The certificate stays stored for the reviewing agent to read.
+2. On "Choose the file to load", upload both files, choose the statements file, and use it. The certificate stays stored for the reviewing agent to read.
 3. Confirm what the file is, confirm the mapping with the quarter end as the date, and approve the staged batch.
-4. In "Review the quarter", check each certificate value and read the notes.
+4. In "Approve the quarterly review", check each certificate value and read the notes.
 
 Loading the statements file changes the sample borrower's figures. To put them back, load a file with the values in the On file column. The earlier values stay in each line's history either way.

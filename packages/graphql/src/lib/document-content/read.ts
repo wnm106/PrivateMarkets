@@ -6,6 +6,7 @@
  */
 
 import { extractPdfPages } from '../import-intake/pdf-text';
+import { headingKey } from './template';
 import type { ReadingPage } from './reading';
 import type { Block, DocumentFormat, ReadDocument } from './types';
 
@@ -261,6 +262,26 @@ export function readHtml(source: string): ReadDocument {
   return assemble('html', drafts, sawPageBreak ? page : null, usefulTitle);
 }
 
+/** What reading knows about a document before it starts. */
+export interface ReadOptions {
+  /**
+   * Headings a document of this type is known to have: its template's section titles and other wordings. A line
+   * that is exactly one of them is a heading of its own, though it is not numbered or bold, as the page titles of an
+   * administrator's NAV pack are not.
+   */
+  headings?: readonly string[];
+}
+
+/** A heading as it is compared with the known ones: the template's key, with "(continued)" taken off. */
+function knownKey(text: string): string {
+  return headingKey(text.replace(/[\u2013\u2014-]\s*continued\b|\(continued\)/gi, ' '));
+}
+
+function knownHeadings(options?: ReadOptions): Set<string> | null {
+  const keys = (options?.headings || []).map(knownKey).filter((key) => key.length >= 4);
+  return keys.length ? new Set(keys) : null;
+}
+
 const PARAGRAPH_OPENERS = /^(\(?[a-z0-9]{1,4}\)|\d+(\.\d+)*\.?\s|(SECTION|ARTICLE|Section|Article|EXHIBIT|SCHEDULE|ANNEX)\s|[\u201C"]|[\u2022\u00B7*-]\s)/;
 
 /**
@@ -268,10 +289,10 @@ const PARAGRAPH_OPENERS = /^(\(?[a-z0-9]{1,4}\)|\d+(\.\d+)*\.?\s|(SECTION|ARTICL
  * paragraph. So does a line that opens like a clause or a heading, or one that
  * follows a short line ending a sentence.
  */
-function linesToDrafts(lines: string[], page: number | null, drafts: Array<Omit<Block, 'start' | 'end'>>, markdown: boolean) {
+function linesToDrafts(lines: string[], page: number | null, drafts: Array<Omit<Block, 'start' | 'end'>>, markdown: boolean, known: Set<string> | null = null) {
   const widest = lines.reduce((max, line) => Math.max(max, line.length), 0);
   let current: string[] = [];
-  const flush = () => {
+  const flush = (level: number | null = null) => {
     const text = cleanText(current.join(' '));
     current = [];
     if (!text || isPageFurniture(text)) return;
@@ -280,7 +301,7 @@ function linesToDrafts(lines: string[], page: number | null, drafts: Array<Omit<
       text: heading ? heading[2].replace(/\s*#+$/, '') : text,
       bold: false,
       lead: 0,
-      headingLevel: heading ? heading[1].length : null,
+      headingLevel: heading ? heading[1].length : level,
       table: null,
       page,
       sourceStart: null,
@@ -292,6 +313,15 @@ function linesToDrafts(lines: string[], page: number | null, drafts: Array<Omit<
     const line = raw.replace(/\t/g, '  ').trim();
     if (!line) {
       flush();
+      previous = '';
+      continue;
+    }
+    // A line that is a heading this type of document is known to have stands alone as a heading.
+    // A line that opens with a number is a contents entry or a numbered heading, which the outline reads itself.
+    if (known && line.length <= 120 && !/^\d/.test(line) && known.has(knownKey(line))) {
+      flush();
+      current.push(line);
+      flush(1);
       previous = '';
       continue;
     }
@@ -308,21 +338,23 @@ function linesToDrafts(lines: string[], page: number | null, drafts: Array<Omit<
   flush();
 }
 
-export function readPlainText(source: string, markdown = false): ReadDocument {
+export function readPlainText(source: string, markdown = false, options?: ReadOptions): ReadDocument {
   const drafts: Array<Omit<Block, 'start' | 'end'>> = [];
-  linesToDrafts(source.replace(/\r\n?/g, '\n').split('\n'), null, drafts, markdown);
+  linesToDrafts(source.replace(/\r\n?/g, '\n').split('\n'), null, drafts, markdown, knownHeadings(options));
   return assemble('text', drafts, null, null);
 }
 
-export function readPdfPages(pages: string[]): ReadDocument {
+export function readPdfPages(pages: string[], options?: ReadOptions): ReadDocument {
   const drafts: Array<Omit<Block, 'start' | 'end'>> = [];
+  const known = knownHeadings(options);
   pages.forEach((text, index) => {
     const before = drafts.length;
-    linesToDrafts(text.split('\n'), index + 1, drafts, false);
+    linesToDrafts(text.split('\n'), index + 1, drafts, false, known);
     // A paragraph that runs over the page: join it to the one it continues.
     const previous = before > 0 ? drafts[before - 1] : null;
     const first = drafts[before];
-    if (previous && first && !endsSentence(previous.text) && !PARAGRAPH_OPENERS.test(first.text)) {
+    // A heading opens its page; it never continues the paragraph before it.
+    if (previous && first && first.headingLevel === null && !endsSentence(previous.text) && !PARAGRAPH_OPENERS.test(first.text)) {
       previous.text = `${previous.text} ${first.text}`;
       drafts.splice(before, 1);
     }
@@ -408,7 +440,7 @@ export function formatOfFile(fileName: string, mediaType: string | null | undefi
 }
 
 /** Reads a file by its kind. Throws UnreadableDocument with a reason a person can act on. */
-export async function readDocument(fileName: string, mediaType: string | null | undefined, bytes: Uint8Array): Promise<ReadDocument> {
+export async function readDocument(fileName: string, mediaType: string | null | undefined, bytes: Uint8Array, options?: ReadOptions): Promise<ReadDocument> {
   const format = formatOfFile(fileName, mediaType, bytes);
   if (!format) {
     throw new UnreadableDocument('This kind of file has no text this server can read itself. It needs an outside reader: set LLAMA_CLOUD_API_KEY on the worker, or use a PDF with selectable text, an HTML file or a text file.');
@@ -417,14 +449,14 @@ export async function readDocument(fileName: string, mediaType: string | null | 
   if (format === 'pdf') {
     // unpdf takes over the buffer it is given, so hand it a copy.
     const pages = await extractPdfPages(new Uint8Array(bytes));
-    document = readPdfPages(pages);
+    document = readPdfPages(pages, options);
     if (document.body.replace(/\s/g, '').length < Math.max(200, pages.length * 40)) {
       throw new UnreadableDocument('The PDF has no selectable text, so it looks like a scan. It needs an outside reader: set LLAMA_CLOUD_API_KEY on the worker.');
     }
   } else if (format === 'html') {
     document = readHtml(decodeBytes(bytes));
   } else {
-    document = readPlainText(decodeBytes(bytes), /\.(md|markdown)$/i.test(fileName));
+    document = readPlainText(decodeBytes(bytes), /\.(md|markdown)$/i.test(fileName), options);
   }
   if (!document.body.trim()) throw new UnreadableDocument('The file has no text.');
   return document;
