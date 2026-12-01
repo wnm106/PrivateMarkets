@@ -4,13 +4,19 @@
  */
 import PDFDocument from 'pdfkit';
 import type { LaidReport } from './model';
-import { FEATURES, type FontFiles } from './typesetter';
+import { FEATURES, fontId, type FontFiles } from './typesetter';
 
-export async function writePdf(report: LaidReport, fonts: FontFiles, info: { title: string; subject?: string } = { title: report.code }): Promise<Uint8Array> {
+/** `fonts`: the families the layout measured with, the house family first (TypeSetter.families). */
+export async function writePdf(report: LaidReport, fonts: FontFiles | FontFiles[], info: { title: string; subject?: string } = { title: report.code }): Promise<Uint8Array> {
+  const families = Array.isArray(fonts) ? fonts : [fonts];
+  const house = families[0].family;
   const doc = new PDFDocument({ autoFirstPage: false, margin: 0, info: { Title: info.title, Subject: info.subject ?? '', Creator: 'Tapestry report builder' } });
-  doc.registerFont('regular', Buffer.from(fonts.regular));
-  doc.registerFont('bold', Buffer.from(fonts.bold));
-  doc.registerFont('italic', Buffer.from(fonts.italic ?? fonts.regular));
+  for (const f of families) {
+    doc.registerFont(fontId(f.family, 'regular'), Buffer.from(f.regular));
+    doc.registerFont(fontId(f.family, 'bold'), Buffer.from(f.bold));
+    doc.registerFont(fontId(f.family, 'italic'), Buffer.from(f.italic ?? f.regular));
+  }
+  const known = new Set(families.map((f) => f.family));
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<void>((resolve, reject) => {
@@ -24,7 +30,19 @@ export async function writePdf(report: LaidReport, fonts: FontFiles, info: { tit
         doc.rect(box.x, box.y, box.w, box.h).fill(`#${box.fill}`);
         continue;
       }
-      doc.font(box.style.font).fontSize(box.style.size).fillColor(`#${box.style.color}`);
+      if (box.kind === 'path') {
+        if (box.points.length < 2) continue;
+        doc.save();
+        doc.moveTo(box.points[0][0], box.points[0][1]);
+        for (const [x, y] of box.points.slice(1)) doc.lineTo(x, y);
+        doc.lineWidth(box.width).lineJoin('round').lineCap('round');
+        if (box.dash) doc.dash(box.dash, { space: box.dash });
+        doc.stroke(`#${box.stroke}`);
+        doc.restore();
+        continue;
+      }
+      const family = box.style.family && known.has(box.style.family) ? box.style.family : house;
+      doc.font(fontId(family, box.style.font)).fontSize(box.style.size).fillColor(`#${box.style.color}`);
       for (const line of box.lines) {
         if (!line.text) continue;
         doc.text(line.text, line.x, line.baseline, { lineBreak: false, baseline: 'alphabetic', features: FEATURES as any });

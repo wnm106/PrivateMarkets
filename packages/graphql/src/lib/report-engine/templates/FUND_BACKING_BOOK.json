@@ -1,0 +1,747 @@
+{
+  "code": "FUND_BACKING_BOOK",
+  "name": "Fund backing book",
+  "description": "The figures behind a fund's quarterly report as an Excel workbook: a summary, the statements, holdings by industry with subtotals, commitments, partners' capital and capital activity. Totals are live Excel formulas over the rows.",
+  "domainCode": "FUND",
+  "canvas": "workbook",
+  "theme": {
+    "family": "Carlito"
+  },
+  "page": {
+    "width": 792,
+    "height": 612,
+    "margin": {
+      "top": 36,
+      "right": 36,
+      "bottom": 36,
+      "left": 36
+    }
+  },
+  "footer": {
+    "left": "Fund backing book · {{ SUBJECT_NAME }} · As of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}"
+  },
+  "queries": [
+    {
+      "key": "fund",
+      "start": "CONTEXT",
+      "includeAnchor": true,
+      "path": [],
+      "select": [
+        "entity_code",
+        "entity_name",
+        "NAV",
+        "FUND_NET_IRR",
+        "FUND_TOTAL_COMMITMENTS"
+      ]
+    },
+    {
+      "key": "statement",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "STATEMENT_FUND",
+          "domainCode": "NAV_STATEMENT"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": "STATEMENT_PERIOD_END",
+          "dir": "desc"
+        }
+      ],
+      "limit": 1,
+      "select": [
+        "STATEMENT_PERIOD_END",
+        "NAV_BS_INVESTMENTS",
+        "NAV_BS_CASH",
+        "NAV_BS_RECEIVABLE",
+        "NAV_BS_TOTAL_ASSETS",
+        "NAV_BS_FACILITY",
+        "NAV_BS_ACCRUED_FEE",
+        "NAV_BS_ACCRUED_EXPENSES",
+        "NAV_BS_TOTAL_LIABILITIES",
+        "NAV_BS_NET_ASSETS",
+        "NAV_OP_CASH_INTEREST",
+        "NAV_OP_PIK",
+        "NAV_OP_FEE_INCOME",
+        "NAV_OP_TOTAL_INCOME",
+        "NAV_OP_MGMT_FEE",
+        "NAV_OP_FACILITY_INTEREST",
+        "NAV_OP_PROFESSIONAL",
+        "NAV_OP_OTHER",
+        "NAV_OP_TOTAL_EXPENSES",
+        "NAV_OP_NET_INVESTMENT_INCOME",
+        "NAV_OP_REALIZED",
+        "NAV_OP_UNREALIZED",
+        "NAV_OP_NET_INCREASE",
+        "NAV_CH_BEGINNING",
+        "NAV_CH_CONTRIBUTIONS",
+        "NAV_CH_DISTRIBUTIONS",
+        "NAV_CH_NET_INVESTMENT_INCOME",
+        "NAV_CH_REALIZED",
+        "NAV_CH_UNREALIZED",
+        "NAV_CH_ENDING"
+      ]
+    },
+    {
+      "key": "commitments",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "COMMITMENT_FUND",
+          "domainCode": "INVESTOR_COMMITMENT"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "inv",
+          "direction": "DOWN",
+          "relationshipCode": "COMMITMENT_INVESTOR",
+          "domainCode": "INVESTOR",
+          "label": "Investor"
+        }
+      ],
+      "select": [
+        "inv.entity_id",
+        "inv.entity_name",
+        "inv.INVESTOR_TYPE",
+        "COMMITMENT_AMOUNT",
+        "COMMITMENT_DATE",
+        "COMMITMENT_STATUS"
+      ],
+      "orderBy": [
+        {
+          "field": "COMMITMENT_AMOUNT",
+          "dir": "desc"
+        }
+      ]
+    },
+    {
+      "key": "capitalAccounts",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "CAPACCT_FUND",
+          "domainCode": "CAPITAL_ACCOUNT"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "inv",
+          "direction": "DOWN",
+          "relationshipCode": "CAPACCT_INVESTOR",
+          "domainCode": "INVESTOR",
+          "label": "Investor"
+        }
+      ],
+      "select": [
+        "inv.entity_id",
+        "inv.entity_name",
+        "CAPACCT_PERIOD_END",
+        "CAPACCT_COMMITMENT",
+        "CAPACCT_OPENING",
+        "CAPACCT_CONTRIBUTIONS",
+        "CAPACCT_DISTRIBUTIONS",
+        "CAPACCT_PNL",
+        "CAPACCT_MGMT_FEE",
+        "CAPACCT_CLOSING",
+        "CAPACCT_UNFUNDED",
+        "CAPACCT_OWNERSHIP_PCT"
+      ],
+      "orderBy": [
+        {
+          "field": "CAPACCT_PERIOD_END",
+          "dir": "desc"
+        }
+      ]
+    },
+    {
+      "key": "activity",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "ACTIVITY_FUND",
+          "domainCode": "CAPITAL_ACTIVITY"
+        }
+      ],
+      "select": [
+        "ACTIVITY_KIND",
+        "ACTIVITY_DATE",
+        "ACTIVITY_AMOUNT",
+        "ACTIVITY_STATUS",
+        "ACTIVITY_NOTICE"
+      ],
+      "orderBy": [
+        {
+          "field": "ACTIVITY_DATE",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "holdings",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "POSITION_FUND",
+          "domainCode": "POSITION"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "sec",
+          "direction": "DOWN",
+          "relationshipCode": "POSITION_SECURITY",
+          "domainCode": "SECURITY",
+          "label": "Security"
+        },
+        {
+          "alias": "iss",
+          "from": "sec",
+          "direction": "DOWN",
+          "relationshipCode": "SECURITY_ISSUER",
+          "domainCode": "ISSUER",
+          "label": "Issuer"
+        }
+      ],
+      "select": [
+        "entity_name",
+        "MARKET_VALUE",
+        "iss.entity_id",
+        "iss.entity_name",
+        "iss.SECTOR",
+        "iss.MOODYS_INDUSTRY_CODE",
+        "sec.entity_id",
+        "sec.LIEN_PRIORITY"
+      ],
+      "orderBy": [
+        {
+          "field": "MARKET_VALUE",
+          "dir": "desc"
+        }
+      ]
+    }
+  ],
+  "names": [
+    {
+      "name": "PERIOD_END",
+      "label": "Statement period",
+      "formula": "COALESCE(statement.STATEMENT_PERIOD_END, AS_OF)",
+      "format": "date"
+    },
+    {
+      "name": "NET_ASSETS",
+      "label": "Net assets",
+      "formula": "COALESCE(statement.NAV_BS_NET_ASSETS, fund.NAV)",
+      "format": "usd_m"
+    },
+    {
+      "name": "COMMITTED",
+      "label": "Total commitments",
+      "formula": "SUM(commitments.COMMITMENT_AMOUNT)",
+      "format": "usd_m"
+    },
+    {
+      "name": "HOLDINGS",
+      "label": "Investments at fair value",
+      "formula": "SUM(holdings.MARKET_VALUE)",
+      "format": "usd_m"
+    },
+    {
+      "name": "LATEST_ACCOUNTS",
+      "label": "Latest capital account period",
+      "formula": "MAX(capitalAccounts.CAPACCT_PERIOD_END)",
+      "format": "quarter"
+    },
+    {
+      "name": "HAS_STATEMENT",
+      "label": "A NAV statement is on file",
+      "formula": "NOT(ISBLANK(statement.STATEMENT_PERIOD_END))"
+    }
+  ],
+  "checks": [
+    {
+      "key": "changes",
+      "label": "beginning net assets plus each movement equals ending net assets",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_CH_BEGINNING + statement.NAV_CH_CONTRIBUTIONS + statement.NAV_CH_DISTRIBUTIONS + statement.NAV_CH_NET_INVESTMENT_INCOME + statement.NAV_CH_REALIZED + statement.NAV_CH_UNREALIZED - statement.NAV_CH_ENDING"
+    },
+    {
+      "key": "operations",
+      "label": "total investment income less total expenses equals net investment income",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_OP_TOTAL_INCOME - statement.NAV_OP_TOTAL_EXPENSES - statement.NAV_OP_NET_INVESTMENT_INCOME"
+    },
+    {
+      "key": "balance",
+      "label": "total assets less total liabilities equals net assets",
+      "format": "usd_m:2",
+      "tolerance": 50000,
+      "formula": "statement.NAV_BS_TOTAL_ASSETS - statement.NAV_BS_TOTAL_LIABILITIES - statement.NAV_BS_NET_ASSETS"
+    }
+  ],
+  "body": [
+    {
+      "kind": "sheet",
+      "name": "Summary",
+      "tabColor": "1B3A4B",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "{{ SUBJECT_NAME }}",
+          "level": 1
+        },
+        {
+          "kind": "paragraph",
+          "text": "Backing book as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}. Every figure is read from Tapestry at those dates; totals on each sheet are Excel formulas over the rows above them.",
+          "tone": "muted"
+        },
+        {
+          "kind": "kpis",
+          "items": [
+            {
+              "label": "Net assets",
+              "value": "NET_ASSETS",
+              "format": "usd"
+            },
+            {
+              "label": "Holdings at fair value",
+              "value": "HOLDINGS",
+              "format": "usd"
+            },
+            {
+              "label": "Commitments",
+              "value": "COMMITTED",
+              "format": "usd"
+            },
+            {
+              "label": "Positions",
+              "value": "COUNT(holdings)",
+              "format": "int"
+            }
+          ]
+        },
+        {
+          "kind": "check",
+          "key": "balance"
+        },
+        {
+          "kind": "check",
+          "key": "operations"
+        },
+        {
+          "kind": "check",
+          "key": "changes"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Statements",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Statements, {{ PERIOD_END | quarter }}",
+          "level": 1
+        },
+        {
+          "kind": "lines",
+          "caption": "Statement of assets and liabilities",
+          "columnHeader": "{{ PERIOD_END | date }}",
+          "empty": "No NAV statement is on file.",
+          "lines": [
+            {
+              "label": "Investments at fair value",
+              "value": "statement.NAV_BS_INVESTMENTS",
+              "format": "usd"
+            },
+            {
+              "label": "Cash and equivalents",
+              "value": "statement.NAV_BS_CASH",
+              "format": "usd"
+            },
+            {
+              "label": "Interest receivable",
+              "value": "statement.NAV_BS_RECEIVABLE",
+              "format": "usd"
+            },
+            {
+              "label": "Total assets",
+              "value": "statement.NAV_BS_TOTAL_ASSETS",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Credit facility",
+              "value": "statement.NAV_BS_FACILITY",
+              "format": "usd"
+            },
+            {
+              "label": "Accrued management fee",
+              "value": "statement.NAV_BS_ACCRUED_FEE",
+              "format": "usd"
+            },
+            {
+              "label": "Accrued expenses",
+              "value": "statement.NAV_BS_ACCRUED_EXPENSES",
+              "format": "usd"
+            },
+            {
+              "label": "Total liabilities",
+              "value": "statement.NAV_BS_TOTAL_LIABILITIES",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net assets",
+              "value": "statement.NAV_BS_NET_ASSETS",
+              "format": "usd",
+              "kind": "total"
+            }
+          ]
+        },
+        {
+          "kind": "lines",
+          "caption": "Statement of operations",
+          "columnHeader": "{{ PERIOD_END | quarter }}",
+          "empty": "No NAV statement is on file.",
+          "lines": [
+            {
+              "label": "Cash interest",
+              "value": "statement.NAV_OP_CASH_INTEREST",
+              "format": "usd"
+            },
+            {
+              "label": "PIK interest",
+              "value": "statement.NAV_OP_PIK",
+              "format": "usd"
+            },
+            {
+              "label": "Fee and other income",
+              "value": "statement.NAV_OP_FEE_INCOME",
+              "format": "usd"
+            },
+            {
+              "label": "Total investment income",
+              "value": "statement.NAV_OP_TOTAL_INCOME",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Management fee",
+              "value": "statement.NAV_OP_MGMT_FEE",
+              "format": "usd"
+            },
+            {
+              "label": "Facility interest",
+              "value": "statement.NAV_OP_FACILITY_INTEREST",
+              "format": "usd"
+            },
+            {
+              "label": "Professional fees",
+              "value": "statement.NAV_OP_PROFESSIONAL",
+              "format": "usd"
+            },
+            {
+              "label": "Other expenses",
+              "value": "statement.NAV_OP_OTHER",
+              "format": "usd"
+            },
+            {
+              "label": "Total expenses",
+              "value": "statement.NAV_OP_TOTAL_EXPENSES",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net investment income",
+              "value": "statement.NAV_OP_NET_INVESTMENT_INCOME",
+              "format": "usd",
+              "kind": "subtotal"
+            },
+            {
+              "label": "Net realized gain",
+              "value": "statement.NAV_OP_REALIZED",
+              "format": "usd"
+            },
+            {
+              "label": "Net change in unrealized",
+              "value": "statement.NAV_OP_UNREALIZED",
+              "format": "usd"
+            },
+            {
+              "label": "Net increase from operations",
+              "value": "statement.NAV_OP_NET_INCREASE",
+              "format": "usd",
+              "kind": "total"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Holdings",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Holdings by industry",
+          "from": "holdings",
+          "sort": [
+            {
+              "by": "MARKET_VALUE",
+              "dir": "desc"
+            }
+          ],
+          "groupBy": {
+            "value": "IF(ISBLANK(iss.MOODYS_INDUSTRY_CODE), COALESCE(iss.SECTOR, \"Unclassified\"), WORDS(iss.MOODYS_INDUSTRY_CODE))",
+            "sortBy": "SUM(MARKET_VALUE)",
+            "dir": "desc",
+            "subtotals": "always"
+          },
+          "columns": [
+            {
+              "header": "Issuer",
+              "width": 200,
+              "value": "iss.entity_name"
+            },
+            {
+              "header": "Position",
+              "width": 220,
+              "value": "entity_name"
+            },
+            {
+              "header": "Lien",
+              "width": 90,
+              "value": "sec.LIEN_PRIORITY",
+              "format": "words"
+            },
+            {
+              "header": "Fair value ($)",
+              "width": 100,
+              "align": "right",
+              "value": "MARKET_VALUE",
+              "format": "usd",
+              "total": "SUM(MARKET_VALUE)"
+            },
+            {
+              "header": "Share of holdings",
+              "width": 90,
+              "align": "right",
+              "value": "MARKET_VALUE / HOLDINGS",
+              "format": "ratio_pct:1"
+            }
+          ],
+          "total": {
+            "label": "Total holdings"
+          },
+          "empty": "No positions are held at this date."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Commitments",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Commitments by investor",
+          "from": "commitments",
+          "sort": [
+            {
+              "by": "COMMITMENT_AMOUNT",
+              "dir": "desc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Investor",
+              "width": 220,
+              "value": "inv.entity_name"
+            },
+            {
+              "header": "Type",
+              "width": 110,
+              "value": "inv.INVESTOR_TYPE",
+              "format": "words"
+            },
+            {
+              "header": "Committed on",
+              "width": 90,
+              "align": "right",
+              "value": "COMMITMENT_DATE",
+              "format": "date"
+            },
+            {
+              "header": "Commitment ($)",
+              "width": 110,
+              "align": "right",
+              "value": "COMMITMENT_AMOUNT",
+              "format": "usd",
+              "total": "SUM(COMMITMENT_AMOUNT)"
+            },
+            {
+              "header": "Status",
+              "width": 90,
+              "value": "COMMITMENT_STATUS",
+              "format": "words"
+            }
+          ],
+          "total": {
+            "label": "Total commitments"
+          },
+          "empty": "No commitments are recorded."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Partners' capital",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Partners' capital, {{ LATEST_ACCOUNTS | quarter }}",
+          "from": "capitalAccounts",
+          "where": "CAPACCT_PERIOD_END = LATEST_ACCOUNTS",
+          "columns": [
+            {
+              "header": "Investor",
+              "width": 200,
+              "value": "inv.entity_name"
+            },
+            {
+              "header": "Commitment",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_COMMITMENT",
+              "format": "usd",
+              "total": "SUM(CAPACCT_COMMITMENT)"
+            },
+            {
+              "header": "Opening",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_OPENING",
+              "format": "usd",
+              "total": "SUM(CAPACCT_OPENING)"
+            },
+            {
+              "header": "Paid in",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_CONTRIBUTIONS",
+              "format": "usd",
+              "total": "SUM(CAPACCT_CONTRIBUTIONS)"
+            },
+            {
+              "header": "Paid out",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_DISTRIBUTIONS",
+              "format": "usd",
+              "total": "SUM(CAPACCT_DISTRIBUTIONS)"
+            },
+            {
+              "header": "Income",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_PNL",
+              "format": "usd",
+              "total": "SUM(CAPACCT_PNL)"
+            },
+            {
+              "header": "Fees",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_MGMT_FEE",
+              "format": "usd",
+              "total": "SUM(CAPACCT_MGMT_FEE)"
+            },
+            {
+              "header": "Closing",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_CLOSING",
+              "format": "usd",
+              "total": "SUM(CAPACCT_CLOSING)"
+            },
+            {
+              "header": "Unfunded",
+              "width": 95,
+              "align": "right",
+              "value": "CAPACCT_UNFUNDED",
+              "format": "usd",
+              "total": "SUM(CAPACCT_UNFUNDED)"
+            },
+            {
+              "header": "Unfunded share",
+              "width": 80,
+              "align": "right",
+              "value": "CAPACCT_UNFUNDED / CAPACCT_COMMITMENT",
+              "format": "ratio_pct:1"
+            }
+          ],
+          "total": {
+            "label": "Total"
+          },
+          "empty": "No capital accounts are on file."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Activity",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Capital calls and distributions",
+          "from": "activity",
+          "columns": [
+            {
+              "header": "Date",
+              "width": 90,
+              "value": "ACTIVITY_DATE",
+              "format": "date"
+            },
+            {
+              "header": "Kind",
+              "width": 110,
+              "value": "ACTIVITY_KIND",
+              "format": "words"
+            },
+            {
+              "header": "Amount ($)",
+              "width": 110,
+              "align": "right",
+              "value": "ACTIVITY_AMOUNT",
+              "format": "usd",
+              "total": "SUM(ACTIVITY_AMOUNT)"
+            },
+            {
+              "header": "Status",
+              "width": 90,
+              "value": "ACTIVITY_STATUS",
+              "format": "words"
+            },
+            {
+              "header": "Notice",
+              "width": 220,
+              "value": "ACTIVITY_NOTICE"
+            }
+          ],
+          "total": {
+            "label": "Net"
+          },
+          "empty": "No capital calls or distributions are recorded."
+        }
+      ]
+    }
+  ]
+}

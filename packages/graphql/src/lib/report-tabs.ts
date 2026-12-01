@@ -5,6 +5,8 @@
  * the same with or without the page open. No React here.
  */
 import type { SurfaceTab } from './fund-surface-tabs';
+import { outline, KIND_LABEL } from './report-engine/edit';
+import type { ReportDefinition } from './report-engine/definition';
 
 /** The parts of a preview (lib/report-service.ts) the tabs tell. */
 export interface PreviewStory {
@@ -21,6 +23,8 @@ export interface PreviewStory {
   queries: Array<{ key: string; label?: string; rows: number; per?: string; parents?: number }>;
   timings: { readMs: number; layoutMs: number };
   bindings: Record<string, { kind: string }>;
+  /** The definition the preview laid out. */
+  definition?: ReportDefinition;
 }
 
 export interface RunStory {
@@ -36,6 +40,11 @@ export interface RunStory {
 }
 
 export const REPORT_TAB_INFO: Record<string, Omit<SurfaceTab, 'data'>> = {
+  design: {
+    label: 'Design',
+    purpose: "How the template is built: its blocks in order (tables, charts, cards, text), or for a deck its slides and the frames on them, or for a workbook its sheets, the queries that feed them, its named formulas and checks, and its page or slide size, fonts and colours. Designers change all of it here by dragging blocks, fields and frames and editing their properties.",
+    howToRead: '"Outline" lists the blocks top to bottom; a block inside "Only when" prints only when its test holds, and one inside "For each row" prints once per row of that query. Theme lists only what differs from the house theme. Changes are a draft until published; runs use the published version.',
+  },
   preview: {
     label: 'Preview',
     purpose: 'The report laid out for one record at the chosen dates, exactly as its PDF prints: its headline figures and opening sentences.',
@@ -58,10 +67,45 @@ export const REPORT_TAB_INFO: Record<string, Omit<SurfaceTab, 'data'>> = {
   },
 };
 
-export function reportTabs(preview: PreviewStory | null, runs: RunStory[] | null): Record<string, SurfaceTab> {
+/** What the Design tab tells: the template's structure, from the definition it shows. */
+export function designStory(def: ReportDefinition | null | undefined, preview: PreviewStory | null): Record<string, unknown> | null {
+  if (!def) return null;
+  const nodes = outline(def);
+  const counts: Record<string, number> = {};
+  for (const n of nodes) counts[KIND_LABEL[n.kind]] = (counts[KIND_LABEL[n.kind]] ?? 0) + 1;
+  const charts = nodes.filter((n) => n.kind === 'chart').map((n) => {
+    const b = n.pointer.split('/').filter(Boolean).reduce((x: any, k) => x?.[k], def) as { type?: string; caption?: string };
+    return `${b?.caption ?? 'Chart'} (${b?.type ?? 'chart'})`;
+  });
+  return {
+    template: def.name,
+    entityType: def.domainCode,
+    // A document flows over pages (PDF); a deck is slides of frames (PowerPoint and PDF).
+    canvas: def.canvas,
+    slides: def.canvas === 'deck' ? nodes.filter((n) => n.kind === 'slide').length : undefined,
+    sheets: def.canvas === 'workbook' ? nodes.filter((n) => n.kind === 'sheet').map((n) => n.label) : undefined,
+    liveExcel: def.canvas === 'workbook' ? (def.tap ? 'Totals and worked-out columns are Excel formulas; figures read from records are =TAP formulas.' : 'Totals and worked-out columns are Excel formulas; figures read from records are values.') : undefined,
+    using: preview?.using ?? 'published',
+    canDesign: preview?.template.canDesign ?? null,
+    blocks: nodes.length,
+    byKind: counts,
+    outline: nodes.slice(0, 40).map((n) => `${'  '.repeat(n.depth)}${KIND_LABEL[n.kind]}: ${n.label}`),
+    charts,
+    queries: def.queries.map((q) => ({ key: q.key, label: q.label ?? null, reads: (q.path ?? []).map((h) => `${h.direction} ${h.relationshipCode ?? ''} to ${h.domainCode ?? 'any'}`).join(', ') || 'the record itself', perRowOf: q.per ?? null, fields: (q.select ?? []).length })),
+    namedFormulas: (def.names ?? []).map((n) => n.name),
+    checks: (def.checks ?? []).map((c) => c.label),
+    page: { widthPt: def.page.width, heightPt: def.page.height, margins: def.page.margin },
+    theme: def.theme
+      ? { font: def.theme.family ?? 'Inter (house)', colours: def.theme.colors ?? {}, changedStyles: Object.keys(def.theme.styles ?? {}), seriesColours: def.theme.series ?? null }
+      : 'The house theme: Inter, house colours and styles.',
+  };
+}
+
+export function reportTabs(preview: PreviewStory | null, runs: RunStory[] | null, definition?: ReportDefinition | null): Record<string, SurfaceTab> {
   const tab = (key: string, data: Record<string, unknown> | null): SurfaceTab => ({ ...REPORT_TAB_INFO[key], data });
   const ready = preview && !preview.invalid.length && preview.report;
   return {
+    design: tab('design', designStory(definition ?? preview?.definition, preview)),
     preview: tab(
       'preview',
       !preview

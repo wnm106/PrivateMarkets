@@ -1,25 +1,38 @@
 /**
- * The house theme's fonts on the server: Inter, the app's own typeface (SIL Open
- * Font License), read from the installed package. Node only. The browser draws a
- * preview with these same files, served by /api/reports/font/<weight>, so a line
- * can never break differently on screen than in the PDF.
+ * The report fonts on the server: open-licence families (fonts.ts), read from their
+ * installed packages. Node only. The browser draws a preview with these same files,
+ * served by /api/reports/font/<slug>, so a line can never break differently on
+ * screen than in the PDF.
  */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { FONT_FAMILIES, HOUSE_FAMILY } from './fonts';
 import type { FontFiles } from './typesetter';
 
-export const HOUSE_FAMILY = 'Inter';
-export const HOUSE_FONT_FILES = {
+export { HOUSE_FAMILY };
+
+/** Each font file by its slug: the package file it is read from. */
+export const FONT_FILES: Record<string, string> = {
   regular: '@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf',
   bold: '@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf',
   italic: '@expo-google-fonts/inter/400Regular_Italic/Inter_400Regular_Italic.ttf',
-} as const;
-
-let house: FontFiles | null = null;
+  'serif-regular': '@expo-google-fonts/source-serif-4/400Regular/SourceSerif4_400Regular.ttf',
+  'serif-bold': '@expo-google-fonts/source-serif-4/700Bold/SourceSerif4_700Bold.ttf',
+  'serif-italic': '@expo-google-fonts/source-serif-4/400Regular_Italic/SourceSerif4_400Regular_Italic.ttf',
+  'mono-regular': '@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf',
+  'mono-bold': '@expo-google-fonts/ibm-plex-mono/700Bold/IBMPlexMono_700Bold.ttf',
+  'mono-italic': '@expo-google-fonts/ibm-plex-mono/400Regular_Italic/IBMPlexMono_400Regular_Italic.ttf',
+  'carlito-regular': '@expo-google-fonts/carlito/400Regular/Carlito_400Regular.ttf',
+  'carlito-bold': '@expo-google-fonts/carlito/700Bold/Carlito_700Bold.ttf',
+  'carlito-italic': '@expo-google-fonts/carlito/400Regular_Italic/Carlito_400Regular_Italic.ttf',
+  'arimo-regular': '@expo-google-fonts/arimo/400Regular/Arimo_400Regular.ttf',
+  'arimo-bold': '@expo-google-fonts/arimo/700Bold/Arimo_700Bold.ttf',
+  'arimo-italic': '@expo-google-fonts/arimo/400Regular_Italic/Arimo_400Regular_Italic.ttf',
+};
 
 /**
- * Where to resolve the font package from. CommonJS (the worker, the MCP server) has a real
+ * Where to resolve the font packages from. CommonJS (the worker, the MCP server) has a real
  * __filename. Next's server bundle gives a virtual one (/ROOT/...), and an ES module (vitest)
  * has none; import.meta cannot be written in a package that also compiles as CommonJS. So try
  * the module's own file, then the working directory, which is always inside the repository,
@@ -38,12 +51,25 @@ function resolveFont(id: string): string {
   throw last;
 }
 
-export function houseFontFile(weight: keyof typeof HOUSE_FONT_FILES): Uint8Array {
-  return new Uint8Array(readFileSync(resolveFont(HOUSE_FONT_FILES[weight])));
+const bytes = new Map<string, Uint8Array>();
+
+/** One font file by its slug (fonts.ts). */
+export function fontFile(slug: string): Uint8Array {
+  const id = FONT_FILES[slug];
+  if (!id) throw new Error(`No report font is called ${slug}`);
+  let b = bytes.get(slug);
+  if (!b) {
+    b = new Uint8Array(readFileSync(resolveFont(id)));
+    bytes.set(slug, b);
+  }
+  return b;
+}
+
+/** Every shipped family's files, the house family first. */
+export function reportFonts(): FontFiles[] {
+  return FONT_FAMILIES.map((f) => ({ family: f.family, regular: fontFile(f.files.regular), bold: fontFile(f.files.bold), italic: fontFile(f.files.italic) }));
 }
 
 export function houseFonts(): FontFiles {
-  if (house) return house;
-  house = { family: HOUSE_FAMILY, regular: houseFontFile('regular'), bold: houseFontFile('bold'), italic: houseFontFile('italic') };
-  return house;
+  return reportFonts().find((f) => f.family === HOUSE_FAMILY)!;
 }

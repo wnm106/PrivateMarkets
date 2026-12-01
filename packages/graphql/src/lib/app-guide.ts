@@ -520,7 +520,11 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         title: 'Run a report and keep the PDF',
-        steps: ['Open the Runs tab and choose Run and keep the PDF.', 'The run is kept with the template version and the exact dates it read at. Choose PDF on its row to download the file.'],
+        steps: [
+          'Open the Runs tab and choose Run and keep the PDF (for a deck, Run and keep the PowerPoint and PDF; for a workbook, Run and keep the Excel and PDF).',
+          'The run is kept with the template version and the exact dates it read at. Choose PDF, PowerPoint or Excel on its row to download the file.',
+          "A deck's PowerPoint has editable text and native, editable charts with their data. Its text is in the fonts the theme names; Carlito and Arimo are written as Calibri and Arial, so the file opens in any PowerPoint with the same line breaks.",
+        ],
       },
       {
         title: 'Change a formula (report designers)',
@@ -531,14 +535,108 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The Data tab shows the whole definition; designers can edit it there and choose Preview this definition.',
         ],
       },
+      {
+        title: 'Lay out a report in the designer (report designers)',
+        steps: [
+          'Open the Design tab. On the left, Outline lists the template and its blocks; the page in the middle is the report as it prints; the selected block\'s properties are on the right.',
+          'To add a block, drag it from Insert onto the page or into the Outline, or click it to add it after the selected block. Choose from Heading, Text, Figure cards, Table, Statement, Column chart, Bar chart, Line chart, Waterfall, Check, Only when…, For each row… and Page break.',
+          'To move a block, drag its row in the Outline, or select it and use ↑ and ↓. Drop it on "Shown when it holds" or "For each row" to put it inside one of those blocks. Duplicate and Delete are beside the block\'s name.',
+          'Choose Undo or Redo above the page to step back and forward. Then use Save draft or Publish in the bar above the tabs.',
+        ],
+      },
+      {
+        title: 'Drag fields into a report (report designers)',
+        steps: [
+          'On the Design tab, choose Fields on the left. In this report lists the fields the template\'s queries read, its named formulas, its parameters and the run\'s own values. From the entity tree walks the relationships from the template\'s record type, such as Fund, then Positions, then Security, then Issuer.',
+          'Drag a field onto a block on the page. A table gets a column, a chart a series, figure cards a card, and a heading or text gets the field as {{ formula }}. Dropped between blocks, a field becomes a figure card.',
+          'Drag a field onto a formula, a text, or a list such as Columns or Series, or click into a formula first and then click the field.',
+          'A field from the entity tree that no query reads yet is added to a query with that path, or to a new one, and the note above the page names the query.',
+        ],
+      },
+      {
+        title: 'Build a formula with the expression builder',
+        steps: [
+          'Choose ƒx beside any formula, or Insert a worked-out figure… under a text.',
+          'Click fields and functions to put them at the cursor, or use the operator buttons. Search narrows both lists.',
+          'The builder says whether the formula reads as you type. Choose Try it for this record to see the figure it works out to for the previewed record.',
+          'Choose a format if offered, then Use this formula.',
+        ],
+      },
+      {
+        title: 'Build a table',
+        steps: [
+          'Select the table. On Columns, drag a field onto the list to add a column, drag a column\'s ⋮⋮ handle to reorder, and drag the dividers in the width strip to size the columns. Fit the columns to the page width spreads them across the margins.',
+          'Each column has a Header, a Value in each row, a Format, Align, Width (pt) and what it shows In subtotals and the total.',
+          'On Rows, choose Rows of, Only rows where, Sort by, the most rows to show, what to print when there are no rows, and whether to leave out empty columns.',
+          'On Groups and totals, tick Group the rows to set Group by, the group order and Subtotal rows, and tick Print a total row.',
+        ],
+      },
+      {
+        title: 'Build a chart',
+        steps: [
+          'Select the chart and choose Column, Bar, Line or Waterfall at the top.',
+          'On Categories, choose Rows of and the Category of each row, how categories are ordered, and Keep the largest to draw the rest as one category.',
+          'On Series, drag a field onto the list to add a series, and set each one\'s Label, Value over a category\'s rows, Format and Colour. With several series, choose Side by side or Stacked.',
+          'A waterfall has Steps instead: each a Label and a Figure that draws from zero (a start or a total) or as a change from the running total.',
+          'On Look, choose whether each figure is printed on its mark, the Axis format and the Height (pt).',
+        ],
+      },
+      {
+        title: 'Set the fonts, styles, colours and page',
+        steps: [
+          'In the Outline, choose Page and theme (Slides and theme in a deck).',
+          'On Fonts and styles, choose the Font for the whole report, then set any style\'s Font, Weight, Size, Line height and Colour. Reset returns a style to the house theme.',
+          'On Colours, set the theme\'s colours and the chart series colours. On Size, choose the Page size and the margins in points, or for a deck the Slide size.',
+          'Header and footer (Footer in a deck), Named formulas and Checks are the other entries under Template in the Outline.',
+        ],
+      },
+      {
+        title: 'Make a new template',
+        steps: [
+          'Under the template tree, choose New template.',
+          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Investment Committee deck).',
+          'Give it a Name; the Code fills in from it. Choose who it is For each (a copy of an example keeps its own record type), then choose Make the template.',
+          'The template opens on the Design tab. It belongs to your client; runs use it as soon as it is made, and each Publish after that makes a new version.',
+        ],
+      },
+      {
+        title: 'Lay out a workbook (report designers)',
+        steps: [
+          'In a workbook, Insert offers Sheet, then the blocks a sheet can hold: Heading, Text, Figure cards, Table, Statement, Check, Only when… and For each row…. Charts are not written to Excel yet.',
+          'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
+          "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
+          "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
+          'Under Workbook and theme, tick Write figures read from records as =TAP formulas for a workbook the Tapestry add-in keeps up to date.',
+        ],
+      },
+      {
+        title: 'Lay out a deck (report designers)',
+        steps: [
+          'In a deck, Insert offers Slide, Title slide and Section slide, then the blocks. Drag a slide into the Outline, or click it to add it after the selected slide.',
+          'Drag a block onto a slide to put it in a new frame where you drop it, or click it to add it to the selected slide. Drop a field on a frame to add it to what the frame holds, or on the slide for a figure card.',
+          'Select a frame on the slide, then drag it to move it or drag a handle on its edge to size it. Positions snap to 4 pt, and the slide label shows the frame\'s place and size while you drag.',
+          'The frame\'s properties set Left, Top, Width and Height exactly, and When it does not fit: shrink the text (never below 9 pt), continue a table onto another slide titled (continued), or count it on the Checks tab. Send back and Bring forward change which frame draws on top.',
+          'Select a slide to set its Title and Layout: Content, Title, Section or Blank. Put slides inside For each row… to repeat them for every row of a query, such as three slides for every deal.',
+        ],
+      },
     ],
     terms: [
       { term: 'Template', meaning: 'The definition of a report: the record type it belongs to, what it reads, what it works out and how it prints. Templates are data, so changing one needs no code.' },
       { term: 'Draft', meaning: 'A designer\'s saved, unpublished change to a template. Previews can show it; runs always use the published version.' },
       { term: 'Run', meaning: 'One report printed for one record and kept: its PDF, every figure it printed, the template version and the dates it read at.' },
       { term: 'Check', meaning: 'A tie-out the template defines, such as assets less liabilities equal net assets. It ties when the difference is within its tolerance.' },
+      { term: 'Block', meaning: 'One piece of a report in the Outline: a heading, text, figure cards, a table, a statement, a chart, a check, a page break, or an "Only when" or "For each row" block that holds others.' },
+      { term: 'Field', meaning: 'A value a formula can name: a field a query reads (statement.NAV), a named formula, a parameter, or a value of the run such as AS_OF. In text it is written {{ formula | format }}.' },
+      { term: 'Report font', meaning: 'Inter, Source Serif 4, IBM Plex Mono, Carlito or Arimo. They ship with the app, so the preview and every file are measured and drawn with the same font files. Carlito has exactly the widths of Calibri and Arimo of Arial, so a deck in them breaks its lines the same way in PowerPoint.' },
+      { term: 'Deck', meaning: 'A template laid out as slides rather than flowing pages. Each slide has a layout (Content, Title, Section or Blank) and frames, each a block at an exact place. Runs keep it as PowerPoint and PDF.' },
+      { term: 'Workbook', meaning: "A template written as an Excel file of sheets, each a sheet's blocks placed down it, with live Excel formulas for totals. Runs keep it as Excel and as a PDF of its sheets." },
+      { term: 'Frame', meaning: "A box at an exact position on a slide, in points from the top left, holding one block: text, figure cards, a table, a statement, a chart or a check." },
     ],
-    tips: ['A record\'s own page lists the reports for its type on its Reports tab, beside its dashboards and narratives.'],
+    tips: [
+      'A record\'s own page lists the reports for its type on its Reports tab, beside its dashboards and narratives.',
+      'The page in the Design tab is laid out on the server after each change, so what you see is what prints. Right-click still opens a figure\'s sources there.',
+      'Sizes are in points (72 to the inch). No text style goes below 9 pt.',
+    ],
     related: ['document'],
   },
   {

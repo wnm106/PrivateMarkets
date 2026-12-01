@@ -3,7 +3,7 @@
 /**
  * Reports: pick a template from the tree (entity type > template), pick a record
  * of that type, and preview, check and run the report for it. The selected
- * template, record and tab are in the URL. See docs/REPORT_BUILDER.md.
+ * template, record, tab and the Design tab's selected block are in the URL. See docs/REPORT_BUILDER.md.
  */
 import Link from 'next/link';
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -12,6 +12,7 @@ import { graphqlQuery } from '@/lib/graphql';
 import { usePublishViewContext } from '@/lib/view-context';
 import { RECORDS_QUERY, REPORT_TEMPLATES_QUERY, type ReportTemplateRow } from '@/lib/report-builder';
 import { REPORT_TABS, ReportWorkspace, type ReportTab } from '@/components/reports/ReportWorkspace';
+import { NewTemplateDialog } from '@/components/reports/NewTemplate';
 
 interface RecordRow {
   id: string;
@@ -28,6 +29,7 @@ function ReportsPage() {
   const [records, setRecords] = useState<RecordRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [making, setMaking] = useState(false);
 
   const code = params.get('template');
   const recordId = params.get('record');
@@ -103,7 +105,24 @@ function ReportsPage() {
         </div>
       </div>
       {error && <p className="rpt-error">{error}</p>}
-      {templates && templates.length === 0 && <p className="rpt-quiet">No report templates are set up yet.</p>}
+      {templates && templates.length === 0 && (
+        <p className="rpt-quiet">
+          No report templates are set up yet.{' '}
+          <button className="btn" onClick={() => setMaking(true)}>
+            New template
+          </button>
+        </p>
+      )}
+      {making && (
+        <NewTemplateDialog
+          onClose={() => setMaking(false)}
+          onCreated={(t) => {
+            setMaking(false);
+            setTemplates((all) => [...(all ?? []), t]);
+            setParams({ template: t.code, record: null, tab: 'design', band: null });
+          }}
+        />
+      )}
       {templates && template && (
         <div className="rpt-layout" style={{ marginTop: 16 }}>
           <nav className="rpt-tree" role="tree" aria-label="Report templates">
@@ -129,6 +148,11 @@ function ReportsPage() {
                 ))}
               </div>
             ))}
+            <div className="rpt-tree-foot">
+              <button className="btn" onClick={() => setMaking(true)}>
+                New template
+              </button>
+            </div>
           </nav>
           <section>
             <div className="rpt-head">
@@ -153,6 +177,8 @@ function ReportsPage() {
               entityId={record?.id ?? null}
               tab={tab}
               onTab={(t) => setParams({ tab: t === 'preview' ? null : t })}
+              band={params.get('band')}
+              onBand={(b) => setParams({ band: b })}
               onTemplateChanged={(t) => setTemplates((all) => (all ?? []).map((x) => (x.id === t.id ? t : x)))}
             />
           </section>

@@ -4,12 +4,15 @@
  * Layout (layout.ts) then places the blocks on pages.
  */
 import { Binder, type Binding, type BoundData, type DataRow } from './bindings';
-import { textFields, type BandDef, type BarsDef, type LinesDef, type ReportDefinition, type TableDef } from './definition';
+import { textFields, type BandDef, type BarsDef, type ChartDef, type LinesDef, type ReportDefinition, type TableDef } from './definition';
 import { Evaluator, truthy, type Scope, type Value } from './formula';
 import { formatValue, NOT_AVAILABLE, toNumber } from './format';
-import { layoutDocument, type BarItem, type Column, type DocBlock, type DocSpec, type Row } from './layout';
+import { layoutDocument, type BarItem, type ChartPoint, type ChartSeries, type Column, type DocBlock, type DocSpec, type Row, type SheetSpec, type SlideSpec } from './layout';
+import { deckTheme, layoutDeck } from './deck-layout';
+import { buildWorkbook, type Workbook } from './workbook-model';
+import { layoutWorkbook } from './workbook-layout';
 import type { LaidReport, LayoutEvents } from './model';
-import type { Theme } from './theme';
+import { themeFor, type Theme } from './theme';
 import type { TypeSetter } from './typesetter';
 
 export interface CheckResult {
@@ -30,6 +33,8 @@ export interface BuiltDocument {
 export interface RenderedDocument extends BuiltDocument {
   report: LaidReport;
   events: LayoutEvents;
+  /** A workbook's cells, for the Excel writer; its pages are its PDF. */
+  workbook?: Workbook;
 }
 
 export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocument {
@@ -151,6 +156,68 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
     return { kind: 'bars', caption: text(b.caption, scope, b.caption).text, items, labelWidth: b.labelWidth };
   };
 
+  const chart = (b: ChartDef, scope: Scope, at: string): DocBlock => {
+    const caption = text(b.caption, scope, b.caption).text;
+    const quiet = (empty: string | undefined): DocBlock => ({ kind: 'table', caption, columns: [], rows: [], empty: text(empty ?? 'No values are on file to chart.', scope, 'Empty').text });
+    const point = (r: { value: Value; display: string; bind: string }, origin: string): ChartPoint => ({ value: toNumber(r.value), display: r.display, bind: r.bind, origin });
+    const labels = b.labels ?? b.type !== 'line';
+    if (b.type === 'waterfall') {
+      const steps = b.steps ?? [];
+      const points = steps.map((st, i) => point(ev.field(st.value, st.format ?? b.axisFormat, scope, st.label), `${at}/steps/${i}/value`));
+      if (!points.some((p) => p.value !== null)) return quiet(b.empty);
+      return {
+        kind: 'chart',
+        type: 'waterfall',
+        caption,
+        categories: steps.map((st) => st.label),
+        series: [{ label: caption, points }],
+        stack: 'grouped',
+        stepKinds: steps.map((st, i) => st.kind ?? (i === 0 ? 'start' : 'change')),
+        axisFormat: b.axisFormat ?? steps[0]?.format,
+        height: b.height,
+        labels,
+      };
+    }
+    const from = b.from!;
+    const series = b.series ?? [];
+    const rows = rowsFor(from, b.where, scope);
+    let groups = groupsOf(rows, from, scope, b.category ?? 'entity_name', b.categoryFormat, b.blank ?? 'Unclassified').map((g) => ({
+      g,
+      sortKey: null as Value,
+      values: series.map((se) => ev.field(se.value, se.format, { rows: g.rows, rowsQuery: from, parent: scope }, `${se.label}: ${g.label}`)),
+    }));
+    const order = b.order ?? (b.type === 'line' ? 'category' : 'value');
+    if (order === 'value') groups.sort((x, y) => ((toNumber(y.values[0]?.value) ?? 0) - (toNumber(x.values[0]?.value) ?? 0)) * (b.dir === 'asc' ? -1 : 1));
+    else {
+      // By the raw category (dates sort as dates), not by its printed label.
+      for (const x of groups) x.sortKey = ev.evaluate(b.category ?? 'entity_name', { row: x.g.rows[0], rowQuery: from, parent: scope }).value;
+      groups.sort((x, y) => compare(x.sortKey, y.sortKey) * (b.dir === 'desc' ? -1 : 1));
+    }
+    if (b.type !== 'line' && b.top && groups.length > b.top) {
+      const rest = groups.slice(b.top);
+      const restRows = rest.flatMap((x) => x.g.rows);
+      const label = `${rest.length} other${rest.length === 1 ? '' : 's'}`;
+      groups = [
+        ...groups.slice(0, b.top),
+        { g: { label, rows: restRows, bind: undefined }, sortKey: null, values: series.map((se) => ev.field(se.value, se.format, { rows: restRows, rowsQuery: from, parent: scope }, `${se.label}: ${label}`)) },
+      ];
+    }
+    if (!groups.some((x) => x.values.some((v) => v.value !== null))) return quiet(b.empty);
+    const out: ChartSeries[] = series.map((se, j) => ({ label: se.label, color: se.color, points: groups.map((x) => point(x.values[j], `${at}/series/${j}/value`)) }));
+    return {
+      kind: 'chart',
+      type: b.type,
+      caption,
+      categories: groups.map((x) => x.g.label),
+      categoryBinds: groups.map((x) => x.g.bind),
+      series: out,
+      stack: series.length > 1 ? b.stack ?? 'grouped' : 'grouped',
+      axisFormat: b.axisFormat ?? series[0]?.format,
+      height: b.height,
+      labels,
+    };
+  };
+
   const lines = (b: LinesDef, scope: Scope, at: string): DocBlock => {
     const cells = b.lines.map((l) => ({ l, r: ev.field(l.value, l.format, scope, l.label) }));
     const any = cells.some((c) => c.r.value !== null);
@@ -164,42 +231,93 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
   };
 
   const blocks: DocBlock[] = [];
+  const slides: SlideSpec[] = [];
+  const sheets: SheetSpec[] = [];
+  // Where built blocks go: the document's flow, or one frame of a slide.
+  let sink: DocBlock[] = blocks;
   // `path` is where each band is in the definition, as a pointer: /body/3, /body/5/then/0.
   const walk = (bands: BandDef[], scope: Scope, path: string) => {
     bands.forEach((b, index) => {
       const at = `${path}/${index}`;
+      const target = sink;
+      const before = target.length;
+      place(b, scope, at);
+      for (let i = before; i < target.length; i++) target[i].at ??= at;
+    });
+  };
+  /** One block built on its own, for a frame: the same code as the flow, so it binds the same way. */
+  const buildOne = (b: BandDef, scope: Scope, at: string): DocBlock | null => {
+    const saved = sink;
+    sink = [];
+    place(b, scope, at);
+    const built = sink[0] ?? null;
+    sink = saved;
+    return built;
+  };
+  const place = (b: BandDef, scope: Scope, at: string) => {
+    {
       switch (b.kind) {
+        case 'sheet': {
+          // The sheet's blocks go to its own list, built by the same code as a document's.
+          const saved = sink;
+          sink = [];
+          const own = sink;
+          walk(b.blocks ?? [], scope, `${at}/blocks`);
+          sink = saved;
+          sheets.push({ at, name: text(b.name, scope, 'Sheet name').text, blocks: own, freezeHeader: b.freezeHeader ?? true, tabColor: b.tabColor });
+          break;
+        }
+        case 'slide': {
+          const frames: SlideSpec['frames'] = [];
+          b.frames.forEach((f, j) => {
+            const fat = `${at}/frames/${j}`;
+            const block = buildOne(f.block as BandDef, scope, `${fat}/block`);
+            if (!block) return;
+            block.at = fat;
+            // A statement's two columns share the frame's width.
+            if (block.kind === 'table' && block.columns.length === 2 && block.columns[0].width === 0) {
+              block.columns[1].width = Math.min(140, f.w * 0.35);
+              block.columns[0].width = f.w - block.columns[1].width;
+            }
+            frames.push({ at: fat, x: f.x, y: f.y, w: f.w, h: f.h, overflow: f.overflow, block });
+          });
+          slides.push({ at, title: text(b.title, scope, 'Slide title').text, subtitle: b.subtitle ? text(b.subtitle, scope, 'Subtitle').text : undefined, master: b.master ?? 'content', frames });
+          break;
+        }
         case 'heading': {
           const t = text(b.text, scope, 'Heading');
-          blocks.push({ kind: 'heading', text: t.text, level: b.level ?? 2, bind: t.bind, origin: `${at}/text` });
+          sink.push({ kind: 'heading', text: t.text, level: b.level ?? 2, bind: t.bind, origin: `${at}/text` });
           break;
         }
         case 'paragraph': {
           const t = text(b.text, scope, b.text.slice(0, 60));
-          blocks.push({ kind: 'paragraph', text: t.text, tone: b.tone ?? 'body', bind: t.bind, origin: `${at}/text` });
+          sink.push({ kind: 'paragraph', text: t.text, tone: b.tone ?? 'body', bind: t.bind, origin: `${at}/text` });
           break;
         }
         case 'kpis':
-          blocks.push({ kind: 'kpis', items: b.items.map((it, i) => ({ label: it.label, ...pick(ev.field(it.value, it.format, scope, it.label)), origin: `${at}/items/${i}/value` })) });
+          sink.push({ kind: 'kpis', items: b.items.map((it, i) => ({ label: it.label, ...pick(ev.field(it.value, it.format, scope, it.label)), origin: `${at}/items/${i}/value` })) });
           break;
         case 'check': {
           const c = check(b.key);
           const d = (def.checks ?? []).find((x) => x.key === b.key)!;
           const said = c.difference === null ? `Check: ${c.label}; it could not be worked out from the data.` : c.ties ? `Check: ${c.label}; it ties.` : `Check: ${c.label}; it is off by ${formatValue(c.difference, d.format)}.`;
-          blocks.push({ kind: 'paragraph', text: said, tone: 'note', bind: c.bind, origin: `/checks/${(def.checks ?? []).indexOf(d)}/formula`, after: 14 });
+          sink.push({ kind: 'paragraph', text: said, tone: 'note', bind: c.bind, origin: `/checks/${(def.checks ?? []).indexOf(d)}/formula`, after: 14 });
           break;
         }
         case 'table':
-          blocks.push(table(b, scope, at));
+          sink.push(table(b, scope, at));
           break;
         case 'bars':
-          blocks.push(bars(b, scope, at));
+          sink.push(bars(b, scope, at));
+          break;
+        case 'chart':
+          sink.push(chart(b, scope, at));
           break;
         case 'lines':
-          blocks.push(lines(b, scope, at));
+          sink.push(lines(b, scope, at));
           break;
         case 'pagebreak':
-          blocks.push({ kind: 'pagebreak' });
+          sink.push({ kind: 'pagebreak' });
           break;
         case 'when': {
           const shown = truthy(ev.evaluate(b.test, scope).value);
@@ -210,7 +328,7 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
           for (const row of sortRows(ev.rowsOf(b.over, scope), b.sort, b.over, scope)) walk(b.body, { row, rowQuery: b.over, parent: scope }, `${at}/body`);
           break;
       }
-    });
+    }
   };
   walk(def.body, {}, '/body');
   for (const c of def.checks ?? []) check(c.key);
@@ -230,13 +348,23 @@ export function buildDocument(def: ReportDefinition, data: BoundData): BuiltDocu
     header: { left: text(def.header?.left ?? def.name, {}, 'Header').text, right: text(def.header?.right ?? '{{ SUBJECT_NAME }}', {}, 'Header').text },
     footer: { left: text(def.footer?.left ?? 'As of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}.', {}, 'Footer').text },
     blocks,
+    slides: def.canvas === 'deck' ? slides : undefined,
+    sheets: def.canvas === 'workbook' ? sheets : undefined,
   };
   return { spec, bindings: binder.all, checks: [...checks.values()], problems: ev.problems };
 }
 
+/** Lay a definition out for bound data. The theme is the given one (the house theme) with the definition's own changes. */
 export function renderDocument(def: ReportDefinition, data: BoundData, ts: TypeSetter, theme: Theme): RenderedDocument {
   const built = buildDocument(def, data);
-  const { report, events } = layoutDocument(built.spec, ts, theme, (s) => !s || s === NOT_AVAILABLE);
+  const blank = (s: string | undefined) => !s || s === NOT_AVAILABLE;
+  if (def.canvas === 'workbook') {
+    const workbook = buildWorkbook(def, built.spec.sheets ?? [], built.bindings, data.dates);
+    const { report, events } = layoutWorkbook(workbook, ts, themeFor(def.theme, theme), built.spec.footer.left);
+    return { ...built, report, events, workbook };
+  }
+  const { report, events } =
+    def.canvas === 'deck' ? layoutDeck(built.spec, ts, themeFor(def.theme, deckTheme(theme)), blank) : layoutDocument(built.spec, ts, themeFor(def.theme, theme), blank);
   return { ...built, report, events };
 }
 

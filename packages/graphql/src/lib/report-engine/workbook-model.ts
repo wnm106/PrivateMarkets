@@ -1,0 +1,268 @@
+/**
+ * A workbook as cells: each sheet's blocks placed down the sheet, one under another
+ * with a blank row between, as the Excel writer (xlsx.ts) writes them and the PDF and
+ * preview draw them (workbook-layout.ts). Pure.
+ *
+ * Every cell keeps its raw value (dollars, a ratio, a date) with the Excel number
+ * format of the report's format, so Excel shows it as printed and can compute with it.
+ * A column worked out from other columns of its row, and a table's subtotals and total,
+ * are real Excel formulas over the sheet's cells; the value the report worked out is
+ * kept as the formula's result. With `tap`, a figure read from a record is written as
+ * =TAPESTRY.TAP(attribute, record, as of), so the add-in can refresh it.
+ */
+import type { Binding } from './bindings';
+import type { ColumnDef, ReportDefinition, TableDef } from './definition';
+import { atPointer } from './interpret';
+import { cellRef, colLetter, columnAggregate, toExcelFormula } from './excel-formula';
+import { excelKeepsValue, excelNumberFormat } from './office-format';
+import { toNumber } from './format';
+import type { DocBlock, Row, SheetSpec } from './layout';
+import type { Align } from './model';
+
+export type CellStyle = 'title' | 'h2' | 'body' | 'muted' | 'note' | 'head' | 'cell' | 'group' | 'subtotal' | 'total' | 'kpiLabel' | 'kpiValue' | 'label';
+
+export interface WbCell {
+  r: number;
+  c: number;
+  /** The raw value: a number, text, or a date. */
+  v: number | string | Date | null;
+  /** An Excel formula without "=", when Excel works the cell out itself. */
+  f?: string;
+  /** The value as the report prints it. */
+  display: string;
+  numFmt?: string;
+  style: CellStyle;
+  align?: Align;
+  wrap?: boolean;
+  bind?: string;
+  origin?: string;
+  block?: string;
+}
+
+export interface WbSheet {
+  at: string;
+  name: string;
+  /** Column widths in characters, column 1 first. */
+  widths: number[];
+  cells: WbCell[];
+  /** Row heights in points for rows taller than one line. */
+  heights: Record<number, number>;
+  merges: Array<[number, number, number, number]>;
+  /** The header row to keep in view, if any. */
+  freezeRow?: number;
+  autoFilter?: string;
+  tabColor?: string;
+  rows: number;
+}
+
+export interface Workbook {
+  code: string;
+  sheets: WbSheet[];
+  /** How many cells Excel works out itself, and how many read Tapestry live. */
+  formulas: number;
+  tapped: number;
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+const CHAR_PT = 5.5;
+const clampWidth = (w: number) => Math.max(8, Math.min(60, Math.round(w)));
+
+/** A legal, unique sheet name: Excel allows 31 characters and none of \ / ? * [ ] :. */
+function sheetName(raw: string, taken: Set<string>): string {
+  const base = (raw.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet').slice(0, 31);
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, 31 - ` (${i})`.length)} (${i})`;
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindings: Record<string, Binding>, dates: { asOfDate: string }): Workbook {
+  const taken = new Set<string>();
+  let formulas = 0;
+  let tapped = 0;
+  const [ay, am, ad] = dates.asOfDate.split('-').map(Number);
+
+  /** A bound figure's cell content: its raw value in Excel's terms, its format, and =TAP when asked. */
+  const valueOf = (bind: string | undefined, display: string, format: string | undefined): Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> => {
+    const b = bind ? bindings[bind] : undefined;
+    const raw = b?.value;
+    let v: WbCell['v'] = display;
+    if (excelKeepsValue(format) && raw !== undefined && raw !== null && raw !== '') {
+      const m = typeof raw === 'string' ? ISO_DATE.exec(raw) : null;
+      const n = toNumber(raw);
+      v = m && /^(date|month)/.test(format ?? '') ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : n !== null && typeof raw !== 'boolean' ? n : typeof raw === 'string' ? raw : display;
+    }
+    if (raw === null || raw === undefined) v = display === 'n/a' ? null : display;
+    const out: Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> = { v, display, numFmt: typeof v === 'number' || v instanceof Date ? excelNumberFormat(format) : undefined };
+    if (def.tap && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
+      const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},DATE(${ay},${am},${ad}))`;
+      tapped++;
+    }
+    return out;
+  };
+
+  const built = sheets.map((sheet): WbSheet => {
+    const cells: WbCell[] = [];
+    const merges: WbSheet['merges'] = [];
+    const heights: Record<number, number> = {};
+    const widths: number[] = [];
+    let freezeRow: number | undefined;
+    let autoFilter: string | undefined;
+    const widen = (c: number, w: number) => (widths[c - 1] = Math.max(widths[c - 1] ?? 10, clampWidth(w)));
+    let r = 1;
+    const put = (cell: Omit<WbCell, 'r' | 'c'> & { r?: number; c: number }) => cells.push({ r: cell.r ?? r, ...cell } as WbCell);
+
+    // Text blocks span the sheet's table width.
+    const span = () => Math.max(4, widths.length);
+    const textRow = (text: string, style: CellStyle, block: DocBlock, extra: Partial<WbCell> = {}) => {
+      put({ c: 1, v: text, display: text, style, block: block.at, wrap: style === 'body' || style === 'muted' || style === 'note', ...extra });
+      return r;
+    };
+
+    // Lay every table's widths first, so text above a table spans it.
+    for (const b of sheet.blocks) {
+      if (b.kind === 'table' && b.columns.length) b.columns.forEach((col, j) => widen(j + 1, col.width ? col.width / CHAR_PT : j === 0 ? 44 : 18));
+      if (b.kind === 'kpis') b.items.forEach((_, j) => widen(j + 1, 18));
+    }
+
+    for (const b of sheet.blocks) {
+      switch (b.kind) {
+        case 'heading': {
+          // A heading spans the sheet, as text does, rather than squeezing into column A.
+          const row = textRow(b.text, b.level === 1 ? 'title' : 'h2', b, { bind: b.bind, origin: b.origin });
+          merges.push([row, 1, row, span()]);
+          if (b.level === 1) heights[row] = 26;
+          r += b.level === 1 ? 2 : 1;
+          break;
+        }
+        case 'paragraph': {
+          const style: CellStyle = b.tone === 'muted' ? 'muted' : b.tone === 'note' ? 'note' : 'body';
+          const row = textRow(b.text, style, b, { bind: b.bind, origin: b.origin });
+          const w = span();
+          merges.push([row, 1, row, w]);
+          const chars = widths.slice(0, w).reduce((s, x) => s + x, 0) || 60;
+          const lines = b.text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil((l.length * 1.1) / chars)), 0);
+          if (lines > 1) heights[row] = lines * 15;
+          r += 2;
+          break;
+        }
+        case 'kpis': {
+          b.items.forEach((item, i) => {
+            const format = atPointer(def, `${b.at}/items/${i}/format`) as string | undefined;
+            put({ c: i + 1, v: item.label, display: item.label, style: 'kpiLabel', block: b.at });
+            put({ r: r + 1, c: i + 1, ...valueOf(item.bind, item.value, format), style: 'kpiValue', bind: item.bind, origin: item.origin, block: b.at });
+            widen(i + 1, Math.max(item.label.length, item.value.length) + 4);
+          });
+          r += 3;
+          break;
+        }
+        case 'table': {
+          const t = atPointer(def, b.at ?? '') as (TableDef & { kind: 'table' }) | (Record<string, unknown> & { kind: 'lines' }) | undefined;
+          if (b.caption) {
+            const row = textRow(b.caption, 'h2', b);
+            merges.push([row, 1, row, Math.max(span(), b.columns.length)]);
+            r++;
+          }
+          if (!b.rows.length) {
+            textRow(b.empty, 'muted', b);
+            r += 2;
+            break;
+          }
+          if (t?.kind === 'lines') {
+            // A statement: labels in A, figures in B; subtotals and totals bold.
+            const lines = (t as unknown as { lines: Array<{ format?: string }> }).lines;
+            widen(1, 44);
+            widen(2, 18);
+            const header = b.columns[1]?.header;
+            if (header) {
+              put({ c: 1, v: '', display: '', style: 'head', block: b.at });
+              put({ c: 2, v: header, display: header, style: 'head', align: 'right', block: b.at });
+              r++;
+            }
+            b.rows.forEach((row, i) => {
+              const style: CellStyle = row.kind === 'total' ? 'total' : row.kind === 'subtotal' ? 'subtotal' : 'cell';
+              put({ c: 1, v: row.cells[0], display: row.cells[0], style: style === 'cell' ? 'label' : style, block: b.at });
+              put({ c: 2, ...valueOf(row.bind?.[1], row.cells[1], lines[i]?.format), style, align: 'right', bind: row.bind?.[1], origin: row.origin?.[1], block: b.at });
+              r++;
+            });
+            r++;
+            break;
+          }
+          const defs: ColumnDef[] = (t as TableDef | undefined)?.columns ?? b.columns.map((c) => ({ header: c.header, width: c.width, value: '' }));
+          const headerRow = r;
+          b.columns.forEach((col, j) => put({ c: j + 1, v: col.header, display: col.header, style: 'head', align: col.align, block: b.at }));
+          r++;
+          if (sheet.freezeHeader && freezeRow === undefined) freezeRow = headerRow;
+          const firstData = r;
+          // Which column shows a field bare, so a formula naming that field can point at its cell.
+          const columnOf = new Map<string, number>();
+          defs.forEach((d, j) => {
+            if (d.value && /^[A-Za-z_][\w.]*$/.test(d.value.trim())) columnOf.set(d.value.trim(), j + 1);
+          });
+          let groupStart = firstData;
+          let hasSubtotals = false;
+          const writeTotal = (row: Row, from: number, to: number) => {
+            b.columns.forEach((col, j) => {
+              const cellText = row.cells[j] ?? '';
+              const style: CellStyle = row.kind === 'total' ? 'total' : 'subtotal';
+              if (j === 0) return put({ c: 1, v: cellText, display: cellText, style, block: b.at });
+              const total = defs[j]?.total;
+              const content = valueOf(row.bind?.[j], cellText, defs[j]?.format);
+              const f =
+                total && to >= from
+                  ? toExcelFormula(total, {
+                      ref: () => null,
+                      aggregate: (fn, args) => {
+                        const name = typeof args[0]?.ref === 'string' ? (args[0].ref as string) : null;
+                        const c = name ? columnOf.get(name) : undefined;
+                        if (!c) return null;
+                        const range = `${colLetter(c)}${from}:${colLetter(c)}${to}`;
+                        if (fn !== 'WAVG') return columnAggregate(fn, range);
+                        // A weighted average over a range with subtotals in it would count them: keep the value.
+                        if (hasSubtotals && row.kind === 'total') return null;
+                        const wName = typeof args[1]?.ref === 'string' ? (args[1].ref as string) : null;
+                        const wc = wName ? columnOf.get(wName) : undefined;
+                        return wc ? columnAggregate('WAVG', range, `${colLetter(wc)}${from}:${colLetter(wc)}${to}`) : null;
+                      },
+                    })
+                  : null;
+              if (f && !content.f) formulas++;
+              put({ c: j + 1, ...content, ...(f && !content.f ? { f } : {}), style, align: col.align, bind: row.bind?.[j], origin: row.origin?.[j], block: b.at });
+            });
+          };
+          for (const row of b.rows) {
+            if (row.kind === 'group') {
+              groupStart = r + 1;
+              b.columns.forEach((_, j) => put({ c: j + 1, v: j === 0 ? row.cells[0] : '', display: j === 0 ? row.cells[0] : '', style: 'group', bind: j === 0 ? row.bind?.[0] : undefined, origin: j === 0 ? row.origin?.[0] : undefined, block: b.at }));
+            } else if (row.kind === 'subtotal') {
+              writeTotal(row, groupStart, r - 1);
+              hasSubtotals = true;
+            } else if (row.kind === 'total') writeTotal(row, firstData, r - 1);
+            else
+              b.columns.forEach((col, j) => {
+                const content = valueOf(row.bind?.[j], row.cells[j] ?? '', defs[j]?.format);
+                const rowNow = r;
+                const f = defs[j]?.value ? toExcelFormula(defs[j].value, { ref: (name) => (columnOf.has(name) && columnOf.get(name) !== j + 1 ? cellRef(rowNow, columnOf.get(name)!) : null) }) : null;
+                if (f && !content.f) formulas++;
+                put({ c: j + 1, ...content, ...(f && !content.f ? { f } : {}), style: 'cell', align: col.align, bind: row.bind?.[j], origin: row.origin?.[j], block: b.at });
+              });
+            r++;
+          }
+          if (!autoFilter && !hasSubtotals && !b.rows.some((x) => x.kind === 'group')) autoFilter = `A${headerRow}:${colLetter(b.columns.length)}${r - 1 - (b.rows[b.rows.length - 1]?.kind === 'total' ? 1 : 0)}`;
+          r++;
+          break;
+        }
+        case 'pagebreak':
+        case 'bars':
+        case 'chart':
+          break;
+      }
+    }
+    // Long text in a cell wraps: widen to a point, then let the row grow.
+    for (const cell of cells) if (cell.style === 'cell' && typeof cell.v === 'string' && cell.v.length > (widths[cell.c - 1] ?? 10) * 1.2) cell.wrap = true;
+    return { at: sheet.at, name: sheetName(sheet.name, taken), widths: widths.map((w) => w ?? 10), cells, heights, merges, freezeRow, autoFilter, tabColor: sheet.tabColor, rows: r - 1 };
+  });
+  return { code: def.code, sheets: built, formulas, tapped };
+}
+

@@ -61,6 +61,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reports',
   },
   {
+    // The Design tab: the template's blocks, charts, queries and theme, from the same tab builder.
+    name: 'report design',
+    question: 'How is the report to investors for Halyard Senior Credit Fund II laid out: which charts and tables does it have, and what font does it use?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reports',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

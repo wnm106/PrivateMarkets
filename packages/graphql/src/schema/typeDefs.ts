@@ -99,10 +99,22 @@ type ReportRun {
   checks: JSON!
   problems: JSON!
   hasFile: Boolean!
+  "The files the run kept: pdf, and pptx for a deck."
+  formats: [String!]!
   fileBytes: Int
   errorMessage: String
   createdAt: DateTime!
   createdByLabel: String
+}
+
+input CreateReportTemplateInput {
+  name: String!
+  "Capital letters, digits and _, starting with a letter. Unique for the client."
+  code: String!
+  "The record type: taken from the example when copying one."
+  domainCode: String
+  "BLANK_DOCUMENT, BLANK_DECK, or a shipped template's code (lib/report-engine/starters.ts)."
+  starter: String!
 }
 
 # Temporal Types
@@ -4725,7 +4737,8 @@ type Query {
   reportTemplates(domainCode: String, includeInactive: Boolean): [ReportTemplate!]!
   reportTemplate(id: ID, code: String): ReportTemplate
   reportRuns(templateId: ID, entityId: ID, first: Int): [ReportRun!]!
-  reportRunFileUrl(runId: ID!): String
+  "A signed link to a run's file for five minutes: format pdf (default), or pptx for a deck."
+  reportRunFileUrl(runId: ID!, format: String): String
   gridQuery(input: GridQueryInput!): GridResult!
   # Views: saved data tables for an entity type
   entityViews(domainCode: String!): [EntityView!]!
@@ -4963,6 +4976,8 @@ type Mutation {
   publishNarrativeRun(id: ID!, label: String): NarrativeRun!
   saveReportDraft(templateId: ID!, definition: JSON!): ReportTemplateResult!
   discardReportDraft(templateId: ID!): ReportTemplateResult!
+  "A new report template for the caller's client, from a blank document or deck or a copy of a shipped example."
+  createReportTemplate(input: CreateReportTemplateInput!): ReportTemplateResult!
   publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!
   unpublishNarrativeRun(id: ID!): NarrativeRun!
 

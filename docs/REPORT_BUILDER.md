@@ -343,6 +343,84 @@ Not done in Phase 1:
 - `npm run eval:surfaces` needs an eval token, so the new case has not been run.
 - The perf case is measured (about 175 buffers, 30 ms), but not in the baseline: recording one case rewrites the whole file's dates. It goes in at the next full re-record.
 
+### The visual designer (Design tab)
+
+Built 2026-11-30 on branch `report-designer`, after the user asked for visual designers with drag and drop, expression builders, a font designer, table builders and chart builders. The order agreed: the document designer first, then decks (PowerPoint), then workbooks (Excel). See decisions 9 to 11.
+
+| Part | Where | What it does |
+|---|---|---|
+| Design tab | `apps/web/components/reports/ReportDesigner.tsx` | Outline and Fields on the left, the page as it prints in the middle (laid out on the server ~450 ms after each change, fit to the width), the selected block's properties on the right (can be hidden). Undo and redo. The selected block or setting is `band` in the URL |
+| Outline | `designer/OutlinePanel.tsx` | Template settings (Page and theme, Header and footer, Named formulas, Checks) and the bands as a tree. Drag a band to move it, into "Only when" and "For each row" too; drag a block from Insert, or click it to add it after the selection |
+| Fields | `designer/FieldsPanel.tsx` | "In this report": every field the queries read, named formulas, parameters, the run's values. "From the entity tree": the relationship graph from the template's type; a field no query reads is added to the query with that path, or a new one, with lookups for later hops (`addTreeField`) |
+| Drops | `ReportDesigner.tsx` | A field dropped on a block: a table gets a column, a chart a series or step, cards a card, text a `{{ field }}`. Between blocks: a figure card. On a formula, text or list: put there |
+| Expression builder | `designer/ExpressionBuilder.tsx` | Fields and functions (report totals, logic, and the expression library's row functions) inserted at the caret, operators, live parse check, and "Try it for this record", which works the formula out with the report's own evaluator on the server (`probes` on the preview request) |
+| Table builder | `designer/TableBuilder.tsx` | Columns (reorder by drag, widths by dragging dividers in a strip, fit to page), rows (query, filter, sort, limit, empty text), groups, subtotals and total |
+| Chart builder | `designer/ChartBuilder.tsx`, `report-engine/chart-layout.ts` | Column, bar, line and waterfall; series grouped or stacked, colours, top n with the rest folded, value labels, axis format, height. Drawn in points; every bar, point and value label is bound; axis labels answer right-click with how the scale is chosen |
+| Theme and font designer | `designer/ThemeDesigner.tsx`, `report-engine/theme.ts`, `fonts.ts` | The report font, each text style (font, weight, size, line height, colour), the palette and series colours, page size and margins. Stored as `theme` in the definition; never below 9pt |
+| Fonts | `report-engine/fonts.ts`, `fonts-node.ts`, `/api/reports/font/<slug>` | Inter, Source Serif 4 and IBM Plex Mono (OFL), shipped as npm packages. The typesetter and the PDF writer load every family; the preview draws with the same files |
+| Edits as data | `report-engine/edit.ts` | Insert, move, duplicate and remove bands by pointer; new blocks that lay out against the template's queries; the outline; field and function lists. 11 tests added with the chart and theme tests (27 in the engine) |
+| Assistant | `report-tabs.ts` | A Design tab story (blocks, charts, queries, named formulas, checks, page, theme) from the same tab builder, read off the page too; eval case "report design" |
+
+Acceptance, 2026-11-30, on Halyard Senior Credit Fund II, signed in, at 1440x900 and 1920x1080, with each rail open (fonts and styles, colours, page, header and footer, named formulas, checks, the three table builder tabs, cards, the three chart builder tabs, fields): every line passes except "Charts drawn at their shown size", which flags the report pages themselves. A page is a drawing in points shown zoomed (fit to width in Design, 100% = 1.33 px a point in Preview), so it never matches 1:1; Preview fails the same line. The script needs an exception for `svg[data-figures]` pages, or the line stays as a known failure.
+
+Not done yet: client font upload (needs `report_themes`), dragging frames at exact positions (that is the deck canvas, next), and saving a template from the designer was not tried against hosted (Save draft and Publish are the Phase 1 mutations, unchanged).
+
+### Phase 2: decks (PowerPoint)
+
+Built 2026-11-30 on the same branch, after the designer.
+
+| Part | Where | What it does |
+|---|---|---|
+| Slides and frames as data | `definition.ts` (`SlideDef`, `FrameDef`, `SLIDE_SIZES`, `SLIDE_MASTERS`) | `canvas: 'deck'`: the body is slides (in "Only when" and "For each row" too); a slide has a layout (content, title, section, blank), a title, and frames, each a block at x, y, w, h in points with an overflow rule (shrink, continue, fail). Validation refuses a slide in a document, a block loose in a deck, and a frame off the slide |
+| Interpreter | `interpret.ts` | A frame's block is built by the same code as a document's (a switchable sink), so it binds and right-clicks the same way |
+| Deck layout | `deck-layout.ts` | Masters, frames at their positions, text shrinking to fit (never below 9pt, overflows counted), a slide's first continuing table onto copies titled "(continued)" with group headers kept with their rows, charts drawn at the frame's size and listed on the page for native writers, footer and slide number. `deckTheme` is the house theme at slide sizes |
+| PowerPoint writer | `pptx.ts` (pptxgenjs, jszip) | Editable text boxes with our line breaks and PowerPoint's wrapping off, shapes at exact positions, kerning off, and native charts with their data: columns and bars (grouped or stacked), lines, and waterfalls as a stacked column on an invisible base. Number formats from the report's formats (`officeNumberFormat`); zero segments print nothing |
+| Office-width fonts | `fonts.ts` (`officeName`), Carlito and Arimo | Open-licence families with exactly Calibri's and Arial's widths. A deck in Carlito is written as Calibri, so any PowerPoint draws it with our line breaks. The shipped IC deck uses Carlito |
+| Runs | `report-service.ts`, `resolvers/report-templates.ts` | A deck run writes the PDF and the PowerPoint (loaded lazily) and keeps both: the PowerPoint beside the PDF, listed in `layout_events.outputs` at insert (the run's update grant does not cover that column). `ReportRun.formats`, `reportRunFileUrl(runId, format)` |
+| New template | `createReportTemplate`, `starters.ts`, `components/reports/NewTemplate.tsx` | From a blank document or deck or a copy of a shipped example, for the caller's client, under the existing row security; it opens on the Design tab |
+| Shipped IC deck | `templates/IC_DECK.json`, in the seed | Eight slides on a deal: title, summary, thesis and returns, risks (continues), the borrower's financials (a native chart), structure and covenants, our position (two native charts and cards), approvals and open items with a funding check |
+| Designer for decks | `ReportCanvas.tsx`, `ReportDesigner.tsx`, `designer/Properties.tsx`, `OutlinePanel.tsx`, `ThemeDesigner.tsx` | Insert offers slides and blocks; a block dropped on a slide gets a new frame where it drops; a field dropped on a frame goes into its block. Select a frame to drag it or its eight handles (snapped to 4pt, position shown while dragging). The rail sets a frame's place, size, overflow and order, then its block's builder; a slide's title and layout; the slide size; the footer |
+| Tests | `report-engine.test.ts` | 35 in the engine, 8 of them on decks: validation, frame positions, continuation, minimum sizes and bindings, native chart list, a .pptx with one slide per page, three charts and no kerning, Office number formats, frame edits |
+
+Checked 2026-11-30:
+- PowerPoint 16 opened the written deck through COM: 8 slides at 960 × 540 pt, three native charts, text in Calibri, every line where the layout broke it. Exported slides were compared with the layout by eye.
+- The IC deck was previewed on hosted for Project Halyard as an unsaved edit: every query read rows; nothing overflowed. The funding check is off by $36.0M, which is the data, not the check.
+- With the user's go-ahead, "Investment Committee deck" (INVESTMENT_COMMITTEE_DECK, v1) was made through New template in the client the pane was in (support mode). In the browser: a frame resized and moved by its handles and body (to 128, 232, 384 × 232 pt), a waterfall dropped onto a slide at a point, and a field dropped into a cards frame. None of these edits were saved.
+- Acceptance at 1440x900 and 1920x1080 on every Design state, Data and Checks: all pass but "Charts drawn at their shown size", the report pages themselves (see above). Preview is over three screens because it is the whole deck.
+
+- With the user's go-ahead, a deck run on hosted for Project Halyard (run bbbf6307, 2026-11-30): 8 slides, 379 figures, kept as PDF (37.8 KB) and PowerPoint (60.5 KB), both listed in the run's formats. Both signed links returned their files. The PowerPoint, opened in PowerPoint 16, had 8 slides, 3 native charts and the deal's real figures. The funding check is off by $36.0M (funding planned is $90.0M against a hold of $126.0M), which is the deal's data.
+
+Native charts are drawn by PowerPoint, so they match the PDF in data and colours, not to the point. `nativeCharts: false` writes them drawn instead. Charts native in PowerPoint are drawn by PowerPoint, so they match the PDF in data and colours, not to the point; `nativeCharts: false` writes them drawn instead.
+
+**Before this branch merges** (from the session fixing the Worker on master, 2026-11-30): the fonts must be packed for the Worker like Inter (`scripts/embed-house-fonts.mjs`, keyed by the slugs in `fonts-node.ts`'s `FONT_FILES`, about 3 MB of base64 for all fifteen files, inside the 64 MiB limit); `pdf.ts` needs that fix's `font: null` again; and the PDF, deck and workbook writers must each be run once in a local Worker, because pptxgenjs, jszip and exceljs have not run in one.
+
+### Phase 4: workbooks (Excel)
+
+Built 2026-11-30 on the same branch, after decks.
+
+| Part | Where | What it does |
+|---|---|---|
+| Sheets as data | `definition.ts` (`SheetDef`, `SHEET_BLOCKS`, `tap`) | `canvas: 'workbook'`: the body is sheets (in "Only when" and "For each row" too, so a sheet per row). A sheet's blocks go down it in order: headings, text, figure cards, tables, statements and checks. Charts are refused on a sheet, because they are not written to Excel yet. Sheet names are checked against Excel's rules |
+| Interpreter | `interpret.ts` | A sheet's blocks are built by the same code as a document's, into the sheet's own list |
+| Cell model | `workbook-model.ts` | Each block as cells. Every cell keeps its raw value (dollars, a ratio, a date) and the Excel number format of its report format. Text and headings span the sheet's width; long cells wrap. The first table's header row is frozen, and a table without groups gets a filter. Sheet names are made legal and unique (a sheet per row) |
+| Live formulas | `excel-formula.ts` | Report formulas become Excel formulas where Excel can work them out from the sheet. A column worked out from other columns of its row becomes `=(B5-C5)`. A total over a column becomes `SUBTOTAL(9,…)`, which skips the subtotals between groups. A total of totals becomes `SUBTOTAL(9,B…)-SUBTOTAL(9,C…)`, and a weighted average `SUMPRODUCT/SUM`. Anything that reads outside the sheet (a named formula, a record's value) stays a value. Every formula keeps the report's figure as its cached result |
+| =TAP | `tap` on the definition, ticked under Workbook and theme | Figures read from records are written as `TAPESTRY.TAP(attribute, record, DATE(…))`, so the add-in refreshes them |
+| Excel writer | `xlsx.ts` (exceljs, MIT; loaded lazily) | Values, formulas with results, number formats, the theme's fonts under their Office names, header and group fills, total rules, merges, frozen rows, filters, tab colours, landscape fit-to-width print setup |
+| PDF and preview | `workbook-layout.ts` | Each sheet's print area as landscape pages, columns fitted to the width, continuing with "(continued)". Every figure is bound and answers right-click |
+| Runs | `report-service.ts`, `resolvers/report-templates.ts` | A workbook run keeps the PDF and the .xlsx (`formats: ['pdf','xlsx']`), with the count of formula and =TAP cells in its layout events |
+| Designer | `ReportDesigner.tsx`, `designer/Properties.tsx`, `ThemeDesigner.tsx`, `OutlinePanel.tsx` | Insert offers Sheet and the sheet's blocks. A sheet is a container in the outline, so blocks drag into and between sheets; a block dropped on a sheet's own row goes to its end. A sheet's rail sets its name, frozen header and tab colour. Workbook and theme holds the =TAP switch |
+| Shipped example | `templates/FUND_BACKING_BOOK.json`, in the seed; New template offers Blank workbook and Copy of Fund backing book | Six sheets on a fund: Summary (cards and the three statement checks), Statements, Holdings by industry (subtotals), Commitments, Partners' capital, and Activity, with live totals |
+| Tests | `report-engine.test.ts` | 40 in the engine, 5 on workbooks: validation, a sheet per row, raw values and formats, live formulas for columns, subtotals and totals, =TAP, pages with bound figures, and an .xlsx read back with its formula and cached result |
+
+Checked 2026-11-30:
+- Excel 16 opened a test workbook (24 positions, three groups, five columns, two of them worked out). After a full recalculation, all 60 formula cells came to exactly the report's figures, with no errors, the formats shown as printed and the header row frozen.
+- With the user's go-ahead, "Fund backing book" (FUND_BACKING_BOOK, v1) was made through New template and run once for Halyard Senior Credit Fund II (run 25f96ef4): 8 pages, 454 figures, PDF (36.9 KB) and Excel (15.1 KB). Both links returned their files.
+- Excel opened that run's file with its six sheets. All 12 formulas (Holdings' nine industry subtotals and its total, and the Commitments and Activity totals) recalculated to the same figures, with no errors; the Holdings total shows $429,430,000. Partners' capital is empty because the fund has no capital accounts on file, so its caption's quarter prints n/a.
+- In the designer, a Heading clicked in Insert landed in the Holdings sheet after its table, and a Sheet landed after Holdings. Both were undone and discarded.
+- Acceptance at 1440x900 and 1920x1080 on Design (a sheet, workbook settings, footer, the table builder, a statement), Preview, Data, Checks and Runs: all pass but "Charts drawn at their shown size", the pages themselves. Preview is over three screens because it is every sheet.
+
+Not done: Excel charts (exceljs does not write them; a chart on a sheet is refused with that reason), a sheet laid out cell by cell from a client's own .xlsx (the import in "Starting from a client's own files"), and named ranges between sheets. A formula reading another sheet stays a value.
+
 Each phase meets the house checklists before it is finished: tabs published and readable, guides written, acceptance run at 1440x900 and 1920x1080, `npm run guard`, `npm run perf -- --pending` for any database change.
 
 ## Things not in the request that the plan includes
@@ -388,6 +466,10 @@ Decided 2026-11-30.
 | 6 | Libraries | **Open source (MIT), revisited only on a specific gap** that cannot be closed, such as native charts or Excel-identical formulas |
 | 7 | Outside distribution | **Internal first.** The first release covers preview, runs, approval and download inside the platform. The portal, email and per-investor bursting come in Phase 6 |
 | 8 | Who edits formulas in the preview | **Template designers only.** Everyone sees every formula on right-click; an edit changes the draft template |
+| 9 | Order of the designers and formats (2026-11-30) | **The document designer first, then decks (PowerPoint), then workbooks (Excel).** The designer edits the definition as data, so decks and workbooks reuse its fields, expression builder, table and chart builders and theme |
+| 10 | Fonts in the first designer (2026-11-30) | **Styles on shipped open-licence fonts**: Inter, Source Serif 4 and IBM Plex Mono. A client's own font files come later, stored with a theme |
+| 11 | Chart types in the first chart builder (2026-11-30) | **Bars and columns (grouped or stacked), lines over time, and waterfalls.** Donuts were left out |
+| 12 | Fonts in PowerPoint (2026-11-30, while building decks) | **Ship Carlito and Arimo, which have Calibri's and Arial's widths, and write the Office name into the file**, so a deck breaks its lines the same way in any PowerPoint without embedding fonts. Found when PowerPoint without Inter drew another font. Inter and the others still work; PowerPoint substitutes them where they are not installed |
 
 ### Dashboards and reports
 
