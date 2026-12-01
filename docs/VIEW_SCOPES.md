@@ -40,7 +40,7 @@ A scope narrows **lists and pickers**. It does not change:
 | Narrowing the record list | `entities` (and `funds`, `deals`, …) read `public.entity_master_matching` in place of `entity_master` when a scope narrows the type, then filter, order and page it the same way |
 | Narrowing a grid | `gridQuery` adds the scope's conditions to `alsoPopulations` for a `DOMAIN` grid |
 | Matching | `compliance.entity_matches_condition_set`, the one matcher (docs/GUARDRAILS.md) |
-| The top bar | `apps/web/components/layout/ViewScopePicker.tsx` |
+| The top bar | `apps/web/components/layout/ViewScopePicker.tsx`. A pick does not reload the page: it drops the GraphQL cache (`clearGraphqlCache`) and raises `viewScopeVersion` in the date store. Surfaces get a new host and read their data again; the Records, Views and dashboard grids read their rows again. A screen that lists records outside those reads `viewScopeVersion` with its dates |
 | The assistant | The chat prompt names the scope in force (`viewScopePromptBlock`), and `read_surface` reads through the same narrowed lists |
 
 A caller that needs every record of a type, whatever the person picked, passes `ignoreViewScope: true` on `EntityFilter` or `GridQueryInput`.

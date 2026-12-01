@@ -30,6 +30,12 @@ interface TemporalState {
   askAssistant: (text: string) => void;
   clearChatDraft: () => void;
   resetToToday: () => void;
+  /**
+   * Goes up each time the person picks another view scope. Screens that list
+   * records read it with the dates, so they read their lists again in place.
+   */
+  viewScopeVersion: number;
+  bumpViewScope: () => void;
 }
 
 const getToday = () => new Date().toISOString().split('T')[0];
@@ -53,4 +59,6 @@ export const useTemporalStore = create<TemporalState>((set) => ({
   },
   clearChatDraft: () => set({ chatDraft: null }),
   resetToToday: () => set({ asOfDate: getToday(), knowledgeDate: getToday() }),
+  viewScopeVersion: 0,
+  bumpViewScope: () => set((state) => ({ viewScopeVersion: state.viewScopeVersion + 1 })),
 }));

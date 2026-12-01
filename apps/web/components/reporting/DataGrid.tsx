@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ColDef } from 'ag-grid-community';
 import { attributeDisplayKind, formatAttributeDisplay, tableCellAlign, type TableCellAlign } from '@/lib/attribute-display';
 import { graphqlQuery } from '@/lib/graphql';
+import { useTemporalStore } from '@/lib/store';
 import { ATTRIBUTE_REGISTER_QUERY } from '@/lib/graphql';
 import { GRID_QUERY, type DataQuerySpec, type GridResultPayload } from '@/lib/reporting';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
@@ -203,6 +204,8 @@ export function DataGrid({ spec, entityId, params, asOfDate, title }: DataGridPr
     [spec, entityId, asOfDate, params, userFilters, visible, sort, groupBy]
   );
   const baseKey = JSON.stringify(baseInput);
+  // The rows are read again, in place, when the person picks another view scope.
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
 
   const exportCsv = useCallback(async () => {
     setExporting(true);
@@ -307,7 +310,7 @@ export function DataGrid({ spec, entityId, params, asOfDate, title }: DataGridPr
       {error && <div style={{ padding: '6px 10px', color: '#b91c1c', background: '#fdecec', fontSize: 12 }}>{error}</div>}
 
       <GridLevel
-        key={baseKey}
+        key={`${baseKey}|${viewScopeVersion}`}
         baseInput={baseInput}
         keys={[]}
         depth={0}

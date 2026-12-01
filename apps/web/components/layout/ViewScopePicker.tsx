@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { graphqlClient } from '@/lib/graphql';
+import { clearGraphqlCache, graphqlClient } from '@/lib/graphql';
+import { useTemporalStore } from '@/lib/store';
 import {
   CHOOSE_VIEW_SCOPE_MUTATION,
   MY_VIEW_SCOPE_QUERY,
@@ -21,6 +22,7 @@ export function ViewScopePicker() {
   const [my, setMy] = useState<MyViewScope | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const bumpViewScope = useTemporalStore((state) => state.bumpViewScope);
 
   useEffect(() => {
     let live = true;
@@ -42,8 +44,12 @@ export function ViewScopePicker() {
       setSaving(false);
       return;
     }
-    // Every list on the page was read with the old scope; read them again.
-    window.location.reload();
+    // The lists on screen were read with the old scope. Drop the cached answers and
+    // tell the screens to read them again; the page itself stays as it is.
+    setMy(result.data.chooseViewScope);
+    clearGraphqlCache();
+    bumpViewScope();
+    setSaving(false);
   };
 
   const notice = gapNotice(my);

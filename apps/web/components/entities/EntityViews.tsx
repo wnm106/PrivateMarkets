@@ -16,6 +16,7 @@ import {
 } from '@/lib/graphql';
 import { columnSearchFilterParams } from '@/lib/grid-filters';
 import { domainLabel } from '@/lib/parent-entities';
+import { useTemporalStore } from '@/lib/store';
 import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
 import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
@@ -445,6 +446,8 @@ export function EntityViews({
   // Rows belong to one view; another view never shows them while its own load.
   const viewKey = gridView ? `${selectedId}|${trail.length}|${gridView.id}|${summary}` : '';
 
+  // The rows are read again, in place, when the person picks another view scope.
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
   const requestKey = gridView && gridView.columns.length
     ? JSON.stringify(applyDrills(viewGridRequest(gridView, { asOfDate, knowledgeDate }, 10000, populationConditions), drills))
     : '';
@@ -484,7 +487,7 @@ export function EntityViews({
     return () => { cancelled = true; };
     // gridView is captured through requestKey and viewKey; its columns and lookups are all in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey, viewKey, refreshKey]);
+  }, [requestKey, viewKey, refreshKey, viewScopeVersion]);
 
   const current = loaded && loaded.viewKey === viewKey ? loaded : null;
   const rows = useMemo(() => current?.rows ?? [], [current]);

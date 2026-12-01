@@ -3,18 +3,39 @@ import { readBrowserAccessToken } from '@/lib/auth-token';
 
 const graphqlEndpoint = process.env.NEXT_PUBLIC_GRAPHQL_ENDPOINT || '/api/graphql';
 
-export const graphqlClient = new Client({
-  url: graphqlEndpoint,
-  exchanges: [cacheExchange, fetchExchange],
-  fetchOptions: () => {
-    const token = readBrowserAccessToken();
-    return {
-      headers: {
-        authorization: token ? `Bearer ${token}` : '',
-      },
-    };
+function makeClient(): Client {
+  return new Client({
+    url: graphqlEndpoint,
+    exchanges: [cacheExchange, fetchExchange],
+    fetchOptions: () => {
+      const token = readBrowserAccessToken();
+      return {
+        headers: {
+          authorization: token ? `Bearer ${token}` : '',
+        },
+      };
+    },
+  });
+}
+
+let currentClient = makeClient();
+
+/**
+ * The app's GraphQL client. Calls go to the current client, so its cache can be
+ * dropped (clearGraphqlCache) when what it holds stops being true for the
+ * person, such as lists read under another view scope.
+ */
+export const graphqlClient: Client = new Proxy({} as Client, {
+  get: (_, property) => {
+    const value = (currentClient as any)[property];
+    return typeof value === 'function' ? value.bind(currentClient) : value;
   },
 });
+
+/** Forget every cached answer; the next read of each goes to the server. */
+export function clearGraphqlCache(): void {
+  currentClient = makeClient();
+}
 
 function unwrapGraphqlError(error: any) {
   if (!error) return error;

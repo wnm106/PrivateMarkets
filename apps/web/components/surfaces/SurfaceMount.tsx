@@ -62,6 +62,8 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
   const router = useRouter();
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
+  // A new view scope gives the surface a new host, so it reads its data again in place.
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
   const [Component, setComponent] = useState<ComponentType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { open: openInspect, openDerived } = useAttributeInspect();
@@ -107,7 +109,8 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       inspectDerived: (derivation) => openDerived(derivation),
       Grid: SurfaceGrid as SurfaceHost['Grid'],
     }),
-    [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, router, openInspect, openDerived],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- viewScopeVersion only renews the host
+    [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],
   );
 
   if (error) return <div className="xp-error">{error}</div>;

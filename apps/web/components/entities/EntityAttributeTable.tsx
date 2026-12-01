@@ -11,6 +11,7 @@ import { AttributeCellEditor } from '@/components/entities/AttributeCellEditor';
 import { FollowButton } from '@/components/entities/FollowButton';
 import { FOLLOW_CHOICE_LABEL, FollowFilter, FollowFloatingFilter, followChoice, type FollowChoice } from '@/components/entities/FollowFilter';
 import { useFollowStore } from '@/lib/follow-store';
+import { useTemporalStore } from '@/lib/store';
 import { AppGrid, type GridApi } from '@/components/grid/AppGrid';
 import { columnSearchFilterParams } from '@/lib/grid-filters';
 import { ADD_COMPETING_SOURCE_MUTATION, ATTRIBUTE_REGISTER_QUERY, ATTRIBUTE_SECTIONS_QUERY, DATA_SOURCE_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -654,7 +655,9 @@ export function EntityAttributeTable({
     setLoading(false);
   }, [catalogReady, relatedReady, domainCode, asOfDate, attributeColumns, lookups, stableRelated, sort, filters, columns, globalSearch, onTotalChange, scopedIds]);
 
-  useEffect(() => { loadPage(); }, [loadPage, refreshKey]);
+  // Read the page again when the person picks another view scope (lib/view-scopes.ts).
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
+  useEffect(() => { loadPage(); }, [loadPage, refreshKey, viewScopeVersion]);
 
   const clearField = (field: string) => {
     const model = { ...(gridApi.current?.getFilterModel() || {}) };
