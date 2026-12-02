@@ -13,6 +13,29 @@ import { REFUSED_SIGN_IN, UNCHECKED_SIGN_IN, signInStanding, type SignInDecision
  */
 
 export const MCP_PATH = '/api/mcp';
+
+/**
+ * What names a client in a per-client address: its code or its id. The address
+ * is `/api/mcp/<client>`. A value outside this set is never a client, so it
+ * never reaches the database or the metadata document.
+ */
+const CLIENT_REF = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
+/** The endpoint a connector for one client uses, or the shared endpoint with no client. */
+export function mcpPathFor(clientRef?: string | null): string {
+  return clientRef && CLIENT_REF.test(clientRef) ? `${MCP_PATH}/${clientRef}` : MCP_PATH;
+}
+
+/**
+ * The endpoint path a metadata request asks about: the segments after
+ * /.well-known/oauth-protected-resource. Anything that is not the shared
+ * endpoint or a per-client one answers for the shared endpoint.
+ */
+export function resourcePathFrom(segments: readonly string[] | undefined): string {
+  const parts = segments ?? [];
+  if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'mcp') return mcpPathFor(parts[2]);
+  return MCP_PATH;
+}
 export const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
 export const OAUTH_CONSENT_PATH = '/oauth/consent';
 
@@ -56,9 +79,9 @@ export function authorizationServer(supabaseUrl: string): string {
 }
 
 /** OAuth 2.0 Protected Resource Metadata (RFC 9728) for the endpoint. */
-export function protectedResourceMetadata(origin: string, supabaseUrl: string) {
+export function protectedResourceMetadata(origin: string, supabaseUrl: string, resourcePath: string = MCP_PATH) {
   return {
-    resource: `${origin}${MCP_PATH}`,
+    resource: `${origin}${resourcePath}`,
     authorization_servers: [authorizationServer(supabaseUrl)],
     bearer_methods_supported: ['header'],
     resource_name: 'tapestr.ai',
@@ -73,8 +96,12 @@ function quoted(value: string): string {
  * The WWW-Authenticate value on a 401. It is how a client that has no token,
  * or a stale one, finds the document above and starts sign-in.
  */
-export function bearerChallenge(origin: string, error?: { code: string; description: string }): string {
-  const parts = [`resource_metadata=${quoted(`${origin}${PROTECTED_RESOURCE_PATH}${MCP_PATH}`)}`];
+export function bearerChallenge(
+  origin: string,
+  error?: { code: string; description: string },
+  resourcePath: string = MCP_PATH
+): string {
+  const parts = [`resource_metadata=${quoted(`${origin}${PROTECTED_RESOURCE_PATH}${resourcePath}`)}`];
   if (error) parts.push(`error=${quoted(error.code)}`, `error_description=${quoted(error.description)}`);
   return `Bearer ${parts.join(', ')}`;
 }
@@ -106,3 +133,30 @@ export function signInRefusal(decision: SignInDecision | null): string | null {
   }
   return UNCHECKED_SIGN_IN;
 }
+
+/** One row of tenancy.session_client_choices: a client this sign-in may work in. */
+export interface ClientChoice {
+  client_id: string;
+  client_code: string | null;
+  client_name: string | null;
+  is_chosen: boolean;
+}
+
+/**
+ * The client an address names, out of the clients this sign-in may work in, or
+ * null. The address gives a code or an id. After a sign-in has chosen, the list
+ * holds that one client, so a different address finds nothing.
+ */
+export function clientForRef(choices: readonly ClientChoice[], ref: string): ClientChoice | null {
+  const wanted = ref.toLowerCase();
+  return (
+    choices.find((choice) => choice.client_id.toLowerCase() === wanted || (choice.client_code ?? '').toLowerCase() === wanted) ?? null
+  );
+}
+
+/**
+ * Said for both a client the person does not belong to and one this sign-in is
+ * already set up for another of, so the answer does not tell them apart.
+ */
+export const CLIENT_REFUSED =
+  'This connection cannot work in that client. You may not belong to it, or this connection was set up for a different client. Add a separate connector for each client.';

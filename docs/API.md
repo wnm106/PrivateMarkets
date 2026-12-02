@@ -756,7 +756,7 @@ endpoint as them. Nobody copies a token, and Claude renews it when it expires.
 | --- | --- | --- |
 | The server | `packages/mcp-server/src/create-server.ts` | Tools, resources and prompts. The stdio process and the endpoint both build it here |
 | HTTP | `packages/mcp-server/src/http.ts` | Answers one request in JSON and keeps nothing between requests |
-| Endpoint | `apps/web/app/api/mcp/route.ts` | Reads the caller's token, applies the client's sign-in rules, runs the request as that person |
+| Endpoint | `apps/web/app/api/mcp/route.ts`, `apps/web/app/api/mcp/[client]/route.ts`, `apps/web/lib/mcp-endpoint.ts` | Reads the caller's token, applies the client's sign-in rules, fixes the client for a per-client address, runs the request as that person |
 | Discovery | `apps/web/app/.well-known/oauth-protected-resource` | Names the Supabase Auth server as the one that signs people in (RFC 9728) |
 | Approval page | `apps/web/app/oauth/consent`, `components/auth/OAuthConsent.tsx` | Shows who is asking and where the answer goes, and records Approve or Do not connect |
 | Addresses and rules | `apps/web/lib/mcp-remote.ts` | The paths, the 401 challenge, which tools are offered |
@@ -767,6 +767,21 @@ row level security apply exactly as in the app. The custom access token hook
 runs when it is issued, and the endpoint asks `tenancy.current_sign_in_decision`
 on every request, so a client's sign-in rules hold here too: a refused method, a
 check that could not be read, or a second factor still owed answers `403`.
+
+**One connector per client.** `POST /api/mcp` works in every client the person
+belongs to. A person who belongs to several, and wants Claude held to one of
+them, adds a connector per client with the address
+`https://<app>/api/mcp/<client>`, where `<client>` is the client's code or id.
+The first request fixes that connector's sign-in to the client, through
+`tenancy.choose_session_client`, the choice the Excel sign-in already uses. It is
+kept against the sign-in's session and read by `tenancy.client_session_ok`, so
+every tool and row-security check holds to that client. A token from one
+connector is refused at another client's address, and so is a person who does
+not belong to the client: both get the same answer (`403`), so it does not say
+which clients exist. Each connector signs in on its own, so a change of client
+means adding another connector, not changing the address. No migration is
+involved. The metadata document answers for the per-client address too
+(`/.well-known/oauth-protected-resource/api/mcp/<client>`).
 
 **What is offered.** Tools that read, and tools that only stage or draft (`read`
 and `stage` in `ToolEffect`). A tool that changes live records, rules or settings
