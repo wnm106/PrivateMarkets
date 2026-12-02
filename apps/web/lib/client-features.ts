@@ -25,10 +25,13 @@ export interface ToolFeature {
 
 export const TOOL_FEATURES: readonly ToolFeature[] = [
   { href: '/quality', label: 'Data Quality', icon: 'alert', place: 'main', description: 'Open exceptions, rule results and data quality briefs.' },
-  { href: '/admin/compliance', label: 'Compliance', icon: 'list', place: 'admin', alsoCovers: ['/admin/compliance/funds'], description: 'Compliance Rules and Fund Thresholds.' },
   { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers', place: 'tools', description: 'The Deal Pipeline page link in Tools.' },
   { href: '/fund-surface', label: 'Fund surface', icon: 'chart', place: 'tools', description: 'Holdings, limits and compliance for one fund.' },
-  { href: '/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
+  // A surface (surfaces/fund-rec): it reads the client's NAV statement lines. Its sidebar link shows as
+  // a surface once the client has it; this switch is the Tools link to the same page.
+  { href: '/s/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
+  { href: '/compliance', label: 'Compliance', icon: 'list', place: 'tools', description: 'The rule book, where each rule stands, and each fund\'s thresholds.' },
+  { href: '/filters', label: 'Filters', icon: 'list', place: 'tools', description: 'Saved population filters and the view scopes built from them.' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
   { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },
   { href: '/lists', label: 'Value Lists', icon: 'layers', place: 'tools', description: 'The lists a field\'s values come from.' },

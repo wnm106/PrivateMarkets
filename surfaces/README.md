@@ -2,6 +2,16 @@
 
 A surface is a custom screen built on the platform. Each lives in `surfaces/<code>/` as its own workspace package and is mounted by the host app at `/s/<code>`.
 
+## Surface, tool or Admin
+
+Where a feature lives follows what it reads and who works in it:
+
+- **A surface** when it reads a client's own schema: its attribute codes, statement lines or record types (fund reconciliation, which reads the client's NAV statement lines; the CLO, OCIO and performance surfaces). It lives here, behind the SDK, and is switched on per client in the catalog.
+- **A tool** (Tools in the sidebar, a page in `apps/web/app`) when it works the same over any entity type and business users work in it: Compliance, Filters, Record reviews, Entity Resolution, Load data.
+- **Admin** when it is entity-generic configuration of the platform: entity types, attributes, sources, templates, security.
+
+A tool's switch code is its href (`TOOL_FEATURES` in `apps/web/lib/client-features.ts`); moving a page means a migration that renames the code in `tenancy.module_catalog` and `tenancy.client_feature_choices` (see `20261202140000_business_tools_and_rec_surface.sql`).
+
 ## Rules
 
 - Import only React, `@tapestrai/surface-sdk`, `@tapestrai/ui`, and your own files. `npm run lint` in `surfaces/` fails on anything else (`@/…`, `apps/…`, other surfaces).
