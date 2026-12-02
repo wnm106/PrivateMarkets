@@ -51,8 +51,8 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
     const v = fundingView(ctx, scope);
     const list = cap(v.rows, 60);
     return {
-      inView, due7: r0(v.due7), due30: r0(v.due30), due90: r0(v.due90), committed: r0(v.committed), planned: r0(v.planned), notReady: v.notReady, undated: v.undated,
-      fundings: list.shown.map((r) => ({ date: r.date || null, deal: r.deal, fund: r.fund, kind: r.kind === 'NEW_DEAL' ? 'Deal funding' : 'Delayed draw', amount: r0(r.amount), cash: r0(r.cash), line: r0(r.line), call: r0(r.call), status: label(r.status), ready: r.ready, failing: r.checks.filter((c) => !c.ok).map((c) => c.note), payment: r.payment ? `${r.payment.reference || r.payment.name} ${r.payment.status.toLowerCase()}` : null })),
+      inView, due7: r0(v.due7), due30: r0(v.due30), due90: r0(v.due90), committed: r0(v.committed), planned: r0(v.planned), notReady: v.notReady, undated: v.undated, stalePlans: v.stale,
+      fundings: list.shown.map((r) => ({ date: r.date || null, deal: r.deal, fund: r.fund, kind: r.kind === 'NEW_DEAL' ? 'Deal funding' : 'Delayed draw', amount: r0(r.amount), cash: r0(r.cash), line: r0(r.line), call: r0(r.call), status: label(r.status), ready: r.ready, stale: r.stale, failing: r.checks.filter((c) => !c.ok).map((c) => c.note), payment: r.payment ? `${r.payment.reference || r.payment.name} ${r.payment.status.toLowerCase()}` : null })),
       moreFundings: list.more,
     };
   }

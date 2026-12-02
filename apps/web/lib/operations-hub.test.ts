@@ -175,6 +175,24 @@ describe('operations hub: funding, payments and the forecast', () => {
     assert.equal(v.notReady, 2);
   });
 
+  it('leaves withdrawn plans out and stale plans out of the totals, the forecast and due today', () => {
+    const base = book();
+    const old = { ...base.fundings[0], id: 'old', dealName: 'Old Deal', closeDate: '2024-05-09', cash: 50e6 };
+    const gone = { ...base.fundings[0], id: 'gone', dealName: 'Gone Deal', status: 'WITHDRAWN', closeDate: '2026-12-05', cash: 9e6 };
+    const ctx = new Ctx(book({ fundings: [...base.fundings, old, gone] }));
+    const v = fundingView(ctx, { kind: 'fund', id: 'spv' });
+    assert.ok(!v.rows.some((r) => r.id === 'gone'));
+    const stale = v.rows.find((r) => r.id === 'old')!;
+    assert.equal(stale.stale, true);
+    assert.equal(v.rows[v.rows.length - 1].id, 'old', 'stale plans are listed last');
+    assert.equal(v.stale, 1);
+    assert.equal(v.notReady, 2, 'the stale plan is not counted as a funding to make');
+    // The 50m stale plan spends no cash and is not in week 1.
+    const f = forecastView(ctx, { kind: 'fund', id: 'spv' }, false);
+    assert.ok(!f.weeks[0].outflows.some((l) => l.label.startsWith('Old Deal')));
+    assert.ok(!dueToday(ctx, { kind: 'fund', id: 'spv' }).some((d) => d.text.startsWith('Old Deal')));
+  });
+
   it('raises failed and due-today payments as issues', () => {
     const ctx = new Ctx(book());
     const v = paymentsView(ctx, { kind: 'firm' });

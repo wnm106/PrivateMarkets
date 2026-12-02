@@ -245,11 +245,19 @@ export interface FundingRow {
   id: string; kind: 'NEW_DEAL' | 'DELAYED_DRAW'; date: string; deal: string; dealId: string | null; fundId: string; fund: string;
   amount: number; cash: number; line: number; call: number; status: string; checks: Check[]; ready: boolean;
   payment: OpsPayment | null; share: number | null;
+  /** The close date passed more than STALE_DAYS ago and the plan is not funded: a record to tidy, not a funding to make. */
+  stale: boolean;
 }
 export interface FundingView {
   rows: FundingRow[];
   due7: number; due30: number; due90: number; committed: number; planned: number; notReady: number; undated: number;
+  stale: number;
 }
+
+/** A funding plan whose close date passed this many days ago and is still not funded is stale. */
+export const STALE_DAYS = 14;
+/** Plans that will not fund: dropped before they were committed, or busted after. */
+const ENDED = new Set(['FUNDED', 'WITHDRAWN', 'CANCELLED']);
 
 const LIVE_PAYMENT = (p: OpsPayment) => p.status !== 'FAILED' && p.status !== 'RETURNED' && p.status !== 'CANCELLED';
 
@@ -260,11 +268,11 @@ export function fundingView(ctx: Ctx, scope: Scope): FundingView {
   for (const p of ctx.book.payments) if (p.source && LIVE_PAYMENT(p)) paymentFor.set(p.source.id, p);
   const rows: FundingRow[] = [];
   for (const x of ctx.book.fundings) {
-    if (x.status === 'FUNDED' || !funds.has(x.fundId)) continue;
+    if (ENDED.has(x.status) || !funds.has(x.fundId)) continue;
     rows.push({
       id: x.id, kind: 'NEW_DEAL', date: x.closeDate, deal: x.dealName, dealId: x.dealId, fundId: x.fundId, fund: ctx.fundName(x.fundId),
       amount: x.cash + x.line + x.call, cash: x.cash, line: x.line, call: x.call, status: x.status, checks: [], ready: false,
-      payment: paymentFor.get(x.id) ?? null, share: null,
+      payment: paymentFor.get(x.id) ?? null, share: null, stale: Boolean(x.closeDate) && x.closeDate < addDays(asOf, -STALE_DAYS),
     });
   }
   for (const d of ctx.book.draws) {
@@ -274,17 +282,23 @@ export function fundingView(ctx: Ctx, scope: Scope): FundingView {
       const amount = d.amount * s.share;
       rows.push({
         id: `${d.id}|${s.fundId}`, kind: 'DELAYED_DRAW', date: d.date, deal: d.dealName, dealId: d.dealId, fundId: s.fundId, fund: ctx.fundName(s.fundId),
-        amount, cash: amount, line: 0, call: 0, status: d.status, checks: [], ready: false, payment: paymentFor.get(d.id) ?? null, share: s.share,
+        amount, cash: amount, line: 0, call: 0, status: d.status, checks: [], ready: false, payment: paymentFor.get(d.id) ?? null, share: s.share, stale: false,
       });
     }
   }
-  rows.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.deal.localeCompare(b.deal));
+  // Live fundings in date order; stale plans after them.
+  rows.sort((a, b) => Number(a.stale) - Number(b.stale) || (a.date || '9999').localeCompare(b.date || '9999') || a.deal.localeCompare(b.deal));
 
-  // Cash each fund can use, spent in date order.
+  // Cash each fund can use, spent in date order. A stale plan spends nothing.
   const left = new Map<string, number>();
   for (const id of funds) left.set(id, cashView(ctx, { kind: 'fund', id }).free);
   const soon = addBusinessDays(asOf, 2);
   for (const row of rows) {
+    if (row.stale) {
+      row.checks = [{ label: 'Close date', ok: false, note: `The close date ${row.date} passed and the plan is not funded. Mark it funded, or withdrawn if it will not close.` }];
+      row.ready = false;
+      continue;
+    }
     const checks: Check[] = [];
     if (row.kind === 'NEW_DEAL') checks.push({ label: 'Approved', ok: row.status === 'APPROVED' || row.status === 'ISSUED', note: row.status === 'DRAFT' ? 'The funding plan is still a draft.' : 'The funding plan is approved.' });
     const free = left.get(row.fundId) ?? 0;
@@ -307,10 +321,11 @@ export function fundingView(ctx: Ctx, scope: Scope): FundingView {
   return {
     rows,
     due7: within(7), due30: within(30), due90: within(90),
-    committed: sum(rows.filter((r) => r.kind === 'DELAYED_DRAW' || r.status === 'APPROVED' || r.status === 'ISSUED'), (r) => r.amount),
-    planned: sum(rows.filter((r) => r.kind === 'NEW_DEAL' && r.status === 'DRAFT'), (r) => r.amount),
-    notReady: rows.filter((r) => !r.ready).length,
+    committed: sum(rows.filter((r) => !r.stale && (r.kind === 'DELAYED_DRAW' || r.status === 'APPROVED' || r.status === 'ISSUED')), (r) => r.amount),
+    planned: sum(rows.filter((r) => !r.stale && r.kind === 'NEW_DEAL' && r.status === 'DRAFT'), (r) => r.amount),
+    notReady: rows.filter((r) => !r.ready && !r.stale).length,
     undated: rows.filter((r) => !r.date).length,
+    stale: rows.filter((r) => r.stale).length,
   };
 }
 
@@ -563,7 +578,7 @@ export function flows(ctx: Ctx, scope: Scope): Array<FlowLine & { date: string }
     else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: -a.amount, kind: 'Distribution', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
   }
   for (const row of fundingView(ctx, scope).rows) {
-    if (row.cash) add(row.date, { label: `${row.deal}${row.kind === 'DELAYED_DRAW' ? ' delayed draw' : ' funding'}`, amount: -row.cash, kind: row.kind === 'DELAYED_DRAW' ? 'Delayed draw' : 'Deal funding', recordId: row.kind === 'NEW_DEAL' ? row.id : row.id.split('|')[0], domain: row.kind === 'NEW_DEAL' ? 'DEAL_FUNDING_PLAN' : 'EXPECTED_DRAW', fundId: row.fundId });
+    if (row.cash && !row.stale) add(row.date, { label: `${row.deal}${row.kind === 'DELAYED_DRAW' ? ' delayed draw' : ' funding'}`, amount: -row.cash, kind: row.kind === 'DELAYED_DRAW' ? 'Delayed draw' : 'Deal funding', recordId: row.kind === 'NEW_DEAL' ? row.id : row.id.split('|')[0], domain: row.kind === 'NEW_DEAL' ? 'DEAL_FUNDING_PLAN' : 'EXPECTED_DRAW', fundId: row.fundId });
   }
   for (const m of ctx.book.facilityMoves) {
     const fac = ctx.facility.get(m.facilityId);
@@ -796,7 +811,7 @@ export function dueToday(ctx: Ctx, scope: Scope): DueItem[] {
     items.push({ tab: 'payments', item: key, text: `${r.payment.name}: ${r.issue}`, tone: r.payment.status === 'FAILED' || r.payment.status === 'RETURNED' || r.payment.date < asOf ? 'breach' : 'watch', when: r.payment.date });
   }
   for (const r of fundingView(ctx, scope).rows) {
-    if (r.ready || !r.date || r.date > addBusinessDays(asOf, 2)) continue;
+    if (r.ready || r.stale || !r.date || r.date > addBusinessDays(asOf, 2)) continue;
     items.push({ tab: 'funding', item: key, text: `${r.deal} (${r.fund}): ${r.checks.filter((c) => !c.ok).map((c) => c.label.toLowerCase()).join(', ')} not done`, tone: 'breach', when: r.date });
   }
   const funds = ctx.funds(scope);
