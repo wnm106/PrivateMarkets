@@ -1,0 +1,179 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { defineSurface } from '@tapestrai/surface-sdk';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import { manifest } from './manifest';
+import { OPS_CSS } from './styles';
+import { loadBook, scoreFacilities, type OperationsBook } from './lib/data';
+import { buildTabs } from './lib/publish';
+import { FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab } from './lib/tab-info';
+import { buildTree, Ctx, dueToday, facilityView, parseScope, scopeKey } from './lib/view';
+import { fmtDay, fmtUsd, label } from './lib/format';
+import { ScopeTree } from './components/Tree';
+import { CashRecTab, CashTab, FinancingTab, ForecastTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
+import { BorrowingBaseTab, CertificatesTab, ConcentrationTab, CovenantsTab, DrawsTab, EligibilityTab } from './components/FacilityTabs';
+import { Derived, Spinner } from './components/common';
+import { recordHref } from './lib/routes';
+
+/** URL state: read once from the query string, then kept locally and mirrored to the URL. */
+function useUrlState(name: string): [string | null, (value: string | null) => void] {
+  const host = useSurfaceHost();
+  const [param, setParam] = host.useQueryParam(name);
+  const [value, setValue] = useState<string | null>(param);
+  const set = useCallback((next: string | null) => { setValue(next); setParam(next); }, [setParam]);
+  return [value, set];
+}
+
+function Operations() {
+  const host = useSurfaceHost();
+  const [item, setItem] = useUrlState('item');
+  const [tabParam, setTabParam] = useUrlState('tab');
+  const [book, setBook] = useState<OperationsBook | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [scoring, setScoring] = useState(false);
+  const [scoreError, setScoreError] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(true);
+  const run = useRef(0);
+  const scored = useRef(new Set<string>());
+
+  const load = useCallback(async () => {
+    const ticket = ++run.current;
+    setLoading(true);
+    setError(null);
+    const r = await loadBook(host);
+    if (ticket !== run.current) return;
+    setLoading(false);
+    if (r.error || !r.book) { setError(r.error || 'Nothing came back.'); return; }
+    setBook(r.book);
+  }, [host]);
+  useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate]);
+
+  const ctx = useMemo(() => (book ? new Ctx(book) : null), [book]);
+  const scope = useMemo(() => (book ? parseScope(book, item) : { kind: 'firm' as const }), [book, item]);
+  const onFacility = scope.kind === 'facility';
+  const tabs: Array<HubTab | FacilityTab> = onFacility ? FACILITY_TABS : HUB_TABS;
+  const tab = (tabs as string[]).includes(tabParam || '') ? (tabParam as HubTab | FacilityTab) : tabs[0];
+  const facility = onFacility && ctx ? ctx.facility.get(scope.id) ?? null : null;
+  const editable = host.permissions.includes('entity.write');
+
+  /** Score a facility's rules once when it is opened and nothing is stored for the As Of date, as the deal's Borrowing base tab does. */
+  const score = useCallback(async (facilityId: string) => {
+    if (!book) return;
+    setScoring(true); setScoreError(null);
+    const failed = await scoreFacilities(host, book, [facilityId]);
+    setScoring(false);
+    if (failed) setScoreError(failed);
+    await load();
+  }, [book, host, load]);
+  useEffect(() => {
+    if (!book || !facility || !book.unscoredFacilityIds.includes(facility.id)) return;
+    const key = `${facility.id}|${book.asOfDate}`;
+    if (scored.current.has(key)) return;
+    scored.current.add(key);
+    void score(facility.id);
+  }, [book, facility, score]);
+
+  host.useCrumbs([{ label: 'Operations', href: host.basePath }, ...(ctx && scope.kind !== 'firm' ? [{ label: ctx.scopeLabel(scope) }] : []), ...(tab !== tabs[0] ? [{ label: TAB_INFO[tab].label }] : [])]);
+  host.usePublishFocus(ctx && scope.kind !== 'firm' ? {
+    entityId: scope.id,
+    entityName: ctx.scopeLabel(scope),
+    domainCode: scope.kind === 'fund' ? 'FUND' : scope.kind === 'account' ? 'BANK_ACCOUNT' : 'CREDIT_FACILITY',
+    summary: `Selected in the Operations hub's tree.`,
+  } : null);
+  const published = useMemo(() => buildTabs({ book, scope }), [book, scope]);
+  host.usePublishTabs(published);
+
+  const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
+  const due = useMemo(() => (ctx ? dueToday(ctx, scope) : []), [ctx, scope]);
+  const select = (key: string | null) => { setItem(key); if (Boolean(key?.startsWith('facility:')) !== onFacility) setTabParam(null); };
+  const openTab = (next: string, nextItem: string | null) => { if (nextItem !== scopeKey(scope)) setItem(nextItem); setTabParam(next === (nextItem?.startsWith('facility:') ? FACILITY_TABS[0] : HUB_TABS[0]) ? null : next); };
+
+  let body;
+  if (loading && !book) body = <div className="x-empty" role="status"><Spinner /> Reading every fund, account, facility and payment…</div>;
+  else if (error && !book) body = <div className="x-error" role="alert">Could not load the operations book: {error} <button className="btn btn-sm" onClick={() => void load()}>Try again</button></div>;
+  else if (!ctx || !tree) body = <div className="x-empty">Nothing came back.</div>;
+  else {
+    const fv = facility ? facilityView(ctx, facility) : null;
+    body = (
+      <div className={`x-layout${railOpen ? '' : ' norail'}`}>
+        <ScopeTree root={tree} selected={scopeKey(scope)} onSelect={select} />
+        <div className="x-panel">
+          <header className="x-scopehead">
+            <div>
+              <span className="da-chip">{scope.kind === 'firm' ? 'Firm' : scope.kind === 'fund' ? 'Fund' : scope.kind === 'account' ? 'Bank account' : label(facility?.type ?? null)}</span>
+              <h2>{scope.kind === 'firm' ? 'All funds' : scope.kind === 'fund' ? <a href={host.href(recordHref('FUND', scope.id))}>{ctx.scopeLabel(scope)}</a> : <a href={host.href(recordHref(scope.kind === 'account' ? 'BANK_ACCOUNT' : 'CREDIT_FACILITY', scope.id))}>{ctx.scopeLabel(scope)}</a>}</h2>
+              {fv && <p>{fv.borrower}{fv.parent ? ` · under ${fv.parent}` : ''}{facility?.lender ? ` · ${facility.lender}` : ''} · commitment {fmtUsd(facility?.commitment)}</p>}
+              {scope.kind === 'account' && <p>{ctx.fundName(ctx.account.get(scope.id)?.fundId)}</p>}
+            </div>
+            {onFacility && facility && (
+              <button className="btn btn-sm" disabled={scoring} onClick={() => void score(facility.id)} title="Score the facility's rules again at the As Of date">{scoring ? <><Spinner />Scoring…</> : 'Score again'}</button>
+            )}
+          </header>
+          {scoreError && <div className="x-error" role="alert">Could not score the facility: {scoreError}</div>}
+          <div className="da-tabs x-tabs" role="tablist">
+            {tabs.map((t) => (
+              <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>{TAB_INFO[t].label}</button>
+            ))}
+          </div>
+          {error && <div className="x-error" role="alert">Could not refresh: {error}</div>}
+          <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined} role="tabpanel">
+            {tab === 'cash' && <CashTab ctx={ctx} scope={scope} />}
+            {tab === 'positions' && <PositionsTab ctx={ctx} scope={scope} />}
+            {tab === 'funding' && <FundingTab ctx={ctx} scope={scope} />}
+            {tab === 'forecast' && <ForecastTab ctx={ctx} scope={scope} editable={editable} onSaved={() => void load()} />}
+            {tab === 'investors' && <InvestorsTab ctx={ctx} scope={scope} />}
+            {tab === 'financing' && <FinancingTab ctx={ctx} scope={scope} onOpen={(id) => { setItem(`facility:${id}`); setTabParam(null); }} />}
+            {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
+            {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} />}
+            {facility && tab === 'borrowingBase' && <BorrowingBaseTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
+            {facility && tab === 'eligibility' && <EligibilityTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
+            {facility && tab === 'concentration' && <ConcentrationTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
+            {facility && tab === 'covenants' && <CovenantsTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
+            {facility && tab === 'draws' && <DrawsTab ctx={ctx} facility={facility} />}
+            {facility && tab === 'certificates' && <CertificatesTab ctx={ctx} facility={facility} />}
+          </div>
+        </div>
+        {railOpen && (
+          <aside className="da-panel x-rail" aria-label="Due today">
+            <section>
+              <h4>Due today <button type="button" className="x-hide" onClick={() => setRailOpen(false)} aria-label="Hide the due today panel">Hide</button></h4>
+              {due.length === 0 ? <p className="x-note">Nothing due for {ctx.scopeLabel(scope)}.</p> : (
+                <ul className="x-due">
+                  {due.slice(0, 30).map((d, i) => (
+                    <li key={i} className={d.tone}>
+                      <Derived name="Due item" how={() => ({ title: d.text, value: d.tone === 'breach' ? 'Blocking' : 'To watch', formula: `Raised from the ${TAB_INFO[d.tab as HubTab]?.label ?? d.tab} tab at ${fmtDay(ctx.asOf)}.` })}>
+                        <button type="button" className="x-link" onClick={() => openTab(d.tab, d.item)}>{d.text}</button>
+                      </Derived>
+                      <small>{fmtDay(d.when)} · {TAB_INFO[d.tab as HubTab]?.label ?? d.tab}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </aside>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="view-fade da operations">
+      <style>{OPS_CSS}</style>
+      <header className="page-header x-head">
+        <div className="page-title-block">
+          <span className="page-title">Operations</span>{' '}
+          <span className="page-meta">· Cash, funding, liquidity, financing and payments{book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}</span>
+        </div>
+        <div className="x-headacts">
+          {!railOpen && <button className="btn btn-sm" onClick={() => setRailOpen(true)}>Show due today{due.length ? ` (${due.length})` : ''}</button>}
+          {loading && book && <span className="x-refreshing" role="status"><Spinner />Reading again…</span>}
+        </div>
+      </header>
+      {body}
+    </div>
+  );
+}
+
+export default defineSurface({ manifest, Component: Operations });

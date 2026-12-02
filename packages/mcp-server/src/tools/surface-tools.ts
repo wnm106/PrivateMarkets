@@ -12,6 +12,11 @@ import { manifest as performanceManifest } from '../../../../surfaces/performanc
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
+import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
+import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
+import { parseScope as parseOperationsScope } from '../../../../surfaces/operations/src/lib/view';
+import type { OperationsBook } from '../../../../surfaces/operations/src/lib/data';
+import { manifest as operationsManifest } from '../../../../surfaces/operations/src/manifest';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
@@ -92,6 +97,29 @@ registerReadableSurface(performanceManifest.code, {
       adhoc: { book, spec: PERFORMANCE_DEFAULT_SPEC, stale: false },
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
     });
+  },
+});
+
+/**
+ * The Operations hub (/s/operations), read on the server for a fund, a credit facility or a bank
+ * account. No surface rule opens a record on it, so read_surface lists it under alsoOn for those
+ * records and reads it when asked for by `surface`. The book is the one the surface's
+ * operationsBook query returns, across every fund the caller can read (transfers and the
+ * forecast's suggestions reach across affiliated funds), and its tabs are built by the surface's
+ * own builder with the record selected in its tree, as the page shows it. A facility reads as the
+ * page shows it: its stored test results for the As Of date, or not scored. The reader never scores.
+ */
+const OPERATIONS_DOMAINS: Record<string, 'fund' | 'facility' | 'account'> = { FUND: 'fund', CREDIT_FACILITY: 'facility', BANK_ACCOUNT: 'account' };
+registerReadableSurface(operationsManifest.code, {
+  name: operationsManifest.title,
+  tabs: { ...OPERATIONS_TAB_INFO, dueToday: { label: 'Due today', purpose: 'What operations must do before today\u2019s cut-offs and what is blocking it.' } },
+  covers: async (supabase, entityId) => Boolean(OPERATIONS_DOMAINS[(await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '']),
+  read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+    const record = (await loadEntities(supabase, [entityId]))[0];
+    const kind = OPERATIONS_DOMAINS[record?.domain_code ?? ''] ?? 'fund';
+    // The book is the JSON the surface's operationsBook query returns.
+    const book = (await loadOperationsBook(supabase, { asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null })) as unknown as OperationsBook;
+    return buildOperationsTabs({ book, scope: parseOperationsScope(book, `${kind}:${entityId}`) });
   },
 });
 
