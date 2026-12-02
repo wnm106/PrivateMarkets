@@ -23,12 +23,13 @@ const FALLBACK_STAGES: Stage[] = [
   { code: 'CLOSED', label: 'Funded' },
 ];
 
-const STRATEGY_ORDER = ['DIRECT_LENDING', 'OPPORTUNISTIC_CREDIT', 'ASSET_BASED_FINANCE', 'SPECIAL_SITUATIONS'];
+const STRATEGY_ORDER = ['DIRECT_LENDING', 'OPPORTUNISTIC_CREDIT', 'ASSET_BASED_FINANCE', 'SPECIAL_SITUATIONS', 'REAL_ESTATE_CREDIT'];
 const STRATEGY_LABEL: Record<string, string> = {
   DIRECT_LENDING: 'Direct Lending',
   OPPORTUNISTIC_CREDIT: 'Opportunistic Credit',
   ASSET_BASED_FINANCE: 'Asset-Based Finance',
   SPECIAL_SITUATIONS: 'Special Situations',
+  REAL_ESTATE_CREDIT: 'Real Estate Credit',
 };
 
 const ACTIVE_STAGES = new Set(['ALLOCATION', 'CLOSING']);

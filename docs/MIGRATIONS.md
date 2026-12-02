@@ -60,7 +60,7 @@ Dry-run in a transaction that rolled back, applied with `db query --linked -f`, 
 
 ## Applied on 2026-11-30: 20261201130000_grid_summaries
 
-Applied over a direct connection (`pg` with `.env` `DATABASE_URL`) in one transaction with a 3s `lock_timeout`, and recorded in `supabase_migrations.schema_migrations` with its SQL. Before it ran, the script checked that `reporting.grid` was still the definition the migration was built from. It replaces only that function, adding summary views (group by, totals, orderings, key filters), and keeps the population filter. Afterwards `scripts/db-tests/view-summaries.ts` and `npm run perf` passed. A later change to `reporting.grid` starts from this version.
+Applied over a direct connection (`pg` with `.env` `DATABASE_URL`) in one transaction with a 3s `lock_timeout`, under version 20261202140000. That version was already recorded for `20261202140000_view_scope_matching_ids`, so the hosted history kept that row and has none for real estate credit. The file was renamed to 20261202160000 when it was merged with view scopes; record that version as applied on hosted rather than running it again. Before it ran, the script checked that `reporting.grid` was still the definition the migration was built from. It replaces only that function, adding summary views (group by, totals, orderings, key filters), and keeps the population filter. Afterwards `scripts/db-tests/view-summaries.ts` and `npm run perf` passed. A later change to `reporting.grid` starts from this version.
 
 ## Applied on 2026-11-30
 
@@ -79,6 +79,10 @@ The migration patches `compliance.eval_clo_term` in place: it inserts the DIVERS
 The seed created the rule `CLO_DIVERSITY` and enrolled the five CLO funds already scored on CLO WARF. Afterwards, the engine scored Granite Peak 32.41 (minimum 30), Harborview 31.16 (minimum 32, breach), Lakeshore 33.14, Summit Ridge 33.17 and the rule-library sample 30.62 (minimum 55, breach). A pro forma buy of a Utilities loan cured Harborview (32.15), and the breakdown summed to the engine's score. No pro forma records were left behind.
 
 The hosted history still holds migrations from `20261124140000` to `20261129130000` that are not in this repository, apart from `20261128050000`.
+
+## Applied on 2026-12-02
+
+`20261202160000_real_estate_credit` was applied through the Management API, in one transaction with `supabase/seed/re_credit_deals.sql`, after a dry run of both in a rolled-back transaction, and recorded in `supabase_migrations.schema_migrations` with its SQL. It adds the real estate credit record types (property, property period, lease, milestone, covenant, reserve), their attributes and links, and the seven deal tabs shown only for Real Estate Credit deals. The seed added five sample deals to the client that holds the pipeline samples (135 records, 1,191 values, 136 links). The tabs need the web app built from the same change.
 
 ## Applied on 2026-11-28
 

@@ -10,10 +10,14 @@ export const FUND_PANEL_KEYS = new Set([
 
 export const DEAL_PANEL_KEYS = new Set([
   'capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase',
+  're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
 ]);
 
 /** Deal panels shown only where the surface qualifies them, never in the fallback tab list. */
-export const DEAL_CONDITIONAL_PANEL_KEYS = new Set(['collateral', 'borrowingBase']);
+export const DEAL_CONDITIONAL_PANEL_KEYS = new Set([
+  'collateral', 'borrowingBase',
+  're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
+]);
 
 /** A page the surface leaves off this record: it is shown only when it qualifies, and it did not. */
 export function isOmitted(page: { status: string; optionality?: string | null }): boolean {
