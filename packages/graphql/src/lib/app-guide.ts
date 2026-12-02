@@ -100,7 +100,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Scope at the top shows which records your lists show. It opens with your role\'s default, such as Direct Lending.',
         'Choose another scope, or Every record, to change it. Your choice is kept until you change it; My default goes back to your role\'s.',
-        'A scope narrows lists and pickers of the entity types it names. A record\'s own page, totals and compliance still count every record.',
+        'A scope narrows lists, and the sidebar counts, of the entity types it names. Search still finds every record and marks the ones outside your scope; pickers in forms list every record. A record\'s own page, totals and compliance count every record.',
         'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record.',
       ],
     },

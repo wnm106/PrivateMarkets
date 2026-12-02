@@ -5,6 +5,7 @@ import { TaskBadge } from './TaskCenter';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlQuery } from '@/lib/graphql';
+import { useTemporalStore } from '@/lib/store';
 import { nestDomainLinks } from '@/lib/domain-nav';
 import { domainHref } from '@/lib/domain-routes';
 import { filterByTools } from '@/lib/client-modules';
@@ -18,7 +19,10 @@ interface DomainLink {
   code: string;
   name: string;
   href: string;
+  /** Records the list shows: within the person's view scope when it narrows this type. */
   count: number;
+  /** Every active record of the type, when the scope narrows it (shown in the tooltip). */
+  allCount: number | null;
   groupName: string;
   groupOrder: number;
   displayOrder: number;
@@ -248,6 +252,7 @@ export function AppSidebar({
     }
   }, []);
 
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
   const load = useCallback(async () => {
     // Entity types and their groups change only when an administrator edits them, so they
     // are kept for a few minutes and read fresh on the admin pages. Record counts and open
@@ -270,9 +275,9 @@ export function AppSidebar({
             {},
             'network-only'
           ),
-      graphqlQuery<{ domainRecordCounts: Array<{ domainCode: string; totalCount: number }> }, Record<string, never>>(
+      graphqlQuery<{ domainRecordCounts: Array<{ domainCode: string; totalCount: number; scopedCount: number | null }> }, Record<string, never>>(
         `query SidebarDomainCounts {
-          domainRecordCounts { domainCode totalCount }
+          domainRecordCounts { domainCode totalCount scopedCount }
         }`,
         {},
         'network-only'
@@ -294,7 +299,12 @@ export function AppSidebar({
     };
     if (!domainsResult.error && domainsResult.data) {
       const counts: Record<string, number> = {};
-      for (const row of domainsResult.data.domainRecordCounts || []) counts[row.domainCode] = row.totalCount || 0;
+      const allCounts: Record<string, number> = {};
+      for (const row of domainsResult.data.domainRecordCounts || []) {
+        // A type the view scope narrows counts what its list shows; the full count goes in the tooltip.
+        counts[row.domainCode] = row.scopedCount ?? row.totalCount ?? 0;
+        if (row.scopedCount != null) allCounts[row.domainCode] = row.totalCount || 0;
+      }
       setDomains(
         (domainsResult.data.domainTypes || [])
           .filter((domain) => domain.isActive)
@@ -303,6 +313,7 @@ export function AppSidebar({
             name: domain.domainName,
             href: domainHref(domain.domainCode),
             count: counts[domain.domainCode] || 0,
+            allCount: allCounts[domain.domainCode] ?? null,
             groupName: domain.group?.groupName || 'Other',
             groupOrder: domain.group?.displayOrder ?? 9999,
             displayOrder: domain.displayOrder || 0,
@@ -314,7 +325,8 @@ export function AppSidebar({
     if (!exceptionsResult.error && exceptionsResult.data) {
       setOpenExceptions(exceptionsResult.data.openExceptions?.totalCount || 0);
     }
-  }, [pathname]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new view scope changes the counts
+  }, [pathname, viewScopeVersion]);
 
   useEffect(() => {
     load();
@@ -443,7 +455,9 @@ export function AppSidebar({
                   href={domain.href}
                   className={`sidebar-sublink ${navActive(pathname, domain.href) ? 'active' : ''}`}
                   style={{ paddingLeft: 8 + depth * 14 }}
-                  title={domain.name}
+                  title={domain.allCount != null
+                    ? `${domain.name}: ${domain.count.toLocaleString()} in your scope, ${domain.allCount.toLocaleString()} in all`
+                    : domain.name}
                   aria-current={navActive(pathname, domain.href) ? 'page' : undefined}
                 >
                   <span className="sidebar-mark" style={{ background: domain.color }} />

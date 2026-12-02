@@ -45,12 +45,21 @@ A scope narrows **lists and pickers**. It does not change:
 
 A caller that needs every record of a type, whatever the person picked, passes `ignoreViewScope: true` on `EntityFilter` or `GridQueryInput`.
 
+## Search, pickers and counts
+
+| Place | What the scope does | Why |
+|---|---|---|
+| Global search (`searchEntities`) | Not narrowed. Hits outside the scope are tagged **Outside your scope** and listed after the rest of their type (`tagHitsByViewScope`, which asks `public.entity_ids_matching` about the hits only) | A person looking for one record by name must find it, and learn whose book it is in |
+| Pickers in forms (the parent picker, record references) | Not narrowed: they pass `ignoreViewScope` | A link records what is true; hiding an out-of-scope parent would make it look missing or force a wrong one |
+| Sidebar counts (`domainRecordCounts.scopedCount`) | The count of a narrowed type is the scope's, so it agrees with the list it opens; the tooltip gives the full count | A count that disagrees with its list looks like a bug |
+
 Surfaces need nothing of their own: a surface that loads its list through `entities`, `funds` or `deals` (the deal pipeline, performance, CLO) is narrowed by the API, and its published tabs are built from the same narrowed load.
 
 ## Not narrowed yet
 
 - Lists a surface loads through its own resolver: `fundSummaries` (fund index), `investorPipeline` (investors) and the OCIO surface's queries.
 - The assistant's data tools other than `read_surface` (`query_data` reads every record).
+- The data health counts on the home page (`DataHealthModule`) count every record.
 
 ## Cost
 

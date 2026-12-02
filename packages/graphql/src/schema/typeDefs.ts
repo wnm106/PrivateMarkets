@@ -1886,6 +1886,8 @@ type EntitySearchHit {
   match: EntitySearchMatch!
   matchedName: String
   matchedDomainName: String
+  "True when the record is outside the caller's view scope. Search is not narrowed; these come after the others."
+  outsideScope: Boolean
 }
 
 """A field found from the words a person used: its code, name, description, or a stored alias."""
@@ -2468,6 +2470,8 @@ type SessionCatalogClient {
 type DomainRecordCount {
   domainCode: String!
   totalCount: Int!
+  # Active records within the caller's view scope. Null when the scope does not narrow this type.
+  scopedCount: Int
 }
 
 # Domain Type mutation inputs and results

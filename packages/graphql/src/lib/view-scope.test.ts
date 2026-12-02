@@ -1,5 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, type CallerViewScope } from './view-scope';
+import { normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, tagHitsByViewScope, type CallerViewScope } from './view-scope';
+
+describe('tagHitsByViewScope', () => {
+  const scopeRow = {
+    clientId: 'c1', source: 'ROLE', everyRecord: false,
+    scopes: [{ id: 's1', scopeCode: 'DL', scopeName: 'Direct Lending', populations: [
+      { domainCode: 'DEAL', filterId: 'f1', filterName: 'DL deals', certified: true,
+        conditions: [{ attributeCode: 'DEAL_STRATEGY', operator: 'equals', value: 'DIRECT_LENDING', conditionGroup: 1 }] },
+    ] }],
+  };
+  const contextWith = (scope: unknown, inside: string[] | 'fail') => ({
+    user: { id: 'u1' },
+    supabase: {
+      rpc: async (fn: string) => {
+        if (fn === 'view_scope_for_caller') return { data: scope, error: null };
+        return inside === 'fail' ? { data: null, error: { message: 'down' } } : { data: inside, error: null };
+      },
+    },
+  }) as any;
+  const hits = [
+    { id: 'abf', domainCode: 'DEAL', name: 'ABF deal' },
+    { id: 'fund', domainCode: 'FUND', name: 'A fund' },
+    { id: 'dl', domainCode: 'DEAL', name: 'DL deal' },
+  ];
+
+  it('tags hits outside the scope and lists them after the rest', async () => {
+    const tagged = await tagHitsByViewScope(contextWith(scopeRow, ['dl']), hits);
+    expect(tagged.map((h) => [h.id, h.outsideScope])).toEqual([['fund', false], ['dl', false], ['abf', true]]);
+  });
+
+  it('tags nothing for every record, or when the check fails', async () => {
+    const all = await tagHitsByViewScope(contextWith({ clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }, []), hits);
+    expect(all.every((h) => !h.outsideScope)).toBe(true);
+    const failed = await tagHitsByViewScope(contextWith(scopeRow, 'fail'), hits);
+    expect(failed.map((h) => h.id)).toEqual(['abf', 'fund', 'dl']);
+    expect(failed.every((h) => !h.outsideScope)).toBe(true);
+  });
+});
 
 const line = (attributeCode: string, value: string, conditionGroup = 1, extra: Record<string, unknown> = {}) =>
   ({ attributeCode, operator: 'equals', value, conditionGroup, conditionOrder: 1, ...extra });

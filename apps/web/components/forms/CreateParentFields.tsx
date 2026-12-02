@@ -92,11 +92,13 @@ function ParentSlotField({
       const term = search.trim();
       const { data } = await graphqlQuery<
         { entities: { totalCount: number; edges: Array<{ node: ParentHit }> } },
-        { filter: { domainCode: string; entityName?: string; isActive: boolean }; pagination: { first: number } }
+        { filter: { domainCode: string; entityName?: string; isActive: boolean; ignoreViewScope: boolean }; pagination: { first: number } }
       >(PARENT_PICK_QUERY, {
         filter: {
           domainCode: slot.domainCode,
           isActive: true,
+          // A parent is whichever record is true, not only the person's view scope (docs/VIEW_SCOPES.md).
+          ignoreViewScope: true,
           ...(term ? { entityName: term } : {}),
         },
         pagination: { first: 8 },

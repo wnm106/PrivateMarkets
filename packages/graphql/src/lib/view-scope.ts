@@ -208,6 +208,40 @@ export function forgetCallerViewScope(context: Context): void {
   loaded.delete(context);
 }
 
+/**
+ * Search hits with the ones outside the caller's view scope tagged and listed
+ * after the rest, each group in the search's own order. Search is not
+ * narrowed: a person looking for one record by name must find it, and learn
+ * it is outside their scope. A type the scope does not narrow is never tagged,
+ * and a check that fails tags nothing.
+ */
+export async function tagHitsByViewScope<T extends { id: string; domainCode: string }>(
+  context: Context,
+  hits: T[],
+): Promise<Array<T & { outsideScope: boolean }>> {
+  const untagged = hits.map((hit) => ({ ...hit, outsideScope: false }));
+  if (!hits.length) return untagged;
+  const scope = await callerViewScope(context);
+  if (scope.everyRecord) return untagged;
+
+  const byDomain = new Map<string, string[]>();
+  for (const hit of hits) byDomain.set(hit.domainCode, [...(byDomain.get(hit.domainCode) || []), hit.id]);
+  const outside = new Set<string>();
+  await Promise.all([...byDomain].map(async ([domainCode, ids]) => {
+    const { conditions } = scopeNarrowing(scope, domainCode);
+    if (!conditions) return;
+    const { data, error } = await context.supabase.rpc('entity_ids_matching', {
+      p_ids: ids,
+      p_conditions: populationRows(conditions),
+    });
+    if (error || !Array.isArray(data)) return;
+    const inside = new Set(data as string[]);
+    for (const id of ids) if (!inside.has(id)) outside.add(id);
+  }));
+  const tagged = untagged.map((hit) => ({ ...hit, outsideScope: outside.has(hit.id) }));
+  return [...tagged.filter((hit) => !hit.outsideScope), ...tagged.filter((hit) => hit.outsideScope)];
+}
+
 /** The matcher's rows (rule_conditions names) that narrow a list of one entity type, or null. */
 export async function viewScopeRows(context: Context, domainCode: string | null | undefined): Promise<Array<Record<string, unknown>> | null> {
   if (!domainCode) return null;

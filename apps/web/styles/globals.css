@@ -7598,6 +7598,11 @@ button.sidebar-logo:hover {
   white-space: nowrap;
 }
 
+/* A hit outside the person's view scope (docs/VIEW_SCOPES.md). */
+.topbar-search-outside {
+  font-style: italic;
+}
+
 .topbar-search-domain {
   flex: 0 0 auto;
   color: var(--ink-3);

@@ -96,7 +96,8 @@ export async function resolveEntityRefs(ids: string[]): Promise<Map<string, Enti
 
 /** Records of one type whose name contains the text, by name. */
 export async function searchEntityRefs(domainCode: string, text: string, limit = 20): Promise<EntityRef[]> {
-  const filter: Record<string, unknown> = { domainCode, isActive: true };
+  // A reference may name any record, not only those in the person's view scope (docs/VIEW_SCOPES.md).
+  const filter: Record<string, unknown> = { domainCode, isActive: true, ignoreViewScope: true };
   const trimmed = text.trim();
   if (trimmed) filter.entityName = trimmed;
   const result = await graphqlQuery<{ entities: { edges: Array<{ node: EntityRef }> } }>(

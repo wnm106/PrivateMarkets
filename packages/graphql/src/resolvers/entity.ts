@@ -4,7 +4,7 @@ import { loadAttributeSequences, pickPersistedWinner, sequenceLabel, sequencePos
 import { fetchEntitySearchHits } from '../lib/entity-search';
 import { applyOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
 import { calendarDay, knowledgeInstant, needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
-import { viewScopeRows } from '../lib/view-scope';
+import { tagHitsByViewScope, viewScopeRows } from '../lib/view-scope';
 import { entityListColumns, entityListSelection, entitySelection } from '../lib/entity-list-selection';
 import { templateSide } from '../lib/template-inheritance';
 import { dirtyAttributeCodes } from './calculation';
@@ -541,7 +541,7 @@ export const entityResolvers = {
       _: any,
       args: { query: string; limit?: number; domainCode?: string | null },
       context: Context,
-    ) => fetchEntitySearchHits(context.supabase, args.query, args.limit, args.domainCode),
+    ) => tagHitsByViewScope(context, await fetchEntitySearchHits(context.supabase, args.query, args.limit, args.domainCode)),
     
     // Queries for entity management
     entityIdentifierDefinitions: async (_: any, args: { domainCode?: string }, context: Context) => {
@@ -608,9 +608,24 @@ export const entityResolvers = {
 
       const counts = new Map<string, number>();
       for (const row of counted || []) counts.set(row.domain_code, row.total_count || 0);
+      // A type the caller's view scope narrows also gets its count within the scope,
+      // so the sidebar agrees with the list it opens (lib/view-scope.ts).
+      const scoped = new Map<string, number>();
+      await Promise.all((domains || []).map(async (domain: { domain_code: string }) => {
+        if (!counts.get(domain.domain_code)) return;
+        const rows = await viewScopeRows(context, domain.domain_code);
+        if (!rows) return;
+        const { count, error } = await context.supabase
+          .rpc('entity_master_matching', { p_domain_code: domain.domain_code, p_conditions: rows }, { count: 'exact' })
+          .select('entity_id')
+          .eq('is_active', true)
+          .limit(1);
+        if (!error && typeof count === 'number') scoped.set(domain.domain_code, count);
+      }));
       return (domains || []).map((domain: { domain_code: string }) => ({
         domainCode: domain.domain_code,
         totalCount: counts.get(domain.domain_code) || 0,
+        scopedCount: scoped.get(domain.domain_code) ?? null,
       }));
     },
 

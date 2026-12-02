@@ -16,6 +16,8 @@ interface SearchHit {
   match: 'NAME' | 'ALIAS' | 'PARENT' | 'RELATED';
   matchedName: string | null;
   matchedDomainName: string | null;
+  /** Outside the person's view scope: still found, listed after the rest of its type. */
+  outsideScope?: boolean | null;
 }
 
 const SEARCH_ENTITIES = `
@@ -29,6 +31,7 @@ const SEARCH_ENTITIES = `
       match
       matchedName
       matchedDomainName
+      outsideScope
     }
   }
 `;
@@ -212,6 +215,7 @@ export function GlobalSearch() {
                 <span className="topbar-search-copy">
                   <span className="topbar-search-name">{highlight(row.hit.entityName, trimmed)}</span>
                   {captionText && <span className="topbar-search-meta">{captionText}</span>}
+                  {row.hit.outsideScope && <span className="topbar-search-meta topbar-search-outside">Outside your scope</span>}
                 </span>
               </Link>
             );
@@ -237,6 +241,7 @@ function groupHits(hits: SearchHit[]): SearchRow[] {
     a.depth - b.depth
     || a.domainName.localeCompare(b.domainName)
     || a.domainCode.localeCompare(b.domainCode)
+    || Number(!!a.outsideScope) - Number(!!b.outsideScope)
     || a.entityName.localeCompare(b.entityName, undefined, { sensitivity: 'base' })
     || a.id.localeCompare(b.id)
   ));
