@@ -1,10 +1,8 @@
-'use client';
-
 import { useEffect, useState } from 'react';
-import { longDate, millions, percent, signedMillions, type FundRec, type RecBind } from '@/lib/fund-rec';
-import type { DecisionSubject } from '@/lib/fund-rec';
-import type { RecTabKey as TabKey } from '@tapestrai/graphql/src/lib/fund-rec-tabs';
-import type { BreakEntry, BreakSummary } from '@tapestrai/graphql/src/lib/nav-breaks';
+import type { DecisionSubject } from '../lib/data';
+import { longDate, millions, percent, signedMillions } from '../lib/format';
+import type { TabKey } from '../lib/publish';
+import type { BreakEntry, BreakSummary, FundRec, RecBind } from '../lib/types';
 import { RecBit, RecCell, RecFact, RecPress, joinSources } from './RecInspect';
 
 /**

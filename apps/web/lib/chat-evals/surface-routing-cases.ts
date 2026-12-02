@@ -139,7 +139,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     question: 'Can we certify the Q3 NAV close for Halyard Senior Credit Fund II on the reconciliation? What is in the way, and what would NAV be once the material items are booked?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Fund reconciliation',
+    surfaceName: 'Reconciliation',
   },
   {
     // The Breaks tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
@@ -147,7 +147,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     question: 'On the Halyard Senior Credit Fund II reconciliation, which breaks still need clearing, what does the agent suggest for each, and which have already been explained?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Fund reconciliation',
+    surfaceName: 'Reconciliation',
   },
   {
     // A standalone page: a fund set up in Accounting is covered, listed under alsoOn. Needs Halyard set up there.
@@ -284,6 +284,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: setup',
+  },
+  {
+    // A standalone surface: a fund with a NAV statement is covered, and the period now closing is read from fundRecClose.
+    name: 'fund reconciliation',
+    question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
   },
   {
     name: 'many records',

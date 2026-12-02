@@ -1,4 +1,7 @@
-import { readBrowserAccessToken } from '@/lib/auth-token';
+/**
+ * The model's reading of one fund close, beyond the rules: what it may see, and how its answer is
+ * read. Server side only: /api/fund-rec/insights loads the close itself and builds the payload.
+ */
 
 export type InsightSeverity = 'info' | 'watch' | 'break';
 
@@ -158,20 +161,4 @@ export function withoutRuleEchoes(points: RecInsight[], ruleTitles: string[]): R
     const title = point.title.toLowerCase();
     return !rules.some((rule) => title.includes(rule) || rule.includes(title));
   });
-}
-
-export async function fetchRecInsights(rec: RecLike, signal?: AbortSignal): Promise<RecInsight[]> {
-  const token = readBrowserAccessToken();
-  const response = await fetch('/api/fund-rec/insights', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ rec: recInsightPayload(rec) }),
-    signal,
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : 'Could not read this period');
-  return parseRecInsights(body);
 }

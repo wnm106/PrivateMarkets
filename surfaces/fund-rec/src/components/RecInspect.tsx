@@ -1,8 +1,11 @@
-'use client';
-
+/**
+ * Right-click on any figure of the close opens its sources in the platform's drawer
+ * (host.inspectAttribute). A figure read from several records first lists them.
+ */
 import { createContext, useCallback, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { useAttributeInspect } from '@/components/detail/AttributeInspect';
-import type { RecBind } from '@/lib/fund-rec';
+import type { SurfaceDerivation } from '@tapestrai/surface-sdk';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import type { RecBind } from '../lib/types';
 
 interface MenuState {
   x: number;
@@ -52,11 +55,11 @@ function classNames(...parts: Array<string | undefined | false>): string | undef
 }
 
 export function RecInspectProvider({ children, onChanged }: { children: ReactNode; onChanged: () => void }) {
-  const inspect = useAttributeInspect();
+  const host = useSurfaceHost();
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   const show = useCallback((source: RecBind, display: string) => {
-    inspect.open({
+    host.inspectAttribute({
       entityId: source.entityId,
       entityName: source.entityName,
       attributeCode: source.code,
@@ -68,7 +71,7 @@ export function RecInspectProvider({ children, onChanged }: { children: ReactNod
       value: display,
       onChanged,
     });
-  }, [inspect, onChanged]);
+  }, [host, onChanged]);
 
   const open = useCallback((event: MouseEvent, sources: RecBind[] | undefined, display: string) => {
     const list = joinSources(sources);
@@ -132,6 +135,11 @@ export function RecInspectProvider({ children, onChanged }: { children: ReactNod
   );
 }
 
+/** The attribute codes a bound element names, for data-attr. */
+function attrCodes(bound: RecBind[]): string | undefined {
+  return bound.length ? [...new Set(bound.map((source) => source.code))].join(' ') : undefined;
+}
+
 function useOpen() {
   return useContext(RecInspectContext).open;
 }
@@ -150,6 +158,7 @@ export function RecFact({
     <div
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       title={bound.length ? 'Right-click to view sources' : undefined}
+      data-attr={attrCodes(bound)}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
     >
       {children}
@@ -175,6 +184,7 @@ export function RecCell({
       rowSpan={rowSpan}
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       title={bound.length ? 'Right-click to view sources' : undefined}
+      data-attr={attrCodes(bound)}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
     >
       {children}
@@ -196,6 +206,7 @@ export function RecBit({
     <span
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       title={bound.length ? 'Right-click to view sources' : undefined}
+      data-attr={attrCodes(bound)}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
     >
       {children}
@@ -217,6 +228,7 @@ export function RecLabel({
     <label
       className={classNames(className, bound.length ? 'attr-inspectable' : undefined)}
       title={bound.length ? 'Right-click to view sources' : undefined}
+      data-attr={attrCodes(bound)}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
     >
       {children}
@@ -245,10 +257,29 @@ export function RecPress({
       disabled={disabled}
       aria-current={ariaCurrent}
       title={bound.length ? 'Right-click to view sources' : undefined}
+      data-attr={attrCodes(bound)}
       onClick={onClick}
       onContextMenu={bound.length ? (event) => open(event, bound, display) : undefined}
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * A figure worked out from others, with no record of its own: right-click opens how it is worked
+ * out in the platform's drawer (host.inspectDerived). `how` is built when asked for.
+ */
+export function RecDerived({ name, how, className, children }: { name: string; how: () => SurfaceDerivation; className?: string; children: ReactNode }) {
+  const host = useSurfaceHost();
+  return (
+    <span
+      className={classNames('cb-derived', className)}
+      title={`${name}: right-click to see how it is worked out`}
+      data-derived={name}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); host.inspectDerived(how()); }}
+    >
+      {children}
+    </span>
   );
 }

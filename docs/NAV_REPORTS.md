@@ -19,7 +19,7 @@ The run needs no one until there is something only a person can decide. A report
 | Tools | `packages/mcp-server/src/tools/nav-report-tools.ts` | `get_nav_report`, `keep_nav_report`, `load_nav_report`, `get_nav_breaks`, `save_nav_notes` |
 | Screen | `apps/web/components/workflows/stages/NavReportStage.tsx` | Check a filed report (`nav.report`), only when a report is held; the same view, read-only and without a trial load, on a run's "Load the report" step once it has loaded (`STEP_VIEWS` in `stages/index.tsx`) |
 | Report trigger | `supabase/migrations/20261122110000_report_trigger.sql` | A stored report starts a run (trigger source `REPORT`) |
-| Page | `apps/web/components/fund-rec/FundRecWorkspace.tsx` | The Breaks tab of the fund's reconciliation |
+| Page | `surfaces/fund-rec/src/components/Workspace.tsx` (reads `fundRecClose`, `packages/graphql/src/lib/fund-rec-close.ts`) | The Breaks tab of the fund's reconciliation |
 
 ## Reading a report
 

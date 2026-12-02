@@ -1,28 +1,13 @@
-'use client';
-
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
-import { fetchRecInsights, type RecInsight } from '@/lib/fund-rec-insights';
-import { markdownToHtml } from '@/lib/markdown';
-import { useTemporalStore } from '@/lib/store';
-import { useSurfaceNav } from '@/lib/surface-nav';
-import { usePublishTabs } from '@/lib/view-context';
-import { REC_TABS as TABS, REC_TAB_LABEL as TAB_LABEL, pendingRecTabs, recTabs, type RecTabKey as TabKey } from '@tapestrai/graphql/src/lib/fund-rec-tabs';
+import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
-  CLOSE_PROCESS, FUND_REC_QUERY, HEALTH_LABEL, certify, healthTone, longDate, millions, percent, recFigures, recordDecision, recordSubjectDecision, reopen,
-  setSignoff, shortDate, signedMillions, stepTone,
-  type FundRec, type RecBind,
-} from '@/lib/fund-rec';
-import { certifyBlockedBy } from '@/lib/certification';
-import { CertifiedBanner, ReopenButton, useCertification } from '@/components/certification/CertificationScope';
-import {
-  saveCashAdjustment, saveCashMatch, saveCashRules, unmatchCash,
-  type CashRec, type CashRule,
-} from '@/lib/cash-rec';
-import { summarizeBreaks, type BreakEntry } from '@tapestrai/graphql/src/lib/nav-breaks';
-import { currentStage, recStages, stageOfCheck, stageOfTab, type RecStage, type StageKey, type StageState } from '@tapestrai/graphql/src/lib/rec-stages';
+  CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, loadInsights, recFigures, recordDecision, recordSubjectDecision, reopen,
+  saveCashAdjustment, saveCashMatch, saveCashRules, setSignoff, unmatchCash,
+  type RecInsight,
+} from '../lib/data';
+import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions, stepTone } from '../lib/format';
+import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
+import type { BreakEntry, CashRule, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
 import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
 import { CashRecTab } from './CashRecTab';
 import { FundRecTree } from './FundRecTree';
@@ -46,43 +31,39 @@ const head = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
 
 /**
  * One fund's close beside the funds in the close: pick a fund in the tree, clear its breaks on the Breaks tab,
- * pick the next. The fund is in the path; the open tab and the break picked are in the URL. docs/NAVIGATION.md.
+ * pick the next. The fund, the open tab and the break picked are in the address (?fund=, ?tab=, ?item=). docs/NAVIGATION.md.
  */
-export function FundRecWorkspace({ fundId, initialTab, initialItem }: { fundId: string; initialTab?: string | null; initialItem?: string | null }) {
-  const router = useRouter();
+export function FundRecWorkspace({ fundId }: { fundId: string }) {
+  const host = useSurfaceHost();
   const [version, setVersion] = useState(0);
+  const open = (id: string) => {
+    if (id !== fundId) host.navigate(`${host.basePath}?fund=${encodeURIComponent(id)}&tab=breaks`);
+  };
   return (
     <div className="rec-shell">
-      <FundRecTree fundId={fundId} version={version} onSelect={(id) => { if (id !== fundId) router.push(`/fund-rec/${id}?tab=breaks`); }} />
-      <FundRecPanel key={fundId} fundId={fundId} initialTab={initialTab} initialItem={initialItem} onChanged={() => setVersion((value) => value + 1)} />
+      <FundRecTree fundId={fundId} version={version} onSelect={open} />
+      <FundRecPanel key={fundId} fundId={fundId} onChanged={() => setVersion((value) => value + 1)} />
     </div>
   );
 }
 
-function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: string; initialTab?: string | null; initialItem?: string | null; onChanged: () => void }) {
-  const pathname = usePathname();
-  const userAsOf = useTemporalStore((state) => state.asOfDate);
-  const userKnowledge = useTemporalStore((state) => state.knowledgeDate);
-  const [rec, setRec] = useState<FundRec | null>(null);
-  const [cash, setCash] = useState<CashRec | null>(null);
+function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => void }) {
+  const host = useSurfaceHost();
+  const userAsOf = host.asOfDate;
+  const userKnowledge = host.knowledgeDate;
+  const [close, setClose] = useState<FundRecClose | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
-  const [threshold, setThreshold] = useState(10);
-  const askedTab = TABS.some(([key]) => key === initialTab) ? (initialTab as TabKey) : null;
-  const [tab, setOpenTab] = useState<TabKey>(askedTab ?? 'close');
-  const [picked, setPicked] = useState<string | null>(initialItem ?? null);
-  // The open tab and the break picked are in the URL (?tab=breaks&item=fee), so a link or a reload returns to them.
-  // History API, not router.replace: Next keeps useSearchParams in sync without loading the page again.
-  const writeUrl = useCallback((next: { tab?: TabKey; item?: string | null }) => {
-    const params = new URLSearchParams(window.location.search);
-    if (next.tab) params.set('tab', next.tab);
-    if (next.item !== undefined) { if (next.item) params.set('item', next.item); else params.delete('item'); }
-    const text = params.toString();
-    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
-  }, [pathname]);
-  const setTab = useCallback((next: TabKey) => { setOpenTab(next); writeUrl({ tab: next }); }, [writeUrl]);
-  const pick = useCallback((id: string | null) => { setPicked(id); writeUrl({ item: id }); }, [writeUrl]);
+  const [threshold, setThreshold] = useState(DEFAULT_DRIFT_THRESHOLD);
+  // The open tab and the break picked are in the address (?tab=breaks&item=fee), so a link or a reload returns to them.
+  const [tabParam, setTabParam] = host.useQueryParam('tab');
+  const [itemParam, setItemParam] = host.useQueryParam('item');
+  const askedTab = TABS.some(([key]) => key === tabParam) ? (tabParam as TabKey) : null;
+  const tab: TabKey = askedTab ?? 'close';
+  const picked = itemParam;
+  const setTab = setTabParam;
+  const pick = setItemParam;
   // Until the person picks a stage, the page follows the close to its first stage with something to settle.
-  const [stageKey, setStageKey] = useState<StageKey | null>(askedTab ? stageOfTab(askedTab) : null);
+  const [stageKey, setStageKey] = useState<StageKey | null>(null);
   const [allItems, setAllItems] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,10 +71,12 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
   const [insights, setInsights] = useState<RecInsight[] | null>(null);
   const [insightError, setInsightError] = useState<string | null>(null);
   const [insightTry, setInsightTry] = useState(0);
+  const rec = close?.rec ?? null;
+  const cash = close?.cash ?? null;
 
   // A certified close reads at its certification: the As Of date and the
   // knowledge instant it was certified at. docs/CERTIFICATION.md.
-  const scope = useCertification({ processCode: CLOSE_PROCESS, subjectEntityId: rec?.closeEntityId, periodEnd: rec?.periodEnd });
+  const scope = host.useCertification({ processCode: CLOSE_PROCESS, subjectEntityId: rec?.closeEntityId, periodEnd: rec?.periodEnd });
   // Choosing another period reads it at the user's dates until its own certification is read.
   const standing = scope.certification ?? scope.reopened;
   const certFits = !period || standing?.periodEnd === period;
@@ -103,26 +86,22 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
   const pinnedPeriod = certFits && (scope.pinned || dates.asOfKeptBy) ? standing?.periodEnd ?? null : null;
 
   const load = useCallback(async () => {
-    const result = await graphqlQuery<{ fundRec: FundRec; cashRec: CashRec }, Record<string, unknown>>(
-      FUND_REC_QUERY,
-      { fundId, periodEnd: period ?? pinnedPeriod, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold },
-      'network-only',
-    );
-    if (result.error) { setError(result.error.message || 'Could not load the close'); return; }
-    setRec(result.data?.fundRec ?? null);
-    setCash(result.data?.cashRec ?? null);
+    const result = await loadClose(host, { fundId, periodEnd: period ?? pinnedPeriod, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold });
+    if (result.error) { setError(result.error); return; }
+    setClose(result.close);
     setError(null);
+    // The host object changes with the user's dates; the dates this close reads at are listed.
   }, [fundId, period, pinnedPeriod, asOfDate, dates.knowledgeDate, threshold]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const insightStamp = rec ? `${rec.fundId}|${rec.periodEnd}|${rec.drift.map((row) => `${row.id}:${row.flagged}`).join(',')}|${insightTry}` : '';
+  const insightStamp = rec ? `${rec.fundId}|${rec.periodEnd}|${asOfDate}|${dates.knowledgeDate}|${threshold}|${rec.drift.map((row) => `${row.id}:${row.flagged}`).join(',')}|${insightTry}` : '';
   useEffect(() => {
     if (!rec) return;
     const controller = new AbortController();
     setInsights(null);
     setInsightError(null);
-    fetchRecInsights(rec, controller.signal)
+    loadInsights(host, { fundId: rec.fundId, periodEnd: rec.periodEnd, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold }, controller.signal)
       .then((points) => { if (!controller.signal.aborted) setInsights(points); })
       .catch((caught) => {
         if (controller.signal.aborted) return;
@@ -130,13 +109,12 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
         setInsights([]);
       });
     return () => controller.abort();
-    // The stamp already names the period and the drift the model should see.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The stamp already names the period, the dates and the drift the model should see.
   }, [insightStamp]);
 
-  useSurfaceNav(rec
-    ? [{ label: 'Reconciliation', href: '/fund-rec' }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
-    : [{ label: 'Reconciliation', href: '/fund-rec' }]);
+  host.useCrumbs(rec
+    ? [{ label: 'Reconciliation', href: host.basePath }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
+    : [{ label: 'Reconciliation', href: host.basePath }]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -144,27 +122,34 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
     try { await work(); await load(); onChanged(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save'); } finally { setBusy(false); }
   };
 
-  const breaks = useMemo(() => (rec ? summarizeBreaks(rec) : null), [rec]);
-  const stages = useMemo(() => (rec ? recStages(rec, cash ? cash.summary : null) : []), [rec, cash]);
+  const breaks = close?.breaks ?? null;
+  const stages = useMemo(() => close?.stages ?? [], [close]);
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
   const publishedTabs = useMemo(
-    () => (rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened, stages) : pendingRecTabs()),
-    [rec, breaks, scope.ready, cash, insights, certification, scope.view, reopened, stages],
+    () => (close && scope.ready ? recTabs({ close, insights, certification, view: scope.view, reopened }) : pendingRecTabs()),
+    [close, scope.ready, insights, certification, scope.view, reopened],
   );
-  usePublishTabs(publishedTabs);
+  host.usePublishTabs(publishedTabs);
+  host.usePublishFocus(rec ? {
+    entityId: rec.fundId,
+    entityName: rec.fundName,
+    entityCode: rec.fundCode,
+    domainCode: 'FUND',
+    summary: `${rec.periodLabel} NAV close: ${HEALTH_LABEL[rec.health] ?? rec.health}`,
+    snapshot: { period: rec.periodLabel, health: rec.health, navReported: rec.navReported, navProposed: rec.navProposed, certified: rec.certified },
+  } : null);
 
   if (!rec) return error ? <div className="xp-error">{error}</div> : <div className="xp-empty">Loading close…</div>;
 
-  const ctx = { rec, asOfDate };
+  const ctx = { host, rec, asOfDate };
   const figures = recFigures(rec, cash);
   // Closes certified before certifications were recorded, or whose record failed, are not pinned.
   const unpinned = rec.certified && scope.ready && !scope.error && !certification && !reopened;
   // The prior period's certification this close compared against, so a later re-certification of it shows here.
   const dependsOn = rec.priorCertification ? [rec.priorCertification.id] : [];
   const onCertify = () => run(async () => {
-    const blocked = certifyBlockedBy(userKnowledge);
-    if (blocked) throw new Error(blocked);
+    if (scope.blockedBy) throw new Error(scope.blockedBy);
     // What the person saw is what is certified. The records are marked first,
     // so the instant the certification stamps already knows the close is certified.
     const seen = recFigures(rec, cash);
@@ -172,8 +157,7 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
     await scope.certify(seen, { subjectEntityId: closeId, dependsOn });
   });
   const onPin = () => run(async () => {
-    const blocked = certifyBlockedBy(userKnowledge);
-    if (blocked) throw new Error(blocked);
+    if (scope.blockedBy) throw new Error(scope.blockedBy);
     if (!rec.closeEntityId) throw new Error('This close has no close record to certify on.');
     await scope.certify(figures, { note: 'Recorded after certification, as known when recorded.', subjectEntityId: rec.closeEntityId, dependsOn });
   });
@@ -187,7 +171,10 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
     : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
     : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : key === 'cash' && cash ? cash.summary.openFlowCount + cash.summary.openTxnCount : 0);
 
-  const stage = stages.find((entry) => entry.key === stageKey) ?? currentStage(stages);
+  const current = stages.find((entry) => entry.key === close!.current) ?? stages[stages.length - 1];
+  const stageOfTab = (key: TabKey): StageKey | null => stages.find((entry) => entry.tabs.includes(key))?.key ?? null;
+  // A tab asked for in the address opens its stage until the person picks another.
+  const stage = stages.find((entry) => entry.key === (stageKey ?? (askedTab ? stageOfTab(askedTab) : null))) ?? current;
   const stageTabs = stage.tabs as TabKey[];
   const shownTab: TabKey = stageTabs.includes(tab) ? tab : stageTabs.find((key) => tabCount(key) > 0) ?? stageTabs[0];
   const goStage = (next: RecStage) => {
@@ -208,7 +195,7 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
   const stageSources = (entry: RecStage): RecBind[] => joinSources(
     ...rec.items.filter((item) => entry.itemTabs.includes(item.tab)).flatMap((item) => [item.adminSources, item.oursSources]),
     ...rec.steps.filter((step) => entry.tabs.includes(step.tab ?? '') || (entry.key === 'signoff' && (step.key === 'signoff' || step.key === 'certify'))).map((step) => step.sources),
-    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && stageOfCheck(check.id) === entry.key).flatMap((check) => [check.aSources, check.bSources]),
+    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && close!.checkStages[check.id] === entry.key).flatMap((check) => [check.aSources, check.bSources]),
     ...(entry.key === 'inputs' ? rec.readiness.map((item) => item.sources) : []),
     ...(entry.key === 'positions' ? [rec.holdings.totalSources.admin, rec.holdings.totalSources.ours] : []),
     ...(entry.key === 'signoff' ? [rec.sources.progress, rec.sources.certified] : []),
@@ -242,7 +229,7 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
           <div className="da-bar"><i style={{ width: `${(rec.stepsDone / rec.steps.length) * 100}%` }} /></div>
           <p>{rec.certified ? `NAV certified ${rec.certifiedAt ? longDate(rec.certifiedAt) : ''}.` : rec.certifyBlock || 'Every check ties and every item is decided.'}</p>
           {rec.certified
-            ? <ReopenButton disabled={busy || !scope.ready} onReopen={onReopen} />
+            ? <host.ReopenButton disabled={busy || !scope.ready} onReopen={onReopen} />
             : <button type="button" className="btn btn-primary" disabled={busy || !rec.canCertify || !scope.ready} onClick={onCertify}>
               {reopened
                 ? `Re-certify as of ${longDate(reopened.asOfDate)}`
@@ -257,11 +244,11 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
             {rec.periods.map((end) => <option key={end} value={end}>{longDate(end)}</option>)}
           </select>
         </RecLabel>
-        <Link href="/fund-rec" className="btn">Close board</Link>
-        <Link href={`/funds/${rec.fundId}/overview`} className="btn">Fund record</Link>
+        <SurfaceLink href={host.basePath} className="btn">Close board</SurfaceLink>
+        <SurfaceLink href={`/funds/${rec.fundId}/overview?view=fund`} className="btn">Fund record</SurfaceLink>
       </div>
       {error && <div className="xp-error">{error}</div>}
-      {certFits && scope.ready && <CertifiedBanner scope={scope} figures={figures} />}
+      {certFits && scope.ready && <host.CertifiedBanner scope={scope} figures={figures} />}
       {unpinned && (
         <div className="cert-banner cert-warn cert-banner-head">
           <span><strong>Certified, but not pinned.</strong> This close was certified before certifications were recorded, so it shows current data and can still change. Recording it now pins it to what is known now.</span>
@@ -293,7 +280,7 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
 
       <section className="rec-stagehead" aria-label={`Stage ${stage.number}: ${stage.label}`}>
         <div>
-          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === currentStage(stages).key ? ' \u00b7 start here' : ''}</span>
+          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === current.key ? ' \u00b7 start here' : ''}</span>
           <h2>{stage.question}</h2>
           <p>{stage.guide}</p>
           <RecBit className="rec-stagedetail" sources={stageSources(stage)} display={stage.detail}>
@@ -327,21 +314,22 @@ function FundRecPanel({ fundId, initialTab, initialItem, onChanged }: { fundId: 
           {shownTab === 'cash' && (cash
             ? <CashRecTab
                 cash={cash}
+                clearing={close!.cashClearing}
                 busy={busy}
                 onApprove={(bankTxnId) => run(async () => {
                   const txn = cash.transactions.find((row) => row.id === bankTxnId);
                   if (!txn) return;
-                  await saveCashMatch(cash, bankTxnId, txn.flowIds, txn.ruleKind || 'MANUAL', 100, txn.variance ?? 0, asOfDate);
+                  await saveCashMatch(host, cash, bankTxnId, txn.flowIds, txn.ruleKind || 'MANUAL', 100, txn.variance ?? 0, asOfDate);
                 })}
                 onPair={(bankTxnId, flowIds) => run(async () => {
                   const flows = cash.flows.filter((row) => flowIds.includes(row.id));
                   const txn = cash.transactions.find((row) => row.id === bankTxnId);
                   const variance = (txn?.amount ?? 0) - flows.reduce((total, row) => total + row.amount, 0);
-                  await saveCashMatch(cash, bankTxnId, flowIds, 'MANUAL', 100, variance, asOfDate);
+                  await saveCashMatch(host, cash, bankTxnId, flowIds, 'MANUAL', 100, variance, asOfDate);
                 })}
-                onUnmatch={(matchId) => run(() => unmatchCash(matchId, asOfDate))}
-                onAdjust={(amount, side, reason) => run(() => saveCashAdjustment(cash, amount, side, reason, asOfDate))}
-                onRules={(rules: CashRule[]) => run(() => saveCashRules(cash, rules, asOfDate))}
+                onUnmatch={(matchId) => run(() => unmatchCash(host, matchId, asOfDate))}
+                onAdjust={(amount, side, reason) => run(() => saveCashAdjustment(host, cash, amount, side, reason, asOfDate))}
+                onRules={(rules: CashRule[]) => run(() => saveCashRules(host, cash, rules, asOfDate))}
               />
             : <div className="xp-empty">Cash reconciliation is not available for this close.</div>)}
           {shownTab === 'integrity' && <IntegrityTab rec={rec} />}
@@ -489,14 +477,15 @@ function RecNote({
 
 /** The notes a reconciliation workflow kept on this close. Read-only here: a new run replaces them. */
 function RecNotes({ notes, outcome }: { notes: string; outcome: string }) {
-  const html = useMemo(() => markdownToHtml(notes.replace(/^#{4,}\s/gm, '### ')), [notes]);
+  const host = useSurfaceHost();
+  const text = useMemo(() => notes.replace(/^#{4,}\s/gm, '### '), [notes]);
   return (
     <section className="da-sec">
       <div className="da-sechead">
         <h2>Reconciliation notes</h2>
         {outcome ? <p>When these were saved: {outcome}</p> : null}
       </div>
-      <div className="markdown-content" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 900, padding: '4px 16px 16px' }} dangerouslySetInnerHTML={{ __html: html }} />
+      <host.Markdown className="rec-notes" text={text} />
     </section>
   );
 }
@@ -736,7 +725,7 @@ function FeesTab({ rec }: { rec: FundRec }) {
   return (
     <>
       <section className="da-sec">
-        <div className="da-sechead"><h2>Management fee</h2><p>Recomputed from fund terms: {fee.rate == null ? 'no rate on file' : <><RecBit sources={fee.sources.rate} display={`${fee.rate}%`}>{fee.rate}%</RecBit> of <RecBit sources={fee.sources.base} display={millions(fee.base, 0)}>{millions(fee.base, 0)}M</RecBit> {fee.basis === 'NET_ASSETS' ? 'average net assets' : fee.basis === 'TOTAL_ASSETS' ? 'average total assets' : 'commitments'}, {(fee.share * 100).toFixed(1)}% of a year</>}. Edit terms on the <Link href={`/funds/${rec.fundId}/overview`}>fund record</Link>.</p></div>
+        <div className="da-sechead"><h2>Management fee</h2><p>Recomputed from fund terms: {fee.rate == null ? 'no rate on file' : <><RecBit sources={fee.sources.rate} display={`${fee.rate}%`}>{fee.rate}%</RecBit> of <RecBit sources={fee.sources.base} display={millions(fee.base, 0)}>{millions(fee.base, 0)}M</RecBit> {fee.basis === 'NET_ASSETS' ? 'average net assets' : fee.basis === 'TOTAL_ASSETS' ? 'average total assets' : 'commitments'}, {(fee.share * 100).toFixed(1)}% of a year</>}. Edit terms on the <SurfaceLink href={`/funds/${rec.fundId}/overview?view=fund`}>fund record</SurfaceLink>.</p></div>
         <div className="da-gridwrap"><table className="da-grid"><thead><tr><th>Item</th><th className="num">$M</th></tr></thead><tbody>
           {row('Recalculated fee', millions(fee.recalculated, 3), fee.sources.recalculated)}
           {row('Administrator accrual', millions(fee.admin, 3), fee.sources.admin)}

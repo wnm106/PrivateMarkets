@@ -11,6 +11,7 @@ export interface SurfaceNavLink {
 const ICONS: Record<string, string> = {
   'deal-pipeline': 'layers',
   'fund-index': 'chart',
+  'fund-rec': 'chart',
   investors: 'users',
   performance: 'chart',
 };

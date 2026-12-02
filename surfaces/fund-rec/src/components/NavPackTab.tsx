@@ -1,10 +1,6 @@
-'use client';
-
-import type { RecBind, RecCheck } from '@tapestrai/graphql/src/lib/fund-rec';
-import type { PackReview, PackStatus } from '@tapestrai/graphql/src/lib/nav-pack';
-import { millions, signedMillions } from '@/lib/fund-rec';
-import { Derived } from '@/components/detail/DerivedValue';
-import { RecBit, RecCell, joinSources } from './RecInspect';
+import type { PackReview, PackStatus, RecBind, RecCheck } from '../lib/types';
+import { millions, signedMillions } from '../lib/format';
+import { RecBit, RecCell, RecDerived, joinSources } from './RecInspect';
 
 const STATUS_TONE: Record<PackStatus, string> = {
   Ties: 'ok', Breaks: 'breach', Open: 'near', Partial: 'near', 'Not on file': 'blocked', 'Not expected': 'na',
@@ -39,7 +35,7 @@ function CheckFig({ check, side }: { check: RecCheck; side: 'a' | 'b' }) {
   const counts = Math.abs(check.b ?? 0) < 1000 && Number.isInteger(check.b ?? 0) && Number.isInteger(check.a ?? 0) && !/^(pcapOwnership|valuationCoverage|thirdParty|fxHedge)$/.test(check.id);
   return (
     <td className="num">
-      <Derived
+      <RecDerived
         name={`${check.label}: ${side === 'a' ? 'figure' : 'compared with'}`}
         how={() => ({
           title: check.label,
@@ -53,7 +49,7 @@ function CheckFig({ check, side }: { check: RecCheck; side: 'a' | 'b' }) {
         })}
       >
         {text}
-      </Derived>
+      </RecDerived>
     </td>
   );
 }
