@@ -9417,17 +9417,22 @@ button.sidebar-logo:hover {
   color: var(--ink-2);
 }
 .calc-break-worked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 12px;
+  display: grid;
+  grid-template-columns: 1.4em minmax(0, max-content);
+  align-self: flex-start;
+  max-width: 100%;
+  row-gap: 2px;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.calc-break-equals { color: var(--ink-2); font-weight: 600; }
+.calc-break-line { display: contents; }
+.calc-break-op { color: var(--ink-3); font-weight: 500; }
+.calc-break-num { text-align: right; overflow-wrap: anywhere; }
+.calc-break-total > span { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ink-3); color: var(--ink-2); }
+.calc-break-total.alone > span { margin-top: 0; padding-top: 0; border-top: 0; }
 .calc-break-head, .calc-break-row {
   grid-template-columns: 1.2fr 1fr 1.2fr 1fr !important;
 }
@@ -9514,7 +9519,7 @@ button.sidebar-logo:hover {
 .calc-unused > .calc-break-note:last-child { padding-bottom: 8px; }
 .calc-unused-reason { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
 .calc-unused .calc-break-formula { padding-bottom: 2px; }
-.calc-unused .calc-break-english, .calc-unused .calc-break-worked, .calc-unused .calc-break-equals { color: var(--ink-3); }
+.calc-unused .calc-break-english, .calc-unused .calc-break-worked, .calc-unused .calc-break-total > span { color: var(--ink-3); }
 .calc-unused .calc-break-worked { font-size: 13px; font-weight: 500; }
 /* The block's own border narrows the table, so a long input value wraps rather than being cut off. In a
    very narrow record column the table scrolls sideways instead of stacking its text letter by letter. */
@@ -9581,6 +9586,8 @@ button.sidebar-logo:hover {
 .chat-page-json pre {
   margin: 0;
   padding: 0 12px 10px;
+/* The worked figures, one term to a line like an adding-machine tape: the operator in a narrow gutter,
+   the figures right-aligned so their digits line up, a rule above the result. */
   overflow: auto;
   max-height: 280px;
   font-size: 11px;

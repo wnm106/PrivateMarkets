@@ -6,6 +6,7 @@ import { formatAttributeDisplay, type AttributeDisplay } from '@/lib/attribute-d
 import { listDisplayLabel, peekAttributeDisplay, useAttributeDisplay, useAttributeListOptions, useAttributesLoaded } from '@/components/forms/AttributeValueInput';
 import { cashFlowFunction, formatReturn } from '@/lib/calc-cash-flows';
 import { decompileCalcExpression } from '@/lib/calc-expression';
+import { describeCalcExpression, workedCalcLines, type CalcText } from '@/lib/calc-worked';
 import { isCalculationUnused, unusedCalculationReason } from '@/lib/calc-outcome';
 import { domainHref } from '@/lib/domain-routes';
 import { graphqlQuery } from '@/lib/graphql';
@@ -40,8 +41,6 @@ function formatPart(value: string, meta?: AttributeDisplay | null): string {
   return formatAttributeDisplay(value, meta) || value;
 }
 
-const FORMULA_WORDS: Record<string, string> = { add: '+', sub: '−', mul: '×', div: '÷' };
-
 function operandText(code: string, components: CalcComponent[], kind: 'name' | 'value'): string {
   const match = components.find((component) => component.attributeCode === code && component.role === 'OPERAND')
     || components.find((component) => component.attributeCode === code);
@@ -50,28 +49,12 @@ function operandText(code: string, components: CalcComponent[], kind: 'name' | '
   return formatPart(match.value, peekAttributeDisplay(code));
 }
 
-function describeExpression(expr: unknown, components: CalcComponent[], kind: 'name' | 'value'): string {
-  if (expr == null) return '';
-  if (typeof expr === 'string' || typeof expr === 'number') return String(expr);
-  if (typeof expr !== 'object') return String(expr);
-  const node = expr as Record<string, unknown>;
-  if (typeof node.ref === 'string') return operandText(node.ref, components, kind);
-  if ('const' in node) {
-    if (kind !== 'value') return String(node.const);
-    const literal = String(node.const);
-    const typed = literal.includes('.') ? { dataType: 'FLOAT' } : { dataType: 'INTEGER' };
-    return formatPart(literal, typed);
-  }
-  if (node.op === 'neg' && Array.isArray(node.args)) return `−${describeExpression(node.args[0], components, kind)}`;
-  if (typeof node.op === 'string' && Array.isArray(node.args) && node.args.length === 2) {
-    const symbol = FORMULA_WORDS[node.op] || node.op;
-    return `${describeExpression(node.args[0], components, kind)} ${symbol} ${describeExpression(node.args[1], components, kind)}`;
-  }
-  if (typeof node.fn === 'string' && Array.isArray(node.args)) {
-    const args = node.args.map((arg) => describeExpression(arg, components, kind)).filter(Boolean).join(', ');
-    return `${node.fn}(${args})`;
-  }
-  return '';
+/** How the formula reads: inputs by name, or by the values used, each in its attribute's format. */
+function calcText(components: CalcComponent[], kind: 'name' | 'value'): CalcText {
+  return {
+    operand: (code) => operandText(code, components, kind),
+    constant: (literal) => (kind === 'value' ? formatPart(literal, literal.includes('.') ? { dataType: 'FLOAT' } : { dataType: 'INTEGER' }) : literal),
+  };
 }
 
 export interface CalcComponent {
@@ -213,8 +196,8 @@ export function CalcBreakdownPanel({
   if (!breakdown) return framed(<div className="calc-break-note">{formula || 'This value is calculated.'}</div>);
 
   const expression = decompileCalcExpression(breakdown.expression) || formula;
-  const english = describeExpression(breakdown.expression, breakdown.components, 'name') || expression;
-  const substituted = describeExpression(breakdown.expression, breakdown.components, 'value');
+  const english = describeCalcExpression(breakdown.expression, calcText(breakdown.components, 'name')) || expression;
+  const worked = workedCalcLines(breakdown.expression, calcText(breakdown.components, 'value'));
   const result = breakdown.value != null && breakdown.value !== '' ? breakdown.value : '';
   // A return is solved as a fraction or a multiple, so it is written as one: 0.113 is 11.3%.
   const formulaValue = result && (formatReturn(result, cashFlowFunction(breakdown.expression)) || formatPart(result, display));
@@ -233,10 +216,20 @@ export function CalcBreakdownPanel({
     <>
       <div className="calc-break-formula">
         {english && <div className="calc-break-english">{english}</div>}
-        {((substituted && !solve) || formulaValue) && (
-          <div className="calc-break-worked">
-            {substituted && !solve && <span>{substituted}</span>}
-            {formulaValue && <span className="calc-break-equals">= {formulaValue}</span>}
+        {((worked.length > 0 && !solve) || formulaValue) && (
+          <div className="calc-break-worked" role="group" aria-label="Worked figures">
+            {!solve && worked.map((line, index) => (
+              <div key={index} className="calc-break-line">
+                <span className="calc-break-op">{line.op}</span>
+                <span className="calc-break-num">{line.text}</span>
+              </div>
+            ))}
+            {formulaValue && (
+              <div className={`calc-break-line calc-break-total${solve || worked.length === 0 ? ' alone' : ''}`}>
+                <span className="calc-break-op">=</span>
+                <span className="calc-break-num">{formulaValue}</span>
+              </div>
+            )}
           </div>
         )}
       </div>
