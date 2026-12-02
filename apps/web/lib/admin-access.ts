@@ -8,7 +8,6 @@ export const PLATFORM_ADMIN_PREFIXES = [
   '/admin/attributes',
   '/admin/templates',
   '/admin/dq-rules',
-  '/admin/compliance',
   '/admin/dashboards',
   '/admin/narratives',
   '/admin/precedence',

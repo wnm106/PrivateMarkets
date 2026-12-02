@@ -446,7 +446,7 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
                     return (
                       <tr key={result.id}>
                         <td className="dc-rule">
-                          <b><Link href={`/admin/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</Link></b>
+                          <b><Link href={`/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</Link></b>
                           <small>{owner ? `${owner}. ` : ''}{explain(rule, result)}</small>
                         </td>
                         <td>{CATEGORY[rule.ruleCategory] || rule.ruleCategory}</td>

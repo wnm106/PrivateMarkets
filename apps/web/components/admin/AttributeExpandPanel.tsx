@@ -302,7 +302,7 @@ export function AttributeExpandPanel({
                 <tbody>
                   {complianceRules.map((rule) => (
                     <tr key={rule.id}>
-                      <td><a href={`/admin/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</a></td>
+                      <td><a href={`/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</a></td>
                       <td className="mono">{rule.ruleCode}</td>
                       <td>{rule.ruleCategory}</td>
                       <td>{complianceUsage(rule, attribute.attributeCode).join(', ')}</td>

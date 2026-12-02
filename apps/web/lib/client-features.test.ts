@@ -12,12 +12,12 @@ const curated: ClientFeatures = {
 };
 
 test('a full-catalog client has every feature on', () => {
-  assert.equal(featureOn({ ...curated, curated: false, grants: [] }, 'tool', '/admin/compliance'), true);
+  assert.equal(featureOn({ ...curated, curated: false, grants: [] }, 'tool', '/compliance'), true);
 });
 
 test('a curated client has only what is granted', () => {
   assert.equal(featureOn(curated, 'tool', '/quality'), true);
-  assert.equal(featureOn(curated, 'tool', '/admin/compliance'), false);
+  assert.equal(featureOn(curated, 'tool', '/compliance'), false);
   assert.equal(featureOn(curated, 'surface', 'ocio'), true);
 });
 
@@ -27,18 +27,24 @@ test('a single choice reads as on or off, and nothing when there is none', () =>
   assert.equal(featureChoice(curated, 'surface', 'ocio'), null);
 });
 
-test('the Compliance switch shows or hides both of its admin links', () => {
-  assert.equal(adminLinkAllowed('/admin/compliance', null), true);
-  assert.equal(adminLinkAllowed('/admin/compliance/funds', ['/s/ocio']), false);
-  assert.equal(adminLinkAllowed('/admin/compliance/funds', ['/admin/compliance']), true);
+test('an Admin link with no switch is always shown', () => {
+  assert.equal(adminLinkAllowed('/admin/sources', null), true);
   assert.equal(adminLinkAllowed('/admin/sources', ['/s/ocio']), true);
+});
+
+test('Compliance and Filters are business tools, and reconciliation is its surface', () => {
+  const place = (href: string) => TOOL_FEATURES.find((tool) => tool.href === href)?.place;
+  assert.equal(place('/compliance'), 'tools');
+  assert.equal(place('/filters'), 'tools');
+  assert.equal(place('/s/fund-rec'), 'tools');
+  assert.ok(!TOOL_FEATURES.some((tool) => tool.href.startsWith('/admin/compliance') || tool.href === '/fund-rec'));
 });
 
 test('every tool has its own href, and Data Quality and Compliance are listed', () => {
   const hrefs = TOOL_FEATURES.map((tool) => tool.href);
   assert.equal(new Set(hrefs).size, hrefs.length);
   assert.ok(hrefs.includes('/quality'));
-  assert.ok(hrefs.includes('/admin/compliance'));
+  assert.ok(hrefs.includes('/compliance'));
 });
 
 test('a surface built for named clients is offered only to them', () => {

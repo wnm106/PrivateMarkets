@@ -143,7 +143,7 @@ export function ComplianceDashboard({ data, loading, error, selectedCode, onSele
       valueGetter: (params) => params.data?.ruleName || '',
       cellRenderer: (params: { data?: DashboardRow }) => (
         params.data ? (
-          <Link href={`/admin/compliance/${encodeURIComponent(params.data.ruleCode)}`} style={{ fontWeight: 600 }}>
+          <Link href={`/compliance/${encodeURIComponent(params.data.ruleCode)}`} style={{ fontWeight: 600 }}>
             {params.data.ruleName}
           </Link>
         ) : null

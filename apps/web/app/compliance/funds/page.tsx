@@ -12,6 +12,7 @@ import {
   EVALUATE_COMPLIANCE_RULE_MUTATION,
 } from '@/lib/graphql';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
+import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
 
 interface FundNode {
   entityId: string;
@@ -107,6 +108,7 @@ function rankLabel(row: Threshold) {
 export default function FundThresholdsPage() {
   const [drillId, setDrillId] = useState<string | null>(null);
   const router = useRouter();
+  const canEdit = useCanEditCompliance();
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -230,7 +232,7 @@ export default function FundThresholdsPage() {
       <div className="da-crumbs">
         <Link href="/">Home</Link>
         <span>/</span>
-        <Link href="/admin/compliance">Compliance</Link>
+        <Link href="/compliance">Compliance</Link>
         <span>/</span>
         <strong>Thresholds by fund</strong>
       </div>
@@ -260,8 +262,8 @@ export default function FundThresholdsPage() {
       </header>
 
       <div className="da-tabs" role="tablist">
-        <button type="button" onClick={() => router.push('/admin/compliance')}>Dashboard</button>
-        <button type="button" onClick={() => router.push('/admin/compliance?tab=rules')}>Rules</button>
+        <button type="button" onClick={() => router.push('/compliance')}>Dashboard</button>
+        <button type="button" onClick={() => router.push('/compliance?tab=rules')}>Rules</button>
         <button type="button" className="on">Thresholds by fund</button>
       </div>
 
@@ -272,7 +274,7 @@ export default function FundThresholdsPage() {
           <div className="da-sechead">
             <div>
               <h2>Limits</h2>
-              <p>Select a fund, then a rule. The panel sets the limit for that fund.</p>
+              <p>{canEdit === false ? `Select a fund, then a rule, to see its limit. ${COMPLIANCE_READ_ONLY_NOTE}` : 'Select a fund, then a rule. The panel sets the limit for that fund.'}</p>
             </div>
             <div className="page-actions">
               <button type="button" className="btn btn-primary" disabled={busy || !selected} onClick={recalculate}>{busy ? 'Working…' : 'Recalculate this fund'}</button>
@@ -331,7 +333,7 @@ export default function FundThresholdsPage() {
                       thresholds={board.thresholds}
                       board={board}
                       results={board.results}
-                      busy={busy}
+                      busy={busy || canEdit !== true}
                       onSave={save}
                       onDelete={remove}
                       onOpenResult={setDrillId}

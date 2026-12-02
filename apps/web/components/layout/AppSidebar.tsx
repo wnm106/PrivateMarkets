@@ -43,8 +43,6 @@ const ADMIN = [
   { href: '/admin/templates', label: 'Templates', icon: 'layers' },
   { href: '/admin/dq-rules', label: 'DQ Rules', icon: 'alert' },
   { href: '/admin/filters', label: 'Filters', icon: 'list' },
-  { href: '/admin/compliance', label: 'Compliance Rules', icon: 'list' },
-  { href: '/admin/compliance/funds', label: 'Fund Thresholds', icon: 'chart' },
   { href: '/admin/dashboards', label: 'Dashboards', icon: 'chart' },
   { href: '/admin/surfaces', label: 'Surface qualification', icon: 'layers' },
   { href: '/admin/surface-builder', label: 'Surface Builder', icon: 'layers' },
@@ -106,9 +104,6 @@ function toolActive(pathname: string, href: string) {
 function adminLinkActive(pathname: string, href: string) {
   if (href === '/admin/templates' && (pathname === '/admin/templates/studio' || pathname.startsWith('/admin/templates/studio/'))) {
     return false;
-  }
-  if (href === '/admin/compliance') {
-    return pathname === '/admin/compliance' || (/^\/admin\/compliance\/[^/]+$/.test(pathname) && pathname !== '/admin/compliance/funds');
   }
   return navActive(pathname, href);
 }

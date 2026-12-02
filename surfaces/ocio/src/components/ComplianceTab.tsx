@@ -72,7 +72,7 @@ export function ComplianceTab({ fund, rules, counts, errors, bandIssues, onRetry
       <div className="da-toolbar">
         <span className="da-note">
           Scored by the compliance engine at your As Of and Knowledge dates. Limits are set per sleeve in the rule book.{' '}
-          <a href={host.href('/admin/compliance')}>Open the rule book</a>
+          <a href={host.href('/compliance')}>Open the rule book</a>
         </span>
       </div>
       {rules.length === 0 ? (

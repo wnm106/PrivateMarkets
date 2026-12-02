@@ -21,6 +21,7 @@ import { printExpression, type OperandContext } from '@/lib/condition-expression
 import { ComplianceRuleForm, ComplianceRuleFormData, MeasureLineForm, OPERATOR_LABELS, buildComplianceVersionInput, dimensionFromDto, describeDimension, emptyDimension } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
+import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
 
 interface RollupHopDto {
   relationshipCode: string;
@@ -162,6 +163,7 @@ export default function ComplianceRuleDetailPage() {
   const params = useParams();
   const ruleCode = params.ruleCode as string;
   const router = useRouter();
+  const canEdit = useCanEditCompliance();
 
   const [rule, setRule] = useState<RuleDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -371,7 +373,7 @@ export default function ComplianceRuleDetailPage() {
         <div className="crumbs">
           <Link href="/" className="crumb-link">Home</Link>
           <span className="sep">›</span>
-          <Link href="/admin/compliance" className="crumb-link">Compliance Rules</Link>
+          <Link href="/compliance" className="crumb-link">Compliance</Link>
           <span className="sep">›</span>
           <span className="crumb-current">Not Found</span>
         </div>
@@ -390,11 +392,11 @@ export default function ComplianceRuleDetailPage() {
   return (
     <div className="view-fade">
       <nav className="subnav" aria-label="Navigation">
-        <Link href="/admin/compliance" className="subnav-back">← Back to compliance rules</Link>
+        <Link href="/compliance" className="subnav-back">← Back to compliance</Link>
         <span className="subnav-trail">
           <Link href="/" className="crumb-link">Home</Link>
           <span className="sep">›</span>
-          <Link href="/admin/compliance" className="crumb-link">Compliance Rules</Link>
+          <Link href="/compliance" className="crumb-link">Compliance</Link>
           <span className="sep">›</span>
           <span className="crumb-current">{rule.ruleCode}</span>
         </span>
@@ -404,7 +406,8 @@ export default function ComplianceRuleDetailPage() {
         key={v?.id || rule.id}
         initial={versionToFormData(rule, v || rule.versions[0])}
         onSubmit={handleSaveEdit}
-        onCancel={() => router.push('/admin/compliance')}
+        onCancel={() => router.push('/compliance')}
+        readOnlyNote={canEdit === false ? COMPLIANCE_READ_ONLY_NOTE : null}
         submitting={savingEdit}
         onTest={handleEvaluate}
         testing={evaluating}
@@ -429,7 +432,7 @@ export default function ComplianceRuleDetailPage() {
           {!rule.appliesToAll && (
             <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', padding: '18px 22px', marginBottom: '18px' }}>
               <div className="section-kicker">Entity Scope ({rule.anchorDomainCode})</div>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '10px', marginBottom: '12px' }}>
+              {canEdit && <div style={{ display: 'flex', gap: '8px', marginTop: '10px', marginBottom: '12px' }}>
                 <input
                   className="text-input"
                   style={{ maxWidth: '240px' }}
@@ -440,7 +443,7 @@ export default function ComplianceRuleDetailPage() {
                 <button className="btn" onClick={handleAddScope} disabled={addingScope || !newEntityCode}>
                   {addingScope ? 'Adding...' : '+ Add Entity'}
                 </button>
-              </div>
+              </div>}
               {rule.scopeAssignments.length === 0 ? (
                 <div style={{ color: 'var(--ink-3)', fontSize: '12px' }}>No entities assigned yet.</div>
               ) : (
@@ -454,7 +457,7 @@ export default function ComplianceRuleDetailPage() {
                       {sa.entityName && <span style={{ color: 'var(--ink-3)', marginLeft: '8px' }}>{sa.entityName}</span>}
                       {sa.includeChildren && <span style={{ color: 'var(--ink-3)', marginLeft: '8px', fontSize: '11px' }}>(+ children)</span>}
                     </div>
-                    <button className="btn btn-sm" onClick={() => handleRemoveScope(sa.id)}>Remove</button>
+                    {canEdit && <button className="btn btn-sm" onClick={() => handleRemoveScope(sa.id)}>Remove</button>}
                   </div>
                 ))
               )}

@@ -16,6 +16,14 @@ const nextConfig = {
       },
     ],
   },
+  // Pages that moved. Old links and bookmarks land on the new place, query string kept.
+  async redirects() {
+    return [
+      // Compliance is a business tool in Tools, not an admin page.
+      { source: '/admin/compliance', destination: '/compliance', permanent: true },
+      { source: '/admin/compliance/:path*', destination: '/compliance/:path*', permanent: true },
+    ];
+  },
   async headers() {
     return [
       {
