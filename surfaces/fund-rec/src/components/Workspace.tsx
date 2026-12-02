@@ -1,48 +1,17 @@
-'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
-import { fetchRecInsights, type RecInsight } from '@/lib/fund-rec-insights';
-import { markdownToHtml } from '@/lib/markdown';
-import { useTemporalStore } from '@/lib/store';
-import { useSurfaceNav } from '@/lib/surface-nav';
-import { usePublishTabs, withoutSources, type TabPayload } from '@/lib/view-context';
+import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
-  CLOSE_PROCESS, FUND_REC_QUERY, HEALTH_LABEL, certify, healthTone, longDate, millions, percent, recFigures, recordDecision, reopen,
-  setSignoff, shortDate, signedMillions, stepTone,
-  type FundRec, type RecBind,
-} from '@/lib/fund-rec';
-import { certifyBlockedBy, replacedDependencies, type Certification, type CertificationView } from '@/lib/certification';
-import { CertifiedBanner, ReopenButton, useCertification } from '@/components/certification/CertificationScope';
-import {
-  saveCashAdjustment, saveCashMatch, saveCashRules, unmatchCash,
-  type CashRec, type CashRule,
-} from '@/lib/cash-rec';
-import { summarizeBreaks, type BreakEntry, type BreakSummary } from '@tapestrai/graphql/src/lib/nav-breaks';
-import { currentStage, recStages, stageOfCheck, stageOfTab, type RecStage, type StageKey, type StageState } from '@tapestrai/graphql/src/lib/rec-stages';
+  CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, loadInsights, recFigures, recordDecision, reopen,
+  saveCashAdjustment, saveCashMatch, saveCashRules, setSignoff, unmatchCash,
+  type RecInsight,
+} from '../lib/data';
+import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions, stepTone } from '../lib/format';
+import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
+import type { BreakEntry, BreakSummary, CashRule, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
 import { CashRecTab } from './CashRecTab';
 import { NavPackTab } from './NavPackTab';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
-
-type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
-
-const TABS: Array<[TabKey, string]> = [
-  ['close', 'Close status'],
-  ['breaks', 'Breaks'],
-  ['pack', 'NAV pack'],
-  ['stmt', 'NAV statement'],
-  ['positions', 'Positions vs administrator'],
-  ['roll', 'Position roll-forward'],
-  ['cash', 'Cash reconciliation'],
-  ['integrity', 'Statement integrity'],
-  ['fees', 'Fees'],
-  ['val', 'Marks and accruals'],
-  ['drift', 'Period drift'],
-  ['inputs', 'Rec inputs'],
-];
-
-const TAB_LABEL = Object.fromEntries(TABS) as Record<TabKey, string>;
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
 const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready to certify', open: 'To settle', blocked: 'With admin', waiting: 'Not on file' };
@@ -57,229 +26,16 @@ function moveTone(value: number | null | undefined, money = true): string {
 }
 const SIGNOFF_BY_LABEL: Record<string, string> = { 'Not started': 'NOT_STARTED', 'In progress': 'IN_PROGRESS', Blocked: 'BLOCKED', Done: 'DONE' };
 
-const head = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
-
-/** The name, purpose and reading notes of each tab, published whether or not the close has loaded. */
-const REC_TAB_INFO = {
-  close: {
-    label: 'Close status',
-    purpose: 'Where this period\'s NAV close stands: the steps to certify, who owns them, what blocks certification and which review items are still undecided.',
-    howToRead: 'health and certifyBlock say whether the NAV can be certified now. stages are the six stages the page walks in order (inputs, NAV, positions, roll-forward, cash, sign-off): state is done, open (something to settle), blocked (an item is with the administrator), waiting (not on file yet) or ready (sign-off only); open counts what is left in the stage; current is the stage the page opens on. steps are the close steps in order. items are the review items from the fees, positions, marks and drift tabs; decision is null while undecided.',
-  },
-  pack: {
-    label: 'NAV pack',
-    purpose: 'The administrator\'s NAV pack, part by part: the NAV bridge, trial balance, financial statements, investors\' capital accounts, management fee, carry and waterfall, valuation support, calls and distributions, commitments, and FX. What is on file for the period, what each part is checked against, and where it stands.',
-    howToRead: 'components lists the ten parts. status is Ties (on file and every check agrees), Breaks (a check disagrees), Open (a review item on it is undecided), Partial (on file but a figure or the notes are missing), Not on file (the fund\'s pack should hold it and it does not) or Not expected (the fund\'s terms do not call for it). required parts block certification when missing or breaking. Amounts are whole dollars. In the bridge, distributions and expenses are negative. In capital accounts, distributions are positive amounts taken off, and carry is negative for a limited partner and positive for the GP. FX rates are units of the base currency for one unit of the currency.',
-  },
-  breaks: {
-    label: 'Breaks',
-    purpose: 'Everything that stands between this period\'s NAV and sign-off, in one list: checks that break, checks with a figure missing, review items still open, and inputs not on file.',
-    howToRead: 'Each entry has the two figures it compares (reported and expected), the difference, the cause, what settles it and who does that. kind is break, missing, item or gap; blocking entries stand in the way of certification. Amounts are dollars, or points for a mark. comparedWith is the date the period is compared with: the statement\'s comparative date when it has one, such as the last fiscal year end for a 10-Q.',
-  },
-  stmt: {
-    label: 'NAV statement',
-    purpose: 'The administrator\'s NAV statements compared line by line with our own figures for the period.',
-    howToRead: 'current is the fund administrator\'s figure, internal is ours, and variance is administrator minus internal where both are on file. Amounts are dollars, except lines whose unit is SHARES (a share count) or PER_SHARE (dollars a share). prior is the figure at the date the period is compared with.',
-  },
-  positions: {
-    label: 'Positions vs administrator',
-    purpose: 'Whether each position in our own book agrees with the administrator\'s schedule of investments at the period end, and which differences are still to decide.',
-    howToRead: 'admin is the administrator\'s market value and ours is our book\'s, in dollars. difference is admin minus ours. result is Ties (within tolerance dollars), Break, Admin only (on the schedule, not in our book) or Ours only. present false means no administrator schedule is on file, so positions are compared in total only on the statements; bookOnFile false means our book has no values to compare. Each difference is a review item: effect is the NAV change if our value is used.',
-  },
-  roll: {
-    label: 'Position roll-forward',
-    purpose: 'Whether the position roll-forward from the prior period ties to the NAV statement.',
-    howToRead: 'rows are positions and columns are the movements. ties compares each rolled-forward line with the statement: Ties, Break or Missing.',
-  },
-  cash: {
-    label: 'Cash reconciliation',
-    purpose: 'Whether the fund\'s cash flows agree with the bank: matched, proposed and open items and what is left unexplained.',
-    howToRead: 'positionTotal is cash per our records and bankTotal is per the bank. residual is the unexplained difference. flows and transactions that are open have no match yet.',
-  },
-  integrity: {
-    label: 'Statement integrity',
-    purpose: 'Whether the statements tie to one another: each check compares two figures that must agree.',
-    howToRead: 'result is Ties, Break or Missing. difference is a minus b. breaks counts the checks that do not tie.',
-  },
-  fees: {
-    label: 'Fees',
-    purpose: 'Whether the management and performance fees the administrator charged agree with our recalculation.',
-    howToRead: 'admin is the administrator\'s fee and recalculated is ours. difference is the gap. mgmtFee.basis says what the rate is charged on: commitments, or average net or total assets over the months the statement covers (share). perfFee.basis WATERFALL follows the liquidation waterfall: profit over the hurdle, then catch-up and carry. INCOME is an incentive fee: profit is pre-incentive net investment income, the hurdle is the preferred return on opening net assets (nav), and carry is the recalculated fee.',
-  },
-  val: {
-    label: 'Marks and accruals',
-    purpose: 'Whether the administrator\'s valuation marks and accruals agree with our own, the effect of each difference on NAV, and whether the interest and PIK income in the statements is what the positions should have earned at their own terms.',
-    howToRead: 'admin is the administrator\'s mark and agent is the agent\'s. effect is the NAV impact of the difference. flagged marks are outside tolerance. income compares expectedCash and expectedPik (each position\'s average par times its rate over the period by its day count, in dollars) with reportedCash and reportedPik from the statement of operations; difference is reported minus expected, and differencePct is that as a share of expected. A row\'s rate and index are decimals (0.1035 is 10.35%); indexFrom IMPLIED means no forward curve is on file and the index is the one the administrator\'s schedule implies. termsFrom says whose terms the rate came from: BOOK (our coupon), ADMINISTRATOR (the schedule\'s, because ours has none), SECURITY or CONTRACT. A row with a note and no expectedCash could not be worked out and is not in the total.',
-  },
-  drift: {
-    label: 'Period drift',
-    purpose: 'How each statement line moved since the prior period, and which large moves are explained.',
-    howToRead: 'change is current minus prior. flagged lines moved more than the threshold; explained says why, when known.',
-  },
-  inputs: {
-    label: 'Rec inputs',
-    purpose: 'Whether everything the reconciliation needs is on file for the period.',
-    howToRead: 'A required input with ok false blocks the reconciliation. readyForRec is true when none do.',
-  },
-} satisfies Record<string, Omit<TabPayload, 'data'>>;
-
-/** Every tab with data: null, for while the close is still loading. */
-function pendingRecTabs(): Record<string, TabPayload> {
-  return Object.fromEntries(Object.entries(REC_TAB_INFO).map(([key, tab]) => [key, { ...tab, data: null }]));
-}
-
-/**
- * What each tab tells the assistant, built from the one load that feeds every tab,
- * so it sees all of them at once. Amounts are in dollars.
- */
-function recTabs(
-  rec: FundRec,
-  cash: CashRec | null,
-  insights: RecInsight[] | null,
-  breaks: BreakSummary,
-  certification: Certification | null,
-  view: CertificationView,
-  reopened: Certification | null,
-  stages: RecStage[],
-): Record<string, TabPayload> {
-  const undecided = rec.items.filter((item) => item.decision == null);
-  const item = (row: FundRec['items'][number]) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, decision: row.decision, note: row.note });
-  return withoutSources({
-    close: {
-      ...REC_TAB_INFO.close,
-      data: {
-        fund: rec.fundName, period: rec.periodLabel, periodEnd: rec.periodEnd, health: rec.health, healthNote: rec.healthNote,
-        certified: rec.certified, canCertify: rec.canCertify, certifyBlock: rec.certifyBlock, targetDate: rec.targetDate, daysToTarget: rec.daysToTarget,
-        navReported: rec.navReported, navProposed: rec.navProposed, navPrior: rec.navPrior, navChangePct: rec.navChangePct, netIrr: rec.netIrr,
-        adjustments: rec.adjustments,
-        current: currentStage(stages).label,
-        stages: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => TAB_LABEL[key as TabKey]) })),
-        stepsDone: rec.stepsDone, steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
-        itemsDecided: rec.itemsDecided, itemsOpen: undecided.length, openItems: head(undecided, 40).map(item),
-        insights: insights?.map((point) => point) ?? null,
-        certification: certification
-          ? {
-            certifiedBy: certification.certifiedBy, certifiedAt: certification.certifiedAt,
-            asOfDate: certification.asOfDate, knowledgeAt: certification.knowledgeAt, version: certification.version,
-            showing: view === 'certified' ? 'what was certified, as known at knowledgeAt' : 'current data, not what was certified',
-            priorPeriodReopenedSince: replacedDependencies(certification).map((item) => ({ periodEnd: item.periodEnd, version: item.version, reason: item.revokeReason })),
-          }
-          : null,
-        reopened: reopened
-          ? { version: reopened.version, asOfDate: reopened.asOfDate, reason: reopened.revokeReason, note: 'Reads the reopened version\'s As Of date as known now. A re-certification keeps that As Of date.' }
-          : null,
-        comparedWithPrior: rec.priorCertification
-          ? { periodEnd: rec.priorCertification.periodEnd, version: rec.priorCertification.version, knowledgeAt: rec.priorCertification.knowledgeAt }
-          : null,
-      },
-    },
-    breaks: {
-      ...REC_TAB_INFO.breaks,
-      data: {
-        headline: breaks.headline, period: breaks.periodLabel, periodEnd: breaks.periodEnd, comparedWith: breaks.comparedWith, spanMonths: breaks.spanMonths,
-        nav: breaks.nav, counts: breaks.counts,
-        entries: head(breaks.entries, 60).map(({ id: _id, ...entry }) => entry),
-        tied: head(breaks.tied, 40),
-        pack: breaks.pack,
-      },
-    },
-    pack: {
-      ...REC_TAB_INFO.pack,
-      data: {
-        period: rec.periodLabel,
-        components: rec.pack.components.map(({ checks: _checks, items: _items, ...part }) => part),
-        bridge: { opening: rec.pack.bridge.opening, steps: rec.pack.bridge.steps.map(({ sources: _sources, ...step }) => step), closing: rec.pack.bridge.closing, reported: rec.pack.bridge.reported, difference: rec.pack.bridge.difference },
-        checks: rec.pack.checks.map((check) => ({ label: check.label, part: check.component, compared: check.compared, a: check.a, b: check.b, difference: check.difference, result: check.result })),
-        trialBalance: rec.pack.trialBalance,
-        capitalAccounts: rec.pack.capitalAccounts
-          ? { investors: rec.pack.capitalAccounts.investors, totals: rec.pack.capitalAccounts.totals, accounts: head(rec.pack.capitalAccounts.rows, 50).map(({ id: _id, ...row }) => row) }
-          : null,
-        fees: rec.pack.fees,
-        waterfall: rec.pack.waterfall,
-        valuation: rec.pack.valuation
-          ? { ...rec.pack.valuation, unsupported: head(rec.pack.valuation.unsupported, 25).map(({ id: _id, ...row }) => row), outside: head(rec.pack.valuation.outside, 25).map(({ id: _id, ...row }) => row) }
-          : null,
-        capitalActivity: rec.pack.capitalActivity
-          ? { ...rec.pack.capitalActivity, pending: head(rec.pack.capitalActivity.pending, 20).map(({ id: _id, ...row }) => row) }
-          : null,
-        commitments: rec.pack.commitments,
-        fx: rec.pack.fx,
-      },
-    },
-    stmt: {
-      ...REC_TAB_INFO.stmt,
-      data: { period: rec.periodLabel, statements: rec.statements.map((statement) => ({ kind: statement.kind, title: statement.title, lines: head(statement.lines, 100) })) },
-    },
-    positions: {
-      ...REC_TAB_INFO.positions,
-      data: {
-        period: rec.periodLabel, present: rec.holdings.present, bookOnFile: rec.holdings.bookOnFile, tolerance: rec.holdings.tolerance,
-        note: rec.holdings.note, totals: rec.holdings.totals,
-        differences: head(rec.holdings.rows.filter((row) => row.result !== 'Ties'), 60).map(({ id: _id, adminSources: _a, oursSources: _o, ...row }) => row),
-        items: rec.items.filter((row) => row.tab === 'pos').map(item),
-      },
-    },
-    roll: {
-      ...REC_TAB_INFO.roll,
-      data: { present: rec.roll.present, tied: rec.roll.tied, columns: rec.roll.columns, rows: head(rec.roll.rows, 120), total: rec.roll.total, statement: rec.roll.statement, ties: rec.roll.ties },
-    },
-    cash: {
-      ...REC_TAB_INFO.cash,
-      data: cash ? {
-        summary: cash.summary,
-        matches: head(cash.matches, 60),
-        openFlows: head(cash.flows.filter((flow) => flow.status === 'OPEN'), 60),
-        openTransactions: head(cash.transactions.filter((txn) => txn.status === 'OPEN'), 60),
-        adjustments: cash.adjustments,
-      } : null,
-    },
-    integrity: {
-      ...REC_TAB_INFO.integrity,
-      data: { breaks: rec.breaks, missing: rec.missing, checks: rec.checks },
-    },
-    fees: {
-      ...REC_TAB_INFO.fees,
-      data: { mgmtFee: rec.mgmtFee, perfFee: rec.perfFee, items: rec.items.filter((row) => row.tab === 'fees').map(item) },
-    },
-    val: {
-      ...REC_TAB_INFO.val,
-      data: {
-        marks: head(rec.marks, 100),
-        accruals: head(rec.accruals, 100),
-        income: rec.income ? {
-          expectedCash: rec.income.expectedCash, reportedCash: rec.income.reportedCash, difference: rec.income.cashDifference, differencePct: rec.income.cashDifferencePct,
-          expectedPik: rec.income.expectedPik, reportedPik: rec.income.reportedPik, pikDifference: rec.income.pikDifference, pikDifferencePct: rec.income.pikDifferencePct,
-          tolerancePct: rec.income.tolerancePct, impliedIndex: rec.income.impliedIndex, notWorkedOut: rec.income.incomplete, notInterestBearing: rec.income.notInterestBearing, assumptions: rec.income.assumptions,
-          rows: head(rec.income.rows, 100).map((row) => ({
-            name: row.name, averagePar: row.averagePar, kind: row.kind, rate: row.rate, pikRate: row.pikRate, index: row.index, indexFrom: row.indexFrom,
-            dayCount: row.dayCount, expectedCash: row.expectedCash, expectedPik: row.expectedPik, termsFrom: row.termsFrom, note: row.note,
-          })),
-        } : null,
-        items: rec.items.filter((row) => row.tab === 'val').map(item),
-      },
-    },
-    drift: {
-      ...REC_TAB_INFO.drift,
-      data: { drift: head(rec.drift, 120), items: rec.items.filter((row) => row.tab === 'drift').map(item) },
-    },
-    inputs: {
-      ...REC_TAB_INFO.inputs,
-      data: { readyForRec: rec.readyForRec, readiness: rec.readiness },
-    },
-  });
-}
-
-export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initialTab?: string | null }) {
-  const userAsOf = useTemporalStore((state) => state.asOfDate);
-  const userKnowledge = useTemporalStore((state) => state.knowledgeDate);
-  const [rec, setRec] = useState<FundRec | null>(null);
-  const [cash, setCash] = useState<CashRec | null>(null);
+/** One fund's close, worked stage by stage. The fund and the open tab are in the address (?fund=, ?tab=). */
+export function FundRecWorkspace({ fundId }: { fundId: string }) {
+  const host = useSurfaceHost();
+  const userAsOf = host.asOfDate;
+  const userKnowledge = host.knowledgeDate;
+  const [close, setClose] = useState<FundRecClose | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
-  const [threshold, setThreshold] = useState(10);
-  const askedTab = TABS.some(([key]) => key === initialTab) ? (initialTab as TabKey) : null;
-  const [tab, setTab] = useState<TabKey>(askedTab ?? 'close');
-  // Until the person picks a stage, the page follows the close to its first stage with something to settle.
-  const [stageKey, setStageKey] = useState<StageKey | null>(askedTab ? stageOfTab(askedTab) : null);
+  const [threshold, setThreshold] = useState(DEFAULT_DRIFT_THRESHOLD);
+  const [tabParam, setTabParam] = host.useQueryParam('tab');
+  const askedTab = TABS.some(([key]) => key === tabParam) ? (tabParam as TabKey) : null;
   const [allItems, setAllItems] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -287,10 +43,12 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   const [insights, setInsights] = useState<RecInsight[] | null>(null);
   const [insightError, setInsightError] = useState<string | null>(null);
   const [insightTry, setInsightTry] = useState(0);
+  const rec = close?.rec ?? null;
+  const cash = close?.cash ?? null;
 
   // A certified close reads at its certification: the As Of date and the
   // knowledge instant it was certified at. docs/CERTIFICATION.md.
-  const scope = useCertification({ processCode: CLOSE_PROCESS, subjectEntityId: rec?.closeEntityId, periodEnd: rec?.periodEnd });
+  const scope = host.useCertification({ processCode: CLOSE_PROCESS, subjectEntityId: rec?.closeEntityId, periodEnd: rec?.periodEnd });
   // Choosing another period reads it at the user's dates until its own certification is read.
   const standing = scope.certification ?? scope.reopened;
   const certFits = !period || standing?.periodEnd === period;
@@ -300,26 +58,22 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   const pinnedPeriod = certFits && (scope.pinned || dates.asOfKeptBy) ? standing?.periodEnd ?? null : null;
 
   const load = useCallback(async () => {
-    const result = await graphqlQuery<{ fundRec: FundRec; cashRec: CashRec }, Record<string, unknown>>(
-      FUND_REC_QUERY,
-      { fundId, periodEnd: period ?? pinnedPeriod, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold },
-      'network-only',
-    );
-    if (result.error) { setError(result.error.message || 'Could not load the close'); return; }
-    setRec(result.data?.fundRec ?? null);
-    setCash(result.data?.cashRec ?? null);
+    const result = await loadClose(host, { fundId, periodEnd: period ?? pinnedPeriod, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold });
+    if (result.error) { setError(result.error); return; }
+    setClose(result.close);
     setError(null);
+    // The host object changes with the user's dates; the dates this close reads at are listed.
   }, [fundId, period, pinnedPeriod, asOfDate, dates.knowledgeDate, threshold]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const insightStamp = rec ? `${rec.fundId}|${rec.periodEnd}|${rec.drift.map((row) => `${row.id}:${row.flagged}`).join(',')}|${insightTry}` : '';
+  const insightStamp = rec ? `${rec.fundId}|${rec.periodEnd}|${asOfDate}|${dates.knowledgeDate}|${threshold}|${rec.drift.map((row) => `${row.id}:${row.flagged}`).join(',')}|${insightTry}` : '';
   useEffect(() => {
     if (!rec) return;
     const controller = new AbortController();
     setInsights(null);
     setInsightError(null);
-    fetchRecInsights(rec, controller.signal)
+    loadInsights(host, { fundId: rec.fundId, periodEnd: rec.periodEnd, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold }, controller.signal)
       .then((points) => { if (!controller.signal.aborted) setInsights(points); })
       .catch((caught) => {
         if (controller.signal.aborted) return;
@@ -327,13 +81,12 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
         setInsights([]);
       });
     return () => controller.abort();
-    // The stamp already names the period and the drift the model should see.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The stamp already names the period, the dates and the drift the model should see.
   }, [insightStamp]);
 
-  useSurfaceNav(rec
-    ? [{ label: 'Reconciliation', href: '/fund-rec' }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
-    : [{ label: 'Reconciliation', href: '/fund-rec' }]);
+  host.useCrumbs(rec
+    ? [{ label: 'Reconciliation', href: host.basePath }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
+    : [{ label: 'Reconciliation', href: host.basePath }]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -341,27 +94,34 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
     try { await work(); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save'); } finally { setBusy(false); }
   };
 
-  const breaks = useMemo(() => (rec ? summarizeBreaks(rec) : null), [rec]);
-  const stages = useMemo(() => (rec ? recStages(rec, cash ? cash.summary : null) : []), [rec, cash]);
+  const breaks = close?.breaks ?? null;
+  const stages = useMemo(() => close?.stages ?? [], [close]);
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
   const publishedTabs = useMemo(
-    () => (rec && breaks && scope.ready ? recTabs(rec, cash, insights, breaks, certification, scope.view, reopened, stages) : pendingRecTabs()),
-    [rec, breaks, scope.ready, cash, insights, certification, scope.view, reopened, stages],
+    () => (close && scope.ready ? recTabs({ close, insights, certification, view: scope.view, reopened }) : pendingRecTabs()),
+    [close, scope.ready, insights, certification, scope.view, reopened],
   );
-  usePublishTabs(publishedTabs);
+  host.usePublishTabs(publishedTabs);
+  host.usePublishFocus(rec ? {
+    entityId: rec.fundId,
+    entityName: rec.fundName,
+    entityCode: rec.fundCode,
+    domainCode: 'FUND',
+    summary: `${rec.periodLabel} NAV close: ${HEALTH_LABEL[rec.health] ?? rec.health}`,
+    snapshot: { period: rec.periodLabel, health: rec.health, navReported: rec.navReported, navProposed: rec.navProposed, certified: rec.certified },
+  } : null);
 
   if (!rec) return error ? <div className="xp-error">{error}</div> : <div className="xp-empty">Loading close…</div>;
 
-  const ctx = { rec, asOfDate };
+  const ctx = { host, rec, asOfDate };
   const figures = recFigures(rec, cash);
   // Closes certified before certifications were recorded, or whose record failed, are not pinned.
   const unpinned = rec.certified && scope.ready && !scope.error && !certification && !reopened;
   // The prior period's certification this close compared against, so a later re-certification of it shows here.
   const dependsOn = rec.priorCertification ? [rec.priorCertification.id] : [];
   const onCertify = () => run(async () => {
-    const blocked = certifyBlockedBy(userKnowledge);
-    if (blocked) throw new Error(blocked);
+    if (scope.blockedBy) throw new Error(scope.blockedBy);
     // What the person saw is what is certified. The records are marked first,
     // so the instant the certification stamps already knows the close is certified.
     const seen = recFigures(rec, cash);
@@ -369,8 +129,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
     await scope.certify(seen, { subjectEntityId: closeId, dependsOn });
   });
   const onPin = () => run(async () => {
-    const blocked = certifyBlockedBy(userKnowledge);
-    if (blocked) throw new Error(blocked);
+    if (scope.blockedBy) throw new Error(scope.blockedBy);
     if (!rec.closeEntityId) throw new Error('This close has no close record to certify on.');
     await scope.certify(figures, { note: 'Recorded after certification, as known when recorded.', subjectEntityId: rec.closeEntityId, dependsOn });
   });
@@ -384,16 +143,17 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
     : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
     : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : key === 'cash' && cash ? cash.summary.openFlowCount + cash.summary.openTxnCount : 0);
 
-  const stage = stages.find((entry) => entry.key === stageKey) ?? currentStage(stages);
+  const current = stages.find((entry) => entry.key === close!.current) ?? stages[stages.length - 1];
+  // Until the person picks a stage or tab, the page follows the close to its first stage with something to settle.
+  const stage = (askedTab ? stages.find((entry) => entry.tabs.includes(askedTab)) : null) ?? current;
   const stageTabs = stage.tabs as TabKey[];
-  const shownTab: TabKey = stageTabs.includes(tab) ? tab : stageTabs.find((key) => tabCount(key) > 0) ?? stageTabs[0];
+  const shownTab: TabKey = askedTab && stageTabs.includes(askedTab) ? askedTab : stageTabs.find((key) => tabCount(key) > 0) ?? stageTabs[0];
   const goStage = (next: RecStage) => {
-    setStageKey(next.key);
     const tabs = next.tabs as TabKey[];
-    setTab(tabs.find((key) => tabCount(key) > 0) ?? tabs[0]);
+    setTabParam(tabs.find((key) => tabCount(key) > 0) ?? tabs[0]);
     setAllItems(false);
   };
-  const openTab = (key: TabKey) => { setStageKey(stageOfTab(key)); setTab(key); };
+  const openTab = (key: TabKey) => setTabParam(key);
   const before = stages[stage.number - 2] ?? null;
   const after = stages[stage.number] ?? null;
   // The review queue shows the stage's items; sign-off and the stages without items show every item.
@@ -403,7 +163,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
   const stageSources = (entry: RecStage): RecBind[] => joinSources(
     ...rec.items.filter((item) => entry.itemTabs.includes(item.tab)).flatMap((item) => [item.adminSources, item.oursSources]),
     ...rec.steps.filter((step) => entry.tabs.includes(step.tab ?? '') || (entry.key === 'signoff' && (step.key === 'signoff' || step.key === 'certify'))).map((step) => step.sources),
-    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && stageOfCheck(check.id) === entry.key).flatMap((check) => [check.aSources, check.bSources]),
+    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && close!.checkStages[check.id] === entry.key).flatMap((check) => [check.aSources, check.bSources]),
     ...(entry.key === 'inputs' ? rec.readiness.map((item) => item.sources) : []),
     ...(entry.key === 'positions' ? [rec.holdings.totalSources.admin, rec.holdings.totalSources.ours] : []),
     ...(entry.key === 'signoff' ? [rec.sources.progress, rec.sources.certified] : []),
@@ -432,7 +192,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
           <div className="da-bar"><i style={{ width: `${(rec.stepsDone / rec.steps.length) * 100}%` }} /></div>
           <p>{rec.certified ? `NAV certified ${rec.certifiedAt ? longDate(rec.certifiedAt) : ''}.` : rec.certifyBlock || 'Every check ties and every item is decided.'}</p>
           {rec.certified
-            ? <ReopenButton disabled={busy || !scope.ready} onReopen={onReopen} />
+            ? <host.ReopenButton disabled={busy || !scope.ready} onReopen={onReopen} />
             : <button type="button" className="btn btn-primary" disabled={busy || !rec.canCertify || !scope.ready} onClick={onCertify}>
               {reopened
                 ? `Re-certify as of ${longDate(reopened.asOfDate)}`
@@ -447,11 +207,11 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
             {rec.periods.map((end) => <option key={end} value={end}>{longDate(end)}</option>)}
           </select>
         </RecLabel>
-        <Link href="/fund-rec" className="btn">All funds</Link>
-        <Link href={`/funds/${rec.fundId}/overview`} className="btn">Fund record</Link>
+        <SurfaceLink href={host.basePath} className="btn">All funds</SurfaceLink>
+        <SurfaceLink href={`/funds/${rec.fundId}/overview?view=fund`} className="btn">Fund record</SurfaceLink>
       </div>
       {error && <div className="xp-error">{error}</div>}
-      {certFits && scope.ready && <CertifiedBanner scope={scope} figures={figures} />}
+      {certFits && scope.ready && <host.CertifiedBanner scope={scope} figures={figures} />}
       {unpinned && (
         <div className="cert-banner cert-warn cert-banner-head">
           <span><strong>Certified, but not pinned.</strong> This close was certified before certifications were recorded, so it shows current data and can still change. Recording it now pins it to what is known now.</span>
@@ -483,7 +243,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
 
       <section className="rec-stagehead" aria-label={`Stage ${stage.number}: ${stage.label}`}>
         <div>
-          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === currentStage(stages).key ? ' \u00b7 start here' : ''}</span>
+          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === current.key ? ' \u00b7 start here' : ''}</span>
           <h2>{stage.question}</h2>
           <p>{stage.guide}</p>
           <RecBit className="rec-stagedetail" sources={stageSources(stage)} display={stage.detail}>
@@ -500,7 +260,7 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
         {stageTabs.map((key) => {
           const count = tabCount(key);
           return (
-            <button key={key} type="button" role="tab" aria-selected={shownTab === key} className={shownTab === key ? 'on' : ''} onClick={() => setTab(key)}>
+            <button key={key} type="button" role="tab" aria-selected={shownTab === key} className={shownTab === key ? 'on' : ''} onClick={() => setTabParam(key)}>
               {TAB_LABEL[key]}{count ? <i className="da-count">{count}</i> : null}
             </button>
           );
@@ -517,21 +277,22 @@ export function FundRecWorkspace({ fundId, initialTab }: { fundId: string; initi
           {shownTab === 'cash' && (cash
             ? <CashRecTab
                 cash={cash}
+                clearing={close!.cashClearing}
                 busy={busy}
                 onApprove={(bankTxnId) => run(async () => {
                   const txn = cash.transactions.find((row) => row.id === bankTxnId);
                   if (!txn) return;
-                  await saveCashMatch(cash, bankTxnId, txn.flowIds, txn.ruleKind || 'MANUAL', 100, txn.variance ?? 0, asOfDate);
+                  await saveCashMatch(host, cash, bankTxnId, txn.flowIds, txn.ruleKind || 'MANUAL', 100, txn.variance ?? 0, asOfDate);
                 })}
                 onPair={(bankTxnId, flowIds) => run(async () => {
                   const flows = cash.flows.filter((row) => flowIds.includes(row.id));
                   const txn = cash.transactions.find((row) => row.id === bankTxnId);
                   const variance = (txn?.amount ?? 0) - flows.reduce((total, row) => total + row.amount, 0);
-                  await saveCashMatch(cash, bankTxnId, flowIds, 'MANUAL', 100, variance, asOfDate);
+                  await saveCashMatch(host, cash, bankTxnId, flowIds, 'MANUAL', 100, variance, asOfDate);
                 })}
-                onUnmatch={(matchId) => run(() => unmatchCash(matchId, asOfDate))}
-                onAdjust={(amount, side, reason) => run(() => saveCashAdjustment(cash, amount, side, reason, asOfDate))}
-                onRules={(rules: CashRule[]) => run(() => saveCashRules(cash, rules, asOfDate))}
+                onUnmatch={(matchId) => run(() => unmatchCash(host, matchId, asOfDate))}
+                onAdjust={(amount, side, reason) => run(() => saveCashAdjustment(host, cash, amount, side, reason, asOfDate))}
+                onRules={(rules: CashRule[]) => run(() => saveCashRules(host, cash, rules, asOfDate))}
               />
             : <div className="xp-empty">Cash reconciliation is not available for this close.</div>)}
           {shownTab === 'integrity' && <IntegrityTab rec={rec} />}
@@ -657,14 +418,15 @@ function RecNote({
 
 /** The notes a reconciliation workflow kept on this close. Read-only here: a new run replaces them. */
 function RecNotes({ notes, outcome }: { notes: string; outcome: string }) {
-  const html = useMemo(() => markdownToHtml(notes.replace(/^#{4,}\s/gm, '### ')), [notes]);
+  const host = useSurfaceHost();
+  const text = useMemo(() => notes.replace(/^#{4,}\s/gm, '### '), [notes]);
   return (
     <section className="da-sec">
       <div className="da-sechead">
         <h2>Reconciliation notes</h2>
         {outcome ? <p>When these were saved: {outcome}</p> : null}
       </div>
-      <div className="markdown-content" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.55, maxWidth: 900, padding: '4px 16px 16px' }} dangerouslySetInnerHTML={{ __html: html }} />
+      <host.Markdown className="rec-notes" text={text} />
     </section>
   );
 }
@@ -982,7 +744,7 @@ function FeesTab({ rec }: { rec: FundRec }) {
   return (
     <>
       <section className="da-sec">
-        <div className="da-sechead"><h2>Management fee</h2><p>Recomputed from fund terms: {fee.rate == null ? 'no rate on file' : <><RecBit sources={fee.sources.rate} display={`${fee.rate}%`}>{fee.rate}%</RecBit> of <RecBit sources={fee.sources.base} display={millions(fee.base, 0)}>{millions(fee.base, 0)}M</RecBit> {fee.basis === 'NET_ASSETS' ? 'average net assets' : fee.basis === 'TOTAL_ASSETS' ? 'average total assets' : 'commitments'}, {(fee.share * 100).toFixed(1)}% of a year</>}. Edit terms on the <Link href={`/funds/${rec.fundId}/overview`}>fund record</Link>.</p></div>
+        <div className="da-sechead"><h2>Management fee</h2><p>Recomputed from fund terms: {fee.rate == null ? 'no rate on file' : <><RecBit sources={fee.sources.rate} display={`${fee.rate}%`}>{fee.rate}%</RecBit> of <RecBit sources={fee.sources.base} display={millions(fee.base, 0)}>{millions(fee.base, 0)}M</RecBit> {fee.basis === 'NET_ASSETS' ? 'average net assets' : fee.basis === 'TOTAL_ASSETS' ? 'average total assets' : 'commitments'}, {(fee.share * 100).toFixed(1)}% of a year</>}. Edit terms on the <SurfaceLink href={`/funds/${rec.fundId}/overview?view=fund`}>fund record</SurfaceLink>.</p></div>
         <div className="da-gridwrap"><table className="da-grid"><thead><tr><th>Item</th><th className="num">$M</th></tr></thead><tbody>
           {row('Recalculated fee', millions(fee.recalculated, 3), fee.sources.recalculated)}
           {row('Administrator accrual', millions(fee.admin, 3), fee.sources.admin)}

@@ -77,6 +77,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reports',
   },
   {
+    // A standalone surface: every fund is covered, and the period now closing is read from fundRecClose.
+    name: 'fund reconciliation',
+    question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

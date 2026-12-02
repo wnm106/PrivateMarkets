@@ -17,63 +17,24 @@
 
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 
-export type FigureValue = number | string | boolean | null;
+import type {
+  SurfaceCertification, SurfaceCertificationDependency, SurfaceCertificationSubject, SurfaceCertificationView,
+  SurfaceDates as SdkSurfaceDates, SurfaceFigureValue, SurfaceFigures,
+} from '@tapestrai/surface-sdk';
+
+// The shapes are the surface SDK's, so a mounted surface and the host pages certify the same thing.
+export type FigureValue = SurfaceFigureValue;
 /** The key figures a person saw when certifying, by key. */
-export type Figures = Record<string, { label: string; value: FigureValue }>;
-
+export type Figures = SurfaceFigures;
 /** A certification another one was read against, as it stands now. */
-export interface CertificationDependency {
-  id: string;
-  processCode: string;
-  periodEnd: string | null;
-  version: number;
-  certifiedAt: string;
-  revokedAt: string | null;
-  revokedBy: string | null;
-  revokeReason: string | null;
-}
-
-export interface Certification {
-  id: string;
-  processCode: string;
-  subjectEntityId: string;
-  periodEnd: string | null;
-  asOfDate: string;
-  knowledgeAt: string;
-  figures: Figures;
-  fingerprint: string;
-  note: string | null;
-  certifiedBy: string | null;
-  certifiedAt: string;
-  /** 1 for the first certification of a record and period, then one more for each re-certification. */
-  version: number;
-  supersedesId: string | null;
-  dependsOn: string[];
-  dependencies?: CertificationDependency[];
-  revokedAt: string | null;
-  revokedBy: string | null;
-  revokeReason: string | null;
-}
-
+export type CertificationDependency = SurfaceCertificationDependency;
+export type Certification = SurfaceCertification;
 /** What a surface certifies: the process, the record it is certified on, and the period when the process has one. */
-export interface CertificationSubject {
-  processCode: string;
-  subjectEntityId: string | null | undefined;
-  periodEnd?: string | null;
-}
-
+export type CertificationSubject = SurfaceCertificationSubject;
 /** The As Of and Knowledge dates a surface reads at. knowledgeDate is a day or an exact instant. */
-export interface SurfaceDates {
-  asOfDate: string;
-  knowledgeDate: string;
-  /** Set when a certification fixes both dates; says what fixed them. */
-  pinnedBy?: string | null;
-  /** Set when only the As Of date is fixed: a reopened certification is being re-certified at its As Of date. */
-  asOfKeptBy?: string | null;
-}
-
+export type SurfaceDates = SdkSurfaceDates;
 /** Whether the surface shows what was certified, or what is known now. */
-export type CertificationView = 'certified' | 'current';
+export type CertificationView = SurfaceCertificationView;
 
 const DEPENDENCY_FIELDS = 'id processCode periodEnd version certifiedAt revokedAt revokedBy revokeReason';
 const FIELDS = `id processCode subjectEntityId periodEnd asOfDate knowledgeAt figures fingerprint note certifiedBy certifiedAt version supersedesId dependsOn dependencies { ${DEPENDENCY_FIELDS} } revokedAt revokedBy revokeReason`;

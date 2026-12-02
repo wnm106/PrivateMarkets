@@ -14,8 +14,9 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SurfaceCertificationScope } from '@tapestrai/surface-sdk';
 import {
-  certificationLabel, certifySubject, figureChanges, loadCertificationVersions, reopenLabel, replacedDependencies,
+  certificationLabel, certifyBlockedBy, certifySubject, figureChanges, loadCertificationVersions, reopenLabel, replacedDependencies,
   revokeCertification, standing, surfaceDates,
   type Certification, type CertificationSubject, type CertificationView, type FigureValue, type Figures, type SurfaceDates,
 } from '@/lib/certification';
@@ -35,33 +36,8 @@ export function useSurfaceDates(): SurfaceDates {
   return pinned ?? { asOfDate, knowledgeDate, pinnedBy: null, asOfKeptBy: null };
 }
 
-export interface CertificationScope {
-  subject: CertificationSubject;
-  /** The certification in force, or null. Undefined while it loads. */
-  certification: Certification | null | undefined;
-  /** The reopened certification a re-certification would replace, when none is in force. */
-  reopened: Certification | null;
-  /** Every version for this record and period, newest first. */
-  versions: Certification[];
-  error: string | null;
-  view: CertificationView;
-  setView: (view: CertificationView) => void;
-  /** The dates the surface reads at. */
-  dates: SurfaceDates;
-  /** True while the surface shows what was certified. */
-  pinned: boolean;
-  /** True once the certification has been read, so loads do not start at the wrong dates. */
-  ready: boolean;
-  /**
-   * Certify at the dates the surface reads at. A re-certification keeps the
-   * reopened one's As Of date. `subjectEntityId` names the record when it was
-   * only just created (a first close record). `dependsOn` names certifications
-   * the page was read against, such as the prior period's close.
-   */
-  certify: (figures: Figures, options?: { note?: string | null; subjectEntityId?: string | null; dependsOn?: string[] }) => Promise<Certification>;
-  reopen: (reason: string) => Promise<void>;
-  reload: () => Promise<void>;
-}
+/** A surface pinned to a certification. The SDK's shape, so a mounted surface gets the same scope. */
+export type CertificationScope = SurfaceCertificationScope;
 
 export function useCertification(subject: CertificationSubject): CertificationScope {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
@@ -148,6 +124,8 @@ export function useCertification(subject: CertificationSubject): CertificationSc
     dates,
     pinned,
     ready: versions !== undefined,
+    // A certification is made as known now, so it is the person's own Knowledge date that can block it.
+    blockedBy: certifyBlockedBy(knowledgeDate),
     certify,
     reopen,
     reload,

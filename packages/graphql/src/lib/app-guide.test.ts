@@ -14,8 +14,6 @@ describe('guideForPath', () => {
     ['/funds/abc/lineage/FUND_NAV', 'lineage'],
     ['/deals/d1/allocation', 'deal-allocation'],
     ['/deals/d1/allocation?tab=compliance', 'deal-allocation'],
-    ['/fund-rec', 'fund-rec-board'],
-    ['/fund-rec/f1', 'fund-rec'],
     ['/imports', 'load-data'],
     ['/filters', 'filters'],
     ['/documents', 'documents'],
@@ -83,7 +81,6 @@ describe('searchGuides', () => {
 
   it('puts the guide for the page the person is on first', () => {
     expect(searchGuides('certify', 3, '/deals/d1/allocation')[0]?.id).toBe('deal-allocation');
-    expect(searchGuides('certify', 3, '/fund-rec/f1')[0]?.id).toBe('fund-rec');
   });
 
   it('finds nothing for an empty topic', () => {

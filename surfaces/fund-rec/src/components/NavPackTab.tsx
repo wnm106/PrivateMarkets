@@ -1,8 +1,6 @@
-'use client';
 
-import type { RecBind, RecCheck } from '@tapestrai/graphql/src/lib/fund-rec';
-import type { PackReview, PackStatus } from '@tapestrai/graphql/src/lib/nav-pack';
-import { millions, signedMillions } from '@/lib/fund-rec';
+import type { PackReview, PackStatus, RecBind, RecCheck } from '../lib/types';
+import { millions, signedMillions } from '../lib/format';
 import { RecBit, RecCell, joinSources } from './RecInspect';
 
 const STATUS_TONE: Record<PackStatus, string> = {

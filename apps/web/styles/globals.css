@@ -12809,7 +12809,8 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .xb-note { display: block; font-size: 11px; line-height: 1.4; color: var(--ink-3); margin-top: 4px; }
 .xb-note.err { color: var(--red); }
 
-/* Fund reconciliation: close board and review queue. Extends the da- dashboard baseline. */
+/* Fund reconciliation (surfaces/fund-rec): close board and review queue. Extends the da- dashboard baseline. */
+.rec-notes { font-size: 13px; color: var(--ink-2); line-height: 1.55; max-width: 900px; padding: 4px 16px 16px; }
 .da-tabsel { margin-left: auto; align-self: center; display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--da-muted); }
 .da-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0 0; font-size: 13px; }
 .da-toolbar label { display: flex; gap: 6px; align-items: center; color: var(--da-muted); }

@@ -335,47 +335,6 @@ export const PAGE_GUIDES: PageGuide[] = [
     ],
   },
   {
-    id: 'fund-rec-board',
-    title: 'Reconciliation',
-    paths: ['/fund-rec'],
-    summary: 'Every fund\'s period close: whether its NAV ties to the administrator, what still blocks it and when it is due to be certified.',
-    tasks: [
-      { title: 'Open a fund\'s close', steps: ['Find the fund under Current closes. At risk and Blocked closes sort first.', 'Choose it to open its reconciliation.'] },
-    ],
-    related: ['fund-rec'],
-  },
-  {
-    id: 'fund-rec',
-    title: 'A fund\'s NAV close',
-    paths: ['/fund-rec/:fundId'],
-    summary: 'Reconcile one fund\'s period NAV against the administrator\'s pack, clear what breaks, and certify the close.',
-    tasks: [
-      {
-        title: 'Close a period',
-        steps: [
-          'Start on Close status: it lists the steps to certify, who owns each, and what blocks certification.',
-          'Open Breaks for everything between the NAV and sign-off in one list: checks that break, checks with a figure missing, review items still open and inputs not on file.',
-          'Work each break in the tab it belongs to (positions, cash, fees, marks). Each says its cause and next step.',
-          'When nothing blocks, choose Certify NAV and add a note.',
-        ],
-      },
-      {
-        title: 'Decide a difference',
-        steps: ['Open the break in its tab, such as Positions vs administrator.', 'Agree accepts the administrator\'s figure; otherwise record why it differs. Your decision is kept in the close\'s notes.'],
-      },
-      {
-        title: 'Reopen a certified close',
-        steps: ['Choose Reopen and give a reason. The certification is kept in history with who reopened it and why.'],
-      },
-    ],
-    terms: [
-      { term: 'NAV pack', meaning: 'The administrator\'s quarter-end package: NAV bridge, trial balance, statements, investors\' capital accounts, fees, carry, valuations, capital activity, commitments and FX.' },
-      { term: 'Ties / Breaks', meaning: 'Two figures that must agree do, or do not.' },
-      { term: 'Partial', meaning: 'A part of the pack is on file but a figure or the notes are missing.' },
-      { term: 'Blocks certification', meaning: 'A break that must be cleared or decided before the close can be certified.' },
-    ],
-  },
-  {
     id: 'merge',
     title: 'Entity resolution',
     paths: ['/merge'],

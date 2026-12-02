@@ -4540,6 +4540,8 @@ type Query {
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
+  """One fund close as the reconciliation surface reads it: the close (fundRec), its cash matching (cashRec), the six stages, the stage to open on, the stage of each check, the break summary and the adjustment that would clear cash."""
+  fundRecClose(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
   """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""

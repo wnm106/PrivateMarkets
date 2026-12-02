@@ -12,6 +12,9 @@ import { manifest as performanceManifest } from '../../../../surfaces/performanc
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
+import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
+import { REC_TAB_INFO, recTabs } from '../../../../surfaces/fund-rec/src/lib/publish';
+import { loadFundRecClose } from '@tapestrai/graphql/src/lib/fund-rec-close';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
@@ -96,6 +99,29 @@ registerReadableSurface(performanceManifest.code, {
 });
 
 /**
+ * Fund reconciliation (/s/fund-rec), read on the server for one fund. No surface rule opens a fund
+ * on it (a fund opens on its own page), so read_surface lists it under alsoOn for a fund and reads
+ * it when asked for by `surface`. Its tabs are built by the surface's own builder from the same
+ * load its fundRecClose query makes, for the period now closing. The certification is not read
+ * here, so a certified close reads as current data, and the model's further points are left out.
+ */
+registerReadableSurface(fundRecManifest.code, {
+  name: fundRecManifest.title,
+  tabs: REC_TAB_INFO,
+  covers: async (supabase, entityId) => (await loadEntities(supabase, [entityId]))[0]?.domain_code === 'FUND',
+  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
+    try {
+      // The server's own result: tsc checks it against the shapes the surface reads.
+      const close = await loadFundRecClose(supabase, fundId, null, asOfDate ?? null, knowledgeDate ?? null);
+      return recTabs({ close, insights: null });
+    } catch (error) {
+      const note = error instanceof Error ? error.message : 'The close could not be read.';
+      return Object.fromEntries(Object.entries(REC_TAB_INFO).map(([key, tab]) => [key, { ...tab, data: { note } }]));
+    }
+  },
+});
+
+/**
  * A record's surface, read without opening its page. The surface is the curated
  * story the app tells about a record: the figures, flags and rankings the page's
  * tabs show. Questions about one record start here, not from its raw attributes.
@@ -118,6 +144,7 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
     useQueryParam: () => [null, () => undefined],
     query: (document: string, variables?: Record<string, unknown>) => run(document, variables),
     mutate: async () => ({ error: { message: 'The surface reader does not write.' } }),
+    post: async () => { throw new Error('The surface reader does not post.'); },
     href: (path: string) => path,
     useCrumbs: () => undefined,
     inspectAttribute: () => undefined,
