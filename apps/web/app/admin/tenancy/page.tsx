@@ -24,7 +24,6 @@ import { EntityRoleAccess, type AccessGrant } from '@/components/security/Entity
 import { ClientAuthentication } from '@/components/admin/ClientAuthentication';
 import { ClientCatalogTree } from '@/components/admin/ClientCatalogTree';
 import { experienceLabel, ModuleChoices, type ClientModuleOption } from '@/components/admin/ClientExperience';
-import { ViewScopes } from '@/components/admin/ViewScopes';
 
 interface Client {
   id: string;
@@ -66,21 +65,28 @@ interface SessionAccess {
   canManageEntityAccess: boolean;
 }
 
-type Tab = 'clients' | 'members' | 'catalog' | 'authentication' | 'entity-access' | 'view-scopes';
+type Tab = 'clients' | 'members' | 'catalog' | 'authentication' | 'entity-access';
 
 export default function TenancyAdminPage() {
   const [tab, setTabState] = useState<Tab>('clients');
   // The open tab is in the URL (?tab=), so a link opens it.
   useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get('tab');
+    const params = new URLSearchParams(window.location.search);
+    const asked = params.get('tab');
+    // View Scopes moved to Filters, a tool for business users. An old link lands there.
+    if (asked === 'view-scopes') {
+      const scope = params.get('scope');
+      window.location.replace(`/filters?tab=view-scopes${scope ? `&scope=${encodeURIComponent(scope)}` : ''}`);
+      return;
+    }
     // Tabs shown to everyone on this page; the gated ones open by clicking.
-    if (asked === 'view-scopes' || asked === 'members' || asked === 'catalog') setTabState(asked);
+    if (asked === 'members' || asked === 'catalog') setTabState(asked);
   }, []);
   const setTab = (next: Tab) => {
     setTabState(next);
     const url = new URL(window.location.href);
     url.searchParams.set('tab', next);
-    if (next !== 'view-scopes') url.searchParams.delete('scope');
+    url.searchParams.delete('scope');
     window.history.replaceState(null, '', url.toString());
   };
   const [clients, setClients] = useState<Client[]>([]);
@@ -135,7 +141,6 @@ export default function TenancyAdminPage() {
           ['catalog', 'Features & Entities'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
-          ['view-scopes', 'View Scopes'],
         ] as [Tab, string][]).map(([key, label]) => (
           <button
             key={key}
@@ -171,8 +176,6 @@ export default function TenancyAdminPage() {
           onSelectClient={setSelectedClientId}
           onError={setError}
         />
-      ) : tab === 'view-scopes' ? (
-        <ViewScopes onError={setError} />
       ) : (
         <EntityAccessTab clients={clients} onError={setError} />
       )}

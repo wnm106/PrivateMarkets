@@ -2,7 +2,7 @@
  * View scopes: which records a person's lists show by default.
  *
  * A scope is a named set of certified population filters, one per entity type,
- * defined on Admin, Security, View Scopes. A role can open with a scope, and a
+ * defined on Filters, View Scopes. A role can open with a scope, and a
  * person can pick another (or every record) in the top bar. The API narrows
  * record lists and grids of the types a scope covers; a record's own page and
  * everything that is computed read every record (packages/graphql/src/lib/view-scope.ts).
@@ -112,5 +112,34 @@ export function viewScopePromptBlock(raw: any): string {
 export function gapNotice(my: MyViewScope | null): string | null {
   if (!my?.gaps.length) return null;
   const parts = my.gaps.map((g) => `${g.domainCode} (${g.filterName})`);
-  return `Not narrowing ${parts.join(', ')}: the population changed since it was certified. Certify it again to narrow these lists.`;
+  return `Not narrowing ${parts.join(', ')}: the population changed since it was certified. Certify it again on Filters, Population filters, to narrow these lists.`;
+}
+
+/**
+ * What the View Scopes tab on Filters tells the assistant: each scope, whether it
+ * is in use, the population per entity type and whether each is certified (an
+ * uncertified one does not narrow), and which scope each role opens with.
+ */
+export function viewScopesStory(
+  scopes: readonly ViewScope[],
+  roles: ReadonlyArray<{ id: string; roleName: string }>,
+  defaults: Record<string, string | null>,
+) {
+  const nameOf = (value: string | null | undefined) =>
+    !value ? 'No default' : value === 'all' ? 'Every record' : scopes.find((scope) => scope.id === value)?.scopeName ?? 'A scope that no longer exists';
+  return {
+    totals: {
+      scopes: scopes.length,
+      inUse: scopes.filter((scope) => scope.isActive).length,
+      needingCertification: scopes.filter((scope) => scope.populations.some((p) => !p.certified)).length,
+    },
+    scopes: scopes.slice(0, 60).map((scope) => ({
+      name: scope.scopeName,
+      code: scope.scopeCode,
+      inUse: scope.isActive,
+      description: scope.description,
+      populations: scope.populations.map((p) => ({ entityType: p.domainCode, population: p.filterName, certified: p.certified })),
+    })),
+    roleDefaults: roles.slice(0, 80).map((role) => ({ role: role.roleName, opensWith: nameOf(defaults[role.id]) })),
+  };
 }

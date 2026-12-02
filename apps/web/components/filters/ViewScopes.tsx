@@ -10,15 +10,25 @@ import {
   SET_VIEW_SCOPE_ROLE_DEFAULT_MUTATION,
   VIEW_SCOPES_QUERY,
   VIEW_SCOPE_ROLE_DEFAULTS_QUERY,
+  viewScopesStory,
   type ViewScope,
 } from '@/lib/view-scopes';
+import { usePublishTab, type TabPayload } from '@/lib/view-context';
 
 /**
- * Admin, Security, View Scopes. A scope is a named set of certified
- * populations, one per entity type; a role can open with one. The list on the
- * left picks Role defaults or one scope; the panel shows that one subject.
- * Scopes belong to the client you work in (row security).
+ * Filters, View Scopes. A scope is a named set of certified populations, one
+ * per entity type; a role can open with one. The list on the left picks Role
+ * defaults or one scope; the panel shows that one subject. Scopes belong to the
+ * client you work in (row security). Defining one needs role.manage in the
+ * client, or platform staff (tenancy.can_manage_view_scopes); the database
+ * refuses anyone else and the refusal is shown.
  */
+
+export const VIEW_SCOPES_TAB_INFO = {
+  label: 'View Scopes',
+  purpose: 'Which records each role\'s lists open with: each scope, the certified population it uses per entity type, and each role\'s default.',
+  howToRead: 'A scope narrows lists and pickers of the entity types it names, never totals, compliance or a record\'s own page. A population that is not certified does not narrow its type until it is certified again. Every record means the role sees everything; No default adds nothing.',
+} as const;
 
 interface Role { id: string; roleCode: string; roleName: string }
 interface DomainType { domainCode: string; domainName: string; isActive: boolean }
@@ -54,7 +64,7 @@ function initialItem(): string {
   return new URLSearchParams(window.location.search).get('scope') || ROLE_DEFAULTS;
 }
 
-export function ViewScopes({ onError }: { onError: (message: string | null) => void }) {
+export function ViewScopes({ onError, publishAs }: { onError: (message: string | null) => void; publishAs?: string }) {
   const [clientId, setClientId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [scopes, setScopes] = useState<ViewScope[]>([]);
@@ -92,6 +102,14 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
   };
 
   useEffect(() => { load(); }, []);
+
+  const story: TabPayload | null = !publishAs
+    ? null
+    : {
+        ...VIEW_SCOPES_TAB_INFO,
+        data: !loaded ? null : !clientId ? { note: 'Scopes belong to one client. Open support mode for a client, or sign in to one client, to see its scopes.' } : viewScopesStory(scopes, roles, defaults),
+      };
+  usePublishTab(publishAs ?? 'view-scopes', story);
 
   if (!loaded) return <div className="text-center py-12 text-gray-500">Loading…</div>;
   if (!clientId) {
@@ -316,7 +334,7 @@ function ScopeEditor({ clientId, scope, domains, onSaved, onDeleted, onError }: 
         </tbody>
       </table>
       <p className="vs-note">
-        Only a certified population can join a scope. Build one under Filter on an entity type&apos;s records, choose Save as new filter, then Certify… it.
+        Only a certified population can join a scope. Build one on the Population filters tab: choose the entity type, + New filter, set the conditions, Save filter, then Certify.
         Editing a population withdraws its certification, and the scope stops narrowing that type until it is certified again.
       </p>
 

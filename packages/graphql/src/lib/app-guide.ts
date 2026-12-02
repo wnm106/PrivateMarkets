@@ -101,7 +101,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Scope at the top shows which records your lists show. It opens with your role\'s default, such as Direct Lending.',
         'Choose another scope, or Every record, to change it. Your choice is kept until you change it; My default goes back to your role\'s.',
         'A scope narrows lists and pickers of the entity types it names. A record\'s own page, totals and compliance still count every record.',
-        'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record.',
+        'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record. Scopes and their populations are set on Filters, under Tools.',
       ],
     },
   ],
@@ -495,6 +495,47 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [{ title: 'Add a value or synonym', steps: ['Open the list.', 'Choose Add value for a new standard value, or add Synonyms to a value so a source\'s spelling (such as Sr. Sec.) maps onto it.'] }],
   },
   {
+    id: 'filters',
+    title: 'Filters',
+    paths: ['/filters'],
+    summary: 'The saved filters that narrow a list to the records you work on, such as direct lending deals, and the view scopes that open each role\'s lists with them.',
+    tasks: [
+      { title: 'Find a filter', steps: ['Open Population filters.', 'Choose Every filter to see them all, or open an entity type in the tree and choose a filter under it. Search types or filters narrows the tree.'] },
+      {
+        title: 'Make a filter',
+        steps: [
+          'Open Population filters and open the entity type in the tree.',
+          'Choose + New filter, fill in Name, Code and Description under Definition, and set the conditions under Conditions.',
+          'Choose Save filter. A list of that type can now open with it under Filter.',
+        ],
+      },
+      { title: 'Change or delete a filter', steps: ['Choose the filter in the tree, change it and choose Save filter, or choose Delete filter. Saving a certified filter withdraws its certification.'] },
+      {
+        title: 'Certify a filter (tenant admins)',
+        steps: [
+          'Choose the filter. It needs a Code and a Description, saved, before it can be certified.',
+          'Under Certification, add a Note if you like and choose Certify. Choose Withdraw certification to take it back.',
+          'Only a certified filter can join a view scope.',
+        ],
+      },
+      {
+        title: 'Show a team only its own book, such as direct lending deals',
+        steps: [
+          'Make and certify a filter for each entity type the team works in, on Population filters.',
+          'Open View Scopes, choose + New scope, give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope.',
+          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record.',
+          'Defining scopes and role defaults needs the right to manage roles in the client.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Population filter', meaning: 'Saved conditions that pick records of one entity type, such as funds whose strategy is direct lending. They can reach related records, such as deals in those funds.' },
+      { term: 'Certified', meaning: 'A tenant administrator vouched for what the filter means. Changing the filter withdraws it.' },
+      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record.' },
+      { term: 'Needs certifying', meaning: 'A population in a scope changed after it was certified. Until it is certified again, the scope does not narrow that entity type.' },
+    ],
+  },
+  {
     id: 'intersections',
     title: 'Composite entities',
     paths: ['/intersections', '/positions/:id'],
@@ -817,14 +858,16 @@ export const PAGE_GUIDES: PageGuide[] = [
     related: ['data-quality'],
   },
   {
-    id: 'admin-compliance',
-    title: 'Compliance rules',
-    paths: ['/admin/compliance', '/admin/compliance/:ruleCode', '/admin/compliance/funds'],
-    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now.',
+    id: 'compliance',
+    title: 'Compliance',
+    paths: ['/compliance', '/compliance/:ruleCode', '/compliance/funds'],
+    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now. It is under Tools.',
     tasks: [
-      { title: 'Change a fund\'s limit', steps: ['Open Fund Thresholds.', 'Set the limit for that fund and rule. Deals and capacity read it at once.'] },
+      { title: 'See where the rules stand', steps: ['Open Compliance under Tools. Dashboard shows hard breaches and warnings by entity type.', 'Choose Rules for the rule book, then a rule name to open it.'] },
+      { title: 'Change a fund\'s limit', steps: ['Choose Thresholds by fund.', 'Pick the fund, then the rule, and set its limit in the panel. Deals and capacity read it at once.', 'Choose Recalculate this fund to score it again.'] },
       { title: 'See why a rule is near its limit', steps: ['Open the rule\'s result and choose it to see what contributes to it.'] },
     ],
+    tips: ['Anyone with Compliance can read the rules and run them. Creating or changing a rule, its scope or a fund\'s limit is for a tenant admin; for anyone else those controls are not shown.'],
   },
   {
     id: 'admin-reports',
@@ -853,19 +896,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'Give a client a set of features at once', steps: ['Open Clients and go to Client experience.', 'Choose the client, tick Curated experience and the modules it should have, and choose Save experience. Items switched on or off one at a time on Features & Entities are kept.'] },
       { title: 'Set up single sign-on', steps: ['Open Authentication (tenant admins only).', 'Add the identity provider, such as Microsoft Entra ID, with its metadata, and list the email domains that sign in through it.'] },
       { title: 'Close a record to everyone but some people', steps: ['Open Entity Access and find the record.', 'Assign a role to it. Only that role, and people granted it, can then open the record and every child under it.'] },
-      {
-        title: 'Show a team only its own book, such as direct lending deals',
-        steps: [
-          'Make a population for each entity type the team works in: on that type\'s records, open Filter, set the conditions, choose Save as new filter, then Certify… it. Only a certified population can join a scope.',
-          'Open View Scopes, choose + New scope, give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope.',
-          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record.',
-        ],
-      },
+      { title: 'Show a team only its own book', steps: ['View scopes are on Filters, under Tools: open View Scopes there.'] },
     ],
     terms: [
       { term: 'Client', meaning: 'A firm whose data is kept apart from every other firm\'s. Everything you see is for the client chosen in your user menu.' },
-      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar. To keep a record from someone, use Entity Access instead.' },
-      { term: 'Needs certifying', meaning: 'A population in a scope changed after it was certified. Until it is certified again, the scope does not narrow that entity type.' },
     ],
   },
   {

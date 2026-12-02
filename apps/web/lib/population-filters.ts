@@ -80,6 +80,65 @@ export function suggestPopulationCode(name: string): string {
   return /^[A-Z]/.test(code) ? code.slice(0, 80) : '';
 }
 
+/**
+ * Every saved filter of several entity types in one request: one aliased
+ * populationFilters field per type (aliases are positional, so any domain code
+ * is safe). Read the rows back with filtersByDomain.
+ */
+export function allPopulationFiltersQuery(domainCodes: readonly string[]): { query: string; variables: Record<string, string> } {
+  if (!domainCodes.length) return { query: 'query AllPopulationFilters { __typename }', variables: {} };
+  const params = domainCodes.map((_, i) => `$c${i}: String!`).join(', ');
+  const fields = domainCodes.map((_, i) => `d${i}: populationFilters(domainCode: $c${i}) { ${FILTER_FIELDS} }`).join('\n    ');
+  return {
+    query: `query AllPopulationFilters(${params}) {\n    ${fields}\n  }`,
+    variables: Object.fromEntries(domainCodes.map((code, i) => [`c${i}`, code])),
+  };
+}
+
+/** The rows of allPopulationFiltersQuery, keyed by entity type. */
+export function filtersByDomain(domainCodes: readonly string[], data: Record<string, PopulationFilter[] | null | undefined> | null | undefined): Record<string, PopulationFilter[]> {
+  return Object.fromEntries(domainCodes.map((code, i) => [code, data?.[`d${i}`] ?? []]));
+}
+
+/**
+ * What the Population filters tab on Filters tells the assistant: each entity
+ * type with saved filters, and each filter's name, whether it is certified and
+ * what it asks. Types with none are counted, not listed.
+ */
+export function populationFiltersStory(
+  types: ReadonlyArray<{ domainCode: string; domainName: string }>,
+  byDomain: Record<string, PopulationFilter[]>,
+  selected: { domainCode: string | null; filterId: string | null },
+) {
+  const withFilters = types.filter((type) => (byDomain[type.domainCode] || []).length > 0);
+  const all = withFilters.flatMap((type) => byDomain[type.domainCode]);
+  const open = selected.filterId ? all.find((filter) => filter.id === selected.filterId) ?? null : null;
+  return {
+    totals: {
+      filters: all.length,
+      certified: all.filter((filter) => filter.certifiedAt).length,
+      notCertified: all.filter((filter) => !filter.certifiedAt).length,
+      entityTypesWithFilters: withFilters.length,
+      entityTypesWithout: types.length - withFilters.length,
+    },
+    open: open
+      ? { entityType: types.find((type) => type.domainCode === open.domainCode)?.domainName ?? open.domainCode, name: open.filterName, certified: !!open.certifiedAt, asks: filterSummary(open.conditions) }
+      : selected.domainCode
+        ? { entityType: types.find((type) => type.domainCode === selected.domainCode)?.domainName ?? selected.domainCode }
+        : null,
+    byEntityType: withFilters.slice(0, 40).map((type) => ({
+      entityType: type.domainName,
+      filters: byDomain[type.domainCode].slice(0, 40).map((filter) => ({
+        name: filter.filterName,
+        code: filter.populationCode || null,
+        certified: !!filter.certifiedAt,
+        description: filter.description || null,
+        asks: filterSummary(filter.conditions),
+      })),
+    })),
+  };
+}
+
 export const DELETE_POPULATION_FILTER_MUTATION = `
   mutation DeletePopulationFilter($id: ID!) {
     deletePopulationFilter(id: $id) { success errors { field message code } }

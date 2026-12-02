@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { gapNotice, pickerValue, scopeLabel, viewScopePromptBlock, type MyViewScope } from './view-scopes';
+import { gapNotice, pickerValue, scopeLabel, viewScopePromptBlock, viewScopesStory, type MyViewScope, type ViewScope } from './view-scopes';
 
 describe('view scope prompt block', () => {
   it('is empty when nothing narrows', () => {
@@ -48,5 +48,17 @@ describe('view scope picker', () => {
     const notice = gapNotice(my({ gaps: [{ scopeName: 'Direct Lending', domainCode: 'DEAL', filterName: 'DL deals' }] }));
     assert.match(notice!, /DEAL \(DL deals\)/);
     assert.match(notice!, /certif/);
+  });
+});
+
+describe('the View Scopes tab story', () => {
+  it('names each role\'s default and counts scopes needing certification', () => {
+    const scope: ViewScope = {
+      id: 's1', clientId: 'c1', scopeCode: 'DL', scopeName: 'Direct Lending', description: null, displayOrder: 0, isActive: true,
+      populations: [{ domainCode: 'DEAL', filterId: 'f1', filterName: 'DL deals', populationCode: 'DL_DEALS', certified: false }],
+    };
+    const story = viewScopesStory([scope], [{ id: 'r1', roleName: 'Ops' }, { id: 'r2', roleName: 'DL team' }, { id: 'r3', roleName: 'Guest' }], { r1: 'all', r2: 's1' });
+    assert.deepEqual(story.totals, { scopes: 1, inUse: 1, needingCertification: 1 });
+    assert.deepEqual(story.roleDefaults.map((r) => r.opensWith), ['Every record', 'Direct Lending', 'No default']);
   });
 });

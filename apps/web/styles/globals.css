@@ -15018,4 +15018,23 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .vs-button:disabled { opacity: 0.6; cursor: default; }
 .vs-button--danger { background: transparent; color: rgb(185, 28, 28); border-color: rgb(185, 28, 28); }
 .vs-empty { font-size: 13px; color: var(--text-secondary); padding: 24px; }
+.vs-empty--tight { padding: 8px; }
+.vs-search { width: 100%; font-size: 13px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+.vs-tree__row { display: flex; align-items: center; gap: 2px; }
+.vs-tree__toggle { flex: none; width: 22px; height: 28px; border: none; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; border-radius: 4px; }
+.vs-tree__toggle:hover { background: var(--bg-secondary); }
+.vs-tree__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vs-tree__children { display: flex; flex-direction: column; gap: 2px; padding-left: 24px; }
+.vs-section { margin: 0 0 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.vs-section > h3 { margin: 0; padding: 8px 12px; font-size: 13px; font-weight: 700; color: var(--text); background: var(--accent-light); border-left: 3px solid var(--accent); }
+.vs-section > :not(h3) { margin-left: 12px; margin-right: 12px; }
+.vs-section > :last-child { margin-bottom: 12px; }
+.vs-section > h3 + * { margin-top: 12px; }
+.vs-note--top { margin: 0 0 10px; }
+.vs-status { font-size: 13px; color: var(--text); margin: 0; }
+.vs-input { font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); min-width: 220px; }
+.vs-button--quiet { background: transparent; color: var(--accent); }
+.vs-error { font-size: 13px; color: rgb(185, 28, 28); background: rgba(185, 28, 28, 0.06); border: 1px solid rgba(185, 28, 28, 0.25); border-radius: 6px; padding: 8px 10px; margin: 0 0 12px; }
+.vs-table--filters th:last-child, .vs-table--filters td:last-child { width: 132px; }
+.vs-table__wrap { overflow-wrap: anywhere; }
 @media (max-width: 900px) { .vs-layout { grid-template-columns: minmax(0, 1fr); } .vs-list { position: static; } }

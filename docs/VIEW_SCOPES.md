@@ -20,7 +20,7 @@ A scope is a named set of **certified population filters**, one per entity type:
 - **Role defaults.** Each role in a client can open with a scope, or with Every record (operations). A role with no default adds nothing. A person whose roles open with several scopes sees the records of any of them; one role set to Every record wins.
 - **The person's own pick.** Scope in the top bar picks another scope, Every record, or My default. The pick is kept per client until it is changed.
 
-Defined on Admin, Security, View Scopes by whoever holds `role.manage` in the client (and platform staff).
+Defined on **Filters, View Scopes** (`/filters?tab=view-scopes`, under Tools) by whoever holds `role.manage` in the client (and platform staff). The same page's **Population filters** tab lists every saved filter by entity type, edits it in the condition builder, and certifies or withdraws it (tenant admins only, enforced by `population_filters_certification_guard`). Anyone in the client may open the page; the database refuses a scope change from someone without `role.manage`, and the page shows the refusal.
 
 ## A lens, not a barrier
 
@@ -40,6 +40,7 @@ A scope narrows **lists and pickers**. It does not change:
 | Narrowing the record list | `entities` (and `funds`, `deals`, …) read `public.entity_master_matching` in place of `entity_master` when a scope narrows the type, then filter, order and page it the same way |
 | Narrowing a grid | `gridQuery` adds the scope's conditions to `alsoPopulations` for a `DOMAIN` grid |
 | Matching | `compliance.entity_matches_condition_set`, the one matcher (docs/GUARDRAILS.md) |
+| Defining scopes and filters | `apps/web/app/filters/page.tsx`: `components/filters/ViewScopes.tsx` and `components/filters/PopulationFilters.tsx`, each publishing its tab to the assistant |
 | The top bar | `apps/web/components/layout/ViewScopePicker.tsx` |
 | The assistant | The chat prompt names the scope in force (`viewScopePromptBlock`), and `read_surface` reads through the same narrowed lists |
 
