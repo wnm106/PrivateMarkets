@@ -22,6 +22,11 @@ interface SleeveFacts {
   fund: Fund;
   /** The sleeve's live plan for this deal: the latest one not withdrawn or cancelled. */
   plan: FundingPlan | null;
+  /**
+   * With no live plan, the sleeve's latest withdrawn or cancelled plan for this deal. Its
+   * attestations stand until a new plan is staged, and are carried onto it.
+   */
+  prior: FundingPlan | null;
   /** The plan is a trade (traded or booked): its amount is fixed in the allocation. */
   committed: boolean;
   /** The sleeve's position in the deal's investment, if it holds it. */
@@ -108,15 +113,18 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
 
   const facts: SleeveFacts[] = useMemo(() => sleeves.map((s) => {
     const plan = deal.plans.filter((p) => p.fundId === s.id && !isClosedPlan(p.status)).at(-1) || null;
+    const prior = plan ? null : deal.plans.filter((p) => p.fundId === s.id && isClosedPlan(p.status)).at(-1) || null;
+    // The attestations stand on the live plan, else on the withdrawn one until the sleeve is staged again.
+    const from = plan || prior;
     const attest: Attestations = {
-      contractual: plan?.contractual ?? null, esg: plan?.esg ?? null, strategyReview: plan?.strategyReview ?? null,
+      contractual: from?.contractual ?? null, esg: from?.esg ?? null, strategyReview: from?.strategyReview ?? null,
       ...(attLocal[s.id] || {}),
     };
     const mine: Commitment[] = commitmentsOf(s, data.funds, data.commitments);
     const headroom = targetHeadroom(s, deal, mine, trees);
     const quote = caps?.[s.id];
     const result = standingOf({ allocationEligible: s.eligible, profile: profiles.get(s.id)!, quote, headroom, attest });
-    return { fund: s, plan, committed: !!plan && isTradePlan(plan.status), holding: holdingFor(data.holdings, s.id, deal.securityId), attest, quote, headroom, result };
+    return { fund: s, plan, prior, committed: !!plan && isTradePlan(plan.status), holding: holdingFor(data.holdings, s.id, deal.securityId), attest, quote, headroom, result };
   }), [sleeves, deal, attLocal, data, trees, caps, profiles]);
   const factOf = (id: string) => facts.find((f) => f.fund.id === id)!;
 
@@ -187,6 +195,8 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
           capacityBasis: r.binding ? ruleName(r.binding) : null,
           allocation: r.total,
           plan: f.plan ? PLAN_LABEL[f.plan.status || PLAN.draft] || f.plan.status : null,
+          // A withdrawn plan with no live one: the sleeve can be staged again, keeping its attestations.
+          previousPlan: f.prior ? { status: PLAN_LABEL[f.prior.status || PLAN.draft] || f.prior.status, staged: f.prior.amount == null ? null : fmtUsd(f.prior.amount) || '$0', canStageAgain: !cancelledDeal && Math.abs(r.total) > 0.5 } : null,
         };
       }),
     });
@@ -213,6 +223,17 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
     [ATTR.planAmount]: String(Math.round(total)),
     [ATTR.planRatio]: String(Math.round(ratio * 10000) / 100),
   });
+  /** A new plan for a sleeve whose plan was withdrawn starts with the attestations it had. */
+  const carried = (f: SleeveFacts): Record<string, string> => Object.fromEntries(
+    ATTEST.flatMap((a) => (f.plan || !f.prior?.[a.key] ? [] : [[a.plan, f.prior[a.key] as string]])),
+  );
+  /** Make a sleeve's new draft plan at its allocation, carrying a withdrawn plan's attestations. */
+  const newPlan = (f: SleeveFacts, total: number, ratio: number, extra: Record<string, string> = {}) => {
+    const values: Record<string, string> = { ...carried(f), ...planValues(total, ratio), ...extra };
+    // An attestation cleared here is left off the new plan.
+    for (const [code, v] of Object.entries(values)) if (!v) delete values[code];
+    return createPlan(host, deal, f.fund, values);
+  };
 
   /** An attestation saves at once: on the sleeve's plan, or on a new draft plan made for it. */
   const saveAttest = async (fund: Fund, key: AttestKey, value: string) => {
@@ -231,10 +252,11 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
       }
       return;
     }
-    if (!value) return;
+    // Clearing an attestation the sleeve has no plan for saves nothing, unless a withdrawn plan carries it.
+    if (!value && !f.prior?.[key]) return;
     const r = allocation.rows.find((x) => x.fund.id === fund.id);
     setBusy('Making a draft funding plan for the attestation…');
-    const made = await createPlan(host, deal, fund, { ...planValues(r?.total || 0, r?.ratio || 0), [def.plan]: value });
+    const made = await newPlan(f, r?.total || 0, r?.ratio || 0, { [def.plan]: value });
     setBusy(null);
     if (made.error) { setMessage(`Not saved: ${made.error}`); return; }
     await onReload();
@@ -276,7 +298,7 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
         }
         updated += 1;
       } else {
-        const res = await createPlan(host, deal, r.fund, values);
+        const res = await newPlan(f, r.total, r.ratio);
         if (res.error) problems.push(`${r.fund.name}: ${res.error}`);
         else made += 1;
       }
@@ -297,10 +319,22 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
     setMessage(failed ? `${label} did not finish: ${failed}` : done);
     await onReload();
   };
-  const planActions = (f: SleeveFacts, total: number) => {
+  const planActions = (f: SleeveFacts, r: AllocRow) => {
     const p = f.plan;
-    if (!p || !canEdit || busy) return null;
+    const total = r.total;
     const label = `${f.fund.name}, ${deal.name}`;
+    if (!canEdit || busy) return null;
+    // A withdrawn plan is resubmitted as a new draft at the sleeve's allocation now.
+    if (!p && f.prior && !cancelledDeal) {
+      const why = Math.abs(total) <= 0.5 ? 'The sleeve takes nothing in this allocation, so there is nothing to stage.' : null;
+      const kept = ATTEST.filter((a) => f.prior![a.key]).length;
+      return (
+        <span className="x-pacts">
+          <button className="btn btn-sm btn-primary" disabled={!!why} title={why || `Make a new draft funding plan for ${fmtUsd(Math.round(total)) || '$0'}, keeping the withdrawn plan’s attestations. Nothing is booked.`} aria-label={`Stage again ${label}`} onClick={() => void act('Stage again', async () => (await newPlan(f, total, r.ratio)).error, `${f.fund.name} staged again as a draft funding plan${kept ? ` with its ${kept} attestation${kept === 1 ? '' : 's'}` : ''}. Approve it once its attestations are cleared, then commit it.`)}>Stage again</button>
+        </span>
+      );
+    }
+    if (!p) return null;
     if (isPendingPlan(p.status) && !cancelledDeal) {
       const stale = Math.round(p.amount || 0) !== Math.round(total);
       const why = stale ? 'The allocation differs from the staged amount. Stage again first.' : p.status === PLAN.approved ? null : cannotApprove(p);
@@ -344,7 +378,7 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
       ...f.result.reasons.map((why) => ({ label: why, value: '' })),
       { label: 'Compliance engine capacity', sub: ruleName(f.quote?.bindingRule) || undefined, value: !f.quote ? 'Not asked' : f.quote.capacity != null ? fmtUsd(f.quote.capacity) || '$0' : 'No rule caps it' },
       { label: 'Headroom under a target maximum', sub: f.headroom?.basis, value: f.headroom ? fmtUsd(f.headroom.cap) || '$0' : 'No maximum typed' },
-      ...ATTEST.map((a) => ({ label: a.label, value: f.attest[a.key] || 'Not taken', bind: f.plan ? attestBind.plan(f.plan, a.key) : undefined })),
+      ...ATTEST.map((a) => ({ label: a.label, value: f.attest[a.key] || 'Not taken', bind: f.plan || f.prior ? attestBind.plan((f.plan || f.prior)!, a.key) : undefined })),
     ],
   });
   const tile = (key: Standing | 'all', label: string, n: number) => (
@@ -511,6 +545,8 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
                       {open && rs.map((r) => {
                         const f = factOf(r.fund.id);
                         const st = f.result.standing;
+                        // The live plan, else the withdrawn one the sleeve can stage again.
+                        const shownPlan = f.plan || f.prior;
                         const takes = st !== 'out' && r.profile.targeted && (r.ratio > 0 || f.committed || !!f.holding);
                         return (
                           <tr key={r.fund.id} className={`sub x-st-${st}${selectedId === r.fund.id ? ' sel' : ''}`} onClick={() => setSleeveParam(r.fund.id)}>
@@ -526,7 +562,7 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
                               <Derived name={`${r.fund.name} standing`} how={() => standingHow(f)}><span className={`da-st ${STANDING[st].tone}`}>{STANDING[st].label}</span></Derived>
                               {f.result.reasons[0] ? <small>{f.result.reasons[0]}</small>
                                 : f.result.awaiting.length > 0 ? <small className="fs-warn">Awaiting {f.result.awaiting.length} attestation{f.result.awaiting.length === 1 ? '' : 's'}</small> : null}
-                              {f.plan && <small>Plan <Bound {...planBind.status(f.plan)} value={f.plan.status || PLAN.draft}>{PLAN_LABEL[f.plan.status || PLAN.draft] || f.plan.status}</Bound></small>}
+                              {shownPlan && <small>Plan <Bound {...planBind.status(shownPlan)} value={shownPlan.status || PLAN.draft}>{PLAN_LABEL[shownPlan.status || PLAN.draft] || shownPlan.status}</Bound></small>}
                             </td>
                             <td className="num"><Derived name={`${r.fund.name} annual pace`} how={() => paceHow(r)}>{m2(r.profile.annual)}</Derived><small>{r.profile.annual > 0 ? `${Math.round((r.total / r.profile.annual) * 100)}% used` : ''}</small></td>
                             <td className="num"><Derived name={`${r.fund.name} sharing ratio`} how={() => ratioHow(r)}><b>{fmtPct(r.ratio * 100) || '0%'}</b></Derived></td>
@@ -597,7 +633,7 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
                 onExclude={() => toggleExclude(selectedRow.fund.id)}
                 onAttest={(key, value) => void saveAttest(selectedRow.fund, key, value)}
                 onCheck={() => void check(selectedRow)}
-                planActions={planActions(factOf(selectedRow.fund.id), selectedRow.total)}
+                planActions={planActions(factOf(selectedRow.fund.id), selectedRow)}
                 standingHow={() => standingHow(factOf(selectedRow.fund.id))}
                 paceHow={() => paceHow(selectedRow)}
                 ratioHow={() => ratioHow(selectedRow)}
@@ -677,7 +713,9 @@ function SleevePanel({ row, facts: f, client, deal, allocation, paceTotal, fundR
           <Derived name={`${row.fund.name} standing`} how={standingHow}><span className={`da-st ${STANDING[st].tone}`}>{STANDING[st].label}</span></Derived>
           {f.plan
             ? <Bound {...planBind.status(f.plan)} value={f.plan.status || PLAN.draft}><span className={`da-st ${isTradePlan(f.plan.status) ? 'ok' : f.plan.status === PLAN.approved ? 'pend' : 'near'}`}>{PLAN_LABEL[f.plan.status || PLAN.draft] || f.plan.status}</span></Bound>
-            : <span className="da-note">No funding plan yet</span>}
+            : f.prior
+              ? <span className="da-note">Plan <Bound {...planBind.status(f.prior)} value={f.prior.status || PLAN.draft}>{(PLAN_LABEL[f.prior.status || PLAN.draft] || f.prior.status || '').toLowerCase()}</Bound>{f.prior.amount != null && <> at <BoundIf bind={planBind.amount(f.prior)} value={fmtUsd(f.prior.amount)}>{fmtUsd(f.prior.amount) || '$0'}</BoundIf></>}. Stage again to resubmit it.</span>
+              : <span className="da-note">No funding plan yet</span>}
           {f.plan?.amount != null && <span className="da-note"><BoundIf bind={planBind.amount(f.plan)} value={fmtUsd(f.plan.amount)}>{fmtUsd(f.plan.amount) || '$0'}</BoundIf> staged{f.plan.direction ? ` · ${f.plan.direction}` : ''}</span>}
         </div>
         {f.result.reasons.length > 0 && <p className="da-note">{f.result.reasons.join(' · ')}</p>}
@@ -745,7 +783,9 @@ function SleevePanel({ row, facts: f, client, deal, allocation, paceTotal, fundR
         <h4>Attestations</h4>
         {!asked ? <p className="da-note">Out of mandate: the sleeve is not asked to attest for this deal.</p> : (
           <>
-            <p className="da-note">Each saves at once on the sleeve&apos;s funding plan; a draft plan is made if it has none. The plan cannot be approved until all three clear.</p>
+            <p className="da-note">{f.prior
+              ? 'These are the withdrawn plan’s answers. They carry onto the new plan when the sleeve is staged again; changing one stages it again at once. The plan cannot be approved until all three clear.'
+              : 'Each saves at once on the sleeve’s funding plan; a draft plan is made if it has none. The plan cannot be approved until all three clear.'}</p>
             <table className="x-attest">
               <tbody>
                 {ATTEST.map((a) => {
@@ -753,7 +793,7 @@ function SleevePanel({ row, facts: f, client, deal, allocation, paceTotal, fundR
                   return (
                     <tr key={a.key}>
                       <td>{a.label}<small className={state === 'fail' ? 'fs-warn' : undefined}>{ATTEST_WORDS[state]}</small></td>
-                      <td><AttestSelect k={a.key} value={f.attest[a.key]} bind={f.plan ? attestBind.plan(f.plan, a.key) : null} editable={editable && !busy} label={`${row.fund.name}, ${deal.name}`} onChange={(v) => onAttest(a.key, v)} /></td>
+                      <td><AttestSelect k={a.key} value={f.attest[a.key]} bind={f.plan || f.prior ? attestBind.plan((f.plan || f.prior)!, a.key) : null} editable={editable && !busy} label={`${row.fund.name}, ${deal.name}`} onChange={(v) => onAttest(a.key, v)} /></td>
                     </tr>
                   );
                 })}

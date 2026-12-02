@@ -69,6 +69,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Commitment Pipeline',
   },
   {
+    // The open deal's sleeves: a withdrawn plan (previousPlan) and whether Stage again can resubmit it.
+    name: 'ocio pipeline withdrawn plan',
+    question: 'On Project Lantern in the commitment pipeline, has any sleeve withdrawn its funding plan, and can it be staged again?',
+    recordName: 'Project Lantern',
+    expectSurface: true,
+    surfaceName: 'Commitment Pipeline',
+  },
+  {
     name: 'report',
     question: 'Does the report to investors for Halyard Senior Credit Fund II tie out, and what are its headline figures?',
     recordName: 'Halyard Senior Credit Fund II',

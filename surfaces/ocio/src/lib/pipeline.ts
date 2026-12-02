@@ -101,5 +101,10 @@ export interface OpenDealSummary {
     capacityBasis: string | null;
     allocation: number;
     plan: string | null;
+    /**
+     * With no live plan, the sleeve's last plan for the deal (withdrawn or cancelled), what it was
+     * staged at, and whether Stage again can resubmit it now. Null when there is a live plan or none.
+     */
+    previousPlan: { status: string | null; staged: string | null; canStageAgain: boolean } | null;
   }>;
 }
