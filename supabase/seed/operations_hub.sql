@@ -342,7 +342,7 @@ BEGIN
     ) AS p(code, ref, kind, amount, d, cutoff, status, status_at, beneficiary, failure)
     CROSS JOIN LATERAL (VALUES
         ('PAYMENT_REFERENCE', p.ref), ('PAYMENT_KIND', p.kind), ('PAYMENT_AMOUNT', p.amount), ('PAYMENT_CURRENCY', 'USD'),
-        ('PAYMENT_VALUE_DATE', p.d), ('PAYMENT_CUTOFF', p.cutoff), ('PAYMENT_STATUS', p.status), ('PAYMENT_STATUS_AT', p.status_at),
+        ('PAYMENT_VALUE_DATE', p.d), ('PAYMENT_CUTOFF', p.cutoff), ('PAYMENT_BANK_STATUS', p.status), ('PAYMENT_STATUS_AT', p.status_at),
         ('PAYMENT_BENEFICIARY', p.beneficiary), ('PAYMENT_FAILURE_REASON', p.failure)
     ) AS a(attr, val)
     WHERE a.val <> '';

@@ -85,7 +85,7 @@ const CODES = [
   'BBCERT_PERIOD_END', 'BBCERT_DUE_DATE', 'BBCERT_SUBMITTED_DATE', 'BBCERT_STATUS', 'BBCERT_BORROWING_BASE', 'BBCERT_DRAWN', 'BBCERT_COLLATERAL_VALUE',
   'AFFIL_TYPE', 'AFFIL_ALLOWS_CONTRIBUTION', 'AFFIL_ALLOWS_DISTRIBUTION', 'AFFIL_ALLOWS_RETURN_OF_CAPITAL',
   'XFER_KIND', 'XFER_AMOUNT', 'XFER_VALUE_DATE', 'XFER_STATUS', 'XFER_REASON',
-  'PAYMENT_REFERENCE', 'PAYMENT_KIND', 'PAYMENT_AMOUNT', 'PAYMENT_CURRENCY', 'PAYMENT_VALUE_DATE', 'PAYMENT_CUTOFF', 'PAYMENT_STATUS',
+  'PAYMENT_REFERENCE', 'PAYMENT_KIND', 'PAYMENT_AMOUNT', 'PAYMENT_CURRENCY', 'PAYMENT_VALUE_DATE', 'PAYMENT_CUTOFF', 'PAYMENT_BANK_STATUS',
   'PAYMENT_STATUS_AT', 'PAYMENT_BENEFICIARY', 'PAYMENT_FAILURE_REASON',
 ] as const;
 
@@ -390,7 +390,7 @@ export async function loadOperationsBook(
     return {
       id, name: name(id, 'Payment'), accountId: accountOfPayment.get(id) ?? '', reference: f.t(id, 'PAYMENT_REFERENCE'), kind: f.t(id, 'PAYMENT_KIND') || 'OTHER',
       amount: f.n(id, 'PAYMENT_AMOUNT') ?? 0, currency: f.t(id, 'PAYMENT_CURRENCY') || 'USD', date: f.t(id, 'PAYMENT_VALUE_DATE'),
-      cutoff: f.t(id, 'PAYMENT_CUTOFF'), status: f.t(id, 'PAYMENT_STATUS') || 'INSTRUCTED', statusAt: f.t(id, 'PAYMENT_STATUS_AT'),
+      cutoff: f.t(id, 'PAYMENT_CUTOFF'), status: f.t(id, 'PAYMENT_BANK_STATUS') || 'INSTRUCTED', statusAt: f.t(id, 'PAYMENT_STATUS_AT'),
       beneficiary: f.t(id, 'PAYMENT_BENEFICIARY'), failure: f.t(id, 'PAYMENT_FAILURE_REASON'),
       source: source ? { kind: source.kind, id: source.id, name: name(source.id, '') } : null,
     };

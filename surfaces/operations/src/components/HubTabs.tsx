@@ -333,12 +333,12 @@ export function PaymentsTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
     ) },
     { id: 'kind', header: 'Kind', minWidth: 130, value: (r) => label(r.payment.kind), cell: (r) => <BoundOr target={PB(r, 'PAYMENT_KIND', 'Kind')} value={r.payment.kind} shown={label(r.payment.kind)} /> },
     { id: 'amount', header: 'Amount', kind: 'number', value: (r) => r.payment.amount, cell: (r) => <Money target={PB(r, 'PAYMENT_AMOUNT', 'Amount')} value={r.payment.amount} /> },
-    { id: 'status', header: 'Status', value: (r) => label(r.payment.status), cell: (r) => <Status code={r.payment.status} target={PB(r, 'PAYMENT_STATUS', 'Status')} /> },
+    { id: 'status', header: 'Status', value: (r) => label(r.payment.status), cell: (r) => <Status code={r.payment.status} target={PB(r, 'PAYMENT_BANK_STATUS', 'Status')} /> },
     { id: 'cutoff', header: 'Cut-off', minWidth: 90, value: (r) => r.payment.cutoff, cell: (r) => <BoundOr target={PB(r, 'PAYMENT_CUTOFF', 'Cut-off')} value={r.payment.cutoff} shown={r.payment.cutoff} /> },
     { id: 'for', header: 'Pays for', minWidth: 180, flex: 1.2, value: (r) => r.payment.source?.name ?? '', cell: (r) => (r.payment.source ? <a className="x-rec" href={host.href(recordHref(SOURCE_DOMAIN[r.payment.source.kind] ?? 'PAYMENT', r.payment.source.id))}>{r.payment.source.name}</a> : <Nil why="Not linked" />) },
     { id: 'issue', header: 'Issue', value: (r) => r.issue, minWidth: 200, cell: (r) => (r.issue
       ? <Derived name={`Issue with ${r.payment.name}`} className="x-dn" how={() => ({ title: r.payment.name, value: r.issue!, formula: 'From the payment’s status, value date and cut-off at the As Of date, and whether it is linked to what it pays for.', rows: [
-        { label: 'Status', value: label(r.payment.status), bind: PB(r, 'PAYMENT_STATUS', 'Status') }, { label: 'Value date', value: fmtDay(r.payment.date), bind: PB(r, 'PAYMENT_VALUE_DATE', 'Value Date') },
+        { label: 'Status', value: label(r.payment.status), bind: PB(r, 'PAYMENT_BANK_STATUS', 'Status') }, { label: 'Value date', value: fmtDay(r.payment.date), bind: PB(r, 'PAYMENT_VALUE_DATE', 'Value Date') },
         ...(r.payment.failure ? [{ label: 'Failure reason', value: r.payment.failure, bind: PB(r, 'PAYMENT_FAILURE_REASON', 'Failure Reason') }] : [])] })}>{r.issue}</Derived>
       : <Nil why="No issue" />) },
   ];

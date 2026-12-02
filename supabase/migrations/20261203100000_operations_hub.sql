@@ -88,7 +88,7 @@ INSERT INTO metadata_register.reference_lists (list_code, list_name, domain_code
     ('FUND_TRANSFER_KIND', 'Transfer Kind', 'FUND_TRANSFER', 'Contribution, distribution or return of capital'),
     ('FUND_TRANSFER_STATUS', 'Transfer Status', 'FUND_TRANSFER', 'Proposed, instructed, settled or cancelled'),
     ('PAYMENT_KIND', 'Payment Kind', 'PAYMENT', 'What the payment is for'),
-    ('PAYMENT_STATUS', 'Payment Status', 'PAYMENT', 'Where the payment stands at the bank')
+    ('PAYMENT_BANK_STATUS', 'Payment Bank Status', 'PAYMENT', 'Where the payment stands at the bank')
 ON CONFLICT (list_code) DO NOTHING;
 
 INSERT INTO metadata_register.reference_list_values (list_id, value_code, value_label, display_order, synonyms)
@@ -134,12 +134,12 @@ JOIN (VALUES
     ('PAYMENT_KIND', 'DISTRIBUTION', 'Distribution to investors', 7),
     ('PAYMENT_KIND', 'TRANSFER', 'Transfer between affiliated funds', 8),
     ('PAYMENT_KIND', 'OTHER', 'Other', 9),
-    ('PAYMENT_STATUS', 'INSTRUCTED', 'Instructed', 1),
-    ('PAYMENT_STATUS', 'SENT', 'Sent', 2),
-    ('PAYMENT_STATUS', 'SETTLED', 'Settled', 3),
-    ('PAYMENT_STATUS', 'FAILED', 'Failed', 4),
-    ('PAYMENT_STATUS', 'RETURNED', 'Returned', 5),
-    ('PAYMENT_STATUS', 'CANCELLED', 'Cancelled', 6)
+    ('PAYMENT_BANK_STATUS', 'INSTRUCTED', 'Instructed', 1),
+    ('PAYMENT_BANK_STATUS', 'SENT', 'Sent', 2),
+    ('PAYMENT_BANK_STATUS', 'SETTLED', 'Settled', 3),
+    ('PAYMENT_BANK_STATUS', 'FAILED', 'Failed', 4),
+    ('PAYMENT_BANK_STATUS', 'RETURNED', 'Returned', 5),
+    ('PAYMENT_BANK_STATUS', 'CANCELLED', 'Cancelled', 6)
 ) AS v(list_code, code, label, ord) ON v.list_code = rl.list_code
 ON CONFLICT (list_id, value_code) DO NOTHING;
 
@@ -251,7 +251,7 @@ FROM (VALUES
     ('PAYMENT_CURRENCY', 'Currency', 'STRING', 'Currency of the payment.', 'PAYMENT', NULL, 'Payment', 4, FALSE, 'NONE'),
     ('PAYMENT_VALUE_DATE', 'Value Date', 'DATE', 'Date the payment is to settle.', 'PAYMENT', NULL, 'Payment', 5, FALSE, 'NONE'),
     ('PAYMENT_CUTOFF', 'Cut-off', 'STRING', 'Time the bank must have the instruction by on the value date, such as 14:00 ET.', 'PAYMENT', NULL, 'Payment', 6, FALSE, 'NONE'),
-    ('PAYMENT_STATUS', 'Status', 'REFERENCE_LIST', 'Where the payment stands at the bank.', 'PAYMENT', 'PAYMENT_STATUS', 'Payment', 7, FALSE, 'NONE'),
+    ('PAYMENT_BANK_STATUS', 'Status', 'REFERENCE_LIST', 'Where the payment stands at the bank.', 'PAYMENT', 'PAYMENT_BANK_STATUS', 'Payment', 7, FALSE, 'NONE'),
     ('PAYMENT_STATUS_AT', 'Status Time', 'STRING', 'When the bank last reported the status.', 'PAYMENT', NULL, 'Payment', 8, FALSE, 'NONE'),
     ('PAYMENT_BENEFICIARY', 'Beneficiary', 'STRING', 'Who is paid.', 'PAYMENT', NULL, 'Payment', 9, FALSE, 'NONE'),
     ('PAYMENT_FAILURE_REASON', 'Failure Reason', 'STRING', 'Why a failed or returned payment did not settle.', 'PAYMENT', NULL, 'Payment', 10, FALSE, 'NONE')
@@ -266,7 +266,9 @@ SET attribute_name = EXCLUDED.attribute_name,
     display_group = EXCLUDED.display_group,
     is_time_varying = EXCLUDED.is_time_varying,
     time_dimension = EXCLUDED.time_dimension,
-    aggregation_type = EXCLUDED.aggregation_type;
+    aggregation_type = EXCLUDED.aggregation_type
+-- A field of the same code on another record type is someone else's: never move it.
+WHERE metadata_register.attribute_register.domain_code IS NOT DISTINCT FROM EXCLUDED.domain_code;
 
 -- The stored borrowing base is now the lender's figure. Ours is worked out from the facility's rules.
 UPDATE metadata_register.attribute_register
@@ -323,7 +325,7 @@ WHERE a.attribute_code IN (
     'AFFIL_TYPE', 'AFFIL_ALLOWS_CONTRIBUTION', 'AFFIL_ALLOWS_DISTRIBUTION', 'AFFIL_ALLOWS_RETURN_OF_CAPITAL',
     'XFER_KIND', 'XFER_AMOUNT', 'XFER_VALUE_DATE', 'XFER_STATUS', 'XFER_REASON',
     'PAYMENT_REFERENCE', 'PAYMENT_KIND', 'PAYMENT_AMOUNT', 'PAYMENT_CURRENCY', 'PAYMENT_VALUE_DATE', 'PAYMENT_CUTOFF',
-    'PAYMENT_STATUS', 'PAYMENT_STATUS_AT', 'PAYMENT_BENEFICIARY', 'PAYMENT_FAILURE_REASON'
+    'PAYMENT_BANK_STATUS', 'PAYMENT_STATUS_AT', 'PAYMENT_BENEFICIARY', 'PAYMENT_FAILURE_REASON'
 )
 ON CONFLICT (template_id, attribute_id) DO NOTHING;
 
