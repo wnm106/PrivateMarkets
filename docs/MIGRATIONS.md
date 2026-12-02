@@ -76,6 +76,10 @@ The seed created the rule `CLO_DIVERSITY` and enrolled the five CLO funds alread
 
 The hosted history still holds migrations from `20261124140000` to `20261129130000` that are not in this repository, apart from `20261128050000`.
 
+## Applied on 2026-12-02
+
+`20261202140000_real_estate_credit` was applied through the Management API, in one transaction with `supabase/seed/re_credit_deals.sql`, after a dry run of both in a rolled-back transaction, and recorded in `supabase_migrations.schema_migrations` with its SQL. It adds the real estate credit record types (property, property period, lease, milestone, covenant, reserve), their attributes and links, and the seven deal tabs shown only for Real Estate Credit deals. The seed added five sample deals to the client that holds the pipeline samples (135 records, 1,191 values, 136 links). The tabs need the web app built from the same change.
+
 ## Applied on 2026-11-28
 
 `20261128050000_dq_blank_shortcut_again` was applied through `db query --linked` after a dry run in a transaction that was rolled back, and recorded in `supabase_migrations.schema_migrations` with its SQL. `migration repair` could not record it, because the file was on a branch the linked checkout did not have. Before it ran, two hosted functions still treated a rule written "ATTRIBUTE IS NULL OR ..." as passing a blank: `public.data_quality_dashboard` and `public.load_batch_quality`. Both now ask `data_quality.rule_passes_when_blank`, and signed-in users can still run them. `npm run perf -- --apply` showed no case changing by more than 0.1% of its baseline.
