@@ -26,6 +26,7 @@ import { fundSurfaceResolvers } from './fund-surface';
 import { investorSurfaceResolvers } from './investor-surface';
 import { fundRecResolvers } from './fund-rec';
 import { cloResolvers } from './clo';
+import { operationsResolvers } from './operations';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
@@ -89,6 +90,7 @@ export const resolvers = {
     ...investorSurfaceResolvers.Query,
     ...fundRecResolvers.Query,
     ...cloResolvers.Query,
+    ...operationsResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
     ...feedResolvers.Query,

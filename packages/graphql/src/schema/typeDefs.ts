@@ -4546,6 +4546,8 @@ type Query {
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
   """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
+  operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""

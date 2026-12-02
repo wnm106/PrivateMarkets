@@ -53,6 +53,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Client Management',
   },
   {
+    // A credit facility opens on no surface of its own: read_surface lists the Operations hub under alsoOn.
+    name: 'operations facility',
+    question: 'How much headroom is left in the borrowing base on the Funding I senior secured revolver, and is any concentration limit breached?',
+    recordName: 'Funding I senior secured revolver',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     name: 'ocio pipeline',
     question: 'For Project Lantern in the commitment pipeline, how much of our hold is staged and does it need attention?',
     recordName: 'Project Lantern',

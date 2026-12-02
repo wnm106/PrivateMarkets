@@ -10,6 +10,7 @@ import { manifest as fundIndex } from '@surfaces/fund-index/src/manifest';
 import { manifest as investors } from '@surfaces/investors/src/manifest';
 import { manifest as ocio } from '@surfaces/ocio/src/manifest';
 import { pipelineManifest as ocioPipeline } from '@surfaces/ocio/src/pipeline-manifest';
+import { manifest as operations } from '@surfaces/operations/src/manifest';
 import { manifest as performance } from '@surfaces/performance/src/manifest';
 
-export const SURFACE_MANIFESTS = { clo, dealPipeline, fundIndex, investors, ocio, ocioPipeline, performance } as const satisfies Record<string, SurfaceManifest>;
+export const SURFACE_MANIFESTS = { clo, dealPipeline, fundIndex, investors, ocio, ocioPipeline, operations, performance } as const satisfies Record<string, SurfaceManifest>;
