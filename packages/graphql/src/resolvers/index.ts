@@ -171,6 +171,7 @@ export const resolvers = {
     ...templateInheritanceResolvers.Entity,
   },
   Template: statementTemplateResolvers.Template,
+  Workflow: workflowResolvers.Workflow,
   DataConnection: dataConnectionResolvers.DataConnection,
   NarrativeRun: reportingResolvers.NarrativeRun,
   ComplianceRule: complianceResolvers.ComplianceRule,

@@ -115,6 +115,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const setChatOpen = useTemporalStore((state) => state.setChatOpen);
   const chatDraft = useTemporalStore((state) => state.chatDraft);
   const clearChatDraft = useTemporalStore((state) => state.clearChatDraft);
+  const noteChangeConfirmed = useTemporalStore((state) => state.noteChangeConfirmed);
   const inspect = useDetailDrawer();
   const inspectOpen = inspect.view != null;
   const asOfDate = useTemporalStore((state) => state.asOfDate);
@@ -728,6 +729,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     try {
       const result = await confirmHeldAction(held.token, conversationId);
       setHeldStates((prev) => ({ ...prev, [held.id]: { status: result.ok ? 'done' : 'failed', text: result.text } }));
+      if (result.ok) noteChangeConfirmed();
     } catch (error) {
       setHeldStates((prev) => ({ ...prev, [held.id]: { status: 'failed', text: error instanceof Error ? error.message : 'The change could not be run.' } }));
     }

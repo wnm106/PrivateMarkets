@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { LIST_VALUE_TOOL, setPath, unanswered, unmetListValues, type Confidence, type ItemDecision, type ProposalAction, type ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
+import { LIST_VALUE_TOOL, SHARED_ID_PROBLEM, hasSharedIds, setPath, unanswered, unmetListValues, withListIds, type Confidence, type ItemDecision, type ProposalAction, type ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import { ChangeSettings, readArg } from '@/components/workflows/ChangeSettings';
 import { ReviewAssignment } from '@/components/workflows/ReviewerPicker';
 import { BorrowerViews, FinSection, useCovenantData, useFinData } from '@/components/workflows/review-sections/FinSections';
@@ -102,9 +102,11 @@ interface Props {
 }
 
 export function ReviewPanel({ review, canManage = false, onDecided, onProgress }: Props) {
-  const items = useMemo<ProposalItem[]>(() => review.proposal?.items || [], [review.proposal]);
+  const items = useMemo<ProposalItem[]>(() => withListIds<ProposalItem>(review.proposal?.items || []), [review.proposal]);
   const open = review.status === 'OPEN';
-  const canDecide = open && review.canReview;
+  /** An open review whose changes share ids can only be rejected: a choice on one would be a choice on all. */
+  const shared = open && hasSharedIds(review.proposal?.items || []);
+  const canDecide = open && review.canReview && !shared;
 
   const [choices, setChoices] = useState<Record<string, Choice>>(() => {
     const recorded: Record<string, Choice> = {};
@@ -602,6 +604,22 @@ export function ReviewPanel({ review, canManage = false, onDecided, onProgress }
       </header>
 
       {canDecide && callToAction()}
+
+      {shared && (
+        <div role="alert" style={{ padding: '12px 16px', borderBottom: '1px solid var(--line)', background: '#fff7ed', borderLeft: '4px solid #c2410c', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 240, fontSize: 13 }}>
+            {SHARED_ID_PROBLEM}
+            {errors.map((message) => (
+              <div key={message} style={{ color: 'var(--red)', marginTop: 4 }}>{message}</div>
+            ))}
+          </div>
+          {review.canReview && (
+            <button type="button" className="btn btn-sm" disabled={saving} onClick={() => window.confirm('Reject every proposed change? Nothing will be changed and the run takes its rejected path.') && submit('REJECTED')}>
+              Reject everything
+            </button>
+          )}
+        </div>
+      )}
 
       {review.summary && <AgentSummary text={review.summary} />}
 

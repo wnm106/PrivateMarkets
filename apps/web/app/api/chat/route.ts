@@ -195,6 +195,9 @@ const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. 
  */
 const WHERE_ANSWERS_COME_FROM = `\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
 
+/** Work a workflow is already doing is answered from, and not started again. */
+const WORK_UNDER_WAY = `\n\n## Work already under way\nWorkflows do work in the background and wait on people for reviews, forms and screens. When the user asks what is waiting, running, failed or recently found, or asks for work a workflow might do, call list_work_in_flight before you answer, and get_workflow_run for what one run proposes or found. Answer from that work first and link each item to its href. A run covers only its own records, dates and question: check them before you say it answers the request, and say what it leaves out. Offer to start a workflow only when no run under way or recently finished covers the request. The home screen data lists only what is waiting on the user and may be narrowed to their records.`;
+
 /**
  * Explaining the app. The training guide is the same text the Guide panel shows the
  * person (packages/graphql/src/lib/app-guide.ts), so the assistant and the page never
@@ -494,6 +497,7 @@ export async function POST(request: NextRequest) {
         console.error('[Chat API] Could not load assistant connections:', error);
       }
     }
+    if (tools.some((tool) => tool.name === 'list_work_in_flight')) systemInstruction += WORK_UNDER_WAY;
     if (tools.some((tool) => toolRegistry.effectOf(tool.name) === 'write')) {
       systemInstruction += PROPOSING_CHANGES;
     }

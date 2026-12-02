@@ -201,7 +201,7 @@ describe('the briefing line', () => {
 
   it('says what the agents did and are doing', () => {
     assert.equal(agentLine(null), 'Checking what your agents are doing…');
-    assert.equal(agentLine({ running: 0, waiting: 0, finished: [] }), 'Your agents are idle. Hand them a task below and they will bring back what they find.');
+    assert.equal(agentLine({ running: 0, waiting: 0, finished: [] }), 'Your agents are idle. Ask below to find or start work.');
     assert.equal(
       agentLine({ running: 1, waiting: 4, finished: [{ outcome: 'done' }, { outcome: 'done' }, { outcome: 'failed' }] }),
       'In the last day your agents finished 2 runs and 1 stopped with an error. 1 run is in progress and 4 runs are paused for a review.',

@@ -99,6 +99,17 @@ describe('the run page', () => {
     assert.match(theirs.detail || '', /someone else has to review it/);
   });
 
+  it('says a review whose changes share an id cannot be approved', () => {
+    const step = reviewNextStep(review({ proposal: { items: [item('c1', false), item('c1', false)] } as never }));
+    assert.equal(step.headline, 'This review cannot be approved.');
+    assert.match(step.detail || '', /share an id/);
+    // The run's checklist says it too, in place of "Decide 2 proposed changes".
+    const graph = { nodes: [{ id: 'start', type: 'start', label: 'Start', config: {} }, { id: 'review', type: 'review', label: 'Review', config: {} }], edges: [{ id: 'e1', from: 'start', to: 'review' }] } as never;
+    const records = checkRecords({ reviews: [review({ proposal: { items: [item('c1', false), item('c1', false)] } as never })] as never });
+    const list = runChecklist({ graph, status: 'WAITING', currentNode: 'review', steps: [], records });
+    assert.match(list.items[0].detail, /cannot be approved/);
+  });
+
   it('says what the run is waiting for', () => {
     assert.equal(runNextStep(run()).headline, 'Your review is needed: Review proposed values.');
     assert.equal(runNextStep(run({ reviews: [review({ canReview: false })] })).tone, 'wait');

@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-01T17:18:51.914Z",
+  "recordedAt": "2026-12-01T21:49:01.627Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
@@ -83,8 +83,8 @@
   },
   "dataSize": {
     "records": 4797,
-    "values": 65896,
-    "links": 6503
+    "values": 65940,
+    "links": 6547
   },
   "cases": {
     "readable_entity_ids": {
@@ -187,7 +187,7 @@
       "blocks": 322,
       "temp": 0,
       "rows": 1,
-      "ms": 37
+      "ms": 35
     }
   }
 }
