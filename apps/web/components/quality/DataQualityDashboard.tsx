@@ -16,8 +16,8 @@ import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-re
 import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
 import { DqReviewerPanel } from './DqReviewerPanel';
-import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
-import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
+import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
+import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -41,6 +41,8 @@ type RowScope = 'exceptions' | 'suggested' | 'all';
 
 const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
+/** How often the page rereads its figures in the background while it is in view. */
+const BACKGROUND_REFRESH_MS = 120_000;
 /** How the reviewer's counts are worked out, for the header's waiting count. */
 const reviewerCounts = reviewerFigures(resolveEntityRefs);
 
@@ -644,6 +646,11 @@ export function DataQualityDashboard({
   const refreshPump = useRef(false);
   const refreshApplied = useRef('');
   const refreshAlive = useRef(true);
+  /** The refresh token the background refresh asked for. That load swaps the figures in place, with no loading state. */
+  const quietToken = useRef(-1);
+  /** The figures on screen: what was asked for, leaving out the refresh token, and when it was read. */
+  const shownAsk = useRef('');
+  const shownAt = useRef(0);
 
   useEffect(() => {
     refreshAlive.current = true;
@@ -652,9 +659,36 @@ export function DataQualityDashboard({
     };
   }, []);
 
+  // Values saved elsewhere (a record page, a sources panel, the assistant) do not tell this page.
+  // Reread the figures every two minutes while the page is in view, and on coming back to it.
   useEffect(() => {
-    setLoading(true);
-    setError(null);
+    const refresh = (olderThan: number) => {
+      if (document.visibilityState !== 'visible' || refreshPump.current || !shownAt.current) return;
+      if (Date.now() - shownAt.current < olderThan) return;
+      setRefreshToken((token) => {
+        quietToken.current = token + 1;
+        return token + 1;
+      });
+    };
+    const timer = window.setInterval(() => refresh(BACKGROUND_REFRESH_MS), 15_000);
+    const onReturn = () => refresh(15_000);
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, []);
+
+  useEffect(() => {
+    const askOf = (job: typeof refreshJob.current) => JSON.stringify({ ...job, refreshToken: 0 });
+    const job = refreshJob.current;
+    const quietNow = job.refreshToken === quietToken.current && askOf(job) === shownAsk.current;
+    if (!quietNow) {
+      setLoading(true);
+      setError(null);
+    }
 
     const pump = () => {
       if (refreshPump.current || !refreshAlive.current) return;
@@ -665,6 +699,31 @@ export function DataQualityDashboard({
             const job = refreshJob.current;
             const key = JSON.stringify(job);
             const dashboardQuery = job.entitiesNeeded ? DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY : DATA_QUALITY_DASHBOARD_QUERY;
+            const ask = {
+              domainCode: job.domainCode || null,
+              knowledgeDate: job.knownAt,
+              entityId: job.entityId || null,
+              mine: job.mine,
+            };
+            // A background refresh of the figures already shown: read the full period in one
+            // call and swap it in, so nothing blanks or flickers. A failure keeps what is shown.
+            if (job.refreshToken === quietToken.current && askOf(job) === shownAsk.current) {
+              const [quiet, quietStale] = await Promise.all([
+                graphqlQuery<{ dataQualityDashboard: Dashboard }>(dashboardQuery, { ...ask, fromDate: job.fromDate, toDate: job.toDate }, 'network-only'),
+                graphqlQuery<{ staleAttributes: StaleReport }>(STALE_ATTRIBUTES_QUERY, { ...ask, olderThanDays: job.staleDays, asOfDate: job.toDate }, 'network-only'),
+              ]);
+              if (!refreshAlive.current) return;
+              if (JSON.stringify(refreshJob.current) !== key) continue;
+              if (quiet.aborted || quietStale.aborted) continue;
+              if (quiet.data?.dataQualityDashboard && !quiet.error) {
+                setDashboard(quiet.data.dataQualityDashboard);
+                setKnownDomains(quiet.data.dataQualityDashboard.domains || []);
+              }
+              if (quietStale.data?.staleAttributes && !quietStale.error) setStaleReport(quietStale.data.staleAttributes);
+              shownAt.current = Date.now();
+              refreshApplied.current = key;
+              return;
+            }
             setLoading(true);
             setComparing(false);
             const [dashboardResult, staleResult] = await Promise.all([
@@ -700,6 +759,7 @@ export function DataQualityDashboard({
               setError(qualityError(dashboardResult.error?.message, 'Could not load the data quality dashboard.'));
               setDashboard(null);
               setLoading(false);
+              shownAsk.current = '';
               refreshApplied.current = key;
               return;
             }
@@ -715,6 +775,8 @@ export function DataQualityDashboard({
             }
             setLoading(false);
             if (job.fromDate === job.toDate) {
+              shownAsk.current = askOf(job);
+              shownAt.current = Date.now();
               refreshApplied.current = key;
               if (JSON.stringify(refreshJob.current) !== key) continue;
               return;
@@ -742,6 +804,8 @@ export function DataQualityDashboard({
               setKnownDomains(compared.data.dataQualityDashboard.domains || []);
             }
             setComparing(false);
+            shownAsk.current = askOf(job);
+            shownAt.current = Date.now();
             refreshApplied.current = key;
             if (JSON.stringify(refreshJob.current) !== key) continue;
             return;
@@ -3284,7 +3348,6 @@ function AvailabilityDetail({ figures, attributeCode, attributeName, domainCode,
   if (!detail) return <div className="dq-detail"><div className="dq-empty">Loading entities…</div></div>;
   return (
     <div className="dq-detail">
-      <GroupDecisions items={suggestions.byAttribute.get(attributeCode.toUpperCase()) ?? []} />
       {detail.missingEntities.length === 0 ? (
         <div className="dq-empty">Every entity that requires this attribute has a value.</div>
       ) : (
@@ -3332,9 +3395,31 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
   const needle = query.trim().toLowerCase();
   const matching = needle ? rows.filter((entity) => entity.entityName.toLowerCase().includes(needle)) : rows;
   const { index: suggestions } = useSuggestions();
-  const hasFix = (entity: EntityRef) => fixesFor(suggestions, entity.id, attributeCode).length > 0;
-  // Records with a reviewer suggestion come first, so they are decided where they are listed.
-  const shown = [...matching].sort((a, b) => Number(hasFix(b)) - Number(hasFix(a))).slice(0, limit);
+  // Records with a reviewer suggestion come first, under the kind of change it
+  // proposes, so a kind can be selected and approved at once.
+  const byId = new Map(matching.map((entity) => [entity.id, entity]));
+  const types = suggestionTypes(matching.flatMap((entity) => fixesFor(suggestions, entity.id, attributeCode)));
+  const plain = matching.filter((entity) => fixesFor(suggestions, entity.id, attributeCode).length === 0);
+  let budget = limit;
+  const sections = types.map((type) => {
+    const records = [...new Set(type.items.map((item) => item.entityId))].map((id) => (id ? byId.get(id) : undefined)).filter((entity): entity is EntityRef => Boolean(entity));
+    const rowsShown = records.slice(0, Math.max(0, budget));
+    budget -= rowsShown.length;
+    return { type, records, rowsShown };
+  });
+  const plainShown = plain.slice(0, Math.max(0, budget));
+  const listed = sections.reduce((sum, section) => sum + section.records.length, 0) + plain.length;
+  const shownCount = sections.reduce((sum, section) => sum + section.rowsShown.length, 0) + plainShown.length;
+  const selectMany = (ids: string[], on: boolean) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
   const selectedMatching = matching.filter((entity) => selected.has(entity.id));
   const allSelected = matching.length > 0 && selectedMatching.length === matching.length;
   const blankList = (title: string, records: EntityRef[], formula: string) => () => figures.listed(
@@ -3400,6 +3485,25 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
     onDone();
   };
 
+  const renderRow = (entity: EntityRef, items: readonly Suggestion[]) => (
+    <div className="dq-fix-row" key={entity.id}>
+      <input type="checkbox" checked={selected.has(entity.id)} onChange={() => toggleOne(entity.id)} aria-label={`Select ${entity.entityName}`} />
+      <span className="dq-fix-name">
+        <Link href={entityHref(entity.domainCode, entity.id)}>{entity.entityName}</Link>
+        <span className="dq-sub"><Value bind={valueBind(entity, attributeCode, attributeName, asOf)}>Required and blank</Value></span>
+      </span>
+      <ResolveForm
+        record={entity}
+        attributeCode={attributeCode}
+        attributeName={attributeName}
+        actualValue=""
+        asOf={asOf}
+        onDone={onDone}
+      />
+      <SuggestionLines items={items} />
+    </div>
+  );
+
   return (
     <>
       <div className="dq-bulk">
@@ -3433,33 +3537,37 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
         {bulkMessage && <span className="dq-sub">{bulkMessage}</span>}
       </div>
       {matching.length === 0 && <div className="dq-empty">No entities match that search.</div>}
-      {shown.length > 0 && (
+      {shownCount > 0 && (
         <div className="dq-fix-row dq-fix-head" aria-hidden="true">
           <span />
           <span>Entity</span>
           <span>{attributeName}</span>
         </div>
       )}
-      {shown.map((entity) => (
-        <div className="dq-fix-row" key={entity.id}>
-          <input type="checkbox" checked={selected.has(entity.id)} onChange={() => toggleOne(entity.id)} aria-label={`Select ${entity.entityName}`} />
-          <span className="dq-fix-name">
-            <Link href={entityHref(entity.domainCode, entity.id)}>{entity.entityName}</Link>
-            <span className="dq-sub"><Value bind={valueBind(entity, attributeCode, attributeName, asOf)}>Required and blank</Value></span>
-          </span>
-          <ResolveForm
-            record={entity}
-            attributeCode={attributeCode}
-            attributeName={attributeName}
-            actualValue=""
-            asOf={asOf}
-            onDone={onDone}
-          />
-          <SuggestionLines items={fixesFor(suggestions, entity.id, attributeCode)} />
+      {sections.map(({ type, records, rowsShown }) => rowsShown.length > 0 && (
+        <div className="dqs-type" key={type.key}>
+          <SuggestionTypeHead type={type} selected={selected} onSelect={selectMany} />
+          {rowsShown.map((entity) => renderRow(entity, type.items.filter((item) => item.entityId === entity.id)))}
+          {records.length > rowsShown.length && <div className="dq-sub dqs-type-more">{(records.length - rowsShown.length).toLocaleString()} more under this suggestion; Select all covers them too.</div>}
         </div>
       ))}
-      {matching.length > shown.length && (
-        <button type="button" className="dq-more" onClick={onMore}>Show more ({matching.length - shown.length} remaining)</button>
+      {plainShown.length > 0 && (
+        <div className="dqs-type">
+          {sections.length > 0 && (
+            <div className="dqs-type-head is-plain">
+              <div className="dqs-text">
+                <strong>No suggestion</strong>{' · '}
+                <Derived name="Records without a suggestion" how={blankList(`${attributeName}: records without a suggestion`, plain, 'Records that require this attribute, have no value, and have no open reviewer suggestion.')}>
+                  {plain.length.toLocaleString()} record{plain.length === 1 ? '' : 's'}
+                </Derived>
+              </div>
+            </div>
+          )}
+          {plainShown.map((entity) => renderRow(entity, []))}
+        </div>
+      )}
+      {listed > shownCount && (
+        <button type="button" className="dq-more" onClick={onMore}>Show more ({listed - shownCount} remaining)</button>
       )}
     </>
   );

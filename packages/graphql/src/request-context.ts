@@ -15,6 +15,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import type { Context, User } from './context';
+import { cleanViewScopePick } from './lib/view-scope';
 
 export interface RequestContextConfig {
   supabaseUrl: string;
@@ -46,8 +47,13 @@ export const GRAPHQL_CORS = {
   origin: '*',
   credentials: false,
   methods: ['POST', 'GET', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-View-Scope'],
 };
+
+/** This visit's view scope pick from the X-View-Scope header: ALL or a scope id, else null. */
+export function viewScopePickHeader(request: Request): string | null {
+  return cleanViewScopePick(request.headers.get('X-View-Scope'));
+}
 
 export async function createRequestContext(request: Request, config: RequestContextConfig): Promise<Context> {
   const token = bearerToken(request);
@@ -70,6 +76,7 @@ export async function createRequestContext(request: Request, config: RequestCont
     loaders: {} as Context['loaders'],
     config: { supabaseUrl: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey || '' },
     runAfter: config.runAfter,
+    viewScopePick: viewScopePickHeader(request),
   };
 }
 

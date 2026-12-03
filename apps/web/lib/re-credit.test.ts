@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  buildReBook, constructionSummary, covenantTest, dealRollup, investmentGrade, periodFigures, rentRollSummary,
-  reportFlags, tenantSummary, type ReNode,
+  buildReBook, constructionSummary, covenantTest, dealRollup, investmentGrade, latestActual, lineAmount, linesFor, periodFigures,
+  readPeriod, rentRollSummary, reportFlags, shownPeriods, statementComparison, tenantSummary, totalChecks, variance, statementLine,
+  type ReNode,
 } from './re-credit';
+import { reTabs, reView, RE_PANEL_KEYS } from './deal-tabs/re-credit';
 
 const deal = 'deal-1';
 const link = (code: string, id: string) => [{ childEntityId: id, relationshipCode: code }];
@@ -114,5 +116,99 @@ describe('real estate credit book', () => {
     assert.equal(flags.insuranceDue, true);
     assert.equal(flags.floodHazard, true);
     assert.equal(flags.environmental, false);
+  });
+});
+
+describe('a full operating statement', () => {
+  const lines = {
+    RE_PERIOD_END: '2026-09-30', RE_PERIOD_BASIS: 'ACTUAL',
+    RE_GROSS_POTENTIAL_RENT: '1000', RE_VACANCY_LOSS: '50', RE_CONCESSIONS: '20', RE_CREDIT_LOSS: '10',
+    RE_EXPENSE_RECOVERIES: '100', RE_PARKING_INCOME: '30', RE_OTHER_INCOME: '20',
+    RE_EXP_TAXES: '200', RE_EXP_MANAGEMENT: '43', RE_EXP_OTHER: '57', RE_OPERATING_EXPENSES: '300',
+    RE_REPLACEMENT_RESERVES: '20', RE_TENANT_IMPROVEMENTS: '15', RE_LEASING_COMMISSIONS: '5', RE_CAPITAL_RESERVES: '40',
+    RE_DEBT_INTEREST: '500', RE_DEBT_PRINCIPAL: '0', RE_DEBT_SERVICE: '500', RE_CAPEX_NONRECURRING: '75',
+  };
+
+  it('adds the lines up to income, NOI and cash flow, and keeps one-off capital out of cash flow', () => {
+    const figures = periodFigures(readPeriod({ id: 's', entityName: 'S', attributes: lines }), 10_000);
+    assert.equal(figures.netRental, 920);
+    assert.equal(figures.egi, 1070);
+    assert.equal(figures.noi, 770);
+    assert.equal(figures.ncf, 730);
+    assert.equal(figures.dscrNoi, 770 / 500);
+    assert.equal(figures.dscr, 730 / 500);
+    assert.equal(figures.managementFee, (43 / 1070) * 100);
+    assert.equal(lineAmount(figures, 'vacancy'), -50);
+    assert.equal(lineAmount(figures, 'capex'), 75);
+    assert.deepEqual(totalChecks(figures.period), []);
+  });
+
+  it('uses the lines over a reported total that disagrees, and says so', () => {
+    const period = readPeriod({ id: 's', entityName: 'S', attributes: { ...lines, RE_OPERATING_EXPENSES: '310' } });
+    assert.equal(period.opex, 300);
+    assert.deepEqual(totalChecks(period), [{ key: 'opex', name: 'Total operating expenses', lines: 300, reported: 310 }]);
+  });
+
+  it('reads a statement with only totals the way it did before, and leaves out the lines it lacks', () => {
+    const period = readPeriod({ id: 'o', entityName: 'O', attributes: { RE_PERIOD_END: '2026-09-30', RE_GROSS_POTENTIAL_RENT: '1000', RE_VACANCY_LOSS: '80', RE_OTHER_INCOME: '150', RE_OPERATING_EXPENSES: '300', RE_CAPITAL_RESERVES: '40', RE_DEBT_SERVICE: '500' } });
+    const figures = periodFigures(period, 10_000);
+    assert.equal(figures.egi, 1070);
+    assert.equal(figures.noi, 770);
+    assert.equal(period.months, 12);
+    const keys = linesFor([period]).map((line) => line.key);
+    assert.ok(keys.includes('opex') && keys.includes('vacancy'));
+    assert.ok(!keys.includes('taxes') && !keys.includes('concessions') && !keys.includes('managementFee'));
+  });
+
+  it('annualizes a year to date for debt yield, and keeps it out of the trend and the roll-up', () => {
+    const ytd = readPeriod({ id: 'y', entityName: 'Y', attributes: { ...lines, RE_PERIOD_MONTHS: '9' } });
+    assert.equal(periodFigures(ytd, 10_000).debtYield?.toFixed(6), (((770 * 12) / 9 / 10_000) * 100).toFixed(6));
+    const property = { ...buildReBook(deal, nodes).properties[0] };
+    property.periods = [...property.periods, ytd];
+    assert.equal(latestActual(property, '2026-11-29')?.id, 'q2');
+    assert.ok(!shownPeriods(property, '2026-11-29').some((period) => period.id === 'y'));
+  });
+
+  it('compares actual with underwriting and a budget prorated to the year to date', () => {
+    const property = { ...buildReBook(deal, nodes).properties[0] };
+    const at = (attributes: Record<string, unknown>, id: string) => readPeriod({ id, entityName: id, attributes: { ...lines, ...attributes } });
+    property.periods = [
+      at({}, 't12'),
+      at({ RE_PERIOD_BASIS: 'UNDERWRITTEN', RE_PERIOD_END: '2027-12-31', RE_EXP_TAXES: '260' }, 'uw'),
+      at({ RE_PERIOD_BASIS: 'BUDGET', RE_PERIOD_END: '2026-12-31' }, 'bud'),
+      at({ RE_PERIOD_MONTHS: '9' }, 'ytd'),
+    ];
+    const compared = statementComparison(property, '2026-11-29');
+    assert.equal(compared.latest?.period.id, 't12');
+    assert.equal(compared.underwritten?.period.id, 'uw');
+    assert.equal(compared.ytd?.period.id, 'ytd');
+    assert.equal(compared.budgetToDate?.period.gpr, 750);
+    const taxes = statementLine('taxes')!;
+    const taxVariance = variance(taxes, lineAmount(compared.latest!, 'taxes'), lineAmount(compared.underwritten!, 'taxes'));
+    assert.equal(taxVariance.amount, -60);
+    assert.equal(taxVariance.favorable, true);
+    const vacancy = variance(statementLine('vacancy')!, -50, -80);
+    assert.equal(vacancy.favorable, true);
+  });
+});
+
+describe('the real estate tabs told to the assistant', () => {
+  it('publishes every tab, with no figures until the book loads', () => {
+    const tabs = reTabs(null, '2026-11-29');
+    assert.deepEqual(Object.keys(tabs), RE_PANEL_KEYS);
+    assert.ok(Object.values(tabs).every((tab) => tab.data === null && tab.label && tab.purpose));
+  });
+
+  it('tells the full statement for each property, as the tab draws it', () => {
+    const book = buildReBook(deal, nodes);
+    const story = reTabs(reView(book, '2026-11-29'), '2026-11-29', ['re_financials']).re_financials;
+    const first = (story.data?.byProperty as Array<Record<string, any>>)[0];
+    assert.equal(first.name, 'Warehouse A');
+    assert.equal(first.latest.end, '2026-09-30');
+    assert.equal(first.latest.lines['Net operating income'], 6_000_000);
+    assert.equal(first.latest.lines['Vacancy'], 0);
+    assert.equal(first.underwritten, null);
+    assert.equal(first.trend.length, 2);
+    assert.ok(story.howToRead?.includes('DSCR on NCF'));
   });
 });

@@ -128,7 +128,7 @@ export function buildTree(ctx: Ctx): TreeNode {
     const facilities = ctx.book.facilities.filter((x) => x.fundId === f.id);
     return {
       key: `fund:${f.id}`, kind: 'fund', label: f.name,
-      sub: [vehicles.length ? `${vehicles.length} vehicle${vehicles.length === 1 ? '' : 's'}` : '', accounts.length ? `${accounts.length} account${accounts.length === 1 ? '' : 's'}` : '', facilities.length ? `${facilities.length} facilit${facilities.length === 1 ? 'y' : 'ies'}` : ''].filter(Boolean).join(' · '),
+      sub: '',
       alert: null,
       children: [
         ...vehicles.map(node),
@@ -141,7 +141,7 @@ export function buildTree(ctx: Ctx): TreeNode {
     };
   };
   const tops = ctx.book.funds.filter((f) => !f.parentId || !ctx.fund.has(f.parentId));
-  return { key: null, kind: 'firm', label: 'All funds', sub: `${ctx.book.funds.length} funds`, alert: null, children: tops.map(node) };
+  return { key: null, kind: 'firm', label: 'All funds', sub: '', alert: null, children: tops.map(node) };
 }
 
 const label = (code: string | null) => ({ SUBSCRIPTION: 'Subscription line', ASSET_BASED: 'Asset-based leverage', NAV: 'NAV facility' } as Record<string, string>)[code ?? ''] ?? 'Credit facility';

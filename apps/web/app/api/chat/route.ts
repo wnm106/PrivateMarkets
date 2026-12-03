@@ -46,6 +46,8 @@ import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
 import { mentionPlainText, mentionResearchBlock, parseMentions } from '@/lib/chat-mentions';
 import { viewScopePromptBlock } from '@/lib/view-scopes';
+import { cleanViewScopePick, readCallerViewScope } from '@tapestrai/graphql/src/lib/view-scope';
+import { setViewScopePickFor } from '@tapestrai/graphql/src/lib/run-as-caller';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -297,6 +299,10 @@ export async function POST(request: NextRequest) {
     // called, and no tool runs for a request without a valid session.
     const auth = await authenticate(request);
     if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    // This visit's view scope (X-View-Scope): the prompt names it, and a surface read for the
+    // person lists what their page lists.
+    const viewScopePick = cleanViewScopePick(request.headers.get('X-View-Scope'));
+    setViewScopePickFor(auth.supabase, viewScopePick);
 
     const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = await request.json();
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
@@ -422,7 +428,7 @@ export async function POST(request: NextRequest) {
         .select('chat_voice, chat_instructions')
         .eq('id', auth.userId)
         .maybeSingle(),
-      auth.supabase.rpc('view_scope_for_caller').then((r: { data: unknown }) => r, () => ({ data: null })),
+      readCallerViewScope(auth.supabase, viewScopePick).then((r) => r, () => ({ data: null })),
     ]);
     let systemInstruction = profile.systemInstruction + chatVoiceInstruction(chatPrefs?.chat_voice) + userInstructionBlock(chatPrefs?.chat_instructions) + viewScopePromptBlock(viewScope) + DOMAIN_GLOSSARY + WHERE_ANSWERS_COME_FROM + HELPING_WITH_THE_APP + LINKS_AND_FORMULAS + pageGuideBlock(context) + screenContextBlock(context) + mentionResearchBlock(parseMentions(rawUserText));
 

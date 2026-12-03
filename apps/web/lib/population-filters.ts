@@ -47,6 +47,28 @@ export const POPULATION_FILTERS_QUERY = `
   }
 `;
 
+/** Every saved filter of the client, of every entity type (Admin, Filters). */
+export const ALL_POPULATION_FILTERS_QUERY = `
+  query AllPopulationFilters {
+    populationFilters { ${FILTER_FIELDS} }
+  }
+`;
+
+export interface PopulationFilterUses {
+  views: Array<{ id: string; viewName: string; domainCode: string }>;
+  scopes: Array<{ id: string; scopeName: string; scopeCode: string; isActive: boolean }>;
+}
+
+/** What reads one filter: the views that open with it and the view scopes that narrow by it. */
+export const POPULATION_FILTER_USES_QUERY = `
+  query PopulationFilterUses($id: ID!) {
+    populationFilterUses(id: $id) {
+      views { id viewName domainCode }
+      scopes { id scopeName scopeCode isActive }
+    }
+  }
+`;
+
 export const SAVE_POPULATION_FILTER_MUTATION = `
   mutation SavePopulationFilter($id: ID, $input: PopulationFilterInput!) {
     savePopulationFilter(id: $id, input: $input) {

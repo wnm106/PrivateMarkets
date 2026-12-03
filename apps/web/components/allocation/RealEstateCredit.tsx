@@ -1,67 +1,27 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { Bound as BoundValue, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import {
-  buildReBook, constructionSummary, covenantTest, dealRollup, formatMetric, label, periodFigures,
-  rentRollSummary, reportFlags, reserveRows, shownPeriods, tenantSummary,
-  type CovenantStatus, type ReBook, type ReLease, type ReNode, type RePeriod, type ReProperty,
+  formatMetric, label, LINE_PARTS, lineAmount, linesFor, periodFigures, shownPeriods, statementComparison, statementLine, totalChecks, variance,
+  type CovenantStatus, type LineKind, type PeriodFigures, type ReBook, type ReLease, type RePeriod, type ReProperty, type StatementLine,
 } from '@/lib/re-credit';
+import { pageRun } from '@/lib/deal-tabs/page-run';
+import { loadReBook, reTabs, reView, RE_PANEL_KEYS, RE_TAB_INFO, type ReTabKey, type ReView } from '@/lib/deal-tabs/re-credit';
+
+export { RE_PANEL_KEYS, RE_TAB_INFO, type ReTabKey };
 
 /** A bound value; numbers and blanks go to the sources panel as text. */
 function Bound({ bind, value, children }: { bind: AttrBind | null; value?: string | number | null; children: ReactNode }) {
   return <BoundValue bind={bind} value={value == null ? undefined : String(value)}>{children}</BoundValue>;
 }
 
-/**
- * The real estate tabs on the deal record. Which of them a deal shows is decided
- * by the DEAL_PIPELINE surface (the RE_CREDIT and RE_CONSTRUCTION experiences),
- * not here: the page passes the keys that qualified.
- */
-export const RE_TAB_INFO = {
-  re_properties: { label: 'Properties', purpose: 'Which properties secure the loan, what each is worth, how much of the loan each carries, and the loan-to-value by property and for the deal.' },
-  re_financials: { label: 'Property financials', purpose: 'How each property is performing: trailing-twelve-month income, NOI, cash flow, DSCR and debt yield by property, against the underwritten or projected year.' },
-  re_tenants: { label: 'Tenants', purpose: 'Who pays the rent: tenant concentration, tenant credit, lease term remaining and when the rent rolls.' },
-  re_rentroll: { label: 'Rent roll', purpose: 'Every lease and unit type on each property: occupancy, in-place rent against market and the mark to market.' },
-  re_construction: { label: 'Construction', purpose: 'Whether the project will finish on budget and on time: budget spent, loan funded, equity in, the in-balance test, and each milestone against the outside completion date.' },
-  re_covenants: { label: 'RE covenants', purpose: 'Whether the deal meets its real estate covenants (DSCR, debt yield, LTV, LTC, occupancy), how close it is to a cash management trigger, and the cushion left.' },
-  re_reserves: { label: 'Reserves & reports', purpose: 'Whether the lender reserves are funded to their requirement, and whether each property\'s appraisal, environmental, condition, flood and insurance reports are current.' },
-} as const;
-
-export type ReTabKey = keyof typeof RE_TAB_INFO;
-export const RE_PANEL_KEYS = Object.keys(RE_TAB_INFO) as ReTabKey[];
-
 const LISTED = 12;
-
-const BOOK = `
-  query RealEstateBook($asOfDate: Date, $knowledgeDate: DateTime) {
-    properties: entities(filter: { domainCode: "RE_PROPERTY", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    periods: entities(filter: { domainCode: "RE_PROPERTY_PERIOD", isActive: true }, pagination: { first: 2000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    leases: entities(filter: { domainCode: "RE_LEASE", isActive: true }, pagination: { first: 2000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    milestones: entities(filter: { domainCode: "RE_MILESTONE", isActive: true }, pagination: { first: 1000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    covenants: entities(filter: { domainCode: "RE_COVENANT", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-    reserves: entities(filter: { domainCode: "RE_RESERVE", isActive: true }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      edges { node { id entityName attributes childRelationships { childEntityId childEntityName relationshipCode } } }
-    }
-  }
-`;
-
-type Edges = { edges: Array<{ node: ReNode }> };
 
 // ---------------------------------------------------------------- formatting
 
@@ -73,6 +33,13 @@ function usd(value: number | null | undefined): string {
   if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(abs >= 100_000_000 ? 0 : 1)}M`;
   if (abs >= 1_000) return `${sign}$${Math.round(abs / 1_000).toLocaleString('en-US')}K`;
   return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+}
+/** Dollars per square foot to the cent, per unit to the dollar. */
+function usd2(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  return abs < 1000 ? `${sign}$${abs.toFixed(2)}` : `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
 }
 const count = (value: number | null | undefined) => (value == null ? '—' : Math.round(value).toLocaleString('en-US'));
 const pct = (value: number | null | undefined, digits = 1) => (value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(digits)}%`);
@@ -144,33 +111,21 @@ export function RealEstateCredit({
   const load = useCallback(async () => {
     const request = latest.begin();
     setError(null);
-    const result = await graphqlQuery<Record<'properties' | 'periods' | 'leases' | 'milestones' | 'covenants' | 'reserves', Edges>>(
-      BOOK, { asOfDate, knowledgeDate }, 'network-only', request.signal,
-    );
-    if (!request.current(result)) return;
-    if (result.error?.message) {
-      setError(result.error.message);
+    const result = await loadReBook(pageRun(request.signal), { dealId, asOfDate, knowledgeDate });
+    if (!request.current(result) || 'aborted' in result) return;
+    if ('error' in result) {
+      setError(result.error);
       return;
     }
-    const nodes = (key: keyof NonNullable<typeof result.data>) => (result.data?.[key]?.edges || []).map((edge) => edge.node);
-    setBook(buildReBook(dealId, {
-      properties: nodes('properties'),
-      periods: nodes('periods'),
-      leases: nodes('leases'),
-      milestones: nodes('milestones'),
-      covenants: nodes('covenants'),
-      reserves: nodes('reserves'),
-    }));
+    setBook(result.value);
   }, [latest, asOfDate, knowledgeDate, dealId]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const view = useMemo(() => (book ? buildView(book, asOf) : null), [book, asOf]);
+  const view = useMemo(() => (book ? reView(book, asOf) : null), [book, asOf]);
 
-  usePublishTabs(useMemo(() => {
-    const payloads = view ? publishedTabs(view, asOf) : null;
-    return Object.fromEntries(shown.map((key) => [key, { ...RE_TAB_INFO[key], ...(payloads ? payloads[key] : { data: null }) } satisfies TabPayload]));
-  }, [shown, view, asOf]));
+  // The same story the assistant reads off the page (lib/deal-tabs/re-credit.ts).
+  usePublishTabs(useMemo(() => reTabs(view, asOf, shown) as Record<string, TabPayload>, [shown, view, asOf]));
 
   if (!shown.includes(tab as ReTabKey)) return null;
   return (
@@ -195,232 +150,7 @@ export function RealEstateCredit({
   );
 }
 
-// ---------------------------------------------------------------- one view for screen and assistant
-
-function buildView(book: ReBook, asOf: string) {
-  const rollup = dealRollup(book, asOf);
-  return {
-    book,
-    rollup,
-    tenants: tenantSummary(book, asOf),
-    rentRolls: book.properties.map((property) => ({ property, summary: rentRollSummary(property.leases) })),
-    construction: book.properties.flatMap((property) => {
-      const summary = constructionSummary(property);
-      return summary ? [summary] : [];
-    }),
-    covenants: book.covenants.map((covenant) => covenantTest(covenant, rollup, asOf)),
-    reserves: reserveRows(book),
-    reports: book.properties.map((property) => reportFlags(property, asOf)),
-  };
-}
-type View = ReturnType<typeof buildView>;
-
-function publishedTabs(view: View, asOf: string): Record<ReTabKey, Pick<TabPayload, 'howToRead' | 'data'>> {
-  const { book, rollup } = view;
-  const round = (value: number | null, digits = 2) => (value == null ? null : Number(value.toFixed(digits)));
-  return {
-    re_properties: {
-      howToRead: 'Amounts are dollars. ltv is the allocated loan over the as-is appraised value, as a percent; stabilizedLtv uses the as-stabilized value. loanShare is the property\'s share of the deal loan.',
-      data: {
-        properties: book.properties.length,
-        loan: rollup.loan,
-        asIsValue: rollup.appraisedValue,
-        stabilizedValue: rollup.stabilizedValue,
-        ltv: round(rollup.ltv, 1),
-        stabilizedLtv: round(rollup.stabilizedLtv, 1),
-        rentableSf: rollup.sf,
-        units: rollup.units || null,
-        byProperty: book.properties.slice(0, 40).map((property) => ({
-          name: property.name,
-          type: label('propertyType', property.propertyType),
-          businessPlan: label('businessPlan', property.businessPlan),
-          location: [property.city, property.state].filter(Boolean).join(', '),
-          market: property.market,
-          rentableSf: property.sf,
-          units: property.units,
-          allocatedLoan: property.allocatedLoan,
-          asIsValue: property.appraisedValue,
-          appraisalDate: property.appraisalDate || null,
-          capRate: property.capRate,
-          ltv: round(property.appraisedValue ? (property.allocatedLoan / property.appraisedValue) * 100 : null, 1),
-          loanShare: round(rollup.loan ? (property.allocatedLoan / rollup.loan) * 100 : null, 1),
-        })),
-      },
-    },
-    re_financials: {
-      howToRead: 'Each statement covers twelve months ending on its period end. basis is actual (trailing twelve months), underwritten or projected; only actual statements ended on or before As Of are shown. EGI = gross potential rent less vacancy plus other income. NOI = EGI less operating expenses. NCF = NOI less reserves and leasing costs. DSCR = NCF / debt service. debtYield = NOI / allocated loan, as a percent. The deal figures add each property\'s latest actual statement.',
-      data: {
-        asOf,
-        deal: {
-          basis: rollup.basis,
-          noi: rollup.noi,
-          ncf: rollup.ncf,
-          debtService: rollup.debtService,
-          dscr: round(rollup.dscr),
-          debtYield: round(rollup.debtYield),
-          occupancy: round(rollup.occupancy, 1),
-        },
-        byProperty: book.properties.slice(0, 20).map((property) => ({
-          name: property.name,
-          statements: shownPeriods(property, asOf).slice(-6).map((period) => {
-            const figures = periodFigures(period, property.allocatedLoan);
-            return {
-              end: period.end,
-              basis: period.basis,
-              egi: figures.egi,
-              opex: period.opex,
-              noi: figures.noi,
-              ncf: figures.ncf,
-              debtService: period.debtService,
-              dscr: round(figures.dscr),
-              debtYield: round(figures.debtYield),
-              occupancy: period.occupancy,
-            };
-          }),
-        })),
-      },
-    },
-    re_tenants: {
-      howToRead: 'Commercial leases only; residential unit types are on the Rent roll. share is the tenant\'s share of commercial rent (in place plus signed), as a percent. walt is the rent-weighted average years left on the leases at As Of. investmentGradeShare counts tenants rated BBB- or better. rollover gives the rent and square feet expiring in each year.',
-      data: {
-        asOf,
-        commercialRent: view.tenants.commercialRent,
-        walt: round(view.tenants.walt),
-        topTenantShare: round(view.tenants.topTenantShare, 1),
-        topFiveShare: round(view.tenants.topFiveShare, 1),
-        investmentGradeShare: round(view.tenants.investmentGradeShare, 1),
-        residentialLines: view.tenants.residentialLines,
-        expiringWithin12Months: view.tenants.tenants.filter((row) => row.expiresWithin12Months).map((row) => row.lease.tenant),
-        onNotice: view.tenants.tenants.filter((row) => row.lease.status === 'NOTICE').map((row) => row.lease.tenant),
-        rollover: view.tenants.rollover.map((bucket) => ({ year: bucket.year, sf: bucket.sf, rent: bucket.rent, share: round(bucket.share, 1) })),
-        tenants: view.tenants.tenants.slice(0, 60).map((row) => ({
-          tenant: row.lease.tenant,
-          property: row.property.name,
-          suite: row.lease.suite,
-          status: label('leaseStatus', row.lease.status),
-          sf: row.lease.sf,
-          rent: row.lease.rent,
-          share: round(row.share, 1),
-          rating: row.lease.rating || null,
-          expiry: row.lease.expiry || null,
-          yearsLeft: round(row.remainingYears, 1),
-          options: row.lease.options || null,
-        })),
-      },
-    },
-    re_rentroll: {
-      howToRead: 'Rents are annual dollars. physicalOccupancy is occupied space (by units for residential, by square feet otherwise) over all space; leasedOccupancy adds signed leases not yet occupied. lossToLease is how far in-place rent on occupied space is below market, as a percent; negative is above market.',
-      data: { properties: view.rentRolls.slice(0, 20).map(({ property, summary }) => ({
-        property: property.name,
-        lines: summary.lines,
-        sf: summary.sf,
-        units: summary.residential ? summary.units : null,
-        occupiedUnits: summary.residential ? summary.occupiedUnits : null,
-        physicalOccupancy: round(summary.physicalOccupancy, 1),
-        leasedOccupancy: round(summary.leasedOccupancy, 1),
-        inPlaceRent: summary.inPlaceRent,
-        signedRent: summary.signedRent,
-        marketRentOnOccupied: summary.marketOnOccupied,
-        lossToLease: round(summary.lossToLease, 1),
-        leases: property.leases.slice(0, 60).map((lease) => ({
-          suite: lease.suite,
-          tenant: lease.tenant,
-          status: label('leaseStatus', lease.status),
-          sf: lease.sf,
-          units: lease.units,
-          occupiedUnits: lease.occupiedUnits,
-          expiry: lease.expiry || null,
-          rent: lease.rent,
-          market: lease.market,
-        })),
-      })) },
-    },
-    re_construction: {
-      howToRead: 'Amounts are dollars. equityRequired is the budget less the loan; equityIn is cost to date the loan has not funded. balanceGap is undrawn loan plus equity still to come, less cost to complete: negative means the loan is out of balance. pctComplete is weighted by budget. cushionDays is the outside completion date less forecast completion; slipDays is forecast less planned, positive is late.',
-      data: view.construction.length === 0 ? { note: 'No construction budget is recorded for this deal\'s properties.' } : { projects: view.construction.map((summary) => ({
-        property: summary.property.name,
-        budget: summary.budget,
-        costToDate: summary.costToDate,
-        costToComplete: summary.costToComplete,
-        loanCommitment: summary.loanCommitment,
-        loanFunded: summary.drawn,
-        undrawn: summary.undrawn,
-        equityRequired: summary.equityRequired,
-        equityIn: summary.equityIn,
-        balanceGap: summary.balanceGap,
-        pctComplete: round(summary.pctComplete, 1),
-        forecastCompletion: summary.forecastCompletion || null,
-        outsideCompletion: summary.property.outsideCompletion || null,
-        cushionDays: summary.cushionDays,
-        lateMilestones: summary.lateMilestones,
-        milestones: summary.rows.map((row) => ({
-          milestone: row.milestone.name,
-          status: label('milestoneStatus', row.milestone.status),
-          planned: row.milestone.planned || null,
-          forecast: row.milestone.forecast || null,
-          slipDays: row.slipDays,
-          pctComplete: row.milestone.pctComplete,
-          budget: row.milestone.budget,
-          costToDate: row.milestone.costToDate,
-          loanFunded: row.milestone.drawn,
-        })),
-      })) },
-    },
-    re_covenants: {
-      howToRead: 'DSCR is a multiple; debt yield, LTV, LTC and occupancy are percents. A minimum breaches below its level and a maximum above it; at the level passes. trigger is the cash management level short of a breach. status NOT_TESTED means the first test date is after As Of; wouldBe is the result if tested now. cushion is how far the driver (cash flow, value or cost) can fall before a breach, as a percent. Values come from each property\'s latest actual statement on or before As Of, or its projection when it has none (basis).',
-      data: {
-        asOf,
-        breaches: view.covenants.filter((test) => test.status === 'BREACH').length,
-        inCashManagement: view.covenants.filter((test) => test.status === 'TRIGGER').length,
-        covenants: view.covenants.map((test) => ({
-          covenant: test.covenant.name,
-          metric: test.covenant.metric,
-          direction: test.covenant.direction,
-          level: test.covenant.level,
-          trigger: test.covenant.trigger,
-          value: round(test.value),
-          basis: test.basis,
-          status: test.status,
-          wouldBe: test.wouldBe,
-          cushion: round(test.cushion, 1),
-          firstTest: test.covenant.firstTest || null,
-          consequence: test.covenant.triggerAction || null,
-          clause: test.covenant.clause || null,
-        })),
-      },
-    },
-    re_reserves: {
-      howToRead: 'Amounts are dollars. A reserve with no balance is funded at closing. shortfall is required less balance. appraisalStale is an appraisal more than 12 months old at As Of; insuranceDue is a policy expiring within 60 days; floodHazard is a FEMA zone starting A or V.',
-      data: {
-        asOf,
-        required: view.reserves.reduce((total, row) => total + (row.reserve.required || 0), 0),
-        held: view.reserves.reduce((total, row) => total + (row.reserve.balance || 0), 0),
-        shortfall: view.reserves.reduce((total, row) => total + (row.shortfall || 0), 0),
-        reserves: view.reserves.map((row) => ({
-          reserve: row.reserve.name,
-          type: label('reserveType', row.reserve.reserveType),
-          required: row.reserve.required,
-          balance: row.reserve.balance,
-          shortfall: row.shortfall,
-          monthlyDeposit: row.reserve.monthlyDeposit,
-          statementDate: row.reserve.statementDate || null,
-        })),
-        reports: view.reports.map((flags) => ({
-          property: flags.property.name,
-          appraisalDate: flags.property.appraisalDate || null,
-          appraisalAgeMonths: flags.appraisalAgeMonths,
-          appraisalStale: flags.appraisalStale,
-          phase1Finding: flags.property.phase1Finding || null,
-          immediateRepairs: flags.property.immediateRepairs,
-          floodZone: flags.property.floodZone || null,
-          floodHazard: flags.floodHazard,
-          insuranceExpiry: flags.property.insuranceExpiry || null,
-          insuranceDue: flags.insuranceDue,
-        })),
-      },
-    },
-  };
-}
+type View = ReView;
 
 // ---------------------------------------------------------------- derivations shared by tabs
 
@@ -505,117 +235,307 @@ function PropertiesTab({ view }: { view: View }) {
 
 // ---------------------------------------------------------------- Property financials
 
-const LINES: Array<{ key: string; name: string; code?: string; derived?: (figures: ReturnType<typeof periodFigures>) => number | null; kind: 'usd' | 'x' | 'pct'; tone?: string; how?: string }> = [
-  { key: 'gpr', name: 'Gross potential rent', code: 'RE_GROSS_POTENTIAL_RENT', kind: 'usd' },
-  { key: 'vacancy', name: 'Vacancy and credit loss', code: 'RE_VACANCY_LOSS', kind: 'usd' },
-  { key: 'other', name: 'Other income', code: 'RE_OTHER_INCOME', kind: 'usd' },
-  { key: 'egi', name: 'Effective gross income', derived: (f) => f.egi, kind: 'usd', tone: 'sub', how: 'Gross potential rent less vacancy and credit loss, plus other income.' },
-  { key: 'opex', name: 'Operating expenses', code: 'RE_OPERATING_EXPENSES', kind: 'usd' },
-  { key: 'noi', name: 'Net operating income', derived: (f) => f.noi, kind: 'usd', tone: 'total', how: 'Effective gross income less operating expenses.' },
-  { key: 'reserves', name: 'Reserves and leasing costs', code: 'RE_CAPITAL_RESERVES', kind: 'usd' },
-  { key: 'ncf', name: 'Net cash flow', derived: (f) => f.ncf, kind: 'usd', tone: 'total', how: 'Net operating income less reserves and leasing costs.' },
-  { key: 'debtService', name: 'Debt service', code: 'RE_DEBT_SERVICE', kind: 'usd' },
-  { key: 'dscr', name: 'DSCR', derived: (f) => f.dscr, kind: 'x', tone: 'net', how: 'Net cash flow divided by debt service.' },
-  { key: 'debtYield', name: 'Debt yield', derived: (f) => f.debtYield, kind: 'pct', tone: 'net', how: 'Net operating income divided by the property\'s allocated loan.' },
-  { key: 'occupancy', name: 'Reported occupancy', code: 'RE_REPORTED_OCCUPANCY', kind: 'pct' },
-];
-const ATTR_NAME: Record<string, string> = {
-  RE_GROSS_POTENTIAL_RENT: 'Gross Potential Rent', RE_VACANCY_LOSS: 'Vacancy and Credit Loss', RE_OTHER_INCOME: 'Other Income',
-  RE_OPERATING_EXPENSES: 'Operating Expenses', RE_CAPITAL_RESERVES: 'Reserves and Leasing Costs', RE_DEBT_SERVICE: 'Debt Service', RE_REPORTED_OCCUPANCY: 'Reported Occupancy',
+const fmtLine = (kind: LineKind, value: number | null) => (kind === 'usd' ? usd(value) : kind === 'x' ? times(value) : pct(value));
+const ROW_TONE: Record<StatementLine['tone'], string> = { item: '', sub: 'sub', total: 'total', ratio: 'net', memo: 'ratio' };
+const REPORTED_CODE: Record<string, { code: string; name: string }> = {
+  opex: { code: 'RE_OPERATING_EXPENSES', name: 'Operating Expenses (Reported Total)' },
+  reserves: { code: 'RE_CAPITAL_RESERVES', name: 'Reserves and Leasing Costs (Reported Total)' },
+  debtService: { code: 'RE_DEBT_SERVICE', name: 'Debt Service (Reported Total)' },
 };
-function lineValue(period: RePeriod, key: string): number | null {
-  const map: Record<string, number | null> = { gpr: period.gpr, vacancy: period.vacancy, other: period.other, opex: period.opex, reserves: period.reserves, debtService: period.debtService, occupancy: period.occupancy };
-  return map[key] ?? null;
+
+function periodTitle(period: RePeriod): string {
+  if (period.basis === 'ACTUAL' && period.months < 12) return `YTD ${shortDay(period.end)}, ${period.months} months`;
+  return `${label('basis', period.basis)}, ${shortDay(period.end)}`;
 }
-const fmtLine = (kind: 'usd' | 'x' | 'pct', value: number | null) => (kind === 'usd' ? usd(value) : kind === 'x' ? times(value) : pct(value));
+
+/** A choice kept in the address (?param=), so a reload or a shared link opens it. */
+function useUrlChoice(param: string, fallback: string): [string, (next: string) => void] {
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const [value, setValue] = useState(search.get(param) || fallback);
+  const choose = useCallback((next: string) => {
+    setValue(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === fallback) params.delete(param); else params.set(param, next);
+    const query = params.toString();
+    // History API, as the deal page keeps its tab: no server render for a change of view.
+    window.history.replaceState(window.history.state, '', query ? `${pathname}?${query}` : pathname);
+  }, [param, fallback, pathname]);
+  return [value, choose];
+}
+
+/** The value a stored line holds, unsigned, for its sources panel. */
+function storedOf(period: RePeriod, line: StatementLine): number | null {
+  if (line.key === 'occupancy') return period.occupancy;
+  return line.code ? period.lines[line.code] ?? (line.key === 'gpr' ? period.gpr : line.key === 'vacancy' ? period.vacancy : line.key === 'other' ? period.other : null) : null;
+}
+
+/** How a worked-out line, or a line of a budget scaled to the year to date, is worked out. */
+function lineHow(property: ReProperty, figures: PeriodFigures, line: StatementLine, scaledFrom: RePeriod | null): Derivation {
+  const { period } = figures;
+  const value = fmtLine(line.kind, lineAmount(figures, line.key));
+  const title = `${line.name}, ${scaledFrom ? `budget to ${shortDay(period.end)}` : periodTitle(period)}`;
+  if (scaledFrom && line.code) {
+    return {
+      title,
+      value,
+      formula: `The ${scaledFrom.end.slice(0, 4)} budget scaled to the ${period.months} months of the year to date.`,
+      rows: [
+        { label: `Budget, ${scaledFrom.months} months`, value: fmtLine(line.kind, lineAmount(periodFigures(scaledFrom, property.allocatedLoan), line.key)), bind: periodBind(property, scaledFrom, line.code, line.name) },
+        { label: 'Months to date', value: `${period.months} of ${scaledFrom.months}` },
+      ],
+    };
+  }
+  const reported = REPORTED_CODE[line.key];
+  const parts = (LINE_PARTS[line.key] || [])
+    .map((key) => statementLine(key))
+    .filter((part): part is StatementLine => part != null && lineAmount(figures, part.key) != null && (!part.code || storedOf(period, part) != null));
+  const bindFor = (part: StatementLine) => (part.code && !scaledFrom ? periodBind(property, period, part.code, part.name) : null);
+  const rows: Derivation['rows'] = parts.map((part) => ({ label: part.name, value: fmtLine(part.kind, lineAmount(figures, part.key)), bind: bindFor(part) }));
+  let formula = line.how || '';
+  if (reported) {
+    const stored = line.key === 'opex' ? period.reported.opex : line.key === 'reserves' ? period.reported.reserves : period.reported.debtService;
+    const lined = parts.some((part) => part.code);
+    if (!lined) {
+      rows.splice(0, rows.length, { label: 'Reported total', value: usd(stored), bind: scaledFrom ? null : periodBind(property, period, reported.code, reported.name) });
+      formula = 'This statement has no lines for this total, so the reported total is used.';
+    } else if (stored != null) {
+      const check = totalChecks(period).find((item) => item.key === line.key);
+      rows.push({ label: 'Reported total', value: usd(stored), bind: scaledFrom ? null : periodBind(property, period, reported.code, reported.name) });
+      if (check) formula += ` The reported total differs from the lines by ${usd(check.reported - check.lines)}; the lines are used.`;
+    }
+  }
+  if (line.key === 'debtYield' || line.key === 'debtYieldNcf') {
+    rows.push({ label: 'Allocated loan', value: usd(property.allocatedLoan), bind: propertyBind(property, 'RE_ALLOCATED_LOAN', 'Allocated Loan Amount') });
+    if (period.months < 12) rows.push({ label: 'Annualized', value: `× 12 / ${period.months}` });
+  }
+  return { title, value, formula, rows };
+}
+
+/** One statement cell: a stored line opens its sources, a worked-out one how it is worked out. */
+function LineCell({ property, figures, line, scaledFrom = null }: { property: ReProperty; figures: PeriodFigures; line: StatementLine; scaledFrom?: RePeriod | null }) {
+  const value = lineAmount(figures, line.key);
+  const shown = fmtLine(line.kind, value);
+  if (line.code && !scaledFrom) {
+    return <Bound bind={periodBind(property, figures.period, line.code, line.name)} value={storedOf(figures.period, line)}>{shown}</Bound>;
+  }
+  if (value == null) return <>—</>;
+  return <Derived name={line.name} how={() => lineHow(property, figures, line, scaledFrom)}>{shown}</Derived>;
+}
+
+function VarianceCells({ line, actual, against, actualName, againstName }: { line: StatementLine; actual: PeriodFigures; against: PeriodFigures; actualName: string; againstName: string }) {
+  const actualValue = lineAmount(actual, line.key);
+  const againstValue = lineAmount(against, line.key);
+  const result = variance(line, actualValue, againstValue);
+  const tone = result.favorable === false ? ' re-unfav' : '';
+  const signed = (text: string, amount: number | null) => (amount != null && amount > 0 ? `+${text}` : text);
+  const amountText = result.amount == null ? '—' : line.kind === 'pct' ? signed(`${result.amount.toFixed(1)} pts`, result.amount) : signed(fmtLine(line.kind, result.amount), result.amount);
+  const how = (): Derivation => ({
+    title: `${line.name}: ${actualName} against ${againstName}`,
+    value: amountText,
+    formula: `${actualName} less ${againstName.toLowerCase()}. ${line.better === 'higher' ? 'Higher is better' : 'Lower is better'} for this line${result.pct != null ? `; the percent is over the ${againstName.toLowerCase()} amount` : ''}.`,
+    rows: [{ label: actualName, value: fmtLine(line.kind, actualValue) }, { label: againstName, value: fmtLine(line.kind, againstValue) }],
+  });
+  return (
+    <>
+      <td className={`num${tone}`}>{result.amount == null ? '—' : <Derived name={`${line.name} variance`} how={how}>{amountText}</Derived>}</td>
+      <td className={`num${tone}`}>{result.pct == null ? '—' : <Derived name={`${line.name} variance %`} how={how}>{signed(pct(result.pct), result.pct)}</Derived>}</td>
+    </>
+  );
+}
+
+function StatementRows({ lines, colSpan, render }: { lines: StatementLine[]; colSpan: number; render: (line: StatementLine) => ReactNode }) {
+  return (
+    <>
+      {lines.map((line, index) => (
+        <Fragment key={line.key}>
+          {(index === 0 || lines[index - 1].group !== line.group) && (
+            <tr className="band"><td colSpan={colSpan}>{line.group}</td></tr>
+          )}
+          <tr className={ROW_TONE[line.tone]}>
+            <td>{line.name}</td>
+            {render(line)}
+          </tr>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function PeriodHead({ property, period, note }: { property: ReProperty; period: RePeriod; note?: string }) {
+  return (
+    <th className={`num${period.basis === 'ACTUAL' ? ' actual' : ''}`}>
+      <Bound bind={periodBind(property, period, 'RE_PERIOD_END', 'Period End')} value={period.end}>{shortDay(period.end)}</Bound>
+      <span>
+        <Bound bind={periodBind(property, period, 'RE_PERIOD_BASIS', 'Basis')} value={period.basis}>{period.basis === 'ACTUAL' && period.months < 12 ? 'Actual YTD' : label('basis', period.basis)}</Bound>
+        {period.months < 12 ? <>, <Bound bind={periodBind(property, period, 'RE_PERIOD_MONTHS', 'Months Covered')} value={period.months}>{period.months} months</Bound></> : null}
+        {note ? ` ${note}` : ''}
+      </span>
+    </th>
+  );
+}
+
+function AgainstUnderwriting({ property, asOf }: { property: ReProperty; asOf: string }) {
+  const compared = statementComparison(property, asOf);
+  const { latest, underwritten, ytd, budgetToDate, budget, per } = compared;
+  if (!latest) return <Empty>No trailing-twelve-month actual statement on or before {shortDay(asOf)}. Choose Trend to see the {underwritten ? label('basis', underwritten.period.basis).toLowerCase() : 'forward'} year.</Empty>;
+  const lines = linesFor([latest, underwritten, ytd, budgetToDate].filter((figures): figures is PeriodFigures => figures != null).map((figures) => figures.period));
+  const perLabel = per.by === 'unit' ? 'Per unit' : 'Per sq ft';
+  const perBind = per.by === 'unit' ? propertyBind(property, 'RE_UNITS', 'Units / Keys') : propertyBind(property, 'RE_RENTABLE_SF', 'Rentable Square Feet');
+  const colSpan = 4 + (underwritten ? 3 : 0) + (ytd ? 1 : 0) + (ytd && budgetToDate ? 3 : 0);
+  const checks = totalChecks(latest.period);
+  return (
+    <>
+      <div className="da-gridwrap re-frame">
+        <table className="da-grid da-roll re-stmt">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <PeriodHead property={property} period={latest.period} />
+              <th className="num">{perLabel}<span>{count(per.count)} {per.by === 'unit' ? 'units' : 'sq ft'}</span></th>
+              <th className="num">% of EGI<span>Latest T12</span></th>
+              {underwritten && <PeriodHead property={property} period={underwritten.period} />}
+              {underwritten && <th className="num">vs {label('basis', underwritten.period.basis).toLowerCase()}<span>Latest less it</span></th>}
+              {underwritten && <th className="num">%<span>Of {label('basis', underwritten.period.basis).toLowerCase()}</span></th>}
+              {ytd && <PeriodHead property={property} period={ytd.period} />}
+              {ytd && budgetToDate && budget && <th className="num">Budget to date<span><Bound bind={periodBind(property, budget, 'RE_PERIOD_END', 'Period End')} value={budget.end}>{budget.end.slice(0, 4)}</Bound> budget, {ytd.period.months} months</span></th>}
+              {ytd && budgetToDate && <th className="num">vs budget<span>YTD less it</span></th>}
+              {ytd && budgetToDate && <th className="num">%<span>Of budget</span></th>}
+            </tr>
+          </thead>
+          <tbody>
+            <StatementRows
+              lines={lines}
+              colSpan={colSpan}
+              render={(line) => {
+                const value = lineAmount(latest, line.key);
+                const perValue = line.kind === 'usd' && value != null && per.count ? value / per.count : null;
+                const egiShare = line.kind === 'usd' && value != null && latest.egi ? (value / latest.egi) * 100 : null;
+                return (
+                  <>
+                    <td className="num"><LineCell property={property} figures={latest} line={line} /></td>
+                    <td className="num">
+                      {perValue == null ? '—' : (
+                        <Derived name={`${line.name} ${perLabel.toLowerCase()}`} how={() => ({ title: `${line.name}, ${perLabel.toLowerCase()}`, value: usd2(perValue), formula: `The latest twelve months divided by the property's ${per.by === 'unit' ? 'units' : 'rentable square feet'}.`, rows: [{ label: line.name, value: usd(value) }, { label: per.by === 'unit' ? 'Units' : 'Rentable square feet', value: count(per.count), bind: perBind }] })}>{usd2(perValue)}</Derived>
+                      )}
+                    </td>
+                    <td className="num">
+                      {egiShare == null ? '—' : (
+                        <Derived name={`${line.name} % of EGI`} how={() => ({ title: `${line.name}, % of EGI`, value: pct(egiShare), formula: 'The line divided by effective gross income, latest twelve months.', rows: [{ label: line.name, value: usd(value) }, { label: 'Effective gross income', value: usd(latest.egi) }] })}>{pct(egiShare)}</Derived>
+                      )}
+                    </td>
+                    {underwritten && <td className="num"><LineCell property={property} figures={underwritten} line={line} /></td>}
+                    {underwritten && <VarianceCells line={line} actual={latest} against={underwritten} actualName="Latest T12" againstName={label('basis', underwritten.period.basis)} />}
+                    {ytd && <td className="num"><LineCell property={property} figures={ytd} line={line} /></td>}
+                    {ytd && budgetToDate && <td className="num"><LineCell property={property} figures={budgetToDate} line={line} scaledFrom={budget} /></td>}
+                    {ytd && budgetToDate && <VarianceCells line={line} actual={ytd} against={budgetToDate} actualName="Year to date" againstName="Budget to date" />}
+                  </>
+                );
+              }}
+            />
+          </tbody>
+        </table>
+      </div>
+      {checks.length > 0 && (
+        <p className="re-check" role="note">
+          {checks.map((check) => `${check.name}: the lines add up to ${usd(check.lines)}, the reported total is ${usd(check.reported)}. The lines are used.`).join(' ')}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Trend({ property, asOf }: { property: ReProperty; asOf: string }) {
+  const periods = shownPeriods(property, asOf);
+  if (!periods.length) return <Empty>No operating statements on or before {shortDay(asOf)}.</Empty>;
+  const columns = periods.map((period) => periodFigures(period, property.allocatedLoan));
+  const lines = linesFor(periods);
+  return (
+    <div className="da-gridwrap re-frame">
+      <table className="da-grid da-roll re-stmt">
+        <thead>
+          <tr>
+            <th>Twelve months to</th>
+            {columns.map((figures) => <PeriodHead key={figures.period.id} property={property} period={figures.period} />)}
+          </tr>
+        </thead>
+        <tbody>
+          <StatementRows
+            lines={lines}
+            colSpan={columns.length + 1}
+            render={(line) => columns.map((figures) => (
+              <td key={figures.period.id} className="num"><LineCell property={property} figures={figures} line={line} /></td>
+            ))}
+          />
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function FinancialsTab({ view, asOf }: { view: View; asOf: string }) {
-  const { rollup } = view;
+  const { rollup, book } = view;
+  const first = book.properties[0]?.id || '';
+  const [pickedId, pick] = useUrlChoice('property', first);
+  const [shownAs, showAs] = useUrlChoice('statement', 'underwriting');
+  const property = book.properties.find((item) => item.id === pickedId) || book.properties[0];
   return (
     <>
       <section className="da-sec">
         <div className="da-sechead">
           <h2>Property financials</h2>
-          <p>Trailing twelve months per statement. The deal figures add each property&apos;s latest actual statement on or before {shortDay(asOf)}{rollup.basis && rollup.basis !== 'ACTUAL' ? `; a property with no actuals uses its ${label('basis', rollup.basis).toLowerCase()} year` : ''}.</p>
+          <p>The deal figures add each property&apos;s latest trailing-twelve-month statement on or before {shortDay(asOf)}{rollup.basis && rollup.basis !== 'ACTUAL' ? `; a property with no actuals uses its ${label('basis', rollup.basis).toLowerCase()} year` : ''}.</p>
         </div>
         <div className="da-ribbon re-ribbon">
           <div className="da-facts six">
             <Fact title="NOI"><Derived name="Deal NOI" how={() => sumHow('Deal NOI', usd(rollup.noi), 'Net operating income from each property\'s latest actual statement, added up.', testedRows(view, 'noi'))}>{usd(rollup.noi)}</Derived></Fact>
             <Fact title="Net cash flow"><Derived name="Deal net cash flow" how={() => sumHow('Deal net cash flow', usd(rollup.ncf), 'Net cash flow from each property\'s latest actual statement, added up.', testedRows(view, 'ncf'))}>{usd(rollup.ncf)}</Derived></Fact>
             <Fact title="Debt service"><Derived name="Deal debt service" how={() => sumHow('Deal debt service', usd(rollup.debtService), 'Twelve months of debt service on each property\'s statement, added up.', testedRows(view, 'debtService'))}>{usd(rollup.debtService)}</Derived></Fact>
-            <Fact title="DSCR"><Derived name="Deal DSCR" how={() => ({ title: 'Deal DSCR', value: times(rollup.dscr), formula: 'Net cash flow divided by debt service, both added up across the properties.', rows: [{ label: 'Net cash flow', value: usd(rollup.ncf) }, { label: 'Debt service', value: usd(rollup.debtService) }] })}>{times(rollup.dscr)}</Derived></Fact>
+            <Fact
+              title="DSCR on NCF"
+              sub={<>On NOI <Derived name="Deal DSCR on NOI" how={() => ({ title: 'Deal DSCR on NOI', value: times(rollup.dscrNoi), formula: 'Net operating income divided by debt service, both added up across the properties.', rows: [{ label: 'NOI', value: usd(rollup.noi) }, { label: 'Debt service', value: usd(rollup.debtService) }] })}>{times(rollup.dscrNoi)}</Derived></>}
+            >
+              <Derived name="Deal DSCR" how={() => ({ title: 'Deal DSCR on NCF', value: times(rollup.dscr), formula: 'Net cash flow divided by debt service, both added up across the properties. This is the DSCR the covenants test.', rows: [{ label: 'Net cash flow', value: usd(rollup.ncf) }, { label: 'Debt service', value: usd(rollup.debtService) }] })}>{times(rollup.dscr)}</Derived>
+            </Fact>
             <Fact title="Debt yield"><Derived name="Deal debt yield" how={() => ({ title: 'Deal debt yield', value: pct(rollup.debtYield), formula: 'Net operating income divided by the loan, both added up across the properties.', rows: [{ label: 'NOI', value: usd(rollup.noi) }, { label: 'Loan', value: usd(rollup.loan) }] })}>{pct(rollup.debtYield)}</Derived></Fact>
             <Fact title="Occupancy"><Derived name="Deal occupancy" how={() => sumHow('Deal occupancy', pct(rollup.occupancy), 'Reported occupancy on each property\'s latest statement, weighted by its rentable square feet.', rollup.tested.map((row) => ({ label: row.property.name, sub: `${count(row.property.sf)} sq ft`, value: pct(row.figures.period.occupancy), bind: periodBind(row.property, row.figures.period, 'RE_REPORTED_OCCUPANCY', 'Reported Occupancy') })))}>{pct(rollup.occupancy)}</Derived></Fact>
           </div>
         </div>
       </section>
-      {view.book.properties.map((property) => {
-        const periods = shownPeriods(property, asOf);
-        if (!periods.length) {
-          return (
-            <section className="da-sec" key={property.id}>
-              <div className="da-sechead"><h2>{property.name}</h2></div>
-              <Empty>No operating statements on or before {shortDay(asOf)}.</Empty>
-            </section>
-          );
-        }
-        const columns = periods.map((period) => ({ period, figures: periodFigures(period, property.allocatedLoan) }));
-        return (
-          <section className="da-sec da-stmt" key={property.id}>
-            <div className="da-sechead">
-              <h2>{property.name}</h2>
-              <p>{label('propertyType', property.propertyType)}, {label('businessPlan', property.businessPlan).toLowerCase()}. Allocated loan <Bound bind={propertyBind(property, 'RE_ALLOCATED_LOAN', 'Allocated Loan Amount')} value={property.allocatedLoan}>{usd(property.allocatedLoan)}</Bound>.</p>
-            </div>
-            <div className="da-gridwrap re-frame">
-              <table className="da-grid da-roll">
-                <thead>
-                  <tr>
-                    <th>Twelve months to</th>
-                    {columns.map(({ period }) => (
-                      <th key={period.id} className={`num${period.basis === 'ACTUAL' ? ' actual' : ''}`}>
-                        <Bound bind={periodBind(property, period, 'RE_PERIOD_END', 'Period End')} value={period.end}>{shortDay(period.end)}</Bound>
-                        <small><Bound bind={periodBind(property, period, 'RE_PERIOD_BASIS', 'Basis')} value={period.basis}>{label('basis', period.basis)}</Bound></small>
-                      </th>
+      {property && (
+        <section className="da-sec da-stmt">
+          <div className="da-sechead">
+            <h2>{property.name}</h2>
+            <p>{label('propertyType', property.propertyType)}, {label('businessPlan', property.businessPlan).toLowerCase()}. Allocated loan <Bound bind={propertyBind(property, 'RE_ALLOCATED_LOAN', 'Allocated Loan Amount')} value={property.allocatedLoan}>{usd(property.allocatedLoan)}</Bound>. Deductions from income are negative.</p>
+          </div>
+          <div className="re-stmt-bar">
+            {book.properties.length > 1 && (
+              <div className="re-stmt-pick">
+                <span>Property</span>
+                {book.properties.length <= 6 ? (
+                  <span className="da-seg2" role="group" aria-label="Property">
+                    {book.properties.map((item) => (
+                      <button key={item.id} type="button" aria-pressed={item.id === property.id} onClick={() => pick(item.id)}>{item.name}</button>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {LINES.map((line) => (
-                    <tr key={line.key} className={line.tone || ''}>
-                      <td>{line.name}</td>
-                      {columns.map(({ period, figures }) => {
-                        if (line.code) {
-                          const value = lineValue(period, line.key);
-                          return <td key={period.id} className="num"><Bound bind={periodBind(property, period, line.code, ATTR_NAME[line.code])} value={value}>{fmtLine(line.kind, value)}</Bound></td>;
-                        }
-                        const value = line.derived ? line.derived(figures) : null;
-                        return (
-                          <td key={period.id} className="num">
-                            <Derived name={line.name} how={() => ({
-                              title: `${line.name}, ${shortDay(period.end)}`,
-                              value: fmtLine(line.kind, value),
-                              formula: line.how || '',
-                              rows: line.key === 'egi'
-                                ? [{ label: 'Gross potential rent', value: usd(period.gpr), bind: periodBind(property, period, 'RE_GROSS_POTENTIAL_RENT', 'Gross Potential Rent') }, { label: 'Vacancy and credit loss', value: usd(-period.vacancy), bind: periodBind(property, period, 'RE_VACANCY_LOSS', 'Vacancy and Credit Loss') }, { label: 'Other income', value: usd(period.other), bind: periodBind(property, period, 'RE_OTHER_INCOME', 'Other Income') }]
-                                : line.key === 'noi'
-                                  ? [{ label: 'Effective gross income', value: usd(figures.egi) }, { label: 'Operating expenses', value: usd(-period.opex), bind: periodBind(property, period, 'RE_OPERATING_EXPENSES', 'Operating Expenses') }]
-                                  : line.key === 'ncf'
-                                    ? [{ label: 'Net operating income', value: usd(figures.noi) }, { label: 'Reserves and leasing costs', value: usd(-period.reserves), bind: periodBind(property, period, 'RE_CAPITAL_RESERVES', 'Reserves and Leasing Costs') }]
-                                    : line.key === 'dscr'
-                                      ? [{ label: 'Net cash flow', value: usd(figures.ncf) }, { label: 'Debt service', value: usd(period.debtService), bind: periodBind(property, period, 'RE_DEBT_SERVICE', 'Debt Service') }]
-                                      : [{ label: 'Net operating income', value: usd(figures.noi) }, { label: 'Allocated loan', value: usd(property.allocatedLoan), bind: propertyBind(property, 'RE_ALLOCATED_LOAN', 'Allocated Loan Amount') }],
-                            })}>{fmtLine(line.kind, value)}</Derived>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        );
-      })}
+                  </span>
+                ) : (
+                  <select aria-label="Property" value={property.id} onChange={(event) => pick(event.target.value)}>
+                    {book.properties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                )}
+              </div>
+            )}
+            <span className="re-stmt-pick">
+              <span>Show</span>
+              <span className="da-seg2" role="group" aria-label="Show">
+                <button type="button" aria-pressed={shownAs !== 'trend'} onClick={() => showAs('underwriting')}>Against underwriting</button>
+                <button type="button" aria-pressed={shownAs === 'trend'} onClick={() => showAs('trend')}>Trend</button>
+              </span>
+            </span>
+          </div>
+          {shownAs === 'trend' ? <Trend property={property} asOf={asOf} /> : <AgainstUnderwriting property={property} asOf={asOf} />}
+        </section>
+      )}
     </>
   );
 }

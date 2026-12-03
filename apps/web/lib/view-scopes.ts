@@ -29,8 +29,11 @@ export interface ViewScope {
 
 export interface MyViewScope {
   clientId: string | null;
-  source: 'CHOICE' | 'ROLE' | 'NONE';
+  /** PICK: this visit's pick. FAVORITE: their starred scope. ROLE: their roles' defaults. */
+  source: 'PICK' | 'FAVORITE' | 'ROLE' | 'NONE';
   everyRecord: boolean;
+  /** What they starred (a scope, or every record), whatever is in force now. */
+  favorite: { scopeId: string | null; everyRecord: boolean } | null;
   inForce: Array<{ id: string; scopeCode: string; scopeName: string; domainCodes: string[] }>;
   gaps: Array<{ scopeName: string; domainCode: string; filterName: string }>;
   options: ViewScope[];
@@ -40,15 +43,16 @@ const SCOPE_FIELDS = `id clientId scopeCode scopeName description displayOrder i
   populations { domainCode filterId filterName populationCode certified }`;
 
 const MY_FIELDS = `clientId source everyRecord
+  favorite { scopeId everyRecord }
   inForce { id scopeCode scopeName domainCodes }
   gaps { scopeName domainCode filterName }
   options { ${SCOPE_FIELDS} }`;
 
 export const MY_VIEW_SCOPE_QUERY = `query MyViewScope { myViewScope { ${MY_FIELDS} } }`;
 
-export const CHOOSE_VIEW_SCOPE_MUTATION = `
-  mutation ChooseViewScope($scopeId: ID, $everyRecord: Boolean) {
-    chooseViewScope(scopeId: $scopeId, everyRecord: $everyRecord) { ${MY_FIELDS} }
+export const SET_FAVORITE_VIEW_SCOPE_MUTATION = `
+  mutation SetFavoriteViewScope($scopeId: ID, $everyRecord: Boolean) {
+    setFavoriteViewScope(scopeId: $scopeId, everyRecord: $everyRecord) { ${MY_FIELDS} }
   }
 `;
 
@@ -78,10 +82,19 @@ export const SET_VIEW_SCOPE_ROLE_DEFAULT_MUTATION = `
   }
 `;
 
-/** The picker's value: the person's own scope, every record, or their roles' default. */
-export function pickerValue(my: MyViewScope | null): string {
-  if (!my || my.source !== 'CHOICE') return 'default';
-  return my.everyRecord ? 'all' : my.inForce[0]?.id ?? 'default';
+/**
+ * The row the picker marks as in force: ALL, one scope's id, or null when
+ * the roles' defaults put several scopes in force at once (no single row).
+ */
+export function pickerValue(my: MyViewScope | null): string | null {
+  if (!my || my.everyRecord) return 'ALL';
+  return my.inForce.length === 1 ? my.inForce[0].id : null;
+}
+
+/** The row the person starred: ALL, a scope's id, or null for no favorite. */
+export function favoriteValue(my: MyViewScope | null): string | null {
+  if (!my?.favorite) return null;
+  return my.favorite.everyRecord || !my.favorite.scopeId ? 'ALL' : my.favorite.scopeId;
 }
 
 /** What the top bar shows: the scopes in force, or every record. */

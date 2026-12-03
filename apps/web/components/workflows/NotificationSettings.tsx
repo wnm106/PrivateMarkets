@@ -69,20 +69,29 @@ export function NotificationSettings() {
 
   const channels = [settings.emailEnabled ? 'email' : null, settings.slackConfigured ? 'Slack' : null].filter(Boolean);
 
+  const summary = `Notices: assistant${channels.length > 0 ? `, ${channels.join(', ')}` : ''}`;
+  const sent = settings.sentLast7Days + settings.failedLast7Days > 0
+    ? `${settings.sentLast7Days} sent in the last 7 days${settings.failedLast7Days > 0 ? `, ${settings.failedLast7Days} failed` : ''}.`
+    : '';
+
   return (
-    <section style={{ marginTop: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>Review notices</div>
-        <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-          Sent to the assistant briefing{channels.length > 0 ? `, and by ${channels.join(' and ')}` : ''}.
-          {settings.sentLast7Days + settings.failedLast7Days > 0 && ` ${settings.sentLast7Days} sent in the last 7 days${settings.failedLast7Days > 0 ? `, ${settings.failedLast7Days} failed` : ''}.`}
-        </span>
-        {settings.canManage && !open && (
-          <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>Change</button>
-        )}
-      </div>
+    <div className="wf-notices">
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-expanded={open}
+        title={`Review notices go to the assistant briefing${channels.length > 0 ? ` and by ${channels.join(' and ')}` : ''}. ${sent}`.trim()}
+        onClick={() => setOpen(!open)}
+      >
+        {summary}
+      </button>
       {open && (
-        <div style={{ display: 'grid', gap: 10, marginTop: 8, maxWidth: 520, border: '1px solid var(--line)', borderRadius: 8, padding: 12, background: 'var(--surface)' }}>
+        <div className="wf-notices-panel" role="dialog" aria-label="Review notices">
+          <strong>Review notices</strong>
+          <span style={hint}>Every notice goes to the assistant briefing.{sent ? ` ${sent}` : ''}</span>
+          {!settings.canManage && <span style={hint}>Only someone who manages workflows can change where notices go.</span>}
+          {settings.canManage && (
+          <>
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12 }}>
             <input type="checkbox" style={{ marginTop: 2 }} checked={email} onChange={(event) => setEmail(event.target.checked)} />
             <span>Email each reviewer at their sign-in address. The job worker needs RESEND_API_KEY and NOTIFY_EMAIL_FROM.</span>
@@ -113,8 +122,13 @@ export function NotificationSettings() {
               Close
             </button>
           </div>
+          </>
+          )}
+          {!settings.canManage && (
+            <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => setOpen(false)}>Close</button>
+          )}
         </div>
       )}
-    </section>
+    </div>
   );
 }

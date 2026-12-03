@@ -4,7 +4,7 @@
 -- reported (STATEMENT_ISSUER) whose period end is after the day that link was recorded is the
 -- borrower's forecast, not its report: the borrower statements seed stored each sample borrower's
 -- quarters from December 2026 to September 2027 that way. Each becomes a plan statement of the
--- borrower (STATEMENT_PLAN_ISSUER, STATEMENT_PLAN_BASIS = FORECAST), as the financial package
+-- borrower (STATEMENT_PLAN_ISSUER, STATEMENT_BASIS = FORECAST), as the financial package
 -- reader keeps a forecast it reads (docs/FINANCIAL_PACKAGES.md). The Financials tab and the
 -- borrower review show a borrower's forecast after its last reported quarter.
 --
@@ -23,7 +23,7 @@ DECLARE
     v_moved int;
 BEGIN
     SELECT id INTO v_src FROM entity_instances.source_registry WHERE source_code = 'INTERNAL' ORDER BY precedence_rank LIMIT 1;
-    SELECT id INTO v_basis FROM metadata_register.attribute_register WHERE attribute_code = 'STATEMENT_PLAN_BASIS';
+    SELECT id INTO v_basis FROM metadata_register.attribute_register WHERE attribute_code = 'STATEMENT_BASIS';
     SELECT relationship_name INTO v_plan_type FROM metadata_register.relationship_types WHERE relationship_code = 'STATEMENT_PLAN_ISSUER';
     IF v_src IS NULL OR v_basis IS NULL OR v_plan_type IS NULL THEN
         RAISE NOTICE 'Skipping forecast quarters as plans: the source, the plan field or the plan link is missing';

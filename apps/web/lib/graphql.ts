@@ -1,5 +1,6 @@
 import { Client, cacheExchange, fetchExchange } from '@urql/core';
 import { readBrowserAccessToken } from '@/lib/auth-token';
+import { viewScopeHeaders } from '@/lib/view-scope-pick';
 
 const graphqlEndpoint = process.env.NEXT_PUBLIC_GRAPHQL_ENDPOINT || '/api/graphql';
 
@@ -12,6 +13,7 @@ function makeClient(): Client {
       return {
         headers: {
           authorization: token ? `Bearer ${token}` : '',
+          ...viewScopeHeaders(),
         },
       };
     },
@@ -58,7 +60,7 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
       fetchOptions: () => {
         const token = readBrowserAccessToken();
         return {
-          headers: { authorization: token ? `Bearer ${token}` : '' },
+          headers: { authorization: token ? `Bearer ${token}` : '', ...viewScopeHeaders() },
           ...(signal ? { signal } : {}),
         };
       },
@@ -551,6 +553,7 @@ export const FIELD_LINEAGE_QUERY = `
         validTo
         confidenceScore
         receivedAt
+        document { instanceId fileName tableId row column page x y w h precision }
       }
       resolutionRule
       lastUpdated
@@ -804,7 +807,9 @@ export const ENTITY_IDENTIFIER_DEFINITIONS_QUERY = `
       domainCode
       domainName
       attributeCodes
+      parentDomainCodes
       isPrimary
+      isRequired
       description
       isActive
       createdAt

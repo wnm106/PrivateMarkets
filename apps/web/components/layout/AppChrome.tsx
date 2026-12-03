@@ -10,6 +10,7 @@ import { ChatPanel } from './ChatPanel';
 import { TaskWatcher } from './TaskCenter';
 import { LivePage } from './LivePage';
 import { ResumeLastClient } from './ResumeLastClient';
+import { ChooseClientNotice } from './ChooseClientNotice';
 import { RecordWindow } from './RecordWindow';
 import { AttributeInspectProvider } from '@/components/detail/AttributeInspect';
 import type { SurfaceNavLink } from '@/lib/surface-links';
@@ -46,6 +47,7 @@ export function AppChrome({
         <AppSidebar surfaceLinks={surfaceLinks} enabledToolHrefs={enabledToolHrefs} />
         <div className="app-shell-main">
           <TopBar />
+          <ChooseClientNotice />
           {/* Before the page, so a page that publishes its own data stays in front. */}
           <LivePage route={routeContext} />
           <main className="main">

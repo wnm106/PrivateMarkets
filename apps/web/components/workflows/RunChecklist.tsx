@@ -578,7 +578,7 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
 
   return (
     <section className="run-work">
-      <div className="run-steps" style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', overflow: 'hidden' }}>
+      <div className="run-steps" style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', overflow: 'clip' }}>
         <div style={{ padding: '12px 14px', display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 14, fontWeight: 600 }}>Step by step</span>

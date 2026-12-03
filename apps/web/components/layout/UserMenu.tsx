@@ -4,13 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserSessionIsActive } from '@/lib/auth-token';
-import {
-  CLIENTS_QUERY,
-  graphqlClient,
-  ME_QUERY,
-  START_IMPERSONATION_MUTATION,
-  STOP_IMPERSONATION_MUTATION,
-} from '@/lib/graphql';
+import { changeClient } from '@/lib/change-client';
+import { CLIENTS_QUERY, graphqlClient, ME_QUERY } from '@/lib/graphql';
 import { loginPath } from '@/lib/safe-next-path';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import { switchableClients, workingClient, type ClientRef } from '@/lib/working-client';
@@ -138,22 +133,14 @@ export function UserMenu({
     };
   }, [open, isStaff, staffClients]);
 
-  // Support mode is the one way to change client today: start it for another
-  // client, or leave it. Either changes what every query returns, so reload.
   const switchClient = async (clientId: string | null) => {
     setSwitching(true);
     setSwitchError(null);
-    const result = clientId
-      ? await graphqlClient.mutation(START_IMPERSONATION_MUTATION, { clientId, reason: 'support' }).toPromise()
-      : await graphqlClient.mutation(STOP_IMPERSONATION_MUTATION, {}).toPromise();
-    const answer = clientId ? result.data?.startImpersonation : result.data?.stopImpersonation;
-    const message = answer?.errors?.[0]?.message || result.error?.message;
-    if (message || !answer?.success) {
-      setSwitchError(message || 'The client could not be changed.');
+    const refused = await changeClient(clientId);
+    if (refused) {
+      setSwitchError(refused);
       setSwitching(false);
-      return;
     }
-    window.location.reload();
   };
 
   if (!me) {

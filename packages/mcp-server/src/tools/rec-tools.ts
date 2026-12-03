@@ -96,10 +96,17 @@ const listFundCloses: ToolDefinition = {
 const getNavReconciliation: ToolDefinition = {
   name: 'get_nav_reconciliation',
   description:
-    'The NAV reconciliation of one fund for one period. Returns whether the administrator pack and our books are on file (readiness), every tie-out check with both figures and the difference, the statement lines where the administrator and the internal amount disagree or that moved sharply, the review items waiting for a decision (each with an itemId), the management and performance fee recalculation, unexplained drift since the prior period, the income the positions should have earned at their own par and coupons against the interest and PIK in the statements (incomeFromPositions: each position with its rate, index and where its terms came from, and the assumptions made, such as an index implied by the administrator schedule when no curve is on file), the close steps, and any reconciliation notes already kept. Amounts are whole dollars.',
+    'The NAV reconciliation of one fund for one period. Returns whether the administrator pack and our books are on file (readiness), every tie-out check with both figures and the difference, the statement lines where the administrator and the internal amount disagree or that moved sharply, the review items waiting for a decision (each with an itemId), the management and performance fee recalculation, unexplained drift since the prior period, the income the positions should have earned at their own par and coupons against the interest and PIK in the statements (incomeFromPositions: each position with its rate, index and where its terms came from, and the assumptions made, such as an index implied by the administrator schedule when no curve is on file), the close steps, and any reconciliation notes already kept. standard says where the close stands against the reconciliation standard: the fund\'s materiality (the larger of $5,000 and its basis points of reported NAV), what was accepted against it, and each criterion of done as met, open, confirm (a person has to look) or unchecked. Amounts are whole dollars.',
   category: 'reconciliation',
   inputSchema: { type: 'object', properties: { ...period }, required: ['fundId'] },
-  execute: async (args, supabase) => navDigest(await loadFundRec(supabase, fund(args), periodEnd(args), null, null)),
+  execute: async (args, supabase) => {
+    // The standard asks whether cash ties, so the cash reconciliation is read beside the NAV. A cash read that fails leaves that criterion unchecked.
+    const [rec, cash] = await Promise.all([
+      loadFundRec(supabase, fund(args), periodEnd(args), null, null),
+      loadCashRec(supabase, fund(args), periodEnd(args), null, null).catch(() => null),
+    ]);
+    return navDigest(rec, cash);
+  },
 };
 
 const getPositionReconciliation: ToolDefinition = {

@@ -2,7 +2,6 @@
 
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { TreeNode } from '../lib/view';
-import { Derived } from './common';
 
 /**
  * The scope tree: the firm, its funds with their vehicles, and under each the credit facilities
@@ -27,19 +26,16 @@ export function ScopeTree({ root, selected, onSelect }: { root: TreeNode; select
     };
     return (
       <li key={key} role="treeitem" aria-expanded={node.children.length ? isOpen : undefined} aria-selected={current} aria-level={depth + 1}>
-        <div className={`x-trow${current ? ' on' : ''}`} style={{ paddingLeft: 6 + depth * 12 }}>
+        <div className={`x-trow${current ? ' on' : ''}${node.kind === 'account' ? ' acct' : ''}`} style={{ paddingLeft: 6 + depth * 12 }}>
           {node.children.length > 0 && node.kind !== 'firm'
             ? <button type="button" className="x-caret" aria-label={`${isOpen ? 'Close' : 'Open'} ${node.label}`} onClick={() => toggle(key)}>{isOpen ? '▾' : '▸'}</button>
             : <span className="x-sp" />}
           <button type="button" className="x-tlabel" tabIndex={0} onClick={() => onSelect(node.key)} onKeyDown={keys} title={node.label}>
-            <span className={`x-tkind ${node.kind}`} aria-hidden="true">{KIND[node.kind]}</span>
+            {node.kind === 'account' && <BankIcon />}
             <span className="x-tname">
               <b>{node.label}</b>
               {(node.sub || node.alert) && <small>{node.sub}{node.alert && <span className={`da-st ${node.alert === 'breach' ? 'breach' : 'near'}`}>{node.alert === 'breach' ? 'Breach' : 'Watch'}</span>}</small>}
             </span>
-            {node.kind === 'fund' && node.children.length > 0 && (
-              <Derived name={`Under ${node.label}`} className="x-count" how={() => ({ title: `Under ${node.label}`, value: String(node.children.length), formula: 'Its vehicles, credit facilities and bank accounts.', rows: node.children.map((c) => ({ label: c.label, sub: c.sub, value: c.kind === 'fund' ? 'Vehicle' : c.kind === 'facility' ? 'Facility' : 'Account' })) })}>{node.children.length}</Derived>
-            )}
           </button>
         </div>
         {node.children.length > 0 && isOpen && <ul role="group">{node.children.map((child) => row(child, depth + 1))}</ul>}
@@ -56,7 +52,15 @@ export function ScopeTree({ root, selected, onSelect }: { root: TreeNode; select
   );
 }
 
-const KIND: Record<TreeNode['kind'], string> = { firm: 'All', fund: 'Fund', facility: 'Line', account: 'Bank' };
+/** Marks a bank account row, so accounts read apart from the funds and vehicles they sit under. */
+function BankIcon() {
+  return (
+    <svg className="x-tico" viewBox="0 0 16 16" width="14" height="14" role="img" aria-label="Bank account">
+      <title>Bank account</title>
+      <path d="M8 1.5 1.5 5v1.5h13V5L8 1.5Z M2.5 13h11v1.5h-11z M3.5 7.5h1.5v4.5H3.5z M7.25 7.5h1.5v4.5h-1.5z M11 7.5h1.5v4.5H11z" fill="currentColor" />
+    </svg>
+  );
+}
 
 function filter(node: TreeNode, q: string): TreeNode {
   const children = node.children.map((c) => filter(c, q)).filter((c) => c.children.length || `${c.label} ${c.sub}`.toLowerCase().includes(q));

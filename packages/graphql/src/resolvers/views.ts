@@ -77,14 +77,33 @@ export const viewResolvers = {
       return (data || []).map(mapView);
     },
 
-    populationFilters: async (_: any, args: { domainCode: string }, { supabase }: Context) => {
-      const { data, error } = await supabase
-        .from('population_filters')
-        .select('*')
-        .eq('domain_code', args.domainCode)
+    // One entity type's filters, or every type's (the Filters page) when no type is given.
+    populationFilters: async (_: any, args: { domainCode?: string | null }, { supabase }: Context) => {
+      let query = supabase.from('population_filters').select('*');
+      if (args.domainCode) query = query.eq('domain_code', args.domainCode);
+      const { data, error } = await query
+        .order('domain_code', { ascending: true })
         .order('filter_name', { ascending: true });
       if (error) throw new Error(`Failed to fetch filters: ${error.message}`);
       return (data || []).map(mapFilter);
+    },
+
+    // What reads a filter, so a person sees what changes when they edit or delete it.
+    populationFilterUses: async (_: any, args: { id: string }, { supabase }: Context) => {
+      const [views, scopes] = await Promise.all([
+        supabase.from('entity_views').select('id, view_name, domain_code').eq('filter_id', args.id).order('view_name'),
+        supabase.from('view_scope_populations').select('view_scopes(id, scope_name, scope_code, is_active)').eq('filter_id', args.id),
+      ]);
+      if (views.error) throw new Error(`Failed to read the views that use this filter: ${views.error.message}`);
+      if (scopes.error) throw new Error(`Failed to read the scopes that use this filter: ${scopes.error.message}`);
+      return {
+        views: (views.data || []).map((v: any) => ({ id: v.id, viewName: v.view_name, domainCode: v.domain_code })),
+        scopes: (scopes.data || [])
+          .map((row: any) => (Array.isArray(row.view_scopes) ? row.view_scopes[0] : row.view_scopes))
+          .filter(Boolean)
+          .map((s: any) => ({ id: s.id, scopeName: s.scope_name, scopeCode: s.scope_code, isActive: s.is_active !== false }))
+          .sort((a: { scopeName: string }, b: { scopeName: string }) => a.scopeName.localeCompare(b.scopeName)),
+      };
     },
 
     entityView: async (_: any, args: { id: string }, { supabase }: Context) => {

@@ -113,6 +113,10 @@ describe('navDigest and positionDigest', () => {
     expect(nav.notesOnFile).toEqual({ notes: '## Outcome', outcome: 'In review.' });
     expect(nav.steps.length).toBe(rec.steps.length);
     expect(JSON.stringify(nav)).not.toMatch(/Sources"/);
+    // Without the cash reconciliation the standard cannot call the close done.
+    expect(nav.standard.done).toBe(false);
+    expect(nav.standard.criteria.find((criterion) => criterion.key === 'cash')?.status).toBe('unchecked');
+    expect(navDigest(rec, cash([flow('CF-A', 'INTEREST', 100)], [txn('BTX-A', 100)])).standard.criteria.find((criterion) => criterion.key === 'cash')?.status).toBe('met');
 
     const positions = positionDigest(rec);
     expect(positions.rollForwardOnFile).toBe(false);

@@ -18,7 +18,10 @@ A scope is a named set of **certified population filters**, one per entity type:
 ## Who gets which scope
 
 - **Role defaults.** Each role in a client can open with a scope, or with Every record (operations). A role with no default adds nothing. A person whose roles open with several scopes sees the records of any of them; one role set to Every record wins.
-- **The person's own pick.** Scope in the top bar picks another scope, Every record, or My default. The pick is kept per client until it is changed.
+- **The person's favorite.** The star beside a scope (or Every record) under Scope in the top bar makes it their favorite in that client. It is saved and holds until they unstar it, and it wins over their roles' defaults.
+- **This visit's pick.** Choosing a row under Scope changes their lists until the app is loaded again. Nothing is saved: the app holds the pick in memory and sends it with every request in the `X-View-Scope` header (a scope id, or `ALL`). A clean load starts on the favorite.
+
+So the scope in force is: this visit's pick, else the favorite, else the roles' defaults, else every record. Scope in the top bar turns blue, with a filter mark, whenever a scope other than Every record is in force (amber is kept for an As Of or Known date in the past).
 
 Defined on Admin, Security, View Scopes by whoever holds `role.manage` in the client (and platform staff).
 
@@ -34,13 +37,15 @@ A scope narrows **lists and pickers**. It does not change:
 
 | Piece | Where |
 |---|---|
-| Tables, triggers, row security | `supabase/migrations/20261201200000_view_scopes.sql`: `view_scopes`, `view_scope_populations`, `view_scope_role_defaults`, `view_scope_choices` |
-| The caller's scope in force | `public.view_scope_for_caller()`: their pick, else their roles' defaults, in the client they work in (the one being simulated, else their one client) |
+| Tables, triggers, row security | `supabase/migrations/20261201200000_view_scopes.sql`: `view_scopes`, `view_scope_populations`, `view_scope_role_defaults`, `view_scope_choices` (each person's favorite, since `20261202150000_view_scope_favorites.sql`) |
+| The caller's scope in force | `public.view_scope_for_caller(p_pick)`: this visit's pick, else their favorite, else their roles' defaults, in the client they work in (the one being simulated, else their one client). It also returns the favorite, for the star |
+| This visit's pick | `apps/web/lib/view-scope-pick.ts` holds it; `graphql.ts` and the chat request send it as `X-View-Scope`. `createRequestContext` reads it into `context.viewScopePick`; the chat route attaches it to the caller's client (`setViewScopePickFor`) so `read_surface` lists what the page lists |
+| The favorite | `setFavoriteViewScope(scopeId, everyRecord)`; neither unstars |
 | Joining the scopes for one type | `packages/graphql/src/lib/view-scope.ts` (`scopeNarrowing`): each population's condition groups follow the previous one's, so a record in any scope is kept |
 | Narrowing the record list | `entities` (and `funds`, `deals`, …) read `public.entity_master_matching` in place of `entity_master` when a scope narrows the type, then filter, order and page it the same way |
 | Narrowing a grid | `gridQuery` adds the scope's conditions to `alsoPopulations` for a `DOMAIN` grid |
 | Matching | `compliance.entity_matches_condition_set`, the one matcher (docs/GUARDRAILS.md) |
-| The top bar | `apps/web/components/layout/ViewScopePicker.tsx`. A pick does not reload the page: it drops the GraphQL cache (`clearGraphqlCache`) and raises `viewScopeVersion` in the date store. Surfaces get a new host and read their data again; the Records, Views and dashboard grids read their rows again. A screen that lists records outside those reads `viewScopeVersion` with its dates |
+| The top bar | `apps/web/components/layout/ViewScopePicker.tsx`: a row per scope and Every record, each with a star. A pick does not reload the page: it drops the GraphQL cache (`clearGraphqlCache`) and raises `viewScopeVersion` in the date store. Surfaces get a new host and read their data again; the Records, Views and dashboard grids read their rows again. A screen that lists records outside those reads `viewScopeVersion` with its dates |
 | The assistant | The chat prompt names the scope in force (`viewScopePromptBlock`), and `read_surface` reads through the same narrowed lists |
 
 A caller that needs every record of a type, whatever the person picked, passes `ignoreViewScope: true` on `EntityFilter` or `GridQueryInput`.

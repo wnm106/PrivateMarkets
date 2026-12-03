@@ -34,6 +34,17 @@ const DELIVER_NOW = `mutation { deliverAssistantBrief { success errors { message
 /** How long to wait for the worker to write a requested brief before saying it is late. */
 const WRITE_WAIT_MS = 6 * 60_000;
 const POLL_MS = 8_000;
+/**
+ * The sweep that queues a due brief runs every 15 minutes and moves the next
+ * delivery forward when it does. A delivery time well past that means no
+ * worker is running the sweep.
+ */
+const LATE_AFTER_MS = 30 * 60_000;
+
+export function deliveryIsLate(nextDeliveryAt: string, now = Date.now()): boolean {
+  const due = Date.parse(nextDeliveryAt);
+  return Number.isFinite(due) && now - due > LATE_AFTER_MS;
+}
 
 export const BRIEF_PARAM = 'brief';
 export const LEVEL_PARAM = 'level';
@@ -207,7 +218,11 @@ export function BriefModule({
     <div className="hx-brief-meta">
       <span>
         {brief.deliveredAt ? <>Written {relativeTime(brief.deliveredAt)}</> : 'No brief yet'}
-        {brief.enabled && brief.nextDeliveryAt && <> · next {relativeTime(brief.nextDeliveryAt)}</>}
+        {brief.enabled && brief.nextDeliveryAt && (
+          deliveryIsLate(brief.nextDeliveryAt)
+            ? <> · <span className="hx-brief-late">next brief is late (due {relativeTime(brief.nextDeliveryAt)}); the job runner may be stopped</span></>
+            : <> · next {relativeTime(brief.nextDeliveryAt)}</>
+        )}
         {!brief.enabled && <> · paused</>}
         {' · '}
         {topics.length > 0 ? `${topics.length} topic${topics.length === 1 ? '' : 's'}` : `${brief.followCount} followed`}

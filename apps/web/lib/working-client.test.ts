@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { signInMarker, switchableClients, workingClient } from './working-client';
+import { clientsToChoose, signInMarker, switchableClients, workingClient } from './working-client';
 
 const A = { id: 'a', clientName: 'Alpha' };
 const B = { id: 'b', clientName: 'Beta' };
@@ -55,5 +55,23 @@ describe('signInMarker', () => {
     assert.equal(signInMarker(token({ aal: 'aal2' })), null);
     assert.equal(signInMarker('not-a-token'), null);
     assert.equal(signInMarker(null), null);
+  });
+});
+
+describe('clientsToChoose', () => {
+  it('asks a person in two clients to choose, by name', () => {
+    assert.deepEqual(clientsToChoose({ clients: [B, A], impersonating: null }), [A, B]);
+  });
+
+  it('asks nothing of a person in one client', () => {
+    assert.deepEqual(clientsToChoose({ clients: [A], impersonating: null }), []);
+  });
+
+  it('asks nothing while support mode holds the session to one client', () => {
+    assert.deepEqual(clientsToChoose({ clients: [A, B], impersonating: { clientId: 'a', clientName: 'Alpha' } }), []);
+  });
+
+  it('leaves out an inactive client, so one open client needs no choice', () => {
+    assert.deepEqual(clientsToChoose({ clients: [A, { ...B, isActive: false }], impersonating: null }), []);
   });
 });

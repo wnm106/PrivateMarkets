@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EntityData } from './types';
 import { SourceAttributedFieldRow, type FieldData } from './SourceAttributedFieldRow';
+import type { SourceDocument } from './attribute-source';
 import { type SourceKey } from '@/lib/data';
 import { useTemporalStore } from '@/lib/store';
 import { ATTRIBUTE_SECTIONS_QUERY, graphqlQuery } from '@/lib/graphql';
@@ -50,6 +51,8 @@ export interface LineageData {
     validTo: string;
     confidenceScore: number | null;
     receivedAt?: string | null;
+    /** The file and place on the page the value was read from, when it came from an upload. */
+    document?: SourceDocument | null;
   }>;
   resolutionRule: string;
   lastUpdated: string | null;
@@ -384,7 +387,7 @@ export function GoldenRecordSections({
       {tab === 'activity' && <ActivityGrid activities={activities || []} loading={!activities} />}
       {warmed.has('timeline') && (
         <div hidden={tab !== 'timeline'}>
-          <EntityTimeline key={entity.id} entityId={entity.id} entityLabel={entity.entityName || entity.entityCode} knowledgeDate={knowledgeDate} />
+          <EntityTimeline key={entity.id} entityId={entity.id} entityLabel={entity.entityName || entity.entityCode} entityCode={entity.entityCode} domainCode={entity.domainCode} knowledgeDate={knowledgeDate} />
         </div>
       )}
       {warmed.has('documents') && (
@@ -504,6 +507,7 @@ export function GoldenRecordSections({
                   validTo: cv.validTo,
                   confidenceScore: cv.confidenceScore,
                   receivedAt: cv.receivedAt,
+                  document: cv.document ?? null,
                 };
               })
               : (lineageLoaded ? [] : undefined),

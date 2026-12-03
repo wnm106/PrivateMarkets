@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
-import { SourcePane, type SourceTarget } from '@/components/feeds/SourcePane';
+import { SourcePane, type SourcePick, type SourceTarget } from '@/components/feeds/SourcePane';
 import { MatchSuggestions, type CloseMatch, type MadeMatch } from '@/components/feeds/MatchSuggestions';
 import type { readNavReport } from '@tapestrai/mcp-server/src/feeds/nav-report';
 import type { StageScreenProps } from './index';
@@ -12,10 +12,14 @@ type NavReport = Awaited<ReturnType<typeof readNavReport>>;
 type Statement = NavReport['report']['statements'][number];
 
 const card: CSSProperties = { border: '1px solid var(--line)', borderRadius: 8, padding: 12, background: '#fff', display: 'grid', gap: 6, minWidth: 0 };
-const label: CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: 0.4 };
+const label: CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: 0.4 };
 const cell: CSSProperties = { padding: '3px 6px', borderBottom: '1px solid var(--line)', fontSize: 12, verticalAlign: 'top' };
 const num: CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const linkButton: CSSProperties = { border: 'none', background: 'none', padding: 0, font: 'inherit', cursor: 'pointer', textAlign: 'left', textDecoration: 'underline dotted', textUnderlineOffset: 3, color: 'inherit' };
+const valueButton: CSSProperties = { ...linkButton, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const pageTag: CSSProperties = { marginLeft: 6, fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' };
+/** The line pointed at, marked here as it is boxed in the report. */
+const POINTED = '#fef9c3';
 
 async function json<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -46,8 +50,9 @@ function statementName(kind: string): string {
  * file, and what the load would write: the report on the left, and on the right
  * the period and the date it compares with, the report's own checks, each
  * statement on the NAV chart with the lines behind each figure, the lines left
- * out, the schedule of investments, and a trial load. Pointing at a line shows
- * it in the report.
+ * out, the schedule of investments, and a trial load. Each figure and each line
+ * behind it shows the page it was read from; choosing one boxes it in the
+ * report, and choosing a value outlined in the report marks the line it went to.
  */
 export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScreenProps) {
   const fileId = String(stage.args.importInstanceId || '');
@@ -59,9 +64,26 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [pointing, setPointing] = useState<SourceTarget | null>(null);
-  const [shownTable, setShownTable] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
+  /** The chart line pointed at, so it is marked here as well as in the report. */
+  const [pointedLine, setPointedLine] = useState<string | null>(null);
   const [open, setOpen] = useState<string>('BALANCE_SHEET');
+  const linesRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLDivElement>(null);
+  /** The report fills the height of the area the page scrolls in, under the app's bars, and stays in view. */
+  const [paneHeight, setPaneHeight] = useState(640);
+  useEffect(() => {
+    let area: HTMLElement | null = sourceRef.current?.parentElement ?? null;
+    while (area && !/(auto|scroll)/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+    const measure = () => setPaneHeight(Math.max(420, (area ? area.clientHeight : window.innerHeight) - 16));
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (area) observer.observe(area);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [Boolean(report)]);
   /** Bumped after a suggestion is accepted, so the report is read again with the wording on file. */
   const [reread, setReread] = useState(0);
 
@@ -85,19 +107,38 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
     };
   }, [fileId, chosenFund, selectionKey, periodEnd, reread]);
 
-  /** Show a line of a statement in the report: that statement's table is chosen, then the row and column are pointed at. */
-  const show = useCallback(async (tableId: string, row: number, column: string | null, text: string) => {
-    try {
-      if (shownTable !== tableId) {
-        await json(`/api/feeds/position-file/${fileId}/table`, { tableId });
-        setShownTable(tableId);
-        setRevision((value) => value + 1);
+  /** Show lines of a statement in the report: those rows' cells in that column are boxed. Which table the file loads is left as it is. */
+  const show = useCallback((tableId: string, rows: number[], column: string | null, text: string, lineKey: string | null = null) => {
+    if (!rows.length) return;
+    setPointing({ tableId, row: rows[0], column: column || undefined, also: rows.slice(1).map((row) => ({ row, column: column || undefined })), label: text });
+    setPointedLine(lineKey);
+  }, []);
+
+  /** A value chosen in the report: open its statement here and mark the chart line it went to. */
+  const picked = useCallback((pick: SourcePick) => {
+    for (const statement of report?.report.statements ?? []) {
+      if (statement.tableId !== pick.tableId) continue;
+      setOpen(statement.kind);
+      const line = statement.lines.find((item) => item.rows.includes(pick.row));
+      if (line) {
+        setPointing({ tableId: pick.tableId, row: pick.row, column: pick.column, label: `${line.name} (${statementName(statement.kind)})` });
+        setPointedLine(`${statement.kind}:${line.code}`);
+        return;
       }
-      setPointing({ row, column: column || undefined, label: text });
-    } catch (err: any) {
-      setError(err.message);
+      const left = statement.unmapped.find((entry) => entry.row === pick.row);
+      setPointing({ tableId: pick.tableId, row: pick.row, column: pick.column, label: left ? `${left.label}: left out, ${left.reason}` : 'Not on the NAV chart' });
+      setPointedLine(left ? `${statement.kind}:left:${left.row}` : null);
+      return;
     }
-  }, [fileId, shownTable]);
+    setPointing({ tableId: pick.tableId, row: pick.row, column: pick.column, label: pick.column });
+    setPointedLine(null);
+  }, [report]);
+
+  // Bring the line chosen in the report into view here.
+  useEffect(() => {
+    if (!pointedLine) return;
+    linesRef.current?.querySelector(`[data-line="${CSS.escape(pointedLine)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [pointedLine, open]);
 
   async function confirm() {
     setWorking(true);
@@ -165,16 +206,34 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
   const statementTrial = report.trial?.statement;
   const positionTrial = report.trial?.positions;
   const columnOf = (statement: Statement, which: 'period' | 'comparative') => (which === 'period' ? statement.periodColumn : statement.comparativeColumn);
+  /** Every table of the report whose values are outlined on its pages. */
+  const marks = [...report.report.statements.map((statement) => statement.tableId), ...(report.report.schedule ? [report.report.schedule.tableId] : [])];
+  /** A figure that boxes, in the report, the cells it was read from. */
+  const figure = (statement: Statement, line: Statement['lines'][number], which: 'period' | 'comparative') => {
+    const value = which === 'period' ? line.period : line.comparative;
+    if (value == null) return amount(value, line.unit);
+    const date = which === 'period' ? report.report.periodEnd : report.report.comparativeDate;
+    return (
+      <button
+        type="button"
+        style={valueButton}
+        title={`Show where this figure was read${line.rows.length > 1 ? `: ${plural(line.rows.length, 'line')} added up` : ''}`}
+        onClick={() => show(statement.tableId, line.rows, columnOf(statement, which), `${line.name} at ${date}`, `${statement.kind}:${line.code}`)}
+      >
+        {amount(value, line.unit)}
+      </button>
+    );
+  };
 
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {error && <div role="alert" style={{ color: 'var(--red)' }}>{error}</div>}
       <div className="stage-split stage-split-file-first">
-        <div className="stage-source">
-          <SourcePane instanceId={fileId} fileName={report.fileName} target={pointing} revision={revision} height="min(75vh, 680px)" />
+        <div className="stage-source" ref={sourceRef}>
+          <SourcePane instanceId={fileId} fileName={report.fileName} target={pointing} marks={marks} onPick={picked} height={paneHeight} />
         </div>
 
-        <div style={{ display: 'grid', gap: 10, minWidth: 0, alignContent: 'start' }}>
+        <div ref={linesRef} style={{ display: 'grid', gap: 10, minWidth: 0, alignContent: 'start' }}>
           {report.holds.length > 0 && (
             <div style={{ ...card, borderColor: '#f79009', background: '#fffaeb' }} role="status">
               <span style={label}>Why this needs you</span>
@@ -287,14 +346,15 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                         </thead>
                         <tbody>
                           {statement.lines.map((line) => (
-                            <tr key={line.code}>
+                            <tr key={line.code} data-line={`${statement.kind}:${line.code}`} style={pointedLine === `${statement.kind}:${line.code}` ? { background: POINTED } : undefined}>
                               <td style={cell}>{line.name}{line.note && <div style={{ color: '#b42318' }}>{line.note}</div>}</td>
-                              <td style={num}>{amount(line.period, line.unit)}</td>
-                              {statement.comparativeColumn && <td style={num}>{amount(line.comparative, line.unit)}</td>}
+                              <td style={num}>{figure(statement, line, 'period')}</td>
+                              {statement.comparativeColumn && <td style={num}>{figure(statement, line, 'comparative')}</td>}
                               <td style={cell}>
                                 {line.from.map((source, index) => (
                                   <div key={`${line.code}-${index}`}>
-                                    <button type="button" style={linkButton} title="Show this line in the report" onClick={() => void show(statement.tableId, line.rows[index], columnOf(statement, 'period'), source)}>{source}</button>
+                                    <button type="button" style={linkButton} title="Show this line in the report" onClick={() => show(statement.tableId, [line.rows[index]], columnOf(statement, 'period'), source, `${statement.kind}:${line.code}`)}>{source}</button>
+                                    {line.pages[index] != null && <span style={pageTag}>p. {line.pages[index]}</span>}
                                   </div>
                                 ))}
                                 {line.detail > 0 && <div style={{ color: 'var(--ink-3)' }}>The report&apos;s total is used; {plural(line.detail, 'line')} under it are detail.</div>}
@@ -308,8 +368,8 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                       <div style={{ display: 'grid', gap: 4 }}>
                         <span style={label}>Left out</span>
                         {statement.unmapped.map((entry) => (
-                          <span key={`${entry.row}-${entry.label}`} style={{ fontSize: 12 }}>
-                            <button type="button" style={linkButton} onClick={() => void show(statement.tableId, entry.row, null, entry.label)}>{entry.section ? `${entry.section}: ` : ''}{entry.label}</button>
+                          <span key={`${entry.row}-${entry.label}`} data-line={`${statement.kind}:left:${entry.row}`} style={{ fontSize: 12, ...(pointedLine === `${statement.kind}:left:${entry.row}` ? { background: POINTED } : {}) }}>
+                            <button type="button" style={linkButton} onClick={() => show(statement.tableId, [entry.row], null, entry.label, `${statement.kind}:left:${entry.row}`)}>{entry.section ? `${entry.section}: ` : ''}{entry.label}</button>
                             <span style={{ color: 'var(--ink-3)' }}> — {entry.reason}</span>
                           </span>
                         ))}

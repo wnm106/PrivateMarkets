@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, tagHitsByViewScope, type CallerViewScope } from './view-scope';
+import { callerViewScope, cleanViewScopePick, normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, tagHitsByViewScope, type CallerViewScope } from './view-scope';
 
 describe('tagHitsByViewScope', () => {
   const scopeRow = {
@@ -30,7 +30,7 @@ describe('tagHitsByViewScope', () => {
   });
 
   it('tags nothing for every record, or when the check fails', async () => {
-    const all = await tagHitsByViewScope(contextWith({ clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }, []), hits);
+    const all = await tagHitsByViewScope(contextWith({ clientId: 'c1', source: 'PICK', everyRecord: true, scopes: [] }, []), hits);
     expect(all.every((h) => !h.outsideScope)).toBe(true);
     const failed = await tagHitsByViewScope(contextWith(scopeRow, 'fail'), hits);
     expect(failed.map((h) => h.id)).toEqual(['abf', 'fund', 'dl']);
@@ -48,6 +48,7 @@ const inForce = (...scopes: Array<{ name: string; populations: any[] }>): Caller
   clientId: 'c1',
   source: 'ROLE',
   everyRecord: false,
+  favorite: null,
   scopes: scopes.map((s, i) => ({ id: `s${i}`, scopeCode: s.name.toUpperCase(), scopeName: s.name, populations: s.populations })),
 });
 
@@ -63,7 +64,7 @@ describe('scopeNarrowing', () => {
   });
 
   it('narrows nothing for every record, or with no entity type', () => {
-    expect(scopeNarrowing({ clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }, 'DEAL').conditions).toBeNull();
+    expect(scopeNarrowing({ clientId: 'c1', source: 'PICK', everyRecord: true, favorite: null, scopes: [] }, 'DEAL').conditions).toBeNull();
     const scope = inForce({ name: 'DL', populations: [population('DEAL', [line('DEAL_STRATEGY', 'DIRECT_LENDING')])] });
     expect(scopeNarrowing(scope, null).conditions).toBeNull();
   });
@@ -111,13 +112,50 @@ describe('parseCallerViewScope', () => {
     expect(parseCallerViewScope({ clientId: 'c1', source: 'ROLE', everyRecord: false, scopes: [] })).toMatchObject({ everyRecord: true, clientId: 'c1' });
   });
 
-  it('keeps the scopes in force', () => {
+  it('keeps the scopes in force and the favorite', () => {
     const parsed = parseCallerViewScope({
-      clientId: 'c1', source: 'CHOICE', everyRecord: false,
+      clientId: 'c1', source: 'PICK', everyRecord: false, favorite: { scopeId: 's2', everyRecord: false },
       scopes: [{ id: 's1', scopeCode: 'DL', scopeName: 'Direct Lending', populations: [{ domainCode: 'DEAL', filterId: 'f1', filterName: 'DL deals', certified: true, conditions: [line('DEAL_STRATEGY', 'DIRECT_LENDING')] }] }],
     });
-    expect(parsed.source).toBe('CHOICE');
+    expect(parsed.source).toBe('PICK');
+    expect(parsed.favorite).toEqual({ scopeId: 's2', everyRecord: false });
     expect(parsed.scopes[0].populations[0]).toMatchObject({ domainCode: 'DEAL', certified: true });
+  });
+
+  it('reads a favorite of every record, no favorite, and the saved pick of an older database as the favorite', () => {
+    expect(parseCallerViewScope({ clientId: 'c1', source: 'FAVORITE', everyRecord: true, favorite: { scopeId: null, everyRecord: true }, scopes: [] }).favorite)
+      .toEqual({ scopeId: null, everyRecord: true });
+    expect(parseCallerViewScope({ clientId: 'c1', source: 'ROLE', everyRecord: true, favorite: null, scopes: [] }).favorite).toBeNull();
+    expect(parseCallerViewScope({ clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }).source).toBe('FAVORITE');
+  });
+});
+
+describe('cleanViewScopePick', () => {
+  it('takes ALL or a scope id, and nothing else', () => {
+    expect(cleanViewScopePick('all')).toBe('ALL');
+    expect(cleanViewScopePick(' 6C82CF7A-6CCA-4843-AD88-02E31B2B92A4 ')).toBe('6c82cf7a-6cca-4843-ad88-02e31b2b92a4');
+    expect(cleanViewScopePick("'; drop table x")).toBeNull();
+    expect(cleanViewScopePick('')).toBeNull();
+    expect(cleanViewScopePick(null)).toBeNull();
+  });
+});
+
+describe('callerViewScope', () => {
+  it('sends the pick of this request, and asks without it when the database is older', async () => {
+    const calls: unknown[] = [];
+    const context = {
+      user: { id: 'u1' },
+      viewScopePick: 'ALL',
+      supabase: {
+        rpc: async (fn: string, args?: unknown) => {
+          calls.push(args ?? null);
+          return args ? { data: null, error: { message: 'no function with p_pick' } } : { data: { clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }, error: null };
+        },
+      },
+    } as any;
+    const scope = await callerViewScope(context);
+    expect(calls).toEqual([{ p_pick: 'ALL' }, null]);
+    expect(scope.source).toBe('FAVORITE');
   });
 });
 

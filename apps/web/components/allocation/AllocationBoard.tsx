@@ -133,7 +133,16 @@ const COLOR: Record<string, string> = {
 const COMMIT = `
   mutation CommitAllocation($dealId: ID!, $asOfDate: Date, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
     commitAllocation(dealId: $dealId, asOfDate: $asOfDate, holds: $holds, adjustments: $adjustments) {
-      dealName allocated unallocated
+      dealName allocated unallocated bookingMessage
+      errors { message }
+    }
+  }
+`;
+
+const CONFIRM = `
+  mutation ConfirmDealAllocation($dealId: ID!, $confirm: Boolean!, $asOfDate: Date) {
+    confirmDealAllocation(dealId: $dealId, confirm: $confirm, asOfDate: $asOfDate) {
+      stage confirmed summary
       errors { message }
     }
   }
@@ -448,7 +457,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     if (locked) { setError(LOCKED); return; }
     setSaving(true);
     setNotice(null);
-    const result = await graphqlMutation<{ commitAllocation: { errors: Array<{ message: string }> } }>(COMMIT, {
+    const result = await graphqlMutation<{ commitAllocation: { bookingMessage?: string | null; errors: Array<{ message: string }> } }>(COMMIT, {
       dealId,
       asOfDate,
       holds: Object.entries(holds).map(([trancheId, holdPct]) => ({ trancheId, holdPct })),
@@ -470,8 +479,25 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     }
     setBaselineHolds({ ...holds });
     setScoreVersion((version) => version + 1);
-    setNotice('Allocation saved.');
+    const booked = result.data?.commitAllocation?.bookingMessage;
+    setNotice(booked ? `Allocation saved. ${booked}` : 'Allocation saved.');
     // Read the saved book back, so what is on screen is what can be certified.
+    void load(null);
+  };
+
+  // Confirming moves the deal to Closing and books each fund's saved amount into its position;
+  // stepping back returns it to Allocation and takes those amounts back out.
+  const confirmDeal = async (confirm: boolean) => {
+    if (scope.pinned) { setError('This page shows the certified allocation. Switch to Current data to change the deal’s stage.'); return; }
+    setSaving(true);
+    setNotice(null);
+    setError(null);
+    const result = await graphqlMutation<{ confirmDealAllocation: { summary?: string | null; errors: Array<{ message: string }> } }>(CONFIRM, { dealId, confirm, asOfDate });
+    const message = result.error?.message || result.data?.confirmDealAllocation?.errors?.[0]?.message;
+    setSaving(false);
+    if (message) { setError(message); return; }
+    setScoreVersion((version) => version + 1);
+    setNotice(result.data?.confirmDealAllocation?.summary || (confirm ? 'Allocation confirmed.' : 'Deal stepped back to Allocation.'));
     void load(null);
   };
 
@@ -650,6 +676,23 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const trancheBind = (tranche: Tranche, code: string, name: string) => attrBind(tranche.id, 'DEAL_TRANCHE', code, name, tranche.name);
   const holdOf = (tranche: Tranche) => holds[tranche.id] ?? tranche.holdPct;
   const holdBind = (tranche: Tranche) => trancheBind(tranche, 'TRANCHE_HOLD_PCT', 'Our Hold');
+  const bookings = (preview?.bookings || []).filter((item) => Math.abs(item.amount) >= 0.5);
+  const bookedTotal = bookings.reduce((total, item) => total + item.amount, 0);
+  const bookedSince = bookings.map((item) => item.since || '').filter(Boolean).sort()[0] || null;
+  const bookedHow = (): Derivation => ({
+    title: 'Booked into positions',
+    value: millions(bookedTotal),
+    formula: preview?.confirmed
+      ? 'Each fund’s saved amount in each tranche, booked into its real position in the tranche’s security when the deal reached Closing, added up. Stepping back to Allocation takes it back out. The deal’s headroom is read with these amounts backed out, so they are not counted twice.'
+      : 'Amounts still in the funds’ positions from when the deal was confirmed. Saving the allocation again takes them back out.',
+    rows: bookings.slice(0, 12).map((item) => ({
+      label: preview?.rows.find((row) => row.fundId === item.fundId)?.fundName || item.fundId,
+      sub: tranches.find((tranche) => tranche.id === item.trancheId)?.name,
+      value: plain(item.amount),
+      bind: attrBind(item.proposalId, 'POSITION', 'POSITION_BOOKED_AMOUNT', 'Booked Amount'),
+    })),
+    more: Math.max(0, bookings.length - 12),
+  });
   const blendedHow = (): Derivation => ({
     title: 'Our hold, blended across tranches',
     value: `${Math.round(blended)}%`,
@@ -777,6 +820,9 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
           <p>Drag to set every tranche at once. Set each tranche on its own in the cards below.</p>
           <div className="da-bar"><i style={{ width: `${facility && preview ? Math.min(100, preview.allocated / preview.targetHold * 100) : 0}%` }} /></div>
           <p>{preview ? `Allocated ${millions(preview.allocated)} of ${millions(preview.targetHold)}` : ''}</p>
+          {preview && (preview.confirmed || bookedTotal >= 0.5) && (
+            <p>{!preview.confirmed ? 'Still booked into positions ' : bookedTotal >= 0.5 ? 'Confirmed: booked into positions ' : 'Confirmed, booked into positions so far '}<Derived name="Booked into positions" how={bookedHow}>{millions(bookedTotal)}</Derived>{bookedSince ? ` since ${when(bookedSince)}` : ''}</p>
+          )}
         </div>
       </header>
 
@@ -1008,6 +1054,36 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                       onClick={() => { void certifyAllocation(); }}
                     >{scope.reopened ? `Re-certify as of ${scope.reopened.asOfDate}` : 'Certify allocation'}</button>
                   </>
+                )}
+                {preview.confirmed && bookedTotal < 0.5 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved}
+                    title={scope.pinned ? 'Switch to Current data to book the allocation'
+                      : !hasSavedAllocation || differsFromSaved ? 'Commit the allocation before booking it.'
+                        : 'The deal is at Closing or Funded and nothing is booked yet. Book each fund’s saved amount into its position; a fund whose position already holds the deal is left as it is.'}
+                    onClick={() => { void confirmDeal(true); }}
+                  >Book into positions</button>
+                )}
+                {preview.confirmed ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={saving || running || !scope.ready || scope.pinned}
+                    title={scope.pinned ? 'Switch to Current data to change the deal’s stage' : 'Move the deal back to Allocation. The amounts booked into the funds’ positions are taken back out.'}
+                    onClick={() => { void confirmDeal(false); }}
+                  >Step back to Allocation</button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved}
+                    title={scope.pinned ? 'Switch to Current data to change the deal’s stage'
+                      : !hasSavedAllocation || differsFromSaved ? 'Commit the allocation before confirming it.'
+                        : 'Move the deal to Closing and book each fund’s saved amount into its position: the position is created when the fund holds none, and the amount added when it does.'}
+                    onClick={() => { void confirmDeal(true); }}
+                  >Confirm allocation</button>
                 )}
               </div>
             </div>

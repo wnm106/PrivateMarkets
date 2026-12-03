@@ -137,6 +137,26 @@ type SourceValue {
   validTo: Date!
   confidenceScore: Float
   receivedAt: DateTime
+  # Where in an uploaded document this value was read from. Null when it was not read from a file.
+  document: SourceDocument
+}
+
+# A value's place in the file it was loaded from: the upload, the cell read, and its box on the page.
+type SourceDocument {
+  instanceId: ID!
+  # Null when the caller may not read the upload and the load did not store its name.
+  fileName: String
+  tableId: String
+  row: Int
+  column: String
+  # 1-based page. Null when the reader gave no position, as for a spreadsheet.
+  page: Int
+  x: Float
+  y: Float
+  w: Float
+  h: Float
+  # cell, row or table: how tight the box is.
+  precision: String
 }
 
 type FieldLineage {
@@ -1753,6 +1773,17 @@ type CompliancePopulationRow {
   entityCode: String!
   entityName: String
   values: JSON!
+  # The record's parents, and for a composite the members it is made of.
+  parents: [CompliancePopulationParent!]!
+}
+
+type CompliancePopulationParent {
+  domainCode: String!
+  entityId: ID!
+  entityCode: String
+  entityName: String
+  relationshipCode: String
+  isCompositeMember: Boolean!
 }
 
 type CompliancePopulationPreview {
@@ -3557,7 +3588,50 @@ type AllocationPreview {
   adjustments: [AllocationAdjustmentView!]!
   # Where each fund stands on each compliance rule this deal would worsen.
   capacities: [AllocationCapacity!]!
+  # The deal is at Closing or Funded: its allocation is booked into its funds' positions.
+  confirmed: Boolean!
+  # What each proposal has booked into its fund's real position. The capacity this deal
+  # reads backs these amounts out, since the allocation counts them.
+  bookings: [AllocationBooking!]!
+  # What a save booked into positions or took back out, for the user.
+  bookingMessage: String
   errors: [MutationError!]!
+}
+
+# One allocation proposal's amount booked into its fund's real position in the
+# tranche's security (POSITION_BOOKED_AMOUNT on the proposal), from since.
+type AllocationBooking {
+  proposalId: ID!
+  fundId: ID!
+  trancheId: ID!
+  amount: Float!
+  since: String
+}
+
+# What confirming a deal's allocation, or stepping it back, did to its funds'
+# positions: each position booked into (created when the fund held none) or taken
+# back out of, from asOfDate.
+type DealBookingResult {
+  dealId: ID!
+  stage: String
+  confirmed: Boolean!
+  asOfDate: String
+  summary: String
+  changes: [DealBookingChange!]!
+  notes: [String!]!
+  errors: [MutationError!]!
+}
+
+type DealBookingChange {
+  fundId: ID!
+  fundName: String!
+  securityId: ID!
+  positionId: ID!
+  positionCode: String!
+  created: Boolean!
+  delta: Float!
+  amountBefore: Float!
+  amountAfter: Float!
 }
 
 # One fund's standing on one compliance rule and group that the deal's
@@ -4788,6 +4862,9 @@ type Query {
     # Attributes the probed buy carries, and attributes that take the probed par as their value.
     probeAttributes: JSON
     probeParAttributes: [String!]
+    # Par of the security the anchor already holds from the commitment being sized (an OCIO
+    # sleeve's traded plan). The book counts it, so each room gains it back.
+    bookedPar: Float
   ): ComplianceCapacity!
   # One security's capacity in every fund: the security found, each fund's
   # capacity and the rules the buy would worsen. security is an id, code or name.
@@ -4829,7 +4906,10 @@ type Query {
   # Views: saved data tables for an entity type
   entityViews(domainCode: String!): [EntityView!]!
   entityView(id: ID!): EntityView
-  populationFilters(domainCode: String!): [PopulationFilter!]!
+  "The client's saved population filters: of one entity type, or of every type when domainCode is left out."
+  populationFilters(domainCode: String): [PopulationFilter!]!
+  "What reads one population filter: the views that open with it and the view scopes that narrow by it."
+  populationFilterUses(id: ID!): PopulationFilterUses!
   # View scopes: which records each person's lists show by default (lib/view-scope.ts)
   viewScopes(clientId: ID): [ViewScope!]!
   viewScopeRoleDefaults(clientId: ID!): [ViewScopeRoleDefault!]!
@@ -4923,6 +5003,8 @@ type Mutation {
   updateMatchRule(input: UpdateMatchRuleInput!): UpdateMatchRuleResult!
   createMatchRule(input: CreateMatchRuleInput!): UpdateMatchRuleResult!
   commitAllocation(dealId: ID!, asOfDate: Date, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
+  """Confirm a deal's saved allocation (its stage becomes Closing) or step it back (Allocation). Either way its funds' positions are brought in line: confirmed amounts are booked into them, a step back takes them back out."""
+  confirmDealAllocation(dealId: ID!, confirm: Boolean!, asOfDate: Date): DealBookingResult!
   """Certify a process on a record. The database stamps the knowledge instant; from then on the record's page reads at that instant and the given As Of date."""
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
@@ -5066,7 +5148,8 @@ type Mutation {
   # A role's default scope: scopeId, or everyRecord, or neither to remove it.
   setViewScopeRoleDefault(clientId: ID!, roleId: ID!, scopeId: ID, everyRecord: Boolean): ViewScopeMutationResult!
   # The caller's own pick: scopeId, or everyRecord, or neither to go back to their roles' defaults.
-  chooseViewScope(scopeId: ID, everyRecord: Boolean): MyViewScope!
+  "Star a view scope (scopeId) or Every record (everyRecord) as the caller's favorite; neither unstars it. The answer is read with this request's pick."
+  setFavoriteViewScope(scopeId: ID, everyRecord: Boolean): MyViewScope!
   createNarrative(input: CreateNarrativeInput!): CreateNarrativeResult!
   updateNarrative(id: ID!, input: UpdateNarrativeInput!): UpdateNarrativeResult!
   deleteNarrative(id: ID!): DeleteNarrativeResult!
@@ -5470,7 +5553,11 @@ type EntityIdentifierDefinition {
   domainCode: String!
   domainName: String!
   attributeCodes: [String!]!
+  "Parents that are part of the identifier, by record type: the record this one is linked to in that type."
+  parentDomainCodes: [String!]!
   isPrimary: Boolean!
+  "A new record of this type is not created without every part of this identifier."
+  isRequired: Boolean!
   description: String
   isActive: Boolean!
   createdAt: DateTime!
@@ -6350,6 +6437,26 @@ type SavePopulationFilterResult {
   errors: [MutationError!]!
 }
 
+# A saved view that opens with a population filter.
+type PopulationFilterViewUse {
+  id: ID!
+  viewName: String!
+  domainCode: String!
+}
+
+# A view scope that narrows one entity type by a population filter.
+type PopulationFilterScopeUse {
+  id: ID!
+  scopeName: String!
+  scopeCode: String!
+  isActive: Boolean!
+}
+
+type PopulationFilterUses {
+  views: [PopulationFilterViewUse!]!
+  scopes: [PopulationFilterScopeUse!]!
+}
+
 type DeletePopulationFilterResult {
   success: Boolean!
   errors: [MutationError!]!
@@ -6396,11 +6503,20 @@ type ViewScopeGap {
   filterName: String!
 }
 
+# The scope a person starred: one scope (scopeId), or every record.
+type ViewScopeFavorite {
+  scopeId: ID
+  everyRecord: Boolean!
+}
+
 type MyViewScope {
   clientId: ID
-  # CHOICE (the person's own pick), ROLE (their roles' defaults) or NONE.
+  # PICK (this visit's pick, the X-View-Scope header), FAVORITE (their starred
+  # scope), ROLE (their roles' defaults) or NONE.
   source: String!
   everyRecord: Boolean!
+  # What they starred, whatever is in force now. Null: no favorite.
+  favorite: ViewScopeFavorite
   inForce: [ViewScopeInForce!]!
   # Populations in force that are not certified: those entity types are not narrowed.
   gaps: [ViewScopeGap!]!
@@ -8083,7 +8199,7 @@ type HomeBrief {
   preset: String!
   nextDeliveryAt: DateTime
   conversationId: ID
-  """The last note the assistant wrote, as markdown."""
+  """The latest brief the assistant wrote, as markdown. Alerts written after it do not replace it."""
   content: String
   deliveredAt: DateTime
   followCount: Int!

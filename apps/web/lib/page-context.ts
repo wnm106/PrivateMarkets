@@ -24,6 +24,7 @@ const PAGES: Record<string, string> = {
   '/admin/templates': 'Templates',
   '/admin/templates/studio': 'Template studio',
   '/admin/dq-rules': 'Data quality rules',
+  '/admin/filters': 'Filters',
   '/quality/rules': 'Data quality rules',
   '/admin/compliance': 'Compliance rules',
   '/admin/compliance/funds': 'Fund thresholds',

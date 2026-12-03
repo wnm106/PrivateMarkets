@@ -250,15 +250,21 @@ export function AppGrid<T>({
     () => withColumnSearch(prepareGridColumns(columns, enableSortFilter)),
     [columns, enableSortFilter],
   );
-  const groupColumn = useMemo(() => autoGroupColumnDef ?? {
-    headerName: 'Group',
-    minWidth: 220,
-    flex: 1,
-    filter: 'agMultiColumnFilter',
-    floatingFilter: true,
-    floatingFilterComponent: ColumnLikeFilter,
-    filterParams: columnSearchFilterParams(),
-  }, [autoGroupColumnDef]);
+  // A grid the user groups puts the group column at the left edge, ahead of
+  // any columns pinned left (Follow, ID), rather than after them.
+  const groupColumn = useMemo<ColDef<T>>(() => ({
+    ...(autoGroupColumnDef ?? {
+      headerName: 'Group',
+      minWidth: 220,
+      flex: 1,
+      filter: 'agMultiColumnFilter',
+      floatingFilter: true,
+      floatingFilterComponent: ColumnLikeFilter,
+      filterParams: columnSearchFilterParams(),
+    }),
+    pinned: 'left',
+    lockPosition: 'left',
+  }), [autoGroupColumnDef]);
 
   const handleReady = (event: GridReadyEvent<T>) => {
     setApi(event.api);

@@ -25,6 +25,9 @@ import { COLLATERAL_TAB, collateralTab, collateralView, loadCollateral } from '.
 import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingBase } from './deal-tabs/borrowing-base';
 import { COMPLIANCE_TAB, complianceTab, complianceView, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
+import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
+import type { Loaded } from './deal-tabs/common';
+import type { ReBook } from './re-credit';
 
 /**
  * The service-role client the GraphQL route gives its context (app/api/graphql/route.ts), so a
@@ -47,6 +50,8 @@ interface TabRead {
   preview: Preview;
   /** The saved allocation's compliance score, run once per read and shared by the tabs that show it. */
   score: () => ReturnType<typeof loadComplianceScore>;
+  /** The deal's real estate book, loaded once per read and shared by the real estate tabs. */
+  reBook: () => Promise<Loaded<ReBook>>;
 }
 
 interface DealTabReader {
@@ -184,6 +189,21 @@ const READERS: Record<string, DealTabReader> = {
   },
 };
 
+/** A real estate tab: the book once, then the tab's own story, as the page tells it. */
+function realEstateReader(key: ReTabKey): DealTabReader {
+  return {
+    info: RE_TAB_INFO[key],
+    read: async ({ dates, reBook }) => {
+      const loaded = await reBook();
+      if (!('value' in loaded)) return failed(RE_TAB_INFO[key], 'error' in loaded ? loaded.error : 'cancelled');
+      const asOf = asOfOf(dates).slice(0, 10);
+      // Property financials opens on the first property, against underwriting; its story covers every property.
+      return reTabs(reView(loaded.value, asOf), asOf, [key])[key];
+    },
+  };
+}
+for (const key of RE_PANEL_KEYS) READERS[key] = realEstateReader(key);
+
 /** What every deal tab the page can show is, for read_surface's description. */
 export const DEAL_TAB_INFO = Object.fromEntries(Object.entries(READERS).map(([key, reader]) => [key, reader.info]));
 
@@ -203,10 +223,12 @@ export async function readDealTabs(
   const keys = [...request.open].filter((key) => !request.requested || request.requested.has(key));
   let scoring: ReturnType<typeof loadComplianceScore> | null = null;
   const score = () => (scoring ??= loadComplianceScore(run, { dealId, ...dates }));
+  let booking: Promise<Loaded<ReBook>> | null = null;
+  const reBook = () => (booking ??= loadReBook(run, { dealId, ...dates }));
   const tabs = await Promise.all(keys.map(async (key): Promise<[string, SurfaceTab]> => {
     const reader = READERS[key];
     if (!reader) return [key, { label: key, purpose: 'A deal tab not yet readable off the page.', data: { note: 'This tab is read on the deal page only, for now.' } }];
-    return [key, await reader.read({ run, dealId, dates, preview: preview.value, score })];
+    return [key, await reader.read({ run, dealId, dates, preview: preview.value, score, reBook })];
   }));
   return Object.fromEntries(tabs);
 }

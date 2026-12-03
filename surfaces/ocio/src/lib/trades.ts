@@ -40,6 +40,14 @@ export function directionOf(held: number, amount: number): Direction {
   return held + amount <= 0.5 ? 'Sale' : 'Decrease';
 }
 
+/**
+ * What a sleeve's trades on this deal (traded or booked plans) have put into its position.
+ * The position's amount holds it, so capacity for the same deal backs it out rather than
+ * counting it twice, and a pre-trade check adds only what is not traded yet.
+ */
+export const committedOn = (plans: FundingPlan[], fundId: string) =>
+  plans.filter((p) => p.fundId === fundId && isTradePlan(p.status)).reduce((sum, p) => sum + (p.amount || 0), 0);
+
 /** Why a plan cannot be approved yet, or null when it can. */
 export function cannotApprove(plan: FundingPlan): string | null {
   if (!isPendingPlan(plan.status) || plan.status === PLAN.approved) return 'Only a draft can be approved.';
@@ -160,15 +168,42 @@ export async function cancelTrade(host: SurfaceHost, args: { plan: FundingPlan; 
   return setStatus(host, plan, PLAN.cancelled, reason);
 }
 
-/** Cancel a deal: its stage becomes Cancelled and every pending plan is withdrawn. Trades are left for one by one. */
-export async function cancelDeal(host: SurfaceHost, deal: Deal): Promise<{ withdrawn: number; error: string | null }> {
+export type CancelDealResult = {
+  withdrawn: number;
+  /** Trades busted: their amounts are taken back out of the positions. */
+  cancelled: number;
+  /** Trades the books have taken, left in place: each needs a sale or decrease to reverse it. */
+  kept: Array<{ name: string; why: string }>;
+  error: string | null;
+};
+
+/**
+ * Cancel a deal: its stage becomes Cancelled, every pending plan is withdrawn, and every trade
+ * the books have not taken is busted, so its amount comes back out of the sleeve's position.
+ * Trades on one position are busted latest first, each from the amount the one after it left.
+ * A booked trade is kept and reported: it is reversed with a sale or decrease of its own.
+ */
+export async function cancelDeal(host: SurfaceHost, deal: Deal, holdings: Commitment[]): Promise<CancelDealResult> {
+  const out: CancelDealResult = { withdrawn: 0, cancelled: 0, kept: [], error: null };
   const failed = await writeAttribute(host, deal.id, ATTR.dealStage, DEAL_CANCELLED, `OCIO: ${deal.name} cancelled`);
-  if (failed) return { withdrawn: 0, error: failed };
-  let withdrawn = 0;
+  if (failed) return { ...out, error: failed };
   for (const p of deal.plans.filter((x) => isPendingPlan(x.status))) {
     const e = await withdrawPlan(host, p, deal.name);
-    if (e) return { withdrawn, error: `${p.name}: ${e}` };
-    withdrawn += 1;
+    if (e) return { ...out, error: `${p.name}: ${e}` };
+    out.withdrawn += 1;
   }
-  return { withdrawn, error: null };
+  let plans = deal.plans;
+  const latestFirst = deal.plans.filter((p) => isTradePlan(p.status)).sort((a, b) => (b.tradeDate || '').localeCompare(a.tradeDate || ''));
+  const held = new Map<string, Commitment>();
+  for (const plan of latestFirst) {
+    if (plan.status === PLAN.booked) { out.kept.push({ name: plan.name, why: 'The books have taken it.' }); continue; }
+    const base = plan.positionId ? holdings.find((h) => h.id === plan.positionId) : holdingFor(holdings, plan.fundId, deal.securityId);
+    const holding = base ? held.get(base.id) ?? base : null;
+    const e = await cancelTrade(host, { plan, plans, holding, dealName: deal.name });
+    if (e) { out.kept.push({ name: plan.name, why: e }); continue; }
+    out.cancelled += 1;
+    plans = plans.map((p) => (p.id === plan.id ? { ...p, status: PLAN.cancelled } : p));
+    if (holding) held.set(holding.id, { ...holding, amount: Math.max(0, holding.amount - (plan.amount || 0)) });
+  }
+  return out;
 }

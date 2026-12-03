@@ -35,8 +35,20 @@ export function formatPercent(value: number | null | undefined, decimals: number
   return `${(value * 100).toFixed(decimals)}%`;
 }
 
+/** Today on the person's own calendar (their PC's time zone). The As Of date defaults to it. */
 export function getToday(): string {
   return format(new Date(), 'yyyy-MM-dd');
+}
+
+/**
+ * The Known date that means "what we know now". The server reads a Known day
+ * on or after its own today (UTC) as now, and an earlier day as the end of
+ * that day in UTC. So this stays the UTC day: a person's local day is behind
+ * UTC in the evening west of Greenwich, and sending it would hide everything
+ * recorded since UTC midnight.
+ */
+export function currentKnowledgeDate(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function isDateInRange(date: string, startDate: string, endDate: string): boolean {

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { currentKnowledgeDate, getToday } from './temporal';
 export type Persona = 'steward' | 'ops' | 'governance';
 
 /** Dates a surface fixed for itself, such as a certified close. The assistant reads at these while the surface is open. */
@@ -41,11 +42,9 @@ interface TemporalState {
   bumpViewScope: () => void;
 }
 
-const getToday = () => new Date().toISOString().split('T')[0];
-
 export const useTemporalStore = create<TemporalState>((set) => ({
   asOfDate: getToday(),
-  knowledgeDate: getToday(),
+  knowledgeDate: currentKnowledgeDate(),
   persona: 'ops',
   chatOpen: false,
   chatDraft: null,
@@ -63,7 +62,7 @@ export const useTemporalStore = create<TemporalState>((set) => ({
   },
   clearChatDraft: () => set({ chatDraft: null }),
   noteChangeConfirmed: () => set((state) => ({ changesConfirmed: state.changesConfirmed + 1 })),
-  resetToToday: () => set({ asOfDate: getToday(), knowledgeDate: getToday() }),
+  resetToToday: () => set({ asOfDate: getToday(), knowledgeDate: currentKnowledgeDate() }),
   viewScopeVersion: 0,
   bumpViewScope: () => set((state) => ({ viewScopeVersion: state.viewScopeVersion + 1 })),
 }));

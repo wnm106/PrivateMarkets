@@ -88,7 +88,7 @@ export function GuideButton() {
     <div className="tasks-anchor" ref={box}>
       <button
         type="button"
-        className={`tasks-launcher${open ? ' active' : ''}`}
+        className={`tasks-launcher is-icon${open ? ' active' : ''}`}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -100,7 +100,6 @@ export function GuideButton() {
           <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" />
           <path d="M12 17h.01" />
         </svg>
-        <span className="tasks-launcher-label">Guide</span>
       </button>
 
       {open && (

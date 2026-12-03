@@ -5,7 +5,7 @@
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import {
   applyStatementLayout, gridSections, headlineAttributes, linesForSection, mergeStatementLayouts, periodEndValue,
-  PLAN_BASIS_FIELD, PLAN_STATEMENT_LINK, projectStatementBook, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters,
+  BASIS_FIELD, PLAN_STATEMENT_LINK, projectStatementBook, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters,
   type RegisterAttribute, type RegisterSection, type StatementAttribute, type StatementColumn, type StatementLayout, type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
 import { type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
@@ -232,7 +232,7 @@ export async function loadFinancials(
       .filter((period): period is StatementPeriod => period != null);
     const reported = periodsOf(result.data?.periods.edges || [], 'STATEMENT_ISSUER');
     // The projection is the borrower's forecast: its plan statements with basis FORECAST, after the last reported quarter.
-    const forecastEdges = (result.data?.plans?.edges || []).filter((edge) => text(edge.node.attributes[PLAN_BASIS_FIELD]).toUpperCase() === 'FORECAST');
+    const forecastEdges = (result.data?.plans?.edges || []).filter((edge) => text(edge.node.attributes[BASIS_FIELD]).toUpperCase() === 'FORECAST');
     const next = withForecastQuarters(reported, periodsOf(forecastEdges, PLAN_STATEMENT_LINK), asOfDate || new Date().toISOString().slice(0, 10));
     const shown = borrowerId ? next : [];
 

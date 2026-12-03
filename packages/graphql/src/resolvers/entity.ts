@@ -14,6 +14,7 @@ import { OPEN_SYSTEM_TO, writeGoldenValue } from '../lib/golden-write';
 import { ok } from '../lib/db-result';
 import { groupBy, loaderFor } from '../lib/request-loaders';
 import { assertRequiredParents } from '../lib/required-parents';
+import { afterDealValueWrite } from '../lib/deal-bookings';
 
 function normalizePrecedenceChain(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -553,7 +554,9 @@ export const entityResolvers = {
           identifier_name,
           domain_code,
           attribute_codes,
+          parent_domain_codes,
           is_primary,
+          is_required,
           description,
           is_active,
           created_at,
@@ -590,7 +593,9 @@ export const entityResolvers = {
         domainCode: item.domain_code,
         domainName: domainMap[item.domain_code] || item.domain_code,
         attributeCodes: item.attribute_codes,
+        parentDomainCodes: item.parent_domain_codes || [],
         isPrimary: item.is_primary,
+        isRequired: item.is_required === true,
         description: item.description,
         isActive: item.is_active,
         createdAt: item.created_at,
@@ -1038,6 +1043,17 @@ export const entityResolvers = {
         // ends as current knowledge, and a new one is added.
         if (input.parentRelationships) await replaceLinks(context, input.id, 'parent', input.parentRelationships);
         if (input.childRelationships) await replaceLinks(context, input.id, 'child', input.childRelationships);
+
+        // A deal's new stage books its allocation into its funds' positions, or takes it back
+        // out. The stage is saved either way; a booking that fails is said.
+        const bookingErrors: Array<{ field: string; message: string; code: string }> = [];
+        if (input.attributes && Object.prototype.hasOwnProperty.call(input.attributes, 'DEAL_STAGE')) {
+          try {
+            await afterDealValueWrite(context.supabase, { entityId: input.id, attributeCode: 'DEAL_STAGE', asOf: input.asOfDate, userId });
+          } catch (error: any) {
+            bookingErrors.push({ field: 'DEAL_STAGE', message: `The stage was saved, but the deal's positions were not brought in line: ${error.message}`, code: 'BOOKING_FAILED' });
+          }
+        }
         
         // Fetch the updated entity from the view
         const { data: updatedEntity } = ok(await context.supabase
@@ -1048,7 +1064,7 @@ export const entityResolvers = {
         
         return { 
           entity: updatedEntity ? mapEntityRow(updatedEntity) : null, 
-          errors: [] 
+          errors: bookingErrors,
         };
       } catch (error: any) {
         return {
@@ -1777,9 +1793,17 @@ export const entityResolvers = {
           .update(updateData)
           .eq('id', input.id)
           .select(DOMAIN_TYPE_COLUMNS)
-          .single();
+          .maybeSingle();
 
         if (error) throw error;
+        // Row security matched nothing: the caller can read the type but not write it.
+        // A shared type is written only by a tenant admin outside any client
+        // (tenancy.can_write_schema_row); a client names it in client_domain_settings.
+        if (!data) {
+          throw new Error(
+            'This entity type is shared by every client, and the shared catalog can only be changed by a platform admin who is not working in a client. To rename it for one client, change what that client calls it.'
+          );
+        }
 
         return {
           domainType: await presentDomain(context, data),
@@ -2125,7 +2149,9 @@ async function mapIdentifierRow(row: any, context: Context): Promise<any> {
     domainCode: row.domain_code,
     domainName: domain?.domain_name || row.domain_code,
     attributeCodes: row.attribute_codes,
+    parentDomainCodes: row.parent_domain_codes || [],
     isPrimary: row.is_primary,
+    isRequired: row.is_required === true,
     description: row.description,
     isActive: row.is_active,
     createdAt: row.created_at,

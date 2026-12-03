@@ -11,7 +11,8 @@
 --   Canal Street Hotel             Funded      full-service hotel, in cash management, insurance reserve short
 --
 -- Each deal has tranches, its properties, four trailing-twelve-month operating
--- statements per stabilized property (plus an underwritten or projected one),
+-- statements per property with their income, expense, capital and debt lines
+-- (plus an underwritten or projected year, the 2026 budget and nine months to date),
 -- a rent roll, its real estate covenants and its reserves.
 --
 -- Run: psql "$DATABASE_URL" -f supabase/seed/re_credit_deals.sql
@@ -221,8 +222,11 @@ BEGIN
     CREATE TEMP TABLE t_q (q int, period_end date) ON COMMIT DROP;
     INSERT INTO t_q VALUES (0, '2025-12-31'), (1, '2026-03-31'), (2, '2026-06-30'), (3, '2026-09-30');
 
-    CREATE TEMP TABLE t_period (prop text, k text, period_end date, basis text, gpr numeric, vac numeric, other numeric, opex numeric, res numeric, ds numeric, occ numeric) ON COMMIT DROP;
-    INSERT INTO t_period
+    CREATE TEMP TABLE t_period (
+        prop text, k text, period_end date, basis text, gpr numeric, vac numeric, other numeric, opex numeric,
+        res numeric, ds numeric, occ numeric, months int DEFAULT 12
+    ) ON COMMIT DROP;
+    INSERT INTO t_period (prop, k, period_end, basis, gpr, vac, other, opex, res, ds, occ)
     SELECT o.prop, to_char(q.period_end, 'YYYYMMDD'), q.period_end, 'ACTUAL',
            round(o.gpr * (1 - o.income_trend * (3 - q.q)), -3),
            round(o.vac * (1 + 0.04 * (3 - q.q)), -3),
@@ -232,24 +236,110 @@ BEGIN
            LEAST(100, o.occ - o.occ_trend * (3 - q.q))
     FROM t_op o CROSS JOIN t_q q;
     -- Underwritten at stabilization for the value-add deal, and the projection for the construction loan.
-    INSERT INTO t_period VALUES
+    INSERT INTO t_period (prop, k, period_end, basis, gpr, vac, other, opex, res, ds, occ) VALUES
         ('A1', 'UW', '2028-03-31', 'UNDERWRITTEN', 6590000, 395000, 610000, 2560000, 78000, 4158000, 94.0),
         ('A2', 'UW', '2028-03-31', 'UNDERWRITTEN', 5010000, 300000, 470000, 1990000, 62000, 3234000, 94.0),
         ('S1', 'PROJ', '2029-06-30', 'PROJECTED', 12832000, 770000, 820000, 3300000, 110000, 8625000, 94.0);
+    -- Underwritten in place for the stabilized properties, as a lender sizes the loan: rent a point
+    -- lower, vacancy at no less than 5% of rent, expenses 3% higher. The first full year after closing.
+    INSERT INTO t_period (prop, k, period_end, basis, gpr, vac, other, opex, res, ds, occ)
+    SELECT p.prop, 'UW', (date_trunc('year', d.close) + interval '1 year' - interval '1 day')::date, 'UNDERWRITTEN',
+           round(p.gpr * 0.99, -3), GREATEST(p.vac, round(p.gpr * 0.05, -3)), round(p.other * 0.98, -3),
+           round(p.opex * 1.03, -3), p.res, p.ds, LEAST(95, p.occ)
+    FROM t_period p
+    JOIN t_prop pr ON pr.k = p.prop
+    JOIN t_deal d ON d.k = pr.deal
+    WHERE p.k = '20260930' AND pr.plan = 'STABILIZED';
+    -- The 2026 budget, and the nine months to 30 Sep 2026, for every property with actuals.
+    INSERT INTO t_period (prop, k, period_end, basis, gpr, vac, other, opex, res, ds, occ, months)
+    SELECT p.prop, 'BUD2026', DATE '2026-12-31', 'BUDGET',
+           round(p.gpr * 1.012, -3), round(p.vac * 0.95, -3), round(p.other * 1.01, -3),
+           round(p.opex * 1.015, -3), p.res, p.ds, LEAST(100, p.occ + 0.3), 12
+    FROM t_period p WHERE p.k = '20260930'
+    UNION ALL
+    SELECT p.prop, 'YTD20260930', DATE '2026-09-30', 'ACTUAL',
+           round(p.gpr * 0.75 * 1.004, -3), round(p.vac * 0.75, -3), round(p.other * 0.75 * 1.004, -3),
+           round(p.opex * 0.75 * 1.002, -3), round(p.res * 0.75, -3), round(p.ds * 0.75, -3), p.occ, 9
+    FROM t_period p WHERE p.k = '20260930';
 
     INSERT INTO t_ent
     SELECT 'PIPE-REPER-' || p.prop || '-' || p.k, 'RE_PROPERTY_PERIOD',
-           pr.name || ': ' || CASE p.basis WHEN 'ACTUAL' THEN 'T12 ' ELSE initcap(p.basis) || ' ' END || to_char(p.period_end, 'Mon YYYY'),
-           'Twelve months of operations.'
+           pr.name || ': ' || CASE
+               WHEN p.basis = 'ACTUAL' AND p.months < 12 THEN 'YTD '
+               WHEN p.basis = 'ACTUAL' THEN 'T12 '
+               ELSE initcap(p.basis) || ' '
+           END || to_char(p.period_end, 'Mon YYYY'),
+           CASE WHEN p.months < 12 THEN p.months || ' months of operations, year to date.' ELSE 'Twelve months of operations.' END
     FROM t_period p JOIN t_prop pr ON pr.k = p.prop;
     INSERT INTO t_val
     SELECT 'PIPE-REPER-' || p.prop || '-' || p.k, a.attr, a.val
     FROM t_period p CROSS JOIN LATERAL (VALUES
-        ('RE_PERIOD_END', p.period_end::text), ('RE_PERIOD_BASIS', p.basis),
-        ('RE_GROSS_POTENTIAL_RENT', p.gpr::text), ('RE_VACANCY_LOSS', p.vac::text), ('RE_OTHER_INCOME', p.other::text),
+        ('RE_PERIOD_END', p.period_end::text), ('RE_PERIOD_BASIS', p.basis), ('RE_PERIOD_MONTHS', p.months::text),
+        ('RE_GROSS_POTENTIAL_RENT', p.gpr::text),
         ('RE_OPERATING_EXPENSES', p.opex::text), ('RE_CAPITAL_RESERVES', p.res::text), ('RE_DEBT_SERVICE', p.ds::text),
         ('RE_REPORTED_OCCUPANCY', round(p.occ, 1)::text)
     ) AS a(attr, val);
+
+    -- ---------- operating statement lines ----------
+    -- Each total is split into its lines by property type. The line marked rest takes what the
+    -- others leave, so the lines add up to the total exactly. Vacancy and other income are the
+    -- rest of their totals; operating expenses, reserves and debt service keep their reported
+    -- totals beside their lines.
+    CREATE TEMP TABLE t_split (ptype text, total text, attr text, share numeric, rest boolean) ON COMMIT DROP;
+    INSERT INTO t_split (ptype, total, attr, share, rest)
+    SELECT t.ptype, v.total, v.attr, v.share, v.rest
+    FROM (VALUES ('INDUSTRIAL'), ('MULTIFAMILY'), ('MEDICAL_OFFICE'), ('HOSPITALITY'), ('MIXED_USE')) AS t(ptype)
+    CROSS JOIN LATERAL (VALUES
+        ('VAC', 'RE_CONCESSIONS', CASE t.ptype WHEN 'MULTIFAMILY' THEN 0.22 WHEN 'HOSPITALITY' THEN 0 ELSE 0.15 END, FALSE),
+        ('VAC', 'RE_CREDIT_LOSS', CASE t.ptype WHEN 'HOSPITALITY' THEN 0.04 ELSE 0.12 END, FALSE),
+        ('VAC', 'RE_VACANCY_LOSS', NULL::numeric, TRUE),
+        ('OTHER', 'RE_EXPENSE_RECOVERIES', CASE t.ptype WHEN 'INDUSTRIAL' THEN 0.92 WHEN 'MULTIFAMILY' THEN 0.45 WHEN 'MEDICAL_OFFICE' THEN 0.70 WHEN 'HOSPITALITY' THEN 0 ELSE 0.30 END, FALSE),
+        ('OTHER', 'RE_PARKING_INCOME', CASE t.ptype WHEN 'INDUSTRIAL' THEN 0 WHEN 'MULTIFAMILY' THEN 0.20 WHEN 'MEDICAL_OFFICE' THEN 0.22 WHEN 'HOSPITALITY' THEN 0.18 ELSE 0.25 END, FALSE),
+        ('OTHER', 'RE_OTHER_INCOME', NULL::numeric, TRUE),
+        ('RES', 'RE_REPLACEMENT_RESERVES', CASE t.ptype WHEN 'INDUSTRIAL' THEN 0.40 WHEN 'MEDICAL_OFFICE' THEN 0.30 WHEN 'MIXED_USE' THEN 0.50 ELSE 1 END, FALSE),
+        ('RES', 'RE_TENANT_IMPROVEMENTS', CASE t.ptype WHEN 'INDUSTRIAL' THEN 0.35 WHEN 'MEDICAL_OFFICE' THEN 0.45 WHEN 'MIXED_USE' THEN 0.30 ELSE 0 END, FALSE),
+        ('RES', 'RE_LEASING_COMMISSIONS', NULL::numeric, TRUE),
+        ('DS', 'RE_DEBT_INTEREST', CASE t.ptype WHEN 'HOSPITALITY' THEN 0.78 ELSE 1 END, FALSE),
+        ('DS', 'RE_DEBT_PRINCIPAL', NULL::numeric, TRUE)
+    ) AS v(total, attr, share, rest);
+    -- Operating expenses: taxes, insurance, utilities, repairs, contract services, payroll,
+    -- management, G&A, marketing and ground rent by share; other operating expenses takes the rest.
+    INSERT INTO t_split (ptype, total, attr, share, rest)
+    SELECT m.ptype, 'OPEX', l.attr, (m.shares)[l.ord], FALSE
+    FROM (VALUES
+        ('INDUSTRIAL',     ARRAY[0.40, 0.10, 0.04, 0.12, 0.08, 0.00, 0.12, 0.06, 0.02, 0.00]),
+        ('MULTIFAMILY',    ARRAY[0.22, 0.07, 0.12, 0.12, 0.06, 0.20, 0.11, 0.05, 0.03, 0.00]),
+        ('MEDICAL_OFFICE', ARRAY[0.30, 0.06, 0.16, 0.10, 0.12, 0.06, 0.10, 0.04, 0.02, 0.00]),
+        ('HOSPITALITY',    ARRAY[0.06, 0.05, 0.08, 0.07, 0.06, 0.42, 0.08, 0.09, 0.07, 0.00]),
+        ('MIXED_USE',      ARRAY[0.26, 0.07, 0.10, 0.10, 0.08, 0.14, 0.10, 0.05, 0.04, 0.00])
+    ) AS m(ptype, shares)
+    CROSS JOIN (VALUES
+        (1, 'RE_EXP_TAXES'), (2, 'RE_EXP_INSURANCE'), (3, 'RE_EXP_UTILITIES'), (4, 'RE_EXP_REPAIRS'),
+        (5, 'RE_EXP_CONTRACT'), (6, 'RE_EXP_PAYROLL'), (7, 'RE_EXP_MANAGEMENT'), (8, 'RE_EXP_ADMIN'),
+        (9, 'RE_EXP_MARKETING'), (10, 'RE_EXP_GROUND_RENT')
+    ) AS l(ord, attr)
+    UNION ALL
+    SELECT t.ptype, 'OPEX', 'RE_EXP_OTHER', NULL, TRUE
+    FROM (VALUES ('INDUSTRIAL'), ('MULTIFAMILY'), ('MEDICAL_OFFICE'), ('HOSPITALITY'), ('MIXED_USE')) AS t(ptype);
+
+    INSERT INTO t_val
+    SELECT 'PIPE-REPER-' || x.prop || '-' || x.k, x.attr,
+           (CASE WHEN x.rest THEN x.amount - COALESCE(sum(x.part) OVER (PARTITION BY x.prop, x.k, x.total), 0) ELSE x.part END)::text
+    FROM (
+        SELECT p.prop, p.k, s.total, s.attr, s.rest, a.amount,
+               CASE WHEN s.rest THEN NULL ELSE round(a.amount * s.share, -3) END AS part
+        FROM t_period p
+        JOIN t_prop pr ON pr.k = p.prop
+        JOIN t_split s ON s.ptype = pr.ptype
+        CROSS JOIN LATERAL (SELECT CASE s.total WHEN 'VAC' THEN p.vac WHEN 'OTHER' THEN p.other WHEN 'OPEX' THEN p.opex WHEN 'RES' THEN p.res ELSE p.ds END AS amount) AS a
+    ) AS x;
+
+    -- One-off capital work, shown below net cash flow and not deducted from it.
+    INSERT INTO t_val
+    SELECT 'PIPE-REPER-' || p.prop || '-' || p.k, 'RE_CAPEX_NONRECURRING', round(c.amount * p.months / 12.0, -3)::text
+    FROM t_period p
+    JOIN (VALUES ('A1', 1800000), ('A2', 1400000), ('H1', 120000), ('C1', 650000), ('M2', 300000)) AS c(prop, amount) ON c.prop = p.prop
+    WHERE p.basis IN ('ACTUAL', 'BUDGET');
     INSERT INTO t_rel SELECT 'PIPE-REPER-' || prop || '-' || k, 'PIPE-REPROP-' || prop, 'RE_PERIOD_PROPERTY' FROM t_period;
 
     -- ---------- rent roll ----------

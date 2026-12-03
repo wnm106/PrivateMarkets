@@ -42,6 +42,19 @@ export function workingClient(me: WorkingClientInput): WorkingClient {
   return { label: me.clients.map((client) => client.clientName).join(', '), clientId: null, supportMode: false };
 }
 
+/**
+ * The clients a person must choose between before the app can work in one, or
+ * an empty list when it already can. A person in two clients, out of support
+ * mode, sees both at once: screens made for one client, the record switch and
+ * the assistant's follows and brief are then off (tenancy.surface_caller and
+ * ops.assistant_client each need a single client).
+ */
+export function clientsToChoose(me: WorkingClientInput): ClientRef[] {
+  if (me.impersonating) return [];
+  const open = switchableClients(me.clients);
+  return open.length > 1 ? open : [];
+}
+
 /** The clients staff can switch to, by name. Inactive clients cannot be opened. */
 export function switchableClients(all: ClientRef[]): ClientRef[] {
   return all

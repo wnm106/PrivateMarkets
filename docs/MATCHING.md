@@ -10,12 +10,25 @@ Matching stops at the first step that finds something.
 |---|---|---|---|
 | 1. Exact | Its code, label or a synonym, ignoring case | Its id, code, or name. Names ignore case, punctuation and legal suffixes ("Halyard Senior Credit Fund II, L.P." is "Halyard Senior Credit Fund II") | 100 |
 | 2. Alias | — | Another name of the record (`entity_aliases`) | 100 |
-| 3. Identifier | — | An identifier the file gives (LEI, CUSIP, ISIN, ...), or the value itself when it is one. The identifiers are the record type's `entity_identifier_definitions` | 100 |
+| 3. Identifier | — | An identifier the file gives (LEI, CUSIP, ISIN, ...), or the value itself when it is one, or a key of several parts, a parent among them ([below](#a-key-with-a-parent)). The identifiers are the record type's `entity_identifier_definitions` | 100 |
 | 4. Scored name | Suggested only | Scored by the match rules (Jaro-Winkler, Levenshtein, Jaccard), each rule's clauses weighted | 0 to 100 |
 
 Two names whose series numbers differ never match: Fund I and Fund II, Fund 2 and Fund 3. Roman numerals count from II.
 
 A record whose identifier conflicts with the file's is ruled out of step 4, however close its name.
+
+## A key with a parent
+
+A record type's identifier can name a parent as one of its parts (`entity_identifier_definitions.parent_domain_codes`): the record it is linked to in that type, by any link between the two, either way round. The row gives the part through its parent column; a stored record through its current links, dated by the link. A statement period is known by its issuer, period end, period type and basis (`STATEMENT_KEY`), so the same quarter end of two borrowers, or a quarter and its forecast, are different records.
+
+Key fields are read as the load stores them before they are compared: a list value as its code ("Forecast" is FORECAST), a date as ISO ("9/30/2026" is 2026-09-30).
+
+An identifier marked `is_required` is the whole of what tells two records of the type apart:
+
+- A new record is not created without every part. The row is rejected and says which parts it leaves blank.
+- A row that gives every part and matches no record by them is new. It is not matched by its name, which would put a twelve-month statement onto the quarter of the same name.
+
+The old import-map validator checks in-file duplicates on fields alone, so it passes over a key with a parent: two rows with the same fields under different issuers are not duplicates.
 
 ## Confidence bands
 

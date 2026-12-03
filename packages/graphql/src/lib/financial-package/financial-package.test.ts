@@ -8,7 +8,7 @@ import { metricOf } from './vocabulary';
 import { cleanLabel, labelMatcher, readStatements, readingTableFromGrid, readingTableFromPage, type CatalogLine } from './statement-reading';
 import { covenantInText, definitionOf, readCertificate } from './certificate-reading';
 import { checkCovenants } from './covenant-check';
-import { statementCode, statementLoadTable } from './load-table';
+import { statementCode, statementLoadTable, statementName } from './load-table';
 
 /* ------------------------------------------------------------ fixtures */
 
@@ -404,11 +404,25 @@ describe('the table the import loads', () => {
       recordFor: (end, basis) => ({ code: statementCode(codes, 'ISS-1', end, basis), name: end, existing: false }),
       catalog: CATALOG,
     });
-    expect(table.rows.map((row) => [row.Statement, row.Borrower, row['Plan of'], row.Basis, row.Revenue, row['As of']])).toEqual([
-      ['ISS-1-STMT-202609', 'ISS-1', '', '', '51528000', '2026-09-30'],
-      ['ISS-1-STMT-202612-FORECAST', '', 'ISS-1', 'FORECAST', '53073000', '2026-12-31'],
+    // Every row gives the statement's whole key: issuer, period end, period type and basis.
+    expect(table.rows.map((row) => [row.Statement, row.Borrower, row['Plan of'], row['Period end'], row['Period type'], row.Basis, row.Revenue, row['As of']])).toEqual([
+      ['ISS-1-STMT-202609', 'ISS-1', '', '2026-09-30', 'QUARTER', 'ACTUAL', '51528000', '2026-09-30'],
+      ['ISS-1-STMT-202612-FORECAST', '', 'ISS-1', '2026-12-31', 'QUARTER', 'FORECAST', '53073000', '2026-12-31'],
     ]);
     expect(table.hints.find((hint) => hint.sourceColumn === 'Plan of')).toMatchObject({ role: 'parent', relationshipCode: 'STATEMENT_PLAN_ISSUER' });
+    expect(table.hints.find((hint) => hint.sourceColumn === 'Period type')).toMatchObject({ role: 'attribute', attributeCode: 'STATEMENT_PERIOD_TYPE' });
+    expect(table.hints.find((hint) => hint.sourceColumn === 'Basis')).toMatchObject({ role: 'attribute', attributeCode: 'STATEMENT_BASIS' });
     expect(table.hints.find((hint) => hint.sourceColumn === 'As of')?.role).toBe('as_of');
+  });
+});
+
+describe('the code a new statement gets', () => {
+  it('names the period type and basis when they are not a reported quarter', () => {
+    const codes = ['ISS-1-STMT-202606'];
+    expect(statementCode(codes, 'ISS-1', '2026-09-30', 'ACTUAL')).toBe('ISS-1-STMT-202609');
+    expect(statementCode(codes, 'ISS-1', '2026-09-30', 'FORECAST')).toBe('ISS-1-STMT-202609-FORECAST');
+    expect(statementCode(codes, 'ISS-1', '2026-09-30', 'ACTUAL', 'LTM')).toBe('ISS-1-STMT-202609-LTM');
+    expect(statementName('Brightwater Health', '2026-09-30', 'ACTUAL', 'LTM')).toBe('Brightwater Health LTM Sep 2026');
+    expect(statementName('Brightwater Health', '2026-09-30', 'FORECAST')).toBe('Brightwater Health Sep 2026 forecast');
   });
 });

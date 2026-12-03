@@ -18,7 +18,9 @@ import type { CatalogLine } from './financial-package/statement-reading';
 import type { LineValue, OnFileCovenant, OnFileLine } from './financial-package/covenant-check';
 import type { Measure } from './financial-package/certificate-reading';
 import type { PeriodBasis } from './financial-package/periods';
-import { PLAN_BASIS_FIELD, PLAN_LINK, REPORTED_LINK } from './financial-package/load-table';
+import { BASIS_FIELD, PERIOD_TYPE_FIELD, PLAN_LINK, REPORTED_LINK, type StatementPeriodType } from './financial-package/load-table';
+
+const STATEMENT_PERIOD_TYPES: StatementPeriodType[] = ['MONTH', 'QUARTER', 'YTD', 'LTM', 'YEAR'];
 
 const DEAL_OF_BORROWER = 'DEAL_ISSUER';
 const COVENANT_OF_DEAL = 'COVENANT_DEAL';
@@ -62,6 +64,8 @@ export interface StatementOnFile {
   name: string;
   end: string;
   basis: PeriodBasis;
+  /** How long a period it covers. Quarter when the statement does not say. */
+  periodType: StatementPeriodType;
   /** What the statement holds now, by field code: figures and dates as stored. */
   stored?: Record<string, number | string>;
 }
@@ -76,21 +80,30 @@ export async function issuerStatements(supabase: SupabaseClient, issuerId: strin
   ]);
   const ids = [...reported.periods, ...planned.periods].map((period) => period.entityId).filter((id): id is string => Boolean(id));
   const codes = new Map((await loadEntities(supabase, ids)).map((row) => [row.id, row.entity_code]));
-  // A plan statement says whether it is a budget or a forecast.
+  // Each statement's key beyond its issuer and end: whether a plan is a budget or a forecast, and how long a period
+  // each covers. A reported statement is Actual by its link.
   const basisOf = new Map<string, PeriodBasis>();
-  if (planned.periods.length) {
-    const { data: field } = await supabase.from('attribute_register').select('id').eq('attribute_code', PLAN_BASIS_FIELD).maybeSingle();
-    if (field?.id) {
-      const values = await valuesFor(supabase, planned.periods.map((period) => period.entityId!), new Map([[PLAN_BASIS_FIELD, { id: field.id as string, code: PLAN_BASIS_FIELD }]]), asOf, knowledge);
-      for (const period of planned.periods) {
-        const value = text(values.get(`${period.entityId}|${field.id}`)).toUpperCase();
-        basisOf.set(period.entityId!, value === 'BUDGET' ? 'BUDGET' : 'FORECAST');
-      }
+  const typeOf = new Map<string, StatementPeriodType>();
+  const { data: fields } = await supabase.from('attribute_register').select('id, attribute_code').in('attribute_code', [BASIS_FIELD, PERIOD_TYPE_FIELD]);
+  const fieldOf = new Map(((fields || []) as Array<{ id: string; attribute_code: string }>).map((row) => [row.attribute_code, { id: row.id, code: row.attribute_code }]));
+  if (ids.length && fieldOf.size) {
+    const values = await valuesFor(supabase, ids, fieldOf, asOf, knowledge);
+    const basisId = fieldOf.get(BASIS_FIELD)?.id;
+    const typeId = fieldOf.get(PERIOD_TYPE_FIELD)?.id;
+    for (const id of ids) {
+      const basis = basisId ? text(values.get(`${id}|${basisId}`)).toUpperCase() : '';
+      if (basis === 'BUDGET' || basis === 'FORECAST' || basis === 'ACTUAL') basisOf.set(id, basis);
+      const type = typeId ? text(values.get(`${id}|${typeId}`)).toUpperCase() : '';
+      if (STATEMENT_PERIOD_TYPES.includes(type as StatementPeriodType)) typeOf.set(id, type as StatementPeriodType);
     }
   }
+  const onFile = (period: { entityId?: string; entityName?: string; end: string }, basis: PeriodBasis, stored?: Record<string, number | string>): StatementOnFile => ({
+    id: period.entityId!, code: codes.get(period.entityId!) || '', name: period.entityName || '', end: period.end.slice(0, 10),
+    basis, periodType: typeOf.get(period.entityId!) || 'QUARTER', stored,
+  });
   return [
-    ...reported.periods.map((period) => ({ id: period.entityId!, code: codes.get(period.entityId!) || '', name: period.entityName || '', end: period.end.slice(0, 10), basis: 'ACTUAL' as PeriodBasis, stored: reported.storedOf.get(period.entityId!) })),
-    ...planned.periods.map((period) => ({ id: period.entityId!, code: codes.get(period.entityId!) || '', name: period.entityName || '', end: period.end.slice(0, 10), basis: basisOf.get(period.entityId!) || ('FORECAST' as PeriodBasis), stored: planned.storedOf?.get(period.entityId!) })),
+    ...reported.periods.map((period) => onFile(period, 'ACTUAL', reported.storedOf.get(period.entityId!))),
+    ...planned.periods.map((period) => onFile(period, basisOf.get(period.entityId!) === 'BUDGET' ? 'BUDGET' : 'FORECAST', planned.storedOf?.get(period.entityId!))),
   ];
 }
 

@@ -11,7 +11,7 @@ const register = [
 const node = (id: string, end: string, revenue: number, link: string, basis?: string): Node => ({
   id,
   entityName: id,
-  attributes: { STATEMENT_END: end, STATEMENT_REVENUE: revenue, ...(basis ? { STATEMENT_PLAN_BASIS: basis } : {}) },
+  attributes: { STATEMENT_END: end, STATEMENT_REVENUE: revenue, ...(basis ? { STATEMENT_BASIS: basis } : {}) },
   childRelationships: [{ childEntityId: 'borrower', relationshipCode: link }],
 });
 

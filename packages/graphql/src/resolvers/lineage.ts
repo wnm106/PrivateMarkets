@@ -10,6 +10,8 @@ import { buildTimelineVersions, candidateChangeDays, type TimelineCell, type Ver
 import { knowledgeInstant, loadWinningValues } from '../lib/temporal-attributes';
 import { ok } from '../lib/db-result';
 import { attachValueSources } from '../lib/value-sources';
+import { loadValueDocuments } from '../lib/value-documents';
+import { afterDealValueWrite, bookingSummary } from '../lib/deal-bookings';
 
 
 function dateOnly(value: string): string {
@@ -95,6 +97,8 @@ export const lineageResolvers = {
       });
       
       const sequences = await loadAttributeSequences(context.supabase, args.entityId, [...byAttribute.keys()]);
+      // The place in an uploaded document each value was read from, when it was read from one.
+      const documents = await loadValueDocuments(context.supabase as any, rows);
       const dirty = await dirtyAttributeCodes(context, args.entityId);
 
       const built = Array.from(byAttribute.entries()).map(([code, values]) => {
@@ -125,6 +129,7 @@ export const lineageResolvers = {
               validTo: v.valid_to,
               confidenceScore: v.confidence_score,
               receivedAt: v.received_at || v.last_received_at || v.system_from,
+              document: documents.get(v) ?? null,
             };
           }),
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),
@@ -415,6 +420,13 @@ export const lineageResolvers = {
           userId: context.user?.id,
         });
         await refreshEntityCalculations(context, input.entityId);
+        // A deal's new stage books its allocation into its funds' positions, or takes it back out.
+        // The value is saved either way; a booking that fails is said.
+        try {
+          await afterDealValueWrite(context.supabase, { entityId: input.entityId, attributeCode: input.attributeCode, asOf: input.validFrom, userId: context.user?.id });
+        } catch (error: any) {
+          return { success: true, goldenValueId: written.id, errors: [{ field: 'attributeCode', message: `Saved, but the deal's positions were not brought in line: ${error.message}`, code: 'BOOKING_FAILED' }] };
+        }
         return { success: true, goldenValueId: written.id, errors: [] };
       } catch (error: any) {
         const code = error instanceof ManualOverrideError ? error.code : 'OVERRIDE_FAILED';

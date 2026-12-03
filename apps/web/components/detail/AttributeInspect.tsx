@@ -305,6 +305,7 @@ const INSPECT_QUERY = `
         validTo
         confidenceScore
         receivedAt
+        document { instanceId fileName tableId row column page x y w h precision }
       }
       resolutionRule
       lastUpdated

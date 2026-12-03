@@ -388,7 +388,7 @@ describe('OCIO deal standing and attestations', () => {
     const data: OcioData = { funds: [fund('client', { kind: 'client', parentId: null }), a], holdings: [], commitments: [], deals: [deal([plan({ esg: 'Pending' })])], taxonomy: tax, stages: [] };
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
     const pending = pendingLines(data, new Set(['a']));
-    const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], attestations: { 'ESG questionnaire': 'Pending' }, annualPace: 12_500_000, sharingRatio: 1, capacity: null, capacityBasis: null, allocation: 30_000_000, plan: 'DRAFT' }] };
+    const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], attestations: { 'ESG questionnaire': 'Pending' }, annualPace: 12_500_000, sharingRatio: 1, capacity: null, capacityBasis: null, allocation: 30_000_000, plan: 'DRAFT', previousPlan: null }] };
     const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, pending });
     const c = tabs.commitments.data as { pendingCount: number; pending: Array<{ attestations: Record<string, string> }> };
     assert.equal(c.pendingCount, 1);

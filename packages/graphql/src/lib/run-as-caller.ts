@@ -26,7 +26,20 @@ export async function callerContext(supabase: SupabaseClient, supabaseAdmin: Sup
     user,
     requestId: crypto.randomUUID(),
     loaders: {} as DataLoaders,
+    viewScopePick: picks.get(supabase) ?? null,
   } as unknown as Context;
+}
+
+const picks = new WeakMap<SupabaseClient, string>();
+
+/**
+ * The view scope the person picked for this visit (X-View-Scope), for every
+ * context built from this client, so a surface the assistant reads for them
+ * lists what their page lists. A server route sets it once per request.
+ */
+export function setViewScopePickFor(supabase: SupabaseClient, pick: string | null | undefined): void {
+  if (pick) picks.set(supabase, pick);
+  else picks.delete(supabase);
 }
 
 /** The same shape the page's graphqlQuery returns, so a tab's loader runs unchanged on either side. */

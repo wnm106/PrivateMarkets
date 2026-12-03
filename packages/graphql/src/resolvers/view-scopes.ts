@@ -9,7 +9,7 @@ import {
 /**
  * View scopes (lib/view-scope.ts). Read and written as the caller: row
  * security lets everyone in a client read its scopes, the people who manage
- * its roles define them, and each person sets only their own pick.
+ * its roles define them, and each person sets only their own favorite.
  */
 
 const err = (field: string, message: string, code = 'DATABASE_ERROR') => ({ field, message, code });
@@ -70,6 +70,7 @@ async function myViewScope(context: Context, knownClientId?: string | null) {
     clientId: scope.clientId,
     source: scope.source,
     everyRecord: scope.everyRecord,
+    favorite: scope.favorite,
     inForce: scope.scopes.map((s) => ({ id: s.id, scopeCode: s.scopeCode, scopeName: s.scopeName, domainCodes: s.populations.map((p) => p.domainCode) })),
     gaps: scopeGaps(scope),
     options,
@@ -174,9 +175,10 @@ export const viewScopeResolvers = {
       return { success: true, errors: [] };
     },
 
-    // The caller's own pick: a scope, every record (everyRecord), or back to
-    // their roles' defaults (neither).
-    chooseViewScope: async (_: unknown, args: { scopeId?: string | null; everyRecord?: boolean | null }, context: Context) => {
+    // The caller's favorite: a scope, every record (everyRecord), or none
+    // (neither), which leaves their roles' defaults. Picking a scope for a
+    // visit saves nothing: the app sends it with each request (X-View-Scope).
+    setFavoriteViewScope: async (_: unknown, args: { scopeId?: string | null; everyRecord?: boolean | null }, context: Context) => {
       const { clientId } = await callerViewScope(context);
       if (!clientId || !context.user?.id) throw new Error('Choose a client to work in first.');
       const scopeId = args.scopeId || null;

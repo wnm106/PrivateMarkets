@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { FormFields } from '@/components/workflows/FormFields';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { asFields } from '@/lib/workflow-forms';
@@ -48,15 +48,24 @@ interface Props {
   /** One run's forms, any status. Left out, the open forms the caller can see. */
   runId?: string;
   onAnswered?(): void;
+  /** Hands the loaded forms up, for a page that counts them. */
+  onLoaded?(forms: FormView[]): void;
+  /** Leave out the heading, for a page that draws its own. */
+  hideTitle?: boolean;
 }
 
-export function RunForms({ runId, onAnswered }: Props) {
+export function RunForms({ runId, onAnswered, onLoaded, hideTitle }: Props) {
   const [forms, setForms] = useState<FormView[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   const load = useCallback(async () => {
     const result = await graphqlQuery<{ workflowForms: FormView[] }>(FORMS_QUERY, runId ? { status: null, runId } : { status: 'OPEN' }, 'network-only');
-    if (!result.aborted) setForms(result.data?.workflowForms || []);
+    if (result.aborted) return;
+    const next = result.data?.workflowForms || [];
+    setForms(next);
+    onLoadedRef.current?.(next);
   }, [runId]);
 
   useEffect(() => {
@@ -66,8 +75,8 @@ export function RunForms({ runId, onAnswered }: Props) {
   if (!forms || forms.length === 0) return null;
 
   return (
-    <section style={{ display: 'grid', gap: 8, margin: '16px 0' }}>
-      <div style={{ fontSize: 14, fontWeight: 600 }}>{runId ? 'Forms' : `Forms waiting (${forms.length})`}</div>
+    <section style={{ display: 'grid', gap: 8, margin: hideTitle ? 0 : '16px 0' }}>
+      {!hideTitle && <div style={{ fontSize: 14, fontWeight: 600 }}>{runId ? 'Forms' : `Forms waiting (${forms.length})`}</div>}
       {forms.map((form) => (
         <FormCard
           key={form.id}

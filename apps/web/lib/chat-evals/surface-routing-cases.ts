@@ -29,6 +29,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Allocation tab's booking: whether the saved allocation is booked into the funds' positions.
+    name: 'deal booked positions',
+    question: 'Is the allocation on Project Halyard confirmed, and how much of it is booked into the funds\' positions?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Servicing tab's projected cash flows and rate build, from the cashflow engine.
     name: 'deal servicing',
     question: 'When is the next projected payment on Project Halyard, how much is it, and what rate is the term loan accruing at?',
@@ -41,6 +49,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'deal financials',
     question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
     recordName: 'Project Cormorant',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // A real estate credit deal's Property financials tab: the full operating statement against underwriting.
+    name: 'deal property financials',
+    question: 'On Harborview Medical Office, how do the medical office building\'s real estate taxes and NOI for the latest twelve months compare with underwriting, and what is DSCR on NOI and on net cash flow?',
+    recordName: 'Harborview Medical Office',
     expectSurface: true,
     surfaceName: 'Deal record',
   },

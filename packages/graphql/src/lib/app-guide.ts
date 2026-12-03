@@ -53,6 +53,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Right-click any value on any screen, including cells in a grid.',
         'A value read from a record opens its Sources: each source that supplied it, its date, and which one won.',
+        'A source value loaded from a file shows Read from under it, with the file and the page. Choose it to open the file with the value boxed where it was read.',
         'A calculated field opens on its Calculation tab. The calculation is the value whenever it works out, even when a source or a manual entry supplied the field too: those are listed under Also reported, with how far each is from the calculation. When the formula has no result, the stored value wins: that WINNER value and its source are at the top and the Calculation under them is marked NOT USED, with the reason.',
         'A figure worked out from others opens How this is worked out: the formula and each input, and you can right-click those inputs in turn.',
       ],
@@ -93,13 +94,19 @@ export const BASICS_GUIDE: PageGuide = {
     },
     {
       title: 'Switch client',
-      steps: ['Open your name at the bottom of the sidebar.', 'Choose a client under Client. Your home page and saved views are kept per client.'],
+      steps: [
+        'Open your name at the bottom of the sidebar.',
+        'Choose a client under Client. Your home page and saved views are kept per client.',
+        'If you belong to more than one client and none is chosen, for example after support mode runs out, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
+        'While both are shown, screens made for one client, the switch between a record and its surface, follows and your brief are off.',
+      ],
     },
     {
       title: 'See only my book, or every record',
       steps: [
-        'Scope at the top shows which records your lists show. It opens with your role\'s default, such as Direct Lending.',
-        'Choose another scope, or Every record, to change it. Your choice is kept until you change it; My default goes back to your role\'s.',
+        'Scope at the top shows which records your lists show. It turns blue, with a filter mark, whenever a scope other than Every record narrows them.',
+        'Open Scope and choose another scope, or Every record, to change your lists until you reload the app.',
+        'Choose the star beside a scope, or beside Every record, to make it your favorite: the app opens with it every time, until you choose the star again to unstar it. With no favorite, the app opens with your role\'s default, else Every record.',
         'A scope narrows lists, and the sidebar counts, of the entity types it names. Search still finds every record and marks the ones outside your scope; pickers in forms list every record. A record\'s own page, totals and compliance count every record.',
         'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record.',
       ],
@@ -308,6 +315,26 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
       {
+        title: 'Confirm the allocation into the funds\' positions',
+        steps: [
+          'Commit allocation first. Then choose Confirm allocation above the grid. The deal moves to Closing, and each fund\'s saved amount in each tranche is booked into its position in the tranche\'s security: the position is created when the fund holds none, and the amount is added to it when it does.',
+          'The hold box then reads Confirmed: booked into positions, with the total and the date. Right-click the total to see each fund\'s booked amount.',
+          'Changing the stage to Closing or Funded on the deal record, or through the assistant, books the same way. Committing a changed allocation while confirmed books only the difference.',
+          'A deal already at Closing or Funded with nothing booked shows Book into positions instead. It books the saved allocation without changing the stage. A fund whose position already holds the deal is left as it is.',
+          'While confirmed, the deal\'s headroom and compliance figures leave its booked amounts out of the positions, so they are not counted twice.',
+          'To undo it, choose Step back to Allocation. The deal returns to Allocation and the booked amounts are taken back out of the positions. Setting the stage to Allocation or earlier, or Cancelled, on the record does the same.',
+        ],
+      },
+      {
+        title: 'Read the operating statement of a property',
+        steps: [
+          'On a real estate credit deal, open the Property financials tab. The figures at the top add up every property.',
+          'Under them, pick the property under Property when the deal has more than one.',
+          'Show Against underwriting sets the latest twelve months beside underwriting, with the difference and whether it is favorable, and the year to date beside the budget for the same months. Show Trend lists each twelve months in turn.',
+          'Right-click a line for its source, or a total, a ratio or a difference for how it is worked out. A note under the statement says when a reported total does not match its lines.',
+        ],
+      },
+      {
         title: 'Check a deal or tranche IRR in Excel',
         steps: [
           'Open the Performance tab and find Actual returns.',
@@ -431,6 +458,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       { title: 'Find missing values', steps: ['Open Availability. Each attribute shows how many records that require it have a value.'] },
+      { title: 'See values saved elsewhere', steps: ['The page rereads its figures every two minutes while it is open, and when you come back to it, so a value saved on a record page or by the assistant shows up without a reload.'] },
       { title: 'Show only your records', steps: ['Turn on My Records beside View. Every figure then covers only the records you are accountable for. Turn it off to see all records.'] },
       {
         title: 'Resolve a source conflict',
@@ -447,7 +475,8 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
           'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
-          'Open the row. Each suggestion sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
+          'Open the row. On Availability the records are listed under each kind of suggestion, such as Set to US Dollar, with how many records it covers. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
+          'Each suggestion also sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
           'Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
         ],
@@ -461,7 +490,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The first time, choose Set up the reviewer.',
           'Under Review plan, tick the groups it should decide. A group is one rule failing on one type of record, or one required attribute missing on a type; the ones worth most come first and are ticked for you. The line beside Ask the reviewer says how many records that covers and roughly what it costs.',
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
-          'It decides each group once. A decision that covers many records shows above them as One decision for N records, with Approve all and Reject all.',
+          'It decides each group once. A decision that covers many records shows on Availability as one heading over them, and on the records a rule fails as One decision for N records, with Approve all and Reject all.',
           'Choose Show reviews, then Review the proposals. Nothing changes until a person approves it.',
           'Tick Review new failures automatically to have records that begin failing reviewed after each data quality scan.',
           'After an upgrade, choose Update the reviewer to publish its workflow again from the latest template.',
@@ -700,15 +729,19 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'workflows',
     title: 'Workflows',
     paths: ['/workflows'],
-    summary: 'Multi-step automations: an agent proposes, a person approves, a fixed step applies. Your reviews, the workflows and their runs.',
+    summary: 'Multi-step automations: an agent proposes, a person approves, a fixed step applies. Inbox holds what waits on you, Runs every run, Workflows the workflows set up, and Templates starts a new one.',
     tasks: [
-      { title: 'Start a run', steps: ['Choose the workflow, then Start run, and answer what it asks.'] },
-      { title: 'Approve a review', steps: ['Open the review from Tasks or this page.', 'Read what the agent proposes and why, then Approve or reject it. Approved changes are signed with your name.'] },
-      { title: 'Build a workflow', steps: ['Choose New workflow and start from a template.', 'Publish this version when it is ready. Drafts never run.'] },
+      { title: 'Start a run', steps: ['Open the Workflows tab.', 'Choose Start run on the row of the workflow and answer what it asks.'] },
+      { title: 'Approve a review', steps: ['Open the Inbox tab, or the review from Tasks.', 'Choose Review on its row. Read what the agent proposes and why, then approve or reject it. Approved changes are signed with your name.', 'Choose Everyone to see reviews waiting on other people.'] },
+      { title: 'Find a run', steps: ['Open the Runs tab.', 'Type in the search box, or choose Running, Waiting, Failed or Finished to narrow the list. Each column also has its own filter.', 'Choose a row to open the run.'] },
+      { title: 'Build a workflow', steps: ['Choose New workflow on the Workflows tab, or open the Templates tab.', 'Choose a template. It opens as a draft.', 'Publish this version when it is ready. Drafts never run.'] },
+      { title: 'Bring in a workflow from another environment', steps: ['Open the Templates tab and choose Import from file.', 'Pick the exported file. It opens here as a new, unpublished workflow.'] },
+      { title: 'Change where review notices go', steps: ['On the Inbox tab, choose the Notices button.', 'Tick email or paste a Slack incoming webhook, then Save.'] },
     ],
     terms: [
       { term: 'Agent step', meaning: 'A model reads with the tools the step lists and proposes changes. It cannot change data itself.' },
       { term: 'Human step', meaning: 'The run stops until a person approves, answers a form or works through a screen.' },
+      { term: 'Newer draft', meaning: 'A later version is saved but not published; runs still use the published version.' },
     ],
     related: ['workflow-run'],
   },
@@ -719,6 +752,15 @@ export const PAGE_GUIDES: PageGuide[] = [
     summary: 'What one run did step by step, and the decisions it needs from people, in order.',
     tasks: [
       { title: 'Decide the open step', steps: ['The checklist numbers every decision. The open one is highlighted with its screen beside it.', 'Decide it; the run carries on.'] },
+      {
+        title: 'See where a held report\'s figures were read',
+        steps: [
+          'The report fills the left side, every page in one window. Scroll it, or pick a number in Page to jump there.',
+          'Each value the reader took is outlined on the page. Choose one to open its statement on the right with the line it went to marked.',
+          'On the right, choose a figure to box the cells it was read from; a figure that adds up several lines boxes each one. Each line under From the report shows its page, and choosing it boxes that line.',
+          'Show the table shows the rows as they were read instead of the page.',
+        ],
+      },
       {
         title: 'Accept a close match on a held report',
         steps: [
@@ -756,7 +798,17 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Entity management',
     paths: ['/admin/entities', '/admin/entities/:domainCode'],
     summary: 'The kinds of record the platform holds, their fields and how they relate.',
-    tasks: [{ title: 'Add a field to a type', steps: ['Open the type.', 'Add the attribute, give it a data type and say whether it is required.'] }],
+    tasks: [
+      { title: 'Add a field to a type', steps: ['Open the type.', 'Add the attribute, give it a data type and say whether it is required.'] },
+      {
+        title: 'Rename a type for one client',
+        steps: [
+          'Work in the client, open the type and choose Edit.',
+          'Type the client\'s name in "<client> calls it" and choose Save Changes. Only that client sees it; leave it blank to use the catalog name.',
+          'Domain Name is the shared catalog name every client sees. Only a platform admin who is not working in a client can change it.',
+        ],
+      },
+    ],
   },
   {
     id: 'admin-sources',
@@ -785,6 +837,41 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/admin/dq-rules', '/admin/dq-rules/new', '/admin/dq-rules/:ruleCode'],
     summary: 'The checks data quality runs: required, in range, fresh, consistent with another field.',
     tasks: [{ title: 'Add a rule', steps: ['Choose + New Rule, say which records it applies to and what must be true.', 'Its exceptions appear on Data quality.'] }],
+  },
+  {
+    id: 'admin-filters',
+    title: 'Filters',
+    paths: ['/admin/filters'],
+    summary: 'Every saved population filter of this client, by entity type, in one place: what each selects, the records it selects now, and what uses it. Filters are also built and picked on each entity type\'s Views tab.',
+    tasks: [
+      {
+        title: 'Find a filter',
+        steps: ['Type in Search filters, or open an entity type in the tree. Each filter shows Certified or Not certified.', 'Choose the filter to open it.'],
+      },
+      {
+        title: 'Make a filter',
+        steps: [
+          'Choose + New filter, then pick the Entity type it selects from.',
+          'Give it a Name, a Code and a Description, and add its conditions under Conditions.',
+          'Choose Save filter.',
+        ],
+      },
+      {
+        title: 'Change, certify or delete a filter',
+        steps: [
+          'Open the filter. On Definition, change the Name, Code, Description or Conditions and choose Save changes. Changing the conditions withdraws a certification.',
+          'Choose Certify to certify it (it needs a Code and a Description); add a Certification note if you like. Withdraw certification undoes it.',
+          'Choose Delete filter to delete it. Its views then show every record. A filter a view scope uses cannot be deleted until it is taken out of the scope.',
+        ],
+      },
+      {
+        title: 'See which records a filter selects, and what uses it',
+        steps: ['Open the filter and choose Records: the records it selects as of your As Of and Known dates. Show more lists more.', 'Choose Used by for the saved views that open with it and the view scopes that narrow by it.'],
+      },
+    ],
+    terms: [
+      { term: 'Certified', meaning: 'An administrator has checked the filter\'s definition. Only a certified filter can join a view scope, and the assistant can ask for it by its code.' },
+    ],
   },
   {
     id: 'quality-rules',
@@ -856,15 +943,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Show a team only its own book, such as direct lending deals',
         steps: [
-          'Make a population for each entity type the team works in: on that type\'s records, open Filter, set the conditions, choose Save as new filter, then Certify… it. Only a certified population can join a scope.',
+          'Make a population for each entity type the team works in: on Admin, Filters choose + New filter (or on that type\'s Views tab use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
           'Open View Scopes, choose + New scope, give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope.',
-          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record.',
+          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
         ],
       },
     ],
     terms: [
       { term: 'Client', meaning: 'A firm whose data is kept apart from every other firm\'s. Everything you see is for the client chosen in your user menu.' },
-      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar. To keep a record from someone, use Entity Access instead.' },
+      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar, and star one as their favorite to open with. To keep a record from someone, use Entity Access instead.' },
       { term: 'Needs certifying', meaning: 'A population in a scope changed after it was certified. Until it is certified again, the scope does not narrow that entity type.' },
     ],
   },

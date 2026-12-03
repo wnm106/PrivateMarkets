@@ -183,6 +183,8 @@ export interface RecInput {
     mgmtFeeStepDownBasis?: MgmtFeeBasis | null;
     /** How far interest and PIK income may sit from what the positions should earn before it is a review item. Blank is 5. */
     incomeTolerancePct?: number | null;
+    /** Materiality for the reconciliation standard, in basis points of reported NAV. Blank is 5 (rec-standard.ts). */
+    materialityBps?: number | null;
   };
   periodEnd: string;
   /** Valid date of the prior period. Comparative attributes are read as of this day. */
@@ -612,6 +614,8 @@ export interface RecReview {
   certifiedAt: string | null;
   canCertify: boolean;
   certifyBlock: string | null;
+  /** The fund's materiality setting as given, null when blank. The reconciliation standard applies the default (rec-standard.ts). */
+  materialityBps: number | null;
   checks: RecCheck[];
   breaks: number;
   missing: number;
@@ -1810,6 +1814,7 @@ export function buildReview(input: RecInput): RecReview {
     certifiedAt: input.close?.certifiedAt ?? null,
     canCertify,
     certifyBlock,
+    materialityBps: fund.materialityBps ?? null,
     checks: scoped,
     breaks,
     missing,

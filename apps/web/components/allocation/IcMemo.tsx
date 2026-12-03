@@ -11,7 +11,7 @@ import {
 import { domainHref } from '@/lib/domain-routes';
 import { usePublishTab } from '@/lib/view-context';
 import { pageRun } from '@/lib/deal-tabs/page-run';
-import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { useAttributeInspect, type AttributeInspectTarget, type DerivedInspectTarget } from '@/components/detail/AttributeInspect';
 import { Derived } from '@/components/detail/DerivedValue';
 import { AttributeValueInput, listDisplayLabel, useAttributeListOptions } from '@/components/forms/AttributeValueInput';
 import {
@@ -549,6 +549,7 @@ export function IcMemo({
                         editValue={yieldValue == null ? '' : String(yieldValue)}
                         display={yieldValue == null ? '—' : `${yieldValue.toFixed(1)}%`}
                         kind="number"
+                        how={stored == null ? () => grossYieldHow(tranche.name, tranche.pricing, computed, memo?.baseRate, trancheBind, dealBind, changed) : undefined}
                         onCommit={(value) => save(tranche.id, { TRANCHE_GROSS_YIELD: value })}
                         onChanged={changed}
                       />
@@ -830,6 +831,50 @@ interface AttrBind {
   name: string;
 }
 
+function bindTarget(bind: AttrBind, value: string, onChanged: () => void): AttributeInspectTarget {
+  return {
+    entityId: bind.entityId,
+    entityName: bind.entityName,
+    attributeCode: bind.code,
+    attributeName: bind.name,
+    domainCode: bind.domainCode,
+    value,
+    onChanged,
+  };
+}
+
+/** How a tranche's gross yield is worked out when no override is stored: the reading couponYield makes of the pricing. */
+function grossYieldHow(
+  trancheName: string,
+  pricing: string | null | undefined,
+  computed: number | null,
+  baseRate: number | null | undefined,
+  trancheBind: (code: string, name: string) => AttrBind,
+  dealBind: (code: string, name: string) => AttrBind,
+  onChanged: () => void,
+): DerivedInspectTarget {
+  const sofr = (pricing || '').match(/SOFR\s*\+\s*(\d+(?:\.\d+)?)/i);
+  const floating = Boolean(sofr);
+  const spread = sofr ? Number(sofr[1]) : 0;
+  const spreadText = spread >= 20 ? `${spread} bp is ${(spread / 100).toFixed(2)}%` : `${spread.toFixed(2)}%`;
+  const formula = floating
+    ? `The base rate assumption plus the SOFR spread in the pricing (${spreadText}), rounded to 0.1%. No gross yield is stored; enter one to override it.`
+    : 'The cash coupon written in the pricing. No gross yield is stored; enter one to override it.';
+  const rows: DerivedInspectTarget['rows'] = [
+    { label: 'Pricing', sub: trancheName, value: pricing || '—', source: bindTarget(trancheBind('TRANCHE_PRICING', 'Pricing'), pricing || '', onChanged) },
+  ];
+  if (floating) {
+    rows.push({ label: 'Base rate assumption', sub: 'Deal', value: baseRate == null ? '—' : `${baseRate.toFixed(2)}%`, source: bindTarget(dealBind('DEAL_BASE_RATE', 'Base Rate Assumption'), baseRate == null ? '' : String(baseRate), onChanged) });
+  }
+  rows.push({ label: 'Gross yield override', sub: trancheName, value: 'Not set', source: bindTarget(trancheBind('TRANCHE_GROSS_YIELD', 'Gross Yield'), '', onChanged) });
+  return {
+    title: `${trancheName} gross yield`,
+    value: computed == null ? '—' : `${computed.toFixed(1)}%`,
+    formula,
+    rows,
+  };
+}
+
 function openBind(event: MouseEvent, inspect: ReturnType<typeof useAttributeInspect>, bind: AttrBind, value: string, onChanged: () => void) {
   event.preventDefault();
   event.stopPropagation();
@@ -860,7 +905,7 @@ function AttrRead({
 }
 
 function AttrField({
-  bind, value, display, editValue, kind = 'text', multiline = false, scale, choices, onCommit, onChanged,
+  bind, value, display, editValue, kind = 'text', multiline = false, scale, choices, how, onCommit, onChanged,
 }: {
   bind: AttrBind;
   value: string;
@@ -870,6 +915,8 @@ function AttrField({
   multiline?: boolean;
   scale?: number;
   choices?: Array<{ value: string; label: string }>;
+  /** How the figure shown is worked out, when it is worked out rather than stored: right-click opens this. */
+  how?: () => DerivedInspectTarget;
   onCommit: (value: string) => void;
   onChanged: () => void;
 }) {
@@ -883,7 +930,15 @@ function AttrField({
   const sent = useRef(false);
   useEffect(() => setDraft(seed), [seed]);
 
-  const open = (event: MouseEvent) => openBind(event, inspect, bind, value || shown, onChanged);
+  const open = (event: MouseEvent) => {
+    if (!how) {
+      openBind(event, inspect, bind, value || shown, onChanged);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    inspect.openDerived(how());
+  };
   const close = (raw: string) => {
     if (sent.current) return;
     sent.current = true;

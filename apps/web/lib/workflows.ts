@@ -169,7 +169,7 @@ const REVIEW_FIELDS = `id runId clientId nodeId workflowName title instructions 
 export const WORKFLOW_HUB_QUERY = `
   query WorkflowHub {
     workflows { ${WORKFLOW_FIELDS} }
-    workflowRuns(first: 50) { ${RUN_FIELDS} }
+    workflowRuns(first: 500) { ${RUN_FIELDS} }
     workflowReviews(status: "OPEN") { id runId nodeId workflowName title summary itemCount status createdAt canReview blocker assignees assignedToMe startedByName dueAt overdue }
     workflowTemplates { code name description inputExample graph }
   }

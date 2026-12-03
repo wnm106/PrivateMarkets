@@ -1,10 +1,11 @@
 import { refreshCalculations, writeManualOverride } from '@tapestrai/graphql/src/lib/source-write';
+import { afterDealValueWrite, bookingSummary } from '@tapestrai/graphql/src/lib/deal-bookings';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
 const submitManualOverride: ToolDefinition = {
   name: 'submit_manual_override',
-  description: 'Store a Manual Entry value on one record. An open manual value wins over every other source. attributeCode comes from search_attributes or get_template_metadata. Required: entityId, attributeCode, value, validFrom (YYYY-MM-DD), and overrideReason.',
+  description: 'Store a Manual Entry value on one record. An open manual value wins over every other source. attributeCode comes from search_attributes or get_template_metadata. Required: entityId, attributeCode, value, validFrom (YYYY-MM-DD), and overrideReason. Setting DEAL_STAGE on a deal to CLOSING or CLOSED books its saved allocation into its funds’ positions (created when a fund holds none); setting it back to ALLOCATION or earlier, or CANCELLED, takes those amounts back out. The result’s positions says what changed.',
   category: 'override',
   inputSchema: {
     type: 'object',
@@ -35,12 +36,15 @@ const submitManualOverride: ToolDefinition = {
       reason: args.overrideReason,
     });
     await refreshCalculations(supabase, args.entityId);
+    // A deal's new stage books its allocation into its funds' positions, or takes it back out.
+    const booking = await afterDealValueWrite(supabase, { entityId: args.entityId, attributeCode: args.attributeCode, asOf: args.validFrom });
 
     return {
       success: true,
       goldenValueId: written.id,
       storedValue: written.stored.golden_value,
       message: `Override applied for ${args.attributeCode} on entity ${args.entityId}`,
+      ...(booking ? { positions: bookingSummary(booking) || 'No position changed.', bookedChanges: booking.changes } : {}),
     };
   },
 };

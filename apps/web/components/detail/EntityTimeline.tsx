@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useAttributeDisplay } from '@/components/forms/AttributeValueInput';
 import { formatAttributeDisplay } from '@/lib/attribute-display';
 import { ENTITY_TIMELINE_QUERY, graphqlQuery } from '@/lib/graphql';
 import { timelineChanges, type EntityTimelineResult } from '@/lib/entity-timeline';
 import { usePublishTab } from '@/lib/view-context';
+import { useAttributeInspect } from './AttributeInspect';
 
 const PURPOSE = 'The full record over effective time: one row for each day any field changed, with the fields that changed from the row before highlighted.';
 const HOW_TO_READ = 'Rows are versions of the record, newest first. Each is in force from effectiveFrom to effectiveTo (null means it still is). '
@@ -28,12 +29,17 @@ function TimelineCellValue({ attributeCode, value }: { attributeCode: string; va
 export function EntityTimeline({
   entityId,
   entityLabel,
+  entityCode,
+  domainCode,
   knowledgeDate,
 }: {
   entityId: string;
   entityLabel?: string | null;
+  entityCode?: string | null;
+  domainCode?: string | null;
   knowledgeDate?: string | null;
 }) {
+  const inspect = useAttributeInspect();
   const [timeline, setTimeline] = useState<EntityTimelineResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changingOnly, setChangingOnly] = useState(false);
@@ -137,9 +143,32 @@ export function EntityTimeline({
                     const title = [
                       cell?.sourceName ? `Source: ${cell.sourceName}` : null,
                       isChanged ? `Was: ${before == null || before === '' ? 'blank' : before}` : null,
-                    ].filter(Boolean).join('\n') || undefined;
+                      'Right-click to view sources on this date',
+                    ].filter(Boolean).join('\n');
+                    // Right-click opens the field's sources as they stood on this version's first day.
+                    const openSources = (event: MouseEvent) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      inspect.open({
+                        entityId,
+                        entityCode: entityCode || undefined,
+                        entityName: entityLabel || undefined,
+                        attributeCode: attribute.attributeCode,
+                        attributeName: attribute.attributeName,
+                        domainCode: domainCode || undefined,
+                        value: cell?.value ?? undefined,
+                        asOfDate: version.effectiveFrom.slice(0, 10),
+                        knowledgeDate: knowledgeDate || undefined,
+                      });
+                    };
                     return (
-                      <td key={attribute.attributeCode} className={isChanged ? 'changed' : undefined} title={title}>
+                      <td
+                        key={attribute.attributeCode}
+                        className={isChanged ? 'changed attr-inspectable' : 'attr-inspectable'}
+                        data-attr={attribute.attributeCode}
+                        title={title}
+                        onContextMenu={openSources}
+                      >
                         <TimelineCellValue attributeCode={attribute.attributeCode} value={cell?.value ?? null} />
                       </td>
                     );

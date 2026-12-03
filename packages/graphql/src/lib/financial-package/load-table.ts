@@ -7,6 +7,11 @@
  * a budget or forecast quarter is a statement of its own, linked to the issuer
  * as a plan, so a reported quarter that arrives later never lands on it.
  *
+ * Every row gives the statement's whole key: its issuer, period end, period
+ * type and basis (identifier STATEMENT_KEY). The import matches on the key, so
+ * a row loads onto the statement on file with the same four whatever code it
+ * carries, and a row without them is not loaded.
+ *
  * Each column carries a hint saying where it goes, which the mapping screen
  * shows for a person to confirm. Nothing is loaded here.
  *
@@ -16,14 +21,22 @@
 import type { TextBox } from './page-lines';
 import type { PeriodBasis } from './periods';
 import type { CatalogLine, ReadStatement, StatementReading } from './statement-reading';
-import { PLAN_BASIS_FIELD, PLAN_STATEMENT_LINK } from '../statement-book';
+import { BASIS_FIELD, PERIOD_TYPE_FIELD, PLAN_STATEMENT_LINK } from '../statement-book';
 
 export const STATEMENT_DOMAIN = 'STATEMENT_PERIOD';
 export const ISSUER_DOMAIN = 'ISSUER';
 export const REPORTED_LINK = 'STATEMENT_ISSUER';
 export const PLAN_LINK = PLAN_STATEMENT_LINK;
 export const PERIOD_END_FIELD = 'STATEMENT_END';
-export { PLAN_BASIS_FIELD };
+export { BASIS_FIELD, PERIOD_TYPE_FIELD };
+
+/** How long a period a statement covers, as STATEMENT_PERIOD_TYPE holds it. */
+export type StatementPeriodType = 'MONTH' | 'QUARTER' | 'YTD' | 'LTM' | 'YEAR';
+/**
+ * The reader keeps statements by quarter: a year-to-date, twelve-month or full-year
+ * column is checked against its quarters, and a month is skipped (statement-reading.ts).
+ */
+export const READ_PERIOD_TYPE: StatementPeriodType = 'QUARTER';
 
 export const LOAD_TABLE_ID = 'statements-by-period';
 export const LINES_TABLE_ID = 'lines-in-file';
@@ -34,6 +47,7 @@ export const COLUMN = {
   borrower: 'Borrower',
   planOf: 'Plan of',
   periodEnd: 'Period end',
+  periodType: 'Period type',
   basis: 'Basis',
   asOf: 'As of',
 } as const;
@@ -77,13 +91,11 @@ export interface StatementRecord {
 
 export interface LoadPlan {
   issuer: { code: string; name: string };
-  /** The record for a quarter end and basis. */
-  recordFor: (end: string, basis: PeriodBasis) => StatementRecord;
+  /** The record for a period end, basis and period type: the issuer's statement with that key, or a new one. */
+  recordFor: (end: string, basis: PeriodBasis, periodType?: StatementPeriodType) => StatementRecord;
   catalog: CatalogLine[];
   pages?: Array<{ page: number; width: number; height: number }>;
 }
-
-const BASIS_WORDS: Record<PeriodBasis, string> = { ACTUAL: '', BUDGET: 'BUDGET', FORECAST: 'FORECAST' };
 
 function cellBox(box: TextBox | null): CellBox | null {
   return box ? { page: box.page, x: box.x, y: box.y, w: box.w, h: box.h, precision: 'cell' } : null;
@@ -114,26 +126,25 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
     headerOf.set(code, header);
   }
   const hasPlans = statements.some((statement) => statement.basis !== 'ACTUAL');
-  const fixed = [COLUMN.statement, COLUMN.name, COLUMN.borrower, ...(hasPlans ? [COLUMN.planOf, COLUMN.basis] : []), COLUMN.periodEnd, COLUMN.asOf];
+  const fixed = [COLUMN.statement, COLUMN.name, COLUMN.borrower, ...(hasPlans ? [COLUMN.planOf] : []), COLUMN.periodEnd, COLUMN.periodType, COLUMN.basis, COLUMN.asOf];
   const headers = [...fixed, ...codes.map((code) => headerOf.get(code)!)];
 
   const rows: Record<string, string>[] = [];
   const locations: Array<Array<CellBox | null>> = [];
   const ordered = [...statements].sort((a, b) => a.basis.localeCompare(b.basis) || a.end.localeCompare(b.end));
   for (const statement of ordered) {
-    const record = plan.recordFor(statement.end, statement.basis);
+    const record = plan.recordFor(statement.end, statement.basis, READ_PERIOD_TYPE);
     const plan_ = statement.basis !== 'ACTUAL';
     const row: Record<string, string> = {
       [COLUMN.statement]: record.code,
       [COLUMN.name]: record.name,
       [COLUMN.borrower]: plan_ ? '' : plan.issuer.name,
       [COLUMN.periodEnd]: statement.end,
+      [COLUMN.periodType]: READ_PERIOD_TYPE,
+      [COLUMN.basis]: statement.basis,
       [COLUMN.asOf]: statement.end,
     };
-    if (hasPlans) {
-      row[COLUMN.planOf] = plan_ ? plan.issuer.name : '';
-      row[COLUMN.basis] = BASIS_WORDS[statement.basis];
-    }
+    if (hasPlans) row[COLUMN.planOf] = plan_ ? plan.issuer.name : '';
     const boxes: Array<CellBox | null> = headers.map(() => null);
     const all = figuresOf(statement);
     for (const code of codes) {
@@ -150,13 +161,14 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
     { sourceColumn: COLUMN.statement, role: 'identity', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: null, confidence: 0.99, reason: 'The statement each row loads onto: the one on file for the quarter, or a new one.' },
     { sourceColumn: COLUMN.name, role: 'name', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: null, confidence: 0.99, reason: "The statement's name." },
     { sourceColumn: COLUMN.borrower, role: 'parent', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: ISSUER_DOMAIN, relationshipCode: REPORTED_LINK, confidence: 0.99, reason: 'A reported quarter is a statement of the borrower.' },
-    { sourceColumn: COLUMN.periodEnd, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_END_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'The quarter end, read from the column headings.' },
+    { sourceColumn: COLUMN.periodEnd, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_END_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'The quarter end, read from the column headings. Part of the statement\'s key.' },
+    { sourceColumn: COLUMN.periodType, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_TYPE_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Statements are kept by quarter. Part of the statement\'s key.' },
+    { sourceColumn: COLUMN.basis, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: BASIS_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Actual, Budget or Forecast, read from the column headings. Part of the statement\'s key.' },
     { sourceColumn: COLUMN.asOf, role: 'as_of', domainCode: null, attributeCode: null, parentDomainCode: null, confidence: 0.99, reason: "Each statement's figures are dated from its own quarter end, so a restated quarter restates that quarter." },
   ];
   if (hasPlans) {
     hints.push(
       { sourceColumn: COLUMN.planOf, role: 'parent', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: ISSUER_DOMAIN, relationshipCode: PLAN_LINK, confidence: 0.99, reason: 'A budget or forecast quarter is a plan of the borrower, kept apart from its reported quarters.' },
-      { sourceColumn: COLUMN.basis, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PLAN_BASIS_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Budget or forecast.' },
     );
   }
   for (const code of codes) {
@@ -203,18 +215,20 @@ export function linesTable(reading: StatementReading, pages?: LoadTable['pages']
   return { id: LINES_TABLE_ID, name: 'Lines in the file', headers, rows, locations, pages, hints: [] };
 }
 
-/** The code a new statement gets, shaped like the issuer's statements already on file. */
-export function statementCode(existingCodes: string[], issuerCode: string, end: string, basis: PeriodBasis): string {
+/** The code a new statement gets, shaped like the issuer's statements already on file. Only the key decides the match. */
+export function statementCode(existingCodes: string[], issuerCode: string, end: string, basis: PeriodBasis, periodType: StatementPeriodType = 'QUARTER'): string {
   const stamp = end.slice(0, 7).replace('-', '');
   const pattern = existingCodes.find((code) => /\d{6}$/.test(code));
   const base = pattern ? pattern.replace(/\d{6}$/, stamp) : `${issuerCode}-STMT-${stamp}`;
-  return basis === 'ACTUAL' ? base : `${base}-${basis}`;
+  const typed = periodType === 'QUARTER' ? base : `${base}-${periodType}`;
+  return basis === 'ACTUAL' ? typed : `${typed}-${basis}`;
 }
 
-/** A statement's name, as the issuer's statements are named: "Brightwater Health Sep 2026 forecast". */
-export function statementName(issuerName: string, end: string, basis: PeriodBasis): string {
+/** A statement's name, as the issuer's statements are named: "Brightwater Health Sep 2026 forecast", "Brightwater Health LTM Sep 2026". */
+export function statementName(issuerName: string, end: string, basis: PeriodBasis, periodType: StatementPeriodType = 'QUARTER'): string {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const label = `${issuerName} ${months[Number(end.slice(5, 7)) - 1]} ${end.slice(0, 4)}`;
+  const kind = { MONTH: 'month', QUARTER: '', YTD: 'YTD', LTM: 'LTM', YEAR: 'year' }[periodType];
+  const label = `${issuerName}${kind ? ` ${kind}` : ''} ${months[Number(end.slice(5, 7)) - 1]} ${end.slice(0, 4)}`;
   return basis === 'ACTUAL' ? label : `${label} ${basis.toLowerCase()}`;
 }
 

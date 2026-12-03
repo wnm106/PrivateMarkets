@@ -8,7 +8,8 @@ import { useTemporalStore } from '@/lib/store';
 import { attributeValueKey, type AttributePathHop, type TreeAttributeOption } from './ComplianceAttributeSelect';
 import type { ComplianceCondition } from './ComplianceRuleForm';
 
-const PREVIEW_QUERY = `
+/** The records a set of conditions selects, as the evaluator reads them (compliance.preview_population). */
+export const PREVIEW_QUERY = `
   query CompliancePopulationPreview($input: CompliancePopulationPreviewInput!) {
     compliancePopulationPreview(input: $input) {
       total
@@ -32,7 +33,7 @@ const PREVIEW_QUERY = `
   }
 `;
 
-interface PreviewRow {
+export interface PreviewRow {
   entityId: string;
   entityCode: string;
   entityName?: string | null;
@@ -50,14 +51,15 @@ const domainTitle = (code: string) =>
   code.toLowerCase().split('_').filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 const parentLabel = (parent: PreviewRow['parents'][number]) => parent.entityName || parent.entityCode || '—';
 
-interface PreviewResult {
+export interface PreviewResult {
   total: number;
   scanned: number;
   truncated: boolean;
   rows: PreviewRow[];
 }
 
-function conditionInput(cond: ComplianceCondition, order: number) {
+/** One builder row as the preview query takes it. */
+export function conditionInput(cond: ComplianceCondition, order: number) {
   const dimension = (path?: AttributePathHop[]) =>
     path && path.length
       ? { relationshipPath: path.map((hop) => ({ relationshipCode: hop.relationshipCode, direction: hop.direction, recursive: false })) }

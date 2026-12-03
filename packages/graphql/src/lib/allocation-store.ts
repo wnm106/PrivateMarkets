@@ -19,10 +19,11 @@ import {
   type AllocationSleeve,
   type AllocationTranche,
 } from './allocation-engine';
-import { basketCapacity, exceptionBasketOf, solveDealObservations, walkRankedCapacity, type DealCapacityLine, type DealObservationRow, type ExceptionBasket } from './compliance-capacity';
+import { basketCapacity, exceptionBasketOf, solveDealObservations, walkRankedCapacity, withoutBookedPar, type DealCapacityLine, type DealObservationRow, type ExceptionBasket } from './compliance-capacity';
 import { cachedCapacity, capacityCacheKey, forgetOtherDealsCapacity } from './capacity-cache';
 import { knowledgeInstant } from './fund-surface';
 import { knownAt } from './known-at';
+import { bookedParByFund, bookedScenario, bookingSummary, isBookedScenario, isBookedStage, isDealProposalScenario, syncDealPositions } from './deal-bookings';
 
 
 const VALUE_CODES = [
@@ -34,7 +35,7 @@ const VALUE_CODES = [
   'FUND_SINGLE_ISSUER_LIMIT_PCT', 'FUND_SPONSOR_LIMIT_PCT', 'FUND_UNFUNDED_LIMIT_PCT',
   'POSITION_IS_HYPOTHETICAL', 'POSITION_ALLOCATION_ADJUSTMENT', 'POSITION_ALLOCATION_REASON',
   'POSITION_ALLOCATION_NOTE', 'POSITION_ALLOCATION_ROLE', 'POSITION_ALLOCATION_CAP', 'MARKET_VALUE',
-  'POSITION_SCENARIO_CODE', 'FUNDED_PAR_AMOUNT', 'UNFUNDED_COMMITMENT_AMOUNT',
+  'POSITION_SCENARIO_CODE', 'FUNDED_PAR_AMOUNT', 'UNFUNDED_COMMITMENT_AMOUNT', 'POSITION_BOOKED_AMOUNT',
   'DEAL_DESCRIPTION', 'DEAL_STAGE', 'DEAL_STRATEGY', 'DEAL_PRICING_SUMMARY', 'DEAL_OID_PRICE',
   'DEAL_LEVERAGE_SENIOR', 'DEAL_LEVERAGE_TOTAL', 'DEAL_MATURITY_DATE', 'DEAL_TARGET_CLOSE_DATE',
 ] as const;
@@ -60,6 +61,20 @@ export interface AllocationDraft {
   faces: Record<string, TrancheFace>;
   /** Where each fund stands on each rule the deal's securities would worsen. */
   capacities?: CapacityReading[];
+  /** What each proposal has booked into its fund's real position (deal-bookings.ts). */
+  bookings?: AllocationBooking[];
+}
+
+/**
+ * One proposal's amount booked into its fund's real position: the deal reached Closing
+ * or Funded. The capacity this deal reads backs it out, since the allocation counts it.
+ */
+export interface AllocationBooking {
+  proposalId: string;
+  fundId: string;
+  trancheId: string;
+  amount: number;
+  since: string | null;
 }
 
 /**
@@ -104,6 +119,8 @@ export interface LoadedPosition {
   fundId: string;
   trancheId: string;
   role: string;
+  /** Its amount is booked into the fund's real position, so it is tagged <deal>#BOOKED. */
+  bookedTag?: boolean;
 }
 
 export interface AllocationFacts {
@@ -140,6 +157,11 @@ export interface AllocationPreview extends AllocationResult {
   facts: AllocationFacts;
   adjustments: AllocationAdjustment[];
   capacities: CapacityReading[];
+  /** The deal is at Closing or Funded: its allocation is booked into positions. */
+  confirmed: boolean;
+  bookings: AllocationBooking[];
+  /** What the last save booked or took back out, for the user. */
+  bookingMessage?: string | null;
 }
 
 type ValueRow = {
@@ -147,6 +169,7 @@ type ValueRow = {
   attribute_id: string;
   golden_value: string | null;
   golden_value_numeric: number | null;
+  valid_from?: string | null;
 };
 
 type AttributeDef = { id: string; code: string; precedence: number };
@@ -466,6 +489,24 @@ export async function loadAllocationDraft(
     });
   }
   portfolios.sort((left, right) => right.nav - left.nav || left.name.localeCompare(right.name));
+
+  // What this deal's proposals have booked into real positions. The capacity read below
+  // counts those positions, and the allocation counts the same amounts, so they are backed out.
+  const bookings: AllocationBooking[] = [];
+  for (const row of positionRows || []) {
+    const fundId = fundOfPosition.get(row.id);
+    const trancheId = trancheOfPosition.get(row.id);
+    const amount = numeric(read(values, row.id, def('POSITION_BOOKED_AMOUNT')));
+    if (!fundId || !trancheId || !amount) continue;
+    if (!isBookedScenario(text(read(values, row.id, def('POSITION_SCENARIO_CODE'))), deal.entity_code)) continue;
+    const since = read(values, row.id, def('POSITION_BOOKED_AMOUNT'))?.valid_from;
+    bookings.push({ proposalId: row.id, fundId, trancheId, amount, since: since ? String(since).slice(0, 10) : null });
+  }
+  const bookedPar = bookedParByFund(
+    bookings.map((item) => ({ fundId: item.fundId, securityId: securityByTranche.get(item.trancheId) || null, amount: item.amount })),
+    parentOf,
+  );
+
   const capacities = await attachComplianceCapacity(
     supabase,
     portfolios,
@@ -475,6 +516,7 @@ export async function loadAllocationDraft(
     asOf,
     knowledge,
     capacityCacheScope ? { scope: capacityCacheScope, dealId: deal.id, knowledgeInput } : null,
+    bookedPar,
   );
 
   const positions: LoadedPosition[] = [];
@@ -483,9 +525,13 @@ export async function loadAllocationDraft(
     const fundId = fundOfPosition.get(row.id);
     const trancheId = trancheOfPosition.get(row.id);
     if (!fundId || !trancheId) continue;
-    if (text(read(values, row.id, def('POSITION_SCENARIO_CODE'))) && text(read(values, row.id, def('POSITION_SCENARIO_CODE'))) !== deal.entity_code) continue;
+    const scenario = text(read(values, row.id, def('POSITION_SCENARIO_CODE')));
+    if (!isDealProposalScenario(scenario, deal.entity_code)) continue;
+    // An untagged real position in the tranche is a holding, such as one a confirmed allocation
+    // booked into: its amount is the proposals', so reading it as one would count it twice.
+    if (!scenario && !['true', 't', '1'].includes(text(read(values, row.id, def('POSITION_IS_HYPOTHETICAL'))).toLowerCase())) continue;
     const role = text(read(values, row.id, def('POSITION_ALLOCATION_ROLE'))) || 'PROPOSAL';
-    positions.push({ id: row.id, code: row.entity_code, fundId, trancheId, role });
+    positions.push({ id: row.id, code: row.entity_code, fundId, trancheId, role, bookedTag: isBookedScenario(scenario, deal.entity_code) });
     const kind = text(read(values, row.id, def('POSITION_ALLOCATION_ADJUSTMENT'))).toLowerCase();
     if (kind === 'override' || kind === 'exclude') {
       storedAdjustments.push({
@@ -565,6 +611,7 @@ export async function loadAllocationDraft(
     },
     faces,
     capacities,
+    bookings,
   };
 }
 
@@ -659,6 +706,7 @@ export async function solveCapacityLines(supabase: SupabaseClient, args: {
   const basketed = solved.filter((line) => !line.rankSensitive && line.capacity != null && baskets.has(line.ruleCode));
   await inParallel(basketed, RANK_WALK_CONCURRENCY, async (line) => {
     line.capacity = await basketCapacity(line, baskets.get(line.ruleCode)!, (par) => probe(line.fundId, line.securityId, line.ruleCode, par));
+    line.basketed = true;
     if (line.impact === 'blocks' && line.capacity != null && line.capacity > 0) line.impact = 'worsens';
   });
   return solved;
@@ -710,6 +758,8 @@ async function attachComplianceCapacity(
   asOf: string,
   knowledge: string,
   cache: { scope: string; dealId: string; knowledgeInput: string | null | undefined } | null,
+  /** Par of each fund (and portfolio) and security already booked from this deal: `${fundId}|${securityId}`. */
+  bookedPar: ReadonlyMap<string, number> = new Map(),
 ): Promise<CapacityReading[]> {
   const fundIds = [
     ...portfolios.map((portfolio) => portfolio.id),
@@ -745,7 +795,7 @@ async function attachComplianceCapacity(
   const solve = () => solveCapacityLines(supabase, { fundIds, securityIds, legFor, asOf, knowledge, dealCode });
   // The probes do not depend on the amounts being edited, so an edit reuses
   // the lines read when the deal was opened. The lines are not changed below.
-  const lines = cache
+  const observed = cache
     ? await cachedCapacity(capacityCacheKey({
       scope: cache.scope,
       dealId: cache.dealId,
@@ -756,6 +806,19 @@ async function attachComplianceCapacity(
       legs: securityIds.map((id) => ({ securityId: id, unfunded: legFor(id, PROBE_PAR).unfunded })),
     }), cache.dealId, solve)
     : await solve();
+  // The book the engine read holds what this deal already booked; the allocation counts it again.
+  // A rule and group can count several of the deal's securities (an issuer limit counts every
+  // tranche), so each line loses what every booked security adds to its group, not its own alone.
+  const groupKey = (line: DealCapacityLine) => `${line.fundId}|${line.ruleCode}|${line.groupValue ?? ''}`;
+  const siblings = new Map<string, DealCapacityLine[]>();
+  for (const line of observed) siblings.set(groupKey(line), [...(siblings.get(groupKey(line)) || []), line]);
+  const lines = bookedPar.size
+    ? observed.map((line) => withoutBookedPar(line, (siblings.get(groupKey(line)) || [line]).map((member) => ({
+      par: bookedPar.get(`${member.fundId}|${member.securityId}`) || 0,
+      numeratorSlope: member.numeratorSlope,
+      denominatorSlope: member.denominatorSlope,
+    }))))
+    : observed;
 
   const groupOf = (value: string | null) => (value && value !== '__ALL__' && value !== '__UNASSIGNED__' ? value : null);
   // One reading per fund, rule and group. Securities in one group share its room.
@@ -843,6 +906,8 @@ export function previewFromDraft(draft: AllocationDraft): AllocationPreview {
     ...draft.facts,
     adjustments: draft.request.adjustments || [],
     capacities: draft.capacities || [],
+    confirmed: isBookedStage(draft.facts.stage),
+    bookings: draft.bookings || [],
   };
 }
 
@@ -1197,6 +1262,8 @@ export async function commitAllocation(
   } else {
     for (const position of draft.positions) existing.set(`${position.fundId}|${position.trancheId}|${position.role}`, position.id);
   }
+  // A booked proposal keeps its tag; the booking sync below sets it when what is booked changes.
+  const bookedTagged = new Set(hypo ? [] : draft.positions.filter((position) => position.bookedTag).map((position) => position.id));
 
   const ledger = new PositionLedger(supabase, draft.asOf);
   // The tranches too, so an unchanged hold is not written again.
@@ -1309,7 +1376,7 @@ export async function commitAllocation(
     const positionId = await ensurePosition(row.fundId, row.fundName, cell.trancheId, role);
     const amount = cell.amount;
     maybePut(positionId, 'POSITION_IS_HYPOTHETICAL', 'true', null, true, engine, false, null);
-    maybePut(positionId, 'POSITION_SCENARIO_CODE', hypo || draft.dealCode, null, null, engine, false, null);
+    maybePut(positionId, 'POSITION_SCENARIO_CODE', hypo || (bookedTagged.has(positionId) ? bookedScenario(draft.dealCode) : draft.dealCode), null, null, engine, false, null);
     maybePut(positionId, 'POSITION_ALLOCATION_ROLE', role, null, null, engine, false, null);
     maybePut(positionId, 'POSITION_ALLOCATION_SYSTEM_AMOUNT', String(cell.systemAmount), cell.systemAmount, null, engine, false, null);
     put(positionId, 'MARKET_VALUE', String(amount), amount, null, engine, false, null);
@@ -1340,7 +1407,17 @@ export async function commitAllocation(
   // Other deals' books now hold these proposals, so their capacity is read again.
   // This deal's capacity leaves out its own proposals, so its next preview reuses it.
   if (!hypo) forgetOtherDealsCapacity(draft.dealId);
-  return preview;
+  if (hypo) return preview;
+  // A confirmed deal's positions follow its allocation: a change books only the difference.
+  // The allocation is saved either way; a booking that fails is said, not thrown.
+  try {
+    const booked = await syncDealPositions(supabase, { dealId: draft.dealId, asOf: draft.asOf, userId });
+    // A deal not yet confirmed, with nothing booked, has nothing to say about positions.
+    const quiet = !booked.confirmed && !booked.changes.length && !booked.notes.length;
+    return { ...preview, bookingMessage: quiet ? null : bookingSummary(booked) || null };
+  } catch (caught) {
+    return { ...preview, bookingMessage: `The allocation was saved, but its positions were not brought in line with it: ${caught instanceof Error ? caught.message : String(caught)}` };
+  }
 }
 
 /**
@@ -1586,6 +1663,72 @@ export async function stageAllocationWhatIf(
       }
     }
   }
+  // A confirmed deal's proposals are booked into real positions and counted there. The
+  // what-if counts the proposals instead: at this instant they carry the deal's code again,
+  // and the positions they were booked into hold their amount less what was booked.
+  const booked = (draft.bookings || []).filter((item) => item.amount);
+  const scenarioDef = defs.get('POSITION_SCENARIO_CODE');
+  if (booked.length && scenarioDef) {
+    const into = await openRelationships(supabase, 'POSITION_BOOKED_INTO', 'parent_entity_id', booked.map((item) => item.proposalId), draft.knowledge);
+    const intoOf = new Map(into.map((row) => [row.parent_entity_id, row.child_entity_id]));
+    const removal = new Map<string, Record<string, number>>();
+    for (const item of booked) {
+      rows.push({
+        entity_id: item.proposalId,
+        client_id: draft.clientId,
+        attribute_id: scenarioDef.id,
+        source_id: engine,
+        golden_value: draft.dealCode,
+        golden_value_numeric: null,
+        valid_from: draft.asOf,
+        valid_to: draft.asOf,
+        system_from: knowledgeDate,
+        system_to: knowledgeDate,
+        precedence_rank: scenarioDef.precedence,
+        is_manual_override: false,
+        created_by: userId,
+        metadata: { allocationWhatIf: draft.dealCode },
+      });
+      const positionId = intoOf.get(item.proposalId);
+      if (!positionId) continue;
+      const out = removal.get(positionId) || {};
+      const par = unfunded.get(item.trancheId) ? 'UNFUNDED_COMMITMENT_AMOUNT' : 'FUNDED_PAR_AMOUNT';
+      out.MARKET_VALUE = (out.MARKET_VALUE || 0) + item.amount;
+      out[par] = (out[par] || 0) + item.amount;
+      removal.set(positionId, out);
+    }
+    const held = await visibleAmounts(supabase, [...removal.keys()], amountDefs.map((def) => def.id), draft.asOf, knowledgeDate);
+    for (const [positionId, out] of removal) {
+      for (const def of amountDefs) {
+        const less = out[def.code];
+        const stored = held.get(`${positionId}|${def.id}`);
+        if (!less || !stored?.size) continue;
+        // The winning source's amount, less what was booked, on every source that holds one.
+        const winner = [...stored.values()].sort((left, right) => left.precedence - right.precedence || right.validFrom.localeCompare(left.validFrom))[0];
+        const target = Math.max(0, (winner.value ?? 0) - less);
+        for (const [source, current] of stored) {
+          if (sameAmount(current.value, target)) continue;
+          rows.push({
+            entity_id: positionId,
+            client_id: draft.clientId,
+            attribute_id: def.id,
+            source_id: source,
+            golden_value: String(target),
+            golden_value_numeric: target,
+            valid_from: draft.asOf,
+            valid_to: draft.asOf,
+            system_from: knowledgeDate,
+            system_to: knowledgeDate,
+            precedence_rank: current.precedence,
+            is_manual_override: false,
+            created_by: userId,
+            metadata: { allocationWhatIf: draft.dealCode },
+          });
+        }
+      }
+    }
+  }
+
   for (let index = 0; index < rows.length; index += 500) {
     const { error } = await supabase.from('entity_attribute_values').insert(rows.slice(index, index + 500));
     if (error) throw new Error(error.message);

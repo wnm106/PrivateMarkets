@@ -41,6 +41,7 @@ const ADMIN = [
   { href: '/admin/expression-functions', label: 'Expression Functions', icon: 'list' },
   { href: '/admin/templates', label: 'Templates', icon: 'layers' },
   { href: '/admin/dq-rules', label: 'DQ Rules', icon: 'alert' },
+  { href: '/admin/filters', label: 'Filters', icon: 'list' },
   { href: '/admin/compliance', label: 'Compliance Rules', icon: 'list' },
   { href: '/admin/compliance/funds', label: 'Fund Thresholds', icon: 'chart' },
   { href: '/admin/dashboards', label: 'Dashboards', icon: 'chart' },

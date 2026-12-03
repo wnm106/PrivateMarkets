@@ -69,13 +69,17 @@ Nothing is taken out of the load or changed. A file that only repeats the quarte
 
 | Column | Goes to |
 |---|---|
-| Statement | The statement's code: the issuer's statement for the quarter, or a new code shaped like the issuer's others |
+| Statement | The statement's code: the issuer's statement with the same key, or a new code shaped like the issuer's others |
 | Statement name | Its name |
 | Borrower | The issuer, as a reported statement (`STATEMENT_ISSUER`) |
-| Plan of, Basis | For a budget or forecast quarter: the issuer as a plan (`STATEMENT_PLAN_ISSUER`), and `STATEMENT_PLAN_BASIS` |
+| Plan of | For a budget or forecast quarter: the issuer as a plan (`STATEMENT_PLAN_ISSUER`) |
 | Period end | `STATEMENT_END` |
+| Period type | `STATEMENT_PERIOD_TYPE`: Quarter, since statements are kept by quarter |
+| Basis | `STATEMENT_BASIS`: Actual, Budget or Forecast |
 | As of | The date each row's figures are dated from: its own quarter end, so a restated quarter restates that quarter |
 | One per field | The figure, with the box it was read from |
+
+**The statement's key.** A statement period is known by its issuer, period end, period type and basis: the identifier `STATEMENT_KEY` (`20261203150000_statement_period_key.sql`), whose issuer part is a parent (`parent_domain_codes`), by either link. The import matches each row on it ([MATCHING.md](MATCHING.md#a-key-with-a-parent)), so a row loads onto the statement on file with the same four whatever code it carries, and a forecast never lands on the quarter it forecasts because the two differ in basis. The key is required: a row without all four makes no statement. The reader still names the record it expects in the Statement column, and offers the issuer's statement in the same month by its code, so a quarter end the borrower moved by a day or two is restated rather than filed twice.
 
 Each column carries a hint (role, field, the link it makes), which the mapping screen shows for a person to confirm. A plan statement is a statement of its own, so a reported quarter that arrives later never lands on its forecast. Readers of reported statements (the statement book, the covenant tests, the borrower review) follow `STATEMENT_ISSUER` and leave plans out. Where a reader projects past the last reported quarter (the deal's Financials tab, the borrower review), the projection is the borrower's forecast: `withForecastQuarters` in `statement-book.ts` takes its FORECAST plans for the quarters after the last one reported that have not yet ended, so a reported quarter always wins over its forecast and a budget is never shown as one.
 

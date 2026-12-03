@@ -48,9 +48,15 @@ export interface StatementPeriod {
   entityName?: string;
 }
 
-/** A plan statement's link to its borrower, and the field that says whether it is a budget or a forecast. */
+/** A plan statement's link to its borrower. */
 export const PLAN_STATEMENT_LINK = 'STATEMENT_PLAN_ISSUER';
-export const PLAN_BASIS_FIELD = 'STATEMENT_PLAN_BASIS';
+/**
+ * The field that says whether a statement is Actual, Budget or Forecast, and the
+ * one that says how long a period it covers. With the issuer and the period end
+ * they are the statement's key (identifier STATEMENT_KEY).
+ */
+export const BASIS_FIELD = 'STATEMENT_BASIS';
+export const PERIOD_TYPE_FIELD = 'STATEMENT_PERIOD_TYPE';
 
 /**
  * A borrower's reported quarters, then its forecast for the quarters after them.

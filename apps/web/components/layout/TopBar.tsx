@@ -2,6 +2,7 @@
 
 import { useTemporalStore } from '@/lib/store';
 import { useSurfaceNavStore } from '@/lib/surface-nav';
+import { getToday } from '@/lib/temporal';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
@@ -11,6 +12,7 @@ import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
 import { GuideButton } from './GuidePanel';
+import { RecordViewSwitch } from './RecordWindow';
 
 const CRUMB_LABELS: Record<string, string> = {
   funds: 'Funds',
@@ -59,7 +61,7 @@ export function TopBar() {
   const [live, setLive] = useState(true);
 
   useEffect(() => {
-    setLive(asOfDate === new Date().toISOString().split('T')[0]);
+    setLive(asOfDate === getToday());
   }, [asOfDate]);
 
   const entityCrumbs = pathname === '/'
@@ -78,30 +80,34 @@ export function TopBar() {
 
   return (
     <div className="topbar">
-      <nav className="topbar-crumbs" aria-label="Breadcrumb">
-        {crumbs.map((crumb, index) => {
-          const last = index === crumbs.length - 1;
-          return (
-            <span key={`${crumb.href}-${crumb.label}`} className="topbar-crumb">
-              {index > 0 && <span className="topbar-crumb-sep">/</span>}
-              {last || !crumb.href ? (
-                <span className={last ? 'topbar-crumb-current' : undefined}>{crumb.label}</span>
-              ) : (
-                <Link href={crumb.href}>{crumb.label}</Link>
-              )}
-            </span>
-          );
-        })}
-      </nav>
+      {/* Crumbs, then the record's view switch at the column's right end, beside the search. */}
+      <div className="topbar-left">
+        <nav className="topbar-crumbs" aria-label="Breadcrumb">
+          {crumbs.map((crumb, index) => {
+            const last = index === crumbs.length - 1;
+            return (
+              <span key={`${crumb.href}-${crumb.label}`} className="topbar-crumb">
+                {index > 0 && <span className="topbar-crumb-sep">/</span>}
+                {last || !crumb.href ? (
+                  <span className={last ? 'topbar-crumb-current' : undefined}>{crumb.label}</span>
+                ) : (
+                  <Link href={crumb.href}>{crumb.label}</Link>
+                )}
+              </span>
+            );
+          })}
+        </nav>
+        <RecordViewSwitch />
+      </div>
       <GlobalSearch />
       <div className="topbar-right">
-        <GuideButton />
-        <TasksButton />
         <ViewScopePicker />
         <AsOfDatePicker />
         <div className={`status-pill ${live ? '' : 'is-historical'}`}>
           <span className="status-dot"></span>{live ? 'Live' : 'Historical'}
         </div>
+        <GuideButton />
+        <TasksButton />
         <button
           className={`chat-launcher ${chatOpen ? 'active' : ''}`}
           onClick={toggleChat}

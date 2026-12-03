@@ -91,7 +91,19 @@ export interface Preview {
   rows: Row[];
   adjustments: Adjustment[];
   capacities: CapacityReading[];
+  /** The deal is at Closing or Funded: its saved allocation is booked into the funds' positions. */
+  confirmed?: boolean;
+  /** What each saved proposal has booked into its fund's position (POSITION_BOOKED_AMOUNT), and since when. */
+  bookings?: Booking[];
   errors: Array<{ message: string }>;
+}
+
+export interface Booking {
+  proposalId: string;
+  fundId: string;
+  trancheId: string;
+  amount: number;
+  since?: string | null;
 }
 
 export const PREVIEW = `
@@ -106,6 +118,8 @@ export const PREVIEW = `
       }
       adjustments { fundId trancheId type amount reason note saved }
       capacities { fundId ruleCode ruleName groupValue groupLabel limitDirection trancheIds room numerator denominator hardLimit softLimit resultUnit denominatorGrows }
+      confirmed
+      bookings { proposalId fundId trancheId amount since }
       errors { message }
     }
   }
@@ -141,6 +155,26 @@ export function heldByHeadroom(headroomRules: Set<string>, cell: Cell): string |
   return !cell.overridden && cell.capReason && headroomRules.has(cell.capReason) ? cell.capReason : null;
 }
 
+/** What the saved allocation has booked into the funds' positions, by portfolio (sleeves roll up to their portfolio). */
+export function bookingStory(preview: Preview) {
+  const bookings = (preview.bookings || []).filter((item) => Math.abs(item.amount) >= 0.5);
+  const rowOf = new Map(preview.rows.map((row) => [row.fundId, row]));
+  const portfolioOf = (fundId: string) => {
+    let row = rowOf.get(fundId);
+    while (row?.parentFundId && rowOf.has(row.parentFundId)) row = rowOf.get(row.parentFundId);
+    return row?.fundName || fundId;
+  };
+  const byPortfolio = new Map<string, number>();
+  for (const item of bookings) byPortfolio.set(portfolioOf(item.fundId), (byPortfolio.get(portfolioOf(item.fundId)) || 0) + item.amount);
+  const since = bookings.map((item) => item.since || '').filter(Boolean).sort()[0] || null;
+  return {
+    confirmed: !!preview.confirmed,
+    bookedTotal: bookings.reduce((total, item) => total + item.amount, 0),
+    since,
+    byPortfolio: [...byPortfolio].map(([portfolio, amount]) => ({ portfolio, booked: amount })),
+  };
+}
+
 /** What the Allocation tab is, for the assistant. */
 export const ALLOCATION_TAB = {
   label: 'Allocation',
@@ -171,7 +205,7 @@ export function allocationTab(input: {
   const heldBy = (cell: Cell) => heldByHeadroom(headroomRules, cell);
   return {
   ...ALLOCATION_TAB,
-  howToRead: 'deal is the page header: stage is where the deal sits in its life cycle (ORIGINATION, DILIGENCE, COMMITTEE is IC approved, ALLOCATION, CLOSING, CLOSED is funded); targetHold is our hold of the facility across tranches, allocated what the portfolios are placed, unallocated the difference. This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A tranche cell with heldByHeadroom is shown highlighted: the engine stopped that amount at the room left under the named compliance rule; capReason without heldByHeadroom is another cap, such as available capital. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run.',
+  howToRead: 'deal is the page header: stage is where the deal sits in its life cycle (ORIGINATION, DILIGENCE, COMMITTEE is IC approved, ALLOCATION, CLOSING, CLOSED is funded); targetHold is our hold of the facility across tranches, allocated what the portfolios are placed, unallocated the difference. This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A tranche cell with heldByHeadroom is shown highlighted: the engine stopped that amount at the room left under the named compliance rule; capReason without heldByHeadroom is another cap, such as available capital. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run. booking says whether the saved allocation is booked into the funds\' real positions: confirmed is true at Closing or Funded, when each fund\'s saved amount is in its position in the tranche\'s security (the position was created if the fund held none); bookedTotal and byPortfolio are those amounts, booked from since. Stepping the deal back to Allocation or earlier, or cancelling it, takes them back out. While confirmed, this deal\'s headroom and compliance figures are read with its booked amounts backed out of the positions, so they are not counted twice.',
   data: preview ? {
   // The deal as the page's header shows it: its stage in the life cycle and our hold against what is placed.
   deal: {
@@ -183,6 +217,7 @@ export function allocationTab(input: {
     allocated: preview.allocated,
     unallocated: preview.unallocated,
   },
+  booking: bookingStory(preview),
   certification: scope.certification
     ? {
       certifiedBy: scope.certification.certifiedBy, certifiedAt: scope.certification.certifiedAt,

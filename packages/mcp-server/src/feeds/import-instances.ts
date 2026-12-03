@@ -485,12 +485,16 @@ export interface ImportLocations {
   locations: (CellLocation | null)[][];
 }
 
-/** Where each value of the loaded table sits in the original document. Null when the file has no layout. */
-export async function getImportLocations(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportLocations | null> {
+/**
+ * Where each value of a table of the file sits in the original document: the loaded table, or the one
+ * named, without changing which table is loaded. Null when the file has no layout.
+ */
+export async function getImportLocations(id: string, clientId: string, client: SupabaseClient = useClient(), tableId?: string | null): Promise<ImportLocations | null> {
   assertLocalSupabase(client);
   const row = await client.schema('entity_instances').from('import_instances').select('tables, table_id').eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
-  const table = activeStoredTable(row.data);
+  const table = tableId ? storedTable(row.data, tableId) : activeStoredTable(row.data);
+  if (tableId && !table) throw new Error('That table is not in this file.');
   if (!table?.locations?.length) return null;
   return { tableId: table.id, headers: table.headers, pages: table.pages || [], locations: table.locations };
 }
@@ -503,13 +507,30 @@ export interface ImportRows {
   rows: Record<string, string>[];
 }
 
-/** A window of the rows read from the selected table, so a screen can show a value where it sits. */
-export async function getImportRows(id: string, clientId: string, from = 0, count = 40, client: SupabaseClient = useClient()): Promise<ImportRows> {
+/**
+ * A window of the rows read from the selected table, so a screen can show a value where it sits. A
+ * table named other than the loaded one is read from the tables stored with the file.
+ */
+export async function getImportRows(id: string, clientId: string, from = 0, count = 40, client: SupabaseClient = useClient(), tableId?: string | null): Promise<ImportRows> {
   assertLocalSupabase(client);
-  const row = await client.schema('entity_instances').from('import_instances').select(`id, headers, row_count, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
+  const row = await client.schema('entity_instances').from('import_instances').select(`id, headers, row_count, table_id, ${STORED_FILE_COLUMNS}`).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
-  const headers = (Array.isArray(row.data.headers) ? row.data.headers : []) as string[];
   const size = Math.min(200, Math.max(1, Math.trunc(count) || 40));
+  if (tableId && tableId !== row.data.table_id) {
+    // The stored tables are read only when another table is asked for: they hold every row of the file.
+    const stored = await client.schema('entity_instances').from('import_instances').select('tables').eq('id', id).eq('client_id', clientId).single();
+    if (stored.error || !stored.data) throw new Error(stored.error?.message || 'Import instance not found');
+    const table = storedTable(stored.data, tableId);
+    if (!table) throw new Error('That table is not in this file.');
+    const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, table.rows.length - 1));
+    return {
+      headers: table.headers,
+      from: start,
+      rowCount: table.rows.length,
+      rows: table.rows.slice(start, start + size).map((cells) => Object.fromEntries(table.headers.map((header) => [header, String(cells[header] ?? '').slice(0, 200)]))),
+    };
+  }
+  const headers = (Array.isArray(row.data.headers) ? row.data.headers : []) as string[];
   const known = Number(row.data.row_count || 0);
   const start = Math.min(Math.max(0, Math.trunc(from) || 0), Math.max(0, known - 1));
   // Only the window is read, not the whole file.
@@ -895,6 +916,11 @@ function uploadFromTables(
     tables: tables.map((table) => ({ id: table.id, name: table.name, headers: table.table.headers, rows: table.table.rows, locations: table.table.locations, pages: table.table.pages })),
     tableId: chosen.id,
   };
+}
+
+function storedTable(row: { tables?: unknown }, tableId: string): StoredImportTable | null {
+  const tables = (Array.isArray(row.tables) ? row.tables : []) as StoredImportTable[];
+  return tables.find((table) => table.id === tableId) || null;
 }
 
 function activeStoredTable(row: { tables?: unknown; table_id?: string | null }): StoredImportTable | null {

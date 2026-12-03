@@ -239,9 +239,50 @@ export function suggestionsSummary(items: readonly Suggestion[]) {
     open: undecided(items).length,
     approved: items.filter((item) => item.choice === 'APPROVE').length,
     rejected: items.filter((item) => item.choice === 'REJECT').length,
+    fixesByType: suggestionTypes(items).slice(0, 20).map((type) => ({
+      change: type.label || (type.value !== null ? `Set ${type.attributeCode} to ${type.value}` : `${type.attributeCode}: no value found`),
+      confidence: type.confidence,
+      needsReview: type.needsReview,
+      records: type.items.length,
+      open: undecided(type.items).length,
+      approved: type.items.filter((item) => item.choice === 'APPROVE').length,
+    })),
     fixes: items.filter((item) => item.kind === 'FIX').slice(0, 40).map((item) => ({ record: item.entityName, attribute: item.attributeCode, value: item.value, confidence: item.confidence, needsReview: item.needsReview, choice: item.choice, why: item.rationale })),
     ruleChanges: items.filter((item) => item.kind === 'RULE').slice(0, 20).map((item) => ({ rule: item.ruleName, kind: item.ruleKind, wouldFail: item.wouldFail, of: item.sampled, choice: item.choice, why: item.rationale })),
   };
+}
+
+/** One kind of change the reviewer proposed, for every record it proposed it on. */
+export interface SuggestionType {
+  key: string;
+  /** The reviewer's own label when it decided the group once; otherwise null and the screen names it from the value. */
+  label: string | null;
+  tool: string;
+  attributeCode: string | null;
+  value: string | null;
+  confidence: string;
+  needsReview: boolean;
+  items: Suggestion[];
+}
+
+/**
+ * Fixes sorted into the kinds of change they make, so a person can approve a
+ * kind at once: the reviewer's group decision when it made one, otherwise the
+ * same value set on the same attribute with the same confidence. Largest first.
+ */
+export function suggestionTypes(items: readonly Suggestion[]): SuggestionType[] {
+  const types = new Map<string, SuggestionType>();
+  for (const item of items) {
+    if (item.kind !== 'FIX') continue;
+    const attribute = String(item.attributeCode || '').toUpperCase() || null;
+    const key = item.groupKey
+      ? `GROUP|${item.reviewId}|${item.groupKey}`
+      : `${item.tool}|${attribute ?? ''}|${item.value ?? ''}|${item.confidence}|${item.needsReview ? 'CHECK' : ''}`;
+    const type = types.get(key);
+    if (type) type.items.push(item);
+    else types.set(key, { key, label: item.groupKey ? item.groupLabel || item.summary : null, tool: item.tool, attributeCode: attribute, value: item.value, confidence: item.confidence, needsReview: item.needsReview, items: [item] });
+  }
+  return [...types.values()].sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
 }
 
 /** The decisions behind grouped changes: one per group, with the changes it made, largest first. */

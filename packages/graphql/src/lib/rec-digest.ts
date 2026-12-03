@@ -9,6 +9,7 @@
 
 import { clearingAdjustment, type CashRec } from './cash-rec';
 import type { RecReview } from './fund-rec';
+import { closeStandard } from './rec-standard';
 
 type Review = RecReview & { fundCode?: string; priorOpen?: boolean; closeNotes?: { notes: string; outcome: string } | null };
 
@@ -44,8 +45,13 @@ export function recOutcome(review: RecReview, cash?: CashRec | null): string {
   return parts.join(' ');
 }
 
-/** The NAV reconciliation: readiness, the tie-out checks, statement variances, review items, fees, and the close steps. */
-export function navDigest(review: Review) {
+/**
+ * The NAV reconciliation: readiness, the tie-out checks, statement variances, review items, fees, the close steps,
+ * and where the close stands against the reconciliation standard. Cash null or left out leaves the standard's cash
+ * criterion unchecked.
+ */
+export function navDigest(review: Review, cash?: CashRec | null) {
+  const standard = closeStandard(review, cash);
   const variances = review.statements.flatMap((statement) =>
     statement.lines
       .filter((line) => line.varianceFlagged || line.flagged)
@@ -74,7 +80,18 @@ export function navDigest(review: Review) {
     canCertify: review.canCertify,
     certifyBlock: review.certifyBlock,
     signoff: review.signoff,
-    outcome: recOutcome(review),
+    outcome: recOutcome(review, cash),
+    standard: {
+      done: standard.done,
+      materiality: {
+        bps: standard.materiality.bps,
+        fromFund: standard.materiality.fromFund,
+        threshold: round(standard.materiality.threshold),
+        acceptedTotal: round(standard.materiality.acceptedTotal),
+        acceptedAtOrAbove: standard.materiality.acceptedAtOrAbove.map((item) => ({ ...item, navEffect: round(item.navEffect) })),
+      },
+      criteria: standard.criteria,
+    },
     nav: { reported: round(review.navReported), proposed: round(review.navProposed), prior: round(review.navPrior), changePct: round(review.navChangePct) },
     readyForRec: review.readyForRec,
     readiness: review.readiness.map((item) => ({ key: item.key, label: item.label, ok: item.ok, required: item.required, detail: item.detail })),

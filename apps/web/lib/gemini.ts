@@ -1,6 +1,7 @@
 import type { ChatConversation } from './chat-history';
 import type { SkillId, SkillState, SkillView } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { authHeaders } from './reporting';
+import { viewScopeHeaders } from './view-scope-pick';
 
 export interface ChatMessage {
   role: 'user' | 'model';
@@ -113,6 +114,8 @@ export async function sendGeminiMessage(
     headers: {
       'Content-Type': 'application/json',
       ...authHeaders(),
+      // The assistant reads lists with this visit's scope, as the page does.
+      ...viewScopeHeaders(),
     },
     body: JSON.stringify({
       messages,

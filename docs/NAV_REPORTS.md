@@ -115,7 +115,7 @@ Records are optional. The fund comes from the report: the entity name it gives i
 | Find the breaks | Fixed | `get_nav_breaks` |
 | Keep the summary | Fixed | `save_nav_notes`: the summary as the period's reconciliation notes, written from the reconciliation, not by a model. Refused on a certified period |
 | Anything to decide? | Fixed | Ends the run when nothing breaks and no review item is open |
-| Explain the breaks | Agent | Explains each break, proposes a decision or a query for each open item |
+| Explain the breaks | Agent | Runs as the Reconciler, to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Explains each break, proposes a decision or a query for each open item, and says which criteria of done are not met |
 | Decide the NAV breaks and open items | Human | Approve, edit or reject each decision and the notes |
 | Record the outcome | Fixed | Applies what was approved |
 | Where the NAV stands now | Fixed | `get_nav_breaks` again |

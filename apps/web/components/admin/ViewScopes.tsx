@@ -176,7 +176,8 @@ function RoleDefaults({ clientId, roles, scopes, defaults, onSaved, onError }: {
         <h2>Role defaults</h2>
         <p>
           The scope each role&apos;s lists open with. A person with several roles sees the records of any of their scopes;
-          a role set to Every record shows everything. Anyone can pick another scope, or Every record, in the top bar.
+          a role set to Every record shows everything. A person who stars a favorite under Scope in the top bar opens with
+          that instead, and anyone can pick another scope, or Every record, there for the visit.
         </p>
       </div>
       <table className="vs-table">
@@ -316,7 +317,7 @@ function ScopeEditor({ clientId, scope, domains, onSaved, onDeleted, onError }: 
         </tbody>
       </table>
       <p className="vs-note">
-        Only a certified population can join a scope. Build one under Filter on an entity type&apos;s records, choose Save as new filter, then Certify… it.
+        Only a certified population can join a scope. Build and certify one on Admin, Filters, or under Filter on an entity type&apos;s Views tab.
         Editing a population withdraws its certification, and the scope stops narrowing that type until it is certified again.
       </p>
 

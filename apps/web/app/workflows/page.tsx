@@ -1,15 +1,19 @@
 'use client';
 
+import type { ICellRendererParams, RowClassParams } from 'ag-grid-community';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
+import { AppGrid, type ColDef, type GridApi } from '@/components/grid/AppGrid';
 import { NotificationSettings } from '@/components/workflows/NotificationSettings';
-import { RunForms } from '@/components/workflows/RunForms';
+import { RunForms, type FormView } from '@/components/workflows/RunForms';
 import { StartRunDialog } from '@/components/workflows/StartRunDialog';
-import { freeCode, readExport } from '@/lib/workflow-versions';
+import { duration, freeCode, readExport } from '@/lib/workflow-versions';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
-import { usePublishViewContext } from '@/lib/view-context';
+import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import {
+  KIND_STYLE,
   SAVE_WORKFLOW,
   WORKFLOW_HUB_QUERY,
   assigneeText,
@@ -22,32 +26,98 @@ import {
   type WorkflowSummary,
   type WorkflowTemplateOption,
 } from '@/lib/workflows';
+import {
+  WORKFLOW_HUB_TABS,
+  WORKFLOW_HUB_TAB_INFO,
+  hubFigures,
+  runSeconds,
+  stepMix,
+  workflowHubTabs,
+  workflowState,
+  type WorkflowHubData,
+  type WorkflowHubTab,
+} from '@/lib/workflow-hub-tabs';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 
-const cell: CSSProperties = { padding: '9px 10px', borderBottom: '1px solid var(--line)', fontSize: 13, textAlign: 'left', verticalAlign: 'middle' };
-const head: CSSProperties = { ...cell, fontSize: 11, fontWeight: 600, color: 'var(--ink-3)', background: 'var(--bg-alt)' };
-const sectionTitle: CSSProperties = { fontSize: 14, fontWeight: 600, margin: '24px 0 8px' };
-const empty: CSSProperties = { padding: 16, border: '1px dashed var(--line-strong)', borderRadius: 8, color: 'var(--ink-3)', fontSize: 13 };
+/** Run status buckets for the Runs tab's filter. */
+const RUN_FILTERS = [
+  { key: 'all', label: 'All', match: () => true },
+  { key: 'active', label: 'Running', match: (run: RunSummary) => run.status === 'QUEUED' || run.status === 'RUNNING' },
+  { key: 'waiting', label: 'Waiting', match: (run: RunSummary) => run.status === 'WAITING' },
+  { key: 'failed', label: 'Failed', match: (run: RunSummary) => run.status === 'FAILED' },
+  { key: 'done', label: 'Finished', match: (run: RunSummary) => run.status === 'SUCCEEDED' || run.status === 'CANCELLED' || run.status === 'SKIPPED' },
+] as const;
+type RunFilter = (typeof RUN_FILTERS)[number]['key'];
 
-interface Hub {
-  workflows: WorkflowSummary[];
-  workflowRuns: RunSummary[];
-  workflowReviews: ReviewView[];
-  workflowTemplates: WorkflowTemplateOption[];
+function isTab(value: string | null): value is WorkflowHubTab {
+  return Boolean(value) && (WORKFLOW_HUB_TABS as readonly string[]).includes(value as string);
+}
+
+/** Sorts on the timestamp, shows it as a date and time, and searches what is shown. */
+function dateColumn<T>(colId: string, headerName: string, read: (row: T) => string | null | undefined, extra: Partial<ColDef<T>> = {}): ColDef<T> {
+  return {
+    colId,
+    headerName,
+    minWidth: 160,
+    flex: 1,
+    filter: 'agDateColumnFilter',
+    valueGetter: (params) => {
+      const value = params.data ? read(params.data) : null;
+      return value ? new Date(value) : null;
+    },
+    valueFormatter: (params) => (params.value ? when((params.value as Date).toISOString()) : '—'),
+    getQuickFilterText: (params) => (params.value ? when((params.value as Date).toISOString()) : ''),
+    ...extra,
+  };
+}
+
+function RunStatus({ status }: { status: string }) {
+  const tone = statusOf(status);
+  return <span className="wf-status" style={{ color: tone.color, background: tone.tint }}>{tone.label}</span>;
+}
+
+// How each count on the page is worked out, and the records behind it, for right-click.
+const LISTED = 25;
+const reviewRow = (review: ReviewView): DerivationRow => ({ label: review.title, sub: review.workflowName || undefined, value: review.canReview ? 'Yours' : 'Someone else' });
+const formRow = (form: FormView): DerivationRow => ({ label: form.title, sub: form.workflowName || undefined, value: 'Form' });
+const runRow = (run: RunSummary): DerivationRow => ({ label: run.workflowName || 'Workflow', sub: when(run.startedAt || run.createdAt), value: statusOf(run.status).label });
+const workflowRow = (workflow: WorkflowSummary): DerivationRow => ({ label: workflow.name, sub: workflow.code, value: workflowState(workflow).label });
+
+function counted(title: string, value: string | number, formula: string, rows: DerivationRow[]): Derivation {
+  return { title, value: String(value), formula, rows: rows.slice(0, LISTED), more: Math.max(0, rows.length - LISTED) || undefined };
 }
 
 export default function WorkflowsPage() {
   const router = useRouter();
-  const [hub, setHub] = useState<Hub | null>(null);
+  const pathname = usePathname();
+  const [hub, setHub] = useState<WorkflowHubData | null>(null);
+  const [forms, setForms] = useState<FormView[] | null>(null);
   const [message, setMessage] = useState('');
-  const [picking, setPicking] = useState(false);
   const [starting, setStarting] = useState<WorkflowSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setOpenTab] = useState<WorkflowHubTab>('inbox');
+  const [everyone, setEveryone] = useState(false);
+  const [runFilter, setRunFilter] = useState<RunFilter>('all');
+  const [runSearch, setRunSearch] = useState('');
+  const [workflowSearch, setWorkflowSearch] = useState('');
+  const [shownRuns, setShownRuns] = useState<number | null>(null);
+  const [shownWorkflows, setShownWorkflows] = useState<number | null>(null);
 
-  usePublishViewContext({ activity: 'viewing', kind: 'workflows', label: 'Workflows', summary: 'Automations with fixed, agent, and human review steps' });
+  // The open tab is in the URL (?tab=runs), so a link, a reload and the back button return to it.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    if (isTab(asked)) setOpenTab(asked);
+  }, []);
+  const setTab = useCallback((next: WorkflowHubTab) => {
+    setOpenTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'inbox') params.delete('tab'); else params.set('tab', next);
+    const text = params.toString();
+    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+  }, [pathname]);
 
   const load = useCallback(async () => {
-    const result = await graphqlQuery<Hub>(WORKFLOW_HUB_QUERY, {}, 'network-only');
+    const result = await graphqlQuery<WorkflowHubData>(WORKFLOW_HUB_QUERY, {}, 'network-only');
     if (result.aborted) return;
     if (result.error) setMessage(result.error.message);
     else if (result.data) {
@@ -57,274 +127,508 @@ export default function WorkflowsPage() {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   // Keep the lists moving while a run is in flight.
   const active = Boolean(hub?.workflowRuns.some((run) => run.status === 'QUEUED' || run.status === 'RUNNING'));
   useVisiblePolling(load, 5000, active);
 
-  const createFrom = async (template: WorkflowTemplateOption) => {
+  const figures = hub ? hubFigures(hub, forms) : null;
+  usePublishViewContext({ activity: 'viewing', kind: 'workflows', label: 'Workflows', summary: figures ? `${figures.reviewsForYou + figures.formsForYou} waiting for you · ${figures.running} running · ${figures.published} of ${figures.workflows} workflows published` : 'Workflows' });
+  usePublishTabs(workflowHubTabs(hub, forms));
+
+  const saveNew = async (input: Record<string, unknown>, fallback: string) => {
     setBusy(true);
-    const name = template.code === 'BLANK' ? 'New workflow' : template.name;
-    const taken = new Set((hub?.workflows || []).map((workflow) => workflow.code));
-    let code = template.code === 'BLANK' ? 'NEW_WORKFLOW' : template.code;
-    for (let index = 2; taken.has(code); index += 1) code = `${template.code === 'BLANK' ? 'NEW_WORKFLOW' : template.code}_${index}`;
-    const { data, error } = await graphqlMutation<{ saveWorkflow: { workflow: { id: string } | null; errors: MutationErrors } }>(SAVE_WORKFLOW, {
-      input: { name, code, description: template.code === 'BLANK' ? null : template.description, graph: template.graph, changeNote: `Started from the ${template.name} template` },
-    });
+    const { data, error } = await graphqlMutation<{ saveWorkflow: { workflow: { id: string } | null; errors: MutationErrors } }>(SAVE_WORKFLOW, { input });
     setBusy(false);
     const problem = error?.message || data?.saveWorkflow.errors[0]?.message;
     if (problem || !data?.saveWorkflow.workflow) {
-      setMessage(problem || 'The workflow could not be created.');
+      setMessage(problem || fallback);
       return;
     }
     router.push(`/workflows/${data.saveWorkflow.workflow.id}`);
   };
 
+  const createFrom = (template: WorkflowTemplateOption) => {
+    const blank = template.code === 'BLANK';
+    const base = blank ? 'NEW_WORKFLOW' : template.code;
+    const code = freeCode(base, new Set((hub?.workflows || []).map((workflow) => workflow.code)));
+    void saveNew(
+      { name: blank ? 'New workflow' : template.name, code, description: blank ? null : template.description, graph: template.graph, changeNote: `Started from the ${template.name} template` },
+      'The workflow could not be created.',
+    );
+  };
+
   // A workflow exported from another environment becomes a new workflow here, unpublished.
-  const importFile = async (text: string) => {
+  const importFile = (text: string) => {
     const read = readExport(text);
     if (!read.ok) {
       setMessage(read.message);
       return;
     }
-    setBusy(true);
     const code = freeCode(read.value.code, new Set((hub?.workflows || []).map((workflow) => workflow.code)));
-    const { data, error } = await graphqlMutation<{ saveWorkflow: { workflow: { id: string } | null; errors: MutationErrors } }>(SAVE_WORKFLOW, {
-      input: {
+    void saveNew(
+      {
         name: read.value.name,
         code,
         description: read.value.description,
         graph: read.value.graph,
         changeNote: `Imported from a file${read.value.exportedFromVersion ? ` (version ${read.value.exportedFromVersion} there)` : ''}`,
       },
-    });
-    setBusy(false);
-    const problem = error?.message || data?.saveWorkflow.errors[0]?.message;
-    if (problem || !data?.saveWorkflow.workflow) {
-      setMessage(problem || 'The workflow could not be imported.');
-      return;
-    }
-    router.push(`/workflows/${data.saveWorkflow.workflow.id}`);
+      'The workflow could not be imported.',
+    );
   };
 
-  const reviews = hub?.workflowReviews || [];
   // Yours to decide come first; the server already orders by due date within each group.
-  const yours = reviews.filter((review) => review.canReview);
-  const others = reviews.filter((review) => !review.canReview);
-  const [showOthers, setShowOthers] = useState(false);
+  const reviews = useMemo(() => {
+    const all = hub?.workflowReviews || [];
+    const yours = all.filter((review) => review.canReview);
+    return everyone ? [...yours, ...all.filter((review) => !review.canReview)] : yours;
+  }, [hub, everyone]);
+  const othersCount = (hub?.workflowReviews.length || 0) - (figures?.reviewsForYou || 0);
+
+  const runs = useMemo(() => {
+    const match = RUN_FILTERS.find((entry) => entry.key === runFilter)?.match || (() => true);
+    return (hub?.workflowRuns || []).filter(match);
+  }, [hub, runFilter]);
+  const runCounts = useMemo(() => {
+    const counts = {} as Record<RunFilter, number>;
+    for (const entry of RUN_FILTERS) counts[entry.key] = (hub?.workflowRuns || []).filter(entry.match).length;
+    return counts;
+  }, [hub]);
+
+  const reviewColumns = useMemo<ColDef<ReviewView>[]>(() => [
+    {
+      colId: 'title',
+      headerName: 'Review',
+      minWidth: 260,
+      flex: 2,
+      valueGetter: (params) => params.data?.title || '',
+      cellRenderer: (params: ICellRendererParams<ReviewView>) => params.data ? (
+        <Link href={`/workflows/runs/${params.data.runId}`} className="wf-name">{params.data.title}</Link>
+      ) : null,
+    },
+    { colId: 'workflow', headerName: 'Workflow', minWidth: 160, flex: 1, valueGetter: (params) => params.data?.workflowName || '' },
+    { colId: 'changes', headerName: 'Changes', width: 100, minWidth: 100, maxWidth: 120, type: 'numericColumn', filter: 'agNumberColumnFilter', valueGetter: (params) => params.data?.itemCount ?? null,
+      cellRenderer: (params: ICellRendererParams<ReviewView>) => params.data ? (
+        <Derived name="Changes" how={() => counted('Changes in this review', params.data!.itemCount, 'The changes the agent proposed in this review. Each is approved or rejected on its own; nothing is applied until a person approves it.', [])}>
+          {params.data.itemCount}
+        </Derived>
+      ) : null },
+    { colId: 'for', headerName: 'For', minWidth: 140, flex: 1, valueGetter: (params) => params.data ? (params.data.assignedToMe ? 'You' : assigneeText(params.data.assignees)) : '' },
+    {
+      colId: 'due',
+      headerName: 'Due',
+      minWidth: 130,
+      flex: 1,
+      valueGetter: (params) => params.data?.dueAt || null,
+      valueFormatter: (params) => (params.data ? dueText(params.data.dueAt) || '—' : ''),
+      getQuickFilterText: (params) => (params.data ? dueText(params.data.dueAt) || '' : ''),
+      cellClassRules: { 'wf-overdue': (params) => Boolean(params.data?.overdue) },
+    },
+    dateColumn<ReviewView>('asked', 'Asked', (row) => row.createdAt),
+    {
+      colId: 'open',
+      headerName: '',
+      width: 100,
+      minWidth: 100,
+      pinned: 'right',
+      sortable: false,
+      filter: false,
+      floatingFilter: false,
+      cellRenderer: (params: ICellRendererParams<ReviewView>) => params.data ? (
+        <Link
+          href={`/workflows/runs/${params.data.runId}`}
+          className={`btn btn-sm${params.data.canReview ? ' btn-primary' : ''}`}
+          title={!params.data.canReview && params.data.blocker ? params.data.blocker : undefined}
+        >
+          {params.data.canReview ? 'Review' : 'View'}
+        </Link>
+      ) : null,
+    },
+  ], []);
+
+  const runColumns = useMemo<ColDef<RunSummary>[]>(() => [
+    {
+      colId: 'workflow',
+      headerName: 'Workflow',
+      minWidth: 200,
+      flex: 2,
+      valueGetter: (params) => params.data?.workflowName || '',
+      cellRenderer: (params: ICellRendererParams<RunSummary>) => params.data ? (
+        <Link href={`/workflows/runs/${params.data.id}`} className="wf-name">{params.data.workflowName || 'Workflow'}</Link>
+      ) : null,
+    },
+    { colId: 'version', headerName: 'Version', width: 90, minWidth: 90, maxWidth: 100, valueGetter: (params) => (params.data ? `v${params.data.version}` : '') },
+    {
+      colId: 'status',
+      headerName: 'Status',
+      width: 160,
+      minWidth: 150,
+      valueGetter: (params) => (params.data ? statusOf(params.data.status).label : ''),
+      cellRenderer: (params: ICellRendererParams<RunSummary>) => (params.data ? <RunStatus status={params.data.status} /> : null),
+    },
+    { colId: 'step', headerName: 'Step', minWidth: 130, flex: 1, valueGetter: (params) => params.data?.currentNode || '', valueFormatter: (params) => params.value || '—' },
+    { colId: 'reviews', headerName: 'Reviews', headerTooltip: 'Open reviews', width: 100, minWidth: 100, maxWidth: 120, type: 'numericColumn', filter: 'agNumberColumnFilter', valueGetter: (params) => params.data?.openReviews ?? 0,
+      cellRenderer: (params: ICellRendererParams<RunSummary>) => {
+        const run = params.data;
+        if (!run) return null;
+        if (!run.openReviews) return '—';
+        const rows = ((params.context?.hub as WorkflowHubData | null)?.workflowReviews || []).filter((review) => review.runId === run.id).map(reviewRow);
+        return (
+          <Derived name="Open reviews" how={() => counted('Open reviews on this run', run.openReviews, 'Reviews on this run still waiting for a decision. The run waits at that step until each is decided.', rows)}>
+            {run.openReviews}
+          </Derived>
+        );
+      } },
+    dateColumn<RunSummary>('started', 'Started', (row) => row.startedAt || row.createdAt, { sort: 'desc' }),
+    {
+      colId: 'duration',
+      headerName: 'Duration',
+      width: 110,
+      minWidth: 110,
+      maxWidth: 130,
+      type: 'numericColumn',
+      filter: 'agNumberColumnFilter',
+      valueGetter: (params) => (params.data ? runSeconds(params.data) : null),
+      valueFormatter: (params) => duration(params.value as number | null),
+      cellRenderer: (params: ICellRendererParams<RunSummary>) => {
+        const run = params.data;
+        if (!run) return null;
+        const shown = duration(params.value as number | null);
+        return (
+          <Derived
+            name="Duration"
+            how={() => counted('Run duration', shown, run.finishedAt ? 'From when the run started to when it finished.' : 'From when the run started to now; the run has not finished.', [
+              { label: 'Started', value: when(run.startedAt || run.createdAt) },
+              { label: 'Finished', value: run.finishedAt ? when(run.finishedAt) : 'Not yet' },
+            ])}
+          >
+            {shown}
+          </Derived>
+        );
+      },
+    },
+    {
+      colId: 'error',
+      headerName: 'Error',
+      minWidth: 160,
+      flex: 1.5,
+      valueGetter: (params) => params.data?.errorMessage || '',
+      wrapText: true,
+      autoHeight: true,
+      cellClass: 'wf-error',
+    },
+  ], []);
+
+  const workflowColumns = useMemo<ColDef<WorkflowSummary>[]>(() => [
+    {
+      colId: 'name',
+      headerName: 'Workflow',
+      minWidth: 240,
+      flex: 2,
+      sort: 'asc',
+      valueGetter: (params) => params.data?.name || '',
+      comparator: (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }),
+      tooltipValueGetter: (params) => params.data?.description || undefined,
+      cellRenderer: (params: ICellRendererParams<WorkflowSummary>) => params.data ? (
+        <Link href={`/workflows/${params.data.id}`} className="wf-name">{params.data.name}</Link>
+      ) : null,
+    },
+    { colId: 'code', headerName: 'Code', minWidth: 210, flex: 1, cellClass: 'mono', valueGetter: (params) => params.data?.code || '' },
+    // Hidden, so a search finds a workflow by what it does without the text on every row.
+    { colId: 'description', headerName: 'Description', hide: true, valueGetter: (params) => params.data?.description || '' },
+    {
+      colId: 'status',
+      headerName: 'Status',
+      width: 170,
+      minWidth: 150,
+      valueGetter: (params) => (params.data ? workflowState(params.data).label : ''),
+      cellRenderer: (params: ICellRendererParams<WorkflowSummary>) => {
+        if (!params.data) return null;
+        const state = workflowState(params.data);
+        return <span className={`da-st ${state.tone}`}>{state.label}</span>;
+      },
+    },
+    { colId: 'scope', headerName: 'Scope', width: 110, minWidth: 110, maxWidth: 130, valueGetter: (params) => (params.data ? (params.data.clientId ? 'This client' : 'Shared') : '') },
+    { colId: 'runs', headerName: 'Runs', width: 90, minWidth: 90, maxWidth: 110, type: 'numericColumn', filter: 'agNumberColumnFilter', valueGetter: (params) => params.data?.runCount ?? 0,
+      cellRenderer: (params: ICellRendererParams<WorkflowSummary>) => {
+        const workflow = params.data;
+        if (!workflow) return null;
+        const rows = ((params.context?.hub as WorkflowHubData | null)?.workflowRuns || []).filter((run) => run.workflowId === workflow.id).map(runRow);
+        return (
+          <Derived name="Runs" how={() => counted('Runs of this workflow', workflow.runCount, 'Every run of this workflow, of any version and status. The newest are listed.', rows)}>
+            {workflow.runCount}
+          </Derived>
+        );
+      } },
+    dateColumn<WorkflowSummary>('lastRun', 'Last run', (row) => row.lastRunAt),
+    {
+      colId: 'actions',
+      headerName: '',
+      width: 172,
+      minWidth: 172,
+      pinned: 'right',
+      sortable: false,
+      filter: false,
+      floatingFilter: false,
+      cellRenderer: (params: ICellRendererParams<WorkflowSummary>) => {
+        const row = params.data;
+        if (!row) return null;
+        return (
+          <span className="wf-actions">
+            <Link href={`/workflows/${row.id}`} className="btn btn-sm">{row.canManage ? 'Edit' : 'View'}</Link>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!row.publishedVersion}
+              title={row.publishedVersion ? undefined : 'Publish a version first'}
+              onClick={(event) => {
+                event.stopPropagation();
+                params.context?.start(row);
+              }}
+            >
+              Start run
+            </button>
+          </span>
+        );
+      },
+    },
+  ], []);
+
+  const yourItems = useMemo(() => [
+    ...(hub?.workflowReviews || []).filter((review) => review.canReview).map(reviewRow),
+    ...(forms || []).filter((form) => form.canAnswer).map(formRow),
+  ], [hub, forms]);
+  const runsWhere = (match: (run: RunSummary) => boolean) => (hub?.workflowRuns || []).filter(match).map(runRow);
+  const weekAgo = Date.now() - 7 * 86_400_000;
+
+  const reviewRowClass = useCallback((params: RowClassParams<ReviewView>) => (params.data?.canReview ? 'wf-row-mine' : undefined), []);
+  const waitingCount = figures ? figures.reviewsForYou + figures.formsForYou : 0;
+  const runTotal = hub?.workflowRuns.length || 0;
 
   return (
-    <div className="view-fade">
-      <div className="crumbs">
-        <Link href="/" className="crumb-link">Home</Link>
-        <span className="sep">›</span>
-        <span className="crumb-current">Workflows</span>
+    <div className="view-fade da wf-hub">
+      <div className="da-crumbs">
+        <Link href="/">Home</Link>
+        <span>/</span>
+        <strong>Workflows</strong>
       </div>
-      <div className="page-header">
-        <div className="page-title-block">
-          <div style={{ width: '4px', height: '48px', background: 'var(--accent)' }}></div>
-          <div>
-            <div className="page-title">Workflows</div>
-            <div className="page-meta">
-              Automations that run step by step. Fixed steps do the same thing every time, agent steps investigate and propose changes, and nothing an agent proposes is applied until a person approves it.
-            </div>
+
+      <header className="da-ribbon">
+        <div className="da-title">
+          <span className="da-chip">Automation</span>
+          <h1>Workflows</h1>
+          <p>Agents propose, people approve, fixed steps apply.</p>
+        </div>
+        <div className="da-facts">
+          <div className="da-fact big">
+            <span>Waiting for you</span>
+            <strong className={figures?.overdue ? 'dn' : ''}>
+              {figures ? (
+                <Derived name="Waiting for you" how={() => counted('Waiting for you', waitingCount, 'Open reviews you can decide now, added to open forms you can fill in.', yourItems)}>{waitingCount}</Derived>
+              ) : '—'}
+            </strong>
+            <small>{figures ? (figures.overdue ? `${figures.overdue} overdue` : 'None overdue') : ''}</small>
+          </div>
+          <div className="da-fact">
+            <span>Running</span>
+            <strong>
+              {figures ? (
+                <Derived name="Running" how={() => counted('Runs running now', figures.running, 'Runs queued or running now, among the newest 500 runs.', runsWhere((run) => run.status === 'QUEUED' || run.status === 'RUNNING'))}>{figures.running}</Derived>
+              ) : '—'}
+            </strong>
+            <small>{figures ? `${figures.waiting} waiting for review` : ''}</small>
+          </div>
+          <div className="da-fact">
+            <span>Failed · last 7 days</span>
+            <strong className={figures?.failedThisWeek ? 'dn' : ''}>
+              {figures ? (
+                <Derived name="Failed in the last 7 days" how={() => counted('Runs failed in the last 7 days', figures.failedThisWeek, 'Runs started in the last 7 days that stopped with an error.', runsWhere((run) => run.status === 'FAILED' && Date.parse(run.createdAt) >= weekAgo))}>{figures.failedThisWeek}</Derived>
+              ) : '—'}
+            </strong>
+          </div>
+          <div className="da-fact">
+            <span>Published</span>
+            <strong>
+              {figures ? (
+                <Derived name="Published" how={() => counted('Published workflows', `${figures.published} of ${figures.workflows}`, 'Workflows with a published version, out of every workflow set up. Only a published version runs.', (hub?.workflows || []).map(workflowRow))}>
+                  {figures.published} of {figures.workflows}
+                </Derived>
+              ) : '—'}
+            </strong>
+            <small>workflows</small>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Link href="/workflows/analytics" className="btn" style={{ whiteSpace: 'nowrap' }}>Analytics</Link>
-          <label className="btn" style={{ whiteSpace: 'nowrap', cursor: hub && !busy ? 'pointer' : 'default' }} title="Import a workflow exported from another environment">
-            Import
+      </header>
+
+      {message && <p role="alert" className="wf-alert">{message}</p>}
+
+      <div className="da-tabs" role="tablist">
+        {WORKFLOW_HUB_TABS.map((key) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
+            {WORKFLOW_HUB_TAB_INFO[key].label}
+            {key === 'inbox' && waitingCount > 0 && <i className="da-count">{waitingCount}</i>}
+          </button>
+        ))}
+        <button type="button" role="tab" aria-selected={false} onClick={() => router.push('/workflows/analytics')}>
+          {WORKFLOW_HUB_TAB_INFO.analytics.label}
+        </button>
+      </div>
+
+      {/* Every panel stays mounted, so its grid keeps its sort and filters and the forms count is known. */}
+      <div hidden={tab !== 'inbox'} role="tabpanel">
+        <section className="da-sec wf-sec">
+          <div className="wf-sechead">
+            <h2>Reviews</h2>
+            <div className="wf-filter" role="group" aria-label="Whose reviews">
+              <button type="button" aria-pressed={!everyone} onClick={() => setEveryone(false)}>
+                For you <Derived name="Reviews for you" how={() => counted('Reviews for you', figures?.reviewsForYou ?? 0, 'Open reviews you can decide now.', (hub?.workflowReviews || []).filter((review) => review.canReview).map(reviewRow))}><em>{figures?.reviewsForYou ?? 0}</em></Derived>
+              </button>
+              <button type="button" aria-pressed={everyone} onClick={() => setEveryone(true)}>
+                Everyone <Derived name="Open reviews" how={() => counted('Open reviews', hub?.workflowReviews.length ?? 0, 'Every open review you can see, yours and those waiting for someone else.', (hub?.workflowReviews || []).map(reviewRow))}><em>{hub?.workflowReviews.length ?? 0}</em></Derived>
+              </button>
+            </div>
+            <span className="wf-spacer" />
+            <NotificationSettings />
+          </div>
+          <AppGrid
+            className="wf-grid"
+          rowGroupPanelShow="never"
+            rows={reviews}
+            columns={reviewColumns}
+            getRowId={(row) => row.id}
+            loading={!hub}
+            autoHeight
+            emptyMessage={everyone || othersCount === 0 ? 'No reviews are open.' : `Nothing is waiting for you. ${othersCount} ${othersCount === 1 ? 'review waits' : 'reviews wait'} for someone else; choose Everyone to see ${othersCount === 1 ? 'it' : 'them'}.`}
+            getRowClass={reviewRowClass}
+            onRowClicked={(row) => router.push(`/workflows/runs/${row.runId}`)}
+          />
+        </section>
+        <section className="da-sec wf-sec" hidden={!forms?.length}>
+          <div className="wf-sechead">
+            <h2>Forms</h2>
+            <span className="wf-sub">{forms?.length ?? 0} waiting</span>
+          </div>
+          <RunForms hideTitle onLoaded={setForms} onAnswered={() => void load()} />
+        </section>
+      </div>
+
+      <div hidden={tab !== 'runs'} role="tabpanel">
+        <div className="sg-bar wf-bar">
+          <input
+            type="search"
+            className="sg-search"
+            placeholder="Search runs by workflow, step, status or error"
+            aria-label="Search runs"
+            value={runSearch}
+            onChange={(event) => setRunSearch(event.target.value)}
+          />
+          <div className="wf-filter" role="group" aria-label="Run status">
+            {RUN_FILTERS.map((entry) => (
+              <button key={entry.key} type="button" aria-pressed={runFilter === entry.key} onClick={() => setRunFilter(entry.key)}>
+                {entry.label}{' '}
+                <Derived name={`${entry.label} runs`} how={() => counted(`${entry.label} runs`, runCounts[entry.key] ?? 0, entry.key === 'all' ? 'The newest 500 runs of every workflow.' : `Runs among the newest 500 whose status is ${entry.label.toLowerCase()}.`, runsWhere(entry.match))}>
+                  <em>{runCounts[entry.key] ?? 0}</em>
+                </Derived>
+              </button>
+            ))}
+          </div>
+          <span className="sg-count" role="status">
+            {hub ? (shownRuns !== null && shownRuns !== runTotal ? `${shownRuns.toLocaleString()} of ${runTotal.toLocaleString()} runs` : `${runTotal.toLocaleString()} runs`) : ''}
+          </span>
+        </div>
+        <AppGrid
+          className="wf-grid"
+          rowGroupPanelShow="never"
+          rows={runs}
+          columns={runColumns}
+          getRowId={(row) => row.id}
+          loading={!hub}
+          autoHeight={false}
+          height={600}
+          quickFilterText={runSearch}
+          emptyMessage={runFilter === 'all' ? 'No runs yet. Start one from the Workflows tab.' : 'No runs with this status.'}
+          context={{ hub }}
+          onRowClicked={(row) => router.push(`/workflows/runs/${row.id}`)}
+          onModelUpdated={(api: GridApi<RunSummary>) => setShownRuns(api.getDisplayedRowCount())}
+        />
+      </div>
+
+      <div hidden={tab !== 'workflows'} role="tabpanel">
+        <div className="sg-bar wf-bar">
+          <input
+            type="search"
+            className="sg-search"
+            placeholder="Search workflows by name, code or purpose"
+            aria-label="Search workflows"
+            value={workflowSearch}
+            onChange={(event) => setWorkflowSearch(event.target.value)}
+          />
+          <span className="sg-count" role="status">
+            {hub ? (shownWorkflows !== null && shownWorkflows !== hub.workflows.length ? `${shownWorkflows} of ${hub.workflows.length} workflows` : `${hub.workflows.length} workflows`) : ''}
+          </span>
+          <span className="wf-spacer" />
+          <button type="button" className="btn btn-primary" disabled={!hub} onClick={() => setTab('templates')}>New workflow</button>
+        </div>
+        <AppGrid
+          className="wf-grid"
+          rowGroupPanelShow="never"
+          rows={hub?.workflows || []}
+          columns={workflowColumns}
+          getRowId={(row) => row.id}
+          loading={!hub}
+          autoHeight
+          quickFilterText={workflowSearch}
+          includeHiddenColumnsInQuickFilter
+          emptyMessage="No workflows yet. Choose New workflow to start from a template."
+          context={{ start: setStarting, hub }}
+          onModelUpdated={(api: GridApi<WorkflowSummary>) => setShownWorkflows(api.getDisplayedRowCount())}
+        />
+      </div>
+
+      <div hidden={tab !== 'templates'} role="tabpanel">
+        <div className="sg-bar wf-bar">
+          <span className="sg-count">Choose a template to start a new workflow. It opens as a draft.</span>
+          <span className="wf-spacer" />
+          <label className={`btn${hub && !busy ? '' : ' disabled'}`} title="Import a workflow exported from another environment">
+            Import from file
             <input type="file" accept="application/json,.json" style={{ display: 'none' }} disabled={!hub || busy} onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (file) void file.text().then(importFile);
             }} />
           </label>
-          <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={() => setPicking(!picking)} disabled={!hub}>
-            New workflow
-          </button>
         </div>
+        {!hub ? (
+          <p className="wf-empty">Loading templates…</p>
+        ) : (
+          <div className="wf-templates">
+            {hub.workflowTemplates.map((template) => {
+              const mix = stepMix(template);
+              return (
+                <button key={template.code} type="button" className="wf-template" disabled={busy} onClick={() => createFrom(template)} title={template.description}>
+                  <strong>{template.name}</strong>
+                  <span className="wf-template-desc">{template.description}</span>
+                  <span className="wf-template-mix">
+                    {template.graph.nodes.length === 0 && <span className="wf-kind">Empty canvas</span>}
+                    {(['fixed', 'agent', 'human'] as const).filter((kind) => mix[kind] > 0).map((kind) => (
+                      <span key={kind} className="wf-kind" style={{ color: KIND_STYLE[kind].color, background: KIND_STYLE[kind].tint }} title={KIND_STYLE[kind].hint}>
+                        {mix[kind]} {KIND_STYLE[kind].label.toLowerCase()}
+                      </span>
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {message && <div role="alert" style={{ color: 'var(--red)', margin: '12px 0' }}>{message}</div>}
-      {!hub && !message && <div style={{ color: 'var(--ink-3)', margin: '16px 0' }}>Loading workflows…</div>}
-
-      {picking && hub && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, margin: '16px 0' }}>
-          {hub.workflowTemplates.map((template) => (
-            <button
-              key={template.code}
-              type="button"
-              disabled={busy}
-              onClick={() => createFrom(template)}
-              style={{ textAlign: 'left', padding: 14, border: '1px solid var(--line-strong)', borderRadius: 8, background: 'var(--surface)', cursor: 'pointer' }}
-            >
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{template.name}</div>
-              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.45 }}>{template.description}</div>
-              <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 8 }}>{template.graph.nodes.length} steps</div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {hub && (
-        <>
-          <div style={sectionTitle}>Waiting for you{yours.length > 0 ? ` (${yours.length})` : ''}</div>
-          {yours.length === 0 ? (
-            <div style={empty}>Nothing is waiting for you to review.</div>
-          ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {yours.map((review) => (
-                <ReviewRow key={review.id} review={review} />
-              ))}
-            </div>
-          )}
-          {others.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <button type="button" onClick={() => setShowOthers(!showOthers)} style={{ border: 'none', background: 'none', padding: 0, fontSize: 12, fontWeight: 600, color: 'var(--entity-link)', cursor: 'pointer' }}>
-                {showOthers ? 'Hide' : 'Show'} {others.length} waiting for someone else
-              </button>
-              {showOthers && (
-                <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-                  {others.map((review) => (
-                    <ReviewRow key={review.id} review={review} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <RunForms />
-
-          <NotificationSettings />
-
-          <div style={sectionTitle}>Workflows</div>
-          {hub.workflows.length === 0 ? (
-            <div style={empty}>No workflows yet. Choose New workflow to start from a template.</div>
-          ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--line)' }}>
-              <thead>
-                <tr>
-                  <th style={head}>Name</th>
-                  <th style={head}>Published</th>
-                  <th style={head}>Runs</th>
-                  <th style={head}>Last run</th>
-                  <th style={{ ...head, width: 200 }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {hub.workflows.map((workflow) => (
-                  <tr key={workflow.id}>
-                    <td style={cell}>
-                      <Link href={`/workflows/${workflow.id}`} style={{ fontWeight: 600, color: 'var(--entity-link)', textDecoration: 'none' }}>{workflow.name}</Link>
-                      {!workflow.clientId && <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--ink-4)' }}>Shared</span>}
-                      {workflow.description && <div style={{ fontSize: 12, color: 'var(--ink-3)', maxWidth: 620 }}>{workflow.description}</div>}
-                    </td>
-                    <td style={cell}>
-                      {workflow.publishedVersion ? `Version ${workflow.publishedVersion}` : <span style={{ color: 'var(--ink-4)' }}>Draft</span>}
-                      {workflow.publishedVersion && workflow.latestVersion > workflow.publishedVersion && <div style={{ fontSize: 11, color: '#b45309' }}>Version {workflow.latestVersion} not published</div>}
-                    </td>
-                    <td style={cell}>{workflow.runCount}</td>
-                    <td style={cell}>{when(workflow.lastRunAt) || '—'}</td>
-                    <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <Link href={`/workflows/${workflow.id}`} className="btn btn-sm" style={{ marginRight: 6 }}>{workflow.canManage ? 'Edit' : 'View'}</Link>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={!workflow.publishedVersion}
-                        title={workflow.publishedVersion ? undefined : 'Publish a version first'}
-                        onClick={() => setStarting(workflow)}
-                      >
-                        Start run
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {starting && (
-            <StartRunDialog workflow={starting} onClose={() => setStarting(null)} onStarted={(runId) => router.push(`/workflows/runs/${runId}`)} />
-          )}
-
-          <div style={sectionTitle}>Recent runs</div>
-          {hub.workflowRuns.length === 0 ? (
-            <div style={empty}>No runs yet.</div>
-          ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--line)' }}>
-              <thead>
-                <tr>
-                  <th style={head}>Workflow</th>
-                  <th style={head}>Status</th>
-                  <th style={head}>Started</th>
-                  <th style={head}>Finished</th>
-                  <th style={head}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {hub.workflowRuns.map((run) => {
-                  const status = statusOf(run.status);
-                  return (
-                    <tr key={run.id}>
-                      <td style={cell}>
-                        <Link href={`/workflows/runs/${run.id}`} style={{ fontWeight: 600, color: 'var(--entity-link)', textDecoration: 'none' }}>{run.workflowName}</Link>
-                        <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--ink-4)' }}>v{run.version}</span>
-                      </td>
-                      <td style={cell}>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: status.color, background: status.tint, padding: '2px 8px', borderRadius: 999 }}>{status.label}</span>
-                        {run.errorMessage && <div style={{ fontSize: 12, color: 'var(--red)', marginTop: 4, maxWidth: 420 }}>{run.errorMessage}</div>}
-                      </td>
-                      <td style={cell}>{when(run.startedAt || run.createdAt)}</td>
-                      <td style={cell}>{when(run.finishedAt) || '—'}</td>
-                      <td style={{ ...cell, textAlign: 'right' }}>
-                        <Link href={`/workflows/runs/${run.id}`} className="btn btn-sm">Open</Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </>
+      {starting && (
+        <StartRunDialog workflow={starting} onClose={() => setStarting(null)} onStarted={(runId) => router.push(`/workflows/runs/${runId}`)} />
       )}
     </div>
-  );
-}
-
-function ReviewRow({ review }: { review: ReviewView }) {
-  const due = dueText(review.dueAt);
-  const mine = review.canReview;
-  return (
-    <Link
-      href={`/workflows/runs/${review.runId}`}
-      style={{
-        display: 'flex',
-        gap: 12,
-        alignItems: 'center',
-        padding: '12px 14px',
-        // Each side set on its own: mixing border and borderLeft makes React warn when they change.
-        borderTop: `1px solid ${mine ? '#fde8c0' : 'var(--line)'}`,
-        borderRight: `1px solid ${mine ? '#fde8c0' : 'var(--line)'}`,
-        borderBottom: `1px solid ${mine ? '#fde8c0' : 'var(--line)'}`,
-        borderLeft: `5px solid ${review.overdue ? '#b91c1c' : mine ? '#b45309' : 'var(--line-strong)'}`,
-        borderRadius: 8,
-        background: mine ? '#fffbeb' : 'var(--surface)',
-        textDecoration: 'none',
-        color: 'inherit',
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600 }}>{review.title}</div>
-        <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-          {review.workflowName} · {review.itemCount} proposed {review.itemCount === 1 ? 'change' : 'changes'} · asked {when(review.createdAt)} · for {review.assignedToMe ? 'you' : assigneeText(review.assignees)}
-          {due && <span style={{ fontWeight: 600, color: review.overdue ? '#b91c1c' : 'inherit' }}> · {due}</span>}
-        </div>
-        {!mine && review.blocker && <div style={{ fontSize: 12, color: 'var(--ink-4)', marginTop: 2 }}>{review.blocker}</div>}
-      </div>
-      <span className={`btn btn-sm${mine ? ' btn-primary' : ''}`}>{mine ? 'Review' : 'View'}</span>
-    </Link>
   );
 }

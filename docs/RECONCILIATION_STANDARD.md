@@ -1,0 +1,169 @@
+# The reconciliation standard
+
+What a fund's close has to meet before a person signs it, how large a difference may be before it matters, and how the agents that reconcile are to judge. It is written to the bar a fund controller holds: **no figure reaches an investor that someone has not seen explained.**
+
+The standard lives in three places, and each says only its part:
+
+| Part | Where | What it holds |
+|---|---|---|
+| This page | `docs/RECONCILIATION_STANDARD.md` | The standard in full, with the reasons |
+| The definition of done and materiality | `packages/graphql/src/lib/rec-standard.ts` | Worked out from the reconciliation the pages draw. `get_nav_reconciliation` returns it as `standard`, so the agent reads the same answer a test checks |
+| How the agent judges | The Reconciler's charter, `supabase/seed/reconciler_charter.sql` | The rules below, written to the agent. Both reconciliation templates run their reconciling step as the Reconciler |
+
+The templates (`packages/graphql/src/lib/workflow-templates.ts`) say what to do in what order. They do not repeat the standard.
+
+## The bar
+
+1. **Every difference is explained or asked about.** Explained means a named cause, with the evidence on file, and the amount the cause covers. What the cause does not cover is a difference of its own.
+2. **A tie is not proof.** Two errors can cancel inside a total, and two figures can agree because they came from the same file. The agent looks behind a tie as well as at a break.
+3. **Nothing is made to tie.** No adjustment, match or acceptance is proposed to clear a residual. An unexplained residual stays open, is named, and blocks.
+4. **Figures come from the reconciliation.** The agent recalculates nothing by hand. The reconciliation already holds every recalculation (fees, carry, income, drift); the agent explains differences from the terms and the inputs.
+5. **A person decides.** The agent proposes. A person approves each change, and only a person signs off and certifies. A reconciliation review is never approved by an agent's earned autonomy.
+
+## Done
+
+A fund's close is done when every criterion is met. `closeStandard` reads each from the reconciliation and the cash reconciliation:
+
+| Criterion | Met when | Why |
+|---|---|---|
+| Every required input is on file | Each required readiness item is on file: the administrator statement, the prior certification, marks, roll-forward, bank statement, lender statement for a fund with a facility, notices, fee terms, required NAV pack parts | A check that cannot run has not passed |
+| Every tie-out check ties | No check breaks | |
+| No check is missing a figure | Every check has both figures | A missing figure is a gap, not a tie. It is supplied, or the part is shown not to apply |
+| The position roll-forward ties | It is on file and ties to the statements | |
+| Cash ties to the bank to the cent | The cash reconciliation's residual is under a cent | Cash is the one figure with an outside source that cannot be argued with |
+| Every review item is decided | No item is undecided | |
+| Nothing is waiting on the administrator | No query is open | |
+| No accepted difference is material | No item decided ACCEPT has a NAV effect at or above materiality | Marked **confirm**: allowed only when a second source confirms the administrator's figure, and the person signing looks at each |
+| Accepted differences together are not material | The NAV effects of every accepted item, without sign, add up to less than materiality | Marked **confirm**. Many small acceptances can make one material misstatement |
+
+Each criterion is `met`, `open` (work is left), `confirm` (a person has to look before signing) or `unchecked` (it could not be read, such as reported NAV not on file). The close is done when nothing is `open` or `unchecked`.
+
+The certification gate on the reconciliation page (`certifyBlock` in `fund-rec.ts`) is narrower: it stops certification on breaks, a roll-forward that does not tie, open queries and undecided items. The standard also asks for every required input, every figure, cash to the cent, and a look at what was accepted. The agent writes to the standard, and its notes say which criteria are not met.
+
+## Materiality
+
+**Materiality is the larger of the $5,000 tie tolerance and the fund's basis points of reported NAV.** The fund sets the basis points in `FUND_REC_MATERIALITY_BPS`; blank is 5. For a $400M fund at 5 basis points that is $200,000; for a $50M fund, $25,000.
+
+| Size of the difference | What the agent may propose |
+|---|---|
+| Under $5,000 | It is not a break. The checks already treat it as a tie |
+| From $5,000 up to materiality | ACCEPT when the cause is named and shown. ADJUST when our figure is right and shown. QUERY otherwise |
+| At or above materiality | Never accepted as immaterial. ADJUST with evidence, QUERY, or ACCEPT only when a second source confirms the administrator's figure. Every such change is marked for a closer look |
+
+Materiality applies to each item and to the accepted items together. It is a ceiling on what may be accepted, not a reason to accept: a difference under materiality with no cause is queried.
+
+The other tolerances, all settings or rules already in the platform:
+
+| Tolerance | Value | Where |
+|---|---|---|
+| A tie-out check ties | Within $5,000; the investments line within the statement tolerance (0.5%) of investments when larger | `TIE`, `STATEMENT_TOLERANCE_PCT` |
+| A mark is flagged | 1 point between the administrator's and the agent mark | `MARK_TOLERANCE_PTS` in `fund-rec.ts` |
+| Income from positions | 5% of what the positions should have earned, and over $5,000 | `FUND_INCOME_TOLERANCE_PCT` |
+| An applied FX rate | 0.25% of the market rate | `FUND_FX_RATE_TOLERANCE_PCT` |
+| Cash matching rules | To the cent, except the dollar-variance rule (up to $10,000) | The fund's cash match rules |
+
+A cash pair the dollar-variance rule proposes carries its variance. It is at most MEDIUM confidence, and its variance counts as a difference like any other.
+
+## Evidence and confidence
+
+A second source is a figure from somewhere **independent** of the one being checked:
+
+| Checking | A second source |
+|---|---|
+| Cash on the balance sheet | The bank statement |
+| The credit facility balance | The lender statement |
+| Contributions and distributions | Capital call and distribution notices, and the cash received or paid |
+| Investments | Our own position book, the administrator's schedule of investments |
+| A mark | The agent mark, third-party valuation support, a recent transaction |
+| A fee or carry | The fund's terms, and the platform's recalculation from them |
+| Opening balances | The prior certified period |
+| A figure in the statements | The report's own notes and footnotes, quoted with the page |
+
+These are **not** second sources: the administrator's subtotal of its own lines; a figure our books took from the administrator's own file (read `get_field_lineage`: if both sides came from the same file, the tie proves nothing); a figure the agent worked out; an earlier note that said so.
+
+Confidence:
+
+- **HIGH**: a second source confirms it, and nothing on file contradicts it.
+- **MEDIUM**: the cause is established from one source, or a cash pair has a variance or matched on amount alone.
+- **LOW**: the best explanation the agent has, not yet established.
+
+Marked for a closer look (`needsReview`) always: every ADJUST, every ACCEPT at or above materiality, every ACCEPT of a difference as immaterial, every manual cash match, every cash adjustment, and anything that would change a figure an investor sees.
+
+## Breaks that are not what they seem
+
+A break can come from how the figures were loaded rather than from an error in the books. The agent rules these out first. **When the cause is in our load (units, a duplicate, a wrong mapping), the record is wrong, so the load is fixed: the difference is not accepted.**
+
+| Pattern | How it shows | What follows |
+|---|---|---|
+| Units | One figure is about 1,000 or 1,000,000 times the other | The pack was loaded in thousands or millions. Fix the mapping and reload |
+| Sign | The difference is twice one figure | A line loaded with the wrong sign. Fix the mapping |
+| Period | Our figure matches the administrator's prior or next period | The as-of date of a load is wrong, or the comparative was taken as current |
+| A duplicate | The difference equals one entry or one file exactly | The same pack or flow loaded twice. Remove the duplicate |
+| A line on the wrong chart line | Two lines differ by equal and opposite amounts | A mapping put a line in the wrong place (compare `get_nav_report`'s mapping) |
+| Timing | Cash in transit, trade against settlement date, an accrual against a payment | It reverses next period. Name the item and the date it clears. Accepted with that cause |
+| A restated comparative | The prior figure in the report differs from the prior certified figure | Say so, quote the note. The restatement is a matter for the person signing |
+| Rounding | Under the report's rounding unit times the number of lines | Accepted, and said |
+| FX | The difference moves with non-dollar exposure, or the rate or its date differs | Read the applied and market rates. Under the FX tolerance it is accepted |
+| Gross against net | Fees netted against income, PIK capitalised against paid, collateral netted against cash | Accepted when the totals agree once presented alike |
+| Classes and series | A total for the fund against one for a class or series | Compare like with like |
+| A missing figure | A check has one side only | A gap: name the part and who supplies it. Never a break, never a tie |
+
+## Ties that hide errors
+
+These are the mistakes that reach investors, because nothing flags them. The agent looks for each, whether or not anything breaks:
+
+- **Errors that cancel.** A total ties while two lines inside it are off by equal and opposite amounts. Read the flagged statement lines and the line movements, not only the totals.
+- **A comparison with itself.** Both sides came from the same file. Read the lineage of a tie that matters.
+- **A difference that comes back.** The same item under tolerance every period, or queried last period and never answered. Read the notes on file and what reviewers decided before.
+- **A move that ties but is not reasonable.** NAV moved more than contributions, distributions, income, gains and fees explain; a line moved sharply against the prior period; unexplained drift. Say what explains the move or that nothing does.
+- **A cash match on amount alone.** Same amount, different counterparty or purpose. Check the description and the counterparty before approving.
+- **Stale marks.** A mark unchanged for periods while comparable marks moved, or valuation support dated well before the period end.
+- **Investors.** Capital accounts add up to NAV but one investor's share is wrong: fees on the wrong commitment, an investor excused from a call, a waterfall tier applied to the wrong class. Read the capital accounts part of the NAV pack.
+- **Terms.** The management fee ties to the administrator but both used the old rate after a step-down date, or the wrong basis. Read the terms the recalculation used.
+- **Something absent.** A call in the statements with no notice, a position in our book with none on the administrator's schedule, a part of the NAV pack the fund requires that is not on file.
+
+Each one found is a break, a query or a line in the notes. A tie the agent has looked behind and found sound is said to be sound, in one line.
+
+## What the agent does, and never does
+
+It does:
+
+- work cash, then positions, then NAV, since each can explain a break in the next, and count a break once;
+- find the cause before it proposes, and say how much of the break the cause covers and what is left;
+- read the notes and footnotes before relying on a figure marked adjusted, pro forma, restated or unaudited, and quote them with the page;
+- name every gap and who supplies it;
+- write each query so it can be sent as it is: the line, both figures, the difference, and what is needed back;
+- write the notes as the close will stand once its changes are approved, and say which criteria of done are not met.
+
+It never:
+
+- proposes an adjustment, match or acceptance to make figures tie;
+- accepts a difference it cannot explain, or one at or above materiality without a second source;
+- treats a missing figure as a tie, or rounds a difference away;
+- rates a cash match on amount alone as HIGH;
+- relies on a tie whose two sides came from the same file;
+- proposes anything on a certified period, or signs off or certifies;
+- changes a decision a person made unless the figures have changed since.
+
+## Controls around the agent
+
+The agent is one control among several. The others are the platform's, not the agent's:
+
+- The agent has no tool that changes data. Changes are applied by a fixed step after a person approves them, and each is checked against the reconciliation again when it is applied ([WORKFLOWS.md](WORKFLOWS.md#reconciling)).
+- The person who started a run cannot review it, and a review can need more than one approval.
+- Both reconciliation reviews untick "Let an agent's earned autonomy approve this review", so no grant approves them.
+- Only a person signs off and certifies, on the reconciliation page. Certification fixes what was certified ([CERTIFICATION.md](CERTIFICATION.md)).
+- What reviewers corrected in the last 180 days is told to the Reconciler before each run ([WORKFLOWS.md](WORKFLOWS.md#what-reviewers-corrected-told-to-the-agent)). A correction that should always hold is added to the charter.
+
+## Settings
+
+| Setting | On | Blank is |
+|---|---|---|
+| `FUND_REC_MATERIALITY_BPS` | The fund, under Close | 5 basis points of reported NAV |
+
+A client that wants a stricter or looser charter copies the Reconciler under Admin, Agents, and changes its copy. The shared charter is changed in `supabase/seed/reconciler_charter.sql`, together with this page.
+
+## Not yet built
+
+- **Measuring the agent.** A set of packs with planted errors (each pattern in the two tables above, and none) to measure how many errors the agent catches and how many false alarms it raises. The made-up packs in `docs/samples/nav-packs` are the starting point.
+- **The certification gate.** The page still lets a person certify with a required input missing or cash not tied. Holding the gate to the standard is a separate change to the page.

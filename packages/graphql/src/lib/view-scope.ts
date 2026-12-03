@@ -3,8 +3,9 @@
  *
  * A scope is a named set of certified population filters, one per entity type
  * (supabase/migrations/20261201200000_view_scopes.sql). The database decides
- * which scopes are in force for the caller (public.view_scope_for_caller: their
- * own pick, else their roles' defaults). This module joins the populations of
+ * which scopes are in force for the caller (public.view_scope_for_caller: this
+ * visit's pick, sent as the X-View-Scope header; else their starred favorite;
+ * else their roles' defaults). This module joins the populations of
  * those scopes for one entity type into one condition set, and the record list
  * and the grid narrow by it. Records are matched by
  * compliance.entity_matches_condition_set, as every population is.
@@ -33,12 +34,32 @@ export interface ScopeInForce {
   populations: ScopePopulation[];
 }
 
+/** The scope a person starred: one scope, or every record. */
+export interface ViewScopeFavorite {
+  scopeId: string | null;
+  everyRecord: boolean;
+}
+
+export type ViewScopeSource = 'PICK' | 'FAVORITE' | 'ROLE' | 'NONE';
+
 export interface CallerViewScope {
   clientId: string | null;
-  /** CHOICE: the person's own pick. ROLE: their roles' defaults. NONE: nothing set. */
-  source: 'CHOICE' | 'ROLE' | 'NONE';
+  /** PICK: this visit's pick. FAVORITE: their starred scope. ROLE: their roles' defaults. NONE: nothing set. */
+  source: ViewScopeSource;
   everyRecord: boolean;
+  /** What they starred, whatever is in force now. Null: no favorite. */
+  favorite: ViewScopeFavorite | null;
   scopes: ScopeInForce[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A view scope pick as sent: ALL, or a scope id. Anything else is no pick. */
+export function cleanViewScopePick(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (text.toUpperCase() === 'ALL') return 'ALL';
+  return UUID.test(text) ? text.toLowerCase() : null;
 }
 
 /** A population a scope cannot narrow by until it is certified again. */
@@ -54,12 +75,19 @@ export interface ScopeNarrowing {
   gaps: ScopeGap[];
 }
 
-const EVERY_RECORD: CallerViewScope = { clientId: null, source: 'NONE', everyRecord: true, scopes: [] };
+const EVERY_RECORD: CallerViewScope = { clientId: null, source: 'NONE', everyRecord: true, favorite: null, scopes: [] };
+
+const SOURCES: readonly ViewScopeSource[] = ['PICK', 'FAVORITE', 'ROLE', 'NONE'];
 
 /** The caller's scope as the database returns it, cleaned. */
 export function parseCallerViewScope(raw: any): CallerViewScope {
   if (!raw || typeof raw !== 'object') return EVERY_RECORD;
-  const source = raw.source === 'CHOICE' || raw.source === 'ROLE' ? raw.source : 'NONE';
+  // CHOICE is what the function answered before favorites: the saved pick, now the favorite.
+  const source: ViewScopeSource = raw.source === 'CHOICE' ? 'FAVORITE' : SOURCES.includes(raw.source) ? raw.source : 'NONE';
+  const favoriteRaw = raw.favorite && typeof raw.favorite === 'object' ? raw.favorite : null;
+  const favorite: ViewScopeFavorite | null = favoriteRaw
+    ? { scopeId: favoriteRaw.scopeId ? String(favoriteRaw.scopeId) : null, everyRecord: !favoriteRaw.scopeId }
+    : null;
   const scopes: ScopeInForce[] = (Array.isArray(raw.scopes) ? raw.scopes : []).map((s: any) => ({
     id: String(s.id),
     scopeCode: String(s.scopeCode || ''),
@@ -74,7 +102,7 @@ export function parseCallerViewScope(raw: any): CallerViewScope {
     })),
   }));
   const everyRecord = raw.everyRecord === true || scopes.length === 0;
-  return { clientId: raw.clientId ?? null, source, everyRecord, scopes: everyRecord ? [] : scopes };
+  return { clientId: raw.clientId ?? null, source, everyRecord, favorite, scopes: everyRecord ? [] : scopes };
 }
 
 /**
@@ -187,13 +215,27 @@ export function normalizeViewScopeInput(raw: any): { value: ViewScopeInput; erro
 
 const loaded = new WeakMap<object, Promise<CallerViewScope>>();
 
+/**
+ * The caller's scope from the database, with this visit's pick. A database
+ * whose function takes no pick yet (before 20261202150000) answers without it.
+ */
+export async function readCallerViewScope(
+  supabase: Context['supabase'],
+  pick: string | null | undefined,
+): Promise<{ data: unknown; error: unknown }> {
+  const p_pick = cleanViewScopePick(pick);
+  const first = await supabase.rpc('view_scope_for_caller', { p_pick });
+  if (!first.error) return first;
+  return supabase.rpc('view_scope_for_caller');
+}
+
 /** The caller's scope, read once per request. */
 export function callerViewScope(context: Context): Promise<CallerViewScope> {
   let pending = loaded.get(context);
   if (!pending) {
     pending = (async () => {
       if (!context.user) return EVERY_RECORD;
-      const { data, error } = await context.supabase.rpc('view_scope_for_caller');
+      const { data, error } = await readCallerViewScope(context.supabase, context.viewScopePick);
       // A database without the function yet narrows nothing.
       if (error) return EVERY_RECORD;
       return parseCallerViewScope(data);
@@ -203,7 +245,7 @@ export function callerViewScope(context: Context): Promise<CallerViewScope> {
   return pending;
 }
 
-/** Forget the caller's scope for this request, after they choose another. */
+/** Forget the caller's scope for this request, after their favorite or a scope changes. */
 export function forgetCallerViewScope(context: Context): void {
   loaded.delete(context);
 }

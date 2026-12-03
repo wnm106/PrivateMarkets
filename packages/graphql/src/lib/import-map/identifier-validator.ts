@@ -138,10 +138,10 @@ export async function validateIdentifierMappings(
 async function fetchIdentifierDefinitions(
   domainCode: string,
   supabase: SupabaseClient
-): Promise<{ identifierCode: string; identifierName: string; attributeCodes: string[]; isPrimary: boolean }[]> {
+): Promise<{ identifierCode: string; identifierName: string; attributeCodes: string[]; parentDomainCodes: string[]; isPrimary: boolean }[]> {
   const { data, error } = await supabase
     .from('entity_identifier_definitions')
-    .select('identifier_code, identifier_name, attribute_codes, is_primary')
+    .select('identifier_code, identifier_name, attribute_codes, parent_domain_codes, is_primary')
     .eq('domain_code', domainCode)
     .eq('is_active', true)
     .order('is_primary', { ascending: false });
@@ -152,6 +152,7 @@ async function fetchIdentifierDefinitions(
     identifierCode: id.identifier_code,
     identifierName: id.identifier_name,
     attributeCodes: id.attribute_codes,
+    parentDomainCodes: id.parent_domain_codes || [],
     isPrimary: id.is_primary,
   }));
 }
@@ -183,8 +184,10 @@ export async function validateIdentifierValues(
     return { isValid: true, errors, warnings, duplicateIdentifiers };
   }
 
-  // For each primary identifier, validate values
+  // For each primary identifier, validate values. A key that has a parent as a part (a statement's issuer) is told
+  // apart by that parent too, which the mapped fields do not carry: two rows with the same fields are not duplicates.
   for (const identifier of primaryIdentifiers) {
+    if (identifier.parentDomainCodes.length) continue;
     // Build composite key from mapped attributes
     const identifierValues: Map<string, number> = new Map();
 

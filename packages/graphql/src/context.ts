@@ -25,6 +25,12 @@ export interface Context {
    * tests: callers then do the work before answering.
    */
   runAfter?: (task: () => Promise<unknown>) => void;
+  /**
+   * The view scope picked for this visit (a scope id, or ALL), sent by the app
+   * in the X-View-Scope header. Absent: the person's favorite, else their
+   * roles' defaults (lib/view-scope.ts).
+   */
+  viewScopePick?: string | null;
 }
 
 export interface User {

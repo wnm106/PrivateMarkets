@@ -9,7 +9,7 @@ import { commitmentsOf, type Trees } from '../lib/tree';
 import { profileFor, runAllocation, targetHeadroom, type AllocRow, type Allocation, type AllocInput } from '../lib/sharing';
 import { capacityFor, loadRuleMeta, proformaFor, readingsOf, type CapacityQuote, type ProformaLine, type RuleMeta } from '../lib/compliance';
 import { ATTEST, ATTR, DEAL_CANCELLED, PLAN, PLAN_LABEL, createPlan, isClosedPlan, isPendingPlan, isTradePlan, saveAttestation, writeAttribute, type AttestKey } from '../lib/data';
-import { approvePlan, cancelTrade, cannotApprove, cannotCancel, commitPlan, directionOf, holdingFor, withdrawPlan } from '../lib/trades';
+import { approvePlan, cancelTrade, cannotApprove, cannotCancel, commitPlan, committedOn, directionOf, holdingFor, withdrawPlan } from '../lib/trades';
 import { attestState, STANDING, standingOf, type Standing, type StandingResult } from '../lib/eligibility';
 import { attestBind, commitmentBind, fundBind, planBind, shownTargetBind, trancheBind } from '../lib/binds';
 import { Bound, BoundIf, Derived, ErrorPanel, type Derivation } from './common';
@@ -99,17 +99,21 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
     [sleeves, deal, data, trees, asOf, excluded],
   );
 
+  // What each sleeve's trades on this deal already put in its position. Its book holds it and the
+  // allocation counts it again, so capacity backs it out; a commit or a cancelled trade reads again.
+  const committedKey = sleeves.map((s) => `${s.id}:${Math.round(committedOn(deal.plans, s.id))}`).join(',');
+
   // Capacity is asked of the engine only for sleeves whose mandate wants the deal.
   useEffect(() => {
     let cancelled = false;
     setCaps(null);
     const wanted = sleeves.filter((s) => s.eligible && profileFor(s, deal, data.funds, data.commitments, trees, asOf, false).eligible);
-    Promise.all(wanted.map(async (s) => [s.id, await capacityFor(host, s.id, securityId, deal.close)] as const)).then((rows) => {
+    Promise.all(wanted.map(async (s) => [s.id, await capacityFor(host, s.id, securityId, deal.close, committedOn(deal.plans, s.id))] as const)).then((rows) => {
       if (!cancelled) setCaps(Object.fromEntries(rows));
     });
     return () => { cancelled = true; };
-    // A new deal, new dates or a re-run reload capacity; the host is stable.
-  }, [deal.id, host.asOfDate, host.knowledgeDate, run]);
+    // A new deal, new dates, a re-run or a changed trade reload capacity; the host is stable.
+  }, [deal.id, host.asOfDate, host.knowledgeDate, run, committedKey]);
 
   const facts: SleeveFacts[] = useMemo(() => sleeves.map((s) => {
     const plan = deal.plans.filter((p) => p.fundId === s.id && !isClosedPlan(p.status)).at(-1) || null;
@@ -262,13 +266,20 @@ export function DealAllocation({ deal, data, trees, asOf, editable: canEdit, onR
     await onReload();
   };
 
-  /** The pre-trade check: the engine's pro forma on each sleeve's allocated amount. */
+  /**
+   * The pre-trade check: the engine's pro forma on each sleeve's allocated amount, less what its
+   * trades on this deal already put in its position (the book holds that part).
+   */
+  const untraded = (r: AllocRow) => r.total - committedOn(deal.plans, r.fund.id);
   const check = async (only?: AllocRow) => {
-    const list = only ? [only] : allocation.rows.filter((r) => r.total > 0.5);
-    if (!list.length) return;
+    const list = (only ? [only] : allocation.rows).filter((r) => untraded(r) > 0.5);
+    if (!list.length) {
+      if (only) setMessage(`${only.fund.name}'s allocation is all traded: it is in the book already, so there is nothing to check.`);
+      return;
+    }
     setBusy(only ? `Checking ${only.fund.name} against its rules…` : 'Checking each sleeve against its rules…');
     const out: Record<string, Check> = {};
-    await Promise.all(list.map(async (r) => { out[r.fund.id] = await proformaFor(host, r.fund.id, securityId, Math.round(r.total), deal.close); }));
+    await Promise.all(list.map(async (r) => { out[r.fund.id] = await proformaFor(host, r.fund.id, securityId, Math.round(untraded(r)), deal.close); }));
     setChecks((c) => ({ ...c, ...out }));
     setBusy(null);
     if (!only) {
@@ -770,7 +781,7 @@ function SleevePanel({ row, facts: f, client, deal, allocation, paceTotal, fundR
             <tr className="sum"><td><b>Annual pace</b></td><td><b>{fig(`${row.fund.name} annual pace`, paceHow, m2(p.annual))}</b></td></tr>
             <tr><td>Sharing ratio<small>Of {m2(paceTotal)} across every eligible sleeve</small></td><td>{fig(`${row.fund.name} sharing ratio`, ratioHow, fmtPct(row.ratio * 100) || '0%')}</td></tr>
             <tr><td>By ratio, before caps</td><td>{step('share by ratio', m2(byRatio), 'The sleeve’s share of our hold of each tranche by sharing ratio, before any cap or typed amount, added up.', deal.tranches.map((t, ti) => ({ label: t.name, value: m2(row.proRata[ti] || 0) })))}</td></tr>
-            <tr><td>Capacity cap<small>{!capsLoaded ? 'Asking the engine…' : capacity == null ? 'No rule or target maximum caps it' : ruleName(row.binding)}</small></td><td>{capacity == null ? <span className="x-nil">·</span> : step('capacity', m2(capacity), 'The least of the engine’s capacity under the hard compliance limits and the headroom under a typed target maximum.', [{ label: 'Compliance engine', sub: ruleName(f.quote?.bindingRule) || undefined, value: f.quote?.capacity != null ? fmtUsd(f.quote.capacity) || '$0' : 'No rule caps it' }, { label: 'Target maximum headroom', sub: f.headroom?.basis, value: f.headroom ? fmtUsd(f.headroom.cap) || '$0' : 'None typed' }])}</td></tr>
+            <tr><td>Capacity cap<small>{!capsLoaded ? 'Asking the engine…' : capacity == null ? 'No rule or target maximum caps it' : ruleName(row.binding)}</small></td><td>{capacity == null ? <span className="x-nil">·</span> : step('capacity', m2(capacity), `The least of the engine’s capacity under the hard compliance limits and the headroom under a typed target maximum.${committedOn(deal.plans, row.fund.id) > 0.5 ? ' What this deal has already traded into the position is backed out of the book first, so it is not counted twice.' : ''}`, [{ label: 'Compliance engine', sub: ruleName(f.quote?.bindingRule) || undefined, value: f.quote?.capacity != null ? fmtUsd(f.quote.capacity) || '$0' : 'No rule caps it' }, ...(committedOn(deal.plans, row.fund.id) > 0.5 ? [{ label: 'Traded on this deal, backed out', value: fmtUsd(committedOn(deal.plans, row.fund.id)) || '$0' }] : []), { label: 'Target maximum headroom', sub: f.headroom?.basis, value: f.headroom ? fmtUsd(f.headroom.cap) || '$0' : 'None typed' }])}</td></tr>
             {f.holding && <tr><td>Held now</td><td><Bound {...commitmentBind.amount(f.holding)} value={fmtUsd(f.holding.amount)}>{m2(f.holding.amount)}</Bound></td></tr>}
             <tr className={`sum${row.overCap ? ' x-over' : ''}`}><td><b>Allocated on this deal</b>{row.overCap && <small>Over the capacity cap by {m2(row.total - row.capacity)}</small>}</td><td><b>{fig(`${row.fund.name} allocated`, totalHow, m2(row.total))}</b></td></tr>
             <tr><td>Share of this year&apos;s pace</td><td>{step('share of the annual pace', p.annual > 0 ? `${Math.round(paceUse * 100)}%` : 'n/a', 'The allocation on this deal over the sleeve’s annual pace.', [{ label: 'Allocated', value: m2(row.total) }, { label: 'Annual pace', value: m2(p.annual) }])}</td></tr>
@@ -812,7 +823,7 @@ function SleevePanel({ row, facts: f, client, deal, allocation, paceTotal, fundR
                 <CapacityRuleList fundId={row.fund.id} readings={readings} rows={fundRows} tranches={deal.tranches} Figure={Derived} onOpenHypo={row.total > 0.5 && !busy ? onCheck : undefined} hypoLabel="Run the pre-trade check">
                   {check && (
                     <div className="x-check">
-                      <b>Pre-trade check on {fmtUsd(Math.round(row.total))}</b>
+                      <b>Pre-trade check on {fmtUsd(Math.round(Math.max(0, row.total - committedOn(deal.plans, row.fund.id))))}{committedOn(deal.plans, row.fund.id) > 0.5 ? ', the amount not yet traded' : ''}</b>
                       {check.error ? <span className="da-st na" title={check.error}>Not scored</span>
                         : check.approved ? <span className="da-st ok">Passes every rule</span>
                           : <span className="da-st breach">{check.lines.filter((l) => !l.approved).length} rule{check.lines.filter((l) => !l.approved).length === 1 ? '' : 's'} worse</span>}

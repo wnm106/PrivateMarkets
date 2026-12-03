@@ -7,6 +7,8 @@ import { assertWhatIfKnowledge, dealSurfaceResults, loadDealScorePlans, ruleVers
 import { conditionValueKey, type RelationshipHopRef } from '../lib/compliance-population';
 import { parseFundBoardResultPayload, selectLatestFundResults } from '../lib/fund-board-results';
 import { knowledgeInstant } from '../lib/fund-surface';
+import { bookedScenario } from '../lib/deal-bookings';
+import { quoteWithoutBookedPar } from '../lib/compliance-capacity';
 import { ok } from '../lib/db-result';
 import { fundQuoteFromLines, fundsInTreeOrder, looksLikeId, mapWithLimit, pickSecurity, type SecurityRow } from '../lib/security-capacity';
 import { solveCapacityLines } from '../lib/allocation-store';
@@ -194,6 +196,7 @@ export const complianceResolvers = {
       legs?: Array<{ securityId?: string | null; securityCode?: string | null; par: number; attributes?: Record<string, unknown> | null }> | null;
       probeAttributes?: Record<string, unknown> | null;
       probeParAttributes?: string[] | null;
+      bookedPar?: number | null;
     }, context: Context) => {
       try {
         const requested = args.limitKind ? args.limitKind.toUpperCase() : 'HARD';
@@ -214,7 +217,8 @@ export const complianceResolvers = {
           probeAttributes: args.probeAttributes,
           probeParAttributes: args.probeParAttributes,
         });
-        return { ...quote, errors: [] };
+        // The anchor's book already holds the commitment being sized; the caller counts it again.
+        return { ...quoteWithoutBookedPar(quote, args.bookedPar), errors: [] };
       } catch (error: any) {
         console.error('Error calculating investment capacity:', error);
         return {
@@ -542,7 +546,8 @@ export const complianceResolvers = {
         let clientId: string | null;
         let fundIds: Set<string>;
         let knowledgeDate: string;
-        if (holds == null && adjustments == null) {
+        const savedBook = holds == null && adjustments == null;
+        if (savedBook) {
           // The open page scores the book already saved on the deal. Nothing is
           // rebuilt or written: the funds holding it are read as the caller.
           // Scored as of the user's dates: the book as it was known then.
@@ -596,7 +601,7 @@ export const complianceResolvers = {
             .from('entity_attribute_values')
             .select('entity_id')
             .eq('attribute_id', scenarioAttribute.id)
-            .eq('golden_value', dealCode)
+            .in('golden_value', [dealCode, bookedScenario(dealCode)])
             .lte('system_from', knowledgeDate)
             .gte('system_to', knowledgeDate)
           : { data: [], error: null };
@@ -611,6 +616,19 @@ export const complianceResolvers = {
           : { data: [], error: null };
         if (ownError) throw new Error(ownError.message);
         const proposalIds = new Set((ownPositions || []).map((row) => row.id as string));
+        // A confirmed deal's proposals are booked into its funds' real positions, which the
+        // saved book counts in their place. A what-if counts the proposals themselves.
+        if (savedBook && proposalIds.size) {
+          const { data: bookedRows, error: bookedError } = await writer
+            .from('entity_relationships')
+            .select('child_entity_id')
+            .eq('relationship_code', 'POSITION_BOOKED_INTO')
+            .in('parent_entity_id', [...proposalIds])
+            .lte('system_from', knowledgeDate)
+            .gte('system_to', knowledgeDate);
+          if (bookedError) throw new Error(bookedError.message);
+          for (const row of bookedRows || []) proposalIds.add(row.child_entity_id as string);
+        }
         const impacted = dealSurfaceResults(results, fundIds, proposalIds);
         const dealResultIds = impacted
           .filter((result) => (result.contributingEntityIds || []).some((id) => proposalIds.has(id)))

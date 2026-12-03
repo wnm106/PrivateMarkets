@@ -634,6 +634,97 @@ export interface DealCapacityLine {
   /** Additional par before the hard limit. Null when the rule puts no ceiling on it. */
   capacity: number | null;
   rankSensitive: boolean;
+  /** The room was solved against an exception basket (basketCapacity), not from this line alone. */
+  basketed?: boolean;
+}
+
+/** One security of the deal booked into the fund's book: its par and what a unit adds to a line's figures. */
+export interface BookedLeg {
+  par: number;
+  numeratorSlope: number;
+  denominatorSlope: number;
+}
+
+/**
+ * The line for a deal whose fund already holds par booked from that same deal
+ * (deal-bookings.ts). The evaluator read a book with that par in it, and the deal's
+ * allocation counts it again, so the room is solved as if it were not there: the base
+ * figures lose what every booked security of the deal adds to this rule and group (an
+ * issuer limit counts the term loan and the revolver both), and the room is solved from
+ * them, the same algebra as solveObservedLine. A number is this line's own security alone.
+ * A walked or basketed room cannot be re-solved from one line; what the booked par adds,
+ * in this security's units, is given back to it, which is what re-solving gives a rule
+ * whose limit does not move with the buy.
+ */
+export function withoutBookedPar(line: DealCapacityLine, booked: number | BookedLeg[]): DealCapacityLine {
+  const legs: BookedLeg[] = typeof booked === 'number'
+    ? [{ par: booked, numeratorSlope: line.numeratorSlope, denominatorSlope: line.denominatorSlope }]
+    : booked;
+  const live = legs.filter((leg) => leg.par > 0.005);
+  if (!live.length || line.capacity == null) return line;
+  const a = line.numeratorSlope;
+  const b = line.denominatorSlope;
+  const removedNum = live.reduce((sum, leg) => sum + leg.numeratorSlope * leg.par, 0);
+  const removedDen = live.reduce((sum, leg) => sum + leg.denominatorSlope * leg.par, 0);
+  if (Math.abs(removedNum) < EPS && Math.abs(removedDen) < EPS) return line;
+  const givenBack = Math.abs(a) > EPS ? removedNum / a : live.reduce((sum, leg) => sum + leg.par, 0);
+  const num = line.baseNumerator == null ? null : line.baseNumerator - removedNum;
+  const den = line.baseDenominator == null ? null : line.baseDenominator - removedDen;
+  const figure = baseFigure(num, den, line.resultUnit);
+  const addedBack = { ...line, baseNumerator: num, baseDenominator: den, baseValue: figure, capacity: downToCents(line.capacity + givenBack) };
+  const expected = baseFigure(line.baseNumerator, line.baseDenominator, line.resultUnit);
+  const figureIsRatio = line.baseValue == null || expected == null || close(line.baseValue, expected);
+  const solvable = num != null && figureIsRatio;
+  const solved = solvable ? solveCapacityLine({
+    direction: line.direction,
+    limit: line.hardLimit,
+    resultUnit: line.resultUnit,
+    shape: den == null ? 'sum' : 'ratio',
+    probePar: 1,
+    baseNum: num,
+    baseDen: den,
+    baseValue: figure,
+    baseStatus: null,
+    probeNum: num! + a,
+    probeDen: den == null ? null : den + b,
+    probeValue: null,
+    probeStatus: null,
+    numeratorSlope: a,
+    denominatorSlope: b,
+    limitKind: 'HARD',
+  }) : null;
+  const solvedRoom = solved?.impact === 'worsens' && solved.capacityPar != null ? downToCents(solved.capacityPar) : null;
+  if (line.rankSensitive || line.basketed || line.impact === 'blocks') {
+    // A walked room grows by exactly what the booking takes up, since the booked par and the
+    // new par are the same securities in the same fund. A room the walk stopped at nothing
+    // lost how far the booking went past the limit, so it cannot be added back to; the room
+    // solved from the figures without the booking is then the better reading, if smaller.
+    const clamped = line.capacity <= 0.005;
+    if (clamped && solvedRoom != null && addedBack.capacity != null && solvedRoom < addedBack.capacity) {
+      return { ...addedBack, impact: 'worsens', capacity: solvedRoom };
+    }
+    return addedBack;
+  }
+  if (solvedRoom == null) return addedBack;
+  return { ...addedBack, impact: solved!.impact, capacity: solvedRoom };
+}
+
+/**
+ * A quote for a fund that already holds `bookedPar` of the security from the commitment
+ * being sized (an OCIO sleeve's traded plan): each finite room gains it back, as
+ * withoutBookedPar does for a walked room, and the binding rule is marked again.
+ */
+export function quoteWithoutBookedPar(quote: CapacityQuote, bookedPar: number | null | undefined): CapacityQuote {
+  if (!bookedPar || !(bookedPar > 0.005)) return quote;
+  return markBinding(quote.lines.map((line) => (finite(line.capacityPar)
+    ? {
+      ...line,
+      capacityPar: Math.max(0, line.capacityPar) + bookedPar,
+      // The figures shown as the book without the commitment. The quote's rules measure par.
+      baseNumerator: line.baseNumerator == null ? line.baseNumerator : line.baseNumerator - bookedPar,
+      baseDenominator: line.baseDenominator == null ? line.baseDenominator : line.baseDenominator - bookedPar * (line.denominatorSlope ?? 0),
+    }
+    : line)));
 }
 
 function contributionsOf(row: DealObservationRow): Map<string, LegContribution> {

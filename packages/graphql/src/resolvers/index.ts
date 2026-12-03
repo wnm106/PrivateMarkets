@@ -144,6 +144,7 @@ export const resolvers = {
     updateMatchRule: entityResolutionResolvers.Mutation.updateMatchRule,
     createMatchRule: entityResolutionResolvers.Mutation.createMatchRule,
     commitAllocation: allocationResolvers.Mutation.commitAllocation,
+    confirmDealAllocation: allocationResolvers.Mutation.confirmDealAllocation,
     refreshDealPerformance: allocationResolvers.Mutation.refreshDealPerformance,
     ...surfaceResolvers.Mutation,
     ...recordSurfaceResolvers.Mutation,

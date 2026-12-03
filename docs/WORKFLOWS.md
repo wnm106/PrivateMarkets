@@ -463,7 +463,9 @@ A pack is usually a workbook with several tables. The agent sees all of them (`g
 
 ### Reconciling
 
-The agent reads the same reconciliation the pages draw (`get_nav_reconciliation`, `get_position_reconciliation`, `get_cash_reconciliation`). It does not recalculate anything. It explains differences and proposes:
+The agent reads the same reconciliation the pages draw (`get_nav_reconciliation`, `get_position_reconciliation`, `get_cash_reconciliation`). It does not recalculate anything. The step runs as the **Reconciler**, whose charter is the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)): what done means, the fund's materiality, what counts as a second source, the breaks that are not what they seem, and the ties that hide errors. `get_nav_reconciliation` returns where the close stands against it (`standard`). The NAV reconciliation template's "Explain the breaks" step runs as the Reconciler too. Neither review can be approved by an agent's earned autonomy.
+
+It explains differences and proposes:
 
 | Change | Tool | Notes |
 |---|---|---|

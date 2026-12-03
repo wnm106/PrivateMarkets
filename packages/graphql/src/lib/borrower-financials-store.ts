@@ -4,7 +4,7 @@ import { mapCovenantTest, type CovenantTest } from './covenant-test';
 import { asOfDate, knowledgeInstant, links, loadEntities, numeric, text, valuesFor } from './fund-surface';
 import { writeGoldenValue } from './golden-write';
 import { setAttributes } from './rec-actions';
-import { PLAN_BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters, type RegisterAttribute, type StatementPeriod } from './statement-book';
+import { BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters, type RegisterAttribute, type StatementPeriod } from './statement-book';
 
 /**
  * Reads and changes a borrower's financials for the tools and the review.
@@ -118,7 +118,7 @@ export async function readStatementSeries(
 /** The borrower's forecast quarters: its plan statements whose basis is FORECAST. */
 export async function readForecastPeriods(supabase: SupabaseClient, borrowerId: string, asOf: string, knowledge: string): Promise<StatementPeriod[]> {
   const { periods, storedOf } = await readStatementSeries(supabase, borrowerId, asOf, knowledge, PLAN_STATEMENT_LINK);
-  return periods.filter((period) => String(storedOf.get(period.entityId || '')?.[PLAN_BASIS_FIELD] ?? '').toUpperCase() === 'FORECAST');
+  return periods.filter((period) => String(storedOf.get(period.entityId || '')?.[BASIS_FIELD] ?? '').toUpperCase() === 'FORECAST');
 }
 
 /** One borrower's financials for a quarter, as known on the caller's dates. */

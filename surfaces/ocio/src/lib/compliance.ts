@@ -284,8 +284,8 @@ export interface CapacityLineRead {
   resultUnit: string | null;
 }
 
-const CAPACITY = `query OcioCapacity($anchor: ID!, $security: ID!, $asOfDate: Date!, $knowledgeDate: DateTime, $attrs: JSON, $parAttrs: [String!]) {
-  investmentCapacity(anchorEntityId: $anchor, securityId: $security, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, limitKind: "HARD", probeAttributes: $attrs, probeParAttributes: $parAttrs) {
+const CAPACITY = `query OcioCapacity($anchor: ID!, $security: ID!, $asOfDate: Date!, $knowledgeDate: DateTime, $attrs: JSON, $parAttrs: [String!], $booked: Float) {
+  investmentCapacity(anchorEntityId: $anchor, securityId: $security, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, limitKind: "HARD", probeAttributes: $attrs, probeParAttributes: $parAttrs, bookedPar: $booked) {
     capacityPar bindingRuleCode bindingGroup errors { message }
     lines { ruleCode ruleName groupByValue limitDirection impact capacityPar limitValue baseNumerator baseDenominator denominatorSlope hardLimitValue softLimitValue resultUnit }
   }
@@ -319,8 +319,12 @@ export function readingsOf(sleeveId: string, quote: CapacityQuote | undefined, t
     }));
 }
 
-/** The most a sleeve can commit to the deal's investment before a hard limit, from the engine. */
-export async function capacityFor(host: SurfaceHost, sleeveId: string, securityId: string, closeDate: string | null): Promise<CapacityQuote> {
+/**
+ * The most a sleeve can commit to the deal's investment before a hard limit, from the engine.
+ * `committed` is what the sleeve's traded plans on this deal already put in its position: the
+ * engine reads a book that holds it and the allocation counts it again, so the engine backs it out.
+ */
+export async function capacityFor(host: SurfaceHost, sleeveId: string, securityId: string, closeDate: string | null, committed = 0): Promise<CapacityQuote> {
   const attrs = legAttributes(0, closeDate);
   delete attrs.OCIO_COMMITMENT_AMOUNT;
   const r = await host.query<{ investmentCapacity: { capacityPar: number | null; bindingRuleCode: string | null; bindingGroup: string | null; lines: CapacityLineRead[]; errors: Array<{ message: string }> } }>(CAPACITY, {
@@ -330,6 +334,7 @@ export async function capacityFor(host: SurfaceHost, sleeveId: string, securityI
     knowledgeDate: knowledgeArg(host.knowledgeDate),
     attrs,
     parAttrs: ['OCIO_COMMITMENT_AMOUNT'],
+    booked: committed > 0.5 ? committed : null,
   }, 'network-only');
   const q = r.data?.investmentCapacity;
   if (r.error || !q) return { capacity: null, bindingRule: null, bindingGroup: null, error: r.error?.message || 'No result', lines: [] };

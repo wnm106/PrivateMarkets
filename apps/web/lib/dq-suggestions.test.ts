@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
+import { finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionTypes, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
 
 function suggestion(over: Partial<Suggestion>): Suggestion {
   return {
@@ -102,5 +102,17 @@ describe('reviewer suggestions on the data quality screen', () => {
     assert.equal(groups.length, 1);
     assert.equal(groups[0].label, 'SOFR loans are USD');
     assert.deepEqual(groups[0].items.map((item) => item.itemId), ['c1', 'c2']);
+  });
+
+  it('sorts fixes into kinds of change, largest first, across reviews', () => {
+    const fixC = suggestion({ itemId: 'c5', entityId: 'p3', reviewId: 'rev2', runId: 'run2' });
+    const low = suggestion({ itemId: 'c6', entityId: 'p4', confidence: 'LOW' });
+    const types = suggestionTypes([fixA, fixC, low, fixCost, rule, { ...fixB, needsReview: false, value: 'EUR' }]);
+    assert.deepEqual(types.map((type) => type.items.map((item) => item.itemId)), [['c1', 'c5'], ['c3'], ['c2'], ['c6']]);
+    assert.equal(types[0].value, 'USD');
+    assert.equal(types[0].label, null);
+    const grouped = suggestionTypes([{ ...fixA, groupKey: 'g', groupLabel: 'SOFR loans are USD' }, { ...low, groupKey: 'g' }]);
+    assert.equal(grouped.length, 1);
+    assert.equal(grouped[0].label, 'SOFR loans are USD');
   });
 });

@@ -35,6 +35,8 @@ import {
   statementCode,
   statementLoadTable,
   statementName,
+  READ_PERIOD_TYPE,
+  type StatementPeriodType,
   type CatalogLine,
   type CertificateReading,
   type GridTable,
@@ -188,16 +190,22 @@ function openItems(reading: StatementReading): OpenItem[] {
   return items;
 }
 
-/** The record each statement loads onto: the issuer's own for the quarter, or a new one shaped like them. */
+/**
+ * The record each statement loads onto, for the person approving the load to see: the issuer's own with the same key
+ * (period end, period type and basis), or a new one shaped like them. The import decides the match on the key itself
+ * (STATEMENT_KEY); this only names the record. A statement on file dated a few days off in the same month is offered
+ * too, by its code, so a quarter end the borrower moved is restated rather than filed twice.
+ */
 function recordPlan(input: PackageInput) {
   const issuer = input.issuer;
   const reportedCodes = input.statements.filter((statement) => statement.basis === 'ACTUAL').map((statement) => statement.code);
-  return (end: string, basis: PeriodBasis) => {
-    const month = end.slice(0, 7);
-    const found = input.statements.find((statement) => statement.end.slice(0, 7) === month && statement.basis === basis);
+  return (end: string, basis: PeriodBasis, periodType: StatementPeriodType = READ_PERIOD_TYPE) => {
+    const sameKey = (statement: StatementOnFile) => statement.basis === basis && (statement.periodType || 'QUARTER') === periodType;
+    const found = input.statements.find((statement) => sameKey(statement) && statement.end.slice(0, 10) === end.slice(0, 10))
+      || input.statements.find((statement) => sameKey(statement) && statement.end.slice(0, 7) === end.slice(0, 7));
     if (found) return { code: found.code, name: found.name, existing: true };
     const issuerCode = issuer?.code || 'NEW';
-    return { code: statementCode(reportedCodes, issuerCode, end, basis), name: statementName(issuer?.name || 'Borrower', end, basis), existing: false };
+    return { code: statementCode(reportedCodes, issuerCode, end, basis, periodType), name: statementName(issuer?.name || 'Borrower', end, basis, periodType), existing: false };
   };
 }
 

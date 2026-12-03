@@ -9,6 +9,7 @@
  */
 
 import { ManualOverrideError, refreshCalculations, storedOverrideValue, writeManualOverride } from './source-write';
+import { afterDealValueWrite, bookingSummary } from './deal-bookings';
 import { normalizeTapDate, resolveTapRequests, tapCellValue, type TapResult } from './tap';
 
 export type TapOverrideStatus =
@@ -253,6 +254,13 @@ export async function submitTapOverrides(
       plan.status = 'SAVED';
       plan.message = null;
       saved.add(plan.entityId as string);
+      // A deal's new stage books its allocation into positions, or takes it back out.
+      try {
+        const booking = await afterDealValueWrite(supabase, { entityId: plan.entityId as string, attributeCode: results[index].attributeCode || '', asOf: plan.validFrom, userId });
+        if (booking) plan.message = bookingSummary(booking) || null;
+      } catch (error) {
+        plan.message = `Saved, but the deal's positions were not brought in line: ${error instanceof Error ? error.message : String(error)}`;
+      }
     } catch (error) {
       if (error instanceof ManualOverrideError && (error.code === 'NO_ACCESS' || error.code === 'INVALID_VALUE')) {
         refuse(plan, error.code, error.message);

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
 import { useTemporalStore } from '@/lib/store';
+import { currentKnowledgeDate, getToday } from '@/lib/temporal';
 
 export function AsOfDatePicker() {
   const { asOfDate, setAsOfDate, knowledgeDate, setKnowledgeDate } = useTemporalStore();
@@ -11,21 +12,25 @@ export function AsOfDatePicker() {
   // component too, so doing so produced HTML that disagreed with the client
   // (historical date + Reset button on one side only) and broke hydration.
   // Leaving it null until mount keeps the server and first client render equal.
+  // As Of compares with the person's own day; Known with the day the server
+  // reads as "now" (UTC). See currentKnowledgeDate in lib/temporal.ts.
   const [today, setToday] = useState<string | null>(null);
+  const [knownNow, setKnownNow] = useState<string | null>(null);
 
   useEffect(() => {
-    setToday(new Date().toISOString().split('T')[0]);
+    setToday(getToday());
+    setKnownNow(currentKnowledgeDate());
   }, []);
 
   const isNotToday = today !== null && asOfDate !== today;
-  const knowledgeIsCurrent = today === null || knowledgeDate === today || (
+  const knowledgeIsCurrent = knownNow === null || knowledgeDate === knownNow || (
     knowledgeDate.length > 10
       ? new Date(knowledgeDate).getTime() >= Date.now() - 1000
-      : today !== null && knowledgeDate >= today
+      : knowledgeDate >= knownNow
   );
   const knowledgeValue = knowledgeDate.length > 10
     ? knowledgeDate.slice(0, 16)
-    : today !== null && knowledgeDate < today
+    : knownNow !== null && knowledgeDate < knownNow
       ? `${knowledgeDate}T23:59`
       : '';
 
@@ -46,13 +51,13 @@ export function AsOfDatePicker() {
         type="datetime-local"
         value={knowledgeValue}
         title="Blank means what we know now. Choosing a time applies it when the calendar closes."
-        onCommit={(value) => setKnowledgeDate(value || (today ?? knowledgeDate))}
+        onCommit={(value) => setKnowledgeDate(value || currentKnowledgeDate())}
       />
       {(isNotToday || !knowledgeIsCurrent) && today && (
         <button
           onClick={() => {
-            setAsOfDate(today);
-            setKnowledgeDate(today);
+            setAsOfDate(getToday());
+            setKnowledgeDate(currentKnowledgeDate());
           }}
           className="reset-date-btn"
           title="Reset to today"

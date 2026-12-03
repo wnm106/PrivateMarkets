@@ -44,12 +44,11 @@ export const OPS_CSS = `
 .operations .x-tname { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .operations .x-tname b { font-weight: 500; overflow-wrap: anywhere; }
 .operations .x-tname small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
-.operations .x-tkind { flex: none; width: 32px; margin-top: 1px; font-size: 12px; color: var(--ink-3); }
-.operations .x-tkind.facility { color: #0b5d73; }
+.operations .x-tico { flex: none; margin-top: 2px; color: #0b5d73; }
+.operations .x-trow.acct .x-tname b { font-weight: 400; }
 .operations .x-caret { flex: none; width: 22px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-3); cursor: pointer; }
 .operations .x-caret:hover { background: var(--bg-alt); color: var(--ink); }
 .operations .x-sp { display: inline-block; flex: none; width: 22px; }
-.operations .x-count { flex: none; font-size: 12px; color: var(--ink-3); }
 
 /* ---- the due-today rail ---- */
 .operations .x-rail { height: auto; max-height: calc(100vh - 96px); }

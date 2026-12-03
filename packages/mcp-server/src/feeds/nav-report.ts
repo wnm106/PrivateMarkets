@@ -773,6 +773,8 @@ export async function readNavReport(instanceId: string, clientId: string, input:
           comparative: item.comparativeColumn == null ? null : round(line.values[item.comparativeColumn]),
           from: line.from.map((source) => (source.section ? `${source.section}: ${source.label}` : source.label)),
           rows: line.from.map((source) => source.index),
+          /** The page each line behind the figure is printed on. */
+          pages: line.from.map((source) => ((item.periodColumn != null ? source.cells[item.periodColumn] : null) ?? source.cells.find(Boolean))?.page ?? null),
           detail: line.detail.length,
           note: line.note,
         })),

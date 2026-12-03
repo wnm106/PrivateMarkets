@@ -17,6 +17,22 @@ export function isNumericAttribute(dataType?: string): boolean {
   return Boolean(dataType && NUMERIC_TYPES.has(dataType.toUpperCase()));
 }
 
+/** Where a stored value was read from in an uploaded file: the upload, the cell, and its box on the page. */
+export interface SourceDocument {
+  instanceId: string;
+  /** Null when the server could not name the file; the screen asks the upload's route. */
+  fileName: string | null;
+  tableId?: string | null;
+  row?: number | null;
+  column?: string | null;
+  page?: number | null;
+  x?: number | null;
+  y?: number | null;
+  w?: number | null;
+  h?: number | null;
+  precision?: string | null;
+}
+
 export interface CompetingValue {
   source: string;
   sourceName: string;
@@ -26,6 +42,8 @@ export interface CompetingValue {
   validTo: string;
   confidenceScore: number | null;
   receivedAt?: string | null;
+  /** The file and place on the page this value was read from, when it came from an upload. */
+  document?: SourceDocument | null;
 }
 
 export interface FieldData {
@@ -68,6 +86,7 @@ export interface LineageField {
     validTo: string;
     confidenceScore: number | null;
     receivedAt?: string | null;
+    document?: SourceDocument | null;
   }>;
 }
 
@@ -95,6 +114,7 @@ export function fieldFromLineage(
     validTo: cv.validTo,
     confidenceScore: cv.confidenceScore,
     receivedAt: cv.receivedAt,
+    document: cv.document ?? null,
   }));
   const current = lineage?.currentValue;
   const winner = (current != null && current !== ''

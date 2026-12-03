@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { EntityMatchIndex, candidateKeys, codeUnavailableMessage, identifierCatalog, twinNameKeys, type IdentifierCatalog, type IdentifierTerm, type IncomingEntity, type MatchEntity, type ResolveHit } from './entity-match';
+import { EntityMatchIndex, candidateKeys, codeUnavailableMessage, identifierCatalog, identifierFields, identifierParents, missingKeyParts, parentDomainOfPart, parentPart, twinNameKeys, type IdentifierCatalog, type IdentifierTerm, type IncomingEntity, type MatchEntity, type ResolveHit } from './entity-match';
 import { chooseRelationship, dependencyLoadOrder, dependencyLoadWaves, relationshipEndpoints, type RelationshipTypeRow } from './load-order';
 import { readImportFile } from './intake';
 import { parseTabularFile } from './parse-table';
@@ -27,6 +27,7 @@ const CHANGE_CHUNK = 250;
 interface AttributeMeta {
   id: string;
   attribute_code: string;
+  attribute_name?: string | null;
   data_type: string;
   reference_list_code: string | null;
   /** For REFERENCE attributes: the entity type the value names. */
@@ -349,12 +350,15 @@ function sourceRef(
   table: ParsedTable,
   origin: { row: number; column: string },
   provenance: { instanceId: string; tableId: string | null },
+  fileName: string,
 ) {
   const columnIndex = table.headers.indexOf(origin.column);
   const location = columnIndex >= 0 ? table.locations?.[origin.row]?.[columnIndex] || null : null;
   const size = location ? table.pages?.find((page) => page.page === location.page) || null : null;
   return {
     instance_id: provenance.instanceId,
+    // Kept with the pointer, so a reader that may not open the upload's record can still name the file.
+    file_name: fileName,
     table_id: provenance.tableId,
     row: origin.row,
     column: origin.column,
@@ -565,10 +569,13 @@ async function pageRows(
 }
 
 async function loadIdentifierCatalog(db: SupabaseClient, domainCode: string): Promise<{ catalog: IdentifierCatalog; attributeIds: Map<string, string> }> {
-  const definitions = await db.schema('metadata_register').from('entity_identifier_definitions').select('attribute_codes').eq('domain_code', domainCode).eq('is_active', true);
+  const definitions = await db.schema('metadata_register').from('entity_identifier_definitions').select('attribute_codes, parent_domain_codes, is_required').eq('domain_code', domainCode).eq('is_active', true);
   if (definitions.error) throw new Error(definitions.error.message);
-  const catalog = identifierCatalog((definitions.data || []).map((row: { attribute_codes?: string[] }) => row.attribute_codes || []));
-  const codes = [...new Set([...catalog.singles, ...catalog.composites.flat()])];
+  type Definition = { attribute_codes?: string[] | null; parent_domain_codes?: string[] | null; is_required?: boolean | null };
+  const partsOf = (row: Definition) => [...(row.attribute_codes || []), ...(row.parent_domain_codes || []).map(parentPart)];
+  const rows = (definitions.data || []) as Definition[];
+  const catalog = identifierCatalog(rows.map(partsOf), rows.filter((row) => row.is_required === true).map(partsOf));
+  const codes = identifierFields(catalog);
   const attributeIds = new Map<string, string>();
   if (!codes.length) return { catalog, attributeIds };
   const attributes = await db.schema('metadata_register').from('attribute_register').select('id, attribute_code').in('attribute_code', codes);
@@ -703,8 +710,43 @@ async function matchCandidates(
   return [...rows.values()];
 }
 
-function incomingOf(entity: EntityDraft): IncomingEntity {
-  return { code: entity.code, name: entity.name, attributes: entity.attributes, aliases: entity.aliases.map((alias) => alias.aliasLabel) };
+/**
+ * A row as the matcher sees it. Its identifier fields are read as they would be
+ * stored (a list value as its code, a date as ISO), so "Forecast" or "9/30/2026"
+ * finds the record that holds FORECAST or 2026-09-30.
+ */
+function incomingOf(entity: EntityDraft, keyFields?: { catalog: Catalog; map: FeedMap; fields: Set<string> }): IncomingEntity {
+  let attributes = entity.attributes;
+  if (keyFields?.fields.size) {
+    attributes = new Map(entity.attributes);
+    for (const [code, raw] of entity.attributes) {
+      if (!keyFields.fields.has(code.trim().toUpperCase())) continue;
+      attributes.set(code, storedKeyValue(keyFields.catalog, keyFields.map, code, raw));
+    }
+  }
+  return { code: entity.code, name: entity.name, attributes, aliases: entity.aliases.map((alias) => alias.aliasLabel), parents: entity.parents };
+}
+
+/** A key field's value as the load would store it; as typed when it cannot be read. */
+function storedKeyValue(catalog: Catalog, map: FeedMap, attributeCode: string, raw: string): string {
+  const meta = catalog.attributes.get(attributeCode);
+  if (!meta) return raw;
+  const { stored } = normalizationFor(catalog, attributeCode, raw);
+  const coerced = coerceAttributeValue(stored, meta.data_type, map.valueFormat);
+  return coerced && !('error' in coerced) ? coerced.golden_value : stored;
+}
+
+/** The identifiers a record this load creates is known by, until it is stored: its key fields and its parents. */
+function draftIdentifiers(incoming: IncomingEntity): Map<string, string[]> {
+  const identifiers = new Map<string, string[]>();
+  for (const [attributeCode, value] of incoming.attributes) {
+    if (!value.trim()) continue;
+    identifiers.set(attributeCode.toUpperCase(), [value]);
+  }
+  for (const [domainCode, code] of incoming.parents || []) {
+    if (code.trim()) identifiers.set(parentPart(domainCode), [code]);
+  }
+  return identifiers;
 }
 
 /** What a domain's match index is built from, read once per load and domain. */
@@ -750,6 +792,95 @@ async function loadEntityMatchIndex(
   return index;
 }
 
+type LinkRow = { parent_entity_id: string; child_entity_id: string; valid_from: string; valid_to: string };
+
+/** This record's current links, either way round, with the record at the other end. Links are stored both ways (load-order.ts). */
+async function currentLinks(db: SupabaseClient, ids: readonly string[]): Promise<{ own: string; other: string; validFrom: string; validTo: string }[]> {
+  const found: { own: string; other: string; validFrom: string; validTo: string }[] = [];
+  for (let offset = 0; offset < ids.length; offset += 150) {
+    const chunk = ids.slice(offset, offset + 150);
+    for (const [column, otherColumn] of [['parent_entity_id', 'child_entity_id'], ['child_entity_id', 'parent_entity_id']] as const) {
+      const rows = await pageRows((from, to) => db.schema('entity_instances').from('entity_relationships')
+        .select('id, parent_entity_id, child_entity_id, valid_from, valid_to')
+        .in(column, chunk)
+        .eq('system_to', OPEN_SYSTEM_TO)
+        .order('id')
+        .range(from, to)) as LinkRow[];
+      for (const row of rows) {
+        found.push({ own: row[column], other: row[otherColumn], validFrom: String(row.valid_from).slice(0, 10), validTo: String(row.valid_to).slice(0, 10) });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The stored records of this type linked to a parent the file's rows name, for
+ * a key that has the parent as a part. This client's only.
+ */
+async function recordsUnderParents(
+  db: SupabaseClient,
+  domainCode: string,
+  clientId: string,
+  incoming: readonly IncomingEntity[],
+  parentDomains: readonly string[],
+): Promise<any[]> {
+  const parentIds: string[] = [];
+  for (const parentDomain of parentDomains) {
+    const codes = [...new Set(incoming.flatMap((item) => [...(item.parents || [])]
+      .filter(([domain, code]) => domain.trim().toUpperCase() === parentDomain && code.trim())
+      .map(([, code]) => code.trim())))];
+    for (let offset = 0; offset < codes.length; offset += 200) {
+      const found = await db.schema('entity_instances').from('master_entities').select('id')
+        .eq('client_id', clientId).eq('domain_code', parentDomain).in('entity_code', codes.slice(offset, offset + 200));
+      if (found.error) throw new Error(found.error.message);
+      parentIds.push(...(found.data || []).map((row: { id: string }) => row.id));
+    }
+  }
+  if (!parentIds.length) return [];
+  const linked = [...new Set((await currentLinks(db, parentIds)).map((link) => link.other))];
+  const rows: any[] = [];
+  for (let offset = 0; offset < linked.length; offset += 150) {
+    rows.push(...await pageRows((from, to) => db.schema('entity_instances').from('master_entities').select(MATCH_COLUMNS)
+      .eq('client_id', clientId).eq('domain_code', domainCode).in('id', linked.slice(offset, offset + 150)).order('id').range(from, to)));
+  }
+  return rows;
+}
+
+/** Each record's parents of the key's types, as dated identifier values: the parent's code over the life of the link. */
+async function readParentTerms(
+  db: SupabaseClient,
+  clientId: string,
+  entityIds: readonly string[],
+  parentDomains: readonly string[],
+  terms: Map<string, Map<string, IdentifierTerm[]>>,
+): Promise<void> {
+  if (!entityIds.length) return;
+  const links = await currentLinks(db, entityIds);
+  const otherIds = [...new Set(links.map((link) => link.other))];
+  const parents = new Map<string, { code: string; domain: string }>();
+  for (let offset = 0; offset < otherIds.length; offset += 150) {
+    const found = await db.schema('entity_instances').from('master_entities').select('id, entity_code, domain_code')
+      .eq('client_id', clientId).in('domain_code', [...parentDomains]).in('id', otherIds.slice(offset, offset + 150));
+    if (found.error) throw new Error(found.error.message);
+    for (const row of (found.data || []) as { id: string; entity_code: string; domain_code: string }[]) {
+      parents.set(row.id, { code: row.entity_code, domain: row.domain_code });
+    }
+  }
+  for (const link of links) {
+    const parent = parents.get(link.other);
+    if (!parent?.code) continue;
+    const perEntity = terms.get(link.own) || new Map<string, IdentifierTerm[]>();
+    const part = parentPart(parent.domain);
+    const list = perEntity.get(part) || [];
+    if (!list.some((term) => term.value === parent.code && term.validFrom === link.validFrom && term.validTo === link.validTo)) {
+      list.push({ value: parent.code, validFrom: link.validFrom, validTo: link.validTo });
+    }
+    perEntity.set(part, list);
+    terms.set(link.own, perEntity);
+  }
+}
+
 async function readMatchData(
   db: SupabaseClient,
   domainCode: string,
@@ -777,6 +908,11 @@ async function readMatchData(
   const byId = new Map<string, any>();
   for (const row of [...domainRows, ...codeRows]) byId.set(row.id, row);
   const terms = new Map<string, Map<string, IdentifierTerm[]>>();
+  const parentDomains = identifierParents(catalog);
+  if (parentDomains.length) {
+    for (const row of await recordsUnderParents(db, domainCode, clientId, incoming, parentDomains)) byId.set(row.id, row);
+    await readParentTerms(db, clientId, [...byId.values()].filter((row) => row.domain_code === domainCode).map((row) => row.id), parentDomains, terms);
+  }
   const codeByAttributeId = new Map<string, string>();
   for (const [code, id] of attributeIds) codeByAttributeId.set(id, code);
   const attributeIdList = [...attributeIds.values()];
@@ -1213,9 +1349,10 @@ export async function executeParsedFeed(
     if (!domain) continue;
     const entities = drafts.get(domainCode) || [];
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
+    const keyFields = { catalog, map, fields: new Set(identifierFields(matchCatalog)) };
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map((entity) => incomingOf(entity, keyFields)), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
     for (const entity of entities) {
-      const incoming = incomingOf(entity);
+      const incoming = incomingOf(entity, keyFields);
       const hit = index.resolve(incoming, entity.asOf || asOfDate);
       const decision = decisionFor(decisions, domainCode, entity.code);
       if (hit.kind === 'ambiguous' && !decision) {
@@ -1233,11 +1370,7 @@ export async function executeParsedFeed(
         continue;
       }
       if (hit.kind === 'rejected') continue;
-      const identifiers = new Map<string, string[]>();
-      for (const [attributeCode, value] of entity.attributes) {
-        if (!value.trim()) continue;
-        identifiers.set(attributeCode.toUpperCase(), [value]);
-      }
+      const identifiers = draftIdentifiers(incoming);
       index.add({
         id: `pending:${entity.code}`,
         code: entity.code,
@@ -1320,7 +1453,8 @@ export async function executeParsedFeed(
     );
 
     const { catalog: matchCatalog, attributeIds } = await loadIdentifierCatalog(db, domainCode);
-    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map(incomingOf), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
+    const keyFields = { catalog, map, fields: new Set(identifierFields(matchCatalog)) };
+    const index = await loadEntityMatchIndex(db, domainCode, catalog.clientId, entities.map((entity) => incomingOf(entity, keyFields)), matchCatalog, attributeIds, matchData, rulesForDomain(catalog.rules, domainCode));
     const idByCode = new Map<string, string>();
     const linkedTo = new Map<string, string>();
     const pending = new Map<string, EntityDraft>();
@@ -1335,7 +1469,7 @@ export async function executeParsedFeed(
     };
 
     for (const entity of entities) {
-      const incoming = incomingOf(entity);
+      const incoming = incomingOf(entity, keyFields);
       let hit = index.resolve(incoming, entity.asOf || asOfDate);
       const decision = decisionFor(decisions, domainCode, entity.code);
       if (hit.kind === 'ambiguous') {
@@ -1437,12 +1571,22 @@ export async function executeParsedFeed(
         reject({ kind: 'record', domainCode, entityCode: entity.code, message });
         continue;
       }
-      const provisionalId = `pending:${entity.code}`;
-      const identifiers = new Map<string, string[]>();
-      for (const [attributeCode, value] of entity.attributes) {
-        if (!value.trim()) continue;
-        identifiers.set(attributeCode.toUpperCase(), [value]);
+      // A record whose type requires a key is not created without the whole of it.
+      const missingKey = missingKeyParts(matchCatalog, incoming);
+      if (missingKey.length) {
+        const parts = missingKey.map((part) => {
+          const parentDomain = parentDomainOfPart(part);
+          return parentDomain ? `its ${parentDomain}` : catalog.attributes.get(part)?.attribute_name || part;
+        });
+        const message = `${entity.code} was not created. A ${domainCode} record is known by its key, and this row has no ${parts.join(', ')}.`;
+        stats.failed += 1;
+        stats.errors.push(message);
+        errors.push(message);
+        reject({ kind: 'record', domainCode, entityCode: entity.code, message });
+        continue;
       }
+      const provisionalId = `pending:${entity.code}`;
+      const identifiers = draftIdentifiers(incoming);
       index.add({
         id: provisionalId,
         code: entity.code,
@@ -1687,7 +1831,7 @@ export async function executeParsedFeed(
           match_type: hit?.matchType || null,
           ...(referenceDomain ? { reference_domain: referenceDomain, reference_match: referenceMatch, ...(referenceConfidence != null && referenceConfidence < 100 ? { reference_confidence: referenceConfidence } : {}) } : {}),
           ...(filledFrom.has(attributeCode) ? { filled_from: filledFrom.get(attributeCode) } : {}),
-          ...(origin && options.provenance ? { source_ref: sourceRef(table, origin, options.provenance) } : {}),
+          ...(origin && options.provenance ? { source_ref: sourceRef(table, origin, options.provenance, fileName) } : {}),
         };
         const sliceKey = varying ? `${entityId}|${meta.id}|${valueSource.id}|${validFrom}` : `${entityId}|${meta.id}|${validFrom}`;
         if (queuedAttributes.has(sliceKey)) continue;

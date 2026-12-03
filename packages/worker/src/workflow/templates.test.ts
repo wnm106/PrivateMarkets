@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { asGraph, isReadTool, validateGraph } from '@tapestrai/graphql/src/lib/workflow-graph';
-import { REPORT_ONLY, WORKFLOW_TEMPLATES } from '@tapestrai/graphql/src/lib/workflow-templates';
+import { RECONCILER_AGENT_CODE, REPORT_ONLY, WORKFLOW_TEMPLATES } from '@tapestrai/graphql/src/lib/workflow-templates';
 import { buildRegistry, signReason, toolSpecs } from './tools';
 
 /**
@@ -42,6 +43,21 @@ describe('workflow templates against the worker\'s tools', () => {
     }
     // Certifying is not something a workflow can propose: no tool does it.
     expect([...names].filter((name) => /certif|signoff|sign_off/i.test(name))).toEqual([]);
+  });
+
+  it('runs both reconciling steps as the Reconciler, which keeps every tool they use, and keeps autonomy off their reviews', () => {
+    // A step keeps only the tools both it and its agent list, so the shared Reconciler must list all of them.
+    const seed = readFileSync(new URL('../../../../supabase/seed/reconciler_charter.sql', import.meta.url), 'utf8');
+    const listed = new Set([...seed.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]));
+    for (const [code, agentStep, reviewStep] of [['FUND_RECONCILIATION', 'reconcile', 'reviewRec'], ['NAV_RECONCILIATION', 'explain', 'reviewRec']]) {
+      const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.code === code)!;
+      const node = (id: string) => template.graph.nodes.find((candidate) => candidate.id === id)!;
+      expect(node(agentStep).config.agent).toBe(RECONCILER_AGENT_CODE);
+      expect([...strings(node(agentStep).config.tools), ...strings(node(agentStep).config.proposable)].filter((tool) => !listed.has(tool))).toEqual([]);
+      expect(node(reviewStep).config.allowAutonomy).toBe(false);
+      // The standard's materiality reaches the agent through the reconciliation it reads.
+      expect(String(node(agentStep).config.instructions)).toMatch(/standard\.materiality\.threshold/);
+    }
   });
 
   it('signs an approved decision and an approved adjustment with who approved it', () => {

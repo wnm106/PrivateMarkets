@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import { briefConfig, hasPersona, personaIn, type BriefConfig, type BriefConfigRows } from '../lib/brief-config';
 import { resolveFocus, type FocusRow } from '../lib/brief-focus';
 import { BRIEF_WINDOWS } from '../lib/brief-personas';
@@ -17,8 +18,23 @@ interface MutationError {
   code: string;
 }
 
+function messageOf(error: unknown): string {
+  return error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : '';
+}
+
+// ops.assistant_client refuses a session that sees two clients: follows and the brief are kept per client.
+const MANY_CLIENTS = /can see more than one client/i;
+export const CLIENT_NOT_CHOSEN =
+  'You belong to more than one client and have not chosen one to work in, so follows and your brief are off. Choose one in the notice at the top of the page, or under Client in your user menu.';
+
+/** A read's failure, with the two-clients refusal said plainly and coded CLIENT_NOT_CHOSEN. */
+export function readFailure(error: unknown): unknown {
+  return MANY_CLIENTS.test(messageOf(error)) ? new GraphQLError(CLIENT_NOT_CHOSEN, { extensions: { code: 'CLIENT_NOT_CHOSEN' } }) : error;
+}
+
 function failure(error: unknown, code: string, field: string | null = null): MutationError {
-  const raw = error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : '';
+  const raw = messageOf(error);
+  if (MANY_CLIENTS.test(raw) || raw === CLIENT_NOT_CHOSEN) return { field: null, message: CLIENT_NOT_CHOSEN, code: 'CLIENT_NOT_CHOSEN' };
   const duplicate = /already follow|duplicate key|23505/i.test(raw);
   return {
     field: duplicate ? 'subject' : field,
@@ -33,7 +49,7 @@ async function loadBriefConfig(context: Context): Promise<BriefConfig> {
   if (error) {
     // Until 20261201180000 is applied the function is missing, and every client has the shipped set.
     if (error.code === 'PGRST202' || error.code === '42883') return briefConfig(null);
-    throw error;
+    throw readFailure(error);
   }
   return briefConfig((data || null) as BriefConfigRows | null);
 }
@@ -56,11 +72,11 @@ export function mapSettings(row: Row | null, config: BriefConfig = briefConfig(n
 /** The caller's focus areas: their persona's, overlaid with their own rows. */
 async function briefFocusFor(context: Context, rows?: unknown, loaded?: BriefConfig) {
   const [settings, config] = await Promise.all([context.supabase.rpc('assistant_settings_get'), loaded ? Promise.resolve(loaded) : loadBriefConfig(context)]);
-  if (settings.error) throw settings.error;
+  if (settings.error) throw readFailure(settings.error);
   let saved = rows;
   if (saved === undefined) {
     const listed = await context.supabase.rpc('assistant_brief_focus_list');
-    if (listed.error) throw listed.error;
+    if (listed.error) throw readFailure(listed.error);
     saved = listed.data;
   }
   const persona = personaIn(config, (settings.data as Row | null)?.brief_persona);
@@ -105,7 +121,7 @@ export const assistantResolvers = {
   Query: {
     assistantSettings: async (_: unknown, __: unknown, context: Context) => {
       const [{ data, error }, config] = await Promise.all([context.supabase.rpc('assistant_settings_get'), loadBriefConfig(context)]);
-      if (error) throw error;
+      if (error) throw readFailure(error);
       return mapSettings((data || null) as Row | null, config);
     },
 
@@ -125,7 +141,7 @@ export const assistantResolvers = {
 
     assistantFollows: async (_: unknown, __: unknown, context: Context) => {
       const { data, error } = await context.supabase.rpc('assistant_follows_list');
-      if (error) throw error;
+      if (error) throw readFailure(error);
       return ((data as Row[] | null) || []).map(mapFollow);
     },
   },
@@ -147,7 +163,7 @@ export const assistantResolvers = {
           }),
           loadBriefConfig(context),
         ]);
-        if (error) throw error;
+        if (error) throw readFailure(error);
         return { settings: mapSettings(data as Row, config), errors: [] };
       } catch (error) {
         return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
@@ -171,7 +187,7 @@ export const assistantResolvers = {
       }
       try {
         const { data, error } = await context.supabase.rpc('assistant_brief_persona_save', { p_persona: persona, p_window_days: windowDays });
-        if (error) throw error;
+        if (error) throw readFailure(error);
         return { settings: mapSettings(data as Row, config), errors: [] };
       } catch (error) {
         return { settings: null, errors: [failure(error, 'SAVE_FAILED')] };
@@ -206,7 +222,7 @@ export const assistantResolvers = {
           minChangePoints: area.minChangePoints === known[String(area.code)].minChangePoints ? null : area.minChangePoints ?? null,
         }));
         const { data, error } = await context.supabase.rpc('assistant_brief_focus_save', { p_areas: rows });
-        if (error) throw error;
+        if (error) throw readFailure(error);
         return { areas: await briefFocusFor(context, data, config), errors: [] };
       } catch (error) {
         return { areas: null, errors: [failure(error, 'SAVE_FAILED')] };
@@ -222,7 +238,7 @@ export const assistantResolvers = {
           p_subject_code: input.subjectCode || null,
           p_delivery: String(input.delivery || 'DIGEST'),
         });
-        if (error) throw error;
+        if (error) throw readFailure(error);
         return { follow: mapFollow(data as Row), errors: [] };
       } catch (error) {
         return { follow: null, errors: [failure(error, 'SAVE_FAILED', 'subject')] };
@@ -232,7 +248,7 @@ export const assistantResolvers = {
     setAssistantFollowChildren: async (_: unknown, args: { id: string; includeChildren: boolean }, context: Context) => {
       try {
         const { data, error } = await context.supabase.rpc('assistant_follow_children', { p_id: args.id, p_include: args.includeChildren === true });
-        if (error) throw error;
+        if (error) throw readFailure(error);
         return { follow: mapFollow(data as Row), errors: [] };
       } catch (error) {
         return { follow: null, errors: [failure(error, 'SAVE_FAILED', 'includeChildren')] };

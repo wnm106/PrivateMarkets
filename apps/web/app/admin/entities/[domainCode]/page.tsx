@@ -14,6 +14,7 @@ import {
   TEMPLATE_PRECEDENCE_CHAIN_QUERY,
   UPDATE_TEMPLATE_PRECEDENCE_CHAIN_MUTATION,
   UPDATE_DOMAIN_TYPE_MUTATION,
+  SET_CLIENT_TYPE_NAME_MUTATION,
   DELETE_DOMAIN_TYPE_MUTATION,
   CREATE_ATTRIBUTE_MUTATION,
   CREATE_TEMPLATE_MUTATION,
@@ -42,6 +43,7 @@ import {
 import { RelationshipTypeForm } from '@/components/forms/RelationshipTypeForm';
 import { SchemaScopeBadge, SchemaScopeField } from '@/components/admin/SchemaScopeField';
 import { GroupField } from '@/components/admin/GroupField';
+import { sessionCatalogClient, type SessionCatalogClient } from '@/components/admin/ClientFieldName';
 import { EntityIdentifierDefinitionForm } from '@/components/forms/EntityIdentifierDefinitionForm';
 import { definingParentDomains, parentEntityColumns, toParentLinkCounts, type ParentLinkCount } from '@/lib/parent-entities';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
@@ -82,6 +84,23 @@ interface DomainType {
   displayOrder?: number;
   parentDomainCode?: string | null;
   group?: DomainGroup | null;
+}
+
+/**
+ * What the Edit form changed. catalog holds only the changed catalog fields, or
+ * null; clientName is what the session's client now calls a shared type, or null.
+ */
+interface DomainEdit {
+  catalog: {
+    domainName?: string;
+    description?: string;
+    isActive?: boolean;
+    groupCode?: string | null;
+    parentDomainCode?: string | null;
+    isCore?: boolean;
+    enabledForSearch?: boolean;
+  } | null;
+  clientName: { clientId: string; displayName: string } | null;
 }
 
 interface Attribute {
@@ -182,7 +201,11 @@ interface EntityIdentifierDefinition {
   domainCode: string;
   domainName: string;
   attributeCodes: string[];
+  /** Parents that are part of the identifier, by record type. */
+  parentDomainCodes?: string[];
   isPrimary: boolean;
+  /** A new record is not created without every part. */
+  isRequired?: boolean;
   description?: string;
   isActive: boolean;
 }
@@ -229,6 +252,7 @@ export default function EntityTypeDetailPage() {
   const [notFound, setNotFound] = useState(false);
 
   const [showEditModal, setShowEditModal] = useState(false);
+  const [reloadOnClose, setReloadOnClose] = useState(false);
   const [showCreateAttributeModal, setShowCreateAttributeModal] = useState(false);
   const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
   const [preferenceTemplate, setPreferenceTemplate] = useState<Template | null>(null);
@@ -409,22 +433,38 @@ export default function EntityTypeDetailPage() {
     loadData();
   }, [loadData]);
 
-  const handleUpdateDomain = async (data: any) => {
+  const handleUpdateDomain = async ({ catalog, clientName }: DomainEdit) => {
     if (!domain) return;
     setActionError(null);
     try {
-      const result = await graphqlClient
-        .mutation(UPDATE_DOMAIN_TYPE_MUTATION, { input: { id: domain.id, ...data } })
-        .toPromise();
-
-      const errors = result.data?.updateDomainType?.errors;
-      if (errors && errors.length > 0) {
-        setActionError(errors[0].message);
-        return;
+      if (clientName) {
+        const named = await graphqlClient
+          .mutation(SET_CLIENT_TYPE_NAME_MUTATION, {
+            clientId: clientName.clientId,
+            domainCode: domain.domainCode,
+            displayName: clientName.displayName,
+          })
+          .toPromise();
+        const answer = named.data?.setClientTypeName;
+        if (named.error || !answer?.success) {
+          setActionError(answer?.errors?.[0]?.message || named.error?.message || 'The name could not be saved.');
+          return;
+        }
       }
-      if (result.error) {
-        setActionError(result.error.message);
-        return;
+
+      if (catalog) {
+        const result = await graphqlClient
+          .mutation(UPDATE_DOMAIN_TYPE_MUTATION, { input: { id: domain.id, ...catalog } })
+          .toPromise();
+
+        const errors = result.data?.updateDomainType?.errors;
+        const failure = errors?.[0]?.message || result.error?.message;
+        if (failure) {
+          // The client's name is saved; the page reloads when the form closes.
+          if (clientName) setReloadOnClose(true);
+          setActionError(clientName ? `The client's name was saved. ${failure}` : failure);
+          return;
+        }
       }
 
       setShowEditModal(false);
@@ -1150,7 +1190,7 @@ export default function EntityTypeDetailPage() {
                     <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-3)' }}>{identifier.identifierCode}</span>
                     <span style={{ fontSize: '13px', fontWeight: 500 }}>{identifier.identifierName}</span>
                     <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-3)' }}>
-                      [{identifier.attributeCodes.join(', ')}]
+                      [{[...(identifier.parentDomainCodes || []).map((domain) => `${domain} parent`), ...identifier.attributeCodes].join(', ')}]
                     </span>
                     {identifier.isPrimary && (
                       <span style={{
@@ -1260,6 +1300,10 @@ export default function EntityTypeDetailPage() {
           onClose={() => {
             setShowEditModal(false);
             setActionError(null);
+            if (reloadOnClose) {
+              setReloadOnClose(false);
+              void loadData();
+            }
           }}
           onSubmit={handleUpdateDomain}
         />
@@ -1546,23 +1590,16 @@ function EditDomainModal({
   onGroupCreated: (group: DomainGroup) => void;
   error?: string | null;
   onClose: () => void;
-  onSubmit: (data: {
-    domainName: string;
-    description: string;
-    isActive: boolean;
-    groupCode: string | null;
-    parentDomainCode: string | null;
-    isCore: boolean;
-    enabledForSearch: boolean;
-  }) => void;
+  onSubmit: (change: DomainEdit) => void;
 }) {
   const listed = domain.group && !groups.some((group) => group.groupCode === domain.group?.groupCode)
     ? [...groups, domain.group]
     : groups;
   const blocked = descendantCodes(domain.domainCode, domains);
-  const [formData, setFormData] = useState({
+  const catalogName = domain.catalogName || domain.domainName;
+  const [initial] = useState(() => ({
     // The catalog's name: domainName may be what one client calls the type.
-    domainName: domain.catalogName || domain.domainName,
+    domainName: catalogName,
     description: domain.description || '',
     // The catalog's flag: isActive is also false when the client being worked in turned the type off.
     isActive: domain.catalogIsActive ?? domain.isActive,
@@ -1570,7 +1607,24 @@ function EditDomainModal({
     parentDomainCode: domain.parentDomainCode || '',
     isCore: Boolean(domain.isCore),
     enabledForSearch: domain.enabledForSearch !== false,
-  });
+  }));
+  const [formData, setFormData] = useState(initial);
+
+  // A shared type keeps one catalog name for every client. The client this
+  // session is working in can call it something else; only that client sees it.
+  const [client, setClient] = useState<SessionCatalogClient | null>(null);
+  useEffect(() => {
+    let live = true;
+    void sessionCatalogClient().then((answer) => {
+      if (live) setClient(answer);
+    });
+    return () => { live = false; };
+  }, []);
+  const clientNaming = !domain.clientId && Boolean(client?.clientId);
+  const savedClientName = domain.domainName !== catalogName ? domain.domainName : '';
+  const [clientName, setClientName] = useState(savedClientName);
+  const who = client?.clientName || 'This client';
+
   const parents = domains.filter((item) =>
     item.domainCode !== domain.domainCode
     && !blocked.has(item.domainCode)
@@ -1579,14 +1633,22 @@ function EditDomainModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // Send only what changed: a client renaming a shared type cannot write the catalog.
+    const catalog: DomainEdit['catalog'] = {};
+    if (formData.domainName !== initial.domainName) catalog.domainName = formData.domainName;
+    if (formData.description !== initial.description) catalog.description = formData.description;
+    if (formData.isActive !== initial.isActive) catalog.isActive = formData.isActive;
+    if (formData.groupCode !== initial.groupCode) catalog.groupCode = formData.groupCode || null;
+    if (formData.groupCode !== initial.groupCode || formData.parentDomainCode !== initial.parentDomainCode) {
+      catalog.parentDomainCode = formData.parentDomainCode || null;
+    }
+    if (formData.isCore !== initial.isCore) catalog.isCore = formData.isCore;
+    if (formData.enabledForSearch !== initial.enabledForSearch) catalog.enabledForSearch = formData.enabledForSearch;
     onSubmit({
-      domainName: formData.domainName,
-      description: formData.description,
-      isActive: formData.isActive,
-      groupCode: formData.groupCode || null,
-      parentDomainCode: formData.parentDomainCode || null,
-      isCore: formData.isCore,
-      enabledForSearch: formData.enabledForSearch,
+      catalog: Object.keys(catalog).length > 0 ? catalog : null,
+      clientName: clientNaming && client?.clientId && clientName.trim() !== savedClientName
+        ? { clientId: client.clientId, displayName: clientName.trim() }
+        : null,
     });
   };
 
@@ -1614,6 +1676,8 @@ function EditDomainModal({
           borderRadius: '12px',
           width: '100%',
           maxWidth: '500px',
+          maxHeight: '100%',
+          overflowY: 'auto',
           border: '1px solid var(--line)'
         }}
         onClick={e => e.stopPropagation()}
@@ -1656,6 +1720,26 @@ function EditDomainModal({
                   Domain code can't be changed after creation since other records reference it.
                 </div>
               </div>
+              {clientNaming && (
+                <div className="field">
+                  <label htmlFor="client-domain-name">{who} calls it</label>
+                  <input
+                    id="client-domain-name"
+                    type="text"
+                    className="text-input"
+                    value={clientName}
+                    maxLength={200}
+                    placeholder={catalogName}
+                    disabled={!client?.canEdit}
+                    onChange={(event) => setClientName(event.target.value)}
+                  />
+                  <div style={{ fontSize: '12px', color: 'var(--ink-3)', marginTop: '4px' }}>
+                    {client?.canEdit
+                      ? `Only ${who} sees this name. Leave it blank to use the catalog name, ${catalogName}.`
+                      : `Changing ${who}'s names needs permission to edit entities.`}
+                  </div>
+                </div>
+              )}
               <div className="field">
                 <label>Domain Name *</label>
                 <input
@@ -1666,6 +1750,11 @@ function EditDomainModal({
                   placeholder="e.g., Fund, Security, Borrower"
                   required
                 />
+                {clientNaming && (
+                  <div style={{ fontSize: '12px', color: 'var(--ink-3)', marginTop: '4px' }}>
+                    The shared catalog name, used by every client without a name of its own.
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label>Description</label>

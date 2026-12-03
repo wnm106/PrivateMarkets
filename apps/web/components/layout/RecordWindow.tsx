@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { graphqlQuery } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
 import { recordViewHref, recordWindow, surfaceHref, type RecordSurfaceLink } from '@/lib/record-surfaces';
+import { useSurfaceNavStore, type RecordView } from '@/lib/surface-nav';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,22 +60,44 @@ export function RecordWindow({ surfaces, children }: { surfaces: readonly Record
     return () => { cancelled = true; };
   }, [domainCode, template, key, pathname, router]);
 
-  // The record page is not mounted while the surface opens, so it reads nothing.
-  if (waiting) return <div className="xp-empty">Opening {here!.link.surfaceName}…</div>;
-
   const surfaceTarget = here
     ? UUID.test(here.id) ? surfaceHref(here.link.surfaceUrl, here.id) : `${domainHref(here.link.domainCode)}/${encodeURIComponent(here.id)}`
     : '';
+  const views = here && !waiting
+    ? [
+        { label: here.link.surfaceName, href: surfaceTarget, current: here.open === 'surface' },
+        { label: 'Record', href: recordViewHref(here.link.domainCode, encodeURIComponent(here.id)), current: here.open === 'record' },
+      ]
+    : null;
+
+  // The top bar draws the switch, at the end of the breadcrumb column beside
+  // the search, so it sits in the same place on every record and costs no row.
+  const setRecordViews = useSurfaceNavStore((state) => state.setRecordViews);
+  const serializedViews = views ? JSON.stringify(views) : '';
+  useEffect(() => {
+    setRecordViews(serializedViews ? (JSON.parse(serializedViews) as RecordView[]) : null);
+  }, [serializedViews, setRecordViews]);
+  useEffect(() => () => setRecordViews(null), [setRecordViews]);
+
+  // The record page is not mounted while the surface opens, so it reads nothing.
+  if (waiting) return <div className="xp-empty">Opening {here!.link.surfaceName}…</div>;
 
   return (
     <RecordSurfacesContext.Provider value={surfaces}>
-      {here && (
-        <nav className="record-switch" aria-label="Views of this record">
-          <Link href={surfaceTarget} aria-current={here.open === 'surface' ? 'page' : undefined}>{here.link.surfaceName}</Link>
-          <Link href={recordViewHref(here.link.domainCode, encodeURIComponent(here.id))} aria-current={here.open === 'record' ? 'page' : undefined}>Record</Link>
-        </nav>
-      )}
       {children}
     </RecordSurfacesContext.Provider>
+  );
+}
+
+/** The switch between a record's surface and its record page, drawn in the top bar. */
+export function RecordViewSwitch() {
+  const views = useSurfaceNavStore((state) => state.recordViews);
+  if (!views) return null;
+  return (
+    <nav className="record-switch" aria-label="Views of this record">
+      {views.map((view) => (
+        <Link key={view.label} href={view.href} aria-current={view.current ? 'page' : undefined}>{view.label}</Link>
+      ))}
+    </nav>
   );
 }

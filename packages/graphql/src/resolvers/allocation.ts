@@ -11,6 +11,9 @@ import { storeDealPerformance } from '../lib/deal-performance-store';
 import { loadPerformanceBook } from '../lib/performance-store';
 import { loadPeriodReturns } from '../lib/period-returns';
 import { activeCertification } from '../lib/certification-store';
+import { ALLOCATION_STAGE, CONFIRMED_STAGE, bookingSummary, isBookedStage, syncDealPositions } from '../lib/deal-bookings';
+import { writeManualOverride } from '../lib/source-write';
+import { loadEntities, valuesFor } from '../lib/fund-surface';
 
 /** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
 export const ALLOCATION_PROCESS = 'DEAL_ALLOCATION';
@@ -124,6 +127,38 @@ export const allocationResolvers = {
         return emptyPreview(args.dealId, message);
       }
     },
+    confirmDealAllocation: async (
+      _: unknown,
+      args: { dealId: string; confirm: boolean; asOfDate?: string | null },
+      context: Context,
+    ) => {
+      const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(args.asOfDate || '')) ? String(args.asOfDate) : new Date().toISOString().slice(0, 10);
+      const failed = (message: string) => ({ dealId: args.dealId, stage: null, confirmed: false, asOfDate: asOf, summary: null, changes: [], notes: [], errors: [{ field: 'dealId', message, code: 'BOOKING_FAILED' }] });
+      try {
+        const [deal] = await loadEntities(context.supabase, [args.dealId]);
+        if (!deal || deal.domain_code !== 'DEAL') return failed('Deal not found');
+        const { data: attribute, error } = await context.supabase.from('attribute_register').select('id, data_type').eq('attribute_code', 'DEAL_STAGE').maybeSingle();
+        if (error || !attribute) return failed(error?.message || 'DEAL_STAGE is not registered');
+        const current = await valuesFor(context.supabase, [deal.id], new Map([['DEAL_STAGE', { id: attribute.id, code: 'DEAL_STAGE' }]]), asOf, new Date().toISOString());
+        const stage = String(current.get(`${deal.id}|${attribute.id}`)?.golden_value || '').toUpperCase();
+        // Confirm moves a deal not yet at Closing to Closing; Step back moves a confirmed one to
+        // Allocation. A deal already where it is asked to be only has its positions brought in line.
+        if (args.confirm !== isBookedStage(stage)) {
+          await writeManualOverride(context.supabase, {
+            entityId: deal.id,
+            attribute,
+            value: args.confirm ? CONFIRMED_STAGE : ALLOCATION_STAGE,
+            validFrom: asOf,
+            reason: args.confirm ? 'Allocation confirmed on the deal page' : 'Allocation stepped back on the deal page',
+            userId: context.user?.id,
+          });
+        }
+        const result = await syncDealPositions(context.supabase, { dealId: deal.id, asOf, userId: context.user?.id ?? null });
+        return { ...result, asOfDate: result.asOf, summary: bookingSummary(result) || null, errors: [] };
+      } catch (error) {
+        return failed(error instanceof Error ? error.message : 'The positions could not be booked');
+      }
+    },
     refreshDealPerformance: async (
       _: unknown,
       args: { dealId: string; asOfDate?: string | null },
@@ -164,6 +199,8 @@ function emptyPreview(dealId: string, message: string): AllocationPreview & { er
     rows: [],
     adjustments: [],
     capacities: [],
+    confirmed: false,
+    bookings: [],
     errors: [{ field: '', message, code: 'ALLOCATION' }],
   } as AllocationPreview & { errors: Array<{ field: string; message: string; code: string }> };
 }

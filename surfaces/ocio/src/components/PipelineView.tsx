@@ -38,10 +38,12 @@ function DealPage({ view, data, trees, asOf, editable, backHref, onReload, onSum
   const pendingCount = deal.plans.filter((p) => isPendingPlan(p.status)).length;
   const cancel = async () => {
     setBusy(true);
-    const r = await cancelDeal(host, deal);
+    const r = await cancelDeal(host, deal, data.holdings);
     setBusy(false);
     setConfirming(false);
-    setNote(r.error ? `The deal was not fully cancelled: ${r.error}` : `${deal.name} cancelled. ${r.withdrawn} pending plan${r.withdrawn === 1 ? '' : 's'} withdrawn.`);
+    const done = `${r.withdrawn} pending plan${r.withdrawn === 1 ? '' : 's'} withdrawn, ${r.cancelled} trade${r.cancelled === 1 ? '' : 's'} cancelled and taken back out of the positions.`;
+    const kept = r.kept.length ? ` Kept: ${r.kept.map((k) => `${k.name} (${k.why})`).join('; ')}` : '';
+    setNote(r.error ? `The deal was not fully cancelled: ${r.error}` : `${deal.name} cancelled. ${done}${kept}`);
     await onReload();
   };
   return (
@@ -72,7 +74,7 @@ function DealPage({ view, data, trees, asOf, editable, backHref, onReload, onSum
           <h2>Cancel {deal.name}?</h2>
           <p className="da-note">
             Its stage becomes Cancelled and {pendingCount} pending plan{pendingCount === 1 ? ' is' : 's are'} withdrawn. Nothing is deleted.
-            {trades.length > 0 && ` ${trades.length} sleeve${trades.length === 1 ? ' has' : 's have'} already traded: cancel each trade below if the books have not taken it; a booked trade needs a sale to reverse it.`}
+            {trades.length > 0 && ` ${trades.length} trade${trades.length === 1 ? ' is' : 's are'} already made: each the books have not taken is cancelled and its amount taken back out of the sleeve's position. A booked trade is kept; it needs a sale or decrease to reverse it.`}
           </p>
           <div className="x-formacts">
             <button className="btn btn-sm" disabled={busy} onClick={() => setConfirming(false)}>Keep the deal</button>

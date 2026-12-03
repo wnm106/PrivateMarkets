@@ -7,7 +7,70 @@ import { graphqlQuery } from '@/lib/graphql';
 import { AttributeValueInput, useAttributeDisplay, useAttributeListOptions, type ListOption } from '@/components/forms/AttributeValueInput';
 import { CalcBreakdownPanel } from './CalcBreakdownPanel';
 import { AttributeTimeline } from './AttributeTimeline';
-import { formatAttributeValue, isNumericAttribute, type FieldData } from './attribute-source';
+import { formatAttributeValue, isNumericAttribute, type FieldData, type SourceDocument } from './attribute-source';
+import { SourceViewer, type SourceTarget } from '@/components/feeds/SourceViewer';
+
+/** Where the value is boxed when its file opens: the place on the page, or the cell of the table read. */
+function documentTarget(document: SourceDocument, label: string): SourceTarget {
+  if (document.page != null && document.x != null && document.y != null && document.w != null && document.h != null) {
+    const precision = document.precision === 'row' || document.precision === 'table' ? document.precision : 'cell';
+    return { label, box: { page: document.page, x: document.x, y: document.y, w: document.w, h: document.h, precision } };
+  }
+  return { label, tableId: document.tableId || undefined, row: document.row ?? undefined, column: document.column || undefined };
+}
+
+/** File names already asked for, by upload, so each is asked once a visit. */
+const fileNames = new Map<string, Promise<string | null>>();
+
+/** The name of the upload a value was read from: as the value's pointer gives it, else as the upload's route reads it for this client. */
+function useFileName(document: SourceDocument | null): string | null {
+  const [name, setName] = useState<string | null>(document?.fileName ?? null);
+  useEffect(() => {
+    if (!document) return;
+    if (document.fileName) {
+      setName(document.fileName);
+      return;
+    }
+    let live = true;
+    let asked = fileNames.get(document.instanceId);
+    if (!asked) {
+      asked = fetch(`/api/feeds/position-file/${document.instanceId}`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body) => (body && typeof body.fileName === 'string' ? body.fileName : null))
+        .catch(() => null);
+      fileNames.set(document.instanceId, asked);
+    }
+    asked.then((found) => { if (live) setName(found); });
+    return () => { live = false; };
+  }, [document?.instanceId, document?.fileName]);
+  return name;
+}
+
+/** Under a source value read from a file: the file and the place, opening the file boxed there. */
+function DocumentLine({ document, label, onOpen }: { document: SourceDocument; label: string; onOpen: (document: SourceDocument & { fileName: string }, target: SourceTarget) => void }) {
+  const fileName = useFileName(document);
+  return (
+    <div className="sa-drill-document" onClick={(event) => event.stopPropagation()}>
+      <span>Read from</span>
+      <button
+        type="button"
+        className="sa-drill-document-link"
+        title="Open the file at the place this value was read"
+        disabled={!fileName}
+        onClick={() => fileName && onOpen({ ...document, fileName }, documentTarget(document, label))}
+      >
+        {fileName || 'the loaded file'}, {documentWhere(document)}
+      </button>
+    </div>
+  );
+}
+
+/** The file a value was read from, and where in it, in words. */
+function documentWhere(document: SourceDocument): string {
+  if (document.page != null) return `page ${document.page}`;
+  if (document.row != null) return `row ${document.row + 1}${document.column ? `, ${document.column}` : ''}`;
+  return 'the file';
+}
 
 export interface SourceOption {
   key: SourceKey;
@@ -52,6 +115,8 @@ export function AttributeSourcePanel({
   const [newSource, setNewSource] = useState<SourceKey>('manual');
   const [newSourceValue, setNewSourceValue] = useState('');
   const [fetchedSources, setFetchedSources] = useState<SourceOption[]>([]);
+  /** The file open beside the panel, at the place a source value was read from. */
+  const [viewing, setViewing] = useState<{ document: SourceDocument & { fileName: string }; target: SourceTarget } | null>(null);
 
   useEffect(() => {
     if (availableSourcesProp) return;
@@ -223,6 +288,8 @@ export function AttributeSourcePanel({
               const receivedStale = isStaleReceipt(c.receivedAt, c.src);
               const deletable = Boolean(onDeleteSourceValue) && !calculationRow && Boolean(c.value) && c.value !== '—';
               const confirming = deletable && pendingDelete === String(c.src);
+              // The candidates are the field's source values in the same order, so the same index names its file.
+              const document = field.competingValues?.[i]?.document || null;
 
               return (
                 <div key={i} className={`sa-drill-trow ${c.status}`} style={{ '--row-color': cSrc.hex } as React.CSSProperties}>
@@ -284,6 +351,9 @@ export function AttributeSourcePanel({
                       </button>
                     )}
                   </div>
+                  {document && (
+                    <DocumentLine document={document} label={`${field.label}, ${cSrc.name}`} onOpen={(opened, target) => setViewing({ document: opened, target })} />
+                  )}
                   {confirming && (
                     <div className="sa-drill-confirm" onClick={(e) => e.stopPropagation()}>
                       <button
@@ -368,6 +438,14 @@ export function AttributeSourcePanel({
             </div>
           )}
         </>
+      )}
+      {viewing && (
+        <SourceViewer
+          instanceId={viewing.document.instanceId}
+          fileName={viewing.document.fileName}
+          target={viewing.target}
+          onClose={() => setViewing(null)}
+        />
       )}
     </div>
   );

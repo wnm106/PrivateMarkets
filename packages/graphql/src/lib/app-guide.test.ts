@@ -31,6 +31,7 @@ describe('guideForPath', () => {
     ['/s/ocio-pipeline', 'surface'],
     ['/admin/compliance/funds', 'admin-compliance'],
     ['/admin/tenancy', 'admin-tenancy'],
+    ['/admin/filters', 'admin-filters'],
     ['/admin', 'admin'],
     ['/admin/something-new', 'admin'],
   ])('%s opens the %s guide', (path, id) => {

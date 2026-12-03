@@ -28,11 +28,34 @@ import { describeSuggestion, resolveRecord, type MatchSuggestion } from '../../.
  * (resolve.ts). A score at the rule's auto score, well ahead of the next,
  * matches; closer calls come back as ambiguous, with each record's score, for
  * a person to decide.
+ *
+ * A composite identifier can name a parent as one of its parts
+ * (entity_identifier_definitions.parent_domain_codes): the code of the record
+ * this one is linked to in that record type. A statement period is its
+ * issuer, period end, period type and basis. The part is written
+ * parentPart('ISSUER'); a row gives it through its parents, a stored record
+ * through its links. A row that gives every part of a required identifier
+ * (is_required) and matches no record by it is a new record: it is not matched
+ * by its name, which would put a forecast onto the quarter it forecasts.
  */
 
 export interface IdentifierCatalog {
   singles: string[];
   composites: string[][];
+  /** Identifiers a new record must give in full. Each is also in singles or composites. */
+  required?: string[][];
+}
+
+const PARENT_PART = '^';
+
+/** The part of an identifier that is a record's parent of this type, by its code. */
+export function parentPart(domainCode: string): string {
+  return `${PARENT_PART}${domainCode.trim().toUpperCase()}`;
+}
+
+/** The record type a part names when it is a parent; null for a field. */
+export function parentDomainOfPart(part: string): string | null {
+  return part.startsWith(PARENT_PART) ? part.slice(PARENT_PART.length) : null;
 }
 
 export interface IdentifierTerm {
@@ -60,6 +83,8 @@ export interface IncomingEntity {
   name: string;
   attributes: Map<string, string>;
   aliases?: string[];
+  /** The code of each parent the row names, by the parent's record type. */
+  parents?: Map<string, string>;
 }
 
 export type MatchVia = 'code' | 'identifier' | 'name' | 'fuzzy';
@@ -75,21 +100,39 @@ export function codeUnavailableMessage(code: string): string {
   return `${code} is not available as a record code. Use a different code.`;
 }
 
-export function identifierCatalog(definitions: readonly (readonly string[])[]): IdentifierCatalog {
+/**
+ * The identifiers of a record type. Each definition lists its parts: field
+ * codes, and parentPart(type) for a parent. Pass the required ones as well to
+ * have a new record held to them.
+ */
+export function identifierCatalog(definitions: readonly (readonly string[])[], required: readonly (readonly string[])[] = []): IdentifierCatalog {
   const singles: string[] = [];
   const composites: string[][] = [];
   const seen = new Set<string>();
+  const partsOf = (definition: readonly string[]) => [...new Set(definition.map((code) => code.trim().toUpperCase()).filter(Boolean))];
   for (const definition of definitions) {
-    const codes = [...new Set(definition.map((code) => code.trim().toUpperCase()).filter(Boolean))];
+    const codes = partsOf(definition);
     if (codes.length === 1) {
-      if (seen.has(codes[0])) continue;
+      // A parent alone identifies nothing: many records share one.
+      if (parentDomainOfPart(codes[0]) || seen.has(codes[0])) continue;
       seen.add(codes[0]);
       singles.push(codes[0]);
       continue;
     }
     if (codes.length > 1) composites.push(codes);
   }
-  return { singles, composites };
+  const requiredParts = required.map(partsOf).filter((codes) => codes.length > 0);
+  return { singles, composites, ...(requiredParts.length ? { required: requiredParts } : {}) };
+}
+
+/** The parts of a record type's identifiers that are fields, not parents. */
+export function identifierFields(catalog: IdentifierCatalog): string[] {
+  return [...new Set([...catalog.singles, ...catalog.composites.flat()])].filter((code) => !parentDomainOfPart(code));
+}
+
+/** The parent record types a record type's identifiers name. */
+export function identifierParents(catalog: IdentifierCatalog): string[] {
+  return [...new Set(catalog.composites.flat().map(parentDomainOfPart).filter((domain): domain is string => Boolean(domain)))];
 }
 
 function attributeValues(attributes: Map<string, string>): Map<string, string[]> {
@@ -102,6 +145,30 @@ function attributeValues(attributes: Map<string, string>): Map<string, string[]>
     values.set(key, list);
   }
   return values;
+}
+
+/** A row's identifier values: its fields, and the code of each parent it names as that parent's part. */
+function keyValues(incoming: IncomingEntity): Map<string, string[]> {
+  const values = attributeValues(incoming.attributes);
+  for (const [domainCode, raw] of incoming.parents || []) {
+    if (!domainCode.trim() || !raw?.trim()) continue;
+    values.set(parentPart(domainCode), [raw]);
+  }
+  return values;
+}
+
+/**
+ * The parts of each required identifier this row leaves blank. Empty when it
+ * gives them all, or when the record type requires none.
+ */
+export function missingKeyParts(catalog: IdentifierCatalog, incoming: IncomingEntity): string[] {
+  if (!catalog.required?.length) return [];
+  const values = keyValues(incoming);
+  const missing = new Set<string>();
+  for (const parts of catalog.required) {
+    for (const part of parts) if (!compactValues(values.get(part) || []).length) missing.add(part);
+  }
+  return [...missing];
 }
 
 function compactValues(rawValues: readonly string[]): string[] {
@@ -150,7 +217,8 @@ function compositeKeys(values: Map<string, string[]>, composite: readonly string
  * narrow the records read; EntityMatchIndex decides every match.
  */
 export function candidateKeys(items: readonly IncomingEntity[], catalog: IdentifierCatalog): { codes: string[]; names: string[][] } {
-  const tracked = new Set([...catalog.singles, ...catalog.composites.flat()]);
+  // A parent's code names another record; the records linked to it are found through their links.
+  const tracked = new Set(identifierFields(catalog));
   const codes = new Set<string>();
   const names = new Map<string, string[]>();
   const addName = (label: string) => {
@@ -232,7 +300,7 @@ export class EntityMatchIndex {
     this.indexCode(entity, incoming.code);
     this.indexName(entity, incoming.name);
     for (const alias of incoming.aliases || []) this.indexName(entity, alias);
-    const incomingValues = attributeValues(incoming.attributes);
+    const incomingValues = keyValues(incoming);
     for (const [code, rawValues] of incomingValues) {
       if (!this.tracks(code)) continue;
       const list = entity.identifiers.get(code) || [];
@@ -252,7 +320,7 @@ export class EntityMatchIndex {
   }
 
   private resolveOwn(incoming: IncomingEntity, asOf?: string): ResolveHit {
-    const values = attributeValues(incoming.attributes);
+    const values = keyValues(incoming);
     if (asOf) {
       const dated = this.collectIdentifiers(incoming.code, values, asOf, true);
       if (dated.length) {
@@ -269,6 +337,9 @@ export class EntityMatchIndex {
       const chosen = this.choose(identified, 'identifier', incoming.code);
       if (chosen) return chosen;
     }
+
+    // The row gives the whole of a key its type requires, and no record has that key: it is a new record.
+    if (this.catalog.required?.length && !missingKeyParts(this.catalog, incoming).length) return { kind: 'none' };
 
     const named = this.collectNames(incoming);
     if (named.length) return this.choose(named, 'name', incoming.code) || { kind: 'none' };

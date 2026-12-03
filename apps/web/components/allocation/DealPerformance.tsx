@@ -105,7 +105,7 @@ export function DealPerformance({
         </div>
         {model && (
           <div className="da-ribbon" style={{ marginTop: 12 }}>
-            <div className="da-facts six">
+            <div className="da-facts six da-kpis">
               <div className="da-fact">
                 <span>Gross IRR</span>
                 <strong><InspectValue bind={D('DEAL_GROSS_IRR', 'Gross IRR')} value={model.grossIrr}>{pct(model.grossIrr)}</InspectValue></strong>

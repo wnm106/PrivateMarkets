@@ -187,6 +187,18 @@ If a table would create records you cannot account for, or the preview refuses r
 
 Finish with a short summary, fund by fund: which files and tables you found, which you propose to load and which you left out, and anything in the pack that looks wrong before a single figure is reconciled (a missing statement, a period that does not match, totals that do not add up).`;
 
+/** The agent both reconciling steps run as. Its charter is the reconciliation standard (docs/RECONCILIATION_STANDARD.md). */
+export const RECONCILER_AGENT_CODE = 'RECONCILER';
+
+/** The NAV pack, part by part. Both reconciling steps work through it. */
+const PACK_RULE = `The NAV reconciliation also goes through the NAV pack part by part (pack: the NAV bridge, trial balance, financial statements and notes, investors' capital accounts, management fee, carry and waterfall, valuation support, calls and distributions, commitments and unfunded, FX). A pack check that breaks is a break like any other; its component says which part. Use the part's figures from get_nav_reconciliation (pack): the bridge steps, each investor's roll and fee, the waterfall tiers, the positions without valuation support, the rates applied against the market. For each part that is Not on file, say who supplies it and whether the fund requires it (a required part blocks certification). Ask the administrator for missing parts in one QUERY on the item it affects, or in the notes when no item does.`;
+
+/** How a review item is decided, against the fund's materiality. */
+const DECIDE_RULE = `standard in get_nav_reconciliation gives the fund's materiality (standard.materiality.threshold) and where the close stands against each criterion of done. Decide every undecided review item with record_rec_decision:
+  - ACCEPT when the administrator's figure is right, or when the difference is under materiality and its cause is shown. At or above materiality, ACCEPT only when a second source confirms the administrator's figure. Say why in the note.
+  - ADJUST when our figure is right and you can show it from what is on file. The note says what is adjusted, by how much, and on what evidence.
+  - QUERY when the administrator has to explain or correct it, and whenever you cannot establish the cause. The note is the question, worded so it can be sent as it is: the line, both figures, the difference, and what you need back.`;
+
 const REC_INSTRUCTIONS = `Reconcile each fund in this run: the NAV, the positions, and cash. Then write each fund's reconciliation notes.
 Period end: "{{input.periodEnd}}" (blank means the period each fund is now closing).
 
@@ -210,10 +222,8 @@ Positions (get_position_reconciliation)
 NAV (get_nav_reconciliation)
 - For every tie-out check that breaks or has a figure missing, establish why, using what you found in cash and positions. A missing figure is a data gap, not a break.
 - Recalculate nothing by hand. The fee recalculation and drift are already in the reconciliation; your job is to explain the difference from the terms and the inputs.
-- Decide every undecided review item with record_rec_decision:
-  - ACCEPT when the administrator's figure is right or the difference is immaterial and explained. Say why in the note.
-  - ADJUST when our figure is right and you can show it. The note says what is adjusted, by how much, and on what evidence.
-  - QUERY when the administrator has to explain or correct it. The note is the question, worded so it can be sent as it is: the line, both figures, the difference, and what you need back.
+- ${PACK_RULE}
+- ${DECIDE_RULE}
   Leave a decision a person has already made alone unless the figures have changed since.
 - Do not propose anything on a certified period. Never sign off or certify: that is a person's decision.
 
@@ -223,11 +233,11 @@ For each fund, show the reviewer its cash reconciliation (rec.cash) with focus o
 Notes (save_reconciliation_notes)
 Propose one change per fund that saves its notes, with dependsOn naming every other change you proposed for that fund so it is applied after them. Write them for the person who will sign off and for whoever picks the file up next quarter. Markdown, in this order:
 ## Outcome
-Two or three sentences: does the NAV tie, what is the proposed NAV against the reported one, and what stands between here and certification. Write it as it will stand once your proposed changes are applied, and say so.
+Two or three sentences: does the NAV tie, what is the proposed NAV against the reported one, and what stands between here and certification. Write it as it will stand once your proposed changes are applied, and say so. Then name each criterion of done that will still not be met, and what a person has to confirm (accepted differences at or above materiality, or together over it).
 ## What was received
 The files and tables loaded, their as-of date, and anything missing from the pack.
 ## NAV
-Each break or missing figure: the two figures, the difference, the cause, and what settles it. Then the fee and drift findings.
+Each break or missing figure: the two figures, the difference, the cause, and what settles it. Then the fee and drift findings, and the NAV pack part by part in one line each. Then the ties you looked behind and what you found.
 ## Positions
 Roll-forward breaks and mark differences, by position, with the cause.
 ## Cash
@@ -254,19 +264,16 @@ For each break:
 - Establish the cause from what is on file: a statement line that did not load or landed on the wrong chart line (compare get_nav_report's mapping), a subtotal in the report that does not add up, a comparative that was restated, currency translation on non-dollar positions, a restructuring or write-off. Say plainly when you cannot establish it.
 - A check with a figure missing is a gap in what is on file, not a break. Name what supplies it.
 
-The summary also goes through the NAV pack part by part (pack: the NAV bridge, trial balance, financial statements and notes, investors' capital accounts, management fee, carry and waterfall, valuation support, calls and distributions, commitments and unfunded, FX). A pack check that breaks is a break like any other; its component says which part. Use the part's figures from get_nav_reconciliation (pack): the bridge steps, each investor's roll and fee, the waterfall tiers, the positions without valuation support, the rates applied against the market. For each part that is Not on file, say who supplies it and whether the fund requires it (a required part blocks certification). Ask the administrator for missing parts in one QUERY on the item it affects, or in the notes when no item does.
+${PACK_RULE}
 
-For each open review item, propose one record_rec_decision:
-- ACCEPT when the figure in the statements is right or the difference is immaterial and explained. Say why in the note.
-- QUERY when the administrator, or the filer, has to explain or correct it. The note is the question, worded so it can be sent as it is: the line, both figures, the difference, and what you need back.
-- ADJUST only when our figure is right and you can show it from what is on file.
-Leave a decision a person has already made alone unless the figures have changed since. Do not propose anything on a certified period. Never sign off or certify.
+The administrator here may be the filer of the report. ${DECIDE_RULE}
+Propose one record_rec_decision for each open review item. Leave a decision a person has already made alone unless the figures have changed since. Do not propose anything on a certified period. Never sign off or certify.
 
 Show the reviewer the NAV reconciliation (show_reviewer, rec.nav) with focus on the items you decided, and say what they should check.
 
 Then propose one save_reconciliation_notes change, with dependsOn naming every other change you proposed, so it is applied after them and replaces the summary the run kept. Markdown, in this order:
 ## Outcome
-Two or three sentences: does the NAV tie, how many breaks and open items, and what stands between here and certification, as it will stand once your proposed changes are applied.
+Two or three sentences: does the NAV tie, how many breaks and open items, and what stands between here and certification, as it will stand once your proposed changes are applied. Then name each criterion of done that will still not be met, and what a person has to confirm.
 ## What was received
 The report, its period end, the date it compares with, and what loaded: the statements, the positions, and the report's own checks.
 ## Breaks
@@ -978,6 +985,8 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
           title: 'Approve data fixes and rule suggestions',
           instructions: 'Approve the fixes you agree with and answer any question on a value. A rule suggestion you approve is filed for a tenant admin; it does not change the rule yet.',
           skipWhenEmpty: true,
+          // The person who asks for a review decides it, on the data quality screen.
+          separateReviewer: false,
         },
       },
       { id: 'apply', type: 'apply', label: 'Apply approved changes', position: { x: 1020, y: 100 }, config: { review: 'review' } },
@@ -1119,6 +1128,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           label: 'Reconcile and write notes',
           position: { x: 2140, y: 0 },
           config: {
+            agent: RECONCILER_AGENT_CODE,
             instructions: REC_INSTRUCTIONS,
             tools: REC_READ_TOOLS,
             proposable: ['record_rec_decision', 'approve_cash_match', 'post_cash_adjustment', 'save_reconciliation_notes'],
@@ -1135,8 +1145,10 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           config: {
             source: 'reconcile',
             title: 'Approve the reconciliation decisions',
-            instructions: 'Approve the decisions, cash pairs, and adjustments you agree with, and edit a note or a query before it is kept. Read each fund\'s notes last: they describe the reconciliation as it will stand if everything for that fund is approved, so edit them if you reject something. Sign-off and certification stay on the reconciliation page.',
+            instructions: 'Approve the decisions, cash pairs, and adjustments you agree with, and edit a note or a query before it is kept. Look hardest at anything marked for a closer look, and at any acceptance at or above the fund\'s materiality. Read each fund\'s notes last: they describe the reconciliation as it will stand if everything for that fund is approved and say what is not yet done, so edit them if you reject something. Sign-off and certification stay on the reconciliation page.',
             skipWhenEmpty: true,
+            // Decisions that reach investors are always approved by a person.
+            allowAutonomy: false,
           },
         },
         { id: 'record', type: 'apply', label: 'Record the outcome', position: { x: 2620, y: -60 }, config: { review: 'reviewRec' } },
@@ -1254,6 +1266,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           label: 'Explain the breaks',
           position: { x: 2200, y: 60 },
           config: {
+            agent: RECONCILER_AGENT_CODE,
             instructions: NAV_BREAKS_INSTRUCTIONS,
             tools: ['get_nav_breaks', 'get_nav_reconciliation', 'get_position_reconciliation', 'get_nav_report', 'get_position_file_text', 'search_documents', 'get_document_section', 'get_entity', 'get_field_lineage', 'get_temporal_history', 'query_data', 'get_model_map'],
             proposable: ['record_rec_decision', 'save_reconciliation_notes'],
@@ -1270,8 +1283,10 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           config: {
             source: 'explain',
             title: 'Decide the NAV breaks and open items',
-            instructions: 'Each change decides one item: accept the figure, query the administrator, or adjust. Approve what you agree with and edit a query before it is kept. The notes describe the reconciliation as it will stand if everything is approved. Sign-off and certification stay on the reconciliation page.',
+            instructions: 'Each change decides one item: accept the figure, query the administrator, or adjust. Approve what you agree with and edit a query before it is kept. Look hardest at anything marked for a closer look, and at any acceptance at or above the fund\'s materiality. The notes describe the reconciliation as it will stand if everything is approved, and say what is not yet done. Sign-off and certification stay on the reconciliation page.',
             skipWhenEmpty: true,
+            // Decisions that reach investors are always approved by a person.
+            allowAutonomy: false,
           },
         },
         { id: 'record', type: 'apply', label: 'Record the decisions', position: { x: 2640, y: 0 }, config: { review: 'reviewRec' } },

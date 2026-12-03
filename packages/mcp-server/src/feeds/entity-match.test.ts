@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EntityMatchIndex, codeUnavailableMessage, identifierCatalog, type MatchEntity } from './entity-match';
+import { EntityMatchIndex, codeUnavailableMessage, identifierCatalog, identifierFields, identifierParents, missingKeyParts, parentPart, type MatchEntity } from './entity-match';
 
 const catalog = identifierCatalog([
   ['LEI'],
@@ -322,5 +322,63 @@ describe('entity match keeps each client to its own records', () => {
     expect(index.resolve({ code: 'TAKEN', name: 'Something else', attributes: new Map() })).toEqual({ kind: 'rejected', message: codeUnavailableMessage('TAKEN') });
     // The row matches a record of this client by name, so no new record takes the code.
     expect(index.resolve({ code: 'TAKEN', name: 'Own Name', attributes: new Map() })).toMatchObject({ kind: 'match', entity: { id: 'A1' } });
+  });
+});
+
+describe('a key with a parent: the statement period', () => {
+  const key = ['STATEMENT_END', 'STATEMENT_PERIOD_TYPE', 'STATEMENT_BASIS', parentPart('ISSUER')];
+  const statements = identifierCatalog([key], [key]);
+  const term = (value: string) => [{ value, validFrom: '2020-01-01', validTo: '9999-12-31' }];
+  const stored = (id: string, code: string, issuer: string, end: string, type: string, basis: string): MatchEntity => ({
+    id, code, name: code, domainCode: 'STATEMENT_PERIOD', clientId: 'client-1', active: true, provisional: false,
+    identifiers: new Map(),
+    identifierTerms: new Map([
+      ['STATEMENT_END', term(end)], ['STATEMENT_PERIOD_TYPE', term(type)], ['STATEMENT_BASIS', term(basis)], [parentPart('ISSUER'), term(issuer)],
+    ]),
+  });
+  const row = (code: string, issuer: string, end: string, type: string, basis: string, name = code) => ({
+    code, name,
+    attributes: new Map([['STATEMENT_END', end], ['STATEMENT_PERIOD_TYPE', type], ['STATEMENT_BASIS', basis]]),
+    parents: new Map([['ISSUER', issuer]]),
+  });
+  const index = () => {
+    const built = new EntityMatchIndex(statements, 'STATEMENT_PERIOD', 'client-1');
+    built.add(stored('q3', 'BW-STMT-202609', 'BRIGHTWATER', '2026-09-30', 'QUARTER', 'ACTUAL'));
+    built.add(stored('q3-fc', 'BW-STMT-202609-FORECAST', 'BRIGHTWATER', '2026-09-30', 'QUARTER', 'FORECAST'));
+    built.add(stored('cq3', 'CM-STMT-202609', 'CORMORANT', '2026-09-30', 'QUARTER', 'ACTUAL'));
+    return built;
+  };
+
+  it('keeps the parent out of the fields and names it as a parent', () => {
+    expect(identifierFields(statements)).toEqual(['STATEMENT_END', 'STATEMENT_PERIOD_TYPE', 'STATEMENT_BASIS']);
+    expect(identifierParents(statements)).toEqual(['ISSUER']);
+    // A parent alone identifies nothing.
+    expect(identifierCatalog([[parentPart('ISSUER')]]).singles).toEqual([]);
+  });
+
+  it('loads a quarter onto the statement with the same issuer, end, type and basis, whatever code the file gives', () => {
+    expect(index().resolve(row('NEW-CODE', 'BRIGHTWATER', '2026-09-30', 'QUARTER', 'ACTUAL'), '2026-09-30')).toMatchObject({ kind: 'match', via: 'identifier', entity: { id: 'q3' } });
+    expect(index().resolve(row('NEW-CODE', 'BRIGHTWATER', '2026-09-30', 'QUARTER', 'FORECAST'), '2026-09-30')).toMatchObject({ kind: 'match', entity: { id: 'q3-fc' } });
+    expect(index().resolve(row('NEW-CODE', 'CORMORANT', '2026-09-30', 'QUARTER', 'ACTUAL'), '2026-09-30')).toMatchObject({ kind: 'match', entity: { id: 'cq3' } });
+  });
+
+  it('makes a new statement when any part differs, even when the name is the same', () => {
+    // The same quarter end, as twelve months: a statement of its own, though its name matches the quarter's.
+    expect(index().resolve(row('BW-LTM', 'BRIGHTWATER', '2026-09-30', 'LTM', 'ACTUAL', 'BW-STMT-202609'), '2026-09-30')).toEqual({ kind: 'none' });
+    expect(index().resolve(row('BW-Q4', 'BRIGHTWATER', '2026-12-31', 'QUARTER', 'ACTUAL'), '2026-12-31')).toEqual({ kind: 'none' });
+  });
+
+  it('matches a statement made earlier in the same load by its key', () => {
+    const built = index();
+    built.add({ id: 'pending:A', code: 'A', name: 'A', domainCode: 'STATEMENT_PERIOD', clientId: 'client-1', active: true, provisional: true,
+      identifiers: new Map([['STATEMENT_END', ['2027-03-31']], ['STATEMENT_PERIOD_TYPE', ['QUARTER']], ['STATEMENT_BASIS', ['ACTUAL']], [parentPart('ISSUER'), ['BRIGHTWATER']]]) });
+    expect(built.resolve(row('B', 'BRIGHTWATER', '2027-03-31', 'QUARTER', 'ACTUAL'), '2027-03-31')).toMatchObject({ kind: 'match', entity: { id: 'pending:A' } });
+  });
+
+  it('says which parts of a required key a row leaves blank', () => {
+    expect(missingKeyParts(statements, row('X', 'BRIGHTWATER', '2026-09-30', 'QUARTER', 'ACTUAL'))).toEqual([]);
+    expect(missingKeyParts(statements, { code: 'X', name: 'X', attributes: new Map([['STATEMENT_END', '2026-09-30']]) }))
+      .toEqual(['STATEMENT_PERIOD_TYPE', 'STATEMENT_BASIS', parentPart('ISSUER')]);
+    expect(missingKeyParts(catalog, { code: 'X', name: 'X', attributes: new Map() })).toEqual([]);
   });
 });
