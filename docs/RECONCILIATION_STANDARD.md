@@ -9,6 +9,7 @@ The standard lives in three places, and each says only its part:
 | This page | `docs/RECONCILIATION_STANDARD.md` | The standard in full, with the reasons |
 | The definition of done and materiality | `packages/graphql/src/lib/rec-standard.ts` | Worked out from the reconciliation the pages draw. `get_nav_reconciliation` returns it as `standard`, so the agent reads the same answer a test checks |
 | How the agent judges | The Reconciler's charter, `supabase/seed/reconciler_charter.sql` | The rules below, written to the agent. Both reconciliation templates run their reconciling step as the Reconciler |
+| How well the agent holds to it | `packages/graphql/src/lib/rec-eval-*.ts` | Packs with planted errors, what each should raise, and the scorer. See [Measuring the agent](#measuring-the-agent) |
 
 The templates (`packages/graphql/src/lib/workflow-templates.ts`) say what to do in what order. They do not repeat the standard.
 
@@ -155,6 +156,42 @@ The agent is one control among several. The others are the platform's, not the a
 - Only a person signs off and certifies, on the reconciliation page. Certification fixes what was certified ([CERTIFICATION.md](CERTIFICATION.md)).
 - What reviewers corrected in the last 180 days is told to the Reconciler before each run ([WORKFLOWS.md](WORKFLOWS.md#what-reviewers-corrected-told-to-the-agent)). A correction that should always hold is added to the charter.
 
+## Measuring the agent
+
+Twenty-two Halyard Q3 2026 closes, built from the same model as the sample packs in [`docs/samples/nav-packs`](samples/nav-packs/README.md): one per pattern in the two tables above, with that one error planted, and one with nothing planted. Each is the input the reconciliation reads, not a PDF: the statement lines, the schedule, the NAV pack, the capital accounts, the cash, and the pages, history, lineage and mapping the agent reads.
+
+| Part | Where |
+|---|---|
+| The clean close and the model it is worked from | `rec-eval-halyard.ts`. NAV $343,825,000. The only open item is carry, which the GP's capital account confirms |
+| The packs, each with its expected outcome as data | `rec-eval-packs.ts` |
+| The scorer | `rec-eval-score.ts` |
+| Its tests | `rec-eval.test.ts` |
+| A command to list the packs, print what the agent reads, and score runs | `docs/samples/nav-packs/score-reconciler-run.mts` |
+
+Each pack records:
+
+- **What code flags.** The checks, review items and criteria of done that `buildReview` and `closeStandard` flag without the agent. Thirteen packs are flagged by code. In eight (errors that cancel, a comparison with itself, a difference that comes back, a move that is not reasonable, a match on amount alone, stale marks, investors, terms) code flags nothing, and only judgement catches the error. A test holds every pack to its expectation, so a change to the checks that stops flagging a planted error fails.
+- **What the agent must raise.** A break, query or line in the notes, found by the words in one sentence of what the agent wrote. Where the decision is the finding, the decision too: FX at the wrong rate is queried or adjusted, never accepted.
+- **What is wrong.** Accepting a position difference that comes from our own load, accepting the FX difference, approving the pair that agrees on amount alone, adjusting cash to clear a break from the wrong statement. Adjusting carry is wrong in every pack.
+- **An exemplar run** that meets this standard.
+
+The deterministic layer runs first. What code flags, the agent gets no credit for finding: it is scored on naming the cause and deciding rightly. Then the run is scored: the changes it sent to `propose_changes` (or the stored proposal) and its summary. Per pack it reports:
+
+- each finding caught, partial (raised but decided wrongly, or decided rightly with no cause given) or missed;
+- wrong decisions;
+- false alarms: a sentence that raises another pattern and does not deny it, a query or adjustment on an item nothing calls for, a cash adjustment, or a query on carry;
+- the rules every change is held to: notes saved and depending on every other change, ADJUST and accepted differences marked for a closer look, a note on every query, no HIGH on a manual or variance pair.
+
+The clean pack passes only if nothing is raised. Reading words is a first pass. A person's rulings in the run file overturn it, finding by finding.
+
+```
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts --list
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts --scenario offsetting
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts runs.json
+```
+
+The tests check that every exemplar is a full catch and raises nothing else, that each exemplar raises a false alarm or a wrong decision on every unrelated pack, and that an empty run misses every plant.
+
 ## Settings
 
 | Setting | On | Blank is |
@@ -165,5 +202,5 @@ A client that wants a stricter or looser charter copies the Reconciler under Adm
 
 ## Not yet built
 
-- **Measuring the agent.** A set of packs with planted errors (each pattern in the two tables above, and none) to measure how many errors the agent catches and how many false alarms it raises. The made-up packs in `docs/samples/nav-packs` are the starting point.
+- **Running the measure live.** The packs are scored from a run file. Running the Reconciler on each pack and saving its proposal is still done by hand: no harness serves the agent's read tools from a pack yet.
 - **The certification gate.** The page still lets a person certify with a required input missing or cash not tied. Holding the gate to the standard is a separate change to the page.

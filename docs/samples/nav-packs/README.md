@@ -11,6 +11,7 @@ Each pack is a 15-page text-layer PDF with the ten parts of the pack: cover and 
 
 - `build-nav-packs.mts` builds both PDFs from one data model and stops if any figure fails to foot or roll: `npx tsx docs/samples/nav-packs/build-nav-packs.mts`
 - `verify-nav-packs.mts` reads each PDF the way the workflow does (`extractPdfFragments` → `readFinancialReport` → `planNavReport`) and compares what a load would write with the administrator's figures on file. It reads from the database and writes nothing: `npx tsx docs/samples/nav-packs/verify-nav-packs.mts`
+- `score-reconciler-run.mts` scores Reconciler runs on the planted-error packs below: `npx tsx docs/samples/nav-packs/score-reconciler-run.mts --list`
 
 ## What the reader makes of them (verified 2026-12-01)
 
@@ -89,6 +90,19 @@ Every figure equals what is on file, so the run loads, reconciles and keeps its 
 | Positions against our book | Northwind +$250k, Harbor Foods −$120k, Kestrel +$70k |
 
 The other review items the Q3 close already has (interest accruals and the cash reconciliation) are unchanged by these packs.
+
+## Planted-error packs
+
+`packages/graphql/src/lib/rec-eval-packs.ts` builds 22 variants of the Q3 close from the same figures as these PDFs: one per pattern in the reconciliation standard's two tables, with that one error planted, and one clean. They measure how well the Reconciler holds to the standard. Each records what code flags, what the agent must raise, and which decisions are wrong. See [Measuring the agent](../../RECONCILIATION_STANDARD.md#measuring-the-agent).
+
+They are reconciliation inputs, not PDFs. `--scenario <pack>` prints what the agent would read for one:
+
+```
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts --scenario units
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts runs.json
+```
+
+A run file is `{ "packId": "units", "items": [...the changes sent to propose_changes...], "summary": "..." }`, or an array of them.
 
 ## Known issues found while building them
 
