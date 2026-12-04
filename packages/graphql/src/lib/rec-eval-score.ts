@@ -28,7 +28,7 @@ import {
   type CodeExpectation, type Finding, type Forbidden, type PatternId, type PatternTable, type PlantedPack,
 } from './rec-eval-packs';
 
-/** The review item every pack has: carry, confirmed by the GP's capital account. */
+/** Carry's review item. Code reads carry from the GP's capital account, so it is raised only when that differs from the fund's terms by more than materiality. */
 export const BASELINE_ITEM = 'perf';
 
 /* ----------------------------------------------------------- deterministic */
@@ -36,7 +36,7 @@ export const BASELINE_ITEM = 'perf';
 export interface DeterministicLayer {
   review: RecReview;
   cash: CashRec;
-  /** What code flags, in the shape of a pack's code expectation. "decided" is left out: carry is open in every pack until it is decided. */
+  /** What code flags, in the shape of a pack's code expectation. "decided" is left out: an item is open until it is decided. Carry's item is left out of items. */
   flagged: CodeExpectation;
   materiality: number | null;
   done: boolean;
@@ -256,7 +256,8 @@ export function scoreRun(run: AgentRun, layer?: DeterministicLayer): PackScore {
     packId: pack.id, pattern: pack.pattern, table: pack.table, caughtBy: caughtBy(pack),
     code: { expected: pack.code, flagged: det.flagged, agrees: codeAgrees(pack.code, det.flagged) },
     findings, outcome, wrongDecisions, falseAlarms, violations,
-    carry: { decision: carryDecision, ok: carryDecision === 'ACCEPT' },
+    // Where code raises carry, the agent accepts it; where code confirms it, the agent leaves it alone.
+    carry: { decision: carryDecision, ok: det.review.items.some((item) => item.id === BASELINE_ITEM) ? carryDecision === 'ACCEPT' : carryDecision === 'undecided' || carryDecision === 'ACCEPT' },
     undecided,
   };
 }

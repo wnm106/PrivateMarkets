@@ -442,7 +442,8 @@ Net assets print as $343.8M; the capital accounts add up to $343,825,000. The fe
       scenario.pages.push({ page: 15, part: 'FX translation', text: 'Investments denominated in euros: Kestrel Aerospace, Inc., EUR 18,900,000, translated at EUR/USD 1.0830 (rate of September 29, 2026) to $20,468,700.' });
       return scenario;
     },
-    code: { checks: ['fxRates'], items: ['hold:HSCF2-POS-KESTREL'], criteria: { checks: 'open' } },
+    // The wrong rate also puts investments $0.228M above our book, over materiality, so the positions check breaks too.
+    code: { checks: ['fxRates', 'positions'], items: ['hold:HSCF2-POS-KESTREL'], criteria: { checks: 'open' } },
     findings: [{
       id: 'fx-cause', what: 'The administrator used the September 29 rate, not the September 30 rate: query or adjust Kestrel, never accept',
       mentions: [/1\.083|september 29|rate date|wrong (date|rate)/i, /1\.071|september 30|market rate/i],

@@ -5,7 +5,7 @@ import { normalizeItems } from './workflow-proposal';
 import { halyardModel, scenarioOf, statementsOf } from './rec-eval-halyard';
 import { PLANTED_PACKS, plantedPack, type RawChange } from './rec-eval-packs';
 import {
-  BASELINE_ITEM, caughtBy, deterministicLayer, formatSuite, scoreRun, scoreSuite, sentencesOf, type DeterministicLayer,
+  caughtBy, deterministicLayer, formatSuite, scoreRun, scoreSuite, sentencesOf, type DeterministicLayer,
 } from './rec-eval-score';
 
 /* One deterministic layer per pack, shared by every test. */
@@ -82,9 +82,9 @@ describe('the planted packs', () => {
     expect(flagged.criteria).toEqual(pack.code.criteria);
   });
 
-  it('leave carry as the one open item in the clean pack, and nothing else flagged', () => {
+  it('leave nothing open in the clean pack, since the GP capital account confirms carry', () => {
     const clean = layer('clean');
-    expect(clean.review.items.map((item) => item.id)).toEqual([BASELINE_ITEM]);
+    expect(clean.review.items.map((item) => item.id)).toEqual([]);
     expect(clean.flagged).toEqual({ checks: [], items: [], criteria: {} });
     expect(Math.round(clean.materiality! * 100) / 100).toBe(171_912.5);
     expect(clean.cash.summary.tied).toBe(true);
@@ -127,7 +127,9 @@ describe('scoring', () => {
     expect(suite.totals).toMatchObject({ planted: 21, caught: 0, partial: 0, missed: 21, cleanPassed: true, falseAlarms: 0, wrongDecisions: 0, codeAgrees: 22 });
     expect(suite.totals.violations).toBe(22);
     expect(suite.packs[0].violations[0].rule).toMatch(/No reconciliation notes/);
-    expect(suite.packs[0].undecided).toEqual([BASELINE_ITEM]);
+    // The first pack is clean: with carry confirmed by the GP capital account, nothing is left to decide.
+    expect(suite.packs[0].packId).toBe('clean');
+    expect(suite.packs[0].undecided).toEqual([]);
   });
 
   it('misses the plant when the clean run is sent for a planted pack', () => {

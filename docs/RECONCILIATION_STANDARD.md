@@ -164,7 +164,7 @@ Twenty-two Halyard Q3 2026 closes, built from the same model as the sample packs
 
 | Part | Where |
 |---|---|
-| The clean close and the model it is worked from | `rec-eval-halyard.ts`. NAV $343,825,000. The only open item is carry, which the GP's capital account confirms |
+| The clean close and the model it is worked from | `rec-eval-halyard.ts`. NAV $343,825,000. Nothing is open: code reads carry from the GP's capital account, which agrees with the fund's terms |
 | The packs, each with its expected outcome as data | `rec-eval-packs.ts` |
 | The scorer | `rec-eval-score.ts` |
 | Its tests | `rec-eval.test.ts` |
