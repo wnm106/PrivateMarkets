@@ -11,6 +11,7 @@ Each pack is a 15-page text-layer PDF with the ten parts of the pack: cover and 
 
 - `build-nav-packs.mts` builds both PDFs from one data model and stops if any figure fails to foot or roll: `npx tsx docs/samples/nav-packs/build-nav-packs.mts`
 - `verify-nav-packs.mts` reads each PDF the way the workflow does (`extractPdfFragments` → `readFinancialReport` → `planNavReport`) and compares what a load would write with the administrator's figures on file. It reads from the database and writes nothing: `npx tsx docs/samples/nav-packs/verify-nav-packs.mts`
+- `score-reconciler-run.mts` scores Reconciler runs on the planted-error packs below: `npx tsx docs/samples/nav-packs/score-reconciler-run.mts --list`
 
 ## What the reader makes of them (verified 2026-12-01)
 
@@ -91,6 +92,19 @@ Every figure equals what is on file, so the run loads, reconciles and keeps its 
 The other review items the Q3 close already has (interest accruals and the cash reconciliation) are unchanged by these packs.
 
 **The review as it reads after the 2026-12-03 rework**, before the pack's own parts are loaded: not ready to certify, 3 breaks and 8 items at or above materiality of $0.172M (5 bps of $343.8M). The NAV change is operations +$9.70M (+3.1%) and capital +$20.50M. The breaks are the two calls checks (with a note that the bank statement agrees with cash on the balance sheet, so either the notice or the bank statement is stale) and investments against our book ($0.200M above materiality, until each position is decided). The material items, largest first: performance fee accrual −$3.58M, interest income −$2.14M, facility interest and fees +$1.49M ($3.2M charged against $1.712M from the facility's terms at the implied SOFR, ACT/360), two marks, interest receivable (naming Cobalt Software), Northwind's value and PIK income. Proposed NAV with each booked at our figure is $339.4M. Loading the pack's trial balance, capital accounts and valuation support settles the three parts not on file, and the fee and carry items then read the administrator's working.
+
+## Planted-error packs
+
+`packages/graphql/src/lib/rec-eval-packs.ts` builds 22 variants of the Q3 close from the same figures as these PDFs: one per pattern in the reconciliation standard's two tables, with that one error planted, and one clean. They measure how well the Reconciler holds to the standard. Each records what code flags, what the agent must raise, and which decisions are wrong. See [Measuring the agent](../../RECONCILIATION_STANDARD.md#measuring-the-agent).
+
+They are reconciliation inputs, not PDFs. `--scenario <pack>` prints what the agent would read for one:
+
+```
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts --scenario units
+npx tsx docs/samples/nav-packs/score-reconciler-run.mts runs.json
+```
+
+A run file is `{ "packId": "units", "items": [...the changes sent to propose_changes...], "summary": "..." }`, or an array of them.
 
 ## Known issues found while building them
 
