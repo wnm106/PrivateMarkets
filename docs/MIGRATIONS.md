@@ -32,6 +32,10 @@ What was done:
 
 To mark one as applied without running it: `npx supabase migration repair --status applied <version>`.
 
+`20261206200000_nav_pack_reading`: the nine NAV statement attributes the pack reader writes (docs/NAV_PACK.md). Applied to the hosted project and recorded in `schema_migrations` on 2026-12-03.
+
+`20261210100000_rec_suggestions`: the REC_DECISION value EXPLAIN and the five suggestion attributes on a decision record (docs/NAV_REPORTS.md, "Clearing breaks"). Metadata only. Applied to the hosted project with the seed `supabase/seed/reconciler_charter.sql` (which adds `suggest_rec_decision` to the Reconciler's tools) over pg in one transaction, after a rolled-back dry run, and recorded in `schema_migrations` on 2026-12-03. Its version is earlier than `20261210120000`, which was already applied, so `db push` would have skipped it.
+
 ## Applying a new migration
 
 1. Dry-run it in a transaction that rolls back: `begin;` + the file + `rollback;`, run with `npx supabase db query --linked -f <file>`.
@@ -40,7 +44,63 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 **Not applied:** `20261202120000_fund_income_tolerance` adds the fund setting `FUND_INCOME_TOLERANCE_PCT` (metadata only). Without it the income check runs with its 5% default; only setting a fund's own tolerance needs it.
 
-**Not applied:** `20261203140000_fund_rec_materiality` adds the fund setting `FUND_REC_MATERIALITY_BPS` (metadata only), and `supabase/seed/reconciler_charter.sql` rewrites the shared Reconciler to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Without the migration the standard uses its 5 basis point default. Apply the seed before a client publishes a reconciliation template that names the Reconciler: until then the agent's old tool list narrows the step, and its old charter is the one the agent reads.
+**Applied on 2026-12-04:** `20261212100000_accounting_bond_coupons` (docs/INVESTMENT_ACCOUNTING.md, "Bond coupon schedules and accrued interest"): security attributes Dated Date, First Coupon Date, Penultimate Coupon Date and End-of-Month Coupons; cash flow attributes Settle Date, Face Amount and Accrued Interest; event effects `INTEREST_BOUGHT` and `INTEREST_SOLD`; `event_types.accrued_interest`, returned by `setup_for`; `accounting_run_inputs` returns each event's `settleGiven` and `accruedInterest`. Seed: `supabase/seed/accounting_standard.sql` (the two event types, `accrued_interest` on Purchase and Sale, their posting rules and the cash flow types Accrued interest bought and sold). Run the seed after the migration. Applied with the seed over pg in one transaction and recorded in `schema_migrations`; the accounting db tests passed rolled back first, and Halyard re-ran on Cash and GAAP with every account total, entry, lot and flag unchanged.
+
+**Applied on 2026-12-03:** `20261211100000_accounting_position_ledger` (docs/INVESTMENT_ACCOUNTING.md, "Book tabs on a position and a facility"): `accounting_activity` returns `broughtForward` and `accrualDays`. Function only, no seed. The accounting db tests, with it loaded, passed on hosted inside a rolled-back transaction, and `npm run perf -- --pending` passed (`accounting_activity` reads 222 buffers, up from 76, for the brought-forward balances). It was applied over pg in one transaction and recorded in `schema_migrations`.
+
+**Applied on 2026-12-03:** `20261210110000_accounting_adjustments_methods` (docs/INVESTMENT_ACCOUNTING.md, "Rate adjustments, true-ups and principal methods"): the ADJUSTMENT contract kind, the ADJUSTMENT_REASON, ADJUSTMENT_APPLIES_TO, ADJUSTMENT_PAYS, PRINCIPAL_METHOD and PREPAYMENT_APPLICATION lists and six contract attributes, `accounting.accrual_segments` pay_date / payment_end / adjustment, `accounting.runs` true_ups and restated, `accounting.policies.security_id`, `accounting_write_run` writing them, `accounting_activity` returning `trueUps`, the read `accounting_restated`, and `accounting_set_policy` taking `p_security_id` and AMORTIZATION_RECAST. No seed. Its db test (`scripts/db-tests/accounting-adjustments.ts`) and the other accounting db tests, with it loaded, passed on hosted inside a rolled-back transaction, and `npm run perf -- --pending` passed. It was first numbered 20261210100000, which another branch's `20261210100000_rec_suggestions` already holds on hosted, so it was renumbered; it was applied over pg in one transaction and recorded in `schema_migrations` as 20261210110000. The worker was restarted and Halyard re-run on both bases with every account total and flag unchanged.
+
+**Applied on 2026-12-03:** `20261209100000_accounting_borrowings` (docs/INVESTMENT_ACCOUNTING.md, "Borrowings, reset periods and first-out / last-out"): the BORROWING effect and AMOUNT amount key, `accounting.borrowing_segments`, `accounting.runs.sweeps`, the pay-day and first-out / last-out attributes, the AAL_PIECE list, the FACILITY_CONTRACT relationship, `accounting_write_run` writing borrowings and the sweep, and the read `accounting_borrowings`. Apply it with the seed `supabase/seed/accounting_standard.sql`, which adds the borrowing event types, roles, accounts 2200, 2210, 5100 and 5110, their map rows and rules. Its db test (`scripts/db-tests/accounting-borrowings.ts`) passed on hosted inside a rolled-back transaction, and `npm run perf -- --pending` passed. It was applied with the seed over pg in one transaction and recorded in `schema_migrations`.
+
+## Applied on 2026-12-03: 20261208100000_accounting_currency_fees and supabase/seed/accounting_standard.sql
+
+Its db test (`scripts/db-tests/accounting-currency.ts`) passed on hosted inside a rolled-back transaction first, and `npm run perf -- --pending` showed no change to the accounting reads. The migration and the seed were then applied in the same way as the commitments migration below: one transaction over `DATABASE_URL`, a 20s `lock_timeout`, and the `schema_migrations` row. The migration adds:
+
+- the UPFRONT_FEE and EXIT_FEE effects, and the FEE face move cause;
+- each journal line's `currency` and `local_amount`, each lot's `currency` and `redemption`, each relief's `fx_gain`, and each amortization segment's `redemption`, written by `accounting_write_run` and returned by `accounting_activity` and `accounting_transactions`;
+- the interest contract attribute CONTRACT_EXIT_FEE_RATE, in a new Fees section;
+- NO_FX_RATE in the flags that stop `accounting_lock_day`.
+
+The seed added these shared rows:
+
+- the up-front fee and exit fee event types;
+- accounts 2150 Deferred fee income, 4510 Realized foreign exchange gain (loss) and 4610 Net change in unrealized foreign exchange gain (loss), with their roles and map rows;
+- the posting rules for both fees;
+- the UPFRONT_FEE and EXIT_FEE CASHFLOW_TYPE values.
+
+Halyard Senior Credit Fund II was re-run on Cash and GAAP afterwards on a restarted worker. Every account total, the entry counts (36 and 408), the flags, the lots and the reliefs are the same as before. See [INVESTMENT_ACCOUNTING.md](INVESTMENT_ACCOUNTING.md), "Currencies and fees".
+
+## Applied on 2026-12-03: 20261207100000_accounting_commitments and supabase/seed/accounting_standard.sql
+
+Its db test (`scripts/db-tests/accounting-commitments.ts`) passed on hosted inside a rolled-back transaction first. The migration and the seed were then applied in the same way as the ledger migration below: one transaction over `DATABASE_URL`, a 20s `lock_timeout`, and the `schema_migrations` row. The migration adds:
+
+- the COMMITMENT_INCREASE and COMMITMENT_DECREASE effects;
+- `accounting.commitment_segments`, written by `accounting_write_run`;
+- the `commitments` array that `accounting_activity` returns.
+
+The seed added these shared rows:
+
+- the commitment fee, loan-funded interest, commitment increase and decrease, and commitment fee accrual event types;
+- accounts 1120 Fee receivable and 4110 Commitment fee income;
+- their posting rules;
+- four CASHFLOW_TYPE values.
+
+Halyard Senior Credit Fund II was re-run on Cash and GAAP afterwards. See [INVESTMENT_ACCOUNTING.md](INVESTMENT_ACCOUNTING.md), "Commitments, unfunded fees and loan-funded interest".
+
+## Applied on 2026-12-03: 20261206100000_accounting_ledger and supabase/seed/accounting_standard.sql
+
+Its db test (`scripts/db-tests/accounting-ledger.ts`) passed on hosted inside a rolled-back transaction first. The migration and the seed were then applied over a direct connection (`DATABASE_URL`) in one transaction with a 20s `lock_timeout`, together with the migration's `supabase_migrations.schema_migrations` row. The migration adds:
+
+- amortization segments;
+- account headings (`is_header`);
+- `accounting_transactions` and `accounting_setup`;
+- the `accounting_set_policy` that stamps settings with `clock_timestamp()`.
+
+The seed re-ran the shared chart (11 headings) and the amortization rules. Halyard Senior Credit Fund II was re-run on Cash and GAAP afterwards, and both succeeded. See [INVESTMENT_ACCOUNTING.md](INVESTMENT_ACCOUNTING.md), "The ledger views".
+
+## Applied on 2026-12-03: 20261203140000_fund_rec_materiality and supabase/seed/reconciler_charter.sql
+
+Both were dry-run together in one transaction that rolled back, then applied in two transactions with a 3s `lock_timeout`: the migration first, recorded with `migration repair`, then the seed. The migration adds the fund setting `FUND_REC_MATERIALITY_BPS` (metadata only, on the one fund template); no fund sets it yet, so every fund uses the 5 basis point default. The seed rewrote the shared Reconciler to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)): a 4,437-character charter and 24 tools. No client had its own copy of the Reconciler, so every client's reconciliation runs read it. Published workflows keep their version: a client gets the Reconciler on its reconciliation steps when it publishes the templates again.
 
 ## Applied on 2026-12-02: 20261203100000_operations_hub and supabase/seed/operations_hub.sql
 
@@ -365,3 +425,7 @@ A statement period is known by its issuer, period end, period type and basis (`S
 Both were run on hosted over a direct connection after a rolled-back dry run, and recorded with `supabase migration repair`. `supabase/seed/statement_period_keys.sql` ran in the same transaction as the first: 156 statements given Quarter, 108 reported ones given Actual, the 48 forecasts kept as Forecast, every statement with an issuer and no two with the same key. `npm run perf -- --pending` passed; it did not measure these two, which take locks, and they change no function.
 
 A dry-run load of Cormorant Supply's stored workbook (`out/cormorant/source/check-key-load.ts`) matched all 13 statements on file. A row with the right key under a made-up code matched by key; "Forecast" and "6/30/2027" matched FORECAST and 2027-06-30; an LTM at the same quarter end was new; a new quarter with no basis was refused.
+
+## Applied on 2026-12-03: 20261210120000_view_scope_my_follows
+
+My Follows, the view scope every person has ([VIEW_SCOPES.md](VIEW_SCOPES.md#my-follows-the-scope-everyone-has)). It adds `view_scope_choices.system_scope`, `public.followed_entity_ids` and `public.entity_master_among`, and replaces `public.view_scope_for_caller(text)`. It was dry-run as Bill McMahon in a rolled-back transaction over a direct connection, measured with `npm run perf -- --apply ... --allow-locks --only` the three view scope cases, applied through the Management API (`db query --linked -f`), checked (the column and the three functions present), and recorded with `supabase migration repair`. The perf baseline for `view_scope_for_caller`, `view_scope_my_follows` and `view_scope_deal_list` was recorded afterwards.

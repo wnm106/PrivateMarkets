@@ -3,10 +3,11 @@ import { describe, it } from 'node:test';
 
 import type { OperationsBook, OpsTest } from '@tapestrai-surfaces/operations/src/lib/data';
 import {
-  borrowingBaseView, cashView, Ctx, dueToday, eligibilityView, facilityView, forecastView, fundingView, parseScope, paymentsView, weekStart,
+  borrowingBaseView, calendarView, cashView, commitmentsView, Ctx, dealFundingView, dueToday, eligibilityView, facilityView, forecastView, fundingView,
+  addDays, grainSpans, ladderSpans, ladderView, parseScope, paymentsView, weekStart,
 } from '@tapestrai-surfaces/operations/src/lib/view';
 import { transferCheck } from '@tapestrai-surfaces/operations/src/lib/transfers';
-import { buildTabs, FACILITY_TABS, HUB_TABS } from '@tapestrai-surfaces/operations/src/lib/publish';
+import { buildTabs, DUE_TAB, FACILITY_TABS, HUB_TABS } from '@tapestrai-surfaces/operations/src/lib/publish';
 
 const AS_OF = '2026-12-02'; // a Wednesday
 
@@ -22,7 +23,8 @@ function test(over: Partial<OpsTest>): OpsTest {
 function book(over: Partial<OperationsBook> = {}): OperationsBook {
   const fund = (id: string, name: string, parentId: string | null, buffer: number) => ({
     id, code: id.toUpperCase(), name, parentId, structure: null, strategy: null, nav: 300e6, recordedCash: null, cashBuffer: buffer,
-    commitments: null, liquidityMin: 1.25, unfundedBorrower: null, currency: 'USD',
+    commitments: null, liquidityMin: 1.25, unfundedBorrower: null, currency: 'USD', callNoticeDays: 10, lineNoticeDays: 3,
+    feeRatePct: null, feeBasis: null, feeStepDownDate: null, feeStepDownRatePct: null, feeStepDownBasis: null, expensePct: null, unfundedReservePct: null,
   });
   const account = (id: string, fundId: string, ledger: number, restricted: boolean, balanceDate: string | null, facilityId: string | null = null) => ({
     id, code: id, name: id, fundId, facilityId, bank: 'Bank', number: '1', label: id, currency: 'USD', purpose: restricted ? 'PRINCIPAL_COLLECTION' : 'OPERATING',
@@ -32,7 +34,7 @@ function book(over: Partial<OperationsBook> = {}): OperationsBook {
     id, code: id, name: id, fundId: 'spv', facilityId: 'fac', trancheId: null, securityId: null, issuerId: null, issuer: id, industry: null, country: 'US',
     loanType: 'SENIOR_SECURED', lien: 'FIRST_LIEN', strategy: null, currency: 'USD', par: assignedValue, price: 100, marketValue: assignedValue, cost: assignedValue,
     unfunded: 0, assignedValue, advanceRate: rate, ebitda: 30e6, seniorLeverage: 4, totalLeverage: 5, nonAccrual: false, revaluation: '', recurring: false,
-    covLite: false, fixedRate: false, revolver: false, delayedDraw: false, spreadBps: 550, maturity: '2031-01-01',
+    covLite: false, fixedRate: false, revolver: false, delayedDraw: false, spreadBps: 550, maturity: '2031-01-01', coupon: null,
   });
   return {
     asOfDate: AS_OF,
@@ -237,12 +239,186 @@ describe('operations hub: funding, payments and the forecast', () => {
   });
 });
 
+describe('operations hub: cash ladder, commitments and calendar', () => {
+  // The fixture's facility breaches its obligor limit; tests about fundings read it within its base.
+  const inBase = { tests: book().tests.filter((t) => t.test === 'BORROWING_BASE') };
+  const plan = (over: Partial<OperationsBook['fundings'][number]>): OperationsBook['fundings'][number] => ({
+    id: 'f3', name: 'f3', fundId: 'spv', dealId: 'd3', dealName: 'Deal Three', dealStage: 'CLOSING', closeDate: '2026-12-31', status: 'APPROVED',
+    cash: 0.5e6, line: 1e6, call: 2e6, callNotice: '', lineNotice: '', ...over,
+  });
+
+  it('lays out ten business days, then weeks to the end of the 13th week, then months to a year', () => {
+    const spans = ladderSpans(AS_OF);
+    assert.deepEqual(spans.slice(0, 10).map((s) => s.size), Array(10).fill('day'));
+    // Friday's bucket holds the weekend.
+    assert.deepEqual(spans[2], { start: '2026-12-04', end: '2026-12-06', size: 'day' });
+    assert.equal(spans[10].start, '2026-12-16');
+    assert.equal(spans.filter((s) => s.size === 'week').at(-1)!.end, '2027-02-28');
+    assert.equal(spans.at(-1)!.end, '2027-11-30');
+    for (let i = 1; i < spans.length; i += 1) assert.equal(spans[i].start > spans[i - 1].end, true);
+  });
+
+  it('lays the whole ladder out daily, weekly or monthly, each closing where the others do', () => {
+    const days = grainSpans(AS_OF, 'day');
+    assert.equal(days.length, 20);
+    assert.deepEqual(days[2], { start: '2026-12-04', end: '2026-12-06', size: 'day' });
+    const weeks = grainSpans(AS_OF, 'week');
+    // The first week runs from the As Of date (a Wednesday) to its Sunday, the last to the end of the 13th week.
+    assert.deepEqual(weeks[0], { start: AS_OF, end: '2026-12-06', size: 'week' });
+    assert.equal(weeks.length, 13);
+    assert.equal(weeks.at(-1)!.end, '2027-02-28');
+    const months = grainSpans(AS_OF, 'month');
+    assert.deepEqual(months[0], { start: AS_OF, end: '2026-12-31', size: 'month' });
+    assert.equal(months.length, 12);
+    assert.equal(months.at(-1)!.end, '2027-11-30');
+    for (const spans of [days, weeks, months]) for (let i = 1; i < spans.length; i += 1) assert.equal(spans[i].start, addDays(spans[i - 1].end, 1));
+    // The same flows close the same way: a monthly bucket ends on the balance its weeks reach.
+    const ctx = new Ctx(book({ fundings: [plan({})] }));
+    const w = ladderView(ctx, { kind: 'fund', id: 'spv' }, undefined, 'week');
+    const m = ladderView(ctx, { kind: 'fund', id: 'spv' }, undefined, 'month');
+    const febWeek = w.buckets.at(-1)!;
+    const feb = m.buckets.find((b) => b.end === '2027-02-28')!;
+    assert.equal(Math.round(feb.closing), Math.round(febWeek.closing));
+  });
+
+  it('shows a funding gross, so only its cash part moves free cash, and runs the balance from bank cash', () => {
+    const ctx = new Ctx(book({ ...inBase, fundings: [plan({})] }));
+    const v = ladderView(ctx, { kind: 'fund', id: 'spv' });
+    const close = v.buckets.find((b) => b.start <= '2026-12-31' && b.end >= '2026-12-31')!;
+    assert.equal(close.byKind['Deal funding'], -3.5e6);
+    assert.equal(close.byKind['Funding from line'], 1e6);
+    assert.equal(close.byKind['Funding from call'], 2e6);
+    assert.equal(close.net, -0.5e6);
+    assert.equal(v.opening, 2e6);
+    assert.equal(v.buckets.at(-1)!.closing, 1.5e6);
+    // The line part comes off the facility's availability.
+    assert.equal(close.availability, v.availability - 1e6);
+  });
+
+  it('adds the projected portfolio, facility and fund costs, unless a recorded payment or the fund’s forecast covers them', () => {
+    const flow = (over: Partial<NonNullable<OperationsBook['projection']>['flows'][number]>) => ({
+      fundId: 'spv', sourceId: 'a', date: '2027-01-01', kind: 'INTEREST' as const, amount: 2e6, balance: 100e6, rate: 0.08, years: 0.25, ...over,
+    });
+    const projection: NonNullable<OperationsBook['projection']> = {
+      horizonEnd: '2027-12-31',
+      flows: [
+        flow({}),
+        flow({ kind: 'MATURITY', date: '2027-02-15', amount: 10e6, rate: null, years: null }),
+        flow({ kind: 'FACILITY_INTEREST', sourceId: 'fac', amount: -3.8e6, balance: 240e6, rate: 0.0625 }),
+        // Main's fee this quarter is already paid (p1, sent on the As Of date); next quarter's is not.
+        flow({ fundId: 'main', sourceId: 'main', kind: 'MANAGEMENT_FEE', date: '2026-12-31', amount: -1.5e6, balance: 480e6, rate: 0.0125 }),
+        flow({ fundId: 'main', sourceId: 'main', kind: 'MANAGEMENT_FEE', date: '2027-03-31', amount: -1.5e6, balance: 480e6, rate: 0.0125 }),
+      ],
+      projectedFunds: ['spv'], feeFunds: ['main'],
+      positions: { projected: 2, projectedPar: 430e6, skipped: [{ id: 'c', fundId: 'spv', par: 20e6, reason: 'Non-accrual: no receipts assumed' }] },
+      indexes: [{ index: 'SOFR', rate: 0.0375, from: 2 }], assumptions: ['Held flat.'],
+      gaps: { noFeeRate: [], noExpenseRatio: ['main'], noFacilitySpread: [] },
+    };
+    const forecast = [{ id: 'q', fundId: 'spv', quarterEnd: '2027-03-31', interest: 9e6, repayments: 0, calls: 0, fundings: 0, distributions: 0, fees: 0.4e6, paydown: 0 }];
+    const ctx = new Ctx(book({ ...inBase, projection, forecast, payments: book().payments.filter((p) => p.kind === 'MANAGEMENT_FEE') }));
+    const v = ladderView(ctx, { kind: 'firm' }, undefined, 'month');
+    const total = (kind: string) => v.buckets.reduce((sum, b) => sum + (b.byKind[kind] ?? 0), 0);
+    assert.equal(total('Interest income'), 2e6);
+    assert.equal(total('Maturity'), 10e6);
+    assert.equal(total('Facility interest'), -3.8e6);
+    // The fee paid this quarter (p1, 1m) stands in for the projected 1.5m; next quarter's is projected.
+    assert.equal(total('Management fee'), -1e6 - 1.5e6);
+    // The spv's positions are projected, so its forecast interest is not added; its fees are, since no fee terms cover it.
+    assert.equal(total('Forecast income'), 0);
+    assert.equal(total('Forecast fees'), -0.4e6);
+    // Every core row is drawn, even an empty one; a fallback row only when something is in it.
+    assert.ok(v.rows.some((r) => r.kind === 'Prepayment'));
+    assert.ok(v.rows.some((r) => r.kind === 'Forecast fees'));
+    assert.ok(!v.rows.some((r) => r.kind === 'Forecast income'));
+    const interest = v.buckets.find((b) => b.byKind['Interest income'])!.flows.find((l) => l.kind === 'Interest income')!;
+    assert.deepEqual(interest.attr, ['FUNDED_PAR_AMOUNT', 'Funded Par']);
+    assert.deepEqual(interest.basis, { balance: 100e6, rate: 0.08, years: 0.25, kind: 'INTEREST' });
+    assert.equal(v.gaps.skippedPositions.length, 1);
+    assert.deepEqual(v.gaps.noExpenseRatio, ['main']);
+  });
+
+  it('repays a borrowing base deficiency within the cure period', () => {
+    const ctx = new Ctx(book());
+    const v = ladderView(ctx, { kind: 'firm' }, undefined, 'day');
+    const deficiency = facilityView(ctx, ctx.facility.get('fac')!).availability;
+    assert.ok(deficiency < 0);
+    const cure = v.buckets.find((b) => b.byKind['Borrowing base cure'])!;
+    assert.equal(cure.start, '2026-12-04', 'two business days after the As Of date');
+    assert.equal(cure.byKind['Borrowing base cure'], deficiency);
+  });
+
+  it('holds back the unfunded reserve from net liquidity, and lists a fund with no reserve set', () => {
+    const base = book(inBase);
+    const funds = base.funds.map((f) => (f.id === 'spv' ? { ...f, unfundedBorrower: 10e6, unfundedReservePct: 50 } : f));
+    const positions = base.positions.map((p) => (p.id === 'b' ? { ...p, fundId: 'main', unfunded: 4e6 } : p));
+    const v = ladderView(new Ctx(book({ funds, positions })), { kind: 'firm' }, undefined, 'month');
+    assert.equal(v.unfunded, 14e6);
+    assert.equal(v.reserve, 5e6);
+    assert.deepEqual(v.gaps.noReservePct, ['main']);
+    const first = v.buckets[0];
+    assert.equal(first.reserve, 5e6);
+    assert.equal(first.netLiquidity, first.closing - first.buffer + first.availability + (first.uncalled ?? 0) - 5e6);
+    assert.equal(first.subscriptionAvailability, 0);
+    assert.equal(first.assetAvailability, first.availability);
+  });
+
+  it('splits commitments by month and source, committed against planned', () => {
+    const ctx = new Ctx(book({ fundings: [...book().fundings, plan({ status: 'DRAFT' })] }));
+    const v = commitmentsView(ctx, { kind: 'firm' });
+    assert.equal(v.months[0].month, '2026-12');
+    assert.equal(v.months[0].cash, 1.5e6 + 3e6 + 0.5e6);
+    assert.equal(v.months[0].line, 1e6);
+    assert.equal(v.months[0].call, 2e6);
+    assert.equal(v.committed, 1.5e6);
+    assert.equal(v.planned, 3e6 + 3.5e6);
+  });
+
+  it('counts each step back from the close by the fund terms, from the parent when a vehicle has none', () => {
+    const funds = book().funds.map((f) => (f.id === 'spv' ? { ...f, callNoticeDays: null, lineNoticeDays: null } : f));
+    const ctx = new Ctx(book({ funds, fundings: [plan({ lineNotice: '2026-12-20' })] }));
+    const event = calendarView(ctx, { kind: 'firm' }).events.find((e) => e.id === 'f3')!;
+    const call = event.steps.find((s) => s.label === 'Send the capital call notice')!;
+    // Ten business days before Thursday 31 December, from Main Fund's term.
+    assert.equal(call.dueBy, '2026-12-17');
+    assert.equal(call.term?.fund, 'Main Fund');
+    assert.equal(call.status, 'upcoming');
+    assert.equal(event.steps.find((s) => s.label === 'Send the line draw notice')!.status, 'done');
+    assert.equal(event.steps.find((s) => s.label === 'Approve the funding plan')!.status, 'done');
+    assert.equal(event.steps.find((s) => s.label === 'Instruct the payment')!.dueBy, '2026-12-29');
+  });
+
+  it('has no date for a step when no fund above it sets the term', () => {
+    const funds = book().funds.map((f) => ({ ...f, callNoticeDays: null }));
+    const ctx = new Ctx(book({ funds, fundings: [plan({})] }));
+    const v = calendarView(ctx, { kind: 'firm' });
+    const call = v.events.find((e) => e.id === 'f3')!.steps.find((s) => s.label === 'Send the capital call notice')!;
+    assert.equal(call.dueBy, null);
+    assert.equal(call.status, 'unset');
+    assert.ok(v.unset >= 1);
+  });
+
+  it('tells a deal what its funding does to each fund, with and without it', () => {
+    const ctx = new Ctx(book({ tests: book().tests.filter((t) => t.test === 'BORROWING_BASE'), fundings: [book().fundings[1]] }));
+    const v = dealFundingView(ctx, 'd2');
+    assert.equal(v.rows.length, 1);
+    const spv = v.ladders.find((l) => l.fundId === 'spv')!;
+    assert.equal(spv.dealCash, 3e6);
+    assert.equal(spv.lowestWithout, 2e6);
+    assert.equal(spv.lowestWith, -1e6);
+    assert.equal(spv.pushesBelow, true);
+    assert.equal(spv.belowAnyway, false);
+    assert.ok(v.calendar.events.every((e) => e.dealId === 'd2'));
+  });
+});
+
 describe('operations hub: what the assistant is told', () => {
   it('publishes every tab, with data null until the book loads', () => {
     const empty = buildTabs({ book: null, scope: { kind: 'firm' } });
-    for (const key of [...HUB_TABS, ...FACILITY_TABS]) assert.equal(empty[key]?.data, null, key);
+    for (const key of [DUE_TAB, ...HUB_TABS, ...FACILITY_TABS]) assert.equal(empty[key]?.data, null, key);
     const full = buildTabs({ book: book(), scope: { kind: 'facility', id: 'fac' } });
-    for (const key of [...HUB_TABS, ...FACILITY_TABS, 'dueToday']) assert.ok(full[key]?.data, key);
+    for (const key of [DUE_TAB, ...HUB_TABS, ...FACILITY_TABS]) assert.ok(full[key]?.data, key);
+    const due = full[DUE_TAB].data as { blocking: number; toWatch: number; items: unknown[] };
+    assert.equal(due.blocking + due.toWatch, due.items.length);
     assert.equal((full.borrowingBase.data as Record<string, unknown>).facility, 'Revolver');
     const told = JSON.stringify(full);
     assert.ok(!told.includes('"fac"') && !told.includes('"spv"') && !told.includes('"rule"'), 'no record ids');

@@ -5,22 +5,92 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { OperationsBook } from './data';
-import { FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab } from './tab-info';
+import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
-  cashRecView, cashView, certificatesView, concentrationView, covenantView, Ctx, drawsView, dueToday, eligibilityView, facilityView,
-  financingView, forecastView, fundingView, investorView, paymentsView, positionsView, type Scope,
+  calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, dueToday, eligibilityView, facilityView,
+  financingView, forecastView, fundingView, investorView, ladderView, paymentsView, positionsView, type CalendarView, type CommitmentsView, type LadderView, type Scope,
 } from './view';
 import { label } from './format';
 
-export { TAB_INFO, HUB_TABS, FACILITY_TABS } from './tab-info';
+export { TAB_INFO, HUB_TABS, FACILITY_TABS, DUE_TAB } from './tab-info';
 
 const cap = <T,>(list: readonly T[], n: number) => ({ shown: list.slice(0, n), more: Math.max(0, list.length - n) });
 const r0 = (v: number | null | undefined) => (v == null ? null : Math.round(v));
 const r2 = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100) / 100);
 
-function tab(key: HubTab | FacilityTab, data: Record<string, unknown> | null): SurfaceTabPayload {
+function tab(key: TabKey, data: Record<string, unknown> | null): SurfaceTabPayload {
   const info = TAB_INFO[key];
   return { label: info.label, purpose: info.purpose, howToRead: info.howToRead, data };
+}
+
+/** Due today for the selection in view: counts first, then the items as the tab lists them. */
+export function dueTodayData(ctx: Ctx, scope: Scope): Record<string, unknown> {
+  const items = dueToday(ctx, scope);
+  const byTab: Record<string, number> = {};
+  for (const d of items) { const where = TAB_INFO[d.tab as TabKey]?.label ?? d.tab; byTab[where] = (byTab[where] ?? 0) + 1; }
+  const list = cap(items, 40);
+  return {
+    inView: ctx.scopeLabel(scope), blocking: items.filter((d) => d.tone === 'breach').length, toWatch: items.filter((d) => d.tone === 'watch').length, byTab,
+    items: list.shown.map((d) => ({ what: d.text, tab: TAB_INFO[d.tab as TabKey]?.label ?? d.tab, tone: d.tone, when: d.when })),
+    moreItems: list.more,
+  };
+}
+
+/** The ladder as the tab draws it: a column per bucket, every source and use grouped as the rows are, then capacity and reserves. */
+export function ladderData(v: LadderView, ctx: Ctx): Record<string, unknown> {
+  const span = (b: LadderView['buckets'][number]) => (b.size === 'day' ? b.start : `${b.start} to ${b.end}`);
+  const label = new Map(v.rows.map((r) => [r.kind, r.label]));
+  const groups = (side: 'in' | 'out') => {
+    const rows = v.rows.filter((r) => r.side === side);
+    return [...new Set(rows.map((r) => r.group))].map((g) => ({ group: g, rows: rows.filter((r) => r.group === g).map((r) => r.label) }));
+  };
+  return {
+    opening: r0(v.opening), buffer: r0(v.buffer), shortfallBuckets: v.shortfalls,
+    lowest: v.lowest ? { bucket: span(v.lowest), closing: r0(v.lowest.closing) } : null,
+    firstShortfall: v.firstShortfall ? { bucket: span(v.firstShortfall), closing: r0(v.firstShortfall.closing) } : null,
+    sources: groups('in'), uses: groups('out'),
+    atAsOf: {
+      subscriptionLineAvailability: r0(v.subscriptionAvailability), assetBasedFacilityAvailability: r0(v.assetAvailability), facilityAvailability: r0(v.availability),
+      commitments: r0(v.commitments), called: r0(v.called), uncalled: r0(v.uncalled), unfundedCommitments: r0(v.unfunded), unfundedReserve: r0(v.reserve),
+      unfundedByFund: v.unfundedByFund.map((f) => ({ fund: ctx.fundName(f.fundId), unfunded: r0(f.unfunded), reservePct: f.reservePct })),
+    },
+    gaps: {
+      positionsNotProjected: v.gaps.skippedPositions.length,
+      positionsNotProjectedByReason: Object.entries(v.gaps.skippedPositions.reduce<Record<string, number>>((m, p) => ({ ...m, [p.reason]: (m[p.reason] ?? 0) + 1 }), {})).map(([reason, count]) => ({ reason, count })),
+      fundsWithNoFeeRate: v.gaps.noFeeRate.map((id) => ctx.fundName(id)), fundsWithNoExpenseRatio: v.gaps.noExpenseRatio.map((id) => ctx.fundName(id)),
+      facilitiesWithNoSpread: v.gaps.noFacilitySpread.map((id) => ctx.facility.get(id)?.name ?? id), fundsWithNoReservePct: v.gaps.noReservePct.map((id) => ctx.fundName(id)),
+    },
+    indexesHeldFlat: v.indexes.map((x) => ({ index: x.index, rate: Math.round(x.rate * 1e6) / 1e6, impliedFromCoupons: x.from })),
+    assumptions: v.assumptions,
+    buckets: v.buckets.map((b) => ({
+      size: b.size, from: b.start, to: b.end, opening: r0(b.opening),
+      flows: Object.fromEntries(v.kinds.filter((k) => b.byKind[k]).map((k) => [label.get(k) ?? k, r0(b.byKind[k])])),
+      in: r0(b.in), out: r0(b.out), net: r0(b.net), closing: r0(b.closing), overBuffer: r0(b.overBuffer), belowBuffer: b.belowBuffer,
+      subscriptionLineAvailability: r0(b.subscriptionAvailability), assetBasedFacilityAvailability: r0(b.assetAvailability),
+      uncalled: r0(b.uncalled), unfundedCommitments: r0(b.unfunded), unfundedReserve: r0(b.reserve), netLiquidity: r0(b.netLiquidity),
+    })),
+  };
+}
+
+export function commitmentsData(v: CommitmentsView): Record<string, unknown> {
+  return {
+    next12Months: r0(v.total), committed: r0(v.committed), planned: r0(v.planned), pastDue: r0(v.pastDue), afterTheYear: r0(v.later), undated: r0(v.undated),
+    unscheduled: r0(v.unscheduled), unfundedOnPositions: r0(v.unfunded), projectedDelayedDraws: r0(v.projected),
+    peakMonth: v.peak ? { month: v.peak.month, total: r0(v.peak.total) } : null,
+    months: v.months.map((m) => ({ month: m.month, total: r0(m.total), cash: r0(m.cash), line: r0(m.line), call: r0(m.call), delayedDraws: r0(m.delayed), committed: r0(m.committed), planned: r0(m.planned) })),
+  };
+}
+
+export function calendarData(v: CalendarView, limit = 60): Record<string, unknown> {
+  const open = v.steps.filter((x) => !x.step.done);
+  const list = cap(open, limit);
+  return {
+    stepsOverdue: v.overdue, stepsDueIn5BusinessDays: v.dueSoon, noticeTermsNotSet: v.unset, eventsInNext30Days: v.next30,
+    openSteps: list.shown.map(({ event, step }) => ({ doBy: step.dueBy, step: step.label, status: step.status, leadBusinessDays: step.lead, event: event.title, kind: event.kind, eventDate: event.date, fund: event.fund, amount: r0(event.amount), note: step.note })),
+    moreOpenSteps: list.more,
+    events: cap(v.events, limit).shown.map((e) => ({ date: e.date, kind: e.kind, event: e.title, fund: e.fund, amount: r0(e.amount), steps: e.steps.map((x) => `${x.label}: ${x.status}${x.dueBy ? ` by ${x.dueBy}` : ''}`) })),
+    moreEvents: Math.max(0, v.events.length - limit),
+  };
 }
 
 export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, unknown> {
@@ -54,18 +124,23 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
       inView, due7: r0(v.due7), due30: r0(v.due30), due90: r0(v.due90), committed: r0(v.committed), planned: r0(v.planned), notReady: v.notReady, undated: v.undated, stalePlans: v.stale,
       fundings: list.shown.map((r) => ({ date: r.date || null, deal: r.deal, fund: r.fund, kind: r.kind === 'NEW_DEAL' ? 'Deal funding' : 'Delayed draw', amount: r0(r.amount), cash: r0(r.cash), line: r0(r.line), call: r0(r.call), status: label(r.status), ready: r.ready, stale: r.stale, failing: r.checks.filter((c) => !c.ok).map((c) => c.note), payment: r.payment ? `${r.payment.reference || r.payment.name} ${r.payment.status.toLowerCase()}` : null })),
       moreFundings: list.more,
+      commitments: commitmentsData(commitmentsView(ctx, scope)),
     };
   }
   if (key === 'forecast') {
     const v = forecastView(ctx, scope);
     return {
-      inView, opening: r0(v.opening), buffer: r0(v.buffer), lowest: v.lowest ? { weekOf: v.lowest.week, closing: r0(v.lowest.closing) } : null, shortfallWeeks: v.shortfallWeeks,
+      inView,
+      ladders: {
+        daily: ladderData(ladderView(ctx, scope, undefined, 'day'), ctx),
+        weekly: ladderData(ladderView(ctx, scope, undefined, 'week'), ctx),
+        monthly: ladderData(ladderView(ctx, scope, undefined, 'month'), ctx),
+      },
       coverage: { cash: r0(v.coverage.cash), facilityAvailability: r0(v.coverage.availability), unfundedCommitments: r0(v.coverage.unfunded), ratio: r2(v.coverage.ratio), minimum: v.coverage.min },
       suggestions: v.suggestions.map((s) => ({ fund: s.fund, weekOf: s.week, shortfall: r0(s.shortfall), action: s.action, text: s.text })),
-      weeks: v.weeks.map((w) => ({ weekOf: w.start, in: r0(w.in), out: r0(w.out), net: r0(w.net), closing: r0(w.closing), belowBuffer: w.belowBuffer, largest: [...w.inflows, ...w.outflows].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 3).map((l) => ({ what: l.label, amount: r0(l.amount) })) })),
-      quarters: v.quarters.map((q) => ({ quarterEnd: q.quarterEnd, in: r0(q.in), out: r0(q.out), net: r0(q.net), closing: r0(q.closing) })),
     };
   }
+  if (key === 'calendar') return { inView, ...calendarData(calendarView(ctx, scope)) };
   if (key === 'investors') {
     const v = investorView(ctx, scope);
     const list = cap(v.rows, 60);
@@ -157,16 +232,18 @@ export function facilityTabData(ctx: Ctx, facilityId: string, key: FacilityTab):
 }
 
 /**
- * Every tab, open or not. The hub tabs describe the selected fund, account or the whole firm. The
- * facility tabs describe the selected facility; with none selected, every facility in view, by name.
+ * Every tab, open or not. Due today describes the selection in the tree. The hub tabs describe the
+ * selected fund, account or the whole firm. The facility tabs describe the selected facility; with
+ * none selected, every facility in view, by name.
  */
 export function buildTabs(input: { book: OperationsBook | null; scope: Scope }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
-    for (const key of [...HUB_TABS, ...FACILITY_TABS]) out[key] = tab(key, null);
+    for (const key of [DUE_TAB, ...HUB_TABS, ...FACILITY_TABS]) out[key] = tab(key, null);
     return out;
   }
   const ctx = new Ctx(input.book);
+  out[DUE_TAB] = tab(DUE_TAB, { asOf: ctx.asOf, ...dueTodayData(ctx, input.scope) });
   const hubScope: Scope = input.scope.kind === 'facility' ? { kind: 'fund', id: ctx.facility.get(input.scope.id)?.fundId ?? '' } : input.scope;
   for (const key of HUB_TABS) out[key] = tab(key, { asOf: ctx.asOf, ...hubTabData(ctx, hubScope, key) });
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
@@ -177,11 +254,5 @@ export function buildTabs(input: { book: OperationsBook | null; scope: Scope }):
         ? { asOf: ctx.asOf, ...facilityTabData(ctx, facilities[0], key) }
         : { asOf: ctx.asOf, facilities: facilities.slice(0, 6).map((id) => facilityTabData(ctx, id, key)), moreFacilities: Math.max(0, facilities.length - 6) });
   }
-  out.dueToday = {
-    label: 'Due today',
-    purpose: 'What operations must do before today’s cut-offs and what is blocking it, for the selection in view. Shown beside every tab.',
-    howToRead: 'Breach items first, then watch items, earliest first. Each names the tab where it is worked.',
-    data: { asOf: ctx.asOf, inView: ctx.scopeLabel(input.scope), items: dueToday(ctx, input.scope).slice(0, 30).map((d) => ({ what: d.text, tab: TAB_INFO[d.tab as HubTab]?.label ?? d.tab, tone: d.tone, when: d.when })) },
-  };
   return out;
 }

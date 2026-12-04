@@ -7,12 +7,14 @@ import { manifest } from './manifest';
 import { OPS_CSS } from './styles';
 import { loadBook, scoreFacilities, type OperationsBook } from './lib/data';
 import { buildTabs } from './lib/publish';
-import { FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab } from './lib/tab-info';
+import { DUE_TAB, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
 import { buildTree, Ctx, dueToday, facilityView, parseScope, scopeKey } from './lib/view';
 import { fmtDay, fmtUsd, label } from './lib/format';
 import { ScopeTree } from './components/Tree';
-import { CashRecTab, CashTab, FinancingTab, ForecastTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
+import { CashRecTab, CashTab, FinancingTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
+import { CalendarTab, CashLadderTab } from './components/PlanningTabs';
 import { BorrowingBaseTab, CertificatesTab, ConcentrationTab, CovenantsTab, DrawsTab, EligibilityTab } from './components/FacilityTabs';
+import { DueTodayTab } from './components/DueTodayTab';
 import { Derived, Spinner } from './components/common';
 import { recordHref } from './lib/routes';
 
@@ -34,7 +36,6 @@ function Operations() {
   const [error, setError] = useState<string | null>(null);
   const [scoring, setScoring] = useState(false);
   const [scoreError, setScoreError] = useState<string | null>(null);
-  const [railOpen, setRailOpen] = useState(true);
   const run = useRef(0);
   const scored = useRef(new Set<string>());
 
@@ -53,8 +54,8 @@ function Operations() {
   const ctx = useMemo(() => (book ? new Ctx(book) : null), [book]);
   const scope = useMemo(() => (book ? parseScope(book, item) : { kind: 'firm' as const }), [book, item]);
   const onFacility = scope.kind === 'facility';
-  const tabs: Array<HubTab | FacilityTab> = onFacility ? FACILITY_TABS : HUB_TABS;
-  const tab = (tabs as string[]).includes(tabParam || '') ? (tabParam as HubTab | FacilityTab) : tabs[0];
+  const tabs = tabsFor(onFacility);
+  const tab = (tabs as string[]).includes(tabParam || '') ? (tabParam as TabKey) : tabs[0];
   const facility = onFacility && ctx ? ctx.facility.get(scope.id) ?? null : null;
   const editable = host.permissions.includes('entity.write');
 
@@ -88,7 +89,7 @@ function Operations() {
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
   const due = useMemo(() => (ctx ? dueToday(ctx, scope) : []), [ctx, scope]);
   const select = (key: string | null) => { setItem(key); if (Boolean(key?.startsWith('facility:')) !== onFacility) setTabParam(null); };
-  const openTab = (next: string, nextItem: string | null) => { if (nextItem !== scopeKey(scope)) setItem(nextItem); setTabParam(next === (nextItem?.startsWith('facility:') ? FACILITY_TABS[0] : HUB_TABS[0]) ? null : next); };
+  const openTab = (next: string, nextItem: string | null) => { if (nextItem !== scopeKey(scope)) setItem(nextItem); setTabParam(next === DUE_TAB ? null : next); };
 
   let body;
   if (loading && !book) body = <div className="x-empty" role="status"><Spinner /> Reading every fund, account, facility and payment…</div>;
@@ -97,7 +98,7 @@ function Operations() {
   else {
     const fv = facility ? facilityView(ctx, facility) : null;
     body = (
-      <div className={`x-layout${railOpen ? '' : ' norail'}`}>
+      <div className="x-layout">
         <ScopeTree root={tree} selected={scopeKey(scope)} onSelect={select} />
         <div className="x-panel">
           <header className="x-scopehead">
@@ -114,15 +115,23 @@ function Operations() {
           {scoreError && <div className="x-error" role="alert">Could not score the facility: {scoreError}</div>}
           <div className="da-tabs x-tabs" role="tablist">
             {tabs.map((t) => (
-              <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>{TAB_INFO[t].label}</button>
+              <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>
+                {TAB_INFO[t].label}{t === DUE_TAB && due.length > 0 && (
+                  <Derived name="Items due" how={() => ({ title: 'Items due', value: String(due.length), formula: `Everything due for ${ctx.scopeLabel(scope)} at ${fmtDay(ctx.asOf)}, blocking first. Red when any item is blocking.`, rows: due.slice(0, 40).map((d) => ({ label: d.text, sub: TAB_INFO[d.tab as TabKey]?.label ?? d.tab, value: d.tone === 'breach' ? 'Blocking' : 'To watch' })), more: Math.max(0, due.length - 40) })}>
+                    <span className={`x-count${due.some((d) => d.tone === 'breach') ? ' breach' : ''}`} aria-label={`${due.length} items`}>{due.length}</span>
+                  </Derived>
+                )}
+              </button>
             ))}
           </div>
           {error && <div className="x-error" role="alert">Could not refresh: {error}</div>}
           <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined} role="tabpanel">
+            {tab === DUE_TAB && <DueTodayTab ctx={ctx} scope={scope} onOpen={openTab} />}
             {tab === 'cash' && <CashTab ctx={ctx} scope={scope} />}
             {tab === 'positions' && <PositionsTab ctx={ctx} scope={scope} />}
             {tab === 'funding' && <FundingTab ctx={ctx} scope={scope} />}
-            {tab === 'forecast' && <ForecastTab ctx={ctx} scope={scope} editable={editable} onSaved={() => void load()} />}
+            {tab === 'forecast' && <CashLadderTab ctx={ctx} scope={scope} editable={editable} onSaved={() => void load()} />}
+            {tab === 'calendar' && <CalendarTab ctx={ctx} scope={scope} onOpen={(t, at) => openTab(t, at ?? scopeKey(scope))} />}
             {tab === 'investors' && <InvestorsTab ctx={ctx} scope={scope} />}
             {tab === 'financing' && <FinancingTab ctx={ctx} scope={scope} onOpen={(id) => { setItem(`facility:${id}`); setTabParam(null); }} />}
             {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
@@ -135,25 +144,6 @@ function Operations() {
             {facility && tab === 'certificates' && <CertificatesTab ctx={ctx} facility={facility} />}
           </div>
         </div>
-        {railOpen && (
-          <aside className="da-panel x-rail" aria-label="Due today">
-            <section>
-              <h4>Due today <button type="button" className="x-hide" onClick={() => setRailOpen(false)} aria-label="Hide the due today panel">Hide</button></h4>
-              {due.length === 0 ? <p className="x-note">Nothing due for {ctx.scopeLabel(scope)}.</p> : (
-                <ul className="x-due">
-                  {due.slice(0, 30).map((d, i) => (
-                    <li key={i} className={d.tone}>
-                      <Derived name="Due item" how={() => ({ title: d.text, value: d.tone === 'breach' ? 'Blocking' : 'To watch', formula: `Raised from the ${TAB_INFO[d.tab as HubTab]?.label ?? d.tab} tab at ${fmtDay(ctx.asOf)}.` })}>
-                        <button type="button" className="x-link" onClick={() => openTab(d.tab, d.item)}>{d.text}</button>
-                      </Derived>
-                      <small>{fmtDay(d.when)} · {TAB_INFO[d.tab as HubTab]?.label ?? d.tab}</small>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </aside>
-        )}
       </div>
     );
   }
@@ -167,7 +157,6 @@ function Operations() {
           <span className="page-meta">· Cash, funding, liquidity, financing and payments{book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}</span>
         </div>
         <div className="x-headacts">
-          {!railOpen && <button className="btn btn-sm" onClick={() => setRailOpen(true)}>Show due today{due.length ? ` (${due.length})` : ''}</button>}
           {loading && book && <span className="x-refreshing" role="status"><Spinner />Reading again…</span>}
         </div>
       </header>

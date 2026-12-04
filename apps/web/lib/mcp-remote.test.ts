@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   CLIENT_REFUSED,
   REMOTE_TOOL_EFFECTS,
+  SUPPORT_AGENT_TOOL_EFFECTS,
   bearerChallenge,
   clientForRef,
   consentReturnHost,
@@ -10,6 +11,7 @@ import {
   protectedResourceMetadata,
   publicOrigin,
   resourcePathFrom,
+  toolEffectsFor,
   signInRefusal,
 } from './mcp-remote';
 import { isPublicPath } from './public-paths';
@@ -100,6 +102,13 @@ describe('signInRefusal', () => {
 describe('what an outside assistant is offered', () => {
   it('leaves out tools that change live records', () => {
     assert.deepEqual([...REMOTE_TOOL_EFFECTS], ['read', 'stage']);
+  });
+
+  it('offers a support agent account reading tools only, and treats not knowing as one', () => {
+    assert.deepEqual([...SUPPORT_AGENT_TOOL_EFFECTS], ['read']);
+    assert.equal(toolEffectsFor(false), REMOTE_TOOL_EFFECTS);
+    assert.equal(toolEffectsFor(true), SUPPORT_AGENT_TOOL_EFFECTS);
+    assert.equal(toolEffectsFor(null), SUPPORT_AGENT_TOOL_EFFECTS);
   });
 
   it('shows the site an approval goes back to', () => {

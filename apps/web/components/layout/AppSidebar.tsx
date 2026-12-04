@@ -12,6 +12,7 @@ import { filterByTools } from '@/lib/client-modules';
 import { adminLinkAllowed, TOOL_FEATURES } from '@/lib/client-features';
 import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@/lib/surface-links';
 import { BrandLogo } from './BrandLogo';
+import { SupportNavLink } from '@/components/support/SupportNavLink';
 import { UserMenu } from './UserMenu';
 import { startsCollapsed } from '@/lib/sidebar-collapse';
 
@@ -198,6 +199,14 @@ function NavIcon({ name }: { name: string }) {
         <svg {...props}>
           <circle cx="12" cy="12" r="3" />
           <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" />
+        </svg>
+      );
+    case 'help':
+      return (
+        <svg {...props}>
+          <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 20 12z" />
+          <path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 2-2.2 3.2" />
+          <path d="M12 16.2h.01" />
         </svg>
       );
     case 'users':
@@ -484,6 +493,8 @@ export function AppSidebar({
           )}
         </Link>
         )}
+
+        <SupportNavLink pathname={pathname} collapsed={collapsed} icon={<NavIcon name="help" />} />
 
         <div className="sidebar-tools">
           <button

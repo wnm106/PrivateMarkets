@@ -162,6 +162,8 @@ const CASH_OUT = new Set([
 /** Valuation and non-cash accruals. They stay on the roll-forward and off the bank rec. */
 const NON_CASH = new Set([
   'PIK', 'PIK_INTEREST', 'AMORTIZATION', 'ACCRETION', 'UNREALIZED', 'UNREALIZED_CHANGE', 'REALIZED', 'REALIZED_GAIN',
+  // Interest paid by a draw, and a commitment raised or cut: no cash moves.
+  'LOAN_FUNDED_INTEREST', 'LFI', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'COMMITMENT_TERMINATION',
 ]);
 
 export const CASH_RULE_LABEL: Record<CashRuleKind, string> = {

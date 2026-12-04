@@ -112,7 +112,7 @@ registerReadableSurface(performanceManifest.code, {
 const OPERATIONS_DOMAINS: Record<string, 'fund' | 'facility' | 'account'> = { FUND: 'fund', CREDIT_FACILITY: 'facility', BANK_ACCOUNT: 'account' };
 registerReadableSurface(operationsManifest.code, {
   name: operationsManifest.title,
-  tabs: { ...OPERATIONS_TAB_INFO, dueToday: { label: 'Due today', purpose: 'What operations must do before today\u2019s cut-offs and what is blocking it.' } },
+  tabs: OPERATIONS_TAB_INFO,
   covers: async (supabase, entityId) => Boolean(OPERATIONS_DOMAINS[(await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '']),
   read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
     const record = (await loadEntities(supabase, [entityId]))[0];

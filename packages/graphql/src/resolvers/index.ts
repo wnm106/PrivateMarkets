@@ -36,6 +36,8 @@ import { assistantResolvers } from './assistant';
 import { homeResolvers } from './home';
 import { agentUsageResolvers } from './agent-usage';
 import { responsibilityResolvers } from './responsibilities';
+import { supportResolvers } from './support';
+import { accountingResolvers } from './accounting';
 import { agentResolvers } from './agents';
 import { dqReviewerResolvers } from './dq-reviewer';
 import { covenantResolvers } from './covenants';
@@ -98,6 +100,8 @@ export const resolvers = {
     ...assistantResolvers.Query,
     ...homeResolvers.Query,
     ...responsibilityResolvers.Query,
+    ...supportResolvers.Query,
+    ...accountingResolvers.Query,
     ...agentResolvers.Query,
     ...dqReviewerResolvers.Query,
     ...covenantResolvers.Query,
@@ -114,6 +118,7 @@ export const resolvers = {
   PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
+    ...fundRecResolvers.Mutation,
     ...entityAliasResolvers.Mutation,
     ...dataQualityResolvers.Mutation,
     ...lineageResolvers.Mutation,
@@ -155,6 +160,8 @@ export const resolvers = {
     ...assistantResolvers.Mutation,
     ...homeResolvers.Mutation,
     ...responsibilityResolvers.Mutation,
+    ...supportResolvers.Mutation,
+    ...accountingResolvers.Mutation,
     ...agentResolvers.Mutation,
     ...dqReviewerResolvers.Mutation,
     ...covenantResolvers.Mutation,

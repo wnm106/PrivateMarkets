@@ -10,6 +10,7 @@
 import { clearingAdjustment, type CashRec } from './cash-rec';
 import type { RecReview } from './fund-rec';
 import { closeStandard } from './rec-standard';
+import { withoutSources } from './without-sources';
 
 type Review = RecReview & { fundCode?: string; priorOpen?: boolean; closeNotes?: { notes: string; outcome: string } | null };
 
@@ -93,23 +94,7 @@ export function navDigest(review: Review, cash?: CashRec | null) {
       criteria: standard.criteria,
     },
     nav: { reported: round(review.navReported), proposed: round(review.navProposed), prior: round(review.navPrior), changePct: round(review.navChangePct) },
-    readyForRec: review.readyForRec,
-    readiness: review.readiness.map((item) => ({ key: item.key, label: item.label, ok: item.ok, required: item.required, detail: item.detail })),
-    breaks: review.breaks,
-    missing: review.missing,
-    checks: review.checks.map((check) => ({
-      id: check.id,
-      group: check.group,
-      label: check.label,
-      compared: check.compared,
-      a: round(check.a),
-      b: round(check.b),
-      difference: round(check.difference),
-      result: check.result,
-      ...(check.component ? { packPart: check.component } : {}),
-    })),
-    pack: packDigest(review),
-    statementLinesFlagged: variances,
+    // The review items come before the long parts, so a reader that sees only the start still has the ids a decision names.
     itemsOpen: review.items.length - review.itemsDecided,
     queries: review.queries,
     adjustments: review.adjustments,
@@ -125,6 +110,22 @@ export function navDigest(review: Review, cash?: CashRec | null) {
       decision: item.decision,
       note: item.note || null,
     })),
+    readyForRec: review.readyForRec,
+    readiness: review.readiness.map((item) => ({ key: item.key, label: item.label, ok: item.ok, required: item.required, detail: item.detail })),
+    breaks: review.breaks,
+    missing: review.missing,
+    checks: review.checks.map((check) => ({
+      id: check.id,
+      group: check.group,
+      label: check.label,
+      compared: check.compared,
+      a: round(check.a),
+      b: round(check.b),
+      difference: round(check.difference),
+      result: check.result,
+      ...(check.component ? { packPart: check.component } : {}),
+    })),
+    statementLinesFlagged: variances,
     managementFee: {
       ratePct: review.mgmtFee.rate,
       base: round(review.mgmtFee.base),
@@ -174,12 +175,14 @@ export function navDigest(review: Review, cash?: CashRec | null) {
       .map((row) => ({ id: row.id, label: row.label, prior: round(row.prior), current: round(row.current), change: round(row.change), changePct: round(row.changePct), explained: row.explained })),
     steps: review.steps.map((step) => ({ key: step.key, name: step.name, owner: step.owner, due: step.due, state: step.state, overdue: step.overdue, detail: step.detail })),
     notesOnFile: review.closeNotes ?? null,
+    // Last: the longest part, and the one a decision needs least.
+    pack: packDigest(review),
   };
 }
 
 /** The NAV pack, part by part, with each part's own figures. Lists are capped, largest first where order matters. */
 function packDigest(review: Review) {
-  const pack = review.pack;
+  const pack = withoutSources(review.pack);
   return {
     parts: pack.components.map((part) => ({ part: part.key, label: part.label, expected: part.expected, required: part.required, onFile: part.onFile, status: part.status, detail: part.detail, owner: part.owner })),
     bridge: {

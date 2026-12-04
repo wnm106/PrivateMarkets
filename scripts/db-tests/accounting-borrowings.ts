@@ -1,0 +1,52 @@
+/**
+ * Database test for borrowings: the borrowing effect, event types, accounts and rules, the pay-day and
+ * first-out / last-out attributes, the facility contracts relationship, the segments and sweep a run
+ * writes, and the read. See supabase/migrations/20261209100000_accounting_borrowings.sql.
+ *
+ *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/accounting-borrowings.ts
+ *
+ * The checks are in accounting-borrowings.sql, inside a transaction that is rolled back.
+ * The shared setup (supabase/seed/accounting_standard.sql) goes in first, inside the
+ * same transaction. When the database does not have the migration yet, it goes in
+ * too, so the migration can be checked before it is applied; nothing is kept.
+ * Exits non-zero on any failure.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from 'pg';
+
+const root = join(__dirname, '..', '..');
+
+async function main() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('Set DATABASE_URL');
+  const client = new Client({ connectionString: url });
+  client.on('notice', (notice) => console.log(`${notice.severity}: ${notice.message}`));
+  await client.connect();
+  try {
+    const { rows } = await client.query(`SELECT to_regclass('accounting.borrowing_segments') IS NOT NULL AS applied, EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'accounting' AND table_name = 'runs' AND column_name = 'true_ups') AS adjustments, EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_activity' AND prosrc LIKE '%broughtForward%') AS position_ledger, EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'accounting' AND table_name = 'event_types' AND column_name = 'accrued_interest') AS bond_coupons`);
+    const applied = Boolean(rows[0]?.applied);
+    const setup = [
+      applied ? '' : readFileSync(join(root, 'supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8'),
+      rows[0]?.adjustments ? '' : readFileSync(join(root, 'supabase/migrations/20261210110000_accounting_adjustments_methods.sql'), 'utf8'),
+      rows[0]?.position_ledger ? '' : readFileSync(join(root, 'supabase/migrations/20261211100000_accounting_position_ledger.sql'), 'utf8'),
+      rows[0]?.bond_coupons ? '' : readFileSync(join(root, 'supabase/migrations/20261212100000_accounting_bond_coupons.sql'), 'utf8'),
+      readFileSync(join(root, 'supabase/seed/accounting_standard.sql'), 'utf8'),
+    ].join('\n');
+    const checks = readFileSync(join(__dirname, 'accounting-borrowings.sql'), 'utf8').replace('-- @setup', () => setup);
+    try {
+      await client.query(checks);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+    console.log(`Accounting borrowings: every check passed${applied ? '' : ' (migration not applied yet: checked inside the transaction and rolled back)'}.`);
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((error) => {
+  console.error(`Accounting borrowings failed: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+});

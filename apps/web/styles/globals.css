@@ -10645,6 +10645,27 @@ a.xp-admin-row:hover { background: var(--bg); }
   min-width: 0;
 }
 
+/* What a step that ran did, in the view its screen would have shown: a loaded report and its mapping. */
+.run-work-view {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px 12px;
+}
+
+.run-work-view > h4 {
+  margin: 0 -12px;
+  padding: 8px 12px 8px 9px;
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent-2);
+  border-radius: 8px 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .run-card-told {
   border: 1px solid var(--card-line);
   border-radius: 8px;
@@ -12318,6 +12339,10 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-fact strong { font-size: 14px; font-weight: 500; }
 .da-fact strong.up { color: #1b6f46; }
 .da-fact strong.dn { color: #b3261e; }
+/* The deal's Funding tab. */
+.da-funding .fd-muted { color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.da-funding .fd-dn { color: #b3261e; }
+.da-funding .fd-timeline { padding: 4px 12px 0; }
 .da-fact small { font-size: 12px; color: var(--da-muted); }
 .da-fact.big strong { font-family: var(--da-serif); font-size: 28px; font-weight: 600; }
 .da-kpis .da-fact { gap: 4px; }
@@ -13097,6 +13122,56 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-holdfacts { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); margin: 10px 0; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; overflow: hidden; }
 .rec-holdfacts .da-fact { border-bottom: 0; }
 .rec-holdfacts .da-fact:last-child { border-right: 0; }
+/* The Breaks tab: the verdict first, as a band whose edge says whether the period can be certified. */
+.rec-verdict { display: block; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--da-line); border-left: 4px solid #b3261e; border-radius: 8px; background: #fdf3f2; font-size: 14px; }
+.rec-verdict.ok { border-left-color: #1b6f46; background: #eef7f1; }
+.rec-verdict > b { font-weight: 600; }
+.rec-verdict > span { color: var(--da-muted); font-size: 13px; }
+/* The Breaks tab's tables wrap their text to the panel rather than scroll sideways past it. */
+.fund-rec .da-grid.rec-fit, .fund-rec .da-grid.rec-bridge { min-width: 0; }
+.rec-bridge { max-width: 560px; }
+.rec-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--da-muted); }
+.rec-checknote { display: block; margin-top: 3px; font-size: 12px; color: var(--da-muted); line-height: 1.4; }
+.da-q p.rec-next { color: var(--ink-2); }
+.da-panel p.rec-next { margin-top: 6px; color: var(--ink-2); }
+/* The reconciliation beside the funds in the close: pick a fund in the tree, clear its breaks, pick the next. */
+.rec-shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 14px; align-items: start; }
+/* Beside the tree the header has less room: the reported NAV takes a wider first cell and a smaller figure. */
+.rec-shell .da-facts.five { grid-template-columns: minmax(140px, 1.4fr) repeat(4, minmax(100px, 1fr)); }
+.rec-shell .da-fact.big strong { font-size: 24px; }
+.rec-tree { position: sticky; top: 8px; max-height: calc(100vh - 88px); overflow: auto; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; padding: 0 0 6px; }
+.rec-tree-head { padding: 10px 10px 8px; border-bottom: 1px solid var(--da-line); background: var(--accent-light); border-left: 3px solid var(--accent-2); border-radius: 8px 8px 0 0; }
+.rec-tree-head h2 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.rec-tree-head input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 5px 8px; border: 1px solid var(--da-line); border-radius: 6px; }
+.rec-tree ul { list-style: none; margin: 0; padding: 0; }
+.rec-tree-note { margin: 8px 10px; font-size: 12px; color: var(--da-muted); }
+.rec-tree-group { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 10px 4px; border: 0; background: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--da-muted); cursor: pointer; text-align: left; }
+.rec-tree-group .rec-tree-name { flex: 1; }
+.rec-tree-count { font-weight: 600; color: var(--da-muted); }
+.rec-tree-fund { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 7px 10px 7px 22px; border: 0; border-left: 3px solid transparent; background: none; text-align: left; cursor: pointer; font-size: 13px; color: var(--ink); }
+.rec-tree-fund:hover { background: var(--accent-light); }
+.rec-tree-fund.on { background: var(--accent-light); border-left-color: var(--accent-2); font-weight: 600; }
+.rec-tree-fund .rec-tree-name { overflow-wrap: anywhere; line-height: 1.3; }
+.rec-tree-fund small { grid-column: 1 / -1; font-size: 12px; font-weight: 400; color: var(--da-muted); line-height: 1.35; overflow-wrap: anywhere; }
+.rec-tree-badge { align-self: start; min-width: 22px; padding: 1px 6px; border-radius: 10px; background: #fff4e0; color: #7a4a00; font-size: 12px; font-weight: 600; text-align: center; }
+.rec-tree-badge.breach { background: #fdf3f2; color: #b3261e; }
+/* The Breaks tab's work list: a filter bar, then rows that open in the panel beside it. */
+.rec-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.rec-filter .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rec-worklist tbody tr.on td { background: var(--accent-light); }
+.rec-worklist tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-pick { font-weight: 600; text-align: left; }
+.rec-writeup-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 600; }
+/* The break picked: its figures, the write-up, the cause, and the controls that clear it. */
+.rec-detail-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.rec-detail-top .rec-who { margin-top: 0; }
+.rec-detail-figures { margin: 8px 0; }
+.rec-detail-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--da-muted); }
+.rec-writeup p { margin: 4px 0; font-size: 13px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; }
+.rec-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; }
+.rec-suggest-note { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid var(--accent-2); background: var(--accent-light); font-size: 13px; line-height: 1.45; }
+.rec-detail-note { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; font: inherit; font-size: 13px; }
+@media (max-width: 1100px) { .rec-shell { grid-template-columns: 1fr; } .rec-tree { position: static; max-height: 320px; } }
 @media (max-width: 1100px) {
   .rec-stages ol, .rec-process { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .rec-stagehead { flex-direction: column; }
@@ -15374,3 +15449,88 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .wf-notices { position: relative; }
 .wf-notices-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 380px; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); }
 label.btn.disabled { opacity: 0.55; cursor: default; }
+
+/* Support: the Get help dialog and the Support page (components/support). */
+.sup-dialog { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); width: min(640px, 100%); max-height: 94vh; overflow-y: auto; color: var(--ink); font-size: 13px; }
+.sup-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 10px 10px 0 0; }
+.sup-dialog-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.sup-dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; }
+.sup-note { margin: 0; color: var(--ink-2); font-size: 12px; }
+.sup-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.sup-field > span { font-weight: 600; color: var(--ink-2); font-size: 12px; }
+.sup-textarea { min-height: 84px; resize: vertical; font: inherit; }
+.sup-error { margin: 0; color: var(--red); font-size: 12px; }
+.sup-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.sup-pick .resp-node-name { white-space: normal; overflow-wrap: anywhere; }
+.sup-unread { font-weight: 700; }
+.sup-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--ink-2); font-size: 12px; margin-top: 4px; }
+.sup-status { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg-alt); color: var(--ink); font-weight: 600; font-size: 12px; }
+.sup-status-open, .sup-status-in_progress { border-color: var(--accent-2); }
+.sup-status-resolved, .sup-status-closed { color: var(--ink-3); }
+.sup-thread { display: flex; flex-direction: column; gap: 16px; }
+.sup-messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.sup-message { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+.sup-from-staff, .sup-from-agent { border-left: 3px solid var(--accent-2); background: var(--bg-alt); }
+.sup-message-head { font-size: 12px; margin-bottom: 4px; }
+.sup-message-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+.sup-files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
+.sup-file { border: 0; background: none; padding: 0; color: var(--entity-link); text-decoration: underline; cursor: pointer; font: inherit; }
+.sup-reply { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line-strong); padding-top: 12px; }
+.sup-details { display: flex; flex-direction: column; gap: 16px; }
+.sup-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; }
+.sup-facts dt { color: var(--ink-2); font-weight: 600; }
+.sup-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sup-staff { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; }
+.sup-staff > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 700; }
+
+/* Accounting (/accounting): the investment ledger. See docs/INVESTMENT_ACCOUNTING.md. */
+.acct-crumb { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.acct-branch { font-weight: 700; color: var(--ink-2); padding: 4px 0 4px 8px; }
+.acct-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 4px 0 12px; }
+.acct-tab { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
+.acct-section { border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.acct-section > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 700; }
+.acct-tablewrap { overflow: auto; max-height: calc(100vh - 300px); border: 1px solid var(--line); border-radius: 6px; }
+.acct-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.acct-table th, .acct-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.acct-table thead th { position: sticky; top: 0; background: var(--bg-alt); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.acct-table tfoot th { background: var(--bg-alt); font-weight: 700; }
+.acct-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-table thead th.num { white-space: normal; min-width: 72px; }
+.acct-table tr.acct-entry-start td { border-top: 2px solid var(--line-strong); }
+.acct-table tr.acct-link { cursor: pointer; }
+.acct-table tr.acct-link:hover td { background: var(--bg-alt); }
+.acct-linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.acct-sub { display: block; color: var(--ink-2); font-size: 12px; }
+.acct-neg { color: #8f1d1d; }
+.acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.acct-grow { flex: 1 1 220px; }
+.acct-wide { flex-basis: 100%; margin: 0; }
+.acct-dialog > .sup-field, .acct-dialog > .resp-note, .acct-dialog > .acct-form { margin: 12px 20px; }
+.acct-section > h4 { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.acct-aside { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.acct-muted { color: var(--ink-2); font-size: 12px; }
+.acct-share { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.acct-share-bar { display: inline-block; height: 8px; border-radius: 2px; background: var(--accent-2); flex: 0 0 auto; }
+.acct-share-bar.is-loss { background: #b4413b; }
+.acct-table tr.acct-accrual td { background: color-mix(in srgb, var(--bg-alt) 55%, transparent); }
+.acct-table td.acct-indent { padding-left: 28px; }
+.acct-table.acct-narrow { width: auto; min-width: 420px; }
+.acct-table th.acct-group { text-align: center; border-left: 1px solid var(--line-strong); }
+.acct-contract { border-top: 1px solid var(--line); padding-top: 12px; }
+.resp-split.acct-split { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
+@media (max-width: 1100px) { .resp-split.acct-split { grid-template-columns: minmax(0, 1fr); } }
+.acct-table td:first-child { min-width: 140px; }
+.acct-tablewrap .acct-table tbody td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.acct-tablewrap .acct-table thead th:first-child, .acct-tablewrap .acct-table tfoot th:first-child { position: sticky; left: 0; z-index: 2; }
+.acct-tablewrap .acct-table tr.acct-accrual td:first-child { background: color-mix(in srgb, var(--bg-alt) 55%, var(--surface)); }
+.acct-tablewrap .acct-table tr.acct-link:hover td:first-child { background: var(--bg-alt); }
+.acct-table .acct-nowrap { white-space: nowrap; }
+.resp-detail-title > .acct-sub { margin-top: 2px; font-weight: 500; }
+.sup-facts .acct-fact { display: contents; }
+.acct-table.acct-tb tr.acct-tb-heading td { font-weight: 700; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.acct-table.acct-tb tr.acct-tb-heading.acct-tb-level-0 td { border-top: 2px solid var(--line-strong); text-transform: none; }
+.acct-tablewrap .acct-table.acct-tb tr.acct-tb-heading td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.acct-table tr.is-chosen td, .acct-tablewrap .acct-table tr.is-chosen td:first-child { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.acct-table tr.acct-closed td { color: var(--ink-2); }

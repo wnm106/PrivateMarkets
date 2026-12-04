@@ -38,6 +38,23 @@ Sign conventions: a trial balance line's net balance is debit less credit. A cap
 
 Once a client's file layout is mapped, the saved map loads the same layout each quarter without a person.
 
+### From the pack PDF
+
+A NAV report load (`load_nav_report`, docs/NAV_REPORTS.md) also reads the pack's own pages, with no mapping: the trial balance, the capital account summary (PCAP), the management fee calculation, the carried interest waterfall, valuation support, capital calls and distributions, commitments and subsequent events (`readNavPack`, `packages/graphql/src/lib/nav-pack-reader.ts`). Each part it does not find in the report is looked for in the fund's other documents for the period (tagged `period:YYYY-MM-DD`, kept by `keep_nav_report`), and the parts found there are merged in; the report's own figures win where both have one.
+
+What it loads, in the same batch as the statement and positions:
+
+| Part | Records | Code |
+|---|---|---|
+| Trial balance | One `TRIAL_BALANCE_LINE` per account | `<fund>-TB-<account>` |
+| Capital accounts | One `CAPITAL_ACCOUNT` per investor, linked to the investor when it matches one with a commitment to the fund; the GP's carries the carry balance | `<fund>-CAP-<investor>` |
+| Valuation support | One `VALUATION_SUPPORT` per position, linked to it, for the period | `<position>-VAL-<period end>` |
+| The fee and carry workings, subsequent events, and which parts were read | On the NAV statement: `STATEMENT_FEE_CALCULATED`, `STATEMENT_FEE_ADJUSTMENT` and its label, `STATEMENT_FEE_DAY_COUNT`, `STATEMENT_FEE_DAYS`, `STATEMENT_GP_CARRY`, `STATEMENT_SUBSEQUENT_CALL`, `STATEMENT_SUBSEQUENT_DISTRIBUTION`, `STATEMENT_PACK_PARTS` | Migration `20261206200000_nav_pack_reading` |
+
+When the pack's contents list a part the reader could not read, the load holds and says which.
+
+The checks this adds: the administrator's waterfall against carry recalculated on the fund's terms (`adminWaterfall`), and subsequent events that repeat the period's own call or distribution (`subsequentEvents`). The fee item shows the administrator's own working (day count, days, and any true-up line), and each investor's fee is recalculated on that working: the day count over the days instead of the quarter's share, with the true-up shared by fee-paying commitment, and carry the waterfall moves between partners is a capital reallocation with no NAV effect.
+
 ## Fund settings
 
 | Setting | Effect |
@@ -53,12 +70,13 @@ Once a client's file layout is mapped, the saved map loads the same layout each 
 ## Where it shows
 
 - The **NAV pack** tab of the fund's reconciliation page: the ten parts, the bridge, capital accounts, fee terms, waterfall tiers, valuation support, calls and commitments, FX, and the pack's checks. It is published to the assistant with the other tabs.
-- The **Breaks** tab and the workflow's break summary (`get_nav_breaks`): pack breaks with the rest, each missing part as not on file with who supplies it, and a section on the pack part by part. The NAV reconciliation workflow keeps that summary as the notes, and its agent explains pack breaks and queries missing parts.
+- The **Breaks** tab and the workflow's break summary (`get_nav_breaks`): the verdict at materiality first, then breaks and items at or above materiality largest first, reported NAV walked to proposed, and what is below materiality or not on file. Pack breaks are with the rest, each missing part as not on file with who supplies it, and a section on the pack part by part. The NAV reconciliation workflow keeps that summary as the notes, and its agent explains pack breaks and queries missing parts.
 - `get_nav_reconciliation` returns the pack with each part's figures.
 
 ## Not built yet
 
-- Reading a pack workbook's tabs into these records without a mapped layout. Each file is mapped once in Load data.
+- Reading a pack workbook's tabs into these records without a mapped layout. A workbook is mapped once in Load data; a PDF pack is read without one.
+- A check that PIK capitalised in the period shows in par while par still equals cost.
 - Per-investor capital calls and distribution notices. Calls and distributions are checked at the fund level and per investor in the capital accounts.
 - The notes to the financial statements are found, not read: the flag says they are in the pack.
 - Hedge effectiveness and FX forwards as positions of their own. Hedges are checked per currency from the FX translation.

@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { clearGraphqlCache, graphqlClient } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { useViewScopePick } from '@/lib/view-scope-pick';
+import { useFollowStore } from '@/lib/follow-store';
 import {
+  MY_FOLLOWS,
   MY_VIEW_SCOPE_QUERY,
   SET_FAVORITE_VIEW_SCOPE_MUTATION,
   favoriteValue,
+  favoriteVariables,
+  followedSummary,
   gapNotice,
   pickerValue,
   scopeLabel,
@@ -34,8 +38,9 @@ function StarIcon({ filled }: { filled: boolean }) {
  * Picking a row changes the scope for this visit only (lib/view-scope-pick.ts).
  * The star on a row makes it the person's favorite, which the app opens with
  * on every clean load; with no favorite it opens with their roles' default,
- * else every record. Shown only in a client that has scopes, or for a person
- * who has one in force.
+ * else every record. My Follows is listed for everyone: it keeps the records
+ * the person follows, so following or unfollowing a record while it is in
+ * force reads the lists again. Shown whenever the person works in one client.
  */
 export function ViewScopePicker() {
   const [my, setMy] = useState<MyViewScope | null>(null);
@@ -56,6 +61,21 @@ export function ViewScopePicker() {
 
   useEffect(() => { void read(); }, []);
 
+  // My Follows is worked out from what the person follows: when that changes while
+  // it is in force, the lists on screen are read again. A read of the same follows
+  // (pages read them on every visit) changes nothing.
+  const followsInForce = (pick ?? pickerValue(my)) === MY_FOLLOWS;
+  const followed = useFollowStore((state) => (state.byEntity ? Object.keys(state.byEntity).sort().join(',') : null));
+  const lastFollowed = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastFollowed.current;
+    lastFollowed.current = followed;
+    if (followed === null || before === null || before === followed || !followsInForce) return;
+    clearGraphqlCache();
+    bumpViewScope();
+    void read();
+  }, [followed, followsInForce, bumpViewScope]);
+
   useEffect(() => {
     if (!open) return;
     const away = (event: MouseEvent) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
@@ -68,7 +88,7 @@ export function ViewScopePicker() {
     };
   }, [open]);
 
-  if (!my || (!my.options.length && my.everyRecord)) return null;
+  if (!my || !my.clientId) return null;
 
   // The lists on screen were read with the old scope. Drop the cached answers and
   // tell the screens to read them again; the page itself stays as it is.
@@ -93,7 +113,7 @@ export function ViewScopePicker() {
     const shown = pick ?? pickerValue(my);
     if (!pick && shown) setPick(shown);
     const unstar = favoriteValue(my) === value;
-    const variables = unstar ? {} : value === ALL ? { everyRecord: true } : { scopeId: value };
+    const variables = unstar ? {} : favoriteVariables(value);
     const before = inForceKey(my);
     const request = ++latest.current;
     const result = await graphqlClient.mutation(SET_FAVORITE_VIEW_SCOPE_MUTATION, variables).toPromise();
@@ -112,16 +132,29 @@ export function ViewScopePicker() {
   const favorite = favoriteValue(my);
   const notice = gapNotice(my);
   const narrowed = current !== ALL && !(current === null && my.everyRecord);
-  const label = current === ALL ? 'Every record' : my.options.find((s) => s.id === current)?.scopeName ?? scopeLabel(my);
+  const followsName = my.systemScopes?.find((s) => s.code === MY_FOLLOWS)?.name ?? 'My Follows';
+  const label = current === ALL
+    ? 'Every record'
+    : current === MY_FOLLOWS
+      ? followsName
+      : my.options.find((s) => s.id === current)?.scopeName ?? scopeLabel(my);
+  const domains = [...new Set(my.inForce.flatMap((s) => s.domainCodes))];
   const title = [
-    narrowed
-      ? `Lists of ${[...new Set(my.inForce.flatMap((s) => s.domainCodes))].join(', ')} show ${label} only. Records' own pages, totals and compliance still count every record.`
-      : 'Lists show every record.',
+    current === MY_FOLLOWS
+      ? followedSummary(my)
+      : narrowed && domains.length
+        ? `Lists of ${domains.join(', ')} show ${label} only.`
+        : null,
+    narrowed ? 'Records\' own pages, totals and compliance still count every record.' : 'Lists show every record.',
     notice,
     error,
   ].filter(Boolean).join(' ');
 
-  const rows = [{ value: ALL, name: 'Every record' }, ...my.options.map((s) => ({ value: s.id, name: s.scopeName }))];
+  const rows: Array<{ value: string; name: string; hint?: string }> = [
+    { value: ALL, name: 'Every record' },
+    ...(my.systemScopes ?? []).map((s) => ({ value: s.code, name: s.name, hint: s.description })),
+    ...my.options.map((s) => ({ value: s.id, name: s.scopeName, hint: s.description ?? undefined })),
+  ];
 
   return (
     <div className={`view-scope-picker${narrowed ? ' view-scope-picker--narrowed' : ''}`} ref={box}>
@@ -162,6 +195,7 @@ export function ViewScopePicker() {
                     className="view-scope-menu__pick"
                     onClick={() => choose(row.value)}
                     aria-current={isCurrent ? 'true' : undefined}
+                    title={row.hint}
                   >
                     <span className="view-scope-menu__check" aria-hidden>
                       {isCurrent && (

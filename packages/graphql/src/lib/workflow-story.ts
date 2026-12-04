@@ -52,6 +52,8 @@ export interface OpenItem {
   owner: string;
   /** It stops the work being finished, as the step that found it says. */
   blocking: boolean;
+  /** Where it stands in the step's own words, such as against materiality. Empty when the step gives none. */
+  standing?: string;
   /** A change waiting in an open review of this run decides it. */
   decidedHere: boolean;
 }
@@ -131,6 +133,34 @@ export function sentenceEnd(flat: string): number {
   return -1;
 }
 
+/**
+ * A failure in words a reviewer can act on. A database or network error says what went wrong and what
+ * to do; any other message, already written for people, is its first sentence. The raw message stays in
+ * the run's record for whoever fixes the platform.
+ */
+const PLAIN_ERRORS: Array<[RegExp, string]> = [
+  [/index row size \d+ exceeds|value too long for type|string is too long/i, 'A value was too long for the database to keep. Shorten it, or ask support to look at the step, then retry from the failed step.'],
+  [/canceling statement due to statement timeout|statement timeout/i, 'The database took too long and stopped the step. Retry from the failed step; if it stops again, ask support.'],
+  [/duplicate key value violates unique constraint/i, 'A record with the same key already exists, so nothing was added. Check for the earlier record before retrying.'],
+  [/violates foreign key constraint/i, 'The step refers to a record that no longer exists. Check the record it names, then retry from the failed step.'],
+  [/violates not-null constraint/i, 'A required value was missing, so nothing was saved. Check what the step was given, then retry.'],
+  [/violates check constraint/i, 'A value was outside what the database allows, so nothing was saved. Check what the step was given, then retry.'],
+  [/row-level security|permission denied for/i, 'The run is not allowed to change that record. Ask an administrator for access, then retry.'],
+  [/invalid input syntax for type (\w+)/i, 'A value was not a valid $1, so nothing was saved. Check what the step was given, then retry.'],
+  [/fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|network error/i, 'The connection dropped before the step finished. Retry from the failed step.'],
+];
+
+export function plainError(value: string, limit = 300): string {
+  const raw = value.replace(/\s+/g, ' ').trim();
+  for (const [pattern, plain] of PLAIN_ERRORS) {
+    const match = raw.match(pattern);
+    if (match) return plain.replace('$1', (match[1] ?? 'value').toLowerCase());
+  }
+  // A message wrapped in JSON or a stack: the readable part, not the wrapping.
+  const inner = raw.match(/"(?:message|error)"\s*:\s*"((?:[^"\\]|\\.)+)"/)?.[1]?.replace(/\\"/g, '"') ?? raw;
+  return firstSentence(inner.replace(/^(?:error|Error|PostgrestError|DatabaseError):\s*/, ''), limit);
+}
+
 /** The first sentence of a line, so a long note does not fill a row. */
 export function firstSentence(value: string, limit = 220): string {
   const flat = value.replace(/\s+/g, ' ').trim();
@@ -195,7 +225,7 @@ function batchTold(batch: Record<string, unknown>): Told {
   const status = text(batch.status);
   if (status === 'PROMOTED') return { did: `${name} is live.`, facts: [...facts, ...loadFacts(record(batch.result)).filter((fact) => fact.label === 'Refused')] };
   if (status === 'DISCARDED') return { did: `${name} was discarded. Nothing was made live.`, facts: [] };
-  if (status === 'FAILED') return { did: `${name} stopped part way${text(batch.errorMessage) ? `: ${firstSentence(text(batch.errorMessage))}` : '.'}`, facts };
+  if (status === 'FAILED') return { did: `${name} stopped part way${text(batch.errorMessage) ? `: ${plainError(text(batch.errorMessage), 220)}` : '.'}`, facts };
   return { did: `${name} is staged. Nothing is live yet.`, facts };
 }
 
@@ -432,7 +462,7 @@ function toldByApply(output: unknown): Told {
   const failed = count(out.failed) || 0;
   const firstFailure = list(out.results).map(record).find((row) => row.ok === false);
   const facts: StoryFact[] = [];
-  if (failed > 0 && firstFailure) facts.push({ label: text(firstFailure.summary) || 'A change', value: firstSentence(text(firstFailure.error) || 'It could not be made.'), tone: 'bad' });
+  if (failed > 0 && firstFailure) facts.push({ label: text(firstFailure.summary) || 'A change', value: plainError(text(firstFailure.error) || 'It could not be made.', 220), tone: 'bad' });
   return { did: applied + failed === 0 ? 'Nothing was approved, so nothing was changed.' : `Made ${plural(applied, 'approved change')}${failed > 0 ? `. ${num(failed)} could not be made` : ''}.`, facts };
 }
 
@@ -482,7 +512,8 @@ function openItems(output: unknown, deciding: ReadonlySet<string>): OpenItem[] {
     const action = text(entry.action);
     if (!title || !action) continue;
     const id = text(entry.id) || title;
-    out.push({ id, title, why: text(entry.cause), action, owner: text(entry.owner), blocking: entry.blocking === true, decidedHere: deciding.has(id) });
+    const standing = text(entry.standing);
+    out.push({ id, title, why: text(entry.cause), action, owner: text(entry.owner), blocking: entry.blocking === true, ...(standing ? { standing } : {}), decidedHere: deciding.has(id) });
   }
   return out;
 }
@@ -534,7 +565,7 @@ export function runStory(input: StoryInput): RunStory {
       }
     } else if (mark?.status === 'FAILED' || (input.status === 'FAILED' && input.currentNode === node.id)) {
       state = 'failed';
-      did = firstSentence(text(mark?.errorMessage) || failedBefore[failedBefore.length - 1] || 'This step failed.', 300);
+      did = plainError(text(mark?.errorMessage) || failedBefore[failedBefore.length - 1] || 'This step failed.', 300);
     } else if (mark?.status === 'RUNNING' || (input.status === 'RUNNING' && input.currentNode === node.id)) {
       state = 'running';
       did = 'Working on it now.';
@@ -556,7 +587,7 @@ export function runStory(input: StoryInput): RunStory {
       decision: decision?.number ?? null,
       // A step that failed and was retried spans the wait for the retry, so its time says nothing about the work.
       seconds: finished && kind !== 'human' && failedBefore.length === 0 ? seconds(mark) : null,
-      trouble: past.length > 0 ? `Failed ${past.length === 1 ? 'once' : `${past.length} times`} before it finished, and was retried. ${firstSentence(past[past.length - 1].replace(/^"[^"]*" failed\.\s*/, ''), 160)}` : null,
+      trouble: past.length > 0 ? `Failed ${past.length === 1 ? 'once' : `${past.length} times`} before it finished, and was retried. ${plainError(past[past.length - 1].replace(/^"[^"]*" failed\.\s*/, ''), 160)}` : null,
       certain,
     });
   }

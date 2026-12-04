@@ -36,6 +36,12 @@ import { loadMatchRules } from './match-rules';
 import { finishDirectBatch, openDirectBatch, resultDigest, writeJournal, type JournalEntry } from './load-batch-store';
 import type { CellLocation, FeedLoadResult, FeedMap, PageSize, ParsedTable } from './types';
 import { STORED_FILE_COLUMNS, importFileBytes, saveImportRows } from './import-file-store';
+import {
+  investorKey, mergeReading, partsRead, readNavPack, READ_PARTS,
+  type PackFigure, type PackReading,
+} from '@tapestrai/graphql/src/lib/nav-pack-reader';
+import { PACK_COMPONENTS, type PackComponentKey } from '@tapestrai/graphql/src/lib/nav-pack';
+import { DOCUMENT_BUCKET } from '@tapestrai/graphql/src/lib/document-content';
 
 export const ADMIN_SOURCE = 'FUND_ADMIN';
 const STATEMENT_DOMAIN = 'NAV_STATEMENT';
@@ -415,6 +421,15 @@ const COL = {
   label: 'Period label',
   checks: 'Report checks',
   notes: 'Notes included',
+  packParts: 'Pack parts read',
+  feeCalculated: 'Fee worked out',
+  feeAdjustment: 'Fee adjustment',
+  feeAdjustmentLabel: 'Fee adjustment wording',
+  feeDayCount: 'Fee day count',
+  feeDays: 'Fee days',
+  gpCarry: 'GP carry on the waterfall',
+  subsequentCall: 'Call after the period',
+  subsequentDistribution: 'Distribution after the period',
   positionCode: 'Position code',
   positionName: 'Position name',
   assetClass: 'Asset class',
@@ -455,9 +470,42 @@ function periodLabel(report: FinancialReport, plan: NavReportPlan): string {
   return `${form}${plan.months ? `${plan.months} months ` : ''}to ${plan.periodEnd}${report.entityName ? `, ${report.entityName}` : ''}`.slice(0, 200);
 }
 
-function statementTable(plan: NavReportPlan, report: FinancialReport, statement: { code: string; name: string }, fund: FundRow, receivedDate: string, pages: PageSize[]): { table: ParsedTable; map: FeedMap } {
+/** The pack figures kept on the statement at the period end, by column, with the box each was read from. */
+const PACK_STATEMENT_COLUMNS = [
+  [COL.packParts, 'STATEMENT_PACK_PARTS'], [COL.feeCalculated, 'STATEMENT_FEE_CALCULATED'], [COL.feeAdjustment, 'STATEMENT_FEE_ADJUSTMENT'],
+  [COL.feeAdjustmentLabel, 'STATEMENT_FEE_ADJUSTMENT_LABEL'], [COL.feeDayCount, 'STATEMENT_FEE_DAY_COUNT'], [COL.feeDays, 'STATEMENT_FEE_DAYS'],
+  [COL.gpCarry, 'STATEMENT_GP_CARRY'], [COL.subsequentCall, 'STATEMENT_SUBSEQUENT_CALL'], [COL.subsequentDistribution, 'STATEMENT_SUBSEQUENT_DISTRIBUTION'],
+] as const;
+
+function packStatementCells(pack: PackReading | null): Map<string, { value: string; box: PackFigure['box'] }> {
+  const out = new Map<string, { value: string; box: PackFigure['box'] }>();
+  if (!pack) return out;
+  const figure = (column: string, value: PackFigure | null | undefined) => { if (value) out.set(column, { value: String(value.value), box: value.box }); };
+  const parts = partsRead(pack);
+  if (parts.length) out.set(COL.packParts, { value: parts.join(','), box: null });
+  const fee = pack.fee;
+  if (fee) {
+    figure(COL.feeCalculated, fee.calculated);
+    if (fee.adjustments.length) {
+      out.set(COL.feeAdjustment, { value: String(Math.round(fee.adjustments.reduce((total, item) => total + item.amount.value, 0) * 100) / 100), box: fee.adjustments.length === 1 ? fee.adjustments[0].amount.box : null });
+      out.set(COL.feeAdjustmentLabel, { value: fee.adjustments.map((item) => item.label).join('; ').slice(0, 200), box: null });
+    }
+    if (fee.dayCount) out.set(COL.feeDayCount, { value: fee.dayCount, box: null });
+    if (fee.days != null) out.set(COL.feeDays, { value: String(fee.days), box: null });
+  }
+  figure(COL.gpCarry, pack.waterfall?.gpCarry ?? null);
+  figure(COL.subsequentCall, pack.subsequentEvents?.call ?? null);
+  figure(COL.subsequentDistribution, pack.subsequentEvents?.distribution ?? null);
+  return out;
+}
+
+const located = (box: PackFigure['box'] | undefined): CellLocation | null => (box ? { ...box, precision: 'cell' } : null);
+
+function statementTable(plan: NavReportPlan, report: FinancialReport, statement: { code: string; name: string }, fund: FundRow, receivedDate: string, pages: PageSize[], pack: PackReading | null = null): { table: ParsedTable; map: FeedMap } {
   const codes = [...new Set(plan.rows.flatMap((row) => row.values.map((value) => value.code)))];
-  const headers = [COL.statementCode, COL.statementName, COL.fund, COL.asOf, COL.periodEnd, COL.comparative, COL.received, COL.label, COL.checks, COL.notes, ...codes];
+  const packCells = packStatementCells(pack);
+  const packColumns = PACK_STATEMENT_COLUMNS.filter(([column]) => packCells.has(column));
+  const headers = [COL.statementCode, COL.statementName, COL.fund, COL.asOf, COL.periodEnd, COL.comparative, COL.received, COL.label, COL.checks, COL.notes, ...packColumns.map(([column]) => column), ...codes];
   const rows: Record<string, string>[] = [];
   const locations: (CellLocation | null)[][] = [];
   for (const planned of plan.rows) {
@@ -474,9 +522,11 @@ function statementTable(plan: NavReportPlan, report: FinancialReport, statement:
       [COL.label]: current ? periodLabel(report, plan) : '',
       [COL.checks]: current ? sourceChecksJson(report) : '',
       [COL.notes]: current && report.notes ? 'true' : '',
+      ...Object.fromEntries(packColumns.map(([column]) => [column, current ? packCells.get(column)!.value : ''])),
       ...Object.fromEntries(codes.map((code) => [code, byCode.has(code) ? String(byCode.get(code)!.value) : ''])),
     });
     locations.push(headers.map((header) => {
+      if (current && packCells.has(header)) return located(packCells.get(header)!.box);
       const cell = byCode.get(header)?.cell;
       return cell ? { ...cell, precision: 'cell' as const } : null;
     }));
@@ -499,6 +549,7 @@ function statementTable(plan: NavReportPlan, report: FinancialReport, statement:
         { column: COL.label, attributeCode: 'STATEMENT_PERIOD_LABEL' },
         { column: COL.checks, attributeCode: 'STATEMENT_SOURCE_CHECKS' },
         { column: COL.notes, attributeCode: 'STATEMENT_NOTES_INCLUDED' },
+        ...packColumns.map(([column, attributeCode]) => ({ column, attributeCode })),
         ...codes.map((code) => ({ column: code, attributeCode: code })),
       ],
       parents: [{ column: COL.fund, parentDomainCode: 'FUND', existing: true }],
@@ -612,6 +663,362 @@ export function positionTable(plan: NavReportPlan, fund: Pick<FundRow, 'entity_c
   return { table: { headers, rows, locations, pages }, map };
 }
 
+/* ------------------------------------------------------------------- pack */
+
+/**
+ * The supporting parts of the NAV pack, read from the report (nav-pack-reader.ts) and, for a part the report does
+ * not hold, from the fund's other documents for the period. Each loads as its own record type: the trial balance as
+ * one record per ledger account, each investor's capital account (the PCAP, with the commitment, unfunded and fee
+ * figures by investor merged onto it), and the valuation support as one record per position and period. The fee
+ * calculation, the waterfall's carry and the subsequent events stay on the statement (statementTable). The capital
+ * call and distribution summary is read and listed, never loaded over the fund's capital activity: those records come
+ * from the notices, and the reconciliation compares the two.
+ */
+export interface PackInvestorMatch {
+  investor: string;
+  isGp: boolean;
+  /** The investor record the account is linked to, matched by name among the fund's investors. */
+  matched: { id: string; code: string; name: string; by: string } | null;
+}
+
+export interface PackValuationMatch {
+  investment: string;
+  /** The position the valuation supports: one the schedule loads or the fund holds. */
+  positionCode: string | null;
+}
+
+export interface PackDocumentSearch {
+  document: string;
+  documentId: string;
+  /** The parts the document supplied that the report did not hold. */
+  taken: PackComponentKey[];
+}
+
+export interface PackLoadPlan {
+  reading: PackReading;
+  investors: PackInvestorMatch[];
+  valuations: PackValuationMatch[];
+  /** The fund's other documents for the period that were read for parts the report lacks. */
+  searched: PackDocumentSearch[];
+  /** Parts this reader takes that neither the report nor the fund's documents held, and that the pack does not rule out. */
+  notFound: PackComponentKey[];
+  /** Parts the pack's contents list that could not be read. A person checks them before the report loads. */
+  listedNotRead: PackComponentKey[];
+}
+
+const PACK = {
+  code: 'Record code',
+  name: 'Record name',
+  fund: 'Fund code',
+  investor: 'Investor code',
+  position: 'Position code',
+  periodEnd: 'Period end',
+  periodStart: 'Income from',
+  account: 'Account',
+  accountName: 'Account name',
+  accountClass: 'Account class',
+  debit: 'Debit',
+  credit: 'Credit',
+  balance: 'Balance',
+  opening: 'Opening',
+  contributions: 'Contributions',
+  distributions: 'Distributions',
+  pnl: 'Profit or loss',
+  mgmtFee: 'Management fee',
+  feeRatePct: 'Fee rate (%)',
+  carry: 'Carried interest',
+  carryBalance: 'Carry held',
+  closing: 'Closing',
+  commitment: 'Commitment',
+  contributedItd: 'Contributed to date',
+  unfunded: 'Unfunded',
+  ownershipPct: 'Ownership (%)',
+  valuationDate: 'Valuation date',
+  source: 'Source',
+  method: 'Method',
+  provider: 'Provider',
+  fairValue: 'Concluded value',
+  low: 'Low',
+  high: 'High',
+  document: 'Document',
+} as const;
+
+const PART_LABEL = new Map(PACK_COMPONENTS.map((part) => [part.key, part.label]));
+export const packPartLabel = (key: PackComponentKey) => PART_LABEL.get(key) || key.toLowerCase().replace(/_/g, ' ');
+
+/** A record code part from a name: letters and digits, upper case. */
+const codePart = (text: string) => investorKey(text).toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'X';
+
+/** The PDF pages of a stored file, or null when it is not a PDF or has no bytes. */
+async function pdfPagesOf(bytes: Buffer | null) {
+  if (!bytes || bytes.subarray(0, 5).toString() !== '%PDF-') return null;
+  return extractPdfFragments(new Uint8Array(bytes));
+}
+
+/** The fund's documents for the period, other than the report itself: linked to the fund, and tagged with or dated at the period end. */
+async function periodDocuments(database: SupabaseClient, clientId: string, fund: FundRow, periodEnd: string, except: string) {
+  const links = await database.schema('docs').from('document_entities').select('document_id').eq('entity_id', fund.id);
+  if (links.error) throw new Error(links.error.message);
+  const ids = [...new Set((links.data || []).map((row) => row.document_id as string))];
+  if (!ids.length) return [];
+  const found = await database.schema('docs').from('documents')
+    .select('id, file_name, title, media_type, storage_path, document_date, tags, sha256')
+    .eq('client_id', clientId).in('id', ids.slice(0, 200));
+  if (found.error) throw new Error(found.error.message);
+  return (found.data || []).filter((row) => {
+    if (!row.storage_path || row.file_name === except) return false;
+    if (!/pdf/i.test(String(row.media_type || '')) && !/\.pdf$/i.test(String(row.file_name || ''))) return false;
+    const tags = Array.isArray(row.tags) ? row.tags.map(String) : [];
+    return tags.includes(`period:${periodEnd}`) || String(row.document_date || '').slice(0, 10) === periodEnd;
+  }) as Array<{ id: string; file_name: string; storage_path: string }>;
+}
+
+/** The fund's investors, through its commitments, for matching the pack's investors by name. */
+async function fundInvestors(database: SupabaseClient, clientId: string, fund: FundRow): Promise<RecordCandidate[]> {
+  const commitments = await database.schema('entity_instances').from('entity_relationships')
+    .select('parent_entity_id, valid_to, system_to').eq('relationship_code', 'COMMITMENT_FUND').eq('child_entity_id', fund.id);
+  if (commitments.error) throw new Error(commitments.error.message);
+  const commitmentIds = (commitments.data || []).filter((row) => linkOpen(row, null)).map((row) => row.parent_entity_id as string);
+  if (!commitmentIds.length) return [];
+  const investorIds = new Set<string>();
+  for (let offset = 0; offset < commitmentIds.length; offset += 150) {
+    const found = await database.schema('entity_instances').from('entity_relationships')
+      .select('child_entity_id, valid_to, system_to').eq('relationship_code', 'COMMITMENT_INVESTOR').in('parent_entity_id', commitmentIds.slice(offset, offset + 150));
+    if (found.error) throw new Error(found.error.message);
+    for (const row of (found.data || []).filter((item) => linkOpen(item, null))) investorIds.add(row.child_entity_id as string);
+  }
+  const ids = [...investorIds];
+  const out: RecordCandidate[] = [];
+  for (let offset = 0; offset < ids.length; offset += 150) {
+    const chunk = ids.slice(offset, offset + 150);
+    const [records, aliases] = await Promise.all([
+      database.schema('entity_instances').from('master_entities').select('id, entity_code, entity_name, is_active').eq('client_id', clientId).in('id', chunk),
+      database.schema('entity_instances').from('entity_aliases').select('entity_id, alias_label').eq('is_active', true).in('entity_id', chunk),
+    ]);
+    if (records.error) throw new Error(records.error.message);
+    if (aliases.error) throw new Error(aliases.error.message);
+    for (const row of records.data || []) {
+      if (row.is_active === false) continue;
+      out.push({ id: row.id, code: row.entity_code, name: row.entity_name, aliases: (aliases.data || []).filter((alias) => alias.entity_id === row.id).map((alias) => String(alias.alias_label || '')).filter(Boolean) });
+    }
+  }
+  return out;
+}
+
+/** The schedule position a valuation names: by name, alias or close name, else the one position whose name starts the valuation's. */
+export function matchValuation(investment: string, plan: Pick<NavReportPlan, 'positions'>, rules: MatchRule[]): string | null {
+  const candidates: RecordCandidate[] = plan.positions.map((position) => ({ id: position.code, code: null, name: position.company, aliases: [position.name, position.security.issuerName].filter(Boolean) }));
+  const result = resolveRecord({ text: investment }, candidates, rulesForDomain(rules, 'ISSUER'));
+  if (result.kind === 'match') return result.id;
+  const words = comparableName(investment);
+  const starts = plan.positions.filter((position) => [position.company, position.name].some((name) => {
+    const held = comparableName(name || '');
+    return held && (words === held || words.startsWith(`${held} `) || held.startsWith(`${words} `));
+  }));
+  return starts.length === 1 ? starts[0].code : null;
+}
+
+/**
+ * Read the pack: the report's own parts, then the fund's other documents for the period for the parts the report
+ * lacks. Investors are matched to the fund's investors and valuations to the schedule's positions.
+ */
+async function planPack(database: SupabaseClient, clientId: string, instance: InstanceRow, fund: FundRow | null, plan: NavReportPlan): Promise<PackLoadPlan | null> {
+  const pages = await pdfPagesOf(await importFileBytes(database, instance));
+  if (!pages) return null;
+  let reading = readNavPack(pages);
+  const searched: PackDocumentSearch[] = [];
+  const missing = () => READ_PARTS.filter((key) => !partsRead(reading).includes(key) && !reading.notApplicable.includes(key));
+  if (fund && plan.periodEnd && missing().length) {
+    for (const document of await periodDocuments(database, clientId, fund, plan.periodEnd, instance.file_name)) {
+      if (!missing().length) break;
+      const downloaded = await database.storage.from(DOCUMENT_BUCKET).download(document.storage_path);
+      if (downloaded.error || !downloaded.data) continue;
+      const otherPages = await pdfPagesOf(Buffer.from(await downloaded.data.arrayBuffer()));
+      if (!otherPages) continue;
+      const merged = mergeReading(reading, readNavPack(otherPages), document.file_name);
+      reading = merged.reading;
+      searched.push({ document: document.file_name, documentId: document.id, taken: merged.taken });
+    }
+  }
+  const rules = await loadMatchRules(database);
+  const candidates = fund ? await fundInvestors(database, clientId, fund) : [];
+  const investorRules = rulesForDomain(rules, 'INVESTOR');
+  const investors = reading.investors.map((item): PackInvestorMatch => {
+    const result = candidates.length ? resolveRecord({ text: item.investor }, candidates.map((candidate) => ({ ...candidate, code: null })), investorRules) : { kind: 'none' as const };
+    if (result.kind !== 'match') return { investor: item.investor, isGp: item.isGp, matched: null };
+    const held = candidates.find((candidate) => candidate.id === result.id)!;
+    return { investor: item.investor, isGp: item.isGp, matched: { id: held.id, code: held.code || '', name: held.name || '', by: result.matchedBy } };
+  });
+  const valuations = reading.valuations.map((item) => ({ investment: item.investment, positionCode: matchValuation(item.investment, plan, rules) }));
+  const read = partsRead(reading);
+  return {
+    reading, investors, valuations, searched,
+    notFound: missing(),
+    listedNotRead: reading.listed.filter((key) => READ_PARTS.includes(key) && !read.includes(key)),
+  };
+}
+
+const amount = (figure: PackFigure | null | undefined) => (figure ? String(figure.value) : '');
+
+/** The pack's parts as tables to load: the trial balance, the capital accounts (linked to an investor or not), the valuation support. */
+export function packTables(pack: PackLoadPlan, plan: NavReportPlan, fund: Pick<FundRow, 'entity_code'>, fileName: string, pages: PageSize[]): Array<{ key: PackComponentKey; tableId: string; table: ParsedTable; map: FeedMap }> {
+  const out: Array<{ key: PackComponentKey; tableId: string; table: ParsedTable; map: FeedMap }> = [];
+  const { reading } = pack;
+  const periodEnd = plan.periodEnd;
+  const boxed = <T extends string>(headers: readonly T[], cells: Partial<Record<T, PackFigure['box']>>) => headers.map((header) => located(cells[header]));
+
+  const tb = reading.trialBalance;
+  if (tb && tb.lines.length && (!tb.asOf || tb.asOf === periodEnd)) {
+    const headers = [PACK.code, PACK.name, PACK.fund, PACK.periodEnd, PACK.periodStart, PACK.account, PACK.accountName, PACK.accountClass, PACK.debit, PACK.credit, PACK.balance];
+    const rows = tb.lines.map((line) => ({
+      [PACK.code]: `${fund.entity_code}-TB-${codePart(line.account || line.name)}`,
+      [PACK.name]: `${line.account ? `${line.account} ` : ''}${line.name}`.trim(),
+      [PACK.fund]: fund.entity_code,
+      [PACK.periodEnd]: periodEnd,
+      [PACK.periodStart]: tb.incomeFrom ?? '',
+      [PACK.account]: line.account,
+      [PACK.accountName]: line.name,
+      [PACK.accountClass]: line.accountClass ?? '',
+      [PACK.debit]: amount(line.debit),
+      [PACK.credit]: amount(line.credit),
+      [PACK.balance]: amount(line.balance),
+    }));
+    out.push({
+      key: 'TRIAL_BALANCE', tableId: 'nav-report-trial-balance',
+      table: { headers, rows, locations: tb.lines.map((line) => boxed(headers, { [PACK.debit]: line.debit?.box, [PACK.credit]: line.credit?.box, [PACK.balance]: line.balance?.box })), pages },
+      map: {
+        mapCode: 'NAV_REPORT_TRIAL_BALANCE', sourceCode: ADMIN_SOURCE, name: 'NAV pack: trial balance',
+        description: 'One record per ledger account of the fund, with its balance at the period end, read from the NAV pack.',
+        asOfHintColumn: PACK.periodEnd,
+        domains: [{
+          domainCode: 'TRIAL_BALANCE_LINE', templateCode: 'TRIAL_BALANCE_LINE_STANDARD', identityColumn: PACK.code, nameColumn: PACK.name,
+          attributes: [
+            { column: PACK.periodEnd, attributeCode: 'TB_PERIOD_END' }, { column: PACK.periodStart, attributeCode: 'TB_PERIOD_START' },
+            { column: PACK.account, attributeCode: 'TB_ACCOUNT_NUMBER' }, { column: PACK.accountName, attributeCode: 'TB_ACCOUNT_NAME' },
+            { column: PACK.accountClass, attributeCode: 'TB_ACCOUNT_CLASS' }, { column: PACK.debit, attributeCode: 'TB_DEBIT' },
+            { column: PACK.credit, attributeCode: 'TB_CREDIT' }, { column: PACK.balance, attributeCode: 'TB_BALANCE' },
+          ],
+          parents: [{ column: PACK.fund, parentDomainCode: 'FUND', existing: true, relationshipCode: 'TB_LINE_FUND' }],
+        }],
+      },
+    });
+  }
+
+  if (reading.investors.length) {
+    const fields = [
+      [PACK.opening, 'opening', 'CAPACCT_OPENING'], [PACK.contributions, 'contributions', 'CAPACCT_CONTRIBUTIONS'], [PACK.distributions, 'distributions', 'CAPACCT_DISTRIBUTIONS'],
+      [PACK.pnl, 'pnl', 'CAPACCT_PNL'], [PACK.mgmtFee, 'mgmtFee', 'CAPACCT_MGMT_FEE'], [PACK.feeRatePct, 'feeRatePct', 'CAPACCT_FEE_RATE_PCT'],
+      [PACK.carry, 'carry', 'CAPACCT_CARRY'], [PACK.closing, 'closing', 'CAPACCT_CLOSING'], [PACK.commitment, 'commitment', 'CAPACCT_COMMITMENT'],
+      [PACK.contributedItd, 'contributedItd', 'CAPACCT_CONTRIBUTED_ITD'], [PACK.unfunded, 'unfunded', 'CAPACCT_UNFUNDED'], [PACK.ownershipPct, 'ownershipPct', 'CAPACCT_OWNERSHIP_PCT'],
+    ] as const;
+    const build = (linked: boolean) => {
+      const members = reading.investors.map((item, index) => ({ item, match: pack.investors[index] })).filter(({ match }) => Boolean(match?.matched) === linked);
+      if (!members.length) return;
+      const headers = [PACK.code, PACK.name, PACK.fund, ...(linked ? [PACK.investor] : []), PACK.periodEnd, ...fields.map(([column]) => column), PACK.carryBalance];
+      const rows = members.map(({ item, match }) => ({
+        [PACK.code]: `${fund.entity_code}-CAP-${codePart(match.matched?.name || item.investor)}`,
+        [PACK.name]: `${match.matched?.name || item.investor} capital account`,
+        [PACK.fund]: fund.entity_code,
+        ...(linked ? { [PACK.investor]: match.matched!.code } : {}),
+        [PACK.periodEnd]: periodEnd,
+        ...Object.fromEntries(fields.map(([column, field]) => [column, amount(item.figures[field])])),
+        // The carry the general partner holds is the PCAP's, or the waterfall's when the PCAP does not split it out.
+        [PACK.carryBalance]: item.isGp ? amount(reading.gpCarryBalance) : '',
+      }));
+      out.push({
+        key: 'CAPITAL_ACCOUNTS', tableId: linked ? 'nav-report-capital-accounts' : 'nav-report-capital-accounts-unmatched',
+        table: {
+          headers, rows, pages,
+          locations: members.map(({ item }) => boxed(headers, {
+            ...Object.fromEntries(fields.map(([column, field]) => [column, item.figures[field]?.box ?? null])),
+            [PACK.name]: item.nameBox, ...(item.isGp ? { [PACK.carryBalance]: reading.gpCarryBalance?.box ?? null } : {}),
+          })),
+        },
+        map: {
+          mapCode: linked ? 'NAV_REPORT_CAPITAL_ACCOUNTS' : 'NAV_REPORT_CAPITAL_ACCOUNTS_UNMATCHED', sourceCode: ADMIN_SOURCE,
+          name: linked ? 'NAV pack: capital accounts' : 'NAV pack: capital accounts of investors not on file',
+          description: 'Each investor\'s capital account at the period end, with the commitment, unfunded and fee figures by investor, read from the NAV pack.',
+          asOfHintColumn: PACK.periodEnd,
+          domains: [{
+            domainCode: 'CAPITAL_ACCOUNT', templateCode: 'CAPITAL_ACCOUNT_STANDARD', identityColumn: PACK.code, nameColumn: PACK.name,
+            attributes: [
+              { column: PACK.periodEnd, attributeCode: 'CAPACCT_PERIOD_END' },
+              ...fields.map(([column, , attributeCode]) => ({ column, attributeCode })),
+              { column: PACK.carryBalance, attributeCode: 'CAPACCT_CARRY_BALANCE' },
+            ],
+            parents: [
+              { column: PACK.fund, parentDomainCode: 'FUND', existing: true, relationshipCode: 'CAPACCT_FUND' },
+              ...(linked ? [{ column: PACK.investor, parentDomainCode: 'INVESTOR', existing: true, relationshipCode: 'CAPACCT_INVESTOR' }] : []),
+            ],
+          }],
+        },
+      });
+    };
+    build(true);
+    build(false);
+  }
+
+  const valued = reading.valuations.map((item, index) => ({ item, code: pack.valuations[index]?.positionCode })).filter((entry): entry is { item: typeof entry.item; code: string } => Boolean(entry.code));
+  if (valued.length) {
+    const document = reading.parts.find((part) => part.key === 'VALUATION')?.document || fileName;
+    const headers = [PACK.code, PACK.name, PACK.position, PACK.valuationDate, PACK.source, PACK.method, PACK.provider, PACK.fairValue, PACK.low, PACK.high, PACK.document];
+    const rows = valued.map(({ item, code }) => ({
+      [PACK.code]: `${code}-VAL-${periodEnd}`,
+      [PACK.name]: `${item.investment} valuation, ${periodEnd}`,
+      [PACK.position]: code,
+      [PACK.valuationDate]: item.date || periodEnd,
+      [PACK.source]: item.source ?? '',
+      [PACK.method]: item.method ?? '',
+      [PACK.provider]: item.provider ?? '',
+      [PACK.fairValue]: amount(item.concluded ?? item.fairValue),
+      [PACK.low]: amount(item.low),
+      [PACK.high]: amount(item.high),
+      [PACK.document]: document,
+    }));
+    out.push({
+      key: 'VALUATION', tableId: 'nav-report-valuation-support',
+      table: { headers, rows, pages, locations: valued.map(({ item }) => boxed(headers, { [PACK.fairValue]: (item.concluded ?? item.fairValue)?.box, [PACK.low]: item.low?.box, [PACK.high]: item.high?.box })) },
+      map: {
+        mapCode: 'NAV_REPORT_VALUATION_SUPPORT', sourceCode: ADMIN_SOURCE, name: 'NAV pack: valuation support',
+        description: 'The valuation behind each position\'s mark for the period: who valued it, how, the range and the concluded value, read from the NAV pack.',
+        domains: [{
+          domainCode: 'VALUATION_SUPPORT', templateCode: 'VALUATION_SUPPORT_STANDARD', identityColumn: PACK.code, nameColumn: PACK.name,
+          attributes: [
+            { column: PACK.valuationDate, attributeCode: 'VALUATION_DATE' }, { column: PACK.source, attributeCode: 'VALUATION_SOURCE_TYPE' },
+            { column: PACK.method, attributeCode: 'VALUATION_METHOD' }, { column: PACK.provider, attributeCode: 'VALUATION_PROVIDER' },
+            { column: PACK.fairValue, attributeCode: 'VALUATION_FAIR_VALUE' }, { column: PACK.low, attributeCode: 'VALUATION_LOW' },
+            { column: PACK.high, attributeCode: 'VALUATION_HIGH' }, { column: PACK.document, attributeCode: 'VALUATION_DOCUMENT' },
+          ],
+          parents: [{ column: PACK.position, parentDomainCode: 'POSITION', existing: true, relationshipCode: 'VALUATION_POSITION' }],
+        }],
+      },
+    });
+  }
+  return out;
+}
+
+/** What the pack read says, for the read step and the load: parts, where each came from, and what was not matched. */
+function describePack(pack: PackLoadPlan | null) {
+  if (!pack) return null;
+  const { reading } = pack;
+  return {
+    parts: reading.parts.map((part) => ({ key: part.key, label: packPartLabel(part.key), title: part.title, pages: part.pages, read: part.read, document: part.document ?? null })),
+    listed: reading.listed,
+    notApplicable: reading.notApplicable,
+    notFound: pack.notFound.map((key) => ({ key, label: packPartLabel(key) })),
+    listedNotRead: pack.listedNotRead.map((key) => ({ key, label: packPartLabel(key) })),
+    searched: pack.searched,
+    trialBalance: reading.trialBalance ? { accounts: reading.trialBalance.lines.length, asOf: reading.trialBalance.asOf, incomeFrom: reading.trialBalance.incomeFrom } : null,
+    investors: { read: reading.investors.length, matched: pack.investors.filter((item) => item.matched).length, notOnFile: pack.investors.filter((item) => !item.matched).map((item) => item.investor) },
+    valuations: { read: reading.valuations.length, matched: pack.valuations.filter((item) => item.positionCode).length, noPosition: pack.valuations.filter((item) => !item.positionCode).map((item) => item.investment) },
+    fee: reading.fee ? { calculated: reading.fee.calculated?.value ?? null, charged: reading.fee.charged?.value ?? null, dayCount: reading.fee.dayCount, days: reading.fee.days, adjustments: reading.fee.adjustments.map((item) => ({ label: item.label, amount: item.amount.value })) } : null,
+    gpCarry: reading.waterfall?.gpCarry?.value ?? reading.gpCarryBalance?.value ?? null,
+    calls: reading.calls.map((item) => ({ notice: item.notice, date: item.date, called: item.called?.value ?? null, received: item.received?.value ?? null, outstanding: item.outstanding?.value ?? null })),
+    distributions: reading.distributions.map((item) => ({ name: item.name, date: item.date, amount: item.amount?.value ?? null, status: item.status })),
+    subsequentEvents: reading.subsequentEvents ? { call: reading.subsequentEvents.call?.value ?? null, distribution: reading.subsequentEvents.distribution?.value ?? null, page: reading.subsequentEvents.page } : null,
+  };
+}
+
 /* ------------------------------------------------------------------- read */
 
 export interface NavReportInput {
@@ -672,7 +1079,9 @@ async function prepare(database: SupabaseClient, instanceId: string, clientId: s
   const stored = Array.isArray(instance.tables) ? instance.tables : [];
   const pages = stored.find((table) => Array.isArray(table.pages) && table.pages.length)?.pages ?? [];
   const allPages = [...new Map(stored.flatMap((table) => table.pages || []).map((page) => [page.page, page])).values()];
-  return { instance, report, resolution, plan, statement, positionMatches, pages: allPages.length ? allPages : pages };
+  // The pack's other parts: the report's own, and the fund's other documents for the period for those it lacks.
+  const pack = await planPack(database, clientId, instance, resolution.fund, plan);
+  return { instance, report, resolution, plan, statement, positionMatches, pack, pages: allPages.length ? allPages : pages };
 }
 
 /** Lines left out because nothing on the chart takes their wording, with a figure in a column that loads. */
@@ -696,10 +1105,15 @@ export function holdsFor(
   plan: NavReportPlan,
   resolution: FundResolution,
   reportChecks: Array<{ label: string; result: string }>,
-  trial: { statement: ReturnType<typeof digestLoad>; positions: ReturnType<typeof digestLoad> | null } | null,
+  trial: { statement: ReturnType<typeof digestLoad>; positions: ReturnType<typeof digestLoad> | null; pack?: Array<{ label: string; load: ReturnType<typeof digestLoad> }> } | null,
   positionMatches: SchedulePositionMatch[] = [],
+  pack: PackLoadPlan | null = null,
 ): string[] {
   const holds: string[] = [];
+  // A part the pack's contents list that was not read would load as missing: a person checks the reading first.
+  if (pack?.listedNotRead.length) {
+    holds.push(`The pack's contents list ${pack.listedNotRead.map(packPartLabel).join(', ')}, but ${pack.listedNotRead.length === 1 ? 'it was' : 'they were'} not read. Check the pages before the report loads, or load ${pack.listedNotRead.length === 1 ? 'that part' : 'those parts'} from Load data.`);
+  }
   if (!resolution.fund) holds.push(resolution.note);
   // A row close to a position on file would otherwise load as a second one.
   const close = positionMatches.filter((match) => !match.matched && match.suggestions.length);
@@ -712,7 +1126,8 @@ export function holdsFor(
   if (broken.length) holds.push(`${broken.length} of the report's own subtotals or totals do not add up (${broken.slice(0, 3).map((check) => check.label).join('; ')}${broken.length > 3 ? '; …' : ''}). Check that the report was read right before it loads.`);
   const unplaced = unplacedLines(plan);
   if (unplaced.length) holds.push(`${unplaced.length} line${unplaced.length === 1 ? ' has' : 's have'} no place on the NAV statement: ${unplaced.slice(0, 3).join('; ')}${unplaced.length > 3 ? '; …' : ''}.`);
-  for (const [what, load] of [['NAV statement', trial?.statement], ['Positions', trial?.positions]] as const) {
+  const loads: Array<readonly [string, ReturnType<typeof digestLoad> | null | undefined]> = [['NAV statement', trial?.statement], ['Positions', trial?.positions], ...(trial?.pack || []).map((item) => [item.label, item.load] as const)];
+  for (const [what, load] of loads) {
     if (!load) continue;
     const typed = load.storedAsTyped ?? 0;
     const refused = load.records.reduce((total, record) => total + record.failed, 0) + load.rejectCount - typed;
@@ -726,6 +1141,26 @@ export function holdsFor(
   return holds;
 }
 
+/** Every table the report loads, run without writing: the statement, the schedule and the pack's parts. */
+async function trialLoads(
+  database: SupabaseClient, clientId: string, fileName: string, plan: NavReportPlan, report: FinancialReport,
+  statement: { code: string; name: string }, fund: FundRow, received: string, pages: PageSize[], pack: PackLoadPlan | null,
+) {
+  const first = statementTable(plan, report, statement, fund, received, pages, pack?.reading ?? null);
+  const second = plan.positions.length ? positionTable(plan, fund, pages) : null;
+  const trial = (table: { map: FeedMap; table: ParsedTable }) => executeParsedFeed(table.map, fileName, table.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true });
+  const packLoads: Array<{ label: string; load: ReturnType<typeof digestLoad> }> = [];
+  for (const part of pack ? packTables(pack, plan, fund, fileName, pages) : []) {
+    // Valuations of a position the schedule adds are linked once that position is loaded, so their trial would refuse the link.
+    packLoads.push({ label: part.map.name, load: digestLoad(await trial(part)) });
+  }
+  return {
+    statement: digestLoad(await trial(first)),
+    positions: second ? digestLoad(await trial(second)) : null,
+    pack: packLoads,
+  };
+}
+
 /**
  * What a filed report holds and what loading it onto the fund would write:
  * each statement's lines on the NAV chart with both dates, the lines left out
@@ -733,7 +1168,7 @@ export function holdsFor(
  */
 export async function readNavReport(instanceId: string, clientId: string, input: NavReportInput, client?: SupabaseClient) {
   const database = db(client);
-  const { instance, report, resolution, plan, statement, positionMatches, pages } = await prepare(database, instanceId, clientId, input);
+  const { instance, report, resolution, plan, statement, positionMatches, pack, pages } = await prepare(database, instanceId, clientId, input);
   const fund = resolution.fund;
   const schedule = report.schedules.find((item) => item.date === plan.periodEnd) ?? null;
   const investments = schedule ? schedule.rows.filter((row) => row.kind === 'investment') : [];
@@ -773,6 +1208,9 @@ export async function readNavReport(instanceId: string, clientId: string, input:
           comparative: item.comparativeColumn == null ? null : round(line.values[item.comparativeColumn]),
           from: line.from.map((source) => (source.section ? `${source.section}: ${source.label}` : source.label)),
           rows: line.from.map((source) => source.index),
+          /** What each line behind the figure says, at the period end and at the date it compares with. */
+          fromPeriod: line.from.map((source) => (item.periodColumn == null ? null : round(source.values[item.periodColumn]))),
+          fromComparative: line.from.map((source) => (item.comparativeColumn == null ? null : round(source.values[item.comparativeColumn]))),
           /** The page each line behind the figure is printed on. */
           pages: line.from.map((source) => ((item.periodColumn != null ? source.cells[item.periodColumn] : null) ?? source.cells.find(Boolean))?.page ?? null),
           detail: line.detail.length,
@@ -800,9 +1238,11 @@ export async function readNavReport(instanceId: string, clientId: string, input:
       positions: plan.positions.length,
       source: ADMIN_SOURCE,
     },
+    /** The pack's other parts: where each was found, what loads, and what was not found or not matched. */
+    pack: describePack(pack),
     problems: plan.problems,
     ready: Boolean(fund) && plan.problems.length === 0 && plan.rows.length > 0 && plan.rows[0].values.length > 0,
-    trial: null as null | { statement: ReturnType<typeof digestLoad>; positions: ReturnType<typeof digestLoad> | null },
+    trial: null as null | { statement: ReturnType<typeof digestLoad>; positions: ReturnType<typeof digestLoad> | null; pack: Array<{ label: string; load: ReturnType<typeof digestLoad> }> },
     /** Why a person has to look before it loads. Empty when it loads on its own. */
     holds: [] as string[],
     /** True when nothing needs a person: the workflow loads it without asking. */
@@ -810,13 +1250,9 @@ export async function readNavReport(instanceId: string, clientId: string, input:
   };
   if (input.trial !== false && out.ready && fund && statement) {
     const received = input.receivedDate || new Date().toISOString().slice(0, 10);
-    const first = statementTable(plan, report, statement, fund, received, pages);
-    const second = plan.positions.length ? positionTable(plan, fund, pages) : null;
-    const statementTrial = await executeParsedFeed(first.map, instance.file_name, first.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true });
-    const positionTrial = second ? await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true }) : null;
-    out.trial = { statement: digestLoad(statementTrial), positions: positionTrial ? digestLoad(positionTrial) : null };
+    out.trial = await trialLoads(database, clientId, instance.file_name, plan, report, statement, fund, received, pages, pack);
   }
-  out.holds = holdsFor(plan, resolution, report.checks, out.trial, positionMatches);
+  out.holds = holdsFor(plan, resolution, report.checks, out.trial, positionMatches, pack);
   if (input.trial === false && out.ready) out.holds.push('The trial load was not run.');
   out.autoLoad = out.ready && out.holds.length === 0;
   return out;
@@ -867,28 +1303,24 @@ export async function loadNavReport(
   client?: SupabaseClient,
 ) {
   const database = db(client);
-  const { instance, report, resolution, plan, statement: found, positionMatches, pages } = await prepare(database, instanceId, clientId, input, true);
+  const { instance, report, resolution, plan, statement: found, positionMatches, pack, pages } = await prepare(database, instanceId, clientId, input, true);
   const fund = resolution.fund;
   if (!fund || !found) throw new Error(`${resolution.note} Nothing was loaded.`);
   const statement = found;
   if (input.confirmed !== true) {
     // Loading without a person is allowed only when nothing needs one: the same holds the read step reports.
     const received = input.receivedDate || new Date().toISOString().slice(0, 10);
-    const first = statementTable(plan, report, statement, fund, received, pages);
-    const second = plan.positions.length ? positionTable(plan, fund, pages) : null;
-    const trial = {
-      statement: digestLoad(await executeParsedFeed(first.map, instance.file_name, first.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true })),
-      positions: second ? digestLoad(await executeParsedFeed(second.map, instance.file_name, second.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, { dryRun: true })) : null,
-    };
-    const holds = holdsFor(plan, resolution, report.checks, trial, positionMatches);
+    const trial = await trialLoads(database, clientId, instance.file_name, plan, report, statement, fund, received, pages, pack);
+    const holds = holdsFor(plan, resolution, report.checks, trial, positionMatches, pack);
     if (holds.length) throw new Error(`This report needs a person before it loads. ${holds.join(' ')} Nothing was loaded.`);
   }
   if (!plan.rows.length || !plan.rows[0].values.length) {
     throw new Error(`Nothing in ${instance.file_name} maps onto the NAV chart at ${plan.periodEnd || 'its period end'}. ${plan.problems.join(' ')}`.trim());
   }
   const received = input.receivedDate || new Date().toISOString().slice(0, 10);
-  const first = statementTable(plan, report, statement, fund, received, pages);
+  const first = statementTable(plan, report, statement, fund, received, pages, pack?.reading ?? null);
   const second = plan.positions.length ? positionTable(plan, fund, pages) : null;
+  const packParts = pack ? packTables(pack, plan, fund, instance.file_name, pages) : [];
 
   const batchId = await openDirectBatch(database, {
     clientId,
@@ -923,6 +1355,14 @@ export async function loadNavReport(
           recorder,
           batchId: batchId || undefined,
           ...(close.length ? { decisions: close } : {}),
+        }));
+      }
+      // The pack's parts load after the positions, so a valuation finds the position the schedule just loaded.
+      for (const part of packParts) {
+        results.push(await executeParsedFeed(part.map, instance.file_name, part.table, plan.periodEnd, database, clientId, ADMIN_SOURCE, {
+          provenance: { instanceId: instance.id, tableId: part.tableId },
+          recorder,
+          batchId: batchId || undefined,
         }));
       }
     } finally {
@@ -972,7 +1412,10 @@ export async function loadNavReport(
     batchId,
     status: failed ? 'FAILED' : 'SUCCEEDED',
     statementLoad: digestLoad(results[0]),
-    positionLoad: results[1] ? digestLoad(results[1]) : null,
+    positionLoad: second ? digestLoad(results[1]) : null,
+    /** Each part of the pack loaded, by its map's name. */
+    packLoad: results.slice(second ? 2 : 1).map((result, index) => ({ label: packParts[index]?.map.name ?? result.mapCode, load: digestLoad(result) })),
+    pack: describePack(pack),
     summary,
     reportChecks: { total: report.checks.length, ties: report.checks.filter((check) => check.result === 'Ties').length },
     problems: plan.problems,

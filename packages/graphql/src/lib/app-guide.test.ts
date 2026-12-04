@@ -6,6 +6,7 @@ import { BASICS_GUIDE, PAGE_GUIDES, guideAsText, guideById, guideForPath, guideI
 describe('guideForPath', () => {
   it.each([
     ['/', 'home'],
+    ['/support', 'support'],
     ['/funds', 'entity-list'],
     ['/issuers', 'entity-list'],
     ['/funds/abc-123', 'record'],

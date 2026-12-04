@@ -49,12 +49,18 @@ describe('workflow templates against the worker\'s tools', () => {
     // A step keeps only the tools both it and its agent list, so the shared Reconciler must list all of them.
     const seed = readFileSync(new URL('../../../../supabase/seed/reconciler_charter.sql', import.meta.url), 'utf8');
     const listed = new Set([...seed.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]));
-    for (const [code, agentStep, reviewStep] of [['FUND_RECONCILIATION', 'reconcile', 'reviewRec'], ['NAV_RECONCILIATION', 'explain', 'reviewRec']]) {
+    // NAV reconciliation has no review: its write-ups are kept and a person clears the breaks on the reconciliation page.
+    for (const [code, agentStep, reviewStep] of [['FUND_RECONCILIATION', 'reconcile', 'reviewRec'], ['NAV_RECONCILIATION', 'explain', '']]) {
       const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.code === code)!;
       const node = (id: string) => template.graph.nodes.find((candidate) => candidate.id === id)!;
       expect(node(agentStep).config.agent).toBe(RECONCILER_AGENT_CODE);
       expect([...strings(node(agentStep).config.tools), ...strings(node(agentStep).config.proposable)].filter((tool) => !listed.has(tool))).toEqual([]);
-      expect(node(reviewStep).config.allowAutonomy).toBe(false);
+      if (reviewStep) expect(node(reviewStep).config.allowAutonomy).toBe(false);
+      else {
+        expect(template.graph.nodes.some((candidate) => candidate.type === 'review')).toBe(false);
+        // Every tool it may propose decides nothing, so the apply step keeps it without a person.
+        expect(strings(node(agentStep).config.proposable).filter((tool) => !specs.find((spec) => spec.name === tool)?.writeUp)).toEqual([]);
+      }
       // The standard's materiality reaches the agent through the reconciliation it reads.
       expect(String(node(agentStep).config.instructions)).toMatch(/standard\.materiality\.threshold/);
     }

@@ -16,7 +16,8 @@ export type ToolCategory =
   | 'workflow'           // Finding and starting workflows
   | 'intersection'       // Intersection tools
   | 'reconciliation'     // Fund close: NAV, position, and cash reconciliation
-  | 'external';          // The client's own MCP servers, and remembering ids in those systems
+  | 'external'           // The client's own MCP servers, and remembering ids in those systems
+  | 'web';               // Searching the public web
 
 /**
  * What calling a tool does, so who may call it is decided from data, not from its name.
@@ -45,6 +46,11 @@ export interface ToolDefinition {
   description: string;
   category: ToolCategory;
   effect?: ToolEffect;
+  /**
+   * The tool writes only what a person reads and acts on, such as a suggestion or notes, and decides nothing.
+   * A workflow may keep a write-up an agent proposed without a review step (docs/WORKFLOWS.md, "Keeping write-ups").
+   */
+  writeUp?: boolean;
   inputSchema: JSONSchema7;
   /**
    * For a write: checks the call and words it before it is held for the person.

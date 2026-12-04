@@ -1,5 +1,6 @@
 import { Context } from '../context';
 import {
+  MY_FOLLOWS,
   callerViewScope,
   forgetCallerViewScope,
   normalizeViewScopeInput,
@@ -71,7 +72,22 @@ async function myViewScope(context: Context, knownClientId?: string | null) {
     source: scope.source,
     everyRecord: scope.everyRecord,
     favorite: scope.favorite,
-    inForce: scope.scopes.map((s) => ({ id: s.id, scopeCode: s.scopeCode, scopeName: s.scopeName, domainCodes: s.populations.map((p) => p.domainCode) })),
+    inForce: scope.scopes.map((s) => ({
+      id: s.id,
+      scopeCode: s.scopeCode,
+      scopeName: s.scopeName,
+      system: s.system,
+      domainCodes: s.populations.map((p) => p.domainCode),
+      // A system scope names its records, so it can say how many of each type it keeps.
+      recordCounts: s.populations
+        .filter((p) => p.entityIds)
+        .map((p) => ({ domainCode: p.domainCode, count: (p.entityIds as string[]).length })),
+    })),
+    systemScopes: [{
+      code: MY_FOLLOWS,
+      name: 'My Follows',
+      description: 'The records you follow, and the records under one you follow with the records under it. A type you follow nothing of is not narrowed.',
+    }],
     gaps: scopeGaps(scope),
     options,
   };
@@ -175,19 +191,29 @@ export const viewScopeResolvers = {
       return { success: true, errors: [] };
     },
 
-    // The caller's favorite: a scope, every record (everyRecord), or none
-    // (neither), which leaves their roles' defaults. Picking a scope for a
-    // visit saves nothing: the app sends it with each request (X-View-Scope).
-    setFavoriteViewScope: async (_: unknown, args: { scopeId?: string | null; everyRecord?: boolean | null }, context: Context) => {
+    // The caller's favorite: a scope, a system scope (My Follows), every
+    // record (everyRecord), or none of them, which leaves their roles'
+    // defaults. Picking a scope for a visit saves nothing: the app sends it
+    // with each request (X-View-Scope).
+    setFavoriteViewScope: async (
+      _: unknown,
+      args: { scopeId?: string | null; systemScope?: string | null; everyRecord?: boolean | null },
+      context: Context,
+    ) => {
       const { clientId } = await callerViewScope(context);
       if (!clientId || !context.user?.id) throw new Error('Choose a client to work in first.');
-      const scopeId = args.scopeId || null;
-      const { error } = scopeId || args.everyRecord
-        ? await context.supabase.from('view_scope_choices').upsert(
-          { client_id: clientId, user_id: context.user.id, scope_id: scopeId },
-          { onConflict: 'client_id,user_id' },
-        )
+      const systemScope = args.systemScope ? String(args.systemScope).toUpperCase() : null;
+      if (systemScope && systemScope !== MY_FOLLOWS) throw new Error(`There is no system scope ${args.systemScope}.`);
+      const scopeId = systemScope ? null : args.scopeId || null;
+      const save = (row: Record<string, unknown>) => context.supabase.from('view_scope_choices').upsert(
+        { client_id: clientId, user_id: context.user!.id, ...row },
+        { onConflict: 'client_id,user_id' },
+      );
+      let { error } = scopeId || systemScope || args.everyRecord
+        ? await save({ scope_id: scopeId, system_scope: systemScope })
         : await context.supabase.from('view_scope_choices').delete().eq('client_id', clientId).eq('user_id', context.user.id);
+      // A database before 20261210120000 has no system_scope: a defined scope or every record is still saved.
+      if (error && !systemScope && /system_scope/.test(error.message)) ({ error } = await save({ scope_id: scopeId }));
       if (error) throw new Error(friendly(error.message));
       forgetCallerViewScope(context);
       return myViewScope(context, clientId);

@@ -40,7 +40,7 @@ import {
 } from '@/lib/chat-attachments';
 import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
-import { bindAgentContext, invokeAgent, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
+import { bindAgentContext, invokeAgent, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
@@ -195,7 +195,9 @@ const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. 
  * Where an answer about one record comes from. A record's surface is the story the app
  * tells about it, so the assistant reads that before it rebuilds one from attributes.
  */
-const WHERE_ANSWERS_COME_FROM = `\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
+const FROM_THE_WEB = `\n\n## From the web\nFor public facts Tapestry does not hold (news, a public company or sponsor, market rates, a regulation), call web_search. Say which parts of an answer come from the web, link each source you use, and give its date. Never send the client's own figures or people's personal details in a search unless the user asked for exactly that search. Tapestry's records win over the web for anything Tapestry holds; when the two disagree, show both.`;
+
+const WHERE_ANSWERS_COME_FROM =`\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
 
 /** Work a workflow is already doing is answered from, and not started again. */
 const WORK_UNDER_WAY = `\n\n## Work already under way\nWorkflows do work in the background and wait on people for reviews, forms and screens. When the user asks what is waiting, running, failed or recently found, or asks for work a workflow might do, call list_work_in_flight before you answer, and get_workflow_run for what one run proposes or found. Answer from that work first and link each item to its href. A run covers only its own records, dates and question: check them before you say it answers the request, and say what it leaves out. Offer to start a workflow only when no run under way or recently finished covers the request. The home screen data lists only what is waiting on the user and may be narrowed to their records.`;
@@ -313,7 +315,8 @@ export async function POST(request: NextRequest) {
     /** Outside writes the model asked for this turn. Each runs only if the person presses Confirm. */
     const heldActions: HeldAction[] = [];
     const withUsage = (payload: Record<string, unknown>, status = 200) =>
-      NextResponse.json({ ...payload, usage: usageForClient(audits), ...(heldActions.length ? { heldActions } : {}) }, { status });
+      // A tool that calls a model (web search) is audited in the bound context, not in `audits`.
+      NextResponse.json({ ...payload, usage: usageForClient([...new Set([...audits, ...takeAgentAudits()])]), ...(heldActions.length ? { heldActions } : {}) }, { status });
 
     // Convert messages to Gemini format (accept both `content` and `text`)
     const incoming: Array<{ role: 'user' | 'model'; content?: string; text?: string }> = messages || [];
@@ -503,6 +506,7 @@ export async function POST(request: NextRequest) {
         console.error('[Chat API] Could not load assistant connections:', error);
       }
     }
+    if (tools.some((tool) => tool.name === 'web_search')) systemInstruction += FROM_THE_WEB;
     if (tools.some((tool) => tool.name === 'list_work_in_flight')) systemInstruction += WORK_UNDER_WAY;
     if (tools.some((tool) => toolRegistry.effectOf(tool.name) === 'write')) {
       systemInstruction += PROPOSING_CHANGES;

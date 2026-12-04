@@ -3,6 +3,7 @@
 import type { RecBind, RecCheck } from '@tapestrai/graphql/src/lib/fund-rec';
 import type { PackReview, PackStatus } from '@tapestrai/graphql/src/lib/nav-pack';
 import { millions, signedMillions } from '@/lib/fund-rec';
+import { Derived } from '@/components/detail/DerivedValue';
 import { RecBit, RecCell, joinSources } from './RecInspect';
 
 const STATUS_TONE: Record<PackStatus, string> = {
@@ -23,6 +24,38 @@ function checkFigure(check: RecCheck, value: number | null): string {
 /** A total of a field no record carries is not on file, not zero. */
 function filedMillions(value: number, sources: RecBind[] | undefined): string {
   return sources && sources.length ? millions(value) : '—';
+}
+
+/**
+ * One side of a pack check. It opens its own sources, else the check's other sources (a count of
+ * records that tie lists only those off, so a full count has none of its own). A side with none
+ * at all, such as the 100% the ownership must add to, opens how the check is worked out.
+ */
+function CheckFig({ check, side }: { check: RecCheck; side: 'a' | 'b' }) {
+  const text = checkFigure(check, side === 'a' ? check.a : check.b);
+  const own = side === 'a' ? check.aSources : check.bSources;
+  const sources = own.length ? own : joinSources(check.aSources, check.bSources);
+  if (sources.length) return <Fig text={text} sources={sources} />;
+  const counts = Math.abs(check.b ?? 0) < 1000 && Number.isInteger(check.b ?? 0) && Number.isInteger(check.a ?? 0) && !/^(pcapOwnership|valuationCoverage|thirdParty|fxHedge)$/.test(check.id);
+  return (
+    <td className="num">
+      <Derived
+        name={`${check.label}: ${side === 'a' ? 'figure' : 'compared with'}`}
+        how={() => ({
+          title: check.label,
+          value: text,
+          formula: `${side === 'a' ? "The pack's figure" : "What the pack's figure must equal"}, from the ${check.compared.toLowerCase()}.${counts ? ' The figure counts the records that pass; the one compared with counts the records checked.' : ''} ${check.result === 'Ties' ? 'The two agree, so the check ties.' : check.result === 'Break' ? 'The two differ, so the check breaks.' : 'One side is not on file.'}`,
+          rows: [
+            { label: 'Figure', value: checkFigure(check, check.a) },
+            { label: 'Compared with', value: checkFigure(check, check.b) },
+            { label: 'Result', value: check.result },
+          ],
+        })}
+      >
+        {text}
+      </Derived>
+    </td>
+  );
 }
 
 /** One figure in a cell that opens where it comes from, or the figures it is worked from. */
@@ -255,8 +288,8 @@ export function NavPackTab({ pack, checks }: { pack: PackReview; checks: RecChec
                 return (
                   <tr key={check.id} className={check.result === 'Break' ? 'flag' : ''}>
                     <RecCell sources={both} display={check.label}>{check.label}</RecCell>
-                    <Fig text={checkFigure(check, check.a)} sources={check.aSources} />
-                    <Fig text={checkFigure(check, check.b)} sources={check.bSources} />
+                    <CheckFig check={check} side="a" />
+                    <CheckFig check={check} side="b" />
                     <RecCell sources={both} display={check.result}><span className={`da-st ${check.result === 'Ties' ? 'ok' : check.result === 'Break' ? 'breach' : 'near'}`}>{check.result}</span></RecCell>
                   </tr>
                 );

@@ -1,0 +1,230 @@
+/**
+ * The shared starting rows the accounting_core migration writes: bases, event
+ * types, account roles, a starting chart, its map and the posting rules. A
+ * client's own rows sit beside these and replace them. Kept here so the engine
+ * tests run on exactly what a new client starts with; accounting-setup.test.ts
+ * checks the migration carries the same codes.
+ */
+
+import type { Account, AccountMapRow, Basis, EventType, PostingRule } from './types';
+
+export const STANDARD_BASES: Array<Basis & { engineReady: boolean }> = [
+  { code: 'CASH', label: 'Cash', kind: 'CASH', engineReady: true },
+  { code: 'GAAP', label: 'GAAP', kind: 'GAAP', engineReady: true },
+];
+
+export const OPENING_EVENT_TYPE = 'OPENING';
+
+export const STANDARD_EVENT_TYPES: EventType[] = [
+  { code: 'OPENING', label: 'Opening balance', level: 'POSITION', effect: 'BUY', cashflowTypes: [] },
+  { code: 'BUY', label: 'Purchase', level: 'POSITION', effect: 'BUY', cashflowTypes: ['PURCHASE', 'FUNDING', 'DRAW'], accruedInterest: true },
+  { code: 'SELL', label: 'Sale', level: 'POSITION', effect: 'SELL', cashflowTypes: ['SALE'], accruedInterest: true },
+  // A bond trade's accrued interest, when it comes as its own cash flow; a trade without one carries it (or the engine works it out).
+  { code: 'INTEREST_BOUGHT', label: 'Accrued interest bought', level: 'POSITION', effect: 'INTEREST_BOUGHT', cashflowTypes: ['PURCHASED_INTEREST', 'ACCRUED_INTEREST_PURCHASED'] },
+  { code: 'INTEREST_SOLD', label: 'Accrued interest sold', level: 'POSITION', effect: 'INTEREST_SOLD', cashflowTypes: ['SOLD_INTEREST', 'ACCRUED_INTEREST_SOLD'] },
+  { code: 'PAYDOWN', label: 'Principal repayment', level: 'POSITION', effect: 'PAYDOWN', cashflowTypes: ['REPAYMENT', 'PRINCIPAL', 'PAYDOWN', 'PREPAYMENT'] },
+  { code: 'INTEREST', label: 'Interest received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['INTEREST'] },
+  { code: 'FEE', label: 'Fee received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['FEE'] },
+  { code: 'COMMITMENT_FEE', label: 'Commitment fee received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['COMMITMENT_FEE', 'UNUSED_FEE', 'UNDRAWN_FEE', 'UNFUNDED_FEE'] },
+  { code: 'DIVIDEND', label: 'Dividend received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['DIVIDEND'] },
+  // Fees that adjust the yield: one paid when the loan is made goes into cost; one paid on repayment is accreted to.
+  { code: 'UPFRONT_FEE', label: 'Up-front fee received', level: 'POSITION', effect: 'UPFRONT_FEE', cashflowTypes: ['UPFRONT_FEE', 'OID', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE'] },
+  { code: 'EXIT_FEE', label: 'Exit fee received', level: 'POSITION', effect: 'EXIT_FEE', cashflowTypes: ['EXIT_FEE', 'BACK_END_FEE', 'BACKEND_FEE', 'END_OF_TERM_FEE'] },
+  { code: 'PIK', label: 'PIK capitalized', level: 'POSITION', effect: 'PIK', cashflowTypes: ['PIK', 'PIK_INTEREST'] },
+  // Interest paid by a draw on the commitment: new face at par that settles the interest receivable.
+  { code: 'LOAN_FUNDED_INTEREST', label: 'Loan-funded interest', level: 'POSITION', effect: 'BUY', cashflowTypes: ['LOAN_FUNDED_INTEREST', 'LFI'] },
+  // What the borrower may still draw. Memo only: these post nothing.
+  { code: 'COMMITMENT_INCREASE', label: 'Commitment increase', level: 'POSITION', effect: 'COMMITMENT_INCREASE', cashflowTypes: ['COMMITMENT_INCREASE'] },
+  { code: 'COMMITMENT_DECREASE', label: 'Commitment decrease', level: 'POSITION', effect: 'COMMITMENT_DECREASE', cashflowTypes: ['COMMITMENT_DECREASE', 'COMMITMENT_TERMINATION'] },
+  { code: 'MANUAL', label: 'Manual journal', level: 'POSITION', effect: 'MANUAL', cashflowTypes: [] },
+  // Made by the engine, not from cash flows: marks, what the opening brings in, and each day's accrual.
+  { code: 'MARK', label: 'Mark', level: 'POSITION', effect: 'VALUE', cashflowTypes: [] },
+  { code: 'OPENING_MARK', label: 'Opening mark', level: 'POSITION', effect: 'VALUE', cashflowTypes: [] },
+  { code: 'OPENING_ACCRUED', label: 'Opening accrued interest', level: 'POSITION', effect: 'ACCRUED', cashflowTypes: [] },
+  { code: 'INTEREST_ACCRUAL', label: 'Interest accrued', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'PIK_ACCRUAL', label: 'PIK accrued', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'COMMITMENT_FEE_ACCRUAL', label: 'Commitment fee accrued', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'AMORTIZATION', label: 'Discount and premium amortized', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  // Credit facilities the book borrows on, a liability. The event's position is the facility; its
+  // movements on file (FACILITY_DRAW, by kind) make these, and the engine makes the opening and accruals.
+  { code: 'BORROWING_OPENING', label: 'Opening borrowings', level: 'POSITION', effect: 'BORROWING', cashflowTypes: [] },
+  { code: 'BORROWING_DRAW', label: 'Borrowed on a facility', level: 'POSITION', effect: 'BORROWING', cashflowTypes: ['FACILITY_DRAW'] },
+  { code: 'BORROWING_REPAYMENT', label: 'Borrowing repaid', level: 'POSITION', effect: 'BORROWING', cashflowTypes: ['FACILITY_REPAYMENT'] },
+  { code: 'BORROWING_INTEREST_PAID', label: 'Interest paid on borrowings', level: 'POSITION', effect: 'BORROWING', cashflowTypes: ['FACILITY_INTEREST'] },
+  { code: 'BORROWING_FEE_PAID', label: 'Fee paid on a facility', level: 'POSITION', effect: 'BORROWING', cashflowTypes: ['FACILITY_FEE'] },
+  { code: 'BORROWING_INTEREST_ACCRUAL', label: 'Interest expense accrued', level: 'POSITION', effect: 'BORROWING', cashflowTypes: [] },
+  { code: 'BORROWING_FEE_ACCRUAL', label: 'Unused fee accrued', level: 'POSITION', effect: 'BORROWING', cashflowTypes: [] },
+];
+
+/** The event type a book's opening borrowings on each facility are brought in by. */
+export const BORROWING_OPENING_TYPE = 'BORROWING_OPENING';
+
+/** Event types the engine makes itself, by what they are for. */
+export const ENGINE_EVENT_TYPES = { mark: 'MARK', openingMark: 'OPENING_MARK', openingAccrued: 'OPENING_ACCRUED' } as const;
+
+export const STANDARD_ROLES = [
+  'CASH', 'INVESTMENT_COST', 'OPENING_BALANCE', 'REALIZED_GAIN', 'INTEREST_INCOME', 'FEE_INCOME', 'DIVIDEND_INCOME', 'PIK_INCOME',
+  'INTEREST_RECEIVABLE', 'PIK_RECEIVABLE', 'UNREALIZED_APPRECIATION', 'UNREALIZED_GAIN', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_INCOME',
+  'FEE_RECEIVABLE', 'COMMITMENT_FEE_INCOME', 'DEFERRED_FEE_INCOME', 'FX_REALIZED_GAIN', 'FX_UNREALIZED_GAIN',
+  'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE',
+] as const;
+
+/**
+ * The starting chart, in headings and accounts. A heading groups accounts and takes no postings; the
+ * trial balance adds each heading up from the accounts under it.
+ */
+export const STANDARD_ACCOUNTS: Account[] = [
+  { code: '1', name: 'Assets', type: 'ASSET', parent: null, isControl: false, isHeader: true },
+  { code: '10', name: 'Cash and cash equivalents', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
+  { code: '1000', name: 'Cash', type: 'ASSET', parent: '10', isControl: false, isHeader: false },
+  { code: '11', name: 'Receivables', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
+  { code: '1100', name: 'Interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1120', name: 'Fee receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1150', name: 'PIK interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '12', name: 'Investments', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
+  { code: '1200', name: 'Investments at cost', type: 'ASSET', parent: '12', isControl: true, isHeader: false },
+  { code: '1210', name: 'Accumulated amortization of discount and premium', type: 'ASSET', parent: '12', isControl: true, isHeader: false },
+  { code: '1300', name: 'Unrealized appreciation on investments', type: 'ASSET', parent: '12', isControl: true, isHeader: false },
+  { code: '2', name: 'Liabilities', type: 'LIABILITY', parent: null, isControl: false, isHeader: true },
+  { code: '2000', name: 'Payable for investments purchased', type: 'LIABILITY', parent: '2', isControl: false, isHeader: false },
+  { code: '2100', name: 'Accrued expenses', type: 'LIABILITY', parent: '2', isControl: false, isHeader: false },
+  { code: '2150', name: 'Deferred fee income', type: 'LIABILITY', parent: '2', isControl: true, isHeader: false },
+  { code: '2200', name: 'Borrowings under credit facilities', type: 'LIABILITY', parent: '2', isControl: true, isHeader: false },
+  { code: '2210', name: 'Interest and fees payable on borrowings', type: 'LIABILITY', parent: '2', isControl: true, isHeader: false },
+  { code: '3', name: 'Net assets', type: 'EQUITY', parent: null, isControl: false, isHeader: true },
+  { code: '3000', name: 'Opening balance equity', type: 'EQUITY', parent: '3', isControl: false, isHeader: false },
+  { code: '4', name: 'Investment income', type: 'INCOME', parent: null, isControl: false, isHeader: true },
+  { code: '40', name: 'Interest income', type: 'INCOME', parent: '4', isControl: false, isHeader: true },
+  { code: '4000', name: 'Interest income', type: 'INCOME', parent: '40', isControl: false, isHeader: false },
+  { code: '4050', name: 'Accretion of discount and amortization of premium', type: 'INCOME', parent: '40', isControl: false, isHeader: false },
+  { code: '4300', name: 'PIK income', type: 'INCOME', parent: '40', isControl: false, isHeader: false },
+  { code: '41', name: 'Fee and dividend income', type: 'INCOME', parent: '4', isControl: false, isHeader: true },
+  { code: '4100', name: 'Fee income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
+  { code: '4110', name: 'Commitment fee income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
+  { code: '4200', name: 'Dividend income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
+  { code: '45', name: 'Net realized and unrealized gain (loss)', type: 'INCOME', parent: null, isControl: false, isHeader: true },
+  { code: '4500', name: 'Realized gain (loss) on investments', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
+  { code: '4510', name: 'Realized foreign exchange gain (loss)', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
+  { code: '4600', name: 'Net change in unrealized appreciation', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
+  { code: '4610', name: 'Net change in unrealized foreign exchange gain (loss)', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
+  { code: '5', name: 'Expenses', type: 'EXPENSE', parent: null, isControl: false, isHeader: true },
+  { code: '5000', name: 'Fund expenses', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+  { code: '5100', name: 'Interest expense on borrowings', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+  { code: '5110', name: 'Unused fees on credit facilities', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+];
+
+export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
+  ['CASH', '1000'], ['INVESTMENT_COST', '1200'], ['OPENING_BALANCE', '3000'], ['INTEREST_INCOME', '4000'],
+  ['FEE_INCOME', '4100'], ['DIVIDEND_INCOME', '4200'], ['PIK_INCOME', '4300'], ['REALIZED_GAIN', '4500'],
+  ['INTEREST_RECEIVABLE', '1100'], ['PIK_RECEIVABLE', '1150'], ['UNREALIZED_APPRECIATION', '1300'], ['UNREALIZED_GAIN', '4600'],
+  ['INVESTMENT_AMORTIZATION', '1210'], ['AMORTIZATION_INCOME', '4050'], ['FEE_RECEIVABLE', '1120'], ['COMMITMENT_FEE_INCOME', '4110'],
+  ['DEFERRED_FEE_INCOME', '2150'], ['FX_REALIZED_GAIN', '4510'], ['FX_UNREALIZED_GAIN', '4610'],
+  ['BORROWINGS', '2200'], ['BORROWING_INTEREST_PAYABLE', '2210'], ['INTEREST_EXPENSE', '5100'], ['UNUSED_FEE_EXPENSE', '5110'],
+].map(([role, account]) => ({ basis: null, bookId: null, role, account }));
+
+const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
+  ({ eventType, basis, lineNo, role, side, amountKey, cause });
+
+export const STANDARD_POSTING_RULES: PostingRule[] = [
+  rule('OPENING', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'OPENING'),
+  rule('OPENING', 2, 'CREDIT', 'OPENING_BALANCE', 'COST', 'OPENING'),
+  rule('BUY', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
+  rule('BUY', 2, 'CREDIT', 'CASH', 'COST', 'PURCHASE'),
+  rule('SELL', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'SALE'),
+  rule('SELL', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'SALE'),
+  rule('SELL', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
+  rule('PAYDOWN', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'PAYDOWN'),
+  rule('PAYDOWN', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'PAYDOWN'),
+  rule('PAYDOWN', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
+  rule('INTEREST', 1, 'DEBIT', 'CASH', 'INCOME', 'INTEREST_INCOME'),
+  rule('INTEREST', 2, 'CREDIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_INCOME'),
+  rule('FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'FEE_INCOME'),
+  rule('FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'FEE_INCOME'),
+  rule('DIVIDEND', 1, 'DEBIT', 'CASH', 'INCOME', 'DIVIDEND_INCOME'),
+  rule('DIVIDEND', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME'),
+  rule('COMMITMENT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'COMMITMENT_FEE_INCOME'),
+  rule('COMMITMENT_FEE', 2, 'CREDIT', 'COMMITMENT_FEE_INCOME', 'INCOME', 'COMMITMENT_FEE_INCOME'),
+  // Up-front and exit fees are fee income when received on a cash basis.
+  rule('UPFRONT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'UPFRONT_FEE'),
+  rule('UPFRONT_FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'UPFRONT_FEE'),
+  rule('EXIT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'EXIT_FEE'),
+  rule('EXIT_FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'EXIT_FEE'),
+  // Loan-funded interest adds face and cost like a draw; on a cash basis the interest is income when the draw pays it.
+  rule('LOAN_FUNDED_INTEREST', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'LOAN_FUNDED_INTEREST'),
+  rule('LOAN_FUNDED_INTEREST', 2, 'CREDIT', 'INTEREST_INCOME', 'COST', 'INTEREST_INCOME'),
+  // Accrued interest bought or sold: on cash, less (or more) interest income; GAAP keeps it in the receivable.
+  rule('INTEREST_BOUGHT', 1, 'DEBIT', 'INTEREST_INCOME', 'AMOUNT', 'INTEREST_PURCHASED'),
+  rule('INTEREST_BOUGHT', 2, 'CREDIT', 'CASH', 'AMOUNT', 'INTEREST_PURCHASED'),
+  rule('INTEREST_SOLD', 1, 'DEBIT', 'CASH', 'AMOUNT', 'INTEREST_SOLD'),
+  rule('INTEREST_SOLD', 2, 'CREDIT', 'INTEREST_INCOME', 'AMOUNT', 'INTEREST_SOLD'),
+  // GAAP accrues. Interest and PIK are income as they accrue; cash received and PIK capitalized settle
+  // the receivable. A basis's own rows replace the shared rows for that event type.
+  rule('PIK', 1, 'DEBIT', 'INVESTMENT_COST', 'INCOME', 'PIK_CAPITALIZED', 'GAAP'),
+  rule('PIK', 2, 'CREDIT', 'PIK_RECEIVABLE', 'INCOME', 'PIK_CAPITALIZED', 'GAAP'),
+  rule('INTEREST', 1, 'DEBIT', 'CASH', 'INCOME', 'INTEREST_RECEIVED', 'GAAP'),
+  rule('INTEREST', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'INCOME', 'INTEREST_RECEIVED', 'GAAP'),
+  rule('INTEREST_BOUGHT', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'INTEREST_PURCHASED', 'GAAP'),
+  rule('INTEREST_BOUGHT', 2, 'CREDIT', 'CASH', 'AMOUNT', 'INTEREST_PURCHASED', 'GAAP'),
+  rule('INTEREST_SOLD', 1, 'DEBIT', 'CASH', 'AMOUNT', 'INTEREST_SOLD', 'GAAP'),
+  rule('INTEREST_SOLD', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'INTEREST_SOLD', 'GAAP'),
+  rule('INTEREST_ACCRUAL', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'INCOME', 'INTEREST_INCOME', 'GAAP'),
+  rule('INTEREST_ACCRUAL', 2, 'CREDIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_INCOME', 'GAAP'),
+  rule('PIK_ACCRUAL', 1, 'DEBIT', 'PIK_RECEIVABLE', 'INCOME', 'PIK_INCOME', 'GAAP'),
+  rule('PIK_ACCRUAL', 2, 'CREDIT', 'PIK_INCOME', 'INCOME', 'PIK_INCOME', 'GAAP'),
+  rule('OPENING_ACCRUED', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'INCOME', 'OPENING', 'GAAP'),
+  rule('OPENING_ACCRUED', 2, 'CREDIT', 'OPENING_BALANCE', 'INCOME', 'OPENING', 'GAAP'),
+  // A mark posts the change in unrealized, which may be either sign.
+  rule('MARK', 1, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'UNREALIZED', 'GAAP'),
+  rule('MARK', 2, 'CREDIT', 'UNREALIZED_GAIN', 'UNREALIZED', 'UNREALIZED', 'GAAP'),
+  rule('OPENING_MARK', 1, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'OPENING', 'GAAP'),
+  rule('OPENING_MARK', 2, 'CREDIT', 'OPENING_BALANCE', 'UNREALIZED', 'OPENING', 'GAAP'),
+  // A sale or paydown on GAAP also reverses the unrealized on what it relieves.
+  rule('SELL', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'SALE', 'GAAP'),
+  rule('SELL', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'SALE', 'GAAP'),
+  rule('SELL', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN', 'GAAP'),
+  rule('SELL', 4, 'DEBIT', 'UNREALIZED_GAIN', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  rule('SELL', 5, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  // Relief takes the amortization on what is relieved with its cost; the gain is over amortized cost.
+  rule('SELL', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'SALE', 'GAAP'),
+  rule('PAYDOWN', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'PAYDOWN', 'GAAP'),
+  rule('PAYDOWN', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'PAYDOWN', 'GAAP'),
+  rule('PAYDOWN', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN', 'GAAP'),
+  rule('PAYDOWN', 4, 'DEBIT', 'UNREALIZED_GAIN', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  rule('PAYDOWN', 5, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  rule('PAYDOWN', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'PAYDOWN', 'GAAP'),
+  // Each day's discount accreted (or premium amortized), in the day's accrual entry.
+  rule('AMORTIZATION', 1, 'DEBIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION', 'AMORTIZATION', 'GAAP'),
+  rule('AMORTIZATION', 2, 'CREDIT', 'AMORTIZATION_INCOME', 'AMORTIZATION', 'AMORTIZATION', 'GAAP'),
+  // The unfunded fee accrues on the undrawn each day; a commitment fee received settles it.
+  rule('COMMITMENT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'COMMITMENT_FEE_RECEIVED', 'GAAP'),
+  rule('COMMITMENT_FEE', 2, 'CREDIT', 'FEE_RECEIVABLE', 'INCOME', 'COMMITMENT_FEE_RECEIVED', 'GAAP'),
+  rule('COMMITMENT_FEE_ACCRUAL', 1, 'DEBIT', 'FEE_RECEIVABLE', 'INCOME', 'COMMITMENT_FEE_INCOME', 'GAAP'),
+  rule('COMMITMENT_FEE_ACCRUAL', 2, 'CREDIT', 'COMMITMENT_FEE_INCOME', 'INCOME', 'COMMITMENT_FEE_INCOME', 'GAAP'),
+  // Loan-funded interest settles the interest receivable with new face, as PIK settles the PIK receivable.
+  rule('LOAN_FUNDED_INTEREST', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'LOAN_FUNDED_INTEREST', 'GAAP'),
+  rule('LOAN_FUNDED_INTEREST', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'COST', 'INTEREST_RECEIVED', 'GAAP'),
+  // GAAP defers an up-front fee; the engine takes it into the lots' cost, so it accretes over the life.
+  rule('UPFRONT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'UPFRONT_FEE', 'GAAP'),
+  rule('UPFRONT_FEE', 2, 'CREDIT', 'DEFERRED_FEE_INCOME', 'INCOME', 'UPFRONT_FEE', 'GAAP'),
+  // Borrowings. A draw adds to the liability and a repayment takes it off on every basis; the opening
+  // brings it in against opening equity. A cash basis expenses interest and fees when paid.
+  rule('BORROWING_OPENING', 1, 'DEBIT', 'OPENING_BALANCE', 'AMOUNT', 'OPENING'),
+  rule('BORROWING_OPENING', 2, 'CREDIT', 'BORROWINGS', 'AMOUNT', 'OPENING'),
+  rule('BORROWING_DRAW', 1, 'DEBIT', 'CASH', 'AMOUNT', 'BORROWED'),
+  rule('BORROWING_DRAW', 2, 'CREDIT', 'BORROWINGS', 'AMOUNT', 'BORROWED'),
+  rule('BORROWING_REPAYMENT', 1, 'DEBIT', 'BORROWINGS', 'AMOUNT', 'BORROWING_REPAID'),
+  rule('BORROWING_REPAYMENT', 2, 'CREDIT', 'CASH', 'AMOUNT', 'BORROWING_REPAID'),
+  rule('BORROWING_INTEREST_PAID', 1, 'DEBIT', 'INTEREST_EXPENSE', 'AMOUNT', 'INTEREST_EXPENSE'),
+  rule('BORROWING_INTEREST_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'INTEREST_EXPENSE'),
+  rule('BORROWING_FEE_PAID', 1, 'DEBIT', 'UNUSED_FEE_EXPENSE', 'AMOUNT', 'UNUSED_FEE_EXPENSE'),
+  rule('BORROWING_FEE_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'UNUSED_FEE_EXPENSE'),
+  // GAAP accrues interest and the unused fee as expense each day into one payable, which payments settle.
+  rule('BORROWING_INTEREST_ACCRUAL', 1, 'DEBIT', 'INTEREST_EXPENSE', 'AMOUNT', 'INTEREST_EXPENSE', 'GAAP'),
+  rule('BORROWING_INTEREST_ACCRUAL', 2, 'CREDIT', 'BORROWING_INTEREST_PAYABLE', 'AMOUNT', 'INTEREST_EXPENSE', 'GAAP'),
+  rule('BORROWING_FEE_ACCRUAL', 1, 'DEBIT', 'UNUSED_FEE_EXPENSE', 'AMOUNT', 'UNUSED_FEE_EXPENSE', 'GAAP'),
+  rule('BORROWING_FEE_ACCRUAL', 2, 'CREDIT', 'BORROWING_INTEREST_PAYABLE', 'AMOUNT', 'UNUSED_FEE_EXPENSE', 'GAAP'),
+  rule('BORROWING_INTEREST_PAID', 1, 'DEBIT', 'BORROWING_INTEREST_PAYABLE', 'AMOUNT', 'INTEREST_PAID', 'GAAP'),
+  rule('BORROWING_INTEREST_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'INTEREST_PAID', 'GAAP'),
+  rule('BORROWING_FEE_PAID', 1, 'DEBIT', 'BORROWING_INTEREST_PAYABLE', 'AMOUNT', 'FEE_PAID', 'GAAP'),
+  rule('BORROWING_FEE_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'FEE_PAID', 'GAAP'),
+];

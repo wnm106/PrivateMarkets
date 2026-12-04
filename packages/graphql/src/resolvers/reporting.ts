@@ -5,7 +5,7 @@ import {
 } from '../lib/data-query-engine';
 import { validateNarrative } from '../lib/narrative-engine';
 import { knowledgeInstant } from '../lib/temporal-attributes';
-import { viewScopeRows } from '../lib/view-scope';
+import { gridScopeNarrowing, viewScopeFilter } from '../lib/view-scope';
 
 const err = (field: string, message: string, code = 'DATABASE_ERROR') => ({ field, message, code });
 
@@ -286,11 +286,13 @@ export const reportingResolvers = {
         export: !!i.export,
       };
       // A grid of one entity type's records is narrowed by the caller's view
-      // scope, as one more set a record must match. A grid that starts at a
-      // record (its children) is not (lib/view-scope.ts).
+      // scope: one more set a record must match, or the records My Follows
+      // keeps as a key filter. A grid that starts at a record (its children)
+      // is not (lib/view-scope.ts).
       if (i.start === 'DOMAIN' && !i.ignoreViewScope) {
-        const scopeRows = await viewScopeRows(context, req.domainCode);
-        if (scopeRows) req.alsoPopulations = [...(req.alsoPopulations || []), scopeRows];
+        const { alsoPopulation, keyFilter } = gridScopeNarrowing(await viewScopeFilter(context, req.domainCode));
+        if (alsoPopulation) req.alsoPopulations = [...(req.alsoPopulations || []), alsoPopulation];
+        if (keyFilter) req.keyFilters = [...(req.keyFilters || []), keyFilter];
       }
       return runGrid(supabase, req);
     },

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
 import { jobScopeProblem, jobType } from '@tapestrai/graphql/src/lib/job-types';
 import { mapFileLoader } from './feed-loader';
 import { notifyDeliverHandler } from './notify';
@@ -217,6 +218,21 @@ export function staleScanHandler(supabase: SupabaseClient): JobHandler {
 }
 
 /**
+ * Runs the investment ledger (docs/INVESTMENT_ACCOUNTING.md) for every book the
+ * client accounts for, or payload.bookId and payload.basis. A book of another
+ * client is never run: the books come from the run's own client.
+ */
+export function accountingProcessHandler(supabase: SupabaseClient): JobHandler {
+  return async (run) => {
+    if (!run.clientId) throw new JobError('Running the books is for one client.');
+    const pick = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+    const books = await runCoveredBooks(supabase, run.clientId, { bookId: pick(run.payload.bookId), basis: pick(run.payload.basis) }, { jobRunId: run.id });
+    if (pick(run.payload.bookId) && !books.length) throw new JobError('That book is not accounted for by this client on that basis.');
+    return { books, ran: books.filter((book) => book.runId).length };
+  };
+}
+
+/**
  * Connectors refuse private and loopback addresses. FEED_ALLOW_PRIVATE_HOSTS=true
  * lifts that, for testing against a server on this machine. Never set it where
  * the worker can reach an internal network.
@@ -254,6 +270,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
   const handlers: Record<string, JobHandler> = {
     'dq.scan': dqScanHandler(supabase),
     'stale.scan': staleScanHandler(supabase),
+    'accounting.process': accountingProcessHandler(supabase),
     'calc.process': calcProcessHandler(supabase),
     'compliance.evaluate': complianceEvaluateHandler(supabase),
     'loader.run': loaderRunHandler(supabase),

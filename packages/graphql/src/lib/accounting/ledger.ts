@@ -1,0 +1,579 @@
+/**
+ * The ledger engine: one book's events, read by one basis's policies, become
+ * lots, reliefs and journal entries. Every basis runs the same events through
+ * this function; only the policies and posting rules differ. Pure and
+ * deterministic: the same inputs give the same output.
+ */
+
+import type { MarketData } from '../cashflow-engine';
+import { normalCurrency } from '../cashflow-engine';
+import { accrue, couponOn, ENGINE_PIK_PREFIX, enginePikEventId, type PikCapitalization, type PositionAccrualTerms } from './accruals';
+import { amortizationMethod, amortizationRecast, Amortizer } from './amortization';
+import { accruedInterestAt, settleAfter } from './bond-trades';
+import { interestTrueUps, type InterestTrueUp } from './true-up';
+import { accrueBorrowings, borrowingSweeps, type BorrowingDay, type BorrowingMove, type BorrowingSegment, type BorrowingSweep, type BorrowingTerms } from './borrowings';
+import { commitmentSegments, CommitmentTracker, type FeeDay, type PositionCommitment } from './commitments';
+import { FxRates, translateLedger } from './fx';
+import { addFace, daysHeld, relieve, reliefMethod, takeCost, type ReliefMethod } from './lots';
+import { allocate, cents, money } from './money';
+import { nextDay } from './days';
+import { POLICY_KEYS, policyValue } from './policies';
+import { AccountResolver, postAmounts, postManual, rulesFor } from './posting';
+import type {
+  Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, EventEffect, EventType, FaceMove, JournalEntry, JournalLine,
+  LedgerFlag, Lot, LotRelief, PolicyRow, PostingRule,
+} from './types';
+
+const shown = (value: number) => money(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** The event types a day's accrual posts by: their posting rules say which accounts. */
+export const ACCRUAL_EVENT_TYPES = {
+  cash: 'INTEREST_ACCRUAL', pik: 'PIK_ACCRUAL', amortization: 'AMORTIZATION', fee: 'COMMITMENT_FEE_ACCRUAL',
+  borrowingInterest: 'BORROWING_INTEREST_ACCRUAL', borrowingFee: 'BORROWING_FEE_ACCRUAL',
+} as const;
+
+/** The role a borrowing's balance is kept under: what a BORROWING event's rules post there moves the balance interest accrues on. */
+export const BORROWINGS_ROLE = 'BORROWINGS';
+
+export interface LedgerInput {
+  basis: Basis;
+  bookId: string;
+  events: readonly AccountingEvent[];
+  eventTypes: readonly EventType[];
+  policies: readonly PolicyRow[];
+  rules: readonly PostingRule[];
+  accountMap: readonly AccountMapRow[];
+  accounts: readonly Account[];
+  /** Accrue from `from` through `through` on these terms. A cash basis accrues nothing. */
+  accrual?: {
+    from: string; through: string; terms: ReadonlyMap<string, PositionAccrualTerms>; market: MarketData;
+    /** The credit facilities the book borrows on, by facility id: their terms. */
+    borrowings?: ReadonlyMap<string, BorrowingTerms>;
+  } | null;
+  /** The positions pledged to each facility the book borrows on, for the waterfall's sweep. */
+  pledged?: ReadonlyMap<string, readonly string[]>;
+  /** Each position's commitment: the undrawn at the opening, whether it revolves, and its unfunded fee terms. */
+  commitments?: ReadonlyMap<string, PositionCommitment>;
+  /** The currency the books are kept in; USD when none is given. */
+  bookCurrency?: string;
+  /** Each position's own currency, for what gives none (accruals, marks, the engine's PIK). The book's when absent. */
+  currencies?: ReadonlyMap<string, string>;
+  /** Rates for what is in another currency; none means nothing foreign can be translated (it is flagged). */
+  fx?: FxRates | null;
+}
+
+export interface LedgerResult {
+  entries: JournalEntry[];
+  lots: Lot[];
+  reliefs: LotRelief[];
+  faceMoves: FaceMove[];
+  segments: AccrualSegment[];
+  amortization: AmortizationSegment[];
+  /** Each position's undrawn commitment over the books, and the unfunded fee accrued on it. */
+  commitments: CommitmentSegment[];
+  /** Each facility the book borrows on: what was drawn, and the interest and unused fee accrued on it. */
+  borrowings: BorrowingSegment[];
+  /** Principal the waterfall should have swept to each facility after its reinvestment period. */
+  sweeps: BorrowingSweep[];
+  /** Interest received against accrued, payment by payment, for positions with interest periods. */
+  trueUps: InterestTrueUp[];
+  flags: LedgerFlag[];
+}
+
+/** Same-day order: what comes in before what goes out, and the day's mark after all of it. */
+const EFFECT_ORDER: Record<EventEffect, number> = {
+  COMMITMENT_INCREASE: 0, BORROWING: 0, BUY: 1, INTEREST_BOUGHT: 1, UPFRONT_FEE: 2, ACCRUED: 3, PIK: 4, INCOME: 5, PAYDOWN: 6, SELL: 7, INTEREST_SOLD: 7, EXIT_FEE: 8, COMMITMENT_DECREASE: 9, MANUAL: 10, VALUE: 11,
+};
+
+/** The role a basis defers an up-front fee under: what its rules post there goes into the lots' cost. */
+export const DEFERRED_FEE_ROLE = 'DEFERRED_FEE_INCOME';
+const COST_ROLE = 'INVESTMENT_COST';
+
+/** The date a basis recognizes an event on. A cash basis is always the cash date. */
+export function recognitionDate(event: AccountingEvent, basis: Basis, policies: readonly PolicyRow[]): string {
+  if (basis.kind === 'CASH') return event.settleDate || event.effectiveDate;
+  const choice = policyValue(policies, basis.code, POLICY_KEYS.tradeRecognition, {
+    bookId: event.bookId, positionId: event.positionId, date: event.effectiveDate,
+  }, 'TRADE_DATE');
+  return choice === 'SETTLE_DATE' ? event.settleDate || event.effectiveDate : event.effectiveDate;
+}
+
+/** How many times the ledger re-runs for the engine's PIK capitalizations to settle. Each pass settles at least one more period. */
+const MAX_PIK_PASSES = 12;
+
+/** The source kind of a PIK capitalization the engine books because none is on file. */
+export const ENGINE_PIK_SOURCE = 'ENGINE_PIK';
+
+const sameCapitalizations = (a: readonly PikCapitalization[], b: readonly PikCapitalization[]) =>
+  a.length === b.length && a.every((item, index) => item.positionId === b[index].positionId && item.date === b[index].date && cents(item.amount) === cents(b[index].amount));
+
+/**
+ * The ledger for one book on one basis. PIK accrued in an interest period is capitalized at its end:
+ * where no capitalization is booked, the engine books one as a PIK event of its own and runs again,
+ * because the added face changes what the later periods accrue. It stops when what the accrual needs
+ * is what was booked.
+ */
+export function computeLedger(input: LedgerInput): LedgerResult {
+  let engine: PikCapitalization[] = [];
+  const pikType = input.eventTypes.find((type) => type.effect === 'PIK') || null;
+  for (let pass = 1; ; pass += 1) {
+    const { result, capitalizations } = ledgerPass(input, engine, pikType);
+    if (!pikType || sameCapitalizations(capitalizations, engine)) return result;
+    if (pass >= MAX_PIK_PASSES) {
+      result.flags.push({ eventId: null, positionId: null, kind: 'PIK_NOT_SETTLED', message: `PIK capitalized by the engine did not settle after ${MAX_PIK_PASSES} runs; the last run's figures are kept.` });
+      return result;
+    }
+    engine = capitalizations;
+  }
+}
+
+function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pikType: EventType | null): { result: LedgerResult; capitalizations: PikCapitalization[] } {
+  const { basis, bookId } = input;
+  const types = new Map(input.eventTypes.map((type) => [type.code, type]));
+  const resolver = new AccountResolver(input.accountMap, input.accounts);
+  const flags: LedgerFlag[] = [];
+  const entries: JournalEntry[] = [];
+  const lots: Lot[] = [];
+  const reliefs: LotRelief[] = [];
+  const faceMoves: FaceMove[] = [];
+  const commitments = input.commitments || new Map<string, PositionCommitment>();
+  const committed = new CommitmentTracker(commitments);
+  // Unrealized appreciation held on each position, on a basis that marks.
+  const unrealized = new Map<string, number>();
+  const bookCurrency = normalCurrency(input.bookCurrency) || 'USD';
+  const currencyOfPosition = (positionId: string) => normalCurrency(input.currencies?.get(positionId)) || bookCurrency;
+  const currencyOf = (event: AccountingEvent) => normalCurrency(event.currency) || currencyOfPosition(event.positionId);
+  const lotsOf = (positionId: string) => lots.filter((lot) => lot.positionId === positionId);
+  /** A position's lots in a currency; all of them when none is in it (a position in one currency). */
+  const lotsIn = (positionId: string, currency: string) => {
+    const held = lotsOf(positionId);
+    const own = held.filter((lot) => (lot.currency || bookCurrency) === currency);
+    return own.length || !held.length ? own : held;
+  };
+  // Up-front fees deferred with no lot to take them yet, by position and currency.
+  const deferred = new Map<string, { amount: number; eventIds: string[] }>();
+  // What is drawn on each facility the book borrows on, as its BORROWING events move it, and principal collected.
+  const borrowMoves: BorrowingMove[] = [];
+  const collections: Array<{ positionId: string; date: string; amount: number }> = [];
+  // Interest received: what an income event takes off the receivable the cash accrual posts to. Default interest on overdue amounts stops on it.
+  const interestRole = rulesFor(input.rules, ACCRUAL_EVENT_TYPES.cash, basis.code).find((rule) => rule.side === 'DEBIT')?.role || null;
+  // Accrued interest bought (negative) and sold count here too, for the coupon period they fall in (within).
+  const receipts: Array<{ positionId: string; date: string; amount: number; within?: boolean }> = [];
+  // Exit fees a same-day sale or paydown took into its proceeds: they post nothing themselves.
+  const exitFeesTaken = new Set<string>();
+  const accrues = basis.kind !== 'CASH';
+  // Discount and premium amortize on a basis that accrues, by its policy, to each position's maturity.
+  const terms = input.accrual?.terms;
+  const market = input.accrual?.market || { curves: [], flat: null };
+  const amortizer = accrues && input.accrual
+    ? new Amortizer({
+      from: input.accrual.from,
+      couponOn: (positionId, date, currency) => couponOn(terms?.get(positionId), market, date, currency),
+      maturityOf: (positionId) => terms?.get(positionId)?.maturity ?? null,
+      exitFeeOf: (positionId) => terms?.get(positionId)?.exitFeeRate || 0,
+      methodOf: (positionId, date) => amortizationMethod(policyValue(input.policies, basis.code, POLICY_KEYS.amortization, { bookId, positionId, securityId: terms?.get(positionId)?.securityId ?? null, date }, 'EFFECTIVE_INTEREST'), 'EFFECTIVE_INTEREST'),
+      recastOf: (positionId, date) => amortizationRecast(policyValue(input.policies, basis.code, POLICY_KEYS.amortizationRecast, { bookId, positionId, securityId: terms?.get(positionId)?.securityId ?? null, date }, 'PROSPECTIVE')),
+    })
+    : null;
+
+  // The engine's own capitalizations, as PIK events on the period's end.
+  const engineEvents: AccountingEvent[] = pikType ? engine.map((item) => ({
+    id: enginePikEventId(item.positionId, item.date), typeCode: pikType.code, bookId, positionId: item.positionId,
+    effectiveDate: item.date, settleDate: item.date, amount: item.amount, face: item.amount, currency: '',
+    source: { kind: ENGINE_PIK_SOURCE, id: null, label: `PIK for ${item.periodStart} to ${item.periodEnd}, capitalized by the engine` },
+  })) : [];
+  // A bond trade with no settle date of its own settles the security's settlement cycle after the trade date.
+  const withSettle = (event: AccountingEvent): AccountingEvent => {
+    const held = terms?.get(event.positionId);
+    if (!types.get(event.typeCode)?.accruedInterest || event.settleGiven || !held?.coupons || !held.settlementDays) return event;
+    return { ...event, settleDate: settleAfter(event.effectiveDate, held.settlementDays) };
+  };
+  const dated = [...input.events, ...engineEvents]
+    .filter((event) => event.bookId === bookId)
+    .map(withSettle)
+    .map((event) => ({ event, date: recognitionDate(event, basis, input.policies), type: types.get(event.typeCode) }));
+
+  for (const item of dated) {
+    if (!item.type) flags.push({ eventId: item.event.id, positionId: item.event.positionId, kind: 'UNKNOWN_TYPE', message: `${item.event.typeCode} is not a known event type.` });
+  }
+
+  const known = dated
+    .filter((item): item is typeof item & { type: EventType } => !!item.type)
+    .sort((a, b) => a.date.localeCompare(b.date)
+      || EFFECT_ORDER[a.type.effect] - EFFECT_ORDER[b.type.effect]
+      || a.event.id.localeCompare(b.event.id));
+
+  const boughtType = input.eventTypes.find((type) => type.effect === 'INTEREST_BOUGHT') || null;
+  const soldType = input.eventTypes.find((type) => type.effect === 'INTEREST_SOLD') || null;
+  // Accrued interest bought or sold on file as its own cash flow, taken by the trade it belongs to.
+  const interestTaken = new Set<string>();
+  /** The day a face move accrues from: the settle date, when the trade settles after the day it is booked. */
+  const settleOf = (event: AccountingEvent) => event.settleDate || event.effectiveDate;
+  /**
+   * The accrued interest a bond trade bought or sold: its own cash flow on file (which posts itself), else
+   * the amount on the trade, else the engine's, accrued from the last coupon to the settle date on the
+   * face traded. Returns the lines to add to the trade's entry.
+   */
+  const tradedInterest = (event: AccountingEvent, date: string, side: 'BOUGHT' | 'SOLD', face: number, currency: string, label: string): JournalEntry['lines'] => {
+    const effect: EventEffect = side === 'BOUGHT' ? 'INTEREST_BOUGHT' : 'INTEREST_SOLD';
+    const settle = settleOf(event);
+    const what = side === 'BOUGHT' ? 'bought' : 'sold';
+    const worked = accruedInterestAt(terms?.get(event.positionId), market, face, settle, currency);
+    const separate = known.filter((other) => other.type.effect === effect && other.event.positionId === event.positionId && !interestTaken.has(other.event.id)
+      && currencyOf(other.event) === currency && (other.date === date || settleOf(other.event) === settle));
+    for (const other of separate) interestTaken.add(other.event.id);
+    const stated = event.accruedInterest != null && Number.isFinite(event.accruedInterest) ? money(Math.abs(event.accruedInterest)) : null;
+    const given = separate.length ? money(separate.reduce((sum, other) => sum + other.event.amount, 0)) : stated;
+    if (given != null && worked && Math.abs(given - worked.amount) >= 0.01) {
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'ACCRUED_INTEREST_DIFFERS', message: `Accrued interest ${what} with the ${label.toLowerCase()} traded on ${event.effectiveDate} is ${shown(given)}; ${shown(worked.amount)} accrued on the face ${what} from the coupon on ${worked.from} to the settle date ${settle}, so ${shown(Math.abs(money(given - worked.amount)))} stays in interest receivable.` });
+    }
+    if (separate.length) return [];
+    let amount = given;
+    if (amount == null) {
+      if (!worked || cents(worked.amount) <= 0) return [];
+      amount = worked.amount;
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'ACCRUED_INTEREST_BY_ENGINE', message: `No accrued interest is on file for the ${label.toLowerCase()} traded on ${event.effectiveDate}; the engine took ${shown(amount)} ${what}, accrued on ${shown(face)} face from the coupon on ${worked.from} to the settle date ${settle}.` });
+    }
+    if (!cents(amount)) return [];
+    const interestType = side === 'BOUGHT' ? boughtType : soldType;
+    const interestRules = interestType ? rulesFor(input.rules, interestType.code, basis.code) : [];
+    if (!interestType || !interestRules.length) {
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_POSTING_RULE', message: `No posting rule books accrued interest ${what} on ${basis.label}; ${shown(amount)} with the ${label.toLowerCase()} on ${date} is not booked.` });
+      return [];
+    }
+    const posted = postAmounts({ ...event, id: `${event.id}:interest`, typeCode: interestType.code, amount }, { AMOUNT: amount }, interestRules, resolver, basis.code);
+    flags.push(...posted.flags);
+    if (accrues) receipts.push({ positionId: event.positionId, date: settle, amount: side === 'BOUGHT' ? -amount : amount, within: true });
+    return posted.lines;
+  };
+
+  for (const { event, date, type } of known) {
+    const at = { bookId, positionId: event.positionId, date };
+    const currency = currencyOf(event);
+    // The position's lots carry their amortization up to the day into whatever happens on it.
+    amortizer?.to(lotsOf(event.positionId), date);
+    const rules = rulesFor(input.rules, event.typeCode, basis.code);
+    const entry = (lines: JournalEntry['lines'], description: string, kind: JournalEntry['kind'] = 'ENGINE') => {
+      if (lines.length) entries.push({ key: event.id, bookId, basis: basis.code, accountingDate: date, adjustsDate: null, kind, eventId: event.id, description, lines: lines.map((line) => ({ ...line, currency })) });
+    };
+    /** Lines moving an up-front fee from deferred into the lots' cost, and the lots' cost taken off. */
+    const feeToCost = (amount: number, held: Lot[], eventId: string): JournalEntry['lines'] => {
+      const deferredAccount = resolver.account(DEFERRED_FEE_ROLE, basis.code, bookId);
+      const costAccount = resolver.account(COST_ROLE, basis.code, bookId);
+      if (!deferredAccount || !costAccount) {
+        flags.push({ eventId, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${!deferredAccount ? DEFERRED_FEE_ROLE : COST_ROLE} on ${basis.code}; the up-front fee stays deferred.` });
+        return [];
+      }
+      const taken = takeCost(held, amount);
+      for (const part of taken) faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId, date, face: 0, cost: money(-part.cost), cause: 'FEE', currency });
+      const total = money(taken.reduce((sum, part) => sum + part.cost, 0));
+      if (!cents(total)) return [];
+      return [
+        { account: deferredAccount.code, role: DEFERRED_FEE_ROLE, amount: total, positionId: event.positionId, lotId: null, cause: 'FEE_TO_COST' },
+        { account: costAccount.code, role: COST_ROLE, amount: -total, positionId: event.positionId, lotId: null, cause: 'FEE_TO_COST' },
+      ];
+    };
+    const faceOf = () => {
+      if (event.face != null && event.face > 0) return event.face;
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'FACE_ASSUMED_PAR', message: `${type.label} on ${date} gives no face; taken at par (${shown(event.amount)}).` });
+      return event.amount;
+    };
+    const noRules = () => {
+      if (!rules.length) flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_POSTING_RULE', message: `No posting rule for ${type.label} on ${basis.label}.` });
+    };
+
+    switch (type.effect) {
+      case 'BUY': {
+        const face = faceOf();
+        const lot: Lot = { id: event.id, positionId: event.positionId, currency, openedBy: event.id, tradeDate: date, originalFace: money(face), originalCost: money(event.amount), face: money(face), cost: money(event.amount), amortized: 0 };
+        lots.push(lot);
+        faceMoves.push({ lotId: event.id, positionId: event.positionId, eventId: event.id, date, face: money(face), cost: money(event.amount), cause: event.source.kind === 'OPENING_BALANCE' ? 'OPENING' : 'PURCHASE', currency, ...(settleOf(event) > date ? { accrualDate: settleOf(event) } : {}) });
+        // An up-front fee received before the loan funded goes into the first lot's cost.
+        const pending = deferred.get(`${event.positionId}|${currency}`);
+        const transfer = pending ? feeToCost(pending.amount, [lot], event.id) : [];
+        if (pending && transfer.length) deferred.delete(`${event.positionId}|${currency}`);
+        amortizer?.open(lot);
+        // A draw (a purchase, a funding, interest paid by a draw) takes the undrawn down first.
+        committed.add(event, date, face, event.source.kind === 'OPENING_BALANCE' ? 'OPENING' : 'BUY');
+        noRules();
+        const posted = postAmounts(event, { COST: event.amount }, rules, resolver, basis.code, event.id);
+        flags.push(...posted.flags);
+        const interest = type.accruedInterest ? tradedInterest(event, date, 'BOUGHT', face, currency, type.label) : [];
+        const with_ = [transfer.length ? 'the up-front fee taken into cost' : '', interest.length ? 'accrued interest bought' : ''].filter(Boolean).join(' and ');
+        entry([...posted.lines, ...transfer, ...interest], with_ ? `${type.label}, with ${with_}` : `${type.label}`);
+        break;
+      }
+      case 'UPFRONT_FEE': {
+        noRules();
+        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        // What the basis defers goes into the cost of the lots held now, or the next lot opened.
+        const deferredNow = money(-posted.lines.filter((line) => line.role === DEFERRED_FEE_ROLE).reduce((sum, line) => sum + line.amount, 0));
+        let transfer: JournalEntry['lines'] = [];
+        if (cents(deferredNow) > 0 && posted.lines.length) {
+          const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+          if (held.length) {
+            amortizer?.to(held, date);
+            transfer = feeToCost(deferredNow, held, event.id);
+          } else {
+            const key = `${event.positionId}|${currency}`;
+            const pending = deferred.get(key) || { amount: 0, eventIds: [] };
+            deferred.set(key, { amount: money(pending.amount + deferredNow), eventIds: [...pending.eventIds, event.id] });
+          }
+        }
+        entry([...posted.lines, ...transfer], transfer.length ? `${type.label}, taken into cost` : `${type.label}`);
+        break;
+      }
+      case 'EXIT_FEE': {
+        // Taken into a same-day sale or paydown's proceeds where the lots accreted it (an exit fee rate on
+        // file, on a basis that amortizes); otherwise its own rules post it.
+        if (exitFeesTaken.has(event.id)) break;
+        noRules();
+        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'SELL':
+      case 'PAYDOWN': {
+        const face = type.effect === 'PAYDOWN' ? (event.face != null && event.face > 0 ? event.face : event.amount) : faceOf();
+        const key = type.effect === 'PAYDOWN' ? POLICY_KEYS.paydownRelief : POLICY_KEYS.lotRelief;
+        const fallback: ReliefMethod = type.effect === 'PAYDOWN' ? 'PRO_RATA' : 'FIFO';
+        const method = reliefMethod(policyValue(input.policies, basis.code, key, at, fallback), fallback);
+        const held = lotsIn(event.positionId, currency);
+        const faceBefore = held.reduce((sum, lot) => sum + lot.face, 0);
+        // An exit fee paid with the repayment is part of what the lots are relieved for, on a basis that accreted it.
+        const exitFees = amortizer && (terms?.get(event.positionId)?.exitFeeRate || 0) > 0
+          ? known.filter((other) => other.type.effect === 'EXIT_FEE' && other.event.positionId === event.positionId && other.date === date
+            && currencyOf(other.event) === currency && !exitFeesTaken.has(other.event.id))
+          : [];
+        for (const other of exitFees) exitFeesTaken.add(other.event.id);
+        const exitFee = money(exitFees.reduce((sum, other) => sum + other.event.amount, 0));
+        if (!held.some((lot) => lot.face > 0)) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: `${type.label} on ${date} found no open lots; the whole amount is a gain until the purchase is booked.` });
+        }
+        const { relieved, short } = relieve(held, face, method, event.lotIds || [], { date, price: face > 0 ? event.amount / face : null });
+        if (short > 0 && held.some((lot) => lot.originalFace > 0)) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'OVER_RELIEVED', message: `${type.label} on ${date} takes out ${shown(short)} more face than the lots hold.` });
+        }
+        const costRelieved = money(relieved.reduce((acc, part) => acc + part.cost, 0));
+        const amortizationRelieved = money(relieved.reduce((acc, part) => acc + part.amortized, 0));
+        const proceeds = money(event.amount + exitFee);
+        if (type.effect === 'PAYDOWN') collections.push({ positionId: event.positionId, date, amount: event.amount });
+        const shares = allocate(proceeds, relieved.map((part) => part.face));
+        relieved.forEach((part, index) => {
+          const lot = held.find((item) => item.id === part.lotId);
+          reliefs.push({
+            lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: part.face, cost: part.cost, amortization: part.amortized,
+            proceeds: shares[index], gain: money(shares[index] - part.cost - part.amortized), method, holdingDays: lot ? daysHeld(lot.tradeDate, date) : 0,
+          });
+          faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: money(-part.face), cost: money(-part.cost), cause: type.effect === 'PAYDOWN' ? 'PAYDOWN' : 'SALE', currency, ...(type.effect === 'SELL' && settleOf(event) > date ? { accrualDate: settleOf(event) } : {}) });
+        });
+        // The unrealized on what was relieved is reversed: the gain is now realized.
+        const faceOut = relieved.reduce((sum, part) => sum + part.face, 0);
+        const held0 = unrealized.get(event.positionId) || 0;
+        const reversal = faceBefore > 0 ? money(held0 * Math.min(1, faceOut / faceBefore)) : 0;
+        committed.remove(event, date, faceOut, type.effect === 'PAYDOWN' ? 'PAYDOWN' : 'SELL');
+        if (reversal) unrealized.set(event.positionId, money(held0 - reversal));
+        noRules();
+        const posted = postAmounts(event, {
+          PROCEEDS: proceeds, COST_RELIEVED: costRelieved, AMORTIZATION_RELIEVED: amortizationRelieved,
+          GAIN: money(proceeds - costRelieved - amortizationRelieved), UNREALIZED_REVERSAL: reversal,
+        }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        const interest = type.effect === 'SELL' && type.accruedInterest ? tradedInterest(event, date, 'SOLD', faceOut, currency, type.label) : [];
+        const said = [exitFee ? `an exit fee of ${shown(exitFee)}` : '', interest.length ? 'accrued interest sold' : ''].filter(Boolean).join(' and ');
+        entry([...posted.lines, ...interest], said ? `${type.label}, with ${said}` : `${type.label}`);
+        break;
+      }
+      case 'INTEREST_BOUGHT':
+      case 'INTEREST_SOLD': {
+        // Accrued interest on its own cash flow: a receivable bought or sold, for the coupon period its settle date is in.
+        noRules();
+        const posted = postAmounts(event, { AMOUNT: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        if (accrues && posted.lines.length) receipts.push({ positionId: event.positionId, date: settleOf(event), amount: type.effect === 'INTEREST_BOUGHT' ? -event.amount : event.amount, within: true });
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'PIK': {
+        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        // Whatever the basis's PIK rules put into investment cost, the lots take as cost too, so a later
+        // sale relieves it. A basis that posts no PIK (Cash) adds face only.
+        const capitalized = money(posted.lines.filter((line) => line.role === 'INVESTMENT_COST').reduce((sum, line) => sum + line.amount, 0));
+        const added = addFace(lotsIn(event.positionId, currency), event.face != null && event.face > 0 ? event.face : event.amount, Math.max(0, capitalized));
+        for (const part of added) faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: part.face, cost: part.cost, cause: 'PIK', currency });
+        committed.add(event, date, added.reduce((sum, part) => sum + part.face, 0), 'PIK');
+        flags.push(...posted.flags);
+        entry(posted.lines, event.id.startsWith(ENGINE_PIK_PREFIX) ? `${type.label} by the engine (none on file)` : `${type.label}`);
+        break;
+      }
+      case 'INCOME': {
+        noRules();
+        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        const settled = interestRole ? money(-posted.lines.filter((line) => line.role === interestRole).reduce((sum, line) => sum + line.amount, 0)) : 0;
+        if (settled > 0) receipts.push({ positionId: event.positionId, date, amount: settled });
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'VALUE': {
+        if (!accrues) break;
+        // Unrealized is fair value over amortized cost.
+        const cost = money(lotsIn(event.positionId, currency).reduce((sum, lot) => sum + lot.cost + (lot.amortized || 0), 0));
+        if (cents(event.amount) === 0 && cost > 0) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'MARKED_AT_ZERO', message: `${type.label} on ${date} is zero against cost of ${shown(cost)}; all of it is unrealized loss.` });
+        }
+        const delta = money(event.amount - cost - (unrealized.get(event.positionId) || 0));
+        unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + delta));
+        noRules();
+        const posted = postAmounts(event, { UNREALIZED: delta }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'ACCRUED': {
+        if (!accrues) break;
+        noRules();
+        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'COMMITMENT_INCREASE':
+      case 'COMMITMENT_DECREASE': {
+        // A memo balance: the commitment changes and nothing posts.
+        committed.change(event, date, event.amount, type.effect === 'COMMITMENT_INCREASE');
+        break;
+      }
+      case 'BORROWING': {
+        // A facility the book borrows on: its rules post the amount, and what they post to borrowings
+        // (a credit borrows, a debit repays) moves the balance interest accrues on.
+        noRules();
+        const posted = postAmounts(event, { AMOUNT: event.amount }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        const moved = money(-posted.lines.filter((line) => line.role === BORROWINGS_ROLE).reduce((sum, line) => sum + line.amount, 0));
+        if (cents(moved)) borrowMoves.push({ facilityId: event.positionId, date, amount: moved, eventId: event.id });
+        entry(posted.lines, `${type.label}`);
+        break;
+      }
+      case 'MANUAL': {
+        const posted = postManual(event, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, event.source.label || 'Manual journal', 'MANUAL');
+        break;
+      }
+    }
+  }
+
+  for (const [key, pending] of deferred) {
+    const [positionId, code] = key.split('|');
+    flags.push({ eventId: pending.eventIds[0] || null, positionId, kind: 'FEE_DEFERRED', message: `${shown(pending.amount)} ${code} of up-front fee is deferred: the position has no lot to take it into cost yet.` });
+  }
+
+  let segments: AccrualSegment[] = [];
+  let capitalizations: PikCapitalization[] = [];
+  let commitmentRows: CommitmentSegment[] = [];
+  let fees: FeeDay[] = [];
+  let borrowingRows: BorrowingSegment[] = [];
+  let borrowingDays: BorrowingDay[] = [];
+  flags.push(...committed.flags);
+  const borrowingTermsOn = input.accrual?.borrowings || new Map<string, BorrowingTerms>();
+  const sweeps = input.accrual ? borrowingSweeps({ through: input.accrual.through, terms: borrowingTermsOn, moves: borrowMoves, collections, pledged: input.pledged || new Map() }) : [];
+  if (input.accrual) {
+    const undrawn = commitmentSegments({ from: input.accrual.from, through: input.accrual.through, moves: committed.moves, commitments, accrues });
+    commitmentRows = undrawn.segments;
+    fees = undrawn.days;
+    flags.push(...undrawn.flags);
+  }
+  if (accrues && input.accrual) {
+    amortizer?.to(lots, nextDay(input.accrual.through));
+    if (amortizer) flags.push(...amortizer.flags);
+    const accrued = accrue({ ...input.accrual, moves: faceMoves, receipts });
+    const borrowed = accrueBorrowings({ from: input.accrual.from, through: input.accrual.through, moves: borrowMoves, terms: borrowingTermsOn, market });
+    borrowingRows = borrowed.segments;
+    borrowingDays = borrowed.days;
+    flags.push(...borrowed.flags);
+    segments = accrued.segments;
+    capitalizations = accrued.capitalizations;
+    flags.push(...accrued.flags);
+    const lotCurrency = new Map(lots.map((lot) => [lot.id, lot.currency || bookCurrency]));
+    const amortized = new Map<string, { date: string; positionId: string; currency: string; amount: number }>();
+    for (const day of amortizer?.days || []) {
+      const code = lotCurrency.get(day.lotId) || bookCurrency;
+      const key = `${day.date}|${day.positionId}|${code}`;
+      const row = amortized.get(key) || { date: day.date, positionId: day.positionId, currency: code, amount: 0 };
+      row.amount = money(row.amount + day.amount);
+      amortized.set(key, row);
+    }
+    const days = {
+      accrued: accrued.days.map((day) => ({ ...day, currency: day.currency || currencyOfPosition(day.positionId) })),
+      amortized: [...amortized.values()].filter((row) => cents(row.amount) !== 0),
+      fees: fees.map((day) => ({ ...day, currency: currencyOfPosition(day.positionId) })),
+    };
+    entries.push(...accrualEntries(days.accrued, days.amortized, days.fees, borrowingDays.map((day) => ({ ...day, currency: bookCurrency })), input, resolver, flags));
+  }
+
+  // Into book currency: lines in another currency at their rates, realized FX, and month-end revaluation.
+  const translated = translateLedger({
+    basis, bookId, bookCurrency, rates: input.fx || new FxRates([], bookCurrency), entries, faceMoves, reliefs,
+    amortization: amortizer?.days || [], lotCurrency: new Map(lots.map((lot) => [lot.id, lot.currency || bookCurrency])),
+    accounts: input.accounts, accountMap: input.accountMap,
+    revalue: accrues && input.accrual ? { from: input.accrual.from, through: input.accrual.through } : null,
+  });
+  flags.push(...translated.flags);
+
+  // A payment period that began before the books is only part in them when the position was held then (it opened with the books).
+  const heldAtStart = new Set(faceMoves.filter((move) => move.cause === 'OPENING').map((move) => move.positionId));
+  const trueUps = input.accrual ? interestTrueUps({
+    segments, receipts, from: input.accrual.from, through: input.accrual.through,
+    groupStartOf: (positionId, paymentEnd) => (heldAtStart.has(positionId) ? terms?.get(positionId)?.periods?.find((period) => (period.paymentEnd || period.end) === paymentEnd)?.start ?? null : null),
+  }) : [];
+  return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, flags }, capitalizations };
+}
+
+/**
+ * One entry a day: each position's interest, PIK and unfunded fee accrued and discount or premium
+ * amortized that day, and each facility's interest expense and unused fee, by the accrual event types' rules.
+ */
+function accrualEntries(
+  accrued: ReadonlyArray<{ date: string; positionId: string; currency: string; cash: number; pik: number }>,
+  amortized: ReadonlyArray<{ date: string; positionId: string; currency: string; amount: number }>,
+  fees: ReadonlyArray<FeeDay & { currency: string }>,
+  borrowing: ReadonlyArray<BorrowingDay & { currency: string }>,
+  input: LedgerInput,
+  resolver: AccountResolver,
+  flags: LedgerFlag[],
+): JournalEntry[] {
+  const { basis, bookId } = input;
+  const byDate = new Map<string, JournalLine[]>();
+  const missing = new Set<string>();
+  const days = [
+    ...accrued.map((day) => ({ date: day.date, positionId: day.positionId, currency: day.currency, amounts: [[ACCRUAL_EVENT_TYPES.cash, day.cash], [ACCRUAL_EVENT_TYPES.pik, day.pik]] as Array<[string, number]> })),
+    ...amortized.map((day) => ({ date: day.date, positionId: day.positionId, currency: day.currency, amounts: [[ACCRUAL_EVENT_TYPES.amortization, day.amount]] as Array<[string, number]> })),
+    ...fees.map((day) => ({ date: day.date, positionId: day.positionId, currency: day.currency, amounts: [[ACCRUAL_EVENT_TYPES.fee, day.fee]] as Array<[string, number]> })),
+    ...borrowing.map((day) => ({ date: day.date, positionId: day.facilityId, currency: day.currency, amounts: [[ACCRUAL_EVENT_TYPES.borrowingInterest, day.interest], [ACCRUAL_EVENT_TYPES.borrowingFee, day.fee]] as Array<[string, number]> })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  for (const day of days) {
+    for (const [typeCode, amount] of day.amounts) {
+      if (!amount) continue;
+      const rules = rulesFor(input.rules, typeCode, basis.code);
+      if (!rules.length) {
+        if (!missing.has(typeCode)) flags.push({ eventId: null, positionId: day.positionId, kind: 'NO_POSTING_RULE', message: `No posting rule for ${typeCode} on ${basis.label}.` });
+        missing.add(typeCode);
+        continue;
+      }
+      const pseudo: AccountingEvent = {
+        id: `accrual:${day.date}`, typeCode, bookId, positionId: day.positionId, effectiveDate: day.date, settleDate: day.date,
+        amount, face: null, currency: day.currency, source: { kind: 'ACCRUAL', id: null },
+      };
+      const posted = postAmounts(pseudo, { INCOME: amount, AMORTIZATION: amount, AMOUNT: amount }, rules, resolver, basis.code);
+      flags.push(...posted.flags);
+      byDate.set(day.date, [...(byDate.get(day.date) || []), ...posted.lines.map((line) => ({ ...line, currency: day.currency }))]);
+    }
+  }
+  return [...byDate.entries()].map(([date, lines]) => ({
+    key: `accrual:${date}`, bookId, basis: basis.code, accountingDate: date, adjustsDate: null, kind: 'ACCRUAL', eventId: null,
+    description: 'Daily accrual', lines,
+  }));
+}

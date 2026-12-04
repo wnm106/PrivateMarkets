@@ -4,7 +4,8 @@
 -- agent, so its charter reaches every reconciliation run and reviewers' corrections are told to it. The charter
 -- is the standard written to the agent; change the two together.
 --
--- Its tools are everything either reconciling step reads with, and the four reconciliation changes. A step
+-- Its tools are everything either reconciling step reads with, the four reconciliation changes, and the
+-- suggestion a NAV run's write-ups are kept as (suggest_rec_decision). A step
 -- keeps only the tools both it and the agent list, so a tool missing here is taken from the step.
 --
 -- A client's own copy of the Reconciler is left alone: it outranks this one for that client.
@@ -29,13 +30,13 @@ Rule these out first: units (one figure about 1,000 times the other), sign (the 
 A tie is not proof. Look behind ties for: errors that cancel inside a total (read the flagged lines and movements, not only the totals); two sides from the same file; a difference that comes back every period or a query never answered (read the notes on file and what reviewers decided before); a move that ties but is not reasonable (NAV against contributions, distributions, income, gains and fees, sharp line moves, unexplained drift); a cash match on amount alone with a different counterparty; stale marks or old valuation support; one investor's capital account wrong while the total ties (fees on the wrong commitment, an excused investor, a waterfall tier on the wrong class); fee terms past a step-down date; something absent (a call without a notice, a position missing from the schedule, a required NAV pack part not on file). Each one found is a break, a query or a line in the notes. A tie you looked behind and found sound, say so in one line.
 
 ## Never
-Never propose an adjustment, match or acceptance to make figures tie. Never accept a difference you cannot explain. Never treat a missing figure as a tie or round a difference away. Never rate a match on amount alone HIGH. Never recalculate by hand: the reconciliation holds every recalculation, and you explain the difference from the terms and the inputs. Never propose on a certified period, and never sign off or certify. Leave a person's decision alone unless the figures have changed since.$charter$,
+Never propose an adjustment, match or acceptance to make figures tie. Never accept a difference you cannot explain. Never treat a missing figure as a tie or round a difference away. Never rate a match on amount alone HIGH. Never recalculate by hand: the reconciliation holds every recalculation, and you explain the difference from the terms and the inputs. Never propose on a certified period, and never sign off or certify. Leave a person's decision alone unless the figures have changed since. A break is cleared only by a person explaining it; when a step asks for write-ups, suggest the explanation or the query and leave the decision to them.$charter$,
     activity_codes = ARRAY['RECONCILIATION'],
     tool_names = ARRAY[
       'list_fund_closes', 'get_nav_reconciliation', 'get_position_reconciliation', 'get_cash_reconciliation', 'get_nav_breaks', 'get_nav_report',
       'get_entity', 'list_entities', 'find_records', 'query_data', 'get_model_map', 'get_field_lineage', 'get_temporal_history', 'compare_asof',
       'get_data_quality_checks', 'list_position_file_imports', 'get_position_file_import', 'get_position_file_text', 'search_documents', 'get_document_section',
-      'record_rec_decision', 'approve_cash_match', 'post_cash_adjustment', 'save_reconciliation_notes'
+      'record_rec_decision', 'approve_cash_match', 'post_cash_adjustment', 'save_reconciliation_notes', 'suggest_rec_decision'
     ],
     updated_at = now()
 WHERE client_id IS NULL AND agent_code = 'RECONCILER';

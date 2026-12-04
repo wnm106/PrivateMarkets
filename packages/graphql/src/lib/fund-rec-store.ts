@@ -11,7 +11,7 @@ import {
 } from './fund-surface';
 import {
   buildReview, cashflowBucket, periodEndOnOrBefore, priorPeriodEnd,
-  type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecInput,
+  type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecInput, type RecSuggestion,
   type RecLine, type RecPosition, type RecReview, type RecRoll, type RecSourceCheck, type StepState,
 } from './fund-rec';
 import {
@@ -48,9 +48,11 @@ const CODES = [
   'ACTIVITY_DATE', 'ACTIVITY_KIND', 'ACTIVITY_AMOUNT', 'ACTIVITY_STATUS', 'ACTIVITY_OUTSTANDING',
   'POSITION_CURRENCY', 'COST_BASIS', 'FUNDED_PAR_AMOUNT', 'POSITION_COUPON', 'IS_NON_ACCRUAL', 'FUND_INCOME_TOLERANCE_PCT', 'FUND_REC_MATERIALITY_BPS',
   'EVIDENCE_KIND', 'EVIDENCE_DATE', 'EVIDENCE_AMOUNT',
+  'FACILITY_COMMITMENT', 'FACILITY_SPREAD_BPS', 'FACILITY_UNUSED_FEE_BPS', 'FACILITY_BENCHMARK',
   'CLOSE_PERIOD_END', 'CLOSE_SIGNOFF', 'CLOSE_CERTIFIED_AT', 'CLOSE_CERTIFIED_BY', 'CLOSE_CERTIFIED_NAV',
   'CLOSE_REC_NOTES', 'CLOSE_REC_OUTCOME',
-  'DISPOSITION_ITEM', 'DISPOSITION_DECISION', 'DISPOSITION_NOTE',
+  'DISPOSITION_ITEM', 'DISPOSITION_DECISION', 'DISPOSITION_NOTE', 'DISPOSITION_EFFECT',
+  'DISPOSITION_SUGGESTED', 'DISPOSITION_SUGGESTED_NOTE', 'DISPOSITION_SUGGESTED_WHY', 'DISPOSITION_SUGGESTED_CONFIDENCE', 'DISPOSITION_SUGGESTED_BY',
   'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT',
   'ROLL_PURCHASES', 'ROLL_REPAYMENTS', 'ROLL_SALES', 'ROLL_PIK', 'ROLL_AMORTIZATION',
   'ROLL_UNREALIZED_CHANGE', 'ROLL_REALIZED_GAIN', 'ROLL_END_FV',
@@ -207,7 +209,9 @@ export async function loadFundRecInput(
   const evidenceIds = evidenceRels.map((row) => row.parent_entity_id);
   const activityIds = activityRels.map((row) => row.parent_entity_id);
   const positionIds = positionRels.map((row) => row.parent_entity_id);
-  await facts.load([...statementIds, ...closeIds, ...evidenceIds, ...activityIds, ...positionIds]);
+  const facilityIds = facilityRels.map((row) => row.parent_entity_id);
+  await facts.load([...statementIds, ...closeIds, ...evidenceIds, ...activityIds, ...positionIds, ...facilityIds]);
+  const facilityEntity = facilityIds.length === 1 ? (await loadEntities(supabase, facilityIds))[0] ?? null : null;
 
   const statementFor = (end: string) => statementIds.find((id) => dateOnly(facts.str(id, 'STATEMENT_PERIOD_END')) === end) ?? null;
   /* One statement holds every period as validity windows. A selected period that has no statement of its own is that statement read at the period's as-of. */
@@ -564,11 +568,33 @@ export async function loadFundRecInput(
     const rels = await links(supabase, 'DISPOSITION_CLOSE', 'child_entity_id', [closeId], ...tie);
     const ids = rels.map((row) => row.parent_entity_id);
     await facts.load(ids);
+    const DECISIONS = new Set(['ACCEPT', 'ADJUST', 'QUERY', 'EXPLAIN']);
+    const CONFIDENCE = new Set(['HIGH', 'MEDIUM', 'LOW']);
     for (const id of ids) {
       const item = facts.str(id, 'DISPOSITION_ITEM');
+      if (!item) continue;
       const decision = facts.str(id, 'DISPOSITION_DECISION');
-      if (!item || (decision !== 'ACCEPT' && decision !== 'ADJUST' && decision !== 'QUERY')) continue;
-      dispositions[item] = { id, decision, note: facts.str(id, 'DISPOSITION_NOTE') };
+      const suggested = facts.str(id, 'DISPOSITION_SUGGESTED');
+      const confidence = facts.str(id, 'DISPOSITION_SUGGESTED_CONFIDENCE').toUpperCase();
+      // A suggestion is kept beside the decision, never as it: the item stays open until a person records one.
+      const suggestion = DECISIONS.has(suggested)
+        ? {
+          decision: suggested as RecSuggestion['decision'],
+          note: facts.str(id, 'DISPOSITION_SUGGESTED_NOTE'),
+          why: facts.str(id, 'DISPOSITION_SUGGESTED_WHY'),
+          confidence: CONFIDENCE.has(confidence) ? (confidence as RecSuggestion['confidence']) : null,
+          by: facts.str(id, 'DISPOSITION_SUGGESTED_BY') || null,
+          sources: ['DISPOSITION_SUGGESTED', 'DISPOSITION_SUGGESTED_WHY', 'DISPOSITION_SUGGESTED_NOTE'].map((code) => ({ entityId: id, entityName: item, domainCode: 'REC_DISPOSITION', code, name: code, dataType: 'STRING' })),
+        }
+        : null;
+      if (!DECISIONS.has(decision) && !suggestion) continue;
+      dispositions[item] = {
+        id,
+        decision: DECISIONS.has(decision) ? (decision as RecDisposition['decision']) : null,
+        note: facts.str(id, 'DISPOSITION_NOTE'),
+        effect: facts.num(id, 'DISPOSITION_EFFECT'),
+        suggestion,
+      };
     }
   }
 
@@ -594,6 +620,14 @@ export async function loadFundRecInput(
       catchUpPct: facts.num(fund.id, 'FUND_CATCH_UP_PCT'),
       netIrr: facts.num(fund.id, 'FUND_NET_IRR'),
       hasFacility: facilityRels.length > 0,
+      // One facility's terms; a fund with several is not costed line by line.
+      facility: facilityEntity
+        ? {
+          id: facilityEntity.id, name: facilityEntity.entity_name,
+          commitment: facts.num(facilityEntity.id, 'FACILITY_COMMITMENT'), spreadBps: facts.num(facilityEntity.id, 'FACILITY_SPREAD_BPS'),
+          unusedFeeBps: facts.num(facilityEntity.id, 'FACILITY_UNUSED_FEE_BPS'), benchmark: facts.str(facilityEntity.id, 'FACILITY_BENCHMARK') || null,
+        }
+        : null,
       capitalModel: (facts.str(fund.id, 'FUND_CAPITAL_MODEL') || 'DRAWDOWN') as CapitalModel,
       mgmtFeeBasis: (facts.str(fund.id, 'FUND_MGMT_FEE_BASIS') || 'COMMITMENTS') as MgmtFeeBasis,
       perfFeeBasis: (facts.str(fund.id, 'FUND_PERF_FEE_BASIS') || 'WATERFALL') as PerfFeeBasis,

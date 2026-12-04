@@ -12,12 +12,22 @@
  * A prior period is the same attribute read at that period's as-of date.
  */
 
-import { buildPack, emptyPack, feeSegments, type PackComponentKey, type PackInput, type PackReview } from './nav-pack';
+import { bind as packBind, buildPack, emptyPack, feeSegments, type PackComponentKey, type PackInput, type PackReview } from './nav-pack';
 import { FUND_ADMIN_SOURCE, INTERNAL_SOURCE } from './nav-statement-lines';
 import type { Curve } from './cashflow-engine';
 import { DEFAULT_INCOME_TOLERANCE_PCT, expectedIncome, incomeOff, type IncomeCheck, type IncomePosition } from './income-check';
 
 export const TIE = 5000;
+/** Materiality when the fund sets none, in basis points of reported NAV (docs/RECONCILIATION_STANDARD.md). */
+export const DEFAULT_MATERIALITY_BPS = 5;
+
+/** The reconciliation's materiality: the larger of the tie and the fund's basis points of reported NAV. Null when NAV is not on file. */
+export function materialityThreshold(nav: number | null | undefined, fundBps: number | null | undefined): { bps: number; fromFund: boolean; threshold: number | null } {
+  const fromFund = fundBps != null && Number.isFinite(fundBps) && fundBps > 0;
+  const bps = fromFund ? fundBps! : DEFAULT_MATERIALITY_BPS;
+  const threshold = nav == null || !Number.isFinite(nav) ? null : Math.max(TIE, Math.abs(nav) * bps / 10000);
+  return { bps, fromFund, threshold };
+}
 export const MARK_TOLERANCE_PTS = 1;
 const DRIFT_FLOOR = 100000;
 const PERF_FEE_FLOOR = 50000;
@@ -150,10 +160,33 @@ export interface RecPosition {
   openingFromHistory?: { fairValue?: boolean; accrued?: boolean; unrealized?: boolean };
 }
 
+/** What a person can record on a break: it was explained, with a note, and stops blocking certification. */
+export type CheckDecision = 'EXPLAIN';
+
+/**
+ * A decision an agent suggests for a person to make: kept on the decision record, never counted as a decision.
+ * The person records it, or decides otherwise, on the reconciliation page.
+ */
+export interface RecSuggestion {
+  decision: Decision | CheckDecision;
+  /** The note the decision would be recorded with. For a query, the question to the administrator. */
+  note: string;
+  /** The write-up: the cause of the difference, the evidence on file and what settles it. */
+  why: string;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW' | null;
+  /** Who suggested it: the agent and the run. */
+  by: string | null;
+  sources: RecBind[];
+}
+
 export interface RecDisposition {
   id: string | null;
-  decision: Decision;
+  /** Null when the record holds only a suggestion. */
+  decision: Decision | CheckDecision | null;
   note: string;
+  /** The NAV effect when decided; for an explained break, the difference it was explained at. */
+  effect?: number | null;
+  suggestion?: RecSuggestion | null;
 }
 
 export interface RecInput {
@@ -171,6 +204,8 @@ export interface RecInput {
     catchUpPct: number | null;
     netIrr: number | null;
     hasFacility: boolean;
+    /** The fund's credit facility terms, for the interest and fees the drawn balance should cost. */
+    facility?: { id: string; name: string; commitment: number | null; spreadBps: number | null; unusedFeeBps: number | null; benchmark: string | null } | null;
     /** Blank is DRAWDOWN: capital calls and distribution notices. */
     capitalModel?: CapitalModel;
     /** Blank is COMMITMENTS. */
@@ -359,6 +394,7 @@ const MATCH = {
   mgmt: { statement: 'OPS', label: /management fee/i },
   perf: { statement: 'OPS', label: /performance fee|incentive/i },
   totalExp: { statement: 'OPS', label: /^total expenses/i },
+  facCost: { statement: 'OPS', label: /^interest and facility fees|^interest expense|credit facility (interest|fees)/i },
   nii: { statement: 'OPS', label: /^net investment income/i },
   realized: { statement: 'OPS', label: /^net realized gain/i },
   unrealized: { statement: 'OPS', label: /^net change in unrealized/i },
@@ -458,9 +494,28 @@ export interface RecCheck {
   b: number | null;
   difference: number | null;
   result: 'Ties' | 'Break' | 'Missing';
+  /** What the result means and what to do, when the figures alone do not say. */
+  note?: string;
+  /** The difference within which the check ties, when it is not the $5,000 tie: materiality, a share, a count. */
+  tolerance?: number;
   aSources: RecBind[];
   bSources: RecBind[];
+  /**
+   * A break a person explained, with their note: it no longer blocks certification. Lapsed when the difference has
+   * moved since, so the break is open again and the note says what it was explained at.
+   */
+  explained?: { note: string; at: number | null; lapsed: boolean; dispositionId: string | null; sources: RecBind[] } | null;
+  /** What an agent suggests for the break, and its write-up. */
+  suggestion?: RecSuggestion | null;
+  /** The decision record the explanation and suggestion are kept on, once there is one. */
+  dispositionId?: string | null;
 }
+
+/** The decision record id a break's explanation and suggestion are kept on: check:<check id>. */
+export const checkItemId = (checkId: string) => `check:${checkId}`;
+
+/** A break that still stands between the period and certification: it breaks and is not explained, or its explanation lapsed. */
+export const openBreak = (check: RecCheck) => check.result === 'Break' && (!check.explained || check.explained.lapsed);
 
 export interface RecItem {
   id: string;
@@ -473,7 +528,11 @@ export interface RecItem {
   why: string;
   unit: 'USD' | 'POINTS';
   drift: boolean;
+  /** The one thing to do about this item, and who does it, when it is more than accept, adjust or query. */
+  next?: string;
   decision: Decision | null;
+  /** What an agent suggests, with its write-up. Kept apart from the decision until a person records one. */
+  suggestion: RecSuggestion | null;
   note: string;
   dispositionId: string | null;
   adminSources: RecBind[];
@@ -768,7 +827,8 @@ const ROLL_FIELDS: Array<Array<keyof RecRoll>> = [
 function attrBind(entityId: string | null | undefined, entityName: string, code: string): RecBind | null {
   if (!entityId) return null;
   const spec = ATTR[code];
-  if (!spec) return null;
+  // A field of a pack record is in the pack's own table, so it is named once.
+  if (!spec) return packBind(entityId, entityName, code);
   return { entityId, entityName: entityName || spec[0], domainCode: spec[2], code, name: spec[0], dataType: spec[1] };
 }
 
@@ -1188,6 +1248,7 @@ export function buildReview(input: RecInput): RecReview {
   const assets = A('assets');
   const liabilities = A('liabilities');
   const navReported = A('netAssets');
+  const materiality = materialityThreshold(navReported, fund.materialityBps).threshold ?? TIE;
   const priorNav = P('netAssets') ?? (lineFor(lines, 'chBegin')?.admin ?? null);
   const priorCertified = P('netAssets');
   const sleeves = lines.filter((line) => line.statement === 'BS_ASSET' && line.role === 'DETAIL' && line.admin != null);
@@ -1243,15 +1304,33 @@ export function buildReview(input: RecInput): RecReview {
   }
   const positionBook = input.positions.filter((item) => item.marketValue != null);
   const positionTotal = positionBook.length ? sum(positionBook.map((item) => item.marketValue)) : null;
-  const investmentTie = Math.max(TIE, Math.abs(A('inv') ?? 0) * ((input.statement?.tolerancePct ?? 0.5) / 100));
+  // The book ties to the administrator within materiality, once position differences a reviewer has decided are set aside.
+  const heldRows = compareHoldings(input);
+  const decidedRows = heldRows.rows.filter((row) => row.result !== 'Ties' && present(row.difference)
+    && ['ACCEPT', 'ADJUST'].includes(input.dispositions[`hold:${row.id}`]?.decision ?? ''));
+  const decidedDifference = sum(decidedRows.map((row) => row.difference));
   addCheck('positions', 'statements', 'Investments vs our position book', 'Positions',
-    A('inv'), positionTotal,
+    A('inv'), present(positionTotal) ? positionTotal + decidedDifference : null,
     binds(lineOf('inv')),
     binds(...positionBook.map((item) => {
       const bind = dated(attrBind(item.id, item.name, 'MARKET_VALUE'), periodEnd, null);
       return bind && item.bookSource ? { ...bind, sourceCode: item.bookSource } : bind;
     })),
-    investmentTie);
+    materiality);
+  {
+    const check = checks[checks.length - 1];
+    check.tolerance = materiality;
+    const open = heldRows.rows.filter((row) => row.result !== 'Ties' && !decidedRows.includes(row));
+    const raw = present(A('inv')) && present(positionTotal) ? A('inv')! - positionTotal : null;
+    if (present(raw) && Math.abs(raw) >= 1) {
+      check.note = `The administrator's investments are $${money3(Math.abs(raw))}M ${raw > 0 ? 'above' : 'below'} our book`
+        + (open.length ? ` across ${open.length} position${open.length === 1 ? '' : 's'} (${open.slice(0, 3).map((row) => row.name).join(', ')}${open.length > 3 ? ', …' : ''}), each on the Positions tab` : '')
+        + (decidedRows.length ? `; $${money3(Math.abs(decidedDifference))}M of it is decided` : '')
+        + (check.result === 'Break'
+          ? `. Undecided, that is above materiality of $${money3(materiality)}M: decide each position on the Positions tab and the check ties.`
+          : `. That is within materiality of $${money3(materiality)}M.`);
+    }
+  }
   // Capitalized PIK is the cash flow statement's add-back when it prints one; accretion of discount moves cost too.
   const pikIn = present(A('cfPik')) ? -A('cfPik')! : A('pik');
   const accretion = present(A('cfAccretion')) ? -A('cfAccretion')! : 0;
@@ -1300,8 +1379,9 @@ export function buildReview(input: RecInput): RecReview {
   /* items --------------------------------------------------------------- */
   const decide = (id: string) => input.dispositions[id] ?? null;
   const items: RecItem[] = [];
-  const addItem = (item: Omit<RecItem, 'decision' | 'note' | 'dispositionId' | 'decisionSources' | 'noteSources'>) => {
+  const addItem = (item: Omit<RecItem, 'decision' | 'note' | 'dispositionId' | 'decisionSources' | 'noteSources' | 'suggestion'>) => {
     const disposition = decide(item.id);
+    const suggestion = disposition?.suggestion && disposition.suggestion.decision !== 'EXPLAIN' ? disposition.suggestion : null;
     const decisionSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_DECISION')) : [];
     const noteSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_NOTE')) : [];
     const effectSources = disposition?.id ? binds(item.effectSources, attrBind(disposition.id, item.title, 'DISPOSITION_EFFECT')) : item.effectSources;
@@ -1310,9 +1390,10 @@ export function buildReview(input: RecInput): RecReview {
       effectSources,
       decisionSources,
       noteSources,
-      decision: disposition?.decision ?? null,
+      decision: disposition?.decision && disposition.decision !== 'EXPLAIN' ? disposition.decision : null,
       note: disposition?.note ?? '',
       dispositionId: disposition?.id ?? null,
+      suggestion,
     });
   };
 
@@ -1357,13 +1438,38 @@ export function buildReview(input: RecInput): RecReview {
   const mgmtAdminSource = adminBind(mgmtLine);
   const feeOurs = binds(rateSource, baseSource, frequencySource);
   const feeEffect = binds(mgmtAdminSource, rateSource, baseSource);
+  // The administrator's own calculation, when the pack's fee page was read: its day count and any adjustment explain the difference.
+  const reportedPack = input.pack?.reported ?? null;
+  const reportedOf = (code: string) => (reportedPack ? attrBind(reportedPack.statementId, reportedPack.statementName, code) : null);
+  const feeWorking = (() => {
+    if (!reportedPack || !present(reportedPack.feeCalculated) || !present(mgmtAdmin) || !present(recalculated)) return null;
+    const dayCount = reportedPack.feeDayCount;
+    const days = reportedPack.feeDays;
+    const adjustment = reportedPack.feeAdjustment ?? 0;
+    const label = reportedPack.feeAdjustmentLabel;
+    const fromDays = reportedPack.feeCalculated! - recalculated!;
+    const rest = mgmtAdmin! - reportedPack.feeCalculated! - adjustment;
+    const parts = [
+      Math.abs(fromDays) >= 1 ? `$${money3(Math.abs(fromDays))}M from the day count${dayCount ? ` (${dayCount}${present(days) ? ` for ${days} days` : ''} against ${spanMonths} months of the year)` : ''}` : '',
+      Math.abs(adjustment) >= 1 ? `$${money3(Math.abs(adjustment))}M ${label ? `"${label}"` : 'adjustment'} added on top` : '',
+      Math.abs(rest) >= 1 ? `$${money3(Math.abs(rest))}M the administrator's calculation does not show` : '',
+    ].filter(Boolean);
+    const why = `The administrator charges $${money3(mgmtAdmin!)}M: its calculation works out $${money3(reportedPack.feeCalculated!)}M${dayCount ? ` on ${dayCount}` : ''}${Math.abs(adjustment) >= 1 ? ` and adds $${money3(adjustment)}M${label ? ` "${label}"` : ''}` : ''}. We work out $${money3(recalculated!)}M on ${basisLabel} at the fund's rate. The difference is ${parts.join(', and ')}.`;
+    const next = Math.abs(adjustment) >= 1
+      ? `Query the administrator: what does the $${Math.round(Math.abs(adjustment)).toLocaleString('en-US')} ${label ? `"${label}"` : 'adjustment'} correct, and is ${dayCount || 'its day count'} the LPA's? (Fund accountant)`
+      : `Confirm the LPA charges the fee on ${dayCount || 'the administrator\'s day count'}; if it does, accept. (Fund accountant)`;
+    return { why, next, sources: binds(reportedOf('STATEMENT_FEE_CALCULATED'), reportedOf('STATEMENT_FEE_ADJUSTMENT'), reportedOf('STATEMENT_FEE_DAY_COUNT')) };
+  })();
   if (present(mgmtPct) && Math.abs(mgmtPct) > 0.005) {
     addItem({
       id: 'fee', tab: 'fees', title: 'Management fee accrual', admin: mgmtAdmin!, ours: recalculated!, effect: mgmtAdmin! - recalculated!, unit: 'USD', drift: false,
-      why: (feeTerms.length === 1 && mgmtFeeBasis === 'COMMITMENTS'
-        ? `Admin implies a fee base of $${money(impliedBase!)}M against $${money(feeBase!)}M commitments. Check for a subsequent close or day-count difference.`
-        : `The fee implies a base of $${money(impliedBase!)}M against $${money(feeBase!)}M ${basisLabel} over ${spanMonths} months. The fee is charged on each month's opening balance, so a large flow in the period moves it; ask for the monthly fee calculation.`) + stepDownNote,
-      adminSources: binds(mgmtAdminSource), oursSources: feeOurs, effectSources: feeEffect,
+      why: (feeWorking
+        ? feeWorking.why
+        : feeTerms.length === 1 && mgmtFeeBasis === 'COMMITMENTS'
+          ? `The fee charged implies a base of $${money(impliedBase!)}M against $${money(feeBase!)}M commitments over ${spanMonths} months. Ask the administrator for its fee calculation: a day count other than months, a true-up or a change in commitments explains most of it.`
+          : `The fee implies a base of $${money(impliedBase!)}M against $${money(feeBase!)}M ${basisLabel} over ${spanMonths} months. The fee is charged on each month's opening balance, so a large flow in the period moves it; ask for the monthly fee calculation.`) + stepDownNote,
+      next: feeWorking?.next ?? 'Query the administrator for its fee calculation. (Fund accountant)',
+      adminSources: binds(mgmtAdminSource), oursSources: feeOurs, effectSources: binds(feeEffect, feeWorking?.sources ?? []),
     });
   }
 
@@ -1386,7 +1492,14 @@ export function buildReview(input: RecInput): RecReview {
   const profit = income ? (preIncentive ?? 0) : (navReported ?? 0) + distributions - contributions;
   const excess = Math.max(0, profit - hurdle);
   const carry = Math.max(0, Math.min(excess * (catchUpPct / 100), (carryPct / 100) * profit));
-  const perfAdmin = income ? (perfLineAdmin ?? A('accPerf') ?? 0) : (A('accPerf') ?? perfLineAdmin ?? 0);
+  // A partnership holds carry in the GP's capital account: a reallocation of partners' capital, not an expense or a liability.
+  // The administrator's figure is then its waterfall, or the GP's carry balance, and booking it does not move NAV.
+  const gpCarryAccounts = (input.pack?.capitalAccounts ?? []).filter((account) => account.isGp && present(account.carryBalance));
+  const gpCarryHeld = gpCarryAccounts.length ? sum(gpCarryAccounts.map((account) => account.carryBalance)) : null;
+  const carryInCapital = !income && !present(A('accPerf')) && !present(perfLineAdmin) && (present(reportedPack?.gpCarry) || present(gpCarryHeld));
+  const perfAdmin = carryInCapital
+    ? (reportedPack?.gpCarry ?? gpCarryHeld)!
+    : income ? (perfLineAdmin ?? A('accPerf') ?? 0) : (A('accPerf') ?? perfLineAdmin ?? 0);
   const perfReady = present(fund.carryPct) && present(fund.prefPct) && hasStatement && (!income || present(preIncentive));
   const contribSources = present(A('contrib')) ? binds(lineOf('contrib')) : binds(...callSources);
   const distributionLineSources = binds(lineOf('cumDist'));
@@ -1399,11 +1512,19 @@ export function buildReview(input: RecInput): RecReview {
   const hurdleSources = income ? binds(navSources, prefSource) : binds(...callSources, prefSource);
   const excessSources = binds(profitSources, hurdleSources);
   const carrySources = binds(excessSources, carryRateSource, catchUpSource, fundOf('FUND_PERF_FEE_BASIS'));
-  const perfAdminSource = adminBind(income ? (lineFor(lines, 'perf') ?? lineFor(lines, 'accPerf')) : (lineFor(lines, 'accPerf') ?? lineFor(lines, 'perf')));
-  if (perfReady && Math.abs(carry - perfAdmin) > PERF_FEE_FLOOR) {
+  const perfAdminSource = carryInCapital
+    ? (present(reportedPack?.gpCarry) ? reportedOf('STATEMENT_GP_CARRY') : binds(...gpCarryAccounts.map((account) => packBind(account.id, account.name, 'CAPACCT_CARRY_BALANCE', periodEnd))))
+    : adminBind(income ? (lineFor(lines, 'perf') ?? lineFor(lines, 'accPerf')) : (lineFor(lines, 'accPerf') ?? lineFor(lines, 'perf')));
+  if (perfReady && Math.abs(carry - perfAdmin) > Math.max(PERF_FEE_FLOOR, carryInCapital ? materiality : 0)) {
     addItem({
-      id: 'perf', tab: 'fees', title: income ? 'Incentive fee on income' : 'Performance fee accrual', admin: perfAdmin, ours: carry, effect: perfAdmin - carry, unit: 'USD', drift: false,
-      why: income
+      id: 'perf', tab: 'fees', title: income ? 'Incentive fee on income' : carryInCapital ? 'Carried interest on the waterfall' : 'Performance fee accrual',
+      admin: perfAdmin, ours: carry, effect: carryInCapital ? 0 : perfAdmin - carry, unit: 'USD', drift: false,
+      next: carryInCapital
+        ? 'Ask the administrator for its waterfall inputs: contributions, distributions and the preferred return it used. (Fund controller)'
+        : income ? 'Ask the administrator for the quarterly incentive fee calculation. (Fund accountant)' : 'Ask the administrator for the hypothetical liquidation waterfall. (Fund controller)',
+      why: carryInCapital
+        ? `The administrator's waterfall gives the general partner $${money3(perfAdmin)}M of carry, held in its capital account; on the fund's terms it is $${money3(carry)}M. Carry moves capital from the limited partners to the general partner, so NAV does not change, but each investor's capital account does.`
+        : income
         ? `${carryPct}% of pre-incentive net investment income of $${money(profit)}M, over a hurdle of $${money(hurdle)}M (${prefPct}% a year on opening net assets for ${spanMonths} months) with a ${catchUpPct}% catch-up, gives $${money3(carry)}M against $${money3(perfAdmin)}M in the statements. The fee is worked quarter by quarter on each quarter's opening net assets; ask for the quarterly incentive fee calculation.`
         : perfAdmin === 0
           ? `No incentive accrual in the pack while the hypothetical waterfall implies ${money(carry)}M${fund.netIrr != null ? ` and net IRR is ${fund.netIrr}%` : ''}. Request the hypothetical liquidation waterfall.`
@@ -1435,7 +1556,18 @@ export function buildReview(input: RecInput): RecReview {
     if (Math.abs(adminRec - oursRec) >= TIE) {
       addItem({
         id: 'int', tab: 'val', title: 'Interest receivable', admin: adminRec, ours: oursRec, effect: oursRec - adminRec, unit: 'USD', drift: false,
-        why: 'Admin is ' + (adminRec < oursRec ? 'below' : 'above') + ' our loan-level accrual. Request the accrual schedule by position.',
+        why: (() => {
+          const largest = [...accruals].filter((row) => Math.abs(row.difference) >= 1).sort((left, right) => Math.abs(right.difference) - Math.abs(left.difference)).slice(0, 3);
+          const share = largest.length && adminRec !== oursRec ? Math.abs(largest[0].difference / (adminRec - oursRec)) : 0;
+          return `The administrator's receivable is $${money3(Math.abs(adminRec - oursRec))}M ${adminRec < oursRec ? 'below' : 'above'} our loan-level accrual.`
+            + (largest.length ? ` ${largest[0].name} accounts for $${money3(Math.abs(largest[0].difference))}M${share >= 0.95 ? ', all of it' : ` (${Math.round(share * 100)}%)`}${largest.length > 1 ? `; then ${largest.slice(1).map((row) => `${row.name} $${money3(Math.abs(row.difference))}M`).join(', ')}` : ''}.` : '');
+        })(),
+        next: (() => {
+          const top = [...accruals].sort((left, right) => Math.abs(right.difference) - Math.abs(left.difference))[0];
+          return top && Math.abs(top.difference) >= 1
+            ? `Ask the administrator for ${top.name}'s accrual: its rate, last payment date and any non-accrual. (Valuation analyst)`
+            : 'Ask the administrator for the accrual schedule by position. (Valuation analyst)';
+        })(),
         adminSources: adminRecSources, oursSources: oursRecSources, effectSources: binds(adminRecSources, oursRecSources),
       });
     }
@@ -1459,8 +1591,37 @@ export function buildReview(input: RecInput): RecReview {
       if (!incomeOff(difference, pct, incomeCheck.tolerancePct) || reportedValue == null) continue;
       addItem({
         id, tab: 'val', title, admin: reportedValue, ours: expected, effect: expected - reportedValue, unit: 'USD', drift: false,
+        next: `Ask the administrator for ${id === 'pikIncome' ? 'PIK' : 'interest'} income by position and match it with our accruals. (Valuation analyst)`,
         why: `The statement reports $${money3(reportedValue)}M; the positions should have earned $${money3(expected)}M at their own par and coupons over the period, ${Math.abs(pct!).toFixed(1)}% ${difference! > 0 ? 'more' : 'less'} than expected, beyond the ${incomeCheck.tolerancePct}% tolerance.${index}${left} Ask the administrator for the income by position: a missing or extra position, a non-accrual, a repayment date or a rate reset explains most differences.`,
         adminSources: reportedSources, oursSources: expectedSources, effectSources: binds(reportedSources, expectedSources),
+      });
+    }
+  }
+
+  // facility cost: the interest and fees the drawn balance should cost on the facility's own terms
+  const facilityTerms = fund.facility ?? null;
+  const facilityCost = A('facCost');
+  const facilityIndex = (() => {
+    const levels = incomeCheck?.impliedIndex ?? [];
+    const wanted = (facilityTerms?.benchmark || '').toUpperCase();
+    return levels.find((level) => wanted && wanted.includes(level.index.toUpperCase())) ?? levels[0] ?? null;
+  })();
+  const drawnAverage = average(A('fac'), P('fac'));
+  if (facilityTerms && present(facilityCost) && present(drawnAverage) && present(facilityTerms.spreadBps) && facilityIndex) {
+    const days = daysBetween(previous, periodEnd);
+    const rate = facilityIndex.rate + facilityTerms.spreadBps / 10000;
+    const interest = drawnAverage * rate * days / 360;
+    const unused = present(facilityTerms.commitment) && present(facilityTerms.unusedFeeBps) ? Math.max(0, facilityTerms.commitment - drawnAverage) * (facilityTerms.unusedFeeBps / 10000) * days / 360 : 0;
+    const expectedCost = interest + unused;
+    const off = facilityCost - expectedCost;
+    if (Math.abs(off) >= Math.max(materiality, Math.abs(expectedCost) * 0.05)) {
+      const termSources = binds(attrBind(facilityTerms.id, facilityTerms.name, 'FACILITY_SPREAD_BPS'), attrBind(facilityTerms.id, facilityTerms.name, 'FACILITY_UNUSED_FEE_BPS'), attrBind(facilityTerms.id, facilityTerms.name, 'FACILITY_COMMITMENT'), lineOf('fac'), priorOf('fac'));
+      const costSources = binds(lineOf('facCost'));
+      addItem({
+        id: 'facilityCost', tab: 'fees', title: 'Facility interest and fees', admin: facilityCost, ours: expectedCost, effect: facilityCost - expectedCost, unit: 'USD', drift: false,
+        why: `The statements charge $${money3(facilityCost)}M; an average drawn balance of $${money(drawnAverage)}M at ${facilityIndex.index} ${(facilityIndex.rate * 100).toFixed(2)}% plus ${facilityTerms.spreadBps} bps for ${days} days (ACT/360) costs $${money3(interest)}M${unused ? `, and the unused fee on the rest of the $${money(facilityTerms.commitment!)}M commitment $${money3(unused)}M` : ''}: $${money3(expectedCost)}M in all, and the charge is ${Math.abs(off / expectedCost * 100).toFixed(0)}% ${off > 0 ? 'above' : 'below'} that. The index is the level the administrator's schedule implies; draws inside the quarter, upfront fees amortized, or a rate floor explain some of it.`,
+        next: 'Ask the administrator for the lender\'s interest notices for the quarter and what the expense line holds beyond interest and the unused fee. (Fund accountant)',
+        adminSources: costSources, oursSources: termSources, effectSources: binds(costSources, termSources),
       });
     }
   }
@@ -1482,7 +1643,8 @@ export function buildReview(input: RecInput): RecReview {
   for (const mark of marks.filter((row) => row.flagged)) {
     addItem({
       id: `pos:${mark.id}`, tab: 'val', title: `${mark.name} mark`, admin: mark.admin, ours: mark.agent, effect: mark.effect, unit: 'POINTS', drift: false,
-      why: `Admin mark differs from the valuation agent by ${Math.abs(mark.difference).toFixed(1)} points. Effect shown if the agent price is used.`,
+      why: `The administrator marks it at ${mark.admin.toFixed(2)}, the valuation agent at ${mark.agent.toFixed(2)}: ${Math.abs(mark.difference).toFixed(2)} points apart. The NAV effect is what using the agent's price would do.`,
+      next: `Ask the administrator which price it used for ${mark.name} and why it differs from the valuation agent's. (Valuation analyst)`,
       adminSources: mark.adminSources, oursSources: mark.agentSources, effectSources: mark.effectSources,
     });
   }
@@ -1499,7 +1661,10 @@ export function buildReview(input: RecInput): RecReview {
           ? 'On the administrator\'s schedule of investments but not in our book: a trade we have not booked, or one the administrator booked in error.'
           : row.result === 'Ours only'
             ? 'In our book but not on the administrator\'s schedule: a trade the administrator has not booked, or a position that has left the fund.'
-            : `The administrator values this position $${money3(Math.abs(row.difference ?? 0))}M ${(row.difference ?? 0) > 0 ? 'above' : 'below'} our book. Effect shown if our value is used.`,
+            : `The administrator values this position $${money3(Math.abs(row.difference ?? 0))}M ${(row.difference ?? 0) > 0 ? 'above' : 'below'} our book. The NAV effect is what using our value would do.`,
+        next: row.result === 'Admin only' || row.result === 'Ours only'
+          ? `Match ${row.name}'s trades with the administrator's. (Portfolio accountant)`
+          : `Match ${row.name}'s value with the administrator: a paydown, a trade or a different mark explains it. (Portfolio accountant)`,
         adminSources: row.adminSources, oursSources: row.oursSources, effectSources: binds(row.adminSources, row.oursSources),
       });
     }
@@ -1589,7 +1754,8 @@ export function buildReview(input: RecInput): RecReview {
   for (const row of drift.filter((item) => item.flagged)) {
     addItem({
       id: row.id, tab: 'drift', title: `${row.label.replace(/^[^:]+: /, '')} drift`, admin: row.current, ours: row.prior, effect: 0, unit: 'USD', drift: true,
-      why: `${row.changePct == null ? '' : `${row.changePct < 0 ? '−' : '+'}${Math.abs(row.changePct).toFixed(2)}% `}vs prior period with no driver in the pack. Ask the admin for the movement.`,
+      why: `${row.changePct == null ? '' : `${row.changePct < 0 ? '−' : '+'}${Math.abs(row.changePct).toFixed(2)}% `}vs prior period with no driver in the pack.`,
+      next: 'Ask the administrator what moved the line. (Senior reviewer)',
       adminSources: row.currentSources, oursSources: row.priorSources, effectSources: binds(row.currentSources, row.priorSources),
     });
   }
@@ -1609,14 +1775,33 @@ export function buildReview(input: RecInput): RecReview {
     if (asked) return ['Blocked', `${asked} awaiting admin`];
     return [done ? 'In progress' : 'Not started', `${done} of ${group.length} decided`];
   };
+  // A break a person explained stops blocking; the agent's write-up on a check is kept with it. The NAV pack's checks,
+  // added further down, go through the same function.
+  const attachDisposition = (check: RecCheck) => {
+    const disposition = decide(checkItemId(check.id));
+    if (!disposition) return;
+    check.dispositionId = disposition.id;
+    if (disposition.suggestion) check.suggestion = disposition.suggestion;
+    if (disposition.decision === 'EXPLAIN' && check.result === 'Break') {
+      const at = disposition.effect ?? null;
+      // Explained at one difference, it is open again when the difference moves by more than a dollar.
+      const lapsed = at != null && check.difference != null && Math.abs(check.difference - at) > 1;
+      check.explained = {
+        note: disposition.note, at, lapsed, dispositionId: disposition.id,
+        sources: disposition.id ? binds(attrBind(disposition.id, check.label, 'DISPOSITION_NOTE'), attrBind(disposition.id, check.label, 'DISPOSITION_EFFECT')) : [],
+      };
+    }
+  };
+  checks.forEach(attachDisposition);
   const checkState = (group: RecCheck['group']): [StepState, string] => {
     const set = scoped.filter((check) => check.group === group);
     if (!hasStatement) return ['Not started', 'Waiting on admin pack'];
-    const bad = set.filter((check) => check.result === 'Break').length;
+    const bad = set.filter(openBreak).length;
+    const explained = set.filter((check) => check.result === 'Break' && !openBreak(check)).length;
     const gone = set.filter((check) => check.result === 'Missing').length;
     if (bad) return ['Blocked', `${bad} of ${set.length} checks break`];
     if (gone) return ['In progress', `${gone} of ${set.length} need evidence`];
-    return ['Done', `${set.length} of ${set.length} tie`];
+    return ['Done', explained ? `${set.length - explained} of ${set.length} tie, ${explained} explained` : `${set.length} of ${set.length} tie`];
   };
   const packDone = hasStatement;
   const certified = Boolean(input.statement?.certified) || Boolean(input.close?.certifiedAt);
@@ -1679,7 +1864,7 @@ export function buildReview(input: RecInput): RecReview {
       sources: stepSources[step.key], dueSources,
     };
   });
-  const stepsDone = steps.filter((step) => step.state === 'Done').length;
+  let stepsDone = steps.filter((step) => step.state === 'Done').length;
 
   /* the NAV pack, part by part ------------------------------------------ */
   const statementTitles: Record<string, string> = { BS_ASSET: 'Balance sheet', OPS: 'Statement of operations', CHANGES: 'Changes in net assets', CASH: 'Cash flows' };
@@ -1701,13 +1886,33 @@ export function buildReview(input: RecInput): RecReview {
     },
     checks: scoped,
     items,
+    materiality,
   }, input.pack ?? emptyPack());
+  pack.checks.forEach(attachDisposition);
   scoped.push(...pack.checks);
-  breaks = scoped.filter((check) => check.result === 'Break').length;
+  // Calls the notices say are unpaid, while the bank agrees with a balance sheet that counts them received: one source is stale.
+  const callsReceived = scoped.find((check) => check.id === 'callsReceived');
+  const receivable = scoped.find((check) => check.id === 'callReceivable');
+  const bankCheck = scoped.find((check) => check.id === 'bank');
+  if (callsReceived?.result === 'Break' && bankCheck?.result === 'Ties' && present(callsReceived.difference) && callsReceived.difference < 0) {
+    const short = Math.abs(callsReceived.difference);
+    const note = `The bank statement agrees with cash on the balance sheet, which counts the $${money3(short)}M as received, while our notices show it outstanding. Either the investor has paid and our notice is stale, or the bank statement on file is stale. Confirm the payment with the bank before booking a receivable.`;
+    callsReceived.note = note;
+    if (receivable?.result === 'Break') receivable.note = note;
+  }
+  breaks = scoped.filter(openBreak).length;
   missing = scoped.filter((check) => check.result === 'Missing').length;
   const packExpected = pack.components.filter((part) => part.expected);
   const packMissing = packExpected.filter((part) => !part.onFile);
   const packRequired = pack.components.filter((part) => part.required);
+  // The pack step is done only when every part the fund expects is on file: a statement alone is not the pack.
+  const packStep = steps.find((step) => step.key === 'pack');
+  if (packStep && hasStatement && packMissing.length) {
+    packStep.state = 'In progress';
+    packStep.detail = `${packStep.detail}. Not on file: ${packMissing.map((part) => part.label).join(', ')}`;
+    packStep.overdue = packStep.due < today;
+    stepsDone = steps.filter((step) => step.state === 'Done').length;
+  }
 
   /* readiness: every input the rec needs is on file -------------------- */
   const positionsWithMarks = input.positions.filter((item) => present(item.mark) && present(item.agentMark)).length;

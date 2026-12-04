@@ -192,6 +192,10 @@ The step can limit which changes may be proposed ("Changes it can propose").
 
 Fund reconciliation's reconciling step may show the two reconciliation views, and Borrower financials' reviewing step the borrower view. A reconciliation view's component is in `apps/web/components/workflows/review-sections/RecSections.tsx`, and the borrower view's in `FinSections.tsx`.
 
+### Keeping write-ups
+
+Some tools only write something down and decide nothing: a suggestion beside a review item (`suggest_rec_decision`), or a period's notes (`save_reconciliation_notes`). Such a tool is marked `writeUp: true` in its definition. An apply step with no review step and `source` set to an agent step keeps that agent's proposals of write-up tools without a person: each runs as the person who started the run, and the run's events say "Kept:" or "Could not keep:". Any other proposed change is refused with "a person reviews it first". The editor refuses a `source` that is not an agent step upstream. The NAV reconciliation workflow uses this, so its run ends with the write-ups kept and a person clears the breaks on the reconciliation page (docs/NAV_REPORTS.md).
+
 **Required fields are checked by the engine, not left to the agent.** When a change creates a record, the engine reads what that record's template requires. Each required attribute the agent did not supply becomes a question on the change, marked "required for this type of record".
 
 ### Which model a step runs on
@@ -876,9 +880,10 @@ Every run keeps an append-only log: each step starting and finishing, each tool 
 ## When things go wrong
 
 - **A step fails.** The run is `FAILED` and names the step. Retry on the run page continues from that step. Steps before it are not run again.
+- **An agent's reply is cut off at the output limit.** Nothing in it is kept or run. The agent is told so and asked to send the same work in smaller pieces (at most five changes in one `propose_changes` call), up to three times; the fourth cut-off fails the step with "The model ran out of room before it finished". Each counts as a round.
 - **The worker dies mid-run.** The job's lease expires and another worker takes the run. Finished steps are read back. An agent step continues from its last saved round.
 - **The worker dies while applying a change.** That one change is reported as unconfirmed ("Check the record before applying it again") instead of being made a second time. The changes after it still run.
-- **The worker dies while sending or writing.** A Call a connection step (other than GET), a Send a message step, or a Run a tool step that may change data is marked before the call. Found still marked after a restart, it fails with "it may already have happened" instead of sending again. Check, then Retry. Every attempt at one step sends the same `Idempotency-Key` (the run and step), so a connection or the email service that honours it does not act on a repeat.
+- **The worker dies while sending or writing.** A Call a connection step (other than GET), a Send a message step, or a Run a tool step that may change data is marked before the call. Found still marked after a restart, it fails with "it may already have happened" instead of sending again. A call that comes back refused (the tool or service answered with an error) clears its mark, since nothing was cut off mid-way, so Retry makes the call again without a check. Check, then Retry. Every attempt at one step sends the same `Idempotency-Key` (the run and step), so a connection or the email service that honours it does not act on a repeat.
 - **A run is cancelled.** A step already running finishes; nothing after it starts. Changes already applied stay.
 
 ## Scheduling

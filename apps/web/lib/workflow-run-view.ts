@@ -4,7 +4,7 @@ import { SHARED_ID_PROBLEM, hasSharedIds } from '@tapestrai/graphql/src/lib/work
 import { reviewView } from '@tapestrai/graphql/src/lib/workflow-views';
 import { reviewSections } from '@/lib/review-sections';
 import { checklistSummary, progressText, type Checklist } from '@/lib/workflow-checklist';
-import { durationText, runStory, storySummary, type RunStory } from '@/lib/workflow-story';
+import { durationText, plainError, runStory, storySummary, type RunStory } from '@/lib/workflow-story';
 import { stepDetail, type StepDetail } from '@/lib/workflow-step-detail';
 import { assigneeText, statusOf, type EventView, type ReviewView, type RunDetail } from '@/lib/workflows';
 
@@ -117,7 +117,8 @@ export function runNextStep(run: RunDetail, checklist?: Checklist | null): NextS
     case 'WAITING':
       return { tone: 'wait', headline: step ? `Waiting at ${step}.` : 'Waiting.' };
     case 'FAILED':
-      return { tone: 'failed', headline: step ? `Stopped at ${step}.` : 'The run failed.', detail: run.errorMessage || undefined };
+      // What went wrong in plain words; the raw message stays on the run for whoever fixes the platform.
+      return { tone: 'failed', headline: step ? `Stopped at ${step}.` : 'The run failed.', detail: run.errorMessage ? plainError(run.errorMessage.replace(/^"[^"]*" failed\.\s*/, '')) : undefined };
     case 'SUCCEEDED':
       return { tone: 'done', headline: 'Finished. Nothing needs you.' };
     case 'CANCELLED':

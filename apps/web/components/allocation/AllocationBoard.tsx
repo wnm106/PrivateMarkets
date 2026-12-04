@@ -16,6 +16,7 @@ import { EngineRunning } from '@tapestrai/ui';
 import { allocationTab, headroomRulesOf, heldByHeadroom, PREVIEW, sizedKeys, type Adjustment, type Cell, type Preview, type Row, type Tranche } from '@/lib/deal-tabs/allocation';
 import { DealSyndicate, SYNDICATE_TAB } from './DealSyndicate';
 import { CLOSING_TAB, DealClosing } from './DealClosing';
+import { DealFunding, FUNDING_TAB } from './DealFunding';
 import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
@@ -23,7 +24,7 @@ import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './R
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
-import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, isOmitted, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
+import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, mountedPanel, shownPages, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
@@ -61,6 +62,7 @@ const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
   capStructure: CAP_STRUCTURE_TAB,
   memo: MEMO_TAB,
   syndicate: SYNDICATE_TAB,
+  funding: FUNDING_TAB,
   closing: CLOSING_TAB,
   servicing: SERVICING_TAB,
   financials: FINANCIALS_TAB,
@@ -80,7 +82,7 @@ const FALLBACK_PAGES: Array<{ slotCode: string; slotName: string; status: string
   { slotCode: 'MEMO', slotName: 'IC memo', status: 'RENDERED', decision: '', panelKey: 'memo' },
   { slotCode: 'COMPLIANCE', slotName: 'Compliance', status: 'RENDERED', decision: '', panelKey: 'compliance' },
   { slotCode: 'SYNDICATE', slotName: 'Syndicate', status: 'RENDERED', decision: '', panelKey: 'syndicate' },
-  { slotCode: 'FUNDING', slotName: 'Funding', status: 'RENDERED', decision: '', panelKey: null },
+  { slotCode: 'FUNDING', slotName: 'Funding', status: 'RENDERED', decision: '', panelKey: 'funding' },
   { slotCode: 'CLOSING', slotName: 'Closing', status: 'RENDERED', decision: '', panelKey: 'closing' },
   { slotCode: 'SERVICING', slotName: 'Servicing', status: 'RENDERED', decision: '', panelKey: 'servicing' },
   { slotCode: 'FINANCIALS', slotName: 'Financials', status: 'RENDERED', decision: '', panelKey: 'financials' },
@@ -239,7 +241,7 @@ function EditableValue({
   );
 }
 
-const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', ...RE_PANEL_KEYS] as const;
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', ...RE_PANEL_KEYS] as const;
 type DealTabKey = typeof DEAL_TAB_KEYS[number];
 
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
@@ -827,16 +829,13 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       </header>
 
       <div className="da-tabs" role="tablist">
-        {(live.pages.length > 0 ? live.pages : surfaceSettled ? FALLBACK_PAGES : FALLBACK_PAGES.slice(0, 1)).filter((page) => !isOmitted(page)).map((page) => {
+        {shownPages(live.pages.length > 0 ? live.pages : surfaceSettled ? FALLBACK_PAGES : FALLBACK_PAGES.slice(0, 1), DEAL_PANEL_KEYS).map((page) => {
           const key = mountedPanel(page, DEAL_PANEL_KEYS);
-          const open = Boolean(key);
           return (
             <button
               key={page.slotCode}
               type="button"
               className={tab === key ? 'on' : ''}
-              disabled={!open}
-              title={open ? undefined : tabReason(page, DEAL_PANEL_KEYS)}
               onClick={() => { if (key) setTab(key as typeof tab); }}
             >
               {page.slotName}
@@ -882,6 +881,16 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             stage={preview.stage}
             tranches={preview.tranches}
             rows={preview.rows}
+          />
+        </div>
+      )}
+
+      {warmed.has('funding') && preview && (
+        <div hidden={tab !== 'funding'}>
+          <DealFunding
+            dealId={dealId}
+            closeDate={preview.closeDate}
+            fundIds={preview.rows.flatMap((row) => [row.fundId, row.parentFundId ?? '']).filter(Boolean)}
           />
         </div>
       )}

@@ -228,6 +228,23 @@ What changed in the figures, against `projectSchedule`:
 - Each tranche is projected on its own terms and added up. Before, the "All tranches" view used the first funded tranche's spread for all of them.
 - A draw's share is our allocation over the tranche size, falling back to the hold percent. Before, the hold percent came first for draws only.
 
+### Reset periods, pay days and first-out / last-out (2026-12-03)
+
+- `periods.ts`: `interestPeriods` cuts periods at the reset frequency (`leg.resetFrequency`, else the payment frequency) and marks each with `paymentEnd`, the end of the payment period it is paid in. The pay date is the contract's stated `CONTRACT_PAYMENT_DATE` (last period only), else the first `CONTRACT_INTEREST_PAYMENT_DAY` on or after `paymentEnd` on a business day (`dayOnOrAfter`), else `paymentEnd` plus the payment delay. `principalDates` gives scheduled principal's due and pay dates at `CONTRACT_PRINCIPAL_FREQUENCY` and `CONTRACT_PRINCIPAL_PAYMENT_DAY`, maturity left out.
+- `project.ts`: PIK is capitalized at the end of each payment period; percent amortization falls on its own due dates and is paid on its pay dates.
+- `distribute.ts`: the agreement-among-lenders split of section 5. `aalRulesOf` reads the rules from the security (`AAL_*`), `pieceLeg` gives a piece its rate leg, `principalSplit` shares principal pro rata or sequentially from the trigger date, and `distribute(projection, rules)` splits a projection into the first-out and last-out with checks that they add back to the loan. `projectDealTranches` splits a tranche with `TRANCHE_AAL_PIECE` set; the ledger accrues a position with `POSITION_AAL_PIECE` on its piece's rate.
+
+### Rate adjustments and principal methods (2026-12-03)
+
+- `adjustments.ts`: `adjustmentsOn(list, date, appliesTo)` gives the cash and PIK rate rate adjustments add on a day; `adjustmentCuts` gives the days a stretch is cut at. `project.ts` cuts its slices there and adds the rate; on-demand adjustments are paid at the adjustment's end (or the last pay date). Default interest on overdue amounts is not projected.
+- `terms.ts` reads `CONTRACT_AMORTIZATION_METHOD`, `CONTRACT_AMORTIZATION_RATE` and `CONTRACT_PREPAYMENT_APPLICATION` into `InstrumentTerms.amortization` {method, quarterlyRate, prepayment}. `project.ts` works out each installment by method (SCHEDULE, PERCENT of original, PCT_OUTSTANDING, LEVEL_PAYMENT, BULLET) and applies prepayments and sweeps in inverse order, direct order (a credit against the next installments) or pro rata (every installment to come scaled down).
+
+### Coupon schedules (2026-12-04)
+
+- `coupons.ts`: a bond's coupon dates from the security. `couponSchedule` steps back from the anchor (`PENULTIMATE_COUPON_DATE`, else maturity) by the frequency to the coupon on or before the day it is needed from; with `COUPON_END_OF_MONTH` and an anchor on a month end, every date is a month end. A `FIRST_COUPON_DATE` is the first coupon; an `INTEREST_ACCRUAL_DATE` (dated date) starts the first period, before the first coupon or inside the first regular period. A first coupon with no dated date is taken as regular. Dates are unadjusted.
+- `quasiCoupons` gives each period's regular (notional) coupon dates: stepping back from the period end, or forward from the penultimate coupon for an odd last period. `yearFraction` on `ACT_ACT_ICMA` with `context.quasi` sums each part's days over its regular period's length times the frequency, so a short or long first coupon is measured the ICMA way.
+- `terms.ts` reads the four attributes (and `SETTLEMENT_CYCLE_DAYS`) into `InstrumentTerms.couponSchedule` and `settlementDays`, with sources `coupon:<code>`. `periods.ts`: with a coupon schedule, `interestPeriods` lays the periods on it (`bondPeriods`): the first period starts at the coupon on or before the books start, each pays on its end moved onto a business day, a floating rate note (`adjustAccrual`) accrues between adjusted dates, and periods are cut at rate-term boundaries, keeping their quasi dates. A security with none of the dates lays out its periods as before.
+
 ## Decisions
 
 1. **Projected flows live in the `cashflow` schema, not the attribute ledger.** Summary figures are DERIVED attributes. Agreed 2026-11-30, after the database plan upgrade; the reasons are under Storage.

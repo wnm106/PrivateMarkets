@@ -366,6 +366,17 @@ describe('verification search', () => {
     expect(found).toBeLessThanOrEqual(10_000_000);
   });
 
+  it('takes one step below a closed form that misses its limit by rounding, without halving down', async () => {
+    const tried: number[] = [];
+    const found = await searchFeasiblePar(7_612_245, async (par) => {
+      tried.push(par);
+      return par <= 7_612_237;
+    });
+    expect(tried).toHaveLength(2);
+    expect(found).toBeGreaterThan(7_611_000);
+    expect(found).toBeLessThanOrEqual(7_612_237);
+  });
+
   it('keeps the closed form when that size still passes', async () => {
     const found = await searchFeasiblePar(2_000_000, async () => true);
     expect(found).toBe(2_000_000);

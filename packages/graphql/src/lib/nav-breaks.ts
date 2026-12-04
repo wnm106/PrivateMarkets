@@ -9,12 +9,13 @@
  * the same thing.
  */
 
-import type { RecBind, RecCheck, RecItem, RecReview } from './fund-rec';
+import { materialityThreshold, openBreak, TIE, type RecBind, type RecCheck, type RecItem, type RecReview, type RecSuggestion } from './fund-rec';
 import type { PackComponentKey, PackStatus } from './nav-pack';
 
 type Review = RecReview & { fundCode?: string };
 
-export type BreakKind = 'break' | 'missing' | 'item' | 'gap';
+/** explained: a break a person explained, which no longer blocks certification. */
+export type BreakKind = 'break' | 'missing' | 'item' | 'gap' | 'explained';
 
 export interface BreakEntry {
   kind: BreakKind;
@@ -35,12 +36,28 @@ export interface BreakEntry {
   owner: string;
   /** Whether it stands between the period and certification. */
   blocking: boolean;
+  /** Dollars of NAV at stake: an item's NAV effect, or a break's difference. Zero for counts, shares and gaps. Entries are ordered by it. */
+  exposure: number;
+  /** What booking our figure would do to NAV, for an item. Null for breaks and gaps: their effect is known once settled. */
+  navEffect: number | null;
+  /** At or above the reconciliation's materiality. A break of a count or share is always material. */
+  material: boolean;
+  /** Where it stands against materiality, in words, for a list of open items. */
+  standing?: string;
   /** The part of the NAV pack it is about, for a pack check or a missing part. */
   component?: PackComponentKey;
   /** Where the first figure comes from: the check's first side, or the item's administrator figure. */
   reportedSources: RecBind[];
   /** Where the second figure comes from. */
   expectedSources: RecBind[];
+  /** The decision a person recorded: accept, adjust or query on an item, EXPLAIN on a break. Null while open. */
+  decision?: string | null;
+  /** The person's note with it: for an explained break, the explanation. */
+  note?: string;
+  /** What an agent suggests, with its write-up, for the person to record or decide otherwise. */
+  suggestion?: RecSuggestion | null;
+  /** The decision record id the decision and suggestion are kept under: the item's id, or check:<id> for a check. */
+  decisionId?: string;
 }
 
 export interface BreakSummary {
@@ -49,9 +66,19 @@ export interface BreakSummary {
   periodLabel: string;
   comparedWith: string;
   spanMonths: number;
+  /** One sentence: whether the period can be certified, and what stands in the way. */
+  verdict: string;
   headline: string;
-  nav: { reported: number | null; prior: number | null; proposed: number | null; changePct: number | null };
-  counts: { breaks: number; missing: number; items: number; gaps: number; checks: number; ties: number };
+  /** The reconciliation's materiality in dollars, and the basis points of NAV it is from. */
+  materiality: { threshold: number; bps: number; fromFund: boolean };
+  /** The NAV change split into capital (contributions, distributions and other capital) and operations, the part that is performance. */
+  nav: {
+    reported: number | null; prior: number | null; proposed: number | null; changePct: number | null;
+    capital: number | null; operations: number | null; operationsPct: number | null;
+  };
+  /** Reported NAV to what it would be with each material item booked at our figure. */
+  bridge: { reported: number | null; steps: Array<{ id: string; title: string; effect: number }>; proposed: number | null; belowMateriality: number };
+  counts: { breaks: number; missing: number; items: number; material: number; gaps: number; checks: number; ties: number; explained: number; suggested: number };
   entries: BreakEntry[];
   /** Checks that tie, by name, so a reader sees what was covered. */
   tied: string[];
@@ -78,7 +105,7 @@ const CHECK_GUIDANCE: Record<string, Guidance> = {
   opsCash: { cause: 'The net increase from operations differs between the statement of operations and the cash flow statement, so the two were prepared from different numbers.', action: 'Ask the administrator which figure is final.', owner: 'Fund administrator' },
   sleeves: { cause: 'The strategy sleeves do not add up to total investments.', action: 'Ask the administrator for the sleeve breakdown.', owner: 'Fund administrator' },
   schedule: { cause: 'The positions in the administrator\'s schedule of investments do not add up to investments on the balance sheet: a position was missed when the schedule was read, or the balance sheet holds investments the schedule does not list.', action: 'Compare the loaded schedule with the report\'s own total; if they agree, ask the administrator for the reconciliation of the schedule to the balance sheet.', owner: 'Portfolio accountant' },
-  positions: { cause: 'Investments on the balance sheet differ from the market value in our own position book.', action: 'Reconcile position by position on the roll-forward and the marks; a missing trade or a stale mark is the usual cause.', owner: 'Portfolio accountant' },
+  positions: { cause: 'Investments on the balance sheet differ from the market value in our own position book by more than materiality.', action: 'Decide each position on the Positions tab; a missing trade or a stale mark is the usual cause.', owner: 'Portfolio accountant' },
   invRoll: { cause: 'Purchases, cost of sales, PIK, accretion and unrealized change do not explain the move in investments: look for a restructuring, a non-cash exchange, a write-off, or currency translation on non-dollar positions.', action: 'Ask the administrator for the roll-forward of investments for the period.', owner: 'Portfolio accountant' },
   cashCf: { cause: 'Opening cash plus the period\'s net cash flow does not reach closing cash.', action: 'Ask the administrator for the cash reconciliation.', owner: 'Fund accountant' },
   bank: { cause: 'Closing cash on the balance sheet differs from the bank statement.', action: 'Match the bank transactions in the cash reconciliation.', owner: 'Fund accountant' },
@@ -108,7 +135,7 @@ const CHECK_GUIDANCE: Record<string, Guidance> = {
   valuationCoverage: { cause: 'Investments without valuation support dated in the period: their marks have nothing behind them for this close.', action: 'Ask the valuation team for the reports, memos or model outputs for the positions listed.', owner: 'Valuation analyst' },
   valuationMarks: { cause: 'A mark sits outside the range, or away from the value, its valuation support concludes.', action: 'Ask the valuation team why the mark differs from the report, and correct one of them.', owner: 'Valuation analyst' },
   thirdParty: { cause: 'Less of the portfolio has a third-party valuation than the fund requires.', action: 'Ask the valuation agent for the positions not yet covered.', owner: 'Valuation analyst' },
-  callsReceived: { cause: 'Capital received on the period\'s calls differs from contributions in the statements: an investor paid late, or a call was booked in another period.', action: 'Match the call notices with cash received and the contributions booked.', owner: 'Investor services' },
+  callsReceived: { cause: 'Capital received on the period\'s calls differs from contributions in the statements: an investor paid late, or a call was booked in another period.', action: 'Confirm with the bank whether the investor has paid, then mark the notice received or ask the administrator to book the receivable.', owner: 'Investor services' },
   callReceivable: { cause: 'Calls not yet received differ from contributions receivable on the balance sheet.', action: 'Ask investor services which investors have not funded, and the administrator to book the receivable.', owner: 'Investor services' },
   distPayable: { cause: 'Distributions declared and not yet paid differ from distributions payable on the balance sheet.', action: 'Check the distribution notices against the payable booked.', owner: 'Fund accountant' },
   distPaid: { cause: 'Distributions paid in the period differ from distributions in the cash flow statement.', action: 'Match the distribution notices with the cash paid.', owner: 'Fund accountant' },
@@ -123,6 +150,8 @@ const CHECK_GUIDANCE: Record<string, Guidance> = {
   fxGains: { cause: 'FX gains by currency do not add up to FX gains in the statement of operations.', action: 'Ask the administrator for the split of FX gains, realized and unrealized, by currency.', owner: 'Fund accountant' },
   fxHedgeMtm: { cause: 'The fair value of FX hedges differs from derivatives on the balance sheet.', action: 'Ask the counterparty for its valuation of the hedges and compare.', owner: 'Treasury' },
   fxHedge: { cause: 'The hedged share of foreign currency exposure is away from the fund\'s hedge target.', action: 'Ask treasury whether hedges need to roll or resize.', owner: 'Treasury' },
+  adminWaterfall: { cause: 'The carry the administrator\'s waterfall concludes differs from carry recalculated on the fund\'s terms.', action: 'Ask the administrator for its waterfall inputs and compare tier by tier.', owner: 'Fund controller' },
+  subsequentEvents: { cause: 'The subsequent events note repeats the period\'s own call or distribution.', action: 'Ask the administrator to confirm what happened after the period end, and correct the note before the statements go to investors.', owner: 'Fund controller' },
 };
 
 /** Pack checks whose figures are counts of records or shares, not dollars. */
@@ -185,17 +214,38 @@ function checkEntry(check: RecCheck): BreakEntry {
     expected: check.b,
     difference: check.difference,
     unit: COUNT_CHECKS.has(check.id) ? 'COUNT' : PCT_CHECKS.has(check.id) ? 'PCT' : 'USD',
-    cause: check.origin === 'report' ? `${guide.cause} ${check.compared}.` : guide.cause,
+    cause: check.origin === 'report' ? `${guide.cause} ${check.compared}.` : check.note ? `${check.note}` : guide.cause,
     action: guide.action,
     owner: guide.owner,
     blocking: !missing,
+    exposure: !missing && !COUNT_CHECKS.has(check.id) && !PCT_CHECKS.has(check.id) && check.difference != null ? Math.abs(check.difference) : 0,
+    navEffect: null,
+    material: false,
     reportedSources: check.aSources ?? [],
     expectedSources: check.bSources ?? [],
     ...(check.component ? { component: check.component } : {}),
+    decision: check.explained ? 'EXPLAIN' : null,
+    note: check.explained?.note ?? '',
+    suggestion: check.suggestion ?? null,
+    decisionId: `check:${check.id}`,
   };
 }
 
+/** A break a person explained: listed, with the explanation, but no longer in the way of certification. */
+function explainedEntry(check: RecCheck): BreakEntry {
+  const entry = checkEntry(check);
+  return { ...entry, kind: 'explained', blocking: false, action: `Explained: ${check.explained?.note || 'no note'}`, owner: entry.owner };
+}
+
+/** The owner a next step names in brackets at its end, and the step without it. */
+function splitOwner(next: string): { action: string; owner: string | null } {
+  const match = next.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  return match ? { action: match[1].trim(), owner: match[2].trim() } : { action: next.trim(), owner: null };
+}
+
 function itemEntry(item: RecItem): BreakEntry {
+  const next = item.next ? splitOwner(item.next) : null;
+  const usd = item.unit === 'USD' || item.unit === 'POINTS';
   return {
     kind: 'item',
     id: item.id,
@@ -205,21 +255,43 @@ function itemEntry(item: RecItem): BreakEntry {
     difference: item.unit === 'POINTS' ? item.admin - item.ours : item.effect,
     unit: item.unit,
     cause: item.why,
-    action: item.decision === 'QUERY' ? `With the administrator: ${item.note || 'query sent'}` : 'Accept, adjust, or query the administrator on the reconciliation page.',
-    owner: ITEM_OWNER[item.tab],
+    action: item.decision === 'QUERY' ? `With the administrator: ${item.note || 'query sent'}` : next?.action || 'Decide it on the reconciliation page: accept, adjust or query the administrator.',
+    owner: next?.owner || ITEM_OWNER[item.tab],
     blocking: item.decision !== 'ACCEPT' && item.decision !== 'ADJUST',
+    exposure: usd ? Math.abs(item.effect || 0) : 0,
+    navEffect: usd ? item.effect || 0 : null,
+    material: false,
     reportedSources: item.adminSources ?? [],
     expectedSources: item.oursSources ?? [],
+    decision: item.decision,
+    note: item.note,
+    suggestion: item.suggestion ?? null,
+    decisionId: item.id,
   };
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${money(Math.abs(value))}`;
+/** The first sentence of a text, for a line that only has to say what an entry is. */
+const firstSentence = (text: string) => (text.match(/^.*?[.!?](\s|$)/)?.[0] ?? text).trim();
+
+/** The notes are kept on the close as one value: they stay under this many bytes (rec-actions.ts refuses longer). */
+export const NOTES_LIMIT_BYTES = 4000;
 
 /** The summary of one fund's reconciliation for one period. */
 export function summarizeBreaks(review: Review): BreakSummary {
-  const breaks = review.checks.filter((check) => check.result === 'Break').map(checkEntry);
+  const { threshold, bps, fromFund } = materialityThreshold(review.navReported, review.materialityBps);
+  const materiality = threshold ?? TIE;
+  const byExposure = (left: BreakEntry, right: BreakEntry) => right.exposure - left.exposure;
+  const breaks = review.checks.filter(openBreak).map(checkEntry).sort(byExposure);
+  const explained = review.checks.filter((check) => check.result === 'Break' && !openBreak(check)).map(explainedEntry).sort(byExposure);
   const missing = review.checks.filter((check) => check.result === 'Missing').map(checkEntry);
-  const items = review.items.filter((item) => item.decision !== 'ACCEPT' && item.decision !== 'ADJUST').map(itemEntry);
+  const items = review.items.filter((item) => item.decision !== 'ACCEPT' && item.decision !== 'ADJUST').map(itemEntry).sort(byExposure);
+  for (const entry of [...breaks, ...items]) {
+    // A break of a count or a share is material whatever its size: something is missing or wrong.
+    entry.material = entry.kind === 'break' && entry.unit !== 'USD' ? true : entry.exposure >= materiality;
+    entry.standing = entry.material ? 'Above materiality' : 'Below materiality';
+  }
   const missingIds = new Set(review.checks.filter((check) => check.result === 'Missing').map((check) => check.id));
   const gaps: BreakEntry[] = review.readiness
     .filter((item) => item.key !== 'pack' && item.required && !item.ok && !(GAP_CHECK[item.key] && missingIds.has(GAP_CHECK[item.key])))
@@ -227,7 +299,7 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `gap:${item.key}`, title: item.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: /[.!?]$/.test(item.detail) ? item.detail : `${item.detail}.`,
       action: `Get the ${item.label.toLowerCase()} on file for the period.`, owner: GAP_OWNER[item.key] || 'Fund accountant', blocking: false,
-      reportedSources: [], expectedSources: [],
+      exposure: 0, navEffect: null, material: false, reportedSources: [], expectedSources: [],
     }));
   // Each part of the NAV pack the fund's terms call for, or the fund lists, that is not on file.
   const parts = review.pack?.components ?? [];
@@ -236,63 +308,134 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `pack:${part.key}`, title: part.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: `${part.detail}. The pack should hold: ${part.covers.charAt(0).toLowerCase()}${part.covers.slice(1)}.`,
       action: `Ask for the ${part.label.charAt(0).toLowerCase()}${part.label.slice(1)} for the period and load it.`, owner: part.owner, blocking: part.required,
-      component: part.key, reportedSources: [], expectedSources: [],
+      exposure: 0, navEffect: null, material: false, component: part.key, reportedSources: [], expectedSources: [],
     });
   }
-  const entries = [...breaks, ...missing, ...items, ...gaps];
+  const materialItems = items.filter((entry) => entry.material);
+  const minorItems = items.filter((entry) => !entry.material);
+  const entries = [...breaks, ...materialItems, ...minorItems, ...missing, ...gaps, ...explained];
   const ties = review.checks.filter((check) => check.result === 'Ties');
   const tied = ties.map((check) => check.label);
   const comparedWith = review.priorPeriodEnd;
 
+  /* the NAV change, capital apart from operations */
+  const bridgeSteps = review.pack?.bridge?.steps ?? [];
+  const capitalKeys = new Set(['contributions', 'distributions', 'otherCapital']);
+  const capital = bridgeSteps.some((step) => capitalKeys.has(step.key) && step.amount != null)
+    ? bridgeSteps.filter((step) => capitalKeys.has(step.key)).reduce((total, step) => total + (step.amount ?? 0), 0) : null;
+  const change = review.navReported != null && review.navPrior != null ? review.navReported - review.navPrior : null;
+  const operations = change != null && capital != null ? change - capital : null;
+  const operationsPct = operations != null && review.navPrior ? (operations / review.navPrior) * 100 : null;
+
+  /* reported NAV to proposed: each material item booked at our figure */
+  const bridgeItems = materialItems.filter((entry) => entry.navEffect);
+  const bridgeTotal = bridgeItems.reduce((total, entry) => total + (entry.navEffect ?? 0), 0);
+  const proposed = review.navReported != null ? review.navReported + bridgeTotal : null;
+
+  /* the verdict */
+  const blockers = breaks.length + materialItems.length;
+  const verdict = review.certified
+    ? `Certified. ${review.fundName}, ${review.periodLabel}, is closed.`
+    : !review.statementId
+      ? `Not started: no statement is loaded for ${review.periodLabel}.`
+      : !blockers && !minorItems.length
+        ? `Ready to certify: ${plural(ties.length, 'check')} tie and nothing is open.`
+        : !blockers
+          ? `Ready to certify once ${plural(minorItems.length, 'item')} below materiality ${minorItems.length === 1 ? 'is' : 'are'} decided.`
+          : `Not ready to certify: ${[breaks.length ? plural(breaks.length, 'break') : '', materialItems.length ? `${plural(materialItems.length, 'item')} at or above materiality` : ''].filter(Boolean).join(' and ')}.`;
+  const materialityText = `${money(materiality)} (${bps} bps of NAV${fromFund ? '' : ', the default'})`;
+
   const said: string[] = [];
   if (!review.statementId) said.push(`No statement is loaded for ${review.periodLabel}.`);
   else if (!breaks.length && !items.length) said.push(`${review.fundName} ties for ${review.periodLabel}: ${plural(ties.length, 'check')} tie and nothing is open.`);
-  else said.push(`${review.fundName}, ${review.periodLabel}: ${plural(breaks.length, 'break')} and ${plural(items.length, 'open review item')}.`);
+  else said.push(`${review.fundName}, ${review.periodLabel}: ${plural(breaks.length, 'break')} and ${plural(items.length, 'open review item')}, ${materialItems.length} at or above materiality of ${money(materiality)}.`);
   if (missing.length) said.push(`${plural(missing.length, 'check')} cannot be made because a figure is not on file.`);
   if (review.navReported != null) {
-    const change = review.navChangePct == null ? '' : `, ${review.navChangePct >= 0 ? 'up' : 'down'} ${Math.abs(review.navChangePct).toFixed(1)}% from ${money(review.navPrior)} at ${comparedWith}`;
-    said.push(`Reported NAV ${money(review.navReported)}${change}.`);
+    const move = review.navChangePct == null ? '' : `, ${review.navChangePct >= 0 ? 'up' : 'down'} ${Math.abs(review.navChangePct).toFixed(1)}% from ${money(review.navPrior)} at ${comparedWith}`;
+    const split = operations != null && capital != null ? `: operations ${signed(operations)}${operationsPct != null ? ` (${operationsPct >= 0 ? '+' : '−'}${Math.abs(operationsPct).toFixed(1)}%)` : ''}, capital ${signed(capital)}` : '';
+    said.push(`Reported NAV ${money(review.navReported)}${move}${split}.`);
   }
   const packMissing = parts.filter((item) => item.status === 'Not on file');
   if (packMissing.length) said.push(`${plural(packMissing.length, 'part')} of the NAV pack ${packMissing.length === 1 ? 'is' : 'are'} not on file.`);
   const headline = said.join(' ');
 
-  const lines: string[] = [];
-  lines.push(`## ${review.fundName}: ${review.periodLabel} NAV review`);
-  lines.push('');
-  lines.push(headline);
-  lines.push('');
-  lines.push(`Period end ${review.periodEnd}, compared with ${comparedWith} (${plural(review.spanMonths, 'month')}). ${plural(review.checks.length, 'check')}: ${ties.length} tie, ${breaks.length} break, ${missing.length} with a figure missing.`);
-  const own = review.readiness.find((item) => item.key === 'report');
-  if (own) lines.push('', `${own.detail}.`);
-  const section = (title: string, list: BreakEntry[]) => {
-    if (!list.length) return;
-    lines.push('');
-    lines.push(`### ${title}`);
-    list.forEach((entry, index) => {
-      const figures = entry.kind === 'gap' ? '' : ` ${figure(entry.reported, entry.unit)} against ${figure(entry.expected, entry.unit)}${entry.difference != null ? `, difference ${figure(entry.difference, entry.unit)}` : ''}.`;
-      lines.push(`${index + 1}. **${entry.title}.**${figures} ${entry.cause} *Next:* ${entry.action} (${entry.owner})`);
-    });
-  };
-  section('Breaks', breaks);
-  section('Open review items', items);
-  section('Checks with a figure missing', missing);
-  section('Not on file', gaps);
-  if (parts.length) {
-    lines.push('');
-    lines.push('### The NAV pack');
-    for (const part of parts.filter((item) => item.status !== 'Not expected')) {
-      lines.push(`- **${part.label}:** ${part.status.toLowerCase()}${part.required ? ' (required)' : ''}. ${part.detail}.`);
+  /* markdown, verdict first, and short enough to keep on the close */
+  // full: every cause in full. short: the first sentence of each. terse: none, so every entry, the bridge and the pack still fit.
+  const render = (detail: 'full' | 'short' | 'terse'): string => {
+    const lines: string[] = [];
+    lines.push(`## ${review.fundName}: ${review.periodLabel} NAV review`, '');
+    lines.push(`**${verdict}** Materiality ${materialityText}.`, '');
+    lines.push(headline);
+    const own = review.readiness.find((item) => item.key === 'report');
+    lines.push('', `Period end ${review.periodEnd}, compared with ${comparedWith} (${plural(review.spanMonths, 'month')}). ${ties.length} of ${review.checks.length} checks tie, ${breaks.length} break${explained.length ? `, ${explained.length} explained` : ''}, ${missing.length} with a figure missing.${own ? ` ${own.detail}.` : ''}`);
+    const figures = (entry: BreakEntry) => (entry.kind === 'gap' ? '' : ` ${figure(entry.reported, entry.unit)} against ${figure(entry.expected, entry.unit)}${entry.difference != null ? `, difference ${figure(entry.difference, entry.unit)}` : ''}.`);
+    const full = (title: string, list: BreakEntry[]) => {
+      if (!list.length) return;
+      lines.push('', `### ${title}`);
+      list.forEach((entry, index) => {
+        // Two entries with one cause say it once.
+        const same = list.findIndex((other) => other.cause === entry.cause);
+        const cause = detail === 'terse' ? '' : same < index ? ` Same cause as ${same + 1}.` : ` ${detail === 'full' ? entry.cause : firstSentence(entry.cause)}`;
+        lines.push(`${index + 1}. **${entry.title}.**${figures(entry)}${cause} *Next:* ${entry.action} (${entry.owner})`);
+      });
+    };
+    const brief = (title: string, list: BreakEntry[]) => {
+      if (!list.length) return;
+      lines.push('', `### ${title}`);
+      if (detail === 'terse') {
+        lines.push(`${list.map((entry) => `${entry.title}${entry.navEffect != null ? ` (${signed(entry.navEffect)})` : ''}`).join('; ')}.`);
+        return;
+      }
+      for (const entry of list) {
+        const effect = entry.navEffect != null ? ` NAV effect ${signed(entry.navEffect)}.` : entry.kind === 'gap' ? ` ${firstSentence(entry.cause)}` : '';
+        lines.push(`- **${entry.title}.**${effect} *Next:* ${entry.action} (${entry.owner})`);
+      }
+    };
+    full('Breaks', breaks);
+    full('Material items, largest first', materialItems);
+    if (bridgeItems.length && review.navReported != null) {
+      lines.push('', '### Reported NAV to proposed', '', '| | |', '|---|---:|', `| Reported NAV | ${money(review.navReported)} |`);
+      for (const entry of bridgeItems) lines.push(`| ${entry.title} | ${signed(entry.navEffect!)} |`);
+      lines.push(`| **Proposed, each booked at our figure** | **${money(proposed)}** |`);
+      if (breaks.length) lines.push('', 'Breaks are not in the bridge: what they do to NAV is known once each is settled.');
     }
-    const notExpected = parts.filter((item) => item.status === 'Not expected');
-    if (notExpected.length) lines.push(`- Not expected of this fund: ${notExpected.map((item) => item.label.toLowerCase()).join(', ')}.`);
-  }
-  if (tied.length) {
-    lines.push('');
-    lines.push('### What ties');
-    const shown = tied.slice(0, 20);
-    lines.push(shown.map((label) => `- ${label}`).join('\n'));
-    if (tied.length > shown.length) lines.push(`- and ${tied.length - shown.length} more`);
+    brief(`Below materiality (${minorItems.length})`, minorItems);
+    brief('Checks with a figure missing', missing);
+    brief('Not on file', gaps);
+    if (explained.length) {
+      lines.push('', '### Breaks explained');
+      for (const entry of explained) lines.push(`- **${entry.title}.**${figures(entry)} ${detail === 'terse' ? '' : entry.note || ''}`.trimEnd());
+    }
+    const shown = parts.filter((item) => item.status !== 'Not expected');
+    if (shown.length) {
+      lines.push('', '### The NAV pack');
+      const statuses: PackStatus[] = ['Breaks', 'Open', 'Partial', 'Not on file', 'Ties'];
+      for (const status of statuses) {
+        const these = shown.filter((item) => item.status === status);
+        if (these.length) lines.push(`- **${status}:** ${these.map((item) => `${item.label}${item.required ? ' (required)' : ''}`).join(', ')}.`);
+      }
+      const notExpected = parts.filter((item) => item.status === 'Not expected');
+      if (notExpected.length) lines.push(`- Not expected of this fund: ${notExpected.map((item) => item.label.toLowerCase()).join(', ')}.`);
+    }
+    return lines.join('\n');
+  };
+  const bytes = (text: string) => new TextEncoder().encode(text).length;
+  let markdown = render('full');
+  if (bytes(markdown) > NOTES_LIMIT_BYTES) markdown = render('short');
+  if (bytes(markdown) > NOTES_LIMIT_BYTES) markdown = render('terse');
+  if (bytes(markdown) > NOTES_LIMIT_BYTES) {
+    // Still too long: cut at a line, and say where the rest is.
+    const tail = '\n\n*Shortened to fit the close. The reconciliation page lists every item.*';
+    const encoder = new TextEncoder();
+    const kept: string[] = [];
+    let size = encoder.encode(tail).length;
+    for (const line of markdown.split('\n')) {
+      const next = encoder.encode(`${line}\n`).length;
+      if (size + next > NOTES_LIMIT_BYTES) break;
+      kept.push(line);
+      size += next;
+    }
+    markdown = `${kept.join('\n')}${tail}`;
   }
 
   return {
@@ -301,12 +444,25 @@ export function summarizeBreaks(review: Review): BreakSummary {
     periodLabel: review.periodLabel,
     comparedWith,
     spanMonths: review.spanMonths,
+    verdict,
     headline,
-    nav: { reported: review.navReported, prior: review.navPrior, proposed: review.navProposed, changePct: review.navChangePct },
-    counts: { breaks: breaks.length, missing: missing.length, items: items.length, gaps: gaps.length, checks: review.checks.length, ties: ties.length },
+    materiality: { threshold: materiality, bps, fromFund },
+    nav: { reported: review.navReported, prior: review.navPrior, proposed: review.navProposed, changePct: review.navChangePct, capital, operations, operationsPct },
+    bridge: {
+      reported: review.navReported,
+      steps: bridgeItems.map((entry) => ({ id: entry.id, title: entry.title, effect: entry.navEffect! })),
+      proposed,
+      belowMateriality: minorItems.reduce((total, entry) => total + (entry.navEffect ?? 0), 0),
+    },
+    counts: {
+      breaks: breaks.length, missing: missing.length, items: items.length, material: materialItems.length, gaps: gaps.length, checks: review.checks.length, ties: ties.length,
+      explained: explained.length,
+      // Open breaks and items with an agent's suggestion waiting for a person.
+      suggested: [...breaks, ...items].filter((entry) => entry.suggestion && !(entry.decision === 'QUERY')).length,
+    },
     entries,
     tied,
     pack: parts.map((part) => ({ key: part.key, label: part.label, status: part.status, detail: part.detail, owner: part.owner, required: part.required })),
-    markdown: lines.join('\n'),
+    markdown,
   };
 }

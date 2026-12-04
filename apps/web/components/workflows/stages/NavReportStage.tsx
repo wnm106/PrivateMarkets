@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
 import { SourcePane, type SourcePick, type SourceTarget } from '@/components/feeds/SourcePane';
 import { MatchSuggestions, type CloseMatch, type MadeMatch } from '@/components/feeds/MatchSuggestions';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import type { readNavReport } from '@tapestrai/mcp-server/src/feeds/nav-report';
 import type { StageScreenProps } from './index';
 import { useReportProgress } from './useProgress';
@@ -40,6 +41,9 @@ function amount(value: number | null | undefined, unit: string = 'AMOUNT'): stri
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 
+/** A figure as the right-click panel shows it: in $ millions, as on the screen. */
+const shown = (value: number | null | undefined, unit: string = 'AMOUNT') => `${amount(value, unit)}${unit === 'AMOUNT' && value != null ? ' $m' : ''}`;
+
 function statementName(kind: string): string {
   return ({ BALANCE_SHEET: 'Balance sheet', OPERATIONS: 'Operations', CHANGES: 'Changes in net assets', CASH_FLOWS: 'Cash flows' } as Record<string, string>)[kind] || kind;
 }
@@ -55,11 +59,44 @@ function statementName(kind: string): string {
  * report, and choosing a value outlined in the report marks the line it went to.
  */
 export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScreenProps) {
-  const fileId = String(stage.args.importInstanceId || '');
   const selection = Array.isArray(stage.args.entityIds) ? stage.args.entityIds.map(String).filter(Boolean) : [];
-  const selectionKey = selection.join(',');
-  const periodEnd = String(stage.args.periodEnd || '');
-  const [chosenFund, setChosenFund] = useState('');
+  return (
+    <NavReportScreen
+      fileId={String(stage.args.importInstanceId || '')}
+      selectionKey={selection.join(',')}
+      periodEnd={String(stage.args.periodEnd || '')}
+      busy={busy}
+      onComplete={onComplete}
+      onProgress={onProgress}
+    />
+  );
+}
+
+/**
+ * A report the run has loaded, shown as the check screen shows it but with
+ * nothing to choose or confirm: the report on the left, and on the right the
+ * fund it went onto, the report's own checks, each statement on the NAV chart
+ * with the lines behind each figure, the lines left out and the schedule. It is
+ * read again from the stored file, without a trial load. A report that loaded
+ * on its own never stops at the check screen, so this is where its mapping is seen.
+ */
+export function NavReportLoaded({ fileId, fundId, periodEnd }: { fileId: string; fundId: string; periodEnd: string }) {
+  return <NavReportScreen fileId={fileId} fundId={fundId} periodEnd={periodEnd} readOnly />;
+}
+
+function NavReportScreen({ fileId, selectionKey = '', fundId = '', periodEnd, readOnly = false, busy = false, onComplete, onProgress }: {
+  fileId: string;
+  selectionKey?: string;
+  /** The fund the report was loaded onto, when it has been. */
+  fundId?: string;
+  periodEnd: string;
+  /** Loaded already: nothing to choose, accept or confirm, and no trial load. */
+  readOnly?: boolean;
+  busy?: boolean;
+  onComplete?: StageScreenProps['onComplete'];
+  onProgress?: StageScreenProps['onProgress'];
+}) {
+  const [chosenFund, setChosenFund] = useState(fundId);
   const [report, setReport] = useState<NavReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -98,6 +135,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
       ...(chosenFund ? { fundId: chosenFund } : {}),
       ...(selectionKey ? { entityIds: selectionKey } : {}),
       ...(periodEnd ? { periodEnd } : {}),
+      ...(readOnly ? { trial: 'false' } : {}),
     });
     json<NavReport>(`/api/feeds/position-file/${fileId}/nav-report?${query}`)
       .then((next) => live && setReport(next))
@@ -105,7 +143,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
     return () => {
       live = false;
     };
-  }, [fileId, chosenFund, selectionKey, periodEnd, reread]);
+  }, [fileId, chosenFund, selectionKey, periodEnd, readOnly, reread]);
 
   /** Show lines of a statement in the report: those rows' cells in that column are boxed. Which table the file loads is left as it is. */
   const show = useCallback((tableId: string, rows: number[], column: string | null, text: string, lineKey: string | null = null) => {
@@ -141,6 +179,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
   }, [pointedLine, open]);
 
   async function confirm() {
+    if (!onComplete) return;
     setWorking(true);
     setError(null);
     try {
@@ -184,11 +223,12 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
         made.push({ key: `made-${item.kind}-${item.entityCode}-${item.attributeCode || ''}`, wording: item.value, where: item.attributeCode || item.domainCode, name: item.targetName, by: item.matchedBy, confidence: item.confidence });
       }
     }
-    return { close, made };
-  }, [report]);
+    // A loaded report shows the matches made; a suggestion is accepted only before it loads.
+    return { close: readOnly ? [] : close, made };
+  }, [report, readOnly]);
   const unmapped = useMemo(() => (report ? report.report.statements.flatMap((item) => item.unmapped.map((entry) => ({ ...entry, statement: item }))) : []), [report]);
   const notTied = report?.checks.notTied ?? [];
-  useReportProgress(onProgress, report ? {
+  useReportProgress(onProgress, report && !readOnly ? {
     parts: [
       { label: 'Choose the fund', done: Boolean(report.fund), note: report.fund ? report.fund.name : 'Not found from the report' },
       { label: 'Read why the report was held', done: true, note: plural(report.holds.length, 'reason') },
@@ -209,7 +249,50 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
   /** Every table of the report whose values are outlined on its pages. */
   const marks = [...report.report.statements.map((statement) => statement.tableId), ...(report.report.schedule ? [report.report.schedule.tableId] : [])];
   /** A figure that boxes, in the report, the cells it was read from. */
-  const figure = (statement: Statement, line: Statement['lines'][number], which: 'period' | 'comparative') => {
+  /** How a chart line's figure was read: the report lines behind it, each with what it says and its page. */
+  const lineHow = (statement: Statement, line: Statement['lines'][number], which: 'period' | 'comparative'): Derivation => {
+    const value = which === 'period' ? line.period : line.comparative;
+    const date = which === 'period' ? report.report.periodEnd : report.report.comparativeDate;
+    const column = columnOf(statement, which);
+    const parts = (which === 'period' ? line.fromPeriod : line.fromComparative) ?? [];
+    const sum = parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+    const from = line.from.length > 1
+      ? Math.abs(sum - (value ?? 0)) < 0.5
+        ? `The sum of the ${line.from.length} report lines mapped to ${line.name}, read from the “${column}” column.`
+        : `The figure the ${line.from.length} report lines mapped to ${line.name} agree on, read from the “${column}” column.`
+      : line.from.length === 1 ? `Read from the report line “${line.from[0]}”, in the “${column}” column.` : `No report line maps to ${line.name}.`;
+    return {
+      title: `${line.name} at ${date}`,
+      value: shown(value, line.unit),
+      formula: [
+        value == null ? `The report gives no figure for ${line.name} at ${date}.` : from,
+        line.detail > 0 ? `The report's total is used; ${plural(line.detail, 'line')} under it are detail and are not added again.` : '',
+        readOnly ? 'It was loaded as the administrator\'s figure on the fund\'s NAV statement.' : 'The load writes it as the administrator\'s figure on the fund\'s NAV statement.',
+      ].filter(Boolean).join(' '),
+      rows: line.from.map((source, index) => ({
+        label: source,
+        sub: line.pages[index] != null ? `p. ${line.pages[index]}` : undefined,
+        value: parts.length ? shown(parts[index], line.unit) : '—',
+      })),
+    };
+  };
+  /** One report line behind a chart line: what it says, where it is printed, and where it went. */
+  const sourceHow = (statement: Statement, line: Statement['lines'][number], index: number) => (): Derivation => ({
+    title: line.from[index],
+    value: shown(line.fromPeriod?.[index], line.unit),
+    formula: `A line of the ${statementName(statement.kind).toLowerCase()} statement${line.pages[index] != null ? ` on page ${line.pages[index]}` : ''}, mapped to the NAV chart line ${line.name}${line.from.length > 1 ? ` with ${plural(line.from.length - 1, 'other line')}` : ''}.`,
+    rows: [
+      { label: report.report.periodEnd || 'Period end', sub: columnOf(statement, 'period') || undefined, value: shown(line.fromPeriod?.[index], line.unit) },
+      ...(statement.comparativeColumn ? [{ label: report.report.comparativeDate || 'Compared with', sub: statement.comparativeColumn, value: shown(line.fromComparative?.[index], line.unit) }] : []),
+      { label: `Chart line: ${line.name}`, value: shown(line.period, line.unit), how: () => lineHow(statement, line, 'period') },
+    ],
+  });
+  const figure = (statement: Statement, line: Statement['lines'][number], which: 'period' | 'comparative') => (
+    <Derived name={`${line.name} at ${which === 'period' ? report.report.periodEnd : report.report.comparativeDate}`} how={() => lineHow(statement, line, which)}>
+      {rawFigure(statement, line, which)}
+    </Derived>
+  );
+  const rawFigure = (statement: Statement, line: Statement['lines'][number], which: 'period' | 'comparative') => {
     const value = which === 'period' ? line.period : line.comparative;
     if (value == null) return amount(value, line.unit);
     const date = which === 'period' ? report.report.periodEnd : report.report.comparativeDate;
@@ -225,6 +308,72 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
     );
   };
 
+  const checksHow = (): Derivation => ({
+    title: 'The report\'s own checks',
+    value: `${report.checks.ties} of ${report.checks.total} tie`,
+    formula: 'Each subtotal, total and share-class NAV figure the report prints is added up again from the lines under it. A check ties when the two agree; those that do not are listed with what each side says.',
+    rows: notTied.map((item) => ({ label: item.label, sub: `${item.where} · ${item.result}`, value: shown(item.difference) })),
+  });
+  const checkHow = (item: (typeof notTied)[number]) => (): Derivation => ({
+    title: item.label,
+    value: shown(item.difference),
+    formula: `The figure printed in the report at ${item.where}, set against what the lines under it add up to. The difference is the printed figure less the sum.`,
+    rows: [
+      { label: 'Printed', value: shown(item.reported) },
+      { label: 'Adds up to', value: shown(item.computed) },
+      { label: 'Difference', value: shown(item.difference) },
+    ],
+  });
+  const periodHow = (): Derivation => ({
+    title: 'Period end',
+    value: report.report.periodEnd || 'not found',
+    formula: report.report.comparativeDate
+      ? `The date of the column the statements are read from. The report compares it with ${report.report.comparativeDate}, ${plural(report.report.months || 0, 'month')} earlier, and the flows in between are that many months.`
+      : 'The date of the column the statements are read from. The report prints no earlier date to compare it with.',
+    rows: report.report.statements.map((statement) => ({ label: statementName(statement.kind), sub: statement.comparativeColumn ? `and “${statement.comparativeColumn}”` : undefined, value: statement.periodColumn || '—' })),
+  });
+  const chartHow = (statement: Statement) => (): Derivation => ({
+    title: `${statementName(statement.kind)}: chart lines`,
+    value: String(statement.lines.length),
+    formula: `The NAV chart lines this statement fills, each from the report lines whose wording its rules take${statement.unmapped.length ? `; ${plural(statement.unmapped.length, 'line')} of the report took none` : ''}.`,
+    rows: [
+      ...statement.lines.map((line) => ({ label: line.name, sub: line.from.join('; '), value: shown(line.period, line.unit), how: () => lineHow(statement, line, 'period') })),
+      ...statement.unmapped.map((entry) => ({ label: `Left out: ${entry.label}`, sub: entry.reason, value: '—' })),
+    ],
+  });
+  const schedule = report.report.schedule;
+  const scheduleHow = (): Derivation => ({
+    title: 'Schedule of investments',
+    value: schedule ? `${schedule.investments} at ${schedule.date}` : 'none',
+    formula: schedule ? `The investments listed in the schedule at ${schedule.date}, by asset class. Each is a position of the fund.` : 'The report has no schedule of investments at the period end.',
+    rows: (schedule?.classes ?? []).map((item) => ({ label: item.name || 'Unclassified', sub: `${item.investments} investments`, value: shown(item.fairValue), how: classHow(item, 'fairValue') })),
+  });
+  const classHow = (item: NonNullable<typeof schedule>['classes'][number], which: 'investments' | 'cost' | 'fairValue') => (): Derivation => ({
+    title: `${item.name || 'Unclassified'}: ${which === 'investments' ? 'investments' : which === 'cost' ? 'cost' : 'fair value'}`,
+    value: which === 'investments' ? String(item.investments) : shown(item[which]),
+    formula: which === 'investments'
+      ? `The investments the schedule lists under ${item.name || 'no asset class'}.`
+      : `The sum of the ${which === 'cost' ? 'cost' : 'fair value'} of the ${plural(item.investments, 'investment')} the schedule lists under ${item.name || 'no asset class'}, as printed.`,
+    rows: [
+      { label: 'Investments', value: String(item.investments) },
+      { label: 'Cost', value: shown(item.cost) },
+      { label: 'Fair value', value: shown(item.fairValue) },
+    ],
+  });
+  type Trial = NonNullable<typeof statementTrial>;
+  const trialHow = (name: string, trial: Trial) => (): Derivation => ({
+    title: `What the load would do: ${name}`,
+    value: `${trial.values.created} added`,
+    formula: 'A trial load through the standard loader that writes nothing: each value is set against what is on file for the same record and date.',
+    rows: [
+      ...trial.records.map((item, index) => ({ label: `Record ${index + 1}`, value: 'created' in item && typeof item.created === 'number' ? `${item.created} created, ${(item as { matched?: number }).matched ?? 0} matched` : item.created ? 'created' : 'matched' })),
+      { label: 'Values added', value: String(trial.values.created) },
+      { label: 'Values changed', value: String(trial.values.updated) },
+      { label: 'Already on file', value: String(trial.values.unchanged) },
+      { label: 'Refused', value: String(trial.rejects.length) },
+    ],
+  });
+
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {error && <div role="alert" style={{ color: 'var(--red)' }}>{error}</div>}
@@ -234,7 +383,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
         </div>
 
         <div ref={linesRef} style={{ display: 'grid', gap: 10, minWidth: 0, alignContent: 'start' }}>
-          {report.holds.length > 0 && (
+          {!readOnly && report.holds.length > 0 && (
             <div style={{ ...card, borderColor: '#f79009', background: '#fffaeb' }} role="status">
               <span style={label}>Why this needs you</span>
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
@@ -249,13 +398,13 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
             {report.fund
               ? <span style={{ fontSize: 13 }}><b>{report.fund.name}</b> ({report.fund.code}). {report.fundNote}</span>
               : <span style={{ fontSize: 13, color: '#b42318' }}>{report.fundNote}</span>}
-            <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+            {!readOnly && <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
               <span>{report.fund ? 'Load it onto another fund' : 'Choose the fund the report is for'}</span>
               <select aria-label="Fund the report is for" value={chosenFund || report.fund?.id || ''} disabled={disabled} onChange={(event) => { setReport(null); setChosenFund(event.target.value); }}>
                 {!report.fund && <option value="">Choose a fund</option>}
                 {report.fundChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.name} ({choice.code})</option>)}
               </select>
-            </label>
+            </label>}
           </div>
 
           {(closeMatches.close.length > 0 || closeMatches.made.length > 0) && (
@@ -280,12 +429,14 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
               <b>{report.report.form ? `${report.report.form} ` : ''}{report.report.entityName || report.fileName}</b>
             </span>
             <span style={{ fontSize: 13 }}>
-              Period end <b>{report.report.periodEnd || 'not found'}</b>
-              {report.report.comparativeDate ? <>, compared with <b>{report.report.comparativeDate}</b> ({plural(report.report.months || 0, 'month')} of flows)</> : null}.
+              Period end <Derived name="Period end" how={periodHow}><b>{report.report.periodEnd || 'not found'}</b></Derived>
+              {report.report.comparativeDate ? <>, compared with <Derived name="Compared with" how={periodHow}><b>{report.report.comparativeDate}</b></Derived> (<Derived name="Months of flows" how={periodHow}>{plural(report.report.months || 0, 'month')}</Derived> of flows)</> : null}.
             </span>
             {report.fund && report.statement && (
               <span style={{ fontSize: 13 }}>
-                Loads onto <b>{report.fund.name}</b> ({report.fund.code}) as the administrator&apos;s figures, on {report.statement.exists ? 'its NAV statement' : 'a new NAV statement'} {report.statement.code}.
+                {readOnly
+                  ? <>Loaded onto <b>{report.fund.name}</b> ({report.fund.code}) as the administrator&apos;s figures, on its NAV statement {report.statement.code}.</>
+                  : <>Loads onto <b>{report.fund.name}</b> ({report.fund.code}) as the administrator&apos;s figures, on {report.statement.exists ? 'its NAV statement' : 'a new NAV statement'} {report.statement.code}.</>}
               </span>
             )}
             {report.problems.length > 0 && (
@@ -300,7 +451,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
             <span style={{ fontSize: 13 }}>
               {report.checks.total === 0
                 ? 'The report has no subtotals or share classes to check.'
-                : <><b>{report.checks.ties} of {report.checks.total}</b> of its subtotals, totals and share-class NAV checks tie.</>}
+                : <><Derived name="Checks that tie" how={checksHow}><b>{report.checks.ties} of {report.checks.total}</b></Derived> of its subtotals, totals and share-class NAV checks tie.</>}
             </span>
             {notTied.length > 0 && (
               <table style={{ borderCollapse: 'collapse', width: '100%' }}>
@@ -309,9 +460,9 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                   {notTied.map((item) => (
                     <tr key={`${item.label}-${item.where}`}>
                       <td style={cell}>{item.label}<div style={{ color: 'var(--ink-3)' }}>{item.where} · {item.result}</div></td>
-                      <td style={num}>{amount(item.reported)}</td>
-                      <td style={num}>{amount(item.computed)}</td>
-                      <td style={num}>{amount(item.difference)}</td>
+                      <td style={num}><Derived name={`${item.label}: printed`} how={checkHow(item)}>{amount(item.reported)}</Derived></td>
+                      <td style={num}><Derived name={`${item.label}: adds up to`} how={checkHow(item)}>{amount(item.computed)}</Derived></td>
+                      <td style={num}><Derived name={`${item.label}: difference`} how={checkHow(item)}>{amount(item.difference)}</Derived></td>
                     </tr>
                   ))}
                 </tbody>
@@ -326,7 +477,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                 <button type="button" onClick={() => setOpen(isOpen ? '' : statement.kind)} aria-expanded={isOpen} style={{ ...linkButton, textDecoration: 'none', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <span style={label}>{statementName(statement.kind)}</span>
                   <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                    {plural(statement.lines.length, 'chart line')}{statement.unmapped.length ? `, ${plural(statement.unmapped.length, 'line')} left out` : ''} {isOpen ? '▾' : '▸'}
+                    <Derived name={`${statementName(statement.kind)}: chart lines`} how={chartHow(statement)}>{plural(statement.lines.length, 'chart line')}{statement.unmapped.length ? `, ${plural(statement.unmapped.length, 'line')} left out` : ''}</Derived> {isOpen ? '▾' : '▸'}
                   </span>
                 </button>
                 {isOpen && (
@@ -353,8 +504,10 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                               <td style={cell}>
                                 {line.from.map((source, index) => (
                                   <div key={`${line.code}-${index}`}>
-                                    <button type="button" style={linkButton} title="Show this line in the report" onClick={() => show(statement.tableId, [line.rows[index]], columnOf(statement, 'period'), source, `${statement.kind}:${line.code}`)}>{source}</button>
-                                    {line.pages[index] != null && <span style={pageTag}>p. {line.pages[index]}</span>}
+                                    <Derived name={source} how={sourceHow(statement, line, index)}>
+                                      <button type="button" style={linkButton} title="Show this line in the report" onClick={() => show(statement.tableId, [line.rows[index]], columnOf(statement, 'period'), source, `${statement.kind}:${line.code}`)}>{source}</button>
+                                      {line.pages[index] != null && <span style={pageTag}>p. {line.pages[index]}</span>}
+                                    </Derived>
                                   </div>
                                 ))}
                                 {line.detail > 0 && <div style={{ color: 'var(--ink-3)' }}>The report&apos;s total is used; {plural(line.detail, 'line')} under it are detail.</div>}
@@ -386,7 +539,7 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
             {report.report.schedule ? (
               <>
                 <span style={{ fontSize: 13 }}>
-                  <b>{plural(report.report.schedule.investments, 'investment')}</b> at {report.report.schedule.date}, each loaded as a position of the fund.
+                  <Derived name="Investments in the schedule" how={scheduleHow}><b>{plural(report.report.schedule.investments, 'investment')}</b></Derived> at {report.report.schedule.date}, each {readOnly ? 'loaded' : 'loads'} as a position of the fund.
                 </span>
                 <table style={{ borderCollapse: 'collapse', width: '100%' }}>
                   <thead><tr><th style={cell}>Asset class</th><th style={num}>Investments</th><th style={num}>Cost</th><th style={num}>Fair value</th></tr></thead>
@@ -394,9 +547,9 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                     {report.report.schedule.classes.map((item) => (
                       <tr key={item.name}>
                         <td style={cell}>{item.name || 'Unclassified'}</td>
-                        <td style={num}>{item.investments}</td>
-                        <td style={num}>{amount(item.cost)}</td>
-                        <td style={num}>{amount(item.fairValue)}</td>
+                        <td style={num}><Derived name={`${item.name || 'Unclassified'}: investments`} how={classHow(item, 'investments')}>{item.investments}</Derived></td>
+                        <td style={num}><Derived name={`${item.name || 'Unclassified'}: cost`} how={classHow(item, 'cost')}>{amount(item.cost)}</Derived></td>
+                        <td style={num}><Derived name={`${item.name || 'Unclassified'}: fair value`} how={classHow(item, 'fairValue')}>{amount(item.fairValue)}</Derived></td>
                       </tr>
                     ))}
                   </tbody>
@@ -410,21 +563,21 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
             )}
           </div>
 
-          <div style={card}>
+          {!readOnly && <div style={card}>
             <span style={label}>What the load would do</span>
             {!report.trial ? (
               <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>No trial was run, because the report is not ready to load.</span>
             ) : (
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
                 {statementTrial && (
-                  <li>
+                  <li><Derived name="What the load would do: NAV statement" how={trialHow('NAV statement', statementTrial)}>
                     NAV statement: {statementTrial.records.map((item) => `${item.created ? 'created' : 'matched'}`).join(', ')}; {plural(statementTrial.values.created, 'value')} added, {statementTrial.values.updated} changed, {statementTrial.values.unchanged} already on file.
-                  </li>
+                  </Derived></li>
                 )}
                 {positionTrial && (
-                  <li>
+                  <li><Derived name="What the load would do: positions" how={trialHow('Positions', positionTrial as Trial)}>
                     Positions: {positionTrial.records.map((item) => `${item.created} created, ${item.matched} matched${item.failed ? `, ${item.failed} refused` : ''}`).join('; ')}; {plural(positionTrial.values.created, 'value')} added, {positionTrial.values.updated} changed.
-                  </li>
+                  </Derived></li>
                 )}
                 {[statementTrial, positionTrial].filter(Boolean).flatMap((trial) => trial!.rejects).slice(0, 8).map((reject, index) => (
                   <li key={`reject-${index}`} style={{ color: '#b42318' }}>{reject.entityCode}{reject.attributeCode ? ` ${reject.attributeCode}` : ''}: {reject.message}</li>
@@ -437,16 +590,16 @@ export function NavReportStage({ stage, busy, onComplete, onProgress }: StageScr
                 )}
               </ul>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 
-      <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      {!readOnly && onComplete && <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <ConfirmButton className="load-btn sec" disabled={disabled} confirmLabel="Yes, stop the run" title="Nothing has been loaded." onConfirm={() => void onComplete('abandoned', {})}>Stop this run</ConfirmButton>
         <button type="button" className="load-btn" disabled={disabled || !report.ready} onClick={confirm}>
           {working || busy ? 'Working…' : report.holds.length ? 'I have checked these, load the report' : 'This is right, load the report'}
         </button>
-      </span>
+      </span>}
     </div>
   );
 }

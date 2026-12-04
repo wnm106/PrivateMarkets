@@ -4,25 +4,34 @@
  * plus the credit adjustment and the spread, then the floor or cap on the all-in rate, then rounding.
  */
 
+import { addOpenDays, CALENDAR_LABELS, openOnOrBefore, type CalendarCode } from './calendars';
 import { addDays, daysBetween } from './dates';
+import { indexConvention, indexFamily, normalTenor } from './indexes';
 import type { Curve, MarketData, RateLeg } from './types';
 
 /** The curve family an index code reads, such as TERM_SOFR_3M and SOFR_COMPOUNDED to SOFR. */
 export function curveIndexOf(index: string | null): string | null {
-  if (!index) return null;
-  const code = index.toUpperCase();
-  if (code === 'FIXED' || code === 'NONE') return null;
-  return code
-    .replace(/^TERM_/, '')
-    .replace(/_(COMPOUNDED|AVERAGE)$/, '')
-    .replace(/_(OVERNIGHT|\d+[WMY])$/, '');
+  return indexFamily(index);
 }
 
+/**
+ * The curve an index reads: its family, in the leg's currency, of the index's tenor. A curve whose
+ * points carry several tenors is narrowed to the index's own (3M for TERM_SOFR_3M, ON for daily SOFR)
+ * when it has any; a curve of the family with no such tenor is used as it is.
+ */
 export function findCurve(curves: Curve[], index: string | null, currency: string): Curve | null {
   const family = curveIndexOf(index);
   if (!family) return null;
-  const matches = curves.filter((curve) => curveIndexOf(curve.index) === family && curve.points.length > 0);
-  return matches.find((curve) => !currency || !curve.currency || curve.currency.toUpperCase() === currency.toUpperCase()) || matches[0] || null;
+  const tenor = indexConvention(index)?.tenor || null;
+  const inCurrency = (curve: Curve) => !currency || !curve.currency || curve.currency.toUpperCase() === currency.toUpperCase();
+  const matches = curves
+    .filter((curve) => curveIndexOf(curve.index) === family && curve.points.length > 0)
+    .map((curve) => {
+      const own = tenor ? curve.points.filter((point) => normalTenor(point.tenor) === tenor) : [];
+      return { curve: own.length && own.length < curve.points.length ? { ...curve, points: own } : curve, tenorMatch: own.length > 0 };
+    });
+  const ranked = [...matches].sort((a, b) => Number(inCurrency(b.curve)) - Number(inCurrency(a.curve)) || Number(b.tenorMatch) - Number(a.tenorMatch));
+  return ranked[0]?.curve || null;
 }
 
 /** Points ordered by start, each running to the next point's start (or its own end). */
@@ -66,6 +75,78 @@ export function rateOver(curve: Curve, start: string, end: string, compounded: b
   return compounded ? ((growth - 1) * 360) / total : weighted / total;
 }
 
+/** What a daily index came to over a period: the rate and the days it was read over. */
+export interface DailyObservation {
+  rate: number;
+  /** The first and last-plus-one days observed: the period, or the period moved back under an observation shift. */
+  from: string;
+  to: string;
+  /** In words, for the screen: the method, the lookback and the calendar it counted on. */
+  method: string;
+}
+
+/**
+ * An overnight index over an interest period, day by day on the index's calendar, by the contract's
+ * method (the ARRC's conventions for daily compounded SOFR, which SONIA and the others share):
+ * - Lookback (and in arrears with a lookback): each day of the period takes the rate published the
+ *   lookback's open days before it, weighted by the period's own days.
+ * - Observation shift: the whole window moves back the lookback's open days, and each rate is weighted
+ *   by the shifted window's days.
+ * - Lockout: each day takes its own rate, until the cut-off the lookback's open days before the end;
+ *   from then on every day takes the cut-off day's rate.
+ * - Payment delay: each day takes its own rate; the lookback delays the payment, not the observation.
+ * A day the index does not publish (a weekend or holiday) takes the rate of the open day before it.
+ * Compounded, the product of (1 + rate x days / basis) less one, over the window, on the index's
+ * basis (365 for SONIA); averaged, the day-weighted mean.
+ */
+export function observeDaily(
+  curve: Curve,
+  period: { start: string; end: string },
+  options: { method: RateLeg['resetMethod']; lookback: number; calendar: CalendarCode; basis: number; compounded: boolean; calendarDays?: boolean },
+): DailyObservation {
+  const p = Math.max(0, options.lookback);
+  // The lookback counts the index's open days, or calendar days when the contract says so.
+  const back = (date: string, days: number) => (options.calendarDays ? addDays(date, -days) : addOpenDays(date, -days, options.calendar));
+  const shift = options.method === 'OBSERVATION_SHIFT' && p > 0;
+  const lockout = options.method === 'LOCKOUT' && p > 0;
+  const lag = options.method === 'LOOKBACK' || options.method === 'IN_ARREARS' ? p : 0;
+  const from = shift ? back(period.start, p) : period.start;
+  const to = shift ? back(period.end, p) : period.end;
+  const cutoff = lockout ? openOnOrBefore(back(period.end, p), options.calendar) : null;
+  const total = daysBetween(from, to);
+  if (total <= 0) return { rate: forwardAt(curve, from).rate, from, to, method: describe() };
+
+  let growth = 1;
+  let weighted = 0;
+  let group: { day: string; days: number } | null = null;
+  const close = () => {
+    if (!group) return;
+    const rate = forwardAt(curve, group.day).rate;
+    growth *= 1 + (rate * group.days) / options.basis;
+    weighted += rate * group.days;
+  };
+  for (let day = from; day < to; day = addDays(day, 1)) {
+    const own = openOnOrBefore(day, options.calendar);
+    let rateDay = lag ? openOnOrBefore(back(own, lag), options.calendar) : own;
+    if (cutoff && own >= cutoff) rateDay = cutoff;
+    if (group && group.day === rateDay) group.days += 1;
+    else { close(); group = { day: rateDay, days: 1 }; }
+  }
+  close();
+  const rate = options.compounded ? ((growth - 1) * options.basis) / total : weighted / total;
+  return { rate, from, to, method: describe() };
+
+  function describe(): string {
+    const way = options.compounded ? 'compounded daily' : 'averaged daily';
+    const on = `${options.calendarDays ? 'counting calendar days, rates ' : ''}on ${CALENDAR_LABELS[options.calendar]}, ${options.basis}-day basis`;
+    if (!p) return `${way} in arrears ${on}`;
+    if (shift) return `${way}, observation shifted back ${p} days ${on}`;
+    if (lockout) return `${way}, rate locked ${p} days before the end ${on}`;
+    if (options.method === 'PAYMENT_DELAY') return `${way}, paid ${p} days after the period ${on}`;
+    return `${way} with a ${p}-day lookback ${on}`;
+  }
+}
+
 export interface RateBuild {
   kind: 'FIXED' | 'FLOATING';
   /** The index before any floor or cap, or null for a fixed rate. */
@@ -86,9 +167,12 @@ export interface RateBuild {
   adjustment: number;
   spread: number;
   fixed: number | null;
-  /** The cash rate after every step. */
+  /** The cash rate after every step and the PIK election. */
   allIn: number;
+  /** The rate paid in kind, after the PIK election. */
   pik: number;
+  /** The rate after every step, before the PIK election splits it into cash and PIK. */
+  stated?: number;
 }
 
 function round(rate: number, method: RateLeg['rounding'], decimals: number | null): number {
@@ -106,14 +190,28 @@ function round(rate: number, method: RateLeg['rounding'], decimals: number | nul
   return value / factor / 100;
 }
 
+/**
+ * The cash and PIK rates of a stretch, from its stated rate and the borrower's election: Cash pays
+ * the stated rate in cash; Full pays the stated rate plus any PIK rate in kind; Partial pays the PIK
+ * rate in kind out of the stated rate and the rest in cash; Mandatory or none pays PIK on top.
+ */
+export function electedRates(stated: number, leg: Pick<RateLeg, 'pikRate' | 'pikElection'>): { cash: number; pik: number } {
+  const pik = leg.pikRate || 0;
+  if (leg.pikElection === 'CASH') return { cash: stated, pik: 0 };
+  if (leg.pikElection === 'FULL') return { cash: 0, pik: stated + pik };
+  if (leg.pikElection === 'PARTIAL') return { cash: Math.max(0, stated - pik), pik: Math.min(pik, Math.max(stated, 0)) };
+  return { cash: stated, pik };
+}
+
 /** Build one period's rate from its leg and the market. */
 export function buildRate(leg: RateLeg, market: MarketData, period: { start: string; end: string }): RateBuild {
   if (leg.kind === 'FIXED') {
     const fixed = leg.fixedRate ?? 0;
+    const elected = electedRates(round(fixed, leg.rounding, leg.decimals), leg);
     return {
       kind: 'FIXED', index: null, indexFrom: 'NONE', curveId: null, curvePointId: null, observedFrom: null, observedTo: null,
       floor: null, floorBound: false, cap: null, capBound: false, effectiveIndex: null,
-      adjustment: 0, spread: 0, fixed, allIn: round(fixed, leg.rounding, leg.decimals), pik: leg.pikRate,
+      adjustment: 0, spread: 0, fixed, allIn: elected.cash, pik: elected.pik, stated: round(fixed, leg.rounding, leg.decimals),
     };
   }
 
@@ -130,18 +228,23 @@ export function buildRate(leg: RateLeg, market: MarketData, period: { start: str
     observedFrom = period.start;
   } else if (curve) {
     curveId = curve.id;
-    const lookback = leg.lookbackDays || 0;
+    const convention = indexConvention(leg.index);
+    const calendar = convention?.calendar || 'WEEKENDS';
+    const lookback = Math.max(0, leg.lookbackDays || 0);
     const inAdvance = leg.resetMethod === 'IN_ADVANCE' || leg.resetMethod === 'LAST_RESET' || leg.resetMethod === 'NOT_APPLICABLE';
     if (inAdvance && leg.accrualMethod === 'SIMPLE') {
-      observedFrom = addDays(period.start, -lookback);
+      // Set before the period: the lookback counts the index's open days back from the period's start.
+      observedFrom = !lookback ? period.start : leg.lookbackDayType === 'CALENDAR' ? addDays(period.start, -lookback) : addOpenDays(period.start, -lookback, calendar);
       const hit = forwardAt(curve, observedFrom);
       index = hit.rate;
       curvePointId = hit.pointId;
     } else {
-      // In arrears: observed over the period, shifted back by the lookback.
-      observedFrom = addDays(period.start, -lookback);
-      observedTo = addDays(period.end, -lookback);
-      index = rateOver(curve, observedFrom, observedTo, leg.accrualMethod === 'COMPOUNDED');
+      const observed = observeDaily(curve, period, {
+        method: leg.resetMethod, lookback, calendar, basis: convention?.basis || 360, compounded: leg.accrualMethod === 'COMPOUNDED', calendarDays: leg.lookbackDayType === 'CALENDAR',
+      });
+      index = observed.rate;
+      observedFrom = observed.from;
+      observedTo = observed.to;
     }
     indexFrom = 'CURVE';
   } else if (market.flat) {
@@ -162,6 +265,6 @@ export function buildRate(leg: RateLeg, market: MarketData, period: { start: str
     kind: 'FLOATING', index, indexFrom, curveId, curvePointId, observedFrom, observedTo,
     floor: leg.floor, floorBound, cap: leg.cap, capBound, effectiveIndex: effective,
     adjustment: leg.adjustment, spread: leg.spread, fixed: null,
-    allIn: round(allIn, leg.rounding, leg.decimals), pik: leg.pikRate,
+    ...(() => { const stated = round(allIn, leg.rounding, leg.decimals); const elected = electedRates(stated, leg); return { allIn: elected.cash, pik: elected.pik, stated }; })(),
   };
 }

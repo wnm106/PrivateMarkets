@@ -9,7 +9,7 @@ export const FUND_PANEL_KEYS = new Set([
 ]);
 
 export const DEAL_PANEL_KEYS = new Set([
-  'capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase',
+  'capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase',
   're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
 ]);
 
@@ -18,11 +18,6 @@ export const DEAL_CONDITIONAL_PANEL_KEYS = new Set([
   'collateral', 'borrowingBase',
   're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
 ]);
-
-/** A page the surface leaves off this record: it is shown only when it qualifies, and it did not. */
-export function isOmitted(page: { status: string; optionality?: string | null }): boolean {
-  return page.status === 'HIDDEN' && page.optionality === 'when_qualified';
-}
 
 export function mountedPanel(
   page: { status: string; panelKey?: string | null },
@@ -94,11 +89,18 @@ export function useLiveSurface(
   };
 }
 
-export function tabReason(
-  page: { status: string; decision: string; panelKey?: string | null },
-  known: ReadonlySet<string>,
-): string | undefined {
-  if (page.status !== 'RENDERED') return page.decision;
-  if (!mountedPanel(page, known)) return 'Not built yet';
-  return undefined;
+/**
+ * The tabs to draw: those the surface rules render and this build can mount. A tab is shown or
+ * it is not; there is no greyed-out or read-only tab. Why a tab is hidden is the page's
+ * `decision`, which the surface admin shows.
+ */
+export interface TabPage {
+  slotCode: string;
+  slotName: string;
+  status: string;
+  panelKey?: string | null;
+}
+
+export function shownPages(pages: readonly TabPage[], known: ReadonlySet<string>): TabPage[] {
+  return pages.filter((page) => mountedPanel(page, known) !== null);
 }

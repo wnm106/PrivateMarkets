@@ -16,7 +16,7 @@ const geminiModel = 'gemini-3.8-flash';
 
 const INSTRUCTION = `You review one period of a private-fund NAV reconciliation for the person who will certify it.
 The JSON is the reconciliation already computed from the administrator pack and our books. Dollar amounts are whole US dollars.
-"rules" are the threshold exceptions already in the review queue. Do not repeat them.
+"rules" are the exceptions already in the review queue, each with its cause, and "checks" that break are already shown as breaks with their cause. Do not repeat either, or restate their cause in other words.
 Write up to 4 further points worth a reviewer's time: a tie that is arithmetically true but economically odd, a relationship across statements, a fee or mark pattern, or a movement the rules left alone.
 Use only figures that appear in the JSON. If you cite a number, it must be present. Do not invent drivers, names, or amounts.
 If nothing further is worth raising, return an empty list.
@@ -94,7 +94,11 @@ export async function POST(request: NextRequest) {
         : 'The model returned a response that could not be read.',
     }, { status: 502 });
   }
-  const titles = Array.isArray(payload.rules) ? payload.rules.map((rule) => String(rule?.title ?? '')) : [];
+  // What the rules and the checks already put in the queue is not said again beside it.
+  const titles = [
+    ...(Array.isArray(payload.rules) ? payload.rules.map((rule) => String(rule?.title ?? '')) : []),
+    ...(Array.isArray(payload.checks) ? payload.checks.filter((check) => check?.result === 'Break').map((check) => String(check?.label ?? '')) : []),
+  ];
   const points = withoutRuleEchoes(parseRecInsights(parsed), titles);
   return NextResponse.json({ points, usage });
 }

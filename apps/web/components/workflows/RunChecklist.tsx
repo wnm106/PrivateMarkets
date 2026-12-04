@@ -13,7 +13,7 @@ import { runStoryOf, type RunDecisionsView } from '@/lib/workflow-run-view';
 import { refreshTasks } from '@/lib/tasks';
 import { COMPLETE_STAGE, RUN_STAGES_QUERY, type StageView } from '@/lib/workflow-stages';
 import { assigneeText, dueText, when, type RunDetail } from '@/lib/workflows';
-import { STAGE_COMPONENTS } from './stages';
+import { STAGE_COMPONENTS, STEP_VIEWS } from './stages';
 
 /**
  * A run worked through step by step. Every step on the run's path is listed in
@@ -312,7 +312,7 @@ function OpenItems({ items, from, finished, inStep = false }: { items: OpenItem[
                 <td style={td}>{item.action}</td>
                 <td style={td}>{item.owner || '—'}</td>
                 <td style={{ ...td, fontWeight: 600, fontSize: 12, color: item.decidedHere ? '#c2410c' : item.blocking ? '#b91c1c' : 'var(--ink-3)' }}>
-                  {item.decidedHere ? 'Decided in this run' : item.blocking ? 'Open, and holds up the close' : 'Open'}
+                  {item.decidedHere ? 'Decided in this run' : item.standing ? `Open, ${item.standing.charAt(0).toLowerCase()}${item.standing.slice(1)}` : item.blocking ? 'Open, and holds up the close' : 'Open'}
                 </td>
               </tr>
             ))}
@@ -513,6 +513,21 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
     return typeof told === 'string' ? told.trim() : '';
   }
 
+  /** The view a step's tool has of what it did, once the step has run: a loaded report and its mapping. */
+  function workView(nodeId: string) {
+    const tool = record(run.graph?.nodes.find((node) => node.id === nodeId)?.config).tool;
+    const view = typeof tool === 'string' ? STEP_VIEWS[tool] : undefined;
+    const step = [...run.steps].reverse().find((entry) => entry.nodeId === nodeId && entry.status === 'SUCCEEDED');
+    const shown = view && step ? view.view(record(step.output)) : null;
+    if (!shown) return null;
+    return (
+      <section className="run-work-view">
+        <h4>{view!.title}</h4>
+        {shown}
+      </section>
+    );
+  }
+
   /** A step opened in place, for a step with no screen of its own: what it is told, what it was asked, what it returned, its history. */
   function opened(nodeId: string) {
     const detail = details.get(nodeId);
@@ -524,6 +539,7 @@ export function RunChecklist({ run, decisions, onChanged }: Props) {
       <div className="run-card-body">
         <Told title={title} text={told} fold={detail.kind === 'agent' && told.length > TOLD_FOLD} />
         {/* The instructions are at the top of the card, whole, so the pane does not repeat them cut short. */}
+        {workView(nodeId)}
         <StepPane embedded step={told ? { ...detail, asked: detail.asked.filter((field) => !field.label.endsWith(' is told')) } : detail} />
         {nodeId === openFromId && !finished && <OpenItems items={story.open} from={story.openFrom} finished={false} inStep />}
       </div>

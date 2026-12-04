@@ -1,0 +1,301 @@
+/**
+ * One run of a book's ledger on one basis, as the accounting.process job does
+ * it: record the book's events from what is on file, read them back with the
+ * setup and what is already posted, compute, split at the day lock, and write.
+ * The database refuses a run whose lock moved while it worked (see
+ * 20261204100000_accounting_core.sql); the job retries it.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { MarketData } from '../cashflow-engine';
+import { positionAccrualTerms, type PositionAccrualTerms } from './accruals';
+import { borrowingTerms, type BorrowingSegment, type BorrowingSweep, type BorrowingTerms } from './borrowings';
+import { borrowingOpenings, eventsFromCashFlows, facilityEvents, markEvents, openingEvents, openingExtras, type SkippedFlow } from './cash-events';
+import { positionCommitment, type PositionCommitment } from './commitments';
+import { splitAtLock, type PostedLine } from './days';
+import { FxRates, type FxQuote } from './fx';
+import { computeLedger } from './ledger';
+import type { InterestTrueUp } from './true-up';
+import { BORROWING_OPENING_TYPE, ENGINE_EVENT_TYPES, OPENING_EVENT_TYPE } from './standard-setup';
+import { loadBookFacts, type BookFacts } from './store';
+import type {
+  Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, CoverageMode, EventType, FaceMove, JournalEntry, LedgerFlag, Lot, LotRelief,
+  PolicyRow, PostingRule,
+} from './types';
+
+export interface Setup {
+  bases: Array<Basis & { engineReady: boolean }>;
+  eventTypes: EventType[];
+  accounts: Account[];
+  accountMap: AccountMapRow[];
+  rules: PostingRule[];
+  policies: PolicyRow[];
+  roles: Array<{ code: string; label: string }>;
+}
+
+export interface CoverageRow {
+  basis: string;
+  positionId: string | null;
+  mode: CoverageMode;
+  startsOn: string;
+  note?: string | null;
+  setAt?: string;
+}
+
+export interface RunInputs {
+  clientId: string;
+  bookId: string;
+  basis: string;
+  lockedThrough: string | null;
+  setup: Setup;
+  coverage: CoverageRow[];
+  events: AccountingEvent[];
+  posted: PostedLine[];
+}
+
+/** Events in the shape accounting_record_events takes. */
+export interface RecordedEvent {
+  key: string;
+  typeCode: string;
+  positionId: string;
+  effectiveDate: string;
+  settleDate: string;
+  amount: number;
+  face: number | null;
+  currency: string;
+  detail: Record<string, unknown>;
+  sourceKind: string;
+  sourceId: string | null;
+  sourceLabel: string | null;
+}
+
+/** Source kinds the run gives whole: an event of these kinds the run no longer gives is cancelled. */
+export const COMPLETE_SOURCE_KINDS = ['POSITION_CASHFLOW', 'OPENING_BALANCE', 'POSITION_MARK', 'FACILITY_DRAW', 'BORROWING_OPENING'];
+
+/** The book's own coverage on a basis, and the positions taken out of it. */
+export function coverageOn(coverage: readonly CoverageRow[], basis: string): { book: CoverageRow | null; reportingOnly: Set<string> } {
+  const rows = coverage.filter((row) => row.basis === basis);
+  const book = rows.find((row) => !row.positionId) || null;
+  const reportingOnly = new Set(rows.filter((row) => row.positionId && row.mode === 'REPORTING_ONLY').map((row) => row.positionId as string));
+  return { book, reportingOnly };
+}
+
+export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Partial<Pick<BookFacts, 'marks' | 'facilityMoves' | 'borrowingOpenings' | 'bookCurrency'>>, eventTypes: readonly EventType[]): { events: RecordedEvent[]; skipped: SkippedFlow[] } {
+  const fromFlows = eventsFromCashFlows(facts.flows, eventTypes);
+  const fromFacilities = facilityEvents(facts.facilityMoves || [], eventTypes);
+  const known = new Set(eventTypes.map((type) => type.code));
+  // Marks and what the opening brings in are recorded only where the setup has their event types.
+  const extras = [
+    ...(known.has(ENGINE_EVENT_TYPES.openingAccrued) && known.has(ENGINE_EVENT_TYPES.openingMark)
+      ? openingExtras(facts.openings, { accrued: ENGINE_EVENT_TYPES.openingAccrued, mark: ENGINE_EVENT_TYPES.openingMark })
+      : []),
+    ...(known.has(ENGINE_EVENT_TYPES.mark) ? markEvents(facts.marks || [], ENGINE_EVENT_TYPES.mark) : []),
+    // What the book owes its facilities, where the setup keeps borrowings.
+    ...(known.has(BORROWING_OPENING_TYPE) ? borrowingOpenings((facts.borrowingOpenings || []).map((item) => ({ ...item, currency: facts.bookCurrency })), BORROWING_OPENING_TYPE) : []),
+    ...fromFacilities.events,
+  ];
+  const all = [...openingEvents(facts.openings, OPENING_EVENT_TYPE), ...extras, ...fromFlows.events];
+  return {
+    events: all.map((event) => ({
+      key: event.id,
+      typeCode: event.typeCode,
+      positionId: event.positionId,
+      effectiveDate: event.effectiveDate,
+      settleDate: event.settleDate,
+      amount: event.amount,
+      face: event.face,
+      currency: event.currency,
+      detail: {
+        ...(event.settleGiven ? { settleGiven: true } : {}),
+        ...(event.accruedInterest != null ? { accruedInterest: event.accruedInterest } : {}),
+      },
+      sourceKind: event.source.kind,
+      sourceId: event.source.id,
+      sourceLabel: event.source.label ?? null,
+    })),
+    skipped: [...fromFlows.skipped, ...fromFacilities.skipped],
+  };
+}
+
+export interface ComputedRun {
+  eventCount: number;
+  commitments: CommitmentSegment[];
+  entries: JournalEntry[];
+  adjustments: number;
+  lots: Lot[];
+  reliefs: LotRelief[];
+  faceMoves: FaceMove[];
+  segments: AccrualSegment[];
+  amortization: AmortizationSegment[];
+  /** Each facility's balance, rate, interest and fees by stretch, and the waterfall's sweep. */
+  borrowings: BorrowingSegment[];
+  sweeps: BorrowingSweep[];
+  /** Interest received against accrued, payment by payment. */
+  trueUps: InterestTrueUp[];
+  flags: LedgerFlag[];
+}
+
+/** What a run accrues on: each position's terms, the curves, and the last day accrued. */
+export interface RunAccrual {
+  through: string;
+  terms: PositionAccrualTerms[];
+  market: MarketData;
+  /** Each position's commitment; none when the books keep no commitments. */
+  commitments?: PositionCommitment[];
+  /** The book's currency, each position's, and the spot quotes to translate what is in another. */
+  bookCurrency?: string;
+  currencies?: Record<string, string>;
+  fxQuotes?: FxQuote[];
+  /** The credit facilities the book borrows on, and the positions pledged to each. */
+  borrowings?: BorrowingTerms[];
+  pledged?: Record<string, string[]>;
+}
+
+/** The engine on what the database gave back. Pure. */
+export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null): ComputedRun {
+  const basis = inputs.setup.bases.find((item) => item.code === inputs.basis);
+  if (!basis) throw new Error(`There is no basis ${inputs.basis}.`);
+  const { book, reportingOnly } = coverageOn(inputs.coverage, inputs.basis);
+  const events = inputs.events
+    .map((event) => ({ ...event, amount: Number(event.amount), face: event.face == null ? null : Number(event.face) }))
+    .filter((event) => !reportingOnly.has(event.positionId));
+  const result = computeLedger({
+    basis,
+    bookId: inputs.bookId,
+    events,
+    eventTypes: inputs.setup.eventTypes,
+    policies: inputs.setup.policies,
+    rules: inputs.setup.rules,
+    accountMap: inputs.setup.accountMap,
+    accounts: inputs.setup.accounts,
+    accrual: accrual && book
+      ? {
+        from: book.startsOn,
+        through: accrual.through,
+        terms: new Map(accrual.terms.filter((terms) => !reportingOnly.has(terms.positionId)).map((terms) => [terms.positionId, terms])),
+        market: accrual.market,
+        borrowings: new Map((accrual.borrowings || []).map((terms) => [terms.facilityId, terms])),
+      }
+      : null,
+    pledged: new Map(Object.entries(accrual?.pledged || {})),
+    commitments: new Map((accrual?.commitments || []).filter((item) => !reportingOnly.has(item.positionId)).map((item) => [item.positionId, item])),
+    bookCurrency: accrual?.bookCurrency,
+    currencies: new Map(Object.entries(accrual?.currencies || {})),
+    fx: accrual?.fxQuotes?.length ? new FxRates(accrual.fxQuotes, accrual.bookCurrency || 'USD') : null,
+  });
+  const posted = inputs.posted.map((line) => ({ ...line, amount: Number(line.amount) }));
+  const split = splitAtLock(result.entries, posted, inputs.lockedThrough, inputs.bookId, inputs.basis);
+  return {
+    eventCount: events.length,
+    entries: [...split.open, ...split.adjustments],
+    adjustments: split.adjustments.length,
+    lots: result.lots,
+    reliefs: result.reliefs,
+    faceMoves: result.faceMoves,
+    segments: result.segments,
+    amortization: result.amortization,
+    commitments: result.commitments,
+    borrowings: result.borrowings,
+    sweeps: result.sweeps,
+    trueUps: result.trueUps,
+    flags: result.flags,
+  };
+}
+
+export interface RunSummary {
+  bookId: string;
+  basis: string;
+  runId: string | null;
+  skipped?: string;
+  recorded?: Record<string, number>;
+  events?: number;
+  entries?: number;
+  adjustments?: number;
+  flags?: number;
+}
+
+async function rpc<T>(supabase: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data as T;
+}
+
+/** Run one book on one basis. Uses the service-role client: the functions it calls are the worker's. */
+export async function runBook(
+  supabase: SupabaseClient,
+  bookId: string,
+  basis: string,
+  options: { today?: string; jobRunId?: string | null } = {},
+): Promise<RunSummary> {
+  const today = options.today || new Date().toISOString().slice(0, 10);
+  const first = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
+  const { book } = coverageOn(first.coverage, basis);
+  if (!book || book.mode === 'REPORTING_ONLY') return { bookId, basis, runId: null, skipped: 'Reported on only: the engine does not keep this book.' };
+
+  const facts = await loadBookFacts(supabase, bookId, book.startsOn, today);
+  const { events, skipped } = eventsToRecord(facts, first.setup.eventTypes);
+  const recorded = await rpc<Record<string, number>>(supabase, 'accounting_record_events', {
+    p_book_id: bookId, p_events: events, p_complete_kinds: COMPLETE_SOURCE_KINDS,
+  });
+
+  const inputs = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
+  const terms = facts.terms.map(positionAccrualTerms);
+  const dayCountOf = new Map(terms.map((item) => [item.positionId, item.dayCount]));
+  const run = computeRun(inputs, {
+    through: today,
+    terms,
+    market: { curves: facts.curves, flat: null },
+    commitments: facts.commitments.map((item) => positionCommitment({ ...item, dayCount: dayCountOf.get(item.positionId) })),
+    bookCurrency: facts.bookCurrency,
+    currencies: facts.currencies,
+    fxQuotes: facts.fxQuotes,
+    borrowings: facts.facilities.map(borrowingTerms),
+    pledged: facts.pledged,
+  });
+  const notTaken = [...facts.notTaken, ...skipped];
+  const runId = await rpc<string>(supabase, 'accounting_write_run', {
+    p_book_id: bookId,
+    p_basis_code: basis,
+    p_locked_through: inputs.lockedThrough,
+    p_job_run_id: options.jobRunId ?? null,
+    p_run: {
+      eventCount: run.eventCount,
+      entries: run.entries,
+      lots: run.lots,
+      reliefs: run.reliefs,
+      faceMoves: run.faceMoves,
+      segments: run.segments,
+      amortization: run.amortization,
+      commitments: run.commitments,
+      borrowings: run.borrowings,
+      sweeps: run.sweeps,
+      // Kept on the run, the latest 2,000 payments across the book.
+      trueUps: [...run.trueUps].sort((a, b) => b.payDate.localeCompare(a.payDate)).slice(0, 2000),
+      flags: run.flags,
+      skipped: notTaken.slice(0, 500),
+    },
+  });
+  return { bookId, basis, runId, recorded, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length };
+}
+
+/** Every book and basis the engine keeps for a client, or one book's bases. */
+export async function runCoveredBooks(
+  supabase: SupabaseClient,
+  clientId: string | null,
+  only: { bookId?: string | null; basis?: string | null } = {},
+  options: { today?: string; jobRunId?: string | null } = {},
+): Promise<RunSummary[]> {
+  const books = await rpc<Array<{ clientId: string; bookId: string; basis: string }>>(supabase, 'accounting_engine_books', { p_client_id: clientId });
+  const chosen = books.filter((row) => (!only.bookId || row.bookId === only.bookId) && (!only.basis || row.basis === only.basis));
+  const out: RunSummary[] = [];
+  for (const row of chosen) {
+    try {
+      out.push(await runBook(supabase, row.bookId, row.basis, options));
+    } catch (error) {
+      // A lock taken while the run worked: run it once more against the new lock.
+      if ((error as { code?: string }).code !== '40001') throw error;
+      out.push(await runBook(supabase, row.bookId, row.basis, options));
+    }
+  }
+  return out;
+}

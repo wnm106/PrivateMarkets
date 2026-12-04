@@ -15,6 +15,18 @@ A scope is a named set of **certified population filters**, one per entity type:
 - A population can hold "this or that" as two condition groups, and reach related records (positions whose deal is in the book), as any population can.
 - Only a **certified** population can join a scope. Certifying is for a tenant admin, and editing a population withdraws its certification. Until it is certified again, the scope does not narrow that entity type, and the top bar shows a **!** with the reason.
 
+## My Follows: the scope everyone has
+
+Besides the scopes a client defines, every person has **My Follows**, listed under Scope in the top bar after Every record. Nobody defines it and it needs no population: it narrows each entity type to the records the person follows (`ops.assistant_follows`), worked out again on every request.
+
+- A record they follow is kept. So is a record under one they follow "with the records under it" (a fund's positions, capital accounts and cash flows), reached the way the digest reaches it (`ops.responsibility_lineage`, walking down).
+- Only records they may read, in the client they work in.
+- A type they follow nothing of is not narrowed, as a defined scope leaves alone a type it has no population for. Following a feed or a kind of change narrows nothing.
+- Following or unfollowing a record while My Follows is in force reads the lists on screen again.
+- It is picked (`X-View-Scope: MY_FOLLOWS`) and starred (`view_scope_choices.system_scope`) like any scope. Role defaults still name defined scopes only.
+
+Pointing at Scope says how many records of each type it keeps.
+
 ## Who gets which scope
 
 - **Role defaults.** Each role in a client can open with a scope, or with Every record (operations). A role with no default adds nothing. A person whose roles open with several scopes sees the records of any of them; one role set to Every record wins.
@@ -39,11 +51,12 @@ A scope narrows **lists and pickers**. It does not change:
 |---|---|
 | Tables, triggers, row security | `supabase/migrations/20261201200000_view_scopes.sql`: `view_scopes`, `view_scope_populations`, `view_scope_role_defaults`, `view_scope_choices` (each person's favorite, since `20261202150000_view_scope_favorites.sql`) |
 | The caller's scope in force | `public.view_scope_for_caller(p_pick)`: this visit's pick, else their favorite, else their roles' defaults, in the client they work in (the one being simulated, else their one client). It also returns the favorite, for the star |
+| My Follows | `supabase/migrations/20261210120000_view_scope_my_follows.sql`: `public.followed_entity_ids(client)` lists the followed records; `view_scope_for_caller` returns them as one scope with id `MY_FOLLOWS`, `system: true`, and a population per type carrying `entityIds` in place of conditions |
 | This visit's pick | `apps/web/lib/view-scope-pick.ts` holds it; `graphql.ts` and the chat request send it as `X-View-Scope`. `createRequestContext` reads it into `context.viewScopePick`; the chat route attaches it to the caller's client (`setViewScopePickFor`) so `read_surface` lists what the page lists |
 | The favorite | `setFavoriteViewScope(scopeId, everyRecord)`; neither unstars |
 | Joining the scopes for one type | `packages/graphql/src/lib/view-scope.ts` (`scopeNarrowing`): each population's condition groups follow the previous one's, so a record in any scope is kept |
-| Narrowing the record list | `entities` (and `funds`, `deals`, …) read `public.entity_master_matching` in place of `entity_master` when a scope narrows the type, then filter, order and page it the same way |
-| Narrowing a grid | `gridQuery` adds the scope's conditions to `alsoPopulations` for a `DOMAIN` grid |
+| Narrowing the record list | `entities` (and `funds`, `deals`, …) read `public.entity_master_matching` in place of `entity_master` when a scope narrows the type (`public.entity_master_among` for My Follows' records), then filter, order and page it the same way (`narrowedEntityMaster`) |
+| Narrowing a grid | `gridQuery` adds the scope's conditions to `alsoPopulations` for a `DOMAIN` grid, or My Follows' records as a key filter on `entity_id` (`gridScopeNarrowing`). A key filter holds 1,000 records; past that a grid is not narrowed |
 | Matching | `compliance.entity_matches_condition_set`, the one matcher (docs/GUARDRAILS.md) |
 | The top bar | `apps/web/components/layout/ViewScopePicker.tsx`: a row per scope and Every record, each with a star. A pick does not reload the page: it drops the GraphQL cache (`clearGraphqlCache`) and raises `viewScopeVersion` in the date store. Surfaces get a new host and read their data again; the Records, Views and dashboard grids read their rows again. A screen that lists records outside those reads `viewScopeVersion` with its dates |
 | The assistant | The chat prompt names the scope in force (`viewScopePromptBlock`), and `read_surface` reads through the same narrowed lists |
@@ -67,5 +80,7 @@ Surfaces need nothing of their own: a surface that loads its list through `entit
 - The data health counts on the home page (`DataHealthModule`) count every record.
 
 ## Cost
+
+My Follows does not run the matcher: it reads the follows, walks down from those followed with the records under them, and checks access once for the records found. Measured on hosted on 2026-12-03, signed in, with 211 records reached: about 50ms. Checked in the same query as the walk, the access check ran over every record of the client (about 8s), so `followed_entity_ids` gathers the records first. `npm run perf` measures it (`view_scope_my_follows`).
 
 The matcher runs once per record of the type, under the caller's row security. Measured on hosted on 2026-12-01, signed in: about 0.5s for 17 to 30 deals or funds, but about 10s for 852 positions (about 1s without row security). Give scopes populations for the types people list in tens or low hundreds (deals, funds); a type with many hundreds of records needs a faster matcher first. `npm run perf` measures the deal list (`view_scope_deal_list`) and the per-request read (`view_scope_for_caller`).

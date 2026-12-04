@@ -2,10 +2,29 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WORKFLOW_TEMPLATES } from '@tapestrai/graphql/src/lib/workflow-templates';
 import { checkRecords, runChecklist } from './workflow-checklist';
-import { durationText, firstSentence, runStory, storySummary, toolWords, type StoryEventInput, type StoryStepInput } from './workflow-story';
+import { durationText, firstSentence, plainError, runStory, storySummary, toolWords, type StoryEventInput, type StoryStepInput } from './workflow-story';
 
 const template = (code: string) => WORKFLOW_TEMPLATES.find((entry) => entry.code === code)!.graph;
-const NAV = template('NAV_RECONCILIATION');
+const NAV_NOW = template('NAV_RECONCILIATION');
+/**
+ * The NAV workflow as it was before its write-ups were kept without a review (version 4 on the hosted project still
+ * runs it): a person decided each break in the run. These tests read a run that stopped at that review.
+ */
+const NAV: typeof NAV_NOW = {
+  ...NAV_NOW,
+  nodes: [
+    ...NAV_NOW.nodes.filter((node) => node.id !== 'writeups'),
+    { id: 'reviewRec', type: 'review', label: 'Decide the NAV breaks and open items', position: { x: 2420, y: 60 }, config: { source: 'explain', title: 'Decide the NAV breaks and open items', skipWhenEmpty: true, allowAutonomy: false } },
+    { id: 'record', type: 'apply', label: 'Record the decisions', position: { x: 2640, y: 0 }, config: { review: 'reviewRec' } },
+  ],
+  edges: [
+    ...NAV_NOW.edges.filter((edge) => edge.from !== 'writeups' && edge.to !== 'writeups'),
+    { id: 'o13', from: 'explain', to: 'reviewRec' },
+    { id: 'o14', from: 'reviewRec', to: 'record', when: 'approved' },
+    { id: 'o15', from: 'reviewRec', to: 'end', when: 'rejected' },
+    { id: 'o16', from: 'record', to: 'after' },
+  ],
+};
 const INTAKE = template('FILE_INTAKE');
 
 const step = (nodeId: string, output: unknown = null, extra: Partial<StoryStepInput> = {}): StoryStepInput => ({ nodeId, status: 'SUCCEEDED', outcome: null, output, startedAt: '2026-11-22T05:00:00Z', finishedAt: '2026-11-22T05:00:04Z', ...extra });
@@ -82,7 +101,7 @@ describe('a run as a story of its steps', () => {
         'Find the breaks:done',
         'Write the notes:done',
         'Anything to decide?:done',
-        'Explain the breaks:done',
+        'Write up the breaks:done',
         'Decide the NAV breaks and open items:waiting',
         'Record the decisions:ahead',
         'Where the NAV stands now:ahead',
@@ -90,6 +109,13 @@ describe('a run as a story of its steps', () => {
     );
     assert.equal(story.doneCount, 9);
     assert.equal(storySummary(story), '9 of 11 steps done by the system and the agent, 2 still to run');
+  });
+
+  it('runs a NAV reconciliation to its end without a person once the report loads, keeping the write-ups', () => {
+    const steps: StoryStepInput[] = [...NAV_STEPS.slice(0, 12), step('writeups', { applied: 2, failed: 0 }), step('after', null)];
+    const story = runStory({ graph: NAV_NOW, status: 'SUCCEEDED', currentNode: null, steps, events: [] });
+    assert.deepEqual(story.steps.slice(-3).map((entry) => `${entry.label}:${entry.state}`), ['Write up the breaks:done', 'Keep the write-ups:done', 'Where the NAV stands now:done']);
+    assert.equal(story.steps.some((entry) => entry.kind === 'human'), false);
   });
 
   it('says what each step did, with its figures', () => {
@@ -141,6 +167,16 @@ describe('a run as a story of its steps', () => {
     assert.equal(failed.trouble, null);
     assert.equal(story.steps.find((entry) => entry.nodeId === 'record')?.state, 'ahead');
     assert.match(storySummary(story), /1 failed/);
+  });
+
+  it('shows a database failure as what went wrong and what to do, not the raw error', () => {
+    const raw = 'Step "Write the notes" failed: {"code":"54000","message":"index row size 3128 exceeds btree version 4 maximum 2704 for index \\"eav_6c6b_entity_id_idx\\""}';
+    const steps: StoryStepInput[] = [...NAV_STEPS.slice(0, 9), { nodeId: 'explain', status: 'FAILED', outcome: null, output: null, errorMessage: raw }];
+    const failed = runStory({ graph: NAV, status: 'FAILED', currentNode: 'explain', steps, events: [] }).steps.find((entry) => entry.nodeId === 'explain')!;
+    assert.match(failed.did, /^A value was too long for the database to keep\./);
+    assert.doesNotMatch(failed.did, /btree|index row/);
+    assert.equal(plainError('invalid input syntax for type uuid: "abc"'), 'A value was not a valid uuid, so nothing was saved. Check what the step was given, then retry.');
+    assert.equal(plainError('{"message":"The fund was not found. Choose one."}'), 'The fund was not found.');
   });
 
   it('tells a guided file run: staged with its checks, then discarded', () => {

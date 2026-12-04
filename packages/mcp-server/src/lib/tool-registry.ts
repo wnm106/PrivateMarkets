@@ -40,6 +40,7 @@ export class ToolRegistry {
       description: tool.description,
       category: tool.category,
       inputSchema: tool.inputSchema,
+      ...(tool.writeUp ? { writeUp: true } : {}),
     }));
   }
 

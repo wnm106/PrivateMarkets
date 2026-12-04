@@ -29,6 +29,7 @@ export const TOOL_FEATURES: readonly ToolFeature[] = [
   { href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers', place: 'tools', description: 'The Deal Pipeline page link in Tools.' },
   { href: '/fund-surface', label: 'Fund surface', icon: 'chart', place: 'tools', description: 'Holdings, limits and compliance for one fund.' },
   { href: '/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
+  { href: '/accounting', label: 'Accounting', icon: 'list', place: 'tools', description: 'The investment ledger: daily P&L, trial balance, journal, tax lots and the day lock.' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
   { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },
   { href: '/lists', label: 'Value Lists', icon: 'layers', place: 'tools', description: 'The lists a field\'s values come from.' },

@@ -50,7 +50,7 @@ export const GRAPHQL_CORS = {
   allowedHeaders: ['Content-Type', 'Authorization', 'X-View-Scope'],
 };
 
-/** This visit's view scope pick from the X-View-Scope header: ALL or a scope id, else null. */
+/** This visit's view scope pick from the X-View-Scope header: ALL, MY_FOLLOWS or a scope id, else null. */
 export function viewScopePickHeader(request: Request): string | null {
   return cleanViewScopePick(request.headers.get('X-View-Scope'));
 }

@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from 'dotenv';
 import { Client } from 'pg';
-import { CASES, currentKnowledge, fixturesStillValid, pickFixtures, type Fixtures, type PerfCase } from './cases';
+import { CASES, currentKnowledge, fixturesStillValid, pickAccountingBook, pickAccountingPosition, pickFixtures, type Fixtures, type PerfCase } from './cases';
 
 const ROOT = join(__dirname, '..', '..');
 const BASELINE = join(__dirname, 'baseline.json');
@@ -173,8 +173,17 @@ async function main() {
       // Saved before the CLO case existed: pick only that input.
       fixtures = { ...fixtures, cloFundId: (await pickFixtures(db)).cloFundId ?? null };
     }
+    if (fixtures.accountingBook === undefined) {
+      // Saved before the Accounting cases existed: pick only that input.
+      fixtures = { ...fixtures, accountingBook: await pickAccountingBook(db, fixtures.clientId) };
+    } else if (fixtures.accountingBook && fixtures.accountingBook.positionId === undefined) {
+      // Saved before the position case existed: pick only that input.
+      fixtures = { ...fixtures, accountingBook: { ...fixtures.accountingBook, positionId: await pickAccountingPosition(db, fixtures.accountingBook.id, fixtures.accountingBook.basis) } };
+    }
     // The records are the saved picks; the Knowledge date is this run's.
     fixtures = { ...fixtures, knowledge: currentKnowledge() };
+    const transactionsFn = `SELECT to_regprocedure('public.accounting_transactions(uuid,text,date,date)') IS NOT NULL AS ok`;
+    fixtures.hasAccountingTransactions = Boolean((await db.query(transactionsFn)).rows[0]?.ok);
     const size = (await db.query(`SELECT
         (SELECT count(*) FROM entity_instances.master_entities WHERE client_id = $1::uuid)::int AS records,
         (SELECT count(*) FROM golden_master.entity_attribute_values)::int AS values,
@@ -204,7 +213,7 @@ async function main() {
           console.log(`  ${file}`);
           await db.query(read(file));
         }
-        after = await measureAll(db, fixtures, cases, 'after');
+        after = await measureAll(db, { ...fixtures, hasAccountingTransactions: Boolean((await db.query(transactionsFn)).rows[0]?.ok) }, cases, 'after');
       }
     }
 

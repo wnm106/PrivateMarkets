@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CASH_RULES, buildCashRec, type BankTxnFact, type CashFlowFact, type CashRecInput } from './cash-rec';
 import { buildReview, type RecInput } from './fund-rec';
-import { cashPairing, decisionProblem } from './rec-actions';
+import { cashPairing, decisionChange, decisionProblem, recSubject, today } from './rec-actions';
 import { cashDigest, navDigest, positionDigest, recOutcome } from './rec-digest';
 
 const day = '2026-09-30';
@@ -50,6 +50,50 @@ describe('decisionProblem', () => {
     expect(decisionProblem({ decision: 'QUERY' })).toMatch(/question for the administrator/);
     expect(decisionProblem({ decision: 'QUERY', note: 'Why is the fee base 410m?' })).toBeNull();
     expect(decisionProblem({ decision: 'CERTIFY' })).toMatch(/ACCEPT, ADJUST, or QUERY/);
+  });
+
+  it('clears a break only by explaining it, with a note', () => {
+    expect(decisionProblem({ itemId: 'check:bank', decision: 'EXPLAIN', note: 'Wire received 1 October.' })).toBeNull();
+    expect(decisionProblem({ itemId: 'check:bank', decision: 'EXPLAIN', note: '' })).toMatch(/needs a note/);
+    expect(decisionProblem({ itemId: 'check:bank', decision: 'ACCEPT' })).toMatch(/cleared with EXPLAIN/);
+    expect(decisionProblem({ itemId: 'fee', decision: 'EXPLAIN', note: 'x' })).toMatch(/ACCEPT, ADJUST, or QUERY/);
+    // An empty decision clears the one on file.
+    expect(decisionProblem({ itemId: 'check:bank', decision: '' })).toBeNull();
+  });
+});
+
+describe('decisionChange', () => {
+  it('writes the decision, its note and the effect, and clears by ending the decision on file', () => {
+    expect(decisionChange({ effect: 1_000, dispositionId: null }, 'EXPLAIN', ' Wire received 1 October. ')).toEqual({
+      set: { DISPOSITION_DECISION: 'EXPLAIN', DISPOSITION_NOTE: 'Wire received 1 October.', DISPOSITION_EFFECT: '1000' }, end: [],
+    });
+    // A blank written over a value is skipped, so clearing ends the value instead.
+    expect(decisionChange({ effect: 1_000, dispositionId: 'D1' }, '', '')).toEqual({ set: {}, end: ['DISPOSITION_DECISION', 'DISPOSITION_NOTE', 'DISPOSITION_EFFECT'] });
+    // No decision record: nothing to clear.
+    expect(decisionChange({ effect: 1_000, dispositionId: null }, '', '')).toEqual({ set: {}, end: [] });
+  });
+});
+
+describe('today', () => {
+  it("dates a change by the earliest day on earth, so it is in effect on every reader's today", () => {
+    // 11:40pm in New York on 3 December is already 4 December in UTC.
+    expect(today(new Date('2026-12-04T04:40:00Z'))).toBe('2026-12-03');
+    expect(today(new Date('2026-12-04T12:00:00Z'))).toBe('2026-12-04');
+    expect(today(new Date('2026-12-04T11:59:00Z'))).toBe('2026-12-03');
+  });
+});
+
+describe('recSubject', () => {
+  const rec = {
+    periodLabel: 'Q3 2026',
+    items: [{ id: 'fee', title: 'Management fee', effect: 25_000, dispositionId: null, decision: null }],
+    checks: [{ id: 'bank', label: 'Cash agrees with the bank', result: 'Break', difference: 1_000, dispositionId: 'D1', explained: null }, { id: 'opening', label: 'Opening', result: 'Ties', difference: 0 }],
+  } as never;
+  it('finds an item or a break, and names what is open when neither matches', () => {
+    expect(recSubject(rec, 'fee')).toMatchObject({ kind: 'item', key: 'fee', effect: 25_000 });
+    expect(recSubject(rec, 'check:bank')).toMatchObject({ kind: 'check', key: 'check:bank', dispositionId: 'D1', effect: 1_000 });
+    expect(recSubject(rec, 'bank')).toMatchObject({ key: 'check:bank' });
+    expect(() => recSubject(rec, 'check:opening')).toThrow(/Open on this period: fee, check:bank/);
   });
 });
 
@@ -112,7 +156,11 @@ describe('navDigest and positionDigest', () => {
     expect(nav.priorPeriodOpen).toBe(true);
     expect(nav.notesOnFile).toEqual({ notes: '## Outcome', outcome: 'In review.' });
     expect(nav.steps.length).toBe(rec.steps.length);
-    expect(JSON.stringify(nav)).not.toMatch(/Sources"/);
+    expect(JSON.stringify(nav)).not.toMatch(/Sources"|"sources"/);
+    // A reader that sees only the start (an agent step clips long results) still gets the item ids a decision names.
+    const keys = Object.keys(nav);
+    expect(keys.indexOf('items')).toBeLessThan(keys.indexOf('checks'));
+    expect(keys[keys.length - 1]).toBe('pack');
     // Without the cash reconciliation the standard cannot call the close done.
     expect(nav.standard.done).toBe(false);
     expect(nav.standard.criteria.find((criterion) => criterion.key === 'cash')?.status).toBe('unchecked');

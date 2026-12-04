@@ -93,6 +93,25 @@ export interface PackActivity {
 
 export interface PackCommitmentRecord { id: string; name: string; investorId: string; amount: number }
 
+/**
+ * The administrator's own workings, kept on the NAV statement when the pack was read (nav-pack-reader.ts):
+ * the parts read, the fee calculation, the waterfall's carry and the subsequent events note.
+ */
+export interface PackReported {
+  statementId: string;
+  statementName: string;
+  /** The parts of the pack read at load, in the report or in the fund's other documents. Empty when none were recorded. */
+  parts: PackComponentKey[];
+  feeCalculated: number | null;
+  feeAdjustment: number | null;
+  feeAdjustmentLabel: string | null;
+  feeDayCount: string | null;
+  feeDays: number | null;
+  gpCarry: number | null;
+  subsequentCall: number | null;
+  subsequentDistribution: number | null;
+}
+
 export interface PackInput {
   baseCurrency: string;
   /** FUND_NAV_PACK_REQUIRED. Null when the fund lists none. */
@@ -106,6 +125,8 @@ export interface PackInput {
   marketRates: PackMarketRate[];
   activities: PackActivity[];
   commitments: PackCommitmentRecord[];
+  /** The administrator's workings from the pack, on the statement. Null when the pack was not read. */
+  reported?: PackReported | null;
   settings: {
     valuationCoveragePct: number | null;
     thirdPartyCoveragePct: number | null;
@@ -120,7 +141,7 @@ export interface PackInput {
 export function emptyPack(baseCurrency = 'USD'): PackInput {
   return {
     baseCurrency, required: null, notesIncluded: null, trialBalance: [], capitalAccounts: [], valuations: [], holdings: [],
-    fx: [], marketRates: [], activities: [], commitments: [],
+    fx: [], marketRates: [], activities: [], commitments: [], reported: null,
     settings: { valuationCoveragePct: null, thirdPartyCoveragePct: null, fxTolerancePct: null, fxHedgeTargetPct: null, totalCommitments: null, undrawnCommitments: null },
   };
 }
@@ -154,6 +175,8 @@ export interface PackContext {
   };
   checks: RecCheck[];
   items: RecItem[];
+  /** The reconciliation's materiality in dollars (rec-standard.ts): a difference below it is not worth an investor's attention. */
+  materiality: number;
 }
 
 /* ---------------------------------------------------------------- output */
@@ -280,9 +303,20 @@ const FIELD: Record<string, [name: string, dataType: string, domainCode: string]
   FUND_FX_HEDGE_TARGET_PCT: ['FX Hedge Target', 'PERCENTAGE', 'FUND'],
   FUND_NAV_PACK_REQUIRED: ['NAV Pack Components Required', 'REFERENCE_LIST', 'FUND'],
   STATEMENT_NOTES_INCLUDED: ['Notes Included', 'BOOLEAN', 'NAV_STATEMENT'],
+  // What the pack reading keeps on the NAV statement (20261206200000_nav_pack_reading.sql).
+  STATEMENT_PACK_PARTS: ['Pack Parts Read', 'STRING', 'NAV_STATEMENT'],
+  STATEMENT_FEE_CALCULATED: ['Management Fee Worked Out', 'CURRENCY', 'NAV_STATEMENT'],
+  STATEMENT_FEE_ADJUSTMENT: ['Management Fee Adjustment', 'CURRENCY', 'NAV_STATEMENT'],
+  STATEMENT_FEE_ADJUSTMENT_LABEL: ['Management Fee Adjustment Wording', 'STRING', 'NAV_STATEMENT'],
+  STATEMENT_FEE_DAY_COUNT: ['Management Fee Day Count', 'STRING', 'NAV_STATEMENT'],
+  STATEMENT_FEE_DAYS: ['Management Fee Days', 'NUMBER', 'NAV_STATEMENT'],
+  STATEMENT_GP_CARRY: ['GP Carried Interest on the Waterfall', 'CURRENCY', 'NAV_STATEMENT'],
+  STATEMENT_SUBSEQUENT_CALL: ['Capital Call After the Period', 'CURRENCY', 'NAV_STATEMENT'],
+  STATEMENT_SUBSEQUENT_DISTRIBUTION: ['Distribution After the Period', 'CURRENCY', 'NAV_STATEMENT'],
 };
 
-function bind(entityId: string | null | undefined, entityName: string, code: string, asOf?: string): RecBind | null {
+/** A value of a pack record (a capital account, a valuation, a statement field), by its attribute code. */
+export function bind(entityId: string | null | undefined, entityName: string, code: string, asOf?: string): RecBind | null {
   const spec = FIELD[code];
   if (!entityId || !spec) return null;
   return { entityId, entityName: entityName || spec[0], domainCode: spec[2], code, name: spec[0], dataType: spec[1], ...(asOf ? { asOfDate: asOf } : {}) };
@@ -406,6 +440,8 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     owners.set(id, component);
   };
   const expected = expectedComponents(context, pack);
+  const reportedPack = pack.reported ?? null;
+  const reportedBind = (code: string) => (reportedPack ? binds(bind(reportedPack.statementId, reportedPack.statementName, code, periodEnd)) : []);
 
   /* 1. NAV bridge -------------------------------------------------------- */
   const opening = A('chBegin') ?? context.prior('netAssets');
@@ -536,6 +572,15 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
       if (!present(base)) return null;
       fee += base * (rate / 100) * segment.share;
     }
+    // The pack's own working, when it shows one: its day count over its days, and its adjustment shared by commitment.
+    // Whether that working is right is the fund-level fee item's question; this check asks only whether each investor got its share.
+    const yearDays = /^ACT\/360/i.test(reportedPack?.feeDayCount ?? '') ? 360 : /^ACT\/365/i.test(reportedPack?.feeDayCount ?? '') ? 365 : null;
+    const periodShare = segments.reduce((total, segment) => total + segment.share, 0);
+    if (yearDays && present(reportedPack?.feeDays) && periodShare > 0) fee *= (reportedPack!.feeDays! / yearDays) / periodShare;
+    if (present(reportedPack?.feeAdjustment) && present(account.commitment) && totalCommitment) {
+      const feePayingCommitment = sum(accounts.filter((other) => !other.isGp || present(other.feeRatePct)).map((other) => other.commitment));
+      if (feePayingCommitment) fee += reportedPack!.feeAdjustment! * (account.commitment / feePayingCommitment);
+    }
     return fee;
   };
   if (accounts.length) {
@@ -635,6 +680,11 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     if (present(gpCarryOnFile)) {
       add('CARRIED_INTEREST', 'gpCarry', 'GP carry in its capital account vs carry recalculated on the waterfall', 'Capital accounts, waterfall',
         gpCarryOnFile, waterfall.carry, binds(...gpAccounts.map((account) => bind(account.id, account.name, 'CAPACCT_CARRY_BALANCE', periodEnd))), context.perf.sources);
+    }
+    // The administrator's own waterfall: the carry it concludes for the GP, against ours on the fund's terms.
+    if (present(reportedPack?.gpCarry)) {
+      add('CARRIED_INTEREST', 'adminWaterfall', 'Carry on the administrator\'s waterfall vs carry recalculated on the fund\'s terms', 'Waterfall',
+        reportedPack!.gpCarry, waterfall.carry, reportedBind('STATEMENT_GP_CARRY'), context.perf.sources, context.materiality);
     }
     const gpCarryMoved = gpAccounts.some((account) => present(account.carry) && account.carry !== 0);
     if (gpCarryMoved) {
@@ -866,6 +916,30 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     }
   }
 
+  /* 11. Subsequent events --------------------------------------------------- */
+  // A note that reports, after the period, the same call and distribution the period itself had is most often the
+  // prior note or the period's own events carried into it. A person checks it before the statements go to investors.
+  if (reportedPack && (present(reportedPack.subsequentCall) || present(reportedPack.subsequentDistribution))) {
+    const same = (after: number | null, within: number | null) => present(after) && present(within) && after !== 0 && Math.abs(Math.abs(after) - Math.abs(within)) < TIE;
+    const periodDistributions = present(distributions) ? Math.abs(distributions) : null;
+    const repeatsCall = same(reportedPack.subsequentCall, contributions);
+    const repeatsDistribution = same(reportedPack.subsequentDistribution, periodDistributions);
+    const repeated = [repeatsCall ? `${money(reportedPack.subsequentCall!)} call` : '', repeatsDistribution ? `${money(reportedPack.subsequentDistribution!)} distribution` : ''].filter(Boolean);
+    checks.push({
+      id: 'subsequentEvents', group: 'pack', component: 'FINANCIAL_STATEMENTS',
+      label: repeated.length
+        ? `Subsequent events note repeats the period's own ${repeated.join(' and ')}`
+        : 'Subsequent events note reports events of its own, not the period\'s',
+      compared: 'Notes, changes in capital',
+      a: reportedPack.subsequentCall ?? reportedPack.subsequentDistribution, b: repeatsCall || !present(reportedPack.subsequentDistribution) ? contributions : periodDistributions,
+      difference: null, result: repeated.length ? 'Break' : 'Ties',
+      note: repeated.length ? 'The note after the period names the same amounts as the period itself: it may be last quarter\'s note, or this quarter\'s events in the wrong place. Ask the administrator to confirm what happened after the period end.' : undefined,
+      aSources: binds(reportedBind('STATEMENT_SUBSEQUENT_CALL'), reportedBind('STATEMENT_SUBSEQUENT_DISTRIBUTION')),
+      bSources: binds(S('chContrib'), S('chDist')),
+    });
+    owners.set('subsequentEvents', 'FINANCIAL_STATEMENTS');
+  }
+
   /* the parts, one by one ------------------------------------------------- */
   const reconciliationChecks: Record<PackComponentKey, string[]> = {
     NAV_BRIDGE: ['opening', 'rollNav', 'changesFoot'],
@@ -905,10 +979,10 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
       ? { on: true, detail: `${plural(capitalAccounts.investors, 'investor')}, closing capital ${money(capitalAccounts.totals.closing)}` }
       : { on: false, detail: `No capital accounts dated ${periodEnd}` },
     MANAGEMENT_FEE: present(context.fee.admin)
-      ? { on: true, detail: `${money(context.fee.admin)} in the statements${fees.perInvestor ? `, ${plural(fees.perInvestor, 'investor')} recalculated` : ''}${stepDown ? ', with a step-down in the period' : ''}` }
+      ? { on: true, detail: `${money(context.fee.admin)} in the statements${present(reportedPack?.feeCalculated) ? `, ${money(reportedPack!.feeCalculated!)} on the administrator's calculation${reportedPack!.feeDayCount ? ` (${reportedPack!.feeDayCount}${present(reportedPack!.feeDays) ? `, ${reportedPack!.feeDays} days` : ''})` : ''}${present(reportedPack!.feeAdjustment) && reportedPack!.feeAdjustment ? ` plus ${money(reportedPack!.feeAdjustment!)} ${reportedPack!.feeAdjustmentLabel ? `"${reportedPack!.feeAdjustmentLabel}"` : 'adjustment'}` : ''}` : ''}${fees.perInvestor ? `, ${plural(fees.perInvestor, 'investor')} recalculated` : ''}${stepDown ? ', with a step-down in the period' : ''}` }
       : { on: false, detail: 'No management fee in the statements' },
     CARRIED_INTEREST: waterfall
-      ? { on: true, detail: `${money(waterfall.carry)} on the waterfall${present(waterfall.gpCarryOnFile) ? `, ${money(waterfall.gpCarryOnFile)} in the GP's account` : ''}` }
+      ? { on: true, detail: `${money(waterfall.carry)} recalculated on the fund's terms${present(reportedPack?.gpCarry) ? `, ${money(reportedPack!.gpCarry!)} on the administrator's waterfall` : ''}${present(waterfall.gpCarryOnFile) ? `, ${money(waterfall.gpCarryOnFile)} in the GP's account` : ''}` }
       : { on: false, detail: 'Carry terms or the figures the waterfall needs are not on file' },
     VALUATION: valuation && pack.valuations.length
       ? { on: true, detail: `${round2(valuation.coveragePct ?? 0)}% of ${money(valuation.total)} supported${valuation.unsupported.length ? `, ${plural(valuation.unsupported.length, 'position')} without support` : ''}` }
@@ -917,7 +991,7 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
       ? { on: true, detail: `${money(capitalActivity.calledInPeriod)} called, ${money(capitalActivity.distributionsInPeriod)} distributed in the period` }
       : { on: false, detail: 'No capital call or distribution notices on file' },
     COMMITMENTS: commitments
-      ? { on: true, detail: `${money(commitments.committed)} committed, ${money(commitments.unfunded)} unfunded` }
+      ? { on: true, detail: `${money(commitments.committed)} committed, ${unfundedText(commitments, lpAccounts, pack)}` }
       : { on: false, detail: 'No investor commitments on file' },
     FX: fxReview && pack.fx.length
       ? { on: true, detail: `${plural(pack.fx.length, 'currency')} translated into ${pack.baseCurrency}` }
@@ -949,6 +1023,13 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
   });
 
   return { components, checks, bridge, trialBalance, capitalAccounts, fees, waterfall, valuation, capitalActivity, commitments, fx: fxReview };
+}
+
+/** The unfunded figure a commitments part shows: the investors', the fund's own, or a plain "not on file". Never a zero nobody reported. */
+function unfundedText(commitments: NonNullable<PackReview['commitments']>, lpAccounts: PackCapitalAccount[], pack: PackInput): string {
+  if (anyPresent(lpAccounts.map((account) => account.unfunded))) return `${money(commitments.unfunded)} unfunded`;
+  if (present(pack.settings.undrawnCommitments)) return `${money(pack.settings.undrawnCommitments)} undrawn on the fund`;
+  return 'unfunded not on file';
 }
 
 /* ---------------------------------------------------------------- dates */

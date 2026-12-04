@@ -1,19 +1,12 @@
 import type { RecBind, RecReview } from '@tapestrai/graphql/src/lib/fund-rec';
 import type { FundRecBoard } from '@tapestrai/graphql/src/lib/fund-rec-store';
+import type { FundRecRead } from '@tapestrai/graphql/src/lib/fund-rec-tabs';
 import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION, graphqlMutation } from '@/lib/graphql';
 import type { Figures } from '@/lib/certification';
 import type { CashRec } from '@/lib/cash-rec';
 
 export type { RecBind, RecReview, FundRecBoard };
-export type FundRec = RecReview & {
-  periods: string[];
-  priorOpen: boolean;
-  fundCode: string;
-  /** Reconciliation notes kept on the close, and where the reconciliation stood when they were saved. */
-  closeNotes?: { notes: string; outcome: string } | null;
-  /** The prior period's certification this close compares against: the one in force at this read's knowledge. */
-  priorCertification?: { id: string; version: number; periodEnd: string | null; knowledgeAt: string; certifiedAt: string } | null;
-};
+export type FundRec = FundRecRead;
 
 export const FUND_REC_BOARD_QUERY = `
   query FundRecBoard($asOfDate: Date) {
@@ -21,15 +14,8 @@ export const FUND_REC_BOARD_QUERY = `
   }
 `;
 
-export const FUND_REC_QUERY = `
-  query FundRec($fundId: ID!, $periodEnd: Date, $asOfDate: Date, $knowledgeDate: DateTime, $driftThresholdPct: Float) {
-    fundRec(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, driftThresholdPct: $driftThresholdPct)
-    cashRec(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate)
-  }
-`;
 
-/** The certification process a NAV close is certified under (golden_master.certification_processes). */
-export const CLOSE_PROCESS = 'FUND_CLOSE';
+export { CLOSE_PROCESS, FUND_REC_QUERY } from '@tapestrai/graphql/src/lib/fund-rec-tabs';
 
 /**
  * The key figures of a close, as certified and as read again later. Status
@@ -171,38 +157,52 @@ export async function ensureClose({ rec, asOfDate }: WriteContext): Promise<stri
   });
 }
 
+/** What a decision is kept on: a review item, or a break (key check:<check id>). */
+export interface DecisionSubject {
+  key: string;
+  title: string;
+  /** NAV effect for an item; the difference for a break, which an explanation holds to. */
+  effect: number | null;
+  dispositionId: string | null;
+}
+
+export const itemSubject = (item: RecReview['items'][number]): DecisionSubject => ({ key: item.id, title: item.title, effect: item.effect, dispositionId: item.dispositionId });
+
+const RECORD_REC_DECISION_MUTATION = `
+  mutation RecordRecDecision($fundId: ID!, $periodEnd: Date!, $itemId: String!, $decision: String!, $note: String, $asOfDate: Date) {
+    recordRecDecision(fundId: $fundId, periodEnd: $periodEnd, itemId: $itemId, decision: $decision, note: $note, asOfDate: $asOfDate)
+  }
+`;
+
+/**
+ * Records a decision on a review item (accept, adjust, query) or an explanation on a break, through the same action
+ * the assistant's record_rec_decision takes (packages/graphql/src/lib/rec-actions.ts). An empty decision clears the
+ * one on file. A suggestion kept on the same record stays as it was.
+ */
+export async function recordSubjectDecision(
+  ctx: WriteContext,
+  subject: DecisionSubject,
+  decision: 'ACCEPT' | 'ADJUST' | 'QUERY' | 'EXPLAIN' | '',
+  note: string,
+): Promise<void> {
+  const result = await graphqlMutation<{ recordRecDecision: unknown }, Record<string, unknown>>(RECORD_REC_DECISION_MUTATION, {
+    fundId: ctx.rec.fundId,
+    periodEnd: ctx.rec.periodEnd,
+    itemId: subject.key,
+    decision,
+    note,
+    asOfDate: ctx.asOfDate,
+  });
+  if (result.error) throw new Error(result.error.message || 'The decision could not be recorded.');
+}
+
 export async function recordDecision(
   ctx: WriteContext,
   item: RecReview['items'][number],
   decision: 'ACCEPT' | 'ADJUST' | 'QUERY' | '',
   note: string,
 ): Promise<void> {
-  const closeId = await ensureClose(ctx);
-  const attributes = {
-    DISPOSITION_DECISION: decision,
-    DISPOSITION_NOTE: note,
-    DISPOSITION_EFFECT: String(item.effect),
-  };
-  if (item.dispositionId) {
-    await update(item.dispositionId, attributes, ctx.asOfDate);
-    return;
-  }
-  await create({
-    entityCode: `${ctx.rec.fundCode}-REC-${ctx.rec.periodEnd.replace(/-/g, '')}-${slug(item.id)}`,
-    entityName: item.title,
-    domainCode: 'REC_DISPOSITION',
-    templateCode: 'REC_DISPOSITION_STANDARD',
-    description: `Decision on ${item.title}, ${ctx.rec.periodLabel} close.`,
-    attributes: { DISPOSITION_ITEM: item.id, ...attributes },
-    childRelationships: [{
-      parentEntityId: closeId,
-      childEntityId: closeId,
-      relationshipType: 'Decision on close',
-      relationshipCode: 'DISPOSITION_CLOSE',
-      isPrimary: true,
-      validFrom: ctx.asOfDate,
-    }],
-  });
+  await recordSubjectDecision(ctx, itemSubject(item), decision, note);
 }
 
 export async function setSignoff(ctx: WriteContext, value: string): Promise<void> {

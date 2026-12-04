@@ -4,7 +4,7 @@ import { loadAttributeSequences, pickPersistedWinner, sequenceLabel, sequencePos
 import { fetchEntitySearchHits } from '../lib/entity-search';
 import { applyOnReadAttributes, loadOnReadValues, mergeOnReadLineage } from '../lib/on-read-values';
 import { calendarDay, knowledgeInstant, needsTemporalRead, overlayTemporalAttributes } from '../lib/temporal-attributes';
-import { tagHitsByViewScope, viewScopeRows } from '../lib/view-scope';
+import { narrowedEntityMaster, tagHitsByViewScope, viewScopeFilter } from '../lib/view-scope';
 import { entityListColumns, entityListSelection, entitySelection } from '../lib/entity-list-selection';
 import { templateSide } from '../lib/template-inheritance';
 import { dirtyAttributeCodes } from './calculation';
@@ -362,18 +362,19 @@ export const entityResolvers = {
         // The caller's view scope narrows a list of one entity type. Not a record
         // looked up by code, nor the records linked to one: a record's own page
         // shows all of its children (lib/view-scope.ts).
-        const scopeRows = filter?.domainCode && !filter.entityCode && !filter.hasParent && !filter.hasChild && !filter.ignoreViewScope
-          ? await viewScopeRows(context, filter.domainCode)
+        const scope = filter?.domainCode && !filter.entityCode && !filter.hasParent && !filter.hasChild && !filter.ignoreViewScope
+          ? await viewScopeFilter(context, filter.domainCode)
           : null;
         const source = (columns: string, options?: { count: 'exact'; head?: boolean }) => {
-          if (!scopeRows) return context.supabase.from('entity_master').select(columns, options);
+          if (!scope) return context.supabase.from('entity_master').select(columns, options);
           // The same rows as entity_master, kept to the scope's records; filtered and paged as it is.
-          const narrowed = context.supabase.rpc('entity_master_matching', {
-            p_domain_code: filter.domainCode,
-            p_conditions: scopeRows,
-            p_as_of_date: calendarDay(asOfDate),
-            p_knowledge_date: knowledgeInstant(knowledgeDate),
-          }, options ? { count: options.count } : undefined).select(columns);
+          const narrowed = narrowedEntityMaster(
+            context.supabase,
+            filter.domainCode,
+            scope,
+            { asOfDate: calendarDay(asOfDate), knowledgeDate: knowledgeInstant(knowledgeDate) },
+            options ? { count: options.count } : undefined,
+          ).select(columns);
           // A count alone reads one row, not none: a head request would send the conditions in the URL.
           return options?.head ? narrowed.limit(1) : narrowed;
         };
@@ -618,10 +619,9 @@ export const entityResolvers = {
       const scoped = new Map<string, number>();
       await Promise.all((domains || []).map(async (domain: { domain_code: string }) => {
         if (!counts.get(domain.domain_code)) return;
-        const rows = await viewScopeRows(context, domain.domain_code);
-        if (!rows) return;
-        const { count, error } = await context.supabase
-          .rpc('entity_master_matching', { p_domain_code: domain.domain_code, p_conditions: rows }, { count: 'exact' })
+        const scope = await viewScopeFilter(context, domain.domain_code);
+        if (!scope) return;
+        const { count, error } = await narrowedEntityMaster(context.supabase, domain.domain_code, scope, {}, { count: 'exact' })
           .select('entity_id')
           .eq('is_active', true)
           .limit(1);
@@ -865,7 +865,9 @@ export const entityResolvers = {
         
         if (entityError) throw entityError;
         
-        // Insert attributes into golden_master
+        // Insert attributes into golden_master, valid from the day the caller names (a contract's
+        // effective day) or today, so a record added after midnight UTC still shows on today's screen.
+        const valuesFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(input.asOfDate || '')) ? String(input.asOfDate) : new Date().toISOString().split('T')[0];
         if (input.attributes) {
           for (const [attrCode, value] of Object.entries(input.attributes)) {
             const { data: attr } = ok(await context.supabase
@@ -889,7 +891,7 @@ export const entityResolvers = {
                 source_id: source?.id,
                 golden_value: typeof value === 'string' ? value : null,
                 golden_value_numeric: typeof value === 'number' ? value : null,
-                valid_from: new Date().toISOString().split('T')[0],
+                valid_from: valuesFrom,
                 precedence_rank: attr.default_precedence_rank,
                 created_by: userId,
               });

@@ -517,6 +517,23 @@ export async function links(
   return rows.filter((row) => inForce(row, asOf, knowledge));
 }
 
+/** Every version of a link as known now or before, without the date filter: for a reader that asks whether it held at any time in a window. */
+export async function linkHistory(
+  supabase: SupabaseClient,
+  code: string,
+  column: 'parent_entity_id' | 'child_entity_id',
+  ids: string[],
+): Promise<Rel[]> {
+  if (!ids.length) return [];
+  return readInBatches<Rel>(ids, (batch, from, to) => supabase
+    .from('entity_relationships')
+    .select('parent_entity_id, child_entity_id, valid_from, valid_to, system_from, system_to')
+    .eq('relationship_code', code)
+    .in(column, batch)
+    .order('id')
+    .range(from, to));
+}
+
 interface ExposureRule {
   id: string;
   code: string;

@@ -16,44 +16,14 @@
  */
 
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import {
+  CERTIFICATION_FIELDS as FIELDS, CERTIFICATION_HISTORY_QUERY, versionsFor,
+  type Certification, type CertificationDependency, type CertificationView, type Figures, type FigureValue,
+} from '@tapestrai/graphql/src/lib/certification-core';
 
-export type FigureValue = number | string | boolean | null;
-/** The key figures a person saw when certifying, by key. */
-export type Figures = Record<string, { label: string; value: FigureValue }>;
+export * from '@tapestrai/graphql/src/lib/certification-core';
 
-/** A certification another one was read against, as it stands now. */
-export interface CertificationDependency {
-  id: string;
-  processCode: string;
-  periodEnd: string | null;
-  version: number;
-  certifiedAt: string;
-  revokedAt: string | null;
-  revokedBy: string | null;
-  revokeReason: string | null;
-}
-
-export interface Certification {
-  id: string;
-  processCode: string;
-  subjectEntityId: string;
-  periodEnd: string | null;
-  asOfDate: string;
-  knowledgeAt: string;
-  figures: Figures;
-  fingerprint: string;
-  note: string | null;
-  certifiedBy: string | null;
-  certifiedAt: string;
-  /** 1 for the first certification of a record and period, then one more for each re-certification. */
-  version: number;
-  supersedesId: string | null;
-  dependsOn: string[];
-  dependencies?: CertificationDependency[];
-  revokedAt: string | null;
-  revokedBy: string | null;
-  revokeReason: string | null;
-}
+const day = (value: string | null | undefined) => String(value ?? '').slice(0, 10);
 
 /** What a surface certifies: the process, the record it is certified on, and the period when the process has one. */
 export interface CertificationSubject {
@@ -72,17 +42,6 @@ export interface SurfaceDates {
   asOfKeptBy?: string | null;
 }
 
-/** Whether the surface shows what was certified, or what is known now. */
-export type CertificationView = 'certified' | 'current';
-
-const DEPENDENCY_FIELDS = 'id processCode periodEnd version certifiedAt revokedAt revokedBy revokeReason';
-const FIELDS = `id processCode subjectEntityId periodEnd asOfDate knowledgeAt figures fingerprint note certifiedBy certifiedAt version supersedesId dependsOn dependencies { ${DEPENDENCY_FIELDS} } revokedAt revokedBy revokeReason`;
-
-export const CERTIFICATION_HISTORY_QUERY = `
-  query CertificationHistory($subjectEntityId: ID!, $processCode: String) {
-    certificationHistory(subjectEntityId: $subjectEntityId, processCode: $processCode) { ${FIELDS} }
-  }
-`;
 
 const CERTIFY_MUTATION = `
   mutation Certify($input: CertifyInput!) {
@@ -96,8 +55,6 @@ const REVOKE_MUTATION = `
   }
 `;
 
-const day = (value: string | null | undefined) => String(value ?? '').slice(0, 10);
-
 /** Every version of a subject's certification for one period, newest first. */
 export async function loadCertificationVersions(subject: CertificationSubject): Promise<Certification[]> {
   if (!subject.subjectEntityId) return [];
@@ -108,21 +65,6 @@ export async function loadCertificationVersions(subject: CertificationSubject): 
   );
   if (result.error) throw new Error(result.error.message || 'Could not read the certification');
   return versionsFor(result.data?.certificationHistory || [], subject.periodEnd);
-}
-
-/** The versions for one period (or the record, when the process has no period), newest first. */
-export function versionsFor(history: Certification[], periodEnd: string | null | undefined): Certification[] {
-  const wanted = day(periodEnd);
-  return history
-    .filter((item) => day(item.periodEnd) === wanted)
-    .sort((left, right) => right.version - left.version || right.certifiedAt.localeCompare(left.certifiedAt));
-}
-
-/** The certification in force, and the reopened one a re-certification would replace. */
-export function standing(versions: Certification[]): { active: Certification | null; reopened: Certification | null } {
-  const latest = versions[0] ?? null;
-  if (!latest) return { active: null, reopened: null };
-  return latest.revokedAt ? { active: null, reopened: latest } : { active: latest, reopened: null };
 }
 
 export async function certifySubject(
@@ -195,11 +137,6 @@ export function surfaceDates(
     return { asOfDate: reopened.asOfDate, knowledgeDate: userDates.knowledgeDate, pinnedBy: null, asOfKeptBy: reopenLabel(reopened) };
   }
   return { asOfDate: userDates.asOfDate, knowledgeDate: userDates.knowledgeDate, pinnedBy: null, asOfKeptBy: null };
-}
-
-/** The certifications this one was read against that have been reopened since: it was certified against a replaced version. */
-export function replacedDependencies(certification: Certification | null | undefined): CertificationDependency[] {
-  return (certification?.dependencies || []).filter((item) => Boolean(item.revokedAt));
 }
 
 export interface FigureChange {

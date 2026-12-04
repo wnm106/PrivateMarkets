@@ -7,7 +7,7 @@
  * reads the same on both.
  */
 
-import type { RecItem, RecReview } from './fund-rec';
+import { openBreak, type RecItem, type RecReview } from './fund-rec';
 
 export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'cash' | 'signoff';
 
@@ -96,7 +96,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 
 export function recStages(review: RecReview, cash?: StageCash | null): RecStage[] {
   const hasPack = Boolean(review.statementId);
-  const checkBreaks = (stage: StageKey) => review.checks.filter((check) => check.result === 'Break' && stageOfCheck(check.id) === stage).length;
+  const checkBreaks = (stage: StageKey) => review.checks.filter((check) => openBreak(check) && stageOfCheck(check.id) === stage).length;
   const unsettled = (tabs: Array<RecItem['tab']>) => review.items.filter((item) => tabs.includes(item.tab) && item.decision !== 'ACCEPT' && item.decision !== 'ADJUST');
   const queried = (tabs: Array<RecItem['tab']>) => unsettled(tabs).filter((item) => item.decision === 'QUERY').length;
 

@@ -505,7 +505,36 @@ export function applyVerifiedCapacity(
   return markBinding(lines);
 }
 
-/** Largest par in `[0, closedForm]` for which `feasible` is true. `closedForm` itself is returned when it already passes. */
+/**
+ * How finely a capacity is searched: a hundredth of a percent of the closed form.
+ * Each try scores every rule, so a finer answer costs seconds per step.
+ */
+export function feasibleStep(closedForm: number): number {
+  return Math.max(1, closedForm * 1e-4);
+}
+
+/** Largest par in `[lo, hi]` for which `feasible` is true, `lo` taken as feasible; stops once the gap is within `tolerance`. */
+export async function bisectFeasiblePar(
+  lo: number,
+  hi: number,
+  feasible: (par: number) => Promise<boolean>,
+  iterations = 20,
+  tolerance = 0,
+): Promise<number> {
+  for (let i = 0; i < iterations && hi - lo > tolerance; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (await feasible(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Largest par in `[0, closedForm]` for which `feasible` is true, to within
+ * `feasibleStep`. `closedForm` itself is returned when it already passes. A
+ * closed form that lands on a limit can fail it by rounding, so one step below
+ * it is tried next; only when that fails too does the search halve its way down.
+ */
 export async function searchFeasiblePar(
   closedForm: number,
   feasible: (par: number) => Promise<boolean>,
@@ -513,14 +542,11 @@ export async function searchFeasiblePar(
 ): Promise<number> {
   if (closedForm <= 0) return 0;
   if (await feasible(closedForm)) return closedForm;
-  let lo = 0;
-  let hi = closedForm;
-  for (let i = 0; i < iterations; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (await feasible(mid)) lo = mid;
-    else hi = mid;
-  }
-  return lo;
+  const step = feasibleStep(closedForm);
+  const near = closedForm - step;
+  if (near <= 0) return 0;
+  if (await feasible(near)) return near;
+  return bisectFeasiblePar(0, near, feasible, iterations, step);
 }
 
 /** Rule groups that fail at `scenario` and did not fail on the baseline. */

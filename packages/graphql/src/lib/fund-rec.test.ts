@@ -11,10 +11,11 @@ import {
   sumCashflows,
   targetDate,
   type RecInput,
+  type RecItem,
   type RecLine,
   type RecPosition,
 } from './fund-rec';
-import { summarizeBreaks } from './nav-breaks';
+import { NOTES_LIMIT_BYTES, summarizeBreaks } from './nav-breaks';
 import { currentStage, recStages, stageOfTab } from './rec-stages';
 import { emptyPack, type PackCapitalAccount } from './nav-pack';
 
@@ -265,6 +266,36 @@ describe('review items', () => {
     expect(driftIds.some((label) => /Net realized gain/.test(label))).toBe(false);
     expect(driftIds.some((label) => /Asset-based/.test(label))).toBe(false);
     expect(driftIds.some((label) => /Credit facility/.test(label))).toBe(false);
+  });
+
+  it('clears an explained break from certification until its difference moves', () => {
+    const base = buildReview(input());
+    const decisions = Object.fromEntries(base.items.map((item) => [item.id, { id: null, decision: 'ACCEPT' as const, note: '' }]));
+    const off = buildReview(input({ evidence: { bank: 21.0 * M, lender: null }, dispositions: decisions }));
+    const bank = off.checks.find((check) => check.id === 'bank')!;
+    const explain = (at: number) => ({ ...decisions, 'check:bank': { id: 'D9', decision: 'EXPLAIN' as const, note: 'Wire received on 1 October.', effect: at } });
+    const explained = buildReview(input({ evidence: { bank: 21.0 * M, lender: null }, dispositions: explain(bank.difference!) }));
+    expect(explained.checks.find((check) => check.id === 'bank')).toMatchObject({ result: 'Break', explained: { note: 'Wire received on 1 October.', lapsed: false, dispositionId: 'D9' } });
+    expect(explained.breaks).toBe(0);
+    expect(explained.certifyBlock).not.toMatch(/break/);
+    const summary = summarizeBreaks(explained);
+    expect(summary.counts).toMatchObject({ breaks: 0, explained: 1 });
+    expect(summary.entries.find((entry) => entry.id === 'bank')).toMatchObject({ kind: 'explained', blocking: false, decision: 'EXPLAIN', decisionId: 'check:bank' });
+    expect(summary.markdown).toMatch(/### Breaks explained\n- \*\*.*Wire received on 1 October\./);
+    // The bank balance moved after it was explained: the break is open again.
+    const moved = buildReview(input({ evidence: { bank: 21.0 * M, lender: null }, dispositions: explain(bank.difference! + 50_000) }));
+    expect(moved.checks.find((check) => check.id === 'bank')?.explained?.lapsed).toBe(true);
+    expect(moved.breaks).toBe(1);
+    expect(off.breaks).toBe(1);
+  });
+
+  it('keeps a suggestion beside an item without deciding it', () => {
+    const suggestion = { decision: 'QUERY' as const, note: 'Send the fee working.', why: 'The fee is $25,000 above the terms.', confidence: 'HIGH' as const, by: 'Reconciler agent, run 1', sources: [] };
+    const review = buildReview(input({ dispositions: { fee: { id: 'D2', decision: null, note: '', suggestion }, 'check:bank': { id: 'D3', decision: null, note: '', suggestion: { ...suggestion, decision: 'EXPLAIN' as const } } } }));
+    const fee = review.items.find((item) => item.id === 'fee')!;
+    expect(fee).toMatchObject({ decision: null, suggestion: { decision: 'QUERY', why: 'The fee is $25,000 above the terms.' }, dispositionId: 'D2' });
+    expect(review.queries).toBe(0);
+    expect(summarizeBreaks(review).entries.find((entry) => entry.id === 'fee')).toMatchObject({ suggestion: { decision: 'QUERY' }, decision: null });
   });
 
   it('signs the NAV effect so a decision moves the proposed NAV the right way', () => {
@@ -678,10 +709,45 @@ describe('the break summary', () => {
     expect(summary.entries.some((entry) => entry.kind === 'gap' && entry.title === 'Bank cash statement')).toBe(false);
     expect(summary.entries.find((entry) => entry.id === 'gap:roll')).toMatchObject({ kind: 'gap', owner: 'Portfolio accountant' });
     expect(summary.markdown).toMatch(/199 of 200 of the report's own subtotals/);
-    expect(summary.headline).toMatch(/^Example Private Credit BDC, Q2 2026: 1 break and \d+ open review items?\./);
+    expect(summary.headline).toMatch(/^Example Private Credit BDC, Q2 2026: 1 break and \d+ open review items?, \d+ at or above materiality of \$/);
+    expect(summary.verdict).toMatch(/^Not ready to certify: 1 break/);
+    expect(summary.markdown).toMatch(/^## .*\n\n\*\*Not ready to certify/);
     expect(summary.markdown).toMatch(/### Breaks\n1\. \*\*First Lien Debt, Software: fair value adds up\.\*\* \$7\.78M against \$7\.78M, difference −\$0\.004M\./);
     expect(summary.markdown).toMatch(/compared with 2025-12-31 \(6 months\)/);
     expect(summary.tied).toContain('Asset lines add up to total assets');
+  });
+
+  it('orders items by what they do to NAV, splits them at materiality, and bridges reported NAV to proposed', () => {
+    const review = buildReview(bdcInput());
+    const nav = review.navReported!;
+    const threshold = Math.max(5000, Math.abs(nav) * 5 / 10000);
+    const item = (id: string, effect: number): RecItem => ({
+      id, tab: 'fees', title: `Item ${id}`, admin: 0, ours: 0, effect, why: 'Why.', unit: 'USD', drift: false, next: `Do ${id}. (Fund controller)`,
+      decision: null, suggestion: null, note: '', dispositionId: null, adminSources: [], oursSources: [], effectSources: [], decisionSources: [], noteSources: [],
+    });
+    const summary = summarizeBreaks({ ...review, items: [item('small', threshold / 10), item('big', -threshold * 3), item('mid', threshold * 1.5)] });
+    const items = summary.entries.filter((entry) => entry.kind === 'item');
+    expect(items.map((entry) => entry.id)).toEqual(['big', 'mid', 'small']);
+    expect(items.map((entry) => entry.material)).toEqual([true, true, false]);
+    expect(items[0]).toMatchObject({ action: 'Do big.', owner: 'Fund controller', standing: 'Above materiality' });
+    expect(summary.counts.material).toBe(2);
+    expect(summary.bridge.steps.map((step) => step.id)).toEqual(['big', 'mid']);
+    expect(summary.bridge.proposed).toBeCloseTo(nav - threshold * 1.5, 2);
+    expect(summary.markdown).toMatch(/### Material items, largest first\n1\. \*\*Item big\./);
+    expect(summary.markdown).toMatch(/### Below materiality \(1\)\n- \*\*Item small\.\*\*/);
+    expect(summary.markdown).toMatch(/\| Reported NAV \|/);
+  });
+
+  it('keeps the notes under the size the close stores', () => {
+    const review = buildReview(bdcInput());
+    const many: RecItem[] = Array.from({ length: 60 }, (_, index) => ({
+      id: `i${index}`, tab: 'val', title: `A long review item title number ${index}`, admin: 1, ours: 2, effect: 10_000_000 + index,
+      why: 'A cause that runs on for a while so the notes grow long enough to need cutting. '.repeat(3), unit: 'USD', drift: false,
+      decision: null, suggestion: null, note: '', dispositionId: null, adminSources: [], oursSources: [], effectSources: [], decisionSources: [], noteSources: [],
+    }));
+    const summary = summarizeBreaks({ ...review, items: many });
+    expect(new TextEncoder().encode(summary.markdown).length).toBeLessThanOrEqual(NOTES_LIMIT_BYTES);
+    expect(summary.markdown).toMatch(/^## /);
   });
 
   it('says a fund ties when nothing breaks and nothing is open', () => {
@@ -711,6 +777,19 @@ describe('the NAV pack in the reconciliation', () => {
     expect(summary.entries.find((entry) => entry.id === 'pcapNav')).toMatchObject({ kind: 'break', owner: 'Investor services', blocking: true });
     expect(summary.pack.find((part) => part.key === 'CAPITAL_ACCOUNTS')).toMatchObject({ status: 'Breaks' });
     expect(summary.markdown).toMatch(/### The NAV pack/);
+  });
+
+  it('keeps a write-up on a pack check that breaks, and clears it when explained, as any other break', () => {
+    const pack = { ...emptyPack(), capitalAccounts: [capital('A', 100 * M), capital('B', 50 * M)] };
+    const base = buildReview(input({ pack }));
+    const difference = base.checks.find((item) => item.id === 'pcapNav')!.difference!;
+    const suggestion = { decision: 'QUERY' as const, note: 'Send the capital account roll.', why: 'The accounts add to $150M.', confidence: 'MEDIUM' as const, by: 'Reconciler', sources: [] };
+    const suggested = buildReview(input({ pack, dispositions: { 'check:pcapNav': { id: 'D5', decision: null, note: '', suggestion } } }));
+    expect(suggested.checks.find((item) => item.id === 'pcapNav')).toMatchObject({ dispositionId: 'D5', suggestion: { decision: 'QUERY' } });
+    expect(summarizeBreaks(suggested).entries.find((entry) => entry.id === 'pcapNav')).toMatchObject({ kind: 'break', suggestion: { decision: 'QUERY' } });
+    const explained = buildReview(input({ pack, dispositions: { 'check:pcapNav': { id: 'D5', decision: 'EXPLAIN', note: 'Accounts are as of the prior month.', effect: difference } } }));
+    expect(explained.checks.find((item) => item.id === 'pcapNav')?.explained).toMatchObject({ lapsed: false });
+    expect(explained.breaks).toBe(base.breaks - 1);
   });
 
   it('lists the parts the fund\'s terms call for that are not on file, and blocks only the ones it requires', () => {

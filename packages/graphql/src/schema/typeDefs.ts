@@ -2087,6 +2087,8 @@ input CreateEntityInput {
   description: String
   clientId: ID
   attributes: JSONObject!
+  """Day the attribute values hold from. Defaults to today; use the record's effective day, or the date on screen, so the values are visible there."""
+  asOfDate: Date
   parentRelationships: [EntityRelationshipInput!]
   childRelationships: [EntityRelationshipInput!]
 }
@@ -4664,6 +4666,24 @@ type Query {
   responsibilities(entityId: ID, domainCode: String, mine: Boolean, userId: ID): [Responsibility!]!
   """Who is responsible for one record right now, after the nearest assignment wins."""
   responsibleForEntity(entityId: ID!, activity: String): [ResponsiblePerson!]!
+  """Support requests the caller can see, newest activity first: their own, every one in their client with support.manage, or every client's for platform staff. Staff may narrow to one client."""
+  supportRequests(clientId: ID): [SupportRequestSummary!]!
+  """One support request with its conversation and files, or null when the caller cannot see it."""
+  supportRequest(id: ID!): SupportRequest
+  """How many open support requests have a message the caller has not read."""
+  supportUnreadCount: Int!
+  """Books set up in Accounting that the caller can see: basis, coverage, locked through and the last run. See docs/INVESTMENT_ACCOUNTING.md."""
+  accountingBooks: JSON!
+  """One book's ledger on one basis for a period (default: the month to date): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows."""
+  accountingBook(bookId: ID!, basis: String!, from: Date, to: Date): JSON
+  """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
+  accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date): JSON
+  """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis."""
+  accountingFacilities(asOf: Date): JSON!
+  """One facility across the books that hold it, for a period (default: the month to date): total accrual by holder and contract, its interest contracts, and assets and liabilities tied out against what is on file."""
+  accountingFacility(securityId: ID!, basis: String, from: Date, to: Date): JSON
+  """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
+  accountingSetup: JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
   agents(clientId: ID): [Agent!]!
   """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
@@ -5148,8 +5168,8 @@ type Mutation {
   # A role's default scope: scopeId, or everyRecord, or neither to remove it.
   setViewScopeRoleDefault(clientId: ID!, roleId: ID!, scopeId: ID, everyRecord: Boolean): ViewScopeMutationResult!
   # The caller's own pick: scopeId, or everyRecord, or neither to go back to their roles' defaults.
-  "Star a view scope (scopeId) or Every record (everyRecord) as the caller's favorite; neither unstars it. The answer is read with this request's pick."
-  setFavoriteViewScope(scopeId: ID, everyRecord: Boolean): MyViewScope!
+  "Star a view scope (scopeId), a system scope (systemScope: MY_FOLLOWS) or Every record (everyRecord) as the caller's favorite; none unstars it. The answer is read with this request's pick."
+  setFavoriteViewScope(scopeId: ID, systemScope: String, everyRecord: Boolean): MyViewScope!
   createNarrative(input: CreateNarrativeInput!): CreateNarrativeResult!
   updateNarrative(id: ID!, input: UpdateNarrativeInput!): UpdateNarrativeResult!
   deleteNarrative(id: ID!): DeleteNarrativeResult!
@@ -5164,6 +5184,8 @@ type Mutation {
   openReconciliationRun(input: OpenReconciliationRunInput!): ReconciliationRunResult!
   resolveReconciliationLine(input: ResolveReconciliationLineInput!): ReconciliationRunResult!
   decideReconciliationRun(input: DecideReconciliationRunInput!): ReconciliationRunResult!
+  """Record a decision on one review item or break of a fund close: ACCEPT, ADJUST or QUERY on an item, EXPLAIN with a note on check:<check id>, or an empty decision to clear the one on file. The same action as the assistant's record_rec_decision."""
+  recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
 
   # Job schedules and runs
   saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!
@@ -5244,6 +5266,24 @@ type Mutation {
   """Names a person or a role as responsible for a record or a domain. Needs responsibility.manage."""
   saveResponsibility(input: SaveResponsibilityInput!): SaveResponsibilityResult!
   deleteResponsibility(id: ID!): MutationResult!
+  """Sets whether a book (or one position in it) is accounted for on a basis, and from which day. Needs accounting.manage."""
+  setAccountingCoverage(bookId: ID!, basis: String!, mode: String!, startsOn: Date!, positionId: ID, note: String): AccountingResult!
+  """Queues a run of a book's ledger, every basis it keeps or one. Needs accounting.manage."""
+  runAccounting(bookId: ID!, basis: String): AccountingResult!
+  """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
+  lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
+  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
+  setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
+  """Files a support request in one of the caller's clients, with the page and dates they were on."""
+  createSupportRequest(input: CreateSupportRequestInput!): CreateSupportRequestResult!
+  """Adds a message to a support request. A staff reply marks it answered; a client reply reopens it."""
+  addSupportMessage(requestId: ID!, body: String!): SupportWriteResult!
+  """Changes a support request's status, priority or linked pull request. Staff change anything; the filer or a support manager may mark it resolved or reopen it."""
+  updateSupportRequest(id: ID!, status: String, priority: String, prUrl: String): MutationResult!
+  """Records a file already uploaded to the support bucket under the request's folder."""
+  addSupportAttachment(requestId: ID!, storagePath: String!, fileName: String!, contentType: String, sizeBytes: Float, messageId: ID): SupportWriteResult!
+  """Marks a support request read by the caller."""
+  markSupportRequestRead(id: ID!): MutationResult!
   """Creates or changes a named agent. A shared agent (no client) needs a tenant admin; a client's needs agent.manage."""
   saveAgent(input: SaveAgentInput!): SaveAgentResult!
   deleteAgent(id: ID!): MutationResult!
@@ -6491,10 +6531,27 @@ type ViewScopeRoleDefault {
 }
 
 type ViewScopeInForce {
+  # A defined scope's id, or MY_FOLLOWS for the system scope.
   id: ID!
   scopeCode: String!
   scopeName: String!
+  # True for a scope the app provides (My Follows) rather than one the client defines.
+  system: Boolean!
   domainCodes: [String!]!
+  # How many records of each type a system scope keeps. Empty for a defined scope.
+  recordCounts: [ViewScopeRecordCount!]!
+}
+
+type ViewScopeRecordCount {
+  domainCode: String!
+  count: Int!
+}
+
+# A scope every person has without anyone defining it. Picked with its code.
+type ViewScopeSystemOption {
+  code: String!
+  name: String!
+  description: String!
 }
 
 type ViewScopeGap {
@@ -6503,9 +6560,10 @@ type ViewScopeGap {
   filterName: String!
 }
 
-# The scope a person starred: one scope (scopeId), or every record.
+# The scope a person starred: one scope (scopeId), a system scope (systemScope, such as MY_FOLLOWS), or every record.
 type ViewScopeFavorite {
   scopeId: ID
+  systemScope: String
   everyRecord: Boolean!
 }
 
@@ -6522,6 +6580,8 @@ type MyViewScope {
   gaps: [ViewScopeGap!]!
   # The client's active scopes, to pick from.
   options: [ViewScope!]!
+  # The scopes every person has (My Follows), to pick from.
+  systemScopes: [ViewScopeSystemOption!]!
 }
 
 input ViewScopePopulationInput {
@@ -8484,4 +8544,109 @@ type DocumentResult {
   errors: [MutationError!]!
 }
 
+
+"""A support request as listed: what it is about and where it stands."""
+type SupportRequestSummary {
+  id: ID!
+  ref: String!
+  clientId: ID!
+  clientName: String!
+  title: String!
+  """QUESTION, PROBLEM, DATA or REQUEST."""
+  kind: String!
+  """OPEN, IN_PROGRESS, ANSWERED, WAITING_ON_CLIENT, FIX_IN_PROGRESS, RESOLVED or CLOSED."""
+  status: String!
+  """LOW, NORMAL, HIGH or URGENT."""
+  priority: String!
+  requestedBy: String
+  mine: Boolean!
+  createdAt: DateTime
+  lastMessageAt: DateTime
+  messageCount: Int!
+  unread: Boolean!
+  prUrl: String
+}
+
+"""One support request with its conversation and files."""
+type SupportRequest {
+  id: ID!
+  ref: String!
+  clientId: ID!
+  clientName: String!
+  title: String!
+  body: String!
+  kind: String!
+  status: String!
+  priority: String!
+  requestedBy: String
+  mine: Boolean!
+  """The page, tab and dates the person was on when they asked."""
+  pagePath: String
+  pageTab: String
+  asOfDate: Date
+  knowledgeDate: DateTime
+  prUrl: String
+  createdAt: DateTime
+  lastMessageAt: DateTime
+  messageCount: Int!
+  unread: Boolean!
+  """True when the caller is platform staff for this request's client."""
+  isStaff: Boolean!
+  canReply: Boolean!
+  messages: [SupportMessage!]!
+  attachments: [SupportAttachment!]!
+}
+
+type SupportMessage {
+  id: ID!
+  """PERSON (someone in the client), STAFF (platform support) or AGENT."""
+  authorKind: String!
+  authorName: String
+  mine: Boolean!
+  body: String!
+  createdAt: DateTime
+}
+
+type SupportAttachment {
+  id: ID!
+  messageId: ID
+  """Where the file is in the support bucket: <client id>/<request id>/<file>."""
+  storagePath: String!
+  fileName: String!
+  contentType: String
+  sizeBytes: Float
+  uploadedBy: String
+  createdAt: DateTime
+}
+
+input CreateSupportRequestInput {
+  title: String!
+  body: String
+  kind: String
+  priority: String
+  """Needed only for a person in more than one client."""
+  clientId: ID
+  pagePath: String
+  pageTab: String
+  asOfDate: Date
+  knowledgeDate: DateTime
+}
+
+"""The outcome of an Accounting change. data carries what the database returned (a run id, the lock)."""
+type AccountingResult {
+  ok: Boolean!
+  data: JSON
+  errors: [MutationError!]!
+}
+
+type CreateSupportRequestResult {
+  id: ID
+  ref: String
+  errors: [MutationError!]!
+}
+
+type SupportWriteResult {
+  id: ID
+  errors: [MutationError!]!
+}
 `;

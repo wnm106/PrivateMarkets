@@ -412,7 +412,14 @@ export function validateGraph(graph: WorkflowGraph, toolNames?: ReadonlySet<stri
     }
     if (node.type === 'apply') {
       const review = String(node.config.review || '');
-      if (!review) problems.push({ nodeId: node.id, message: 'Choose the review step whose approved changes are applied.' });
+      // Keeping write-ups: an apply step may name an agent step instead, and keeps only that agent's write-ups
+      // (a suggestion, notes) without a review. The worker refuses any other change it proposed.
+      const source = String(node.config.source || '');
+      if (!review && source) {
+        if (byId.get(source)?.type !== 'agent' || !upstream.has(source)) {
+          problems.push({ nodeId: node.id, message: 'Write-ups can only be kept after the agent step that wrote them.' });
+        }
+      } else if (!review) problems.push({ nodeId: node.id, message: 'Choose the review step whose approved changes are applied.' });
       else if (byId.get(review)?.type !== 'review' || !upstream.has(review)) {
         problems.push({ nodeId: node.id, message: 'Changes can only be applied after the review step that approved them.' });
       }

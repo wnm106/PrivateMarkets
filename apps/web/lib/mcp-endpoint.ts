@@ -3,12 +3,12 @@ import { handleMcpHttpRequest } from '@tapestrai/mcp-server/src/http';
 import { authenticate, bearerToken } from '@/lib/chat-server';
 import {
   CLIENT_REFUSED,
-  REMOTE_TOOL_EFFECTS,
   bearerChallenge,
   clientForRef,
   mcpPathFor,
   publicOrigin,
   signInRefusal,
+  toolEffectsFor,
   type ClientChoice,
 } from '@/lib/mcp-remote';
 import { readSignInDecision } from '@/lib/sign-in-gate';
@@ -25,6 +25,10 @@ import { readSignInDecision } from '@/lib/sign-in-gate';
  * tenancy.client_session_ok, so every tool and every row-security check holds
  * to that client alone, and a token from one connector is refused at another
  * client's address.
+ *
+ * A support agent account is offered the reading tools only
+ * (docs/SUPPORT_AGENT.md). Its session is pinned to its client when it starts,
+ * so the choice above is already made.
  */
 
 function unauthorized(request: Request, resourcePath: string, error?: { code: string; description: string }): Response {
@@ -48,8 +52,11 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
     return unauthorized(request, resourcePath, { code: 'invalid_token', description: 'The access token is not valid or has expired.' });
   }
 
-  const { data, error } = await auth.supabase.schema('tenancy').rpc('current_sign_in_decision');
-  const refusal = signInRefusal(error ? null : readSignInDecision(data));
+  const [decision, agent] = await Promise.all([
+    auth.supabase.schema('tenancy').rpc('current_sign_in_decision'),
+    auth.supabase.schema('tenancy').rpc('is_support_agent'),
+  ]);
+  const refusal = signInRefusal(decision.error ? null : readSignInDecision(decision.data));
   if (refusal) return Response.json({ error: refusal }, { status: 403 });
 
   if (clientRef) {
@@ -64,5 +71,7 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
     }
   }
 
-  return handleMcpHttpRequest(request, { client: auth.supabase, effects: REMOTE_TOOL_EFFECTS });
+  // A support agent account reads only. Not knowing counts as one.
+  const supportAgent = agent.error || typeof agent.data !== 'boolean' ? null : agent.data;
+  return handleMcpHttpRequest(request, { client: auth.supabase, effects: toolEffectsFor(supportAgent) });
 }

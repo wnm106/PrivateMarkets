@@ -3,6 +3,11 @@ import { surfaceResolvers } from '../resolvers/surface';
 import { loadFundSurface } from './fund-surface';
 import { callerContext, queryRunnerFor, type RunQuery } from './run-as-caller';
 import { FUND_TAB_INFO, fundTabs, type SurfaceTab } from './fund-surface-tabs';
+import { REC_TAB_INFO, coversFundRec, readRecTabs } from './fund-rec-tabs';
+import { FACILITY_TAB_INFO, POSITION_TAB_INFO } from './accounting/position-tabs';
+import { coversBook, coversFacility, coversPosition, readAccountingFacilityTabs, readAccountingPositionTabs, readAccountingSetupTabs, readAccountingTabs } from './accounting/read';
+import { SETUP_TAB_INFO } from './accounting/setup-tabs';
+import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
 
 /**
  * A surface's tabs for a record the user may not have open.
@@ -55,6 +60,41 @@ const READABLE: Record<string, ReadableSurface> = {
     tabs: FUND_TAB_INFO,
     read: async (supabase, entityId, { open, asOfDate, knowledgeDate }) =>
       fundTabs(await loadFundSurface(supabase, entityId, asOfDate, knowledgeDate), open),
+  },
+  // The fund reconciliation page (/fund-rec/<fund>): the NAV close for the latest period. Standalone: it shows a fund with a NAV statement.
+  FUND_RECONCILIATION: {
+    name: 'Fund reconciliation',
+    tabs: REC_TAB_INFO,
+    read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readRecTabs(entityId, run, asOfDate, knowledgeDate),
+    covers: (supabase, entityId) => coversFundRec(supabase, entityId),
+  },
+  // The Accounting page (/accounting): a book's ledger. Standalone: it shows a fund the client accounts for.
+  ACCOUNTING: {
+    name: 'Accounting',
+    tabs: ACCOUNTING_TAB_INFO,
+    read: async (supabase, entityId, { asOfDate }) => readAccountingTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The same page with a position chosen under its book: its P&L build, accrual terms, activity and lots.
+  ACCOUNTING_POSITION: {
+    name: 'Accounting: position',
+    tabs: POSITION_TAB_INFO,
+    read: async (supabase, entityId, { asOfDate }) => readAccountingPositionTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversPosition(supabase, entityId),
+  },
+  // The same page with a facility (a security) chosen: its accruals, interest contracts and balances across holders.
+  ACCOUNTING_FACILITY: {
+    name: 'Accounting: facility',
+    tabs: FACILITY_TAB_INFO,
+    read: async (supabase, entityId, { asOfDate }) => readAccountingFacilityTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversFacility(supabase, entityId),
+  },
+  // The same page with Setup chosen: the chart of accounts, posting rules and policies a book's client runs on. Read with the book's id.
+  ACCOUNTING_SETUP: {
+    name: 'Accounting: setup',
+    tabs: SETUP_TAB_INFO,
+    read: async (supabase) => readAccountingSetupTabs(supabase) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
 };
 

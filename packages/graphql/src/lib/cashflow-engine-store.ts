@@ -103,6 +103,27 @@ export async function loadSecurityTermRecords(
   return { securities, contracts, curves };
 }
 
+/**
+ * The interest contracts under credit facilities a book borrows on (FACILITY_CONTRACT), by facility, with
+ * the attributes a loan's contracts are read with: a facility's reset frequency and pay days are a
+ * contract's.
+ */
+export async function loadFacilityContracts(supabase: SupabaseClient, input: { facilityIds: string[]; asOf: string }): Promise<Map<string, TermRecord[]>> {
+  const facilityIds = [...new Set(input.facilityIds.filter(Boolean))];
+  const out = new Map<string, TermRecord[]>();
+  if (!facilityIds.length) return out;
+  const contractLinks = await childLinks(supabase, 'FACILITY_CONTRACT', facilityIds, input.asOf);
+  if (!contractLinks.length) return out;
+  const contractRows = await recordsOf(supabase, contractLinks.map((link) => link.child));
+  const ids = await attributeIds(supabase, [...TERM_ATTRIBUTES.INTEREST_CONTRACT]);
+  const attrs = await attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf);
+  for (const row of contractRows) {
+    const parent = contractLinks.find((link) => link.child === row.id)?.parent;
+    if (parent) out.set(parent, [...(out.get(parent) || []), { id: row.id, name: row.name, attributes: attrs.get(row.id) || {} }]);
+  }
+  return out;
+}
+
 export async function loadDealCashflowRecords(
   supabase: SupabaseClient,
   input: { dealId: string; tranches: Array<{ id: string; securityId?: string | null }>; asOf: string },

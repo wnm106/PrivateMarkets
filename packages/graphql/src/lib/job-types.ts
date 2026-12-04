@@ -57,6 +57,14 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: { olderThanDays: 30 },
   },
   {
+    code: 'accounting.process',
+    label: 'Run the books',
+    description:
+      'Runs the investment ledger for every book this client accounts for (Accounting > Coverage), or one book and basis: records events from position cash flows, computes journals and tax lots, and books any change to a locked day as a prior-day adjustment. Schedule it daily, before the day lock.',
+    scope: 'CLIENT',
+    payloadExample: { bookId: '', basis: '' },
+  },
+  {
     code: 'loader.run',
     label: 'Run a data loader',
     description: 'Data loaders were replaced by feeds, so this job fails with that message. Use a feed instead.',

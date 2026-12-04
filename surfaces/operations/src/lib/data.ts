@@ -5,7 +5,9 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 
-export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null }
+export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
+  feeRatePct: number | null; feeBasis: string | null; feeStepDownDate: string | null; feeStepDownRatePct: number | null; feeStepDownBasis: string | null;
+  expensePct: number | null; unfundedReservePct: number | null }
 export interface OpsAccount { id: string; code: string; name: string; fundId: string; facilityId: string | null; bank: string; number: string; label: string; currency: string; purpose: string | null; restricted: boolean; ledger: number | null; available: number | null; balanceDate: string | null }
 export interface OpsFacility {
   id: string; code: string; name: string; fundId: string | null; type: string | null; lender: string; commitment: number; drawn: number;
@@ -21,7 +23,7 @@ export interface OpsPosition {
   par: number | null; price: number | null; marketValue: number | null; cost: number | null; unfunded: number | null;
   assignedValue: number | null; advanceRate: number | null; ebitda: number | null; seniorLeverage: number | null; totalLeverage: number | null;
   nonAccrual: boolean; revaluation: string; recurring: boolean; covLite: boolean; fixedRate: boolean; revolver: boolean; delayedDraw: boolean;
-  spreadBps: number | null; maturity: string;
+  spreadBps: number | null; maturity: string; coupon: string | null;
 }
 export interface OpsActivity { id: string; name: string; fundId: string; kind: string; status: string; date: string; amount: number; outstanding: number | null }
 export interface OpsForecastQuarter { id: string; fundId: string; quarterEnd: string; interest: number; repayments: number; calls: number; fundings: number; distributions: number; fees: number; paydown: number }
@@ -42,6 +44,23 @@ export interface OpsTest {
   lines: Array<{ side: string; order: number; label: string; entityId: string; amount: number | null }> | null;
 }
 export interface OpsFacilityRule { id: string; code: string; name: string; test: string }
+
+/** What the records imply will move cash over twelve months (packages/graphql/src/lib/operations-projection.ts). */
+export type ProjectedKind =
+  | 'INTEREST' | 'FEE_INCOME' | 'AMORTIZATION' | 'MATURITY' | 'PREPAYMENT'
+  | 'FACILITY_INTEREST' | 'FACILITY_FEE' | 'FACILITY_MATURITY'
+  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES';
+export interface ProjectedFlow { fundId: string; sourceId: string; date: string; kind: ProjectedKind; amount: number; balance: number; rate: number | null; years: number | null }
+export interface OpsProjection {
+  horizonEnd: string;
+  flows: ProjectedFlow[];
+  projectedFunds: string[];
+  feeFunds: string[];
+  positions: { projected: number; projectedPar: number; skipped: Array<{ id: string; fundId: string; par: number; reason: string }> };
+  indexes: Array<{ index: string; rate: number; from: number }>;
+  assumptions: string[];
+  gaps: { noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[] };
+}
 
 export interface OperationsBook {
   asOfDate: string;
@@ -64,6 +83,8 @@ export interface OperationsBook {
   tests: OpsTest[];
   /** Facilities the rules score (asset-based) that have no stored result for the As Of date. */
   unscoredFacilityIds: string[];
+  /** Absent in a book read before projections were added. */
+  projection?: OpsProjection;
 }
 
 

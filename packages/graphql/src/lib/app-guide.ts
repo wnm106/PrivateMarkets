@@ -81,6 +81,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Open the assistant with the button at the top right.',
         'It already sees the page you are on, every tab of it, and your dates, so you can ask about what is on screen without copying anything.',
         'Ask how to do something on any page and it answers from this guide.',
+        'Ask it to look something up on the web, such as news on a sponsor or a regulation. It says which parts come from the web and links each source. It does not put your firm\'s own figures in a search unless you ask it to.',
         'Type @ in the message box to name an entity, an attribute or a person. The list groups entities and attributes under their entity type, with People last, and shows only entity types turned on for search, as the search box at the top does; use the arrow keys and Enter, or click. Name as many as you like: each shows above the box under Research, and the assistant looks each one up before it answers, together when you name several.',
         'When it proposes a change, nothing happens until you press Confirm under its reply.',
       ],
@@ -106,6 +107,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Scope at the top shows which records your lists show. It turns blue, with a filter mark, whenever a scope other than Every record narrows them.',
         'Open Scope and choose another scope, or Every record, to change your lists until you reload the app.',
+        'Choose My Follows to see only the records you follow, and the records under one you follow with the records under it, such as a fund\'s positions. A type you follow nothing of shows every record. Follow or unfollow a record and the lists change at once. Point at Scope to see how many records of each type it keeps.',
         'Choose the star beside a scope, or beside Every record, to make it your favorite: the app opens with it every time, until you choose the star again to unstar it. With no favorite, the app opens with your role\'s default, else Every record.',
         'A scope narrows lists, and the sidebar counts, of the entity types it names. Search still finds every record and marks the ones outside your scope; pickers in forms list every record. A record\'s own page, totals and compliance count every record.',
         'A ! beside Scope means a population in it changed and needs certifying again; until then those lists show every record.',
@@ -290,7 +292,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Deal allocation',
     paths: ['/deals/:id/allocation', '/deals/:id/*'],
     summary:
-      'How a deal\'s hold is split across our funds, and everything else about the deal in tabs: the IC memo, syndicate, closing, servicing, financials, performance, compliance and collateral.',
+      'How a deal\'s hold is split across our funds, and everything else about the deal in tabs: the IC memo, syndicate, funding, closing, servicing, financials, performance, compliance and collateral.',
     tasks: [
       {
         title: 'Allocate a deal',
@@ -308,6 +310,14 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The side panel\'s Compliance with this allocation lists the rules this deal would move for the selected fund, with the figure now, with the deal, and the room left.',
           'Already outside the limit lists rules the fund breaks on its own book. This deal does not change them.',
           'For a full before-and-after test of every rule, open the Compliance tab and start a Hypo run. A Hypo run never saves the allocation.',
+        ],
+      },
+      {
+        title: 'Plan how each fund funds the deal',
+        steps: [
+          'Open the Funding tab. Each fund\'s funding lists its amount split into From cash, From line and From call, its status and whether it is Ready; right-click Ready for the checks.',
+          'Steps to the close counts each step back from the close in business days: approve the funding plan, send the capital call notice (the fund\'s Capital Call Notice (days)), send the line draw notice (its Line Draw Notice (days)) and instruct the payment. A step marked No notice term has no date until the term is set on the fund.',
+          'Each fund\'s free cash around the close shows free cash before and after the close and the lowest point over the next eight weeks, with the deal and without it. Takes it below buffer means this deal is what breaks the fund\'s minimum buffer.',
         ],
       },
       {
@@ -367,7 +377,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/fund-rec'],
     summary: 'Every fund\'s period close: whether its NAV ties to the administrator, what still blocks it and when it is due to be certified.',
     tasks: [
-      { title: 'Open a fund\'s close', steps: ['Find the fund under Current closes. At risk and Blocked closes sort first.', 'Choose it to open its reconciliation.'] },
+      { title: 'Open a fund\'s close', steps: ['Find the fund under Current closes. At risk and Blocked closes sort first.', 'Choose it to open its reconciliation. The Funds tree there lists every fund, so you can move from one to the next without coming back.'] },
     ],
     related: ['fund-rec'],
   },
@@ -375,20 +385,40 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'fund-rec',
     title: 'A fund\'s NAV close',
     paths: ['/fund-rec/:fundId'],
-    summary: 'Reconcile one fund\'s period NAV against the administrator\'s pack, clear what breaks, and certify the close.',
+    summary: 'Reconcile one fund\'s period NAV against the administrator\'s pack, clear what breaks, and certify the close. The Funds tree beside it lists every fund in the close, so you can clear one fund\'s breaks and pick the next.',
     tasks: [
+      {
+        title: 'Clear the breaks of several funds',
+        steps: [
+          'The Funds tree on the left groups the funds in the close: To clear, Ready to certify, Awaiting the pack and Certified. The number beside a fund is its breaks not explained and items not decided. Type in Find a fund to narrow it.',
+          'Choose a fund. Its reconciliation opens on Breaks, with the first thing to clear picked.',
+          'The list To clear, largest first shows each break and open item with the agent\'s write-up. Use the filter above it to show To clear, With a suggestion, Explained or queried, or All.',
+          'The panel beside the list shows the one picked: its figures, the Write-up and what it Suggests, the Cause and next step from the checks, and the controls to clear it. Choose Next and Previous to move through what is left.',
+          'When the fund\'s list is clear, choose the next fund in the tree.',
+        ],
+      },
+      {
+        title: 'Clear a break or decide an item',
+        steps: [
+          'Pick it in the list on Breaks. Read the Write-up: the cause, the evidence and what the agent suggests, with its confidence.',
+          'To take the suggestion, choose Record the suggestion. It is not recorded until you do.',
+          'Or decide it yourself. For a review item, choose Accept, Adjust or Query admin; Adjust and Query admin need a note. For a break, write why it breaks and why that is acceptable, then choose Explain. An explained break stops blocking certification until its difference moves.',
+          'Choose the decision again (Undo, or Reopen for a break) to take it back.',
+        ],
+      },
       {
         title: 'Close a period',
         steps: [
           'Start on Close status: it lists the steps to certify, who owns each, and what blocks certification.',
-          'Open Breaks for everything between the NAV and sign-off in one list: checks that break, checks with a figure missing, review items still open and inputs not on file.',
-          'Work each break in the tab it belongs to (positions, cash, fees, marks). Each says its cause and next step.',
+          'Open Breaks. It leads with the verdict: whether the period can be certified, at the reconciliation\'s materiality. Checks that tie are a count; choose List them to see them.',
+          'Work the list To clear, largest first, from the top. Each says where it stands, its write-up and who takes it. In the panel, Open on its tab opens the tab it belongs to.',
+          'Reported NAV to proposed walks the reported NAV through each material item booked at our figure.',
           'When nothing blocks, choose Certify NAV and add a note.',
         ],
       },
       {
         title: 'Decide a difference',
-        steps: ['Open the break in its tab, such as Positions vs administrator.', 'Agree accepts the administrator\'s figure; otherwise record why it differs. Your decision is kept in the close\'s notes.'],
+        steps: ['Open the break in its tab, such as Positions vs administrator.', 'The review queue beside it lists the largest NAV effect first. Material marks an item at or above materiality, and Next says what settles it.', 'Accept takes the administrator\'s figure, Adjust proposes ours, and Query admin asks the administrator. Your decision is kept in the close\'s notes.'],
       },
       {
         title: 'Reopen a certified close',
@@ -400,6 +430,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Ties / Breaks', meaning: 'Two figures that must agree do, or do not.' },
       { term: 'Partial', meaning: 'A part of the pack is on file but a figure or the notes are missing.' },
       { term: 'Blocks certification', meaning: 'A break that must be cleared or decided before the close can be certified.' },
+      { term: 'Write-up', meaning: 'What the NAV workflow\'s agent found about a break or item: the cause, the evidence on file and the decision it suggests. It decides nothing until a person records it.' },
+      { term: 'Explained', meaning: 'A break a person cleared with a note saying why it breaks and why that is acceptable. It stops blocking certification until its difference moves, and then it is open again.' },
+      { term: 'Materiality', meaning: 'The size of difference that holds up certification: the larger of $5,000 and a number of basis points of reported NAV, 5 unless the fund sets its own.' },
+      { term: 'Capital and operations', meaning: 'The NAV change split into what investors put in or took out (calls, distributions, other capital) and the rest, which is the fund\'s performance.' },
     ],
   },
   {
@@ -1142,6 +1176,242 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/admin', '/admin/*'],
     summary: 'Configuration for the client. Each admin page is listed under Admin in the sidebar.',
     tasks: [{ title: 'Find a setting', steps: ['Open Admin in the sidebar and choose the page.', 'Or ask the assistant where a setting is.'] }],
+  },
+  {
+    id: 'support',
+    title: 'Support',
+    paths: ['/support'],
+    summary:
+      'Your requests for help and the replies to them. Platform support sees the requests of every client here and answers them.',
+    tasks: [
+      {
+        title: 'Ask for help',
+        steps: [
+          'Choose Get help in the top bar from the page you need help with, or Ask for help on this page.',
+          'Choose what it is about, give it a Title and Describe it: what you were doing, what you expected and what happened.',
+          'Choose How urgent? and add Screenshots or files if they help.',
+          'Choose Send request. Support sees the page, the tab and the dates you had open.',
+        ],
+      },
+      {
+        title: 'Read a reply and answer it',
+        steps: [
+          'The Support item in the sidebar counts requests with a reply you have not read.',
+          'Choose the request in the tree. The Conversation tab shows what you asked and every reply.',
+          'Write in Reply, add files under Attach files if needed, and choose Send reply.',
+        ],
+      },
+      {
+        title: 'Close a request, or reopen it',
+        steps: [
+          'Open the request and choose Mark resolved when you have what you need.',
+          'If it comes back, open it again and choose Reopen, or simply reply: a reply reopens it.',
+        ],
+      },
+      {
+        title: 'Answer requests as platform support',
+        steps: [
+          'The tree lists every client with its requests. Choose a request and reply on the Conversation tab.',
+          'On the Details tab, under Change as support, set the Status and Priority, and paste the Pull request link when a fix is under way. Choose Save.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Answered', meaning: 'Support has replied. Reply if it did not help, and the request opens again.' },
+      { term: 'Fix in progress', meaning: 'A change to the app is being made for this request. The Details tab links to it.' },
+      { term: 'Who sees a request', meaning: 'The person who asked, people in the client allowed to manage support, and platform support. Other people in the client do not.' },
+    ],
+  },
+  {
+    id: 'accounting',
+    title: 'Accounting',
+    paths: ['/accounting'],
+    summary:
+      'The investment ledger for the books your client accounts for, built from the position up: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
+    tasks: [
+      {
+        title: 'Set up a book',
+        steps: [
+          'Choose Set up a book, then choose the Fund.',
+          'Choose the Basis, the Coverage (Shadow to keep books beside your own, Book of record when these are the books) and the day Accounting starts.',
+          'Choose Save coverage. Positions held the day before accounting starts come in at their par and cost as opening balances.',
+          'Open the book in the tree and choose Run the books on the Today tab.',
+        ],
+      },
+      {
+        title: 'Run the books and lock days',
+        steps: [
+          'Choose the book in the tree. The Today tab says where it stands and the Next step.',
+          'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
+          'When the open days are right, enter a day in Lock through and choose Lock days. Locked days are posted and never change.',
+          'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',
+          'After a run, Restated by under Where the book stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+        ],
+      },
+      {
+        title: 'Read the trial balance and an account\'s ledger',
+        steps: [
+          'Choose the book in the tree, then the Basis and the From and To days above the tabs.',
+          'Choose the Trial balance tab. Every account is listed under its heading with Opening, Debits, Credits and Closing; headings add up the accounts under them, and the totals show whether the ledger balances.',
+          'Choose an account to open its ledger below: the balance brought forward, every line posted in the period and the running balance. Choose Close the ledger, or the account again, to close it.',
+          'Daily P&L shows each day by cause, with prior-day adjustments apart from the day\'s own P&L. Journal lists every entry with its lines.',
+        ],
+      },
+      {
+        title: 'Roll the investments forward and list the transactions',
+        steps: [
+          'Choose the book in the tree and choose the Roll-forward tab: each position from opening to closing fair value through purchases and PIK, proceeds, realized gain, amortized and change in unrealized, with its income. The book\'s roll adds them up, and Check is zero when the roll holds.',
+          'Choose the Transactions tab for every trade, paydown, payment, PIK, mark and manual journal in the period with its cash, cost, amortization and gain. Choose a Type to list one kind.',
+          'Accrual and amortization by month adds up each position\'s daily interest, PIK and discount accreted. Lots relieved lists each lot a sale or paydown took from.',
+        ],
+      },
+      {
+        title: 'Look at tax lots and how they are relieved',
+        steps: [
+          'Choose the Tax lots tab on a book, or on a position. Relief and amortization in force names the methods each sale and paydown use.',
+          'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
+          'Choose a lot, in the table or under its position in the tree, to open it. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
+        ],
+      },
+      {
+        title: 'Look at the chart of accounts and set a policy',
+        steps: [
+          'Choose Setup in the tree.',
+          'Chart of accounts lists each account under its heading with its type, the statement it reports on and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
+          'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change or Trade recognition), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
+          'Run the books for the change to restate open days. Methods describes every choice.',
+        ],
+      },
+      {
+        title: 'See every position and its share of the P&L',
+        steps: [
+          'Choose the book in the tree and choose the Positions tab.',
+          'Each row is a position: par, amortized cost, interest receivable and fair value at the To day, its P&L by cause and its share of the book\'s P&L. Ties says whether its roll-forward ties.',
+          'Positions tie to the books compares the positions added up with the trial balance, account by account.',
+          'Choose a position, in the table or under the book in the tree, to open it.',
+        ],
+      },
+      {
+        title: 'Drill into a position',
+        steps: [
+          'Choose the position under its book in the tree, or from the Positions tab.',
+          'P&L build shows each balance from opening to closing with its movements, the P&L by cause, and the check that ties them. Against what is on file compares ours with the values loaded for the position.',
+          'Accrual terms shows the rate in force and every term over the period, with where it came from. Choose Manage on the facility to change the terms.',
+          'Commitment shows the commitment, what is drawn and what is undrawn at the end day against the unfunded commitment on file, and the unfunded fee accrued on the undrawn. Choose Set the unfunded rate on the facility to change the fee.',
+          'Activity lists each accrual stretch, each amortization stretch and each trade, payment and mark in date order, with the interest receivable after each. Tax lots shows each lot with its amortized cost, holding period and reliefs.',
+          'Interest due and received, on Activity, sets each payment\'s accrued interest against what was received for it: Settled, Owed back when a backdated paydown means more was received than the principal now earns, Short or Unpaid when less came in, Not yet due before the pay date, No rate on file when the position has no rate for it. A receipt above its own payment pays earlier ones still short first.',
+        ],
+      },
+      {
+        title: 'Read the books for one position or one facility',
+        steps: [
+          'Choose the position under its book in the tree. Daily P&L, Trial balance and Journal are the book\'s tabs kept to the position\'s own lines: its P&L each day by cause, only the accounts it posts to with the balance brought forward, and every entry with a line on it. Choose an account on Trial balance for the position\'s lines in it.',
+          'Choose the facility under Facilities in the tree. Roll-forward, Transactions, Daily P&L, Trial balance, Journal and Tax lots are the book\'s tabs across every holder of the facility, added up over their books. Choose a holder on Roll-forward or Transactions, or a lot on Tax lots, to open it in its own book.',
+          'With more than five holders, each day\'s accrual in a book is one line per account added up across the holders, so a single holder\'s share of it is on its own position.',
+        ],
+      },
+      {
+        title: 'Manage a facility\'s accrual terms',
+        steps: [
+          'Choose the facility under Facilities in the tree.',
+          'Accruals shows the facility\'s total accrual and receivable, by holder and by contract.',
+          'On Accrual terms, choose Add a contract, or Change on a contract, fill in the Label, Kind, dates, Currency, Rate type, Base rate and Fixing (%), Spread (bps), Floor (%), PIK rate (%), PIK election, Unfunded rate (%), Exit fee (%), Day count, Resets, Frequency, Roll day, Interest day, Pays on, Principal every, Principal day, Rate set, Lookback (days) and Lookback counts, and choose Add the contract or Save the change. Every holder\'s book is queued to run.',
+          'For a loan that resets monthly and pays quarterly, set Resets to Monthly and Frequency to Quarterly: each month is an interest period at its own rate, and the three are paid together. Interest day 15 pays on the 15th after the quarter ends; Principal every Monthly with Principal day 25 makes scheduled principal due on the 25th of each month, apart from interest.',
+          'For a PIK toggle, add one contract per interest period at the rate the agreement sets for the election made: Fixed rate (%) 13 with PIK election Cash for a cash-pay period, Fixed rate (%) 16 with PIK election Full PIK for a PIK-pay period. Leave Ends blank on the current one.',
+          'For a fee on what the borrower has not drawn, add a contract with Kind Unfunded (or Delayed draw), the Effective date, Unfunded rate (%) a year (0.5 for 50 basis points) and its Day count. It accrues no interest itself.',
+          'For an exit (back-end) fee, enter the Exit fee (%) on the contract (2 for 2 percent of the principal repaid). On GAAP each lot accretes to face plus the fee over its life, and a repayment takes the fee into its proceeds. With no Exit fee (%) on file, the fee is income when it is received.',
+          'For a multicurrency facility, give each contract its Currency (an ISO code such as EUR). Contracts in different currencies run side by side, and each lot accrues on the contracts in its own currency.',
+          'For default interest, a covenant step-up or a pricing grid step, add a contract with Kind Rate adjustment, its Effective date and Ends, Rate added (bps), Adjustment for, Adjustment on (All principal, or Overdue amounts for default interest on interest past its pay date) and Adjustment paid (With the period or On demand); PIK election Full PIK pays it in kind. It adds to the rate for its days without starting a new interest period, so the fixing and pay dates stay.',
+          'To set how scheduled principal is worked out, choose Change on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
+          'To amortize this facility\'s discount and premium differently from the book, under Adjustments, principal and discount choose the Basis, Discount and premium and When cash flows change (Prospective, or Retrospective to catch up to the re-solved yield), and choose Set for this facility. Every holder\'s book is queued to run.',
+          'Assets and liabilities shows each holder\'s par, interest receivable and fair value against what is on file, and the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
+        ],
+      },
+      {
+        title: 'Hold a piece of a split unitranche',
+        steps: [
+          'On the security, enter First-Out Share (60 for 60 percent) and First-Out Spread in basis points, or First-Out Fixed Rate for a fixed-rate loan, under Agreement Among Lenders. Enter Waterfall Trigger Date when a payment or bankruptcy default takes effect.',
+          'On each position that holds a piece, set Unitranche Piece to First out or Last out. A deal tranche takes the same Unitranche Piece for its projected flows.',
+          'Choose Run the books. The first-out accrues at its own spread or fixed rate with no PIK; the last-out accrues the rest of the borrower\'s interest on its share and all the PIK.',
+          'Choose the facility under Facilities in the tree. Accrual terms shows Split under the agreement among lenders and, under What each holder accrues on, the Piece each holder holds.',
+        ],
+      },
+      {
+        title: 'Accrue a bond on its coupon dates and book accrued interest on its trades',
+        steps: [
+          'On the security, under Coupon Terms, enter Interest Payment Frequency, Day Count Convention and the bond\'s Dated Date. Enter First Coupon Date when the first coupon is short or long, Penultimate Coupon Date when the last one is, and set End-of-Month Coupons when maturity is a month end and every coupon falls on one. Under Trading, enter Settlement Cycle Days (2 for T+2).',
+          'With any of Dated Date, First Coupon Date or Penultimate Coupon Date on file, every holder accrues on the coupon periods, worked back from maturity, instead of calendar period ends. An odd period on Actual/Actual ICMA is measured against the regular periods it would have had.',
+          'On a purchase or sale cash flow, enter Settle Date when it is not the trade\'s date (else the security\'s Settlement Cycle Days after it), Face Amount when it is not the amount paid, and Accrued Interest as the trade confirm states it. Accrued interest paid or received as its own cash flow takes the type Accrued interest bought or Accrued interest sold.',
+          'Choose Run the books. A purchase between coupons adds the interest bought to interest receivable and the holder accrues from the settle date, so the coupon clears both; a sale takes the interest sold off it. With no accrued interest on file, the engine works it out from the coupon schedule and flags it; a stated amount that differs is flagged too.',
+          'Choose the facility under Facilities in the tree. Accrual terms shows Coupon schedule: the dates on file, the Settlement cycle, the Coupon period the end day is in and the Coming coupons. Activity on the position shows Accrued interest bought or sold with the trade.',
+        ],
+      },
+      {
+        title: 'Read what the book owes on its credit facilities',
+        steps: [
+          'Link the credit facility to the fund (Facility of fund). Its draws, repayments and interest and fees paid are its Facility movements; only Settled ones are booked. Its rate is its own contract (Facility contracts) when it has one, else its pricing on file.',
+          'Choose Run the books. What was drawn when the books start comes in as opening borrowings, and interest and the unused fee accrue each day on GAAP.',
+          'Choose the book in the tree and choose the Borrowings tab. What is owed rolls each facility from opening to closing with what was drawn and repaid, the Commitment, Undrawn, what interest is Charged on and the Rate.',
+          'Interest, fees and the sweep shows the interest and unused fee accrued and paid, what is Payable and the Expense; past the facility\'s reinvestment end, Sweep due is principal collected on the loans pledged to it less what was repaid. Tied to the trial balance compares the facilities with accounts 2200 and 2210.',
+        ],
+      },
+      {
+        title: 'Book up-front fees and positions in other currencies',
+        steps: [
+          'Load an up-front fee (OID, origination, closing or arrangement fee) as a cash flow of that type on the position, and choose Run the books. On GAAP it goes into the lot\'s cost and accretes to face over the life; on the Cash basis it is fee income when received.',
+          'A fee received before the loan funds waits in deferred fee income and goes into the first lot bought. The P&L build shows it under Deferred fee income until then.',
+          'A position in another currency is accounted for in the book\'s currency at each day\'s exchange rate on file (FX rates). Load the spot rates for each day the position moves and for each month end, then choose Run the books.',
+          'FX gain (loss) on the P&L build and the Positions tab is the exchange gain realized when amounts settle or lots are relieved, and the month-end revaluation of what is still held. Activity shows each entry\'s Local cash and FX; Tax lots shows each lot\'s currency and the FX realized on its reliefs.',
+          'A day with no exchange rate on file leaves the position out of the run and blocks Lock days until a rate is loaded. A rate more than a week old is used and flagged.',
+        ],
+      },
+      {
+        title: 'Change what is accounted for',
+        steps: [
+          'Open the book and choose the Coverage tab.',
+          'Under Change coverage, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
+          'Once a day is locked the start day cannot move; the coverage can still change.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Reported only', meaning: 'The book\'s figures come from what is loaded. The engine does not keep its ledger.' },
+      { term: 'Shadow', meaning: 'The engine keeps a ledger beside the books you keep elsewhere, to compare.' },
+      { term: 'Book of record', meaning: 'The engine\'s ledger is the books.' },
+      { term: 'Computed and posted', meaning: 'Entries in open days are computed and replaced on every run. Locking a day posts them.' },
+      { term: 'Roll-forward', meaning: 'A balance from its opening to its closing, with each movement in between by cause: brought in, purchases and PIK, sales and paydowns, amortized, accrued, received, revalued.' },
+      { term: 'Amortized cost', meaning: 'Cost plus the discount accreted, or less the premium amortized. It reaches face at maturity, and a gain is proceeds less the amortized cost relieved.' },
+      { term: 'Effective interest', meaning: 'Amortization at one yield on amortized cost, less the coupon accrued (cash and PIK): slow at first and faster near maturity. The GAAP default.' },
+      { term: 'Lot relief', meaning: 'Which tax lots a sale or paydown comes out of: first in first out, last in first out, highest or lowest cost, average, pro rata, specific lots or lowest tax.' },
+      { term: 'Long-term', meaning: 'A lot held more than 365 days.' },
+      { term: 'Up-front fee', meaning: 'A fee received when a loan is made (OID, origination, closing). On a basis that amortizes it lowers the lot\'s cost and accretes to face over the life, as interest.' },
+      { term: 'Exit fee', meaning: 'A fee due on repayment, set by Exit fee (%) on the contract. On a basis that amortizes the lot accretes to face plus the fee, so a repayment at maturity has no gain or loss.' },
+      { term: 'FX gain (loss)', meaning: 'For a position in another currency: realized when amounts settle or lots are relieved at a different exchange rate than they were booked at, and unrealized on what is still held, revalued at each month end.' },
+      { term: 'Ties', meaning: 'P&L equals the change in what the position holds (cost, unrealized, receivables), less what was brought in, plus net cash.' },
+      { term: 'Facility', meaning: 'The security a position is linked to. Every fund holding it accrues on its interest contracts.' },
+      { term: 'Undrawn', meaning: 'What the borrower may still draw: the commitment less the face drawn. Repayments of a revolver can be drawn again; those of a term loan cannot.' },
+      { term: 'Loan-funded interest', meaning: 'Interest the borrower pays by drawing on its commitment: new face at par that settles the interest receivable and uses the undrawn, where PIK adds face without using it.' },
+      { term: 'Rate adjustment', meaning: 'A contract that adds a rate for its days (default interest, a covenant step-up, a pricing grid step) on all principal or only on interest overdue, without starting a new interest period.' },
+      { term: 'Interest true-up', meaning: 'Each interest payment, accrued against received: what a backdated paydown or a short payment leaves owed back or still owed.' },
+      { term: 'Restated by', meaning: 'How much the latest run moved the P&L of days the run before had already booked, with the backdated events that moved it.' },
+      { term: 'Retrospective catch-up', meaning: 'When a lot\'s cash flows change, effective interest re-solves the yield from the lot\'s start and books the difference in carrying value at once, instead of spreading it over the life left (prospective).' },
+      { term: 'Borrowings', meaning: 'What the book owes on the credit facilities it borrows on: a liability, with interest expense and unused fees accrued into Interest and fees payable on GAAP.' },
+      { term: 'Charged on', meaning: 'What a facility charges interest on: what is drawn, or the minimum use times the commitment once the ramp ends, whichever is more.' },
+      { term: 'Sweep due', meaning: 'After a facility\'s reinvestment end, principal collected on the loans pledged to it (or the whole book when none are linked) less what was repaid on it: what the waterfall still owes the lender.' },
+      { term: 'First-out and last-out', meaning: 'The two pieces of a unitranche split under an agreement among lenders. The borrower pays one rate; the first-out earns a lower rate and is repaid first after a trigger, the last-out earns the rest.' },
+      { term: 'Blocking flag', meaning: 'An event the engine could not post: no account mapped, no posting rule, not in balance, or an unknown event type. It stops the next lock.' },
+    ],
+    tips: [
+      'Changing coverage, running the books and locking days need the accounting.manage permission and write access to the fund.',
+      'Setting a policy needs the accounting.manage permission. The page sets a policy for every book or one book.',
+      'The engine keeps the Cash and GAAP ledgers. On GAAP, interest accrues daily on each lot\'s face from the facility\'s terms, discount and premium amortize to maturity, and marks post unrealized. The general ledger feed and month close come next (docs/INVESTMENT_ACCOUNTING.md).',
+      'A floating rate with no fixing or curve on file accrues nothing. Set the Fixing (%) on the facility\'s contract.',
+      'PIK election: Cash pays the rate in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate (%) in kind out of the rate; Mandatory pays the PIK rate (%) in kind on top.',
+      'The rate is set once for each interest period: at the contract\'s Resets (else its Frequency, else the facility\'s), ending on calendar period ends unless the contract has a Roll day, and cut at each contract\'s start and end. Frequency is how often interest is paid, and Interest day the day of the month it is paid.',
+      'Rate set: In advance reads a term rate the lookback before the period starts. Lookback, Observation shift, Lockout and Payment delay compound the daily rate (SOFR, SONIA) on its own calendar and day basis. Lookback (days) counts business days of the index unless Lookback counts is Calendar days.',
+      'PIK accrued in a period is added to principal at the period\'s end. When no PIK capitalization is booked for it, the engine adds it and flags it; book the PIK cash flow and the next run uses that instead.',
+      'Book a commitment fee received as Cash flow type Commitment fee (it settles the fee receivable), interest paid by a draw as Loan-funded interest, and an amendment or termination of the commitment as Commitment increase or Commitment decrease. A draw is a Purchase.',
+    ],
   },
 ];
 

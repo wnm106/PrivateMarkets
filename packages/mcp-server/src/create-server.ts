@@ -29,6 +29,7 @@ import { registerCovenantTools } from './tools/covenant-tools';
 import { registerFinancialPackageTools } from './tools/financial-package-tools';
 import { registerSurfaceTools } from './tools/surface-tools';
 import { registerGuideTools } from './tools/guide-tools';
+import { registerSupportTools } from './tools/support-tools';
 import { SERVER_INSTRUCTIONS } from './lib/narrative-guide';
 import { ToolRegistry } from './lib/tool-registry';
 import type { ToolEffect } from './lib/types';
@@ -64,6 +65,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerFinancialPackageTools(registry);
   registerSurfaceTools(registry);
   registerGuideTools(registry);
+  registerSupportTools(registry);
   return registry;
 }
 

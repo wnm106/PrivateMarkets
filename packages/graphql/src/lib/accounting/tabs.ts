@@ -1,0 +1,808 @@
+/**
+ * What each tab of the Accounting page shows, as a story the assistant reads.
+ * The page draws these and publishes them, and read_surface builds the same
+ * tabs from the same book read, so the two never disagree. No React here.
+ * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
+ */
+
+import type { BorrowingSegment, BorrowingSweep } from './borrowings';
+import { dayBefore, nextDay } from './days';
+import { cents, money } from './money';
+import { AccountResolver } from './posting';
+import { policiesInForce } from './policy-info';
+import { accountLedger, dailyPnl, holdings, PNL_CAUSES, STATEMENT_LABELS, trialBalance, trialBalanceTree, type LedgerLine } from './reports';
+import { BALANCE_LABELS, BALANCE_ROLES, PNL_GROUPS, positionRolls, totalRoll, type BalanceKey, type MoveColumn, type PositionRoll, type RollforwardData } from './rollforward';
+import type { CoverageRow, Setup } from './run';
+import { lotRow, reliefRow, type ReliefRecord } from './tax-lots';
+import { BLOCKING_FLAG_KINDS, type CoverageMode, type LedgerFlag, type Lot, type LotRelief } from './types';
+
+export const COVERAGE_LABELS: Record<CoverageMode, string> = {
+  REPORTING_ONLY: 'Reported only',
+  SHADOW: 'Shadow',
+  BOOK_OF_RECORD: 'Book of record',
+};
+
+export const ACCOUNTING_TAB_INFO = {
+  today: {
+    label: 'Today',
+    purpose: "Where this book's ledger stands: the day it is locked through, the open days, what changed since the last run, what the engine flagged, and what to do next.",
+    howToRead:
+      'Days up to Locked through are posted and never change. Later days are computed and replaced on every run. A change that reaches a locked day is booked in the first open day as a prior-day adjustment naming that day. A blocking flag leaves an event unposted and stops the next lock; a position in another currency with no exchange rate on file for a day it moved is left out of the run and blocks the lock until a rate is loaded. PIK capitalized by the engine is flagged too, but does not block: book the PIK cash flow and the next run uses it instead. Restated by appears when the last run moved the P&L of days the run before had already computed: the events recorded or changed since that run and dated before it (a backdated paydown, a correction, a rate adjustment), and each day it moved, before and after.',
+  },
+  positions: {
+    label: 'Positions',
+    purpose: "The book built from its positions: each position's par, amortized cost, accrued interest and fair value at the end of the period, its P&L by cause for the period, and its share of the book's P&L. The totals are checked against the trial balance.",
+    howToRead:
+      'P&L is positive for income and gains. Change in unrealized includes the unrealized reversed when a position is sold or repaid, which then shows in realized gain. Everything is in the book currency: a position in another currency is translated at the exchange rate of each day, and FX gain (loss) is the exchange gain realized when it settles or is relieved and the month-end change on what is still held. On the Cash basis there is no accrued interest or unrealized. A difference on the tie line means a figure in the trial balance is not on a position (a manual journal, say).',
+  },
+  rollforward: {
+    label: 'Roll-forward',
+    purpose: "Every position's fair value from the opening day to the closing day, the way a fund accountant rolls it: opening, purchases and PIK, proceeds of sales and paydowns, realized gain, accretion and amortization, the change in unrealized, and closing; with par at each end and the period's income by cause.",
+    howToRead:
+      'Closing = opening + brought in + purchases and PIK - proceeds + realized gain + amortized + change in unrealized + other. Proceeds are the amortized cost relieved plus the realized gain. Change in unrealized includes the unrealized reversed on what was sold or repaid. Check is closing less that sum: zero when the roll holds. Income columns are not part of the fair value roll: interest settles through the receivable.',
+  },
+  transactions: {
+    label: 'Transactions',
+    purpose: "Every transaction in the period: each trade, paydown, payment, PIK capitalization, mark and manual journal with its face, cash, cost, amortization relieved, receivable and gain; then each position's daily accrual and amortization added up by month, and each lot relieved.",
+    howToRead:
+      "Cash in is positive, out negative. Cost and amortization are the entry's lines in those accounts: a sale shows the cost and amortization it relieved as negatives. Income and gain are positive. Accrual rows add up the daily ACCRUAL entries for the position and month: interest and PIK accrued and discount accreted (a premium amortizing shows negative). Status Part means some of the month's days are locked and some are open. Amounts are in the book currency; an entry that arose in another currency shows that Currency and its Local cash, and FX is the exchange gain or loss it realized. An accrual row's FX is the month-end revaluation of what the position still holds in its currency.",
+  },
+  pnl: {
+    label: 'Daily P&L',
+    purpose: "Each day's P&L in the period by cause (interest, fees, dividends, realized gain), with prior-day adjustments shown apart from the day's own P&L.",
+    howToRead:
+      "Income and gains are positive, losses negative. Reported is the day's own P&L plus adjustments booked that day for earlier, locked days. On the Cash basis income is cash received, and a gain is proceeds over the cost of the lots relieved.",
+  },
+  trialBalance: {
+    label: 'Trial balance',
+    purpose: "Every account in the chart, in its own order with its headings: the balance brought forward the day before the period, the period's debits and credits, and the closing balance, with headings adding up the accounts under them and the totals that prove the ledger balances. Choose an account for its ledger: each line posted and the running balance.",
+    howToRead:
+      'Balances are debit positive, credit negative, so assets show positive and income and liabilities negative (in brackets). Opening plus debits less credits is closing. Debits and credits are equal, and every closing balance adds to zero, when the ledger balances. Computed days not yet locked are included. Not in the chart lists accounts posted to that the chart does not hold.',
+  },
+  journal: {
+    label: 'Journal',
+    purpose: 'Every journal entry in the period with its lines: the event or locked day it came from, and whether it is computed or posted.',
+    howToRead: 'Lines are debit positive, credit negative, and each entry adds to zero. A prior-day adjustment names the locked day it corrects.',
+  },
+  borrowings: {
+    label: 'Borrowings',
+    purpose: "What the book owes on the credit facilities it borrows on: each facility's balance at each end of the period, what was drawn and repaid, the rate it is charged, the interest and unused fee accrued and paid, what is payable, and after the reinvestment period what the waterfall still owes it from principal collected. The balances are checked against the trial balance.",
+    howToRead:
+      "Amounts owed are positive here (the trial balance shows them as credits, in brackets). Interest is charged on what is drawn, or on the facility's minimum use once its ramp ends if that is more (Charged on). The unused fee is charged on the commitment not drawn, at the stepped rate when use is above the step. Accrued interest and fees post to Interest and fees payable each day on GAAP and settle when paid; on the Cash basis they are expense when paid. The rate is the facility's own contract when it has one (reset frequency and pay days as a loan's), else its pricing on file: the index plus the spread. Sweep due is principal collected on the loans pledged to the facility (or the whole book when none are linked) since its reinvestment end, less what was repaid on it: the waterfall owes it to the lender. Opening borrowings are drawn on file today less what was drawn net of repayments since the books start.",
+  },
+  lots: {
+    label: 'Tax lots',
+    purpose: "Every tax lot the book holds: when it was opened and how long it has been held, its face, cost, amortization and amortized cost, the yield it amortizes at and its maturity; every relief in the period with the method that chose the lot, the cost and amortization relieved, the proceeds and the gain, short or long-term; and the relief and amortization methods in force.",
+    howToRead:
+      "Amortized cost is cost plus the discount accreted (or less the premium amortized); the gain on a relief is proceeds less the amortized cost relieved. Sales relieve lots by the Lot relief on a sale policy (first in, first out unless set), paydowns by Lot relief on a paydown (pro rata unless set). A lot is long-term once held more than 365 days. An opening lot is the position's par and cost the day before accounting started. An up-front fee lowers a lot's cost and accretes to face over its life; an exit fee on the contract makes it accrete to face plus the fee. A lot's figures are in its own currency (Currency); positions in more than one currency are not totalled, and FX is the exchange gain realized on reliefs, in the book currency. Methods are set on Setup, Policies.",
+  },
+  coverage: {
+    label: 'Coverage',
+    purpose: 'Whether this book is accounted for on each basis, from which day, and any positions taken out of it.',
+    howToRead:
+      "Reported only: figures come from what is loaded and the engine leaves the book alone. Shadow: the engine keeps books beside the client's own, to compare. Book of record: the engine's books are the books.",
+  },
+} as const;
+
+export type AccountingTabKey = keyof typeof ACCOUNTING_TAB_INFO;
+export const ACCOUNTING_TAB_KEYS = Object.keys(ACCOUNTING_TAB_INFO) as AccountingTabKey[];
+
+export interface AccountingRunView {
+  id: string;
+  finishedAt: string;
+  lockedThrough?: string | null;
+  events: number;
+  entries: number;
+  adjustments: number;
+  flags: LedgerFlag[] | number;
+  skipped?: Array<{ id: string; code: string; positionId: string; type: string; reason: string }>;
+  replaced?: { entries?: number; pnl?: number };
+}
+
+export interface AccountingBookView {
+  bookId: string;
+  bookName: string;
+  basis: string;
+  from: string;
+  to: string;
+  lockedThrough: string | null;
+  canManage: boolean;
+  eventsSinceRun: number;
+  setup: Setup;
+  coverage: CoverageRow[];
+  locks: Array<{ lockedThrough: string; postedEntries: number; note: string | null; lockedAt: string; lockedBy: string | null }>;
+  lastRun: AccountingRunView | null;
+  runs: AccountingRunView[];
+  broughtForward: Array<{ account: string; amount: number }>;
+  lines: LedgerLine[];
+  lots: Lot[];
+  reliefs: LotRelief[];
+  /** Names of the positions the book's lines and lots name, by id. */
+  positions: Record<string, { code: string; name: string }>;
+  /** Each position's opening, movements and closing for the period (accounting_rollforward). */
+  rollforward?: RollforwardData | null;
+  /** The period's transactions, accruals by month and reliefs (accounting_transactions). */
+  transactions?: TransactionsData | null;
+  /** What the book owes its credit facilities (accounting_borrowings). */
+  borrowings?: BorrowingsRead | null;
+  /** What the latest run restated against the run before (accounting_restated); null before it is read. */
+  restated?: RestatedRead | null;
+}
+
+/** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
+export interface RestatedRead {
+  since?: string;
+  pnl?: number;
+  dayCount?: number;
+  days?: Array<{ date: string; before: number; after: number }>;
+  events?: Array<{ id: string; typeCode: string; positionId: string | null; effectiveDate: string; amount: number; recordedAt: string; change: 'NEW' | 'CHANGED' | 'CANCELLED'; label: string | null }>;
+}
+
+/** accounting_borrowings: each facility's segments in the period, the latest run's sweep, and the facility events. */
+export interface BorrowingsRead {
+  segments: BorrowingSegment[];
+  sweeps: BorrowingSweep[];
+  events: Array<{
+    id: string; typeCode: string; facilityId: string; effectiveDate: string; amount: number; currency: string;
+    source: { kind: string; id: string | null; label: string | null };
+  }>;
+}
+
+/** The credit facilities the book borrows on: they post through the ledger as positions, but are not investments. */
+export function facilityIdsOf(view: Partial<Pick<AccountingBookView, 'borrowings'>>): Set<string> {
+  const read = view.borrowings;
+  return new Set([...(read?.segments || []).map((row) => row.facilityId), ...(read?.events || []).map((row) => row.facilityId), ...(read?.sweeps || []).map((row) => row.facilityId)]);
+}
+
+export interface TransactionsData {
+  entries: Array<{
+    entryId: string; date: string; adjustsDate: string | null; kind: string; status: string; eventId: string | null; description: string;
+    positionId: string | null; byRole: Record<string, number> | null; causes: string[] | null;
+    /** For an entry with lines in a foreign currency: each role's amount in the currency it arose in. */
+    byRoleLocal?: Record<string, { currency: string | null; amount: number }> | null;
+    currencies?: string[] | null;
+    event: { typeCode: string; effectiveDate: string; settleDate: string | null; amount: number; face: number | null; currency: string; sourceKind: string; sourceLabel: string | null } | null;
+  }>;
+  accruals: Array<{ positionId: string | null; month: string; from: string; to: string; days: number; cause: string; role: string; amount: number; status: string }>;
+  reliefs: ReliefRecord[];
+}
+
+/** The account each balance is kept in, for a book on a basis. */
+export function balanceAccounts(setup: Setup, basis: string, bookId: string): Partial<Record<BalanceKey, string>> {
+  const resolver = new AccountResolver(setup.accountMap, setup.accounts);
+  const out: Partial<Record<BalanceKey, string>> = {};
+  for (const [key, role] of Object.entries(BALANCE_ROLES) as Array<[BalanceKey, string]>) {
+    const account = resolver.account(role, basis, bookId);
+    if (account) out[key] = account.code;
+  }
+  return out;
+}
+
+const closingOf = (roll: Pick<PositionRoll, 'balances'>, key: BalanceKey) => roll.balances.find((row) => row.key === key)?.closing ?? 0;
+
+/** The Positions tab's story, from the book's roll-forward. */
+export function positionsData(view: AccountingBookView, figures: ReturnType<typeof accountingFigures>) {
+  if (!view.rollforward) return null;
+  const facilities = facilityIdsOf(view);
+  const all = positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap);
+  const rolls = all.filter((roll) => !roll.positionId || !facilities.has(roll.positionId));
+  const borrowingPnl = money(all.filter((roll) => roll.positionId && facilities.has(roll.positionId)).reduce((sum, roll) => sum + roll.pnlTotal, 0));
+  const total = totalRoll(rolls);
+  const accounts = balanceAccounts(view.setup, view.basis, view.bookId);
+  const trialOf = (account: string | undefined) => (account ? figures.trial.rows.find((row) => row.account === account)?.balance ?? 0 : 0);
+  const tie = (['cost', 'amortization', 'interestReceivable', 'pikReceivable', 'feeReceivable', 'deferredFee', 'unrealized'] as BalanceKey[])
+    .filter((key) => accounts[key])
+    .map((key) => {
+      const positions = closingOf(total, key);
+      const trial = trialOf(accounts[key]);
+      return { balance: BALANCE_LABELS[key], account: accounts[key]!, positions, trialBalance: trial, difference: money(trial - positions) };
+    })
+    .filter((row) => cents(row.positions) !== 0 || cents(row.trialBalance) !== 0);
+  const share = (value: number) => (cents(total.pnlTotal) === 0 ? null : Math.round((value / total.pnlTotal) * 10000) / 100);
+  return {
+    period: { from: view.from, to: view.to },
+    basis: view.basis,
+    positions: rolls
+      .map((roll) => ({
+        positionId: roll.positionId,
+        position: roll.positionId ? positionName(view, roll.positionId) : 'Not on a position',
+        par: closingOf(roll, 'par'),
+        amortizedCost: closingOf(roll, 'amortizedCost'),
+        interestReceivable: closingOf(roll, 'interestReceivable'),
+        pikReceivable: closingOf(roll, 'pikReceivable'),
+        fairValue: closingOf(roll, 'fairValue'),
+        pnl: Object.fromEntries(PNL_GROUPS.map((group) => [group.key, roll.pnl[group.key] || 0]).concat([['other', roll.pnl.other || 0]])),
+        total: roll.pnlTotal,
+        sharePct: share(roll.pnlTotal),
+        ties: cents(roll.untied) === 0,
+      }))
+      .sort((a, b) => b.total - a.total || (a.position || '').localeCompare(b.position || '')),
+    totals: {
+      par: closingOf(total, 'par'),
+      amortizedCost: closingOf(total, 'amortizedCost'),
+      interestReceivable: closingOf(total, 'interestReceivable'),
+      pikReceivable: closingOf(total, 'pikReceivable'),
+      fairValue: closingOf(total, 'fairValue'),
+      pnl: Object.fromEntries(PNL_GROUPS.map((group) => [group.key, total.pnl[group.key] || 0]).concat([['other', total.pnl.other || 0]])),
+      total: total.pnlTotal,
+    },
+    pnlGroups: [...PNL_GROUPS.map((group) => ({ key: group.key, label: group.label })), { key: 'other', label: 'Other' }],
+    tie,
+    pnlTie: { positions: total.pnlTotal, borrowings: borrowingPnl, dailyPnl: figures.pnl.total, difference: money(figures.pnl.total - total.pnlTotal - borrowingPnl) },
+    positionsThatDoNotTie: rolls.filter((roll) => cents(roll.untied) !== 0).map((roll) => positionName(view, roll.positionId)),
+  };
+}
+
+const JOURNAL_CAP = 400;
+
+function positionName(view: Pick<AccountingBookView, 'positions'>, id: string | null): string | null {
+  if (!id) return null;
+  return view.positions[id]?.name || view.positions[id]?.code || id;
+}
+
+/** What the last run restated, for the Today tab: null when it moved nothing the run before had computed. */
+export function restatedBy(view: Pick<AccountingBookView, 'restated' | 'positions' | 'setup'>) {
+  const read = view.restated;
+  if (!read || !read.since || !(read.days || []).length) return null;
+  const types = new Map((view.setup?.eventTypes || []).map((type) => [type.code, type.label]));
+  const CHANGE_LABELS = { NEW: 'Recorded', CHANGED: 'Changed', CANCELLED: 'Cancelled' } as const;
+  return {
+    since: read.since,
+    pnlMoved: money(Number(read.pnl || 0)),
+    daysMoved: Number(read.dayCount || (read.days || []).length),
+    days: (read.days || []).slice(0, 60).map((day) => ({ date: day.date, before: money(Number(day.before)), after: money(Number(day.after)), moved: money(Number(day.after) - Number(day.before)) })),
+    daysLeftOut: Math.max(0, (read.days || []).length - 60),
+    backdated: (read.events || []).map((event) => ({
+      change: CHANGE_LABELS[event.change] || event.change,
+      type: types.get(event.typeCode) || event.typeCode,
+      position: event.positionId ? view.positions?.[event.positionId]?.name || null : null,
+      effectiveDate: event.effectiveDate,
+      recordedAt: event.recordedAt,
+      amount: money(Number(event.amount)),
+      label: event.label,
+    })),
+  };
+}
+
+/** Everything the tabs draw, worked out once from the book read. */
+export function accountingFigures(view: AccountingBookView) {
+  const accounts = view.setup.accounts;
+  const opening = dayBefore(view.from);
+  const carried: LedgerLine[] = view.broughtForward.map((row) => ({
+    entryId: 'brought-forward', accountingDate: opening, adjustsDate: null, kind: 'ENGINE', status: 'POSTED', eventId: null,
+    description: 'Brought forward', account: row.account, positionId: null, cause: 'BROUGHT_FORWARD', amount: Number(row.amount),
+  }));
+  const { accountName, lines, tree, pnl, entries } = sliceFigures({ from: view.from, to: view.to, accounts, broughtForward: view.broughtForward, lines: view.lines, named: (id) => positionName(view, id) });
+  const trial = trialBalance([...carried, ...lines], accounts, view.to);
+  const held = holdings(view.lots, view.reliefs);
+
+  const book = view.coverage.find((row) => row.basis === view.basis && !row.positionId) || null;
+  const lastFlags = Array.isArray(view.lastRun?.flags) ? (view.lastRun!.flags as LedgerFlag[]) : [];
+  const blocking = lastFlags.filter((flag) => BLOCKING_FLAG_KINDS.includes(flag.kind));
+  const openDays = [...new Set(lines.filter((line) => line.status === 'COMPUTED').map((line) => line.accountingDate))].sort();
+  const nextToLock = view.lockedThrough ? nextDay(view.lockedThrough) : book?.startsOn ? dayBefore(book.startsOn) : null;
+
+  return { accountName, trial, tree, pnl, held, entries, book, lastFlags, blocking, openDays, nextToLock };
+}
+
+function nextStep(view: AccountingBookView, figures: ReturnType<typeof accountingFigures>): string {
+  if (!figures.book || figures.book.mode === 'REPORTING_ONLY') return 'This book is reported on only. Set its coverage to Shadow or Book of record to keep its ledger.';
+  if (!view.lastRun) return 'Run the books: nothing has been computed yet.';
+  if (view.eventsSinceRun > 0) return `${view.eventsSinceRun} event${view.eventsSinceRun === 1 ? '' : 's'} changed since the last run. Run the books before locking.`;
+  if (figures.blocking.length) return `${figures.blocking.length} event${figures.blocking.length === 1 ? ' is' : 's are'} unposted (blocking flags). Fix the setup, run again, then lock.`;
+  if (figures.nextToLock) return `Ready to lock through ${figures.nextToLock} or later.`;
+  return 'Up to date.';
+}
+
+function countBy<T>(items: readonly T[], key: (item: T) => string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const item of items) out[key(item)] = (out[key(item)] || 0) + 1;
+  return out;
+}
+
+const fairValueParts = (roll: Pick<PositionRoll, 'balances'>) => {
+  const of = (key: BalanceKey) => roll.balances.find((row) => row.key === key)!;
+  const parts = [of('cost'), of('amortization'), of('unrealized')];
+  const column = (name: MoveColumn) => money(parts.reduce((sum, row) => sum + row.moves[name], 0));
+  return { of, parts, column };
+};
+
+/**
+ * One position's fair value roll: opening, purchases, proceeds, realized gain, accretion, the change in
+ * unrealized and closing, from its roll-forward. Proceeds are the amortized cost relieved plus the gain.
+ */
+export function fairValueRoll(roll: Pick<PositionRoll, 'balances' | 'pnl' | 'pnlTotal'>) {
+  const { of, parts, column } = fairValueParts(roll);
+  const relievedAtAmortizedCost = money(of('cost').moves.relieved + of('amortization').moves.relieved);
+  const realized = roll.pnl.realized || 0;
+  const unrealizedChange = money(of('unrealized').moves.relieved + of('unrealized').moves.revalued);
+  const opening = money(parts.reduce((sum, row) => sum + row.opening, 0));
+  const closing = money(parts.reduce((sum, row) => sum + row.closing, 0));
+  const broughtIn = column('broughtIn');
+  const purchases = column('added');
+  const proceeds = money(realized - relievedAtAmortizedCost);
+  const amortized = column('amortized');
+  const other = column('other');
+  return {
+    parOpening: of('par').opening,
+    parClosing: of('par').closing,
+    opening, broughtIn, purchases, proceeds, realized, amortized, unrealizedChange, other, closing,
+    relievedAtAmortizedCost,
+    check: money(closing - (opening + broughtIn + purchases - proceeds + realized + amortized + unrealizedChange + other)),
+    interestReceivable: of('interestReceivable').closing,
+    pikReceivable: of('pikReceivable').closing,
+    income: { interest: roll.pnl.interest || 0, pik: roll.pnl.pik || 0, amortization: roll.pnl.amortization || 0, fees: roll.pnl.fees || 0 },
+    pnlTotal: roll.pnlTotal,
+  };
+}
+
+/** The Roll-forward tab's story: every position's fair value roll and the book's. */
+export function rollforwardData(view: Pick<AccountingBookView, 'rollforward' | 'setup' | 'from' | 'to' | 'basis' | 'positions'> & Partial<Pick<AccountingBookView, 'borrowings'>>) {
+  if (!view.rollforward) return null;
+  const facilities = facilityIdsOf(view);
+  const rolls = positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap).filter((roll) => !roll.positionId || !facilities.has(roll.positionId));
+  const total = fairValueRoll(totalRoll(rolls));
+  return {
+    period: { from: view.from, to: view.to },
+    basis: view.basis,
+    positions: rolls
+      .map((roll) => ({ positionId: roll.positionId, position: roll.positionId ? positionName(view, roll.positionId) : 'Not on a position', ...fairValueRoll(roll) }))
+      .sort((a, b) => b.closing - a.closing || (a.position || '').localeCompare(b.position || '')),
+    total,
+    holds: cents(total.check) === 0,
+    positionsThatDoNotRoll: rolls.filter((roll) => cents(fairValueRoll(roll).check) !== 0).map((roll) => positionName(view, roll.positionId)),
+  };
+}
+
+const BORROWING_SEGMENT_CAP = 300;
+/** What a facility movement is, from the cash flow type its event type takes. */
+const MOVE_OF: Record<string, 'drawn' | 'repaid' | 'interestPaid' | 'feesPaid'> = {
+  FACILITY_DRAW: 'drawn', FACILITY_REPAYMENT: 'repaid', FACILITY_INTEREST: 'interestPaid', FACILITY_FEE: 'feesPaid',
+};
+
+/** The Borrowings tab's story: each facility the book borrows on, from its segments, events and roll-forward. */
+export function borrowingsData(view: AccountingBookView, figures: ReturnType<typeof accountingFigures>) {
+  const read = view.borrowings;
+  if (!read) return null;
+  const ids = facilityIdsOf(view);
+  const rolls = view.rollforward ? positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap).filter((roll) => roll.positionId && ids.has(roll.positionId)) : [];
+  const kindOf = new Map<string, (typeof MOVE_OF)[string]>();
+  for (const type of view.setup.eventTypes) for (const flow of type.cashflowTypes) if (MOVE_OF[flow]) kindOf.set(type.code, MOVE_OF[flow]);
+  const owed = (roll: PositionRoll | undefined, key: BalanceKey) => {
+    const row = roll?.balances.find((item) => item.key === key);
+    return { opening: money(-(row?.opening || 0)), closing: money(-(row?.closing || 0)) };
+  };
+  const inPeriod = (date: string) => date >= view.from && date <= view.to;
+  const facilities = [...ids].map((facilityId) => {
+    const segments = read.segments.filter((row) => row.facilityId === facilityId).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+    const period = segments.filter((row) => row.startsOn <= view.to && row.endsOn > view.from);
+    const last = period.at(-1) || segments.at(-1) || null;
+    const roll = rolls.find((item) => item.positionId === facilityId);
+    const moves = { drawn: 0, repaid: 0, interestPaid: 0, feesPaid: 0 };
+    let opened: { date: string; amount: number; basis: string | null } | null = null;
+    for (const event of read.events.filter((row) => row.facilityId === facilityId)) {
+      if (event.source.kind === 'BORROWING_OPENING') { opened = { date: event.effectiveDate, amount: Number(event.amount), basis: event.source.label }; continue; }
+      const kind = kindOf.get(event.typeCode);
+      if (kind && inPeriod(event.effectiveDate)) moves[kind] = money(moves[kind] + Number(event.amount));
+    }
+    const balance = owed(roll, 'borrowings');
+    const payable = owed(roll, 'interestPayable');
+    const sweep = read.sweeps.find((row) => row.facilityId === facilityId) || null;
+    return {
+      facilityId,
+      facility: positionName(view, facilityId),
+      opening: balance.opening,
+      drawn: moves.drawn,
+      repaid: moves.repaid,
+      closing: balance.closing,
+      commitment: last?.commitment ?? null,
+      undrawn: last ? Number(last.undrawn) : null,
+      chargedOn: last ? Number(last.charged) : null,
+      rate: last ? { allIn: last.allInRate, index: last.index, indexRate: last.indexRate, spread: last.spread, dayCount: last.dayCount, terms: last.termLabel } : null,
+      interest: money(period.reduce((sum, row) => sum + Number(row.interest), 0)),
+      fees: money(period.reduce((sum, row) => sum + Number(row.fee), 0)),
+      interestPaid: moves.interestPaid,
+      feesPaid: moves.feesPaid,
+      payableOpening: payable.opening,
+      payable: payable.closing,
+      expense: money(-(roll?.pnl.borrowing || 0)),
+      openedWith: opened,
+      sweep: sweep ? { from: sweep.from, collected: sweep.collected, repaid: sweep.repaid, due: sweep.due, pool: sweep.pool === 'PLEDGED' ? 'Loans pledged to the facility' : 'The whole book' } : null,
+      ties: roll ? cents(roll.untied) === 0 : true,
+    };
+  }).sort((a, b) => b.closing - a.closing || (a.facility || '').localeCompare(b.facility || ''));
+  const accounts = balanceAccounts(view.setup, view.basis, view.bookId);
+  const trialOf = (account: string | undefined) => (account ? -(figures.trial.rows.find((row) => row.account === account)?.balance ?? 0) : 0);
+  const tie = (['borrowings', 'interestPayable'] as BalanceKey[]).filter((key) => accounts[key]).map((key) => {
+    const owedOn = money(facilities.reduce((sum, row) => sum + (key === 'borrowings' ? row.closing : row.payable), 0));
+    const trial = money(trialOf(accounts[key]));
+    return { balance: BALANCE_LABELS[key], account: accounts[key]!, facilities: owedOn, trialBalance: trial, difference: money(trial - owedOn) };
+  });
+  const segments = read.segments
+    .filter((row) => row.startsOn <= view.to && row.endsOn > view.from)
+    .map((row) => ({ ...row, facility: positionName(view, row.facilityId) }));
+  return {
+    period: { from: view.from, to: view.to },
+    basis: view.basis,
+    facilities,
+    totals: {
+      opening: money(facilities.reduce((sum, row) => sum + row.opening, 0)),
+      drawn: money(facilities.reduce((sum, row) => sum + row.drawn, 0)),
+      repaid: money(facilities.reduce((sum, row) => sum + row.repaid, 0)),
+      closing: money(facilities.reduce((sum, row) => sum + row.closing, 0)),
+      interest: money(facilities.reduce((sum, row) => sum + row.interest, 0)),
+      fees: money(facilities.reduce((sum, row) => sum + row.fees, 0)),
+      paid: money(facilities.reduce((sum, row) => sum + row.interestPaid + row.feesPaid, 0)),
+      payable: money(facilities.reduce((sum, row) => sum + row.payable, 0)),
+      expense: money(facilities.reduce((sum, row) => sum + row.expense, 0)),
+      sweepDue: money(facilities.reduce((sum, row) => sum + (row.sweep?.due || 0), 0)),
+    },
+    tie,
+    segments: segments.slice(0, BORROWING_SEGMENT_CAP),
+    segmentsLeftOut: Math.max(0, segments.length - BORROWING_SEGMENT_CAP),
+    facilitiesThatDoNotTie: facilities.filter((row) => !row.ties).map((row) => row.facility),
+  };
+}
+
+const TRANSACTION_CAP = 500;
+
+/** The Transactions tab's story: the period's entries by what they moved, accruals by month, reliefs. */
+export function transactionsData(view: Pick<AccountingBookView, 'transactions' | 'setup' | 'basis' | 'bookId' | 'from' | 'to' | 'positions'>) {
+  const data = view.transactions;
+  if (!data) return null;
+  const resolver = new AccountResolver(view.setup.accountMap, view.setup.accounts);
+  const typeOfRole = new Map<string, string | undefined>();
+  const roleType = (role: string) => {
+    if (!typeOfRole.has(role)) typeOfRole.set(role, resolver.account(role, view.basis, view.bookId)?.type);
+    return typeOfRole.get(role);
+  };
+  const eventLabel = new Map(view.setup.eventTypes.map((type) => [type.code, type.label]));
+  const role = (entry: TransactionsData['entries'][number], code: string) => money(Number(entry.byRole?.[code] || 0));
+  const named = (id: string | null) => positionName(view, id);
+  const rows = data.entries.map((entry) => {
+    const byRole = entry.byRole || {};
+    const pnl = money(Object.entries(byRole).reduce((sum, [code, amount]) => (roleType(code) === 'INCOME' || roleType(code) === 'EXPENSE' ? sum - Number(amount) : sum), 0));
+    const realized = money(-role(entry, 'REALIZED_GAIN'));
+    const local = entry.byRoleLocal || null;
+    const foreign = local ? local.CASH || local.INVESTMENT_COST || Object.values(local).find((item) => item.currency) || null : null;
+    return {
+      date: entry.date,
+      settles: entry.event?.settleDate || null,
+      type: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual journal' : entry.event ? eventLabel.get(entry.event.typeCode) || entry.event.typeCode : entry.description,
+      description: entry.description,
+      position: named(entry.positionId),
+      positionId: entry.positionId,
+      face: entry.event?.face == null ? null : Number(entry.event.face),
+      cash: role(entry, 'CASH'),
+      cost: role(entry, 'INVESTMENT_COST'),
+      amortization: role(entry, 'INVESTMENT_AMORTIZATION'),
+      interestReceivable: role(entry, 'INTEREST_RECEIVABLE'),
+      unrealized: role(entry, 'UNREALIZED_APPRECIATION'),
+      realizedGain: realized,
+      fxGain: money(-role(entry, 'FX_REALIZED_GAIN') - role(entry, 'FX_UNREALIZED_GAIN')),
+      pnl,
+      currency: foreign?.currency || null,
+      cashLocal: local?.CASH ? money(Number(local.CASH.amount)) : null,
+      status: entry.status === 'POSTED' ? 'Posted' : 'Computed',
+      adjustsDay: entry.adjustsDate,
+      source: entry.event?.sourceLabel || entry.event?.sourceKind || null,
+    };
+  });
+
+  const months = new Map<string, { month: string; positionId: string | null; position: string | null; from: string; to: string; days: number; interest: number; pik: number; amortization: number; fx: number; status: string }>();
+  for (const row of data.accruals) {
+    const type = roleType(row.role);
+    if (type !== 'INCOME') continue;
+    const key = `${row.month}|${row.positionId || ''}`;
+    const held = months.get(key) || { month: row.month, positionId: row.positionId, position: named(row.positionId), from: row.from, to: row.to, days: 0, interest: 0, pik: 0, amortization: 0, fx: 0, status: row.status };
+    const amount = -Number(row.amount);
+    if (row.cause === 'AMORTIZATION') held.amortization = money(held.amortization + amount);
+    else if (row.cause.startsWith('FX_')) held.fx = money(held.fx + amount);
+    else if (row.cause === 'PIK_INCOME') held.pik = money(held.pik + amount);
+    else held.interest = money(held.interest + amount);
+    if (row.from < held.from) held.from = row.from;
+    if (row.to > held.to) held.to = row.to;
+    held.days = Math.max(held.days, Number(row.days));
+    if (held.status !== row.status) held.status = 'PART';
+    months.set(key, held);
+  }
+  const accruals = [...months.values()].sort((a, b) => a.month.localeCompare(b.month) || (a.position || '').localeCompare(b.position || ''));
+  const sum = <T>(items: readonly T[], pick: (item: T) => number) => money(items.reduce((acc, item) => acc + pick(item), 0));
+  const reliefs = data.reliefs.map((relief) => ({ ...reliefRow(relief), position: named(relief.positionId) }));
+  return {
+    period: { from: view.from, to: view.to },
+    transactions: rows.slice(0, TRANSACTION_CAP),
+    transactionsLeftOut: Math.max(0, rows.length - TRANSACTION_CAP),
+    byType: countBy(rows, (row) => row.type),
+    totals: {
+      cashIn: sum(rows, (row) => Math.max(0, row.cash)),
+      cashOut: sum(rows, (row) => Math.min(0, row.cash)),
+      realizedGain: sum(rows, (row) => row.realizedGain),
+      interestAccrued: sum(accruals, (row) => row.interest),
+      pikAccrued: sum(accruals, (row) => row.pik),
+      amortized: sum(accruals, (row) => row.amortization),
+      fxGain: money(sum(rows, (row) => row.fxGain) + sum(accruals, (row) => row.fx)),
+    },
+    accruals: accruals.map((row) => ({ ...row, status: row.status === 'POSTED' ? 'Posted' : row.status === 'PART' ? 'Part' : 'Computed' })),
+    reliefs,
+  };
+}
+
+/**
+ * A ledger the book's ledger tabs read: the book's own, or the lines of one position or of a facility's
+ * holders within their books (docs/INVESTMENT_ACCOUNTING.md, "Book tabs on a position and a facility").
+ */
+export interface LedgerSlice {
+  from: string;
+  to: string;
+  accounts: Setup['accounts'];
+  /** What the slice's lines added up to before the first day, by account. */
+  broughtForward: ReadonlyArray<{ account: string; amount: number }>;
+  lines: readonly LedgerLine[];
+  named: (id: string | null) => string | null;
+  /** What the journal calls a daily accrual entry: all positions in a book, the position's own lines in a slice. */
+  accrualKind?: string;
+}
+
+type SliceEntry = { entryId: string; date: string; adjusts: string | null; kind: string; status: string; event: string | null; description: string; lines: LedgerLine[] };
+
+/** The trial balance tree, the daily P&L and the entries of a ledger slice. */
+export function sliceFigures(slice: LedgerSlice) {
+  const accountName = new Map(slice.accounts.map((account) => [account.code, account.name]));
+  const lines = slice.lines.map((line) => ({ ...line, amount: Number(line.amount) }));
+  const tree = trialBalanceTree(slice.broughtForward, lines, slice.accounts, slice.from, slice.to);
+  const pnl = dailyPnl(lines, slice.accounts, slice.from, slice.to);
+  const byEntry = new Map<string, SliceEntry>();
+  for (const line of lines) {
+    const entry = byEntry.get(line.entryId) || {
+      entryId: line.entryId, date: line.accountingDate, adjusts: line.adjustsDate, kind: line.kind, status: line.status,
+      event: line.eventId, description: line.description, lines: [],
+    };
+    entry.lines.push(line);
+    byEntry.set(line.entryId, entry);
+  }
+  return { accountName, lines, tree, pnl, entries: [...byEntry.values()] };
+}
+
+type SliceFigures = Pick<ReturnType<typeof sliceFigures>, 'accountName' | 'tree' | 'pnl' | 'entries'>;
+
+/** The Daily P&L tab: each day's P&L by cause, with prior-day adjustments apart. */
+export function pnlTabData(slice: LedgerSlice, figures: SliceFigures) {
+  return {
+    period: { from: slice.from, to: slice.to },
+    total: figures.pnl.total,
+    byCause: Object.fromEntries(Object.keys(PNL_CAUSES).map((cause) => [PNL_CAUSES[cause], money(figures.pnl.days.reduce((acc, day) => acc + (day.byCause[cause] || 0), 0))]).filter(([, value]) => value !== 0)),
+    days: figures.pnl.days.map((day) => ({
+      date: day.date,
+      ownPnl: day.today,
+      byCause: Object.fromEntries(Object.entries(day.byCause).map(([cause, value]) => [PNL_CAUSES[cause] || cause, value])),
+      priorDayAdjustments: day.priorDayAdjustments.map((item) => ({ forDay: item.adjusts, amount: item.amount })),
+      reported: day.reported,
+    })),
+  };
+}
+
+/**
+ * The Trial balance tab: the chart in its order with each account's opening, debits, credits and
+ * closing, and one account's ledger. A slice that is not the whole book shows only the accounts it
+ * touches (onlyTouched).
+ */
+export function trialBalanceTabData(slice: LedgerSlice, figures: SliceFigures, account?: string | null, onlyTouched = false) {
+  const tree = figures.tree;
+  const rows = onlyTouched ? tree.rows.filter((row) => row.opening !== 0 || row.debit !== 0 || row.credit !== 0 || row.closing !== 0 || row.lines > 0) : tree.rows;
+  const chosen = account && rows.some((row) => row.code === account && !row.isHeader) ? account : null;
+  const ledger = chosen ? accountLedger(slice.broughtForward, slice.lines.map((line) => ({ ...line, amount: Number(line.amount) })), chosen, slice.from, slice.to) : null;
+  const statementTotal = (statement: keyof typeof STATEMENT_LABELS) =>
+    money(tree.rows.filter((row) => !row.isHeader && row.statement === statement).reduce((sum, row) => sum + row.closing, 0));
+  return {
+    period: { from: slice.from, to: slice.to },
+    balances: tree.balances,
+    totals: tree.totals,
+    statements: (Object.keys(STATEMENT_LABELS) as Array<keyof typeof STATEMENT_LABELS>).map((key) => ({ statement: STATEMENT_LABELS[key], closing: statementTotal(key) })),
+    notInChart: tree.notInChart,
+    accounts: rows.map((row) => ({
+      account: row.code, name: row.name, type: row.type, level: row.level, heading: row.isHeader, parent: row.parent,
+      opening: row.opening, debit: row.debit, credit: row.credit, closing: row.closing, lines: row.lines,
+    })),
+    ledger: ledger
+      ? {
+          account: ledger.account,
+          name: figures.accountName.get(ledger.account) || ledger.account,
+          opening: ledger.opening,
+          closing: ledger.closing,
+          lines: ledger.rows.slice(0, JOURNAL_CAP).map((line) => ({ date: line.accountingDate, description: line.description, position: line.positionId ? slice.named(line.positionId) : line.positions ? `All accruing (${line.positions} ${line.positions === 1 ? 'position' : 'positions'})` : null, cause: line.cause, status: line.status === 'POSTED' ? 'Posted' : 'Computed', debit: line.debit, credit: line.credit, balance: line.balance })),
+          linesLeftOut: Math.max(0, ledger.rows.length - JOURNAL_CAP),
+        }
+      : null,
+  };
+}
+
+/** The Journal tab: every entry in the period with its lines. */
+export function journalTabData(slice: LedgerSlice, figures: SliceFigures) {
+  const entries = figures.entries;
+  return {
+    period: { from: slice.from, to: slice.to },
+    entryCount: entries.length,
+    posted: entries.filter((entry) => entry.status === 'POSTED').length,
+    computed: entries.filter((entry) => entry.status === 'COMPUTED').length,
+    entries: entries.slice(0, JOURNAL_CAP).map((entry) => ({
+      date: entry.date,
+      status: entry.status === 'POSTED' ? 'Posted' : 'Computed',
+      kind: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual' : entry.kind === 'ACCRUAL' ? slice.accrualKind || 'Daily accrual, all positions' : 'Engine',
+      adjustsDay: entry.adjusts,
+      description: entry.description,
+      event: entry.event,
+      lines: entry.lines.map((line) => ({ account: line.account, accountName: figures.accountName.get(line.account) || line.account, position: slice.named(line.positionId), cause: line.cause, amount: line.amount })),
+    })),
+    entriesLeftOut: Math.max(0, entries.length - JOURNAL_CAP),
+  };
+}
+
+/** The Tax lots tab: the lots held and each position's holding, the reliefs in the period and the methods in force. */
+export function lotsTabData(input: {
+  from: string;
+  to: string;
+  lots: readonly Lot[];
+  reliefs: readonly LotRelief[];
+  named: (id: string | null) => string | null;
+  methods: ReturnType<typeof policiesInForce>;
+}) {
+  const held = holdings(input.lots, input.reliefs);
+  const lotRows = input.lots.map((lot) => ({ ...lotRow(lot, input.reliefs, input.to), position: input.named(lot.positionId) }));
+  const periodReliefs = input.reliefs.filter((relief) => relief.date >= input.from && relief.date <= input.to);
+  const lotCurrencies = [...new Set(held.map((row) => row.currency).filter((code): code is string => Boolean(code)))].sort();
+  // Positions in more than one currency do not add up: their face and cost totals are left out.
+  const heldTotal = (pick: (row: (typeof held)[number]) => number) => (lotCurrencies.length <= 1 ? money(held.reduce((acc, row) => acc + pick(row), 0)) : null);
+  return {
+    asOf: input.to,
+    currencies: lotCurrencies,
+    methods: input.methods.filter((item) => item.applies).map((item) => ({ policy: item.policy, choice: item.choice, description: item.description, setFor: item.scope === 'Default' ? 'Default' : item.scope, from: item.validFrom })),
+    positions: held.map((row) => ({
+      positionId: row.positionId,
+      position: input.named(row.positionId),
+      openLots: row.openLots,
+      lots: row.lots,
+      face: row.face,
+      cost: row.cost,
+      amortized: row.amortized,
+      amortizedCost: money(row.cost + row.amortized),
+      realizedGain: row.realizedGain,
+      proceeds: row.proceeds,
+      currency: row.currency,
+    })),
+    totals: {
+      face: heldTotal((row) => row.face),
+      cost: heldTotal((row) => row.cost),
+      amortized: heldTotal((row) => row.amortized),
+      amortizedCost: heldTotal((row) => row.cost + row.amortized),
+      realizedGain: heldTotal((row) => row.realizedGain),
+      realizedFx: money(input.reliefs.reduce((acc, relief) => acc + Number(relief.fxGain || 0), 0)),
+    },
+    openLots: lotRows.filter((row) => row.open).length,
+    longTerm: lotRows.filter((row) => row.open && row.term === 'Long-term').length,
+    lots: lotRows.slice(0, 300),
+    lotsLeftOut: Math.max(0, lotRows.length - 300),
+    reliefs: periodReliefs.slice(0, 300).map((relief) => ({ ...reliefRow(relief), position: input.named(relief.positionId) })),
+    reliefsInPeriod: periodReliefs.length,
+  };
+}
+
+export interface AccountingTabOptions {
+  /** The account whose ledger the Trial balance tab shows. */
+  account?: string | null;
+}
+
+/** Every tab's published entry for one book, or every tab with data null while it loads. */
+export function accountingTabs(view: AccountingBookView | null, options: AccountingTabOptions = {}) {
+  if (!view) {
+    return Object.fromEntries(ACCOUNTING_TAB_KEYS.map((key) => [key, { ...ACCOUNTING_TAB_INFO[key], data: null }])) as Record<AccountingTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+  }
+  const figures = accountingFigures(view);
+  const named = (id: string | null) => positionName(view, id);
+
+  const today = {
+    book: view.bookName,
+    basis: view.basis,
+    coverage: figures.book ? COVERAGE_LABELS[figures.book.mode] : COVERAGE_LABELS.REPORTING_ONLY,
+    accountingStarts: figures.book?.startsOn || null,
+    lockedThrough: view.lockedThrough,
+    openDaysWithEntries: figures.openDays,
+    eventsChangedSinceLastRun: view.eventsSinceRun,
+    lastRun: view.lastRun
+      ? {
+          finishedAt: view.lastRun.finishedAt,
+          events: view.lastRun.events,
+          entries: view.lastRun.entries,
+          priorDayAdjustments: view.lastRun.adjustments,
+          replacedOpenDayEntries: view.lastRun.replaced?.entries ?? null,
+          replacedOpenDayPnl: view.lastRun.replaced?.pnl == null ? null : money(Number(view.lastRun.replaced.pnl)),
+        }
+      : null,
+    flags: {
+      total: figures.lastFlags.length,
+      blocking: figures.blocking.length,
+      byKind: countBy(figures.lastFlags, (flag) => flag.kind),
+      first: figures.lastFlags.slice(0, 20).map((flag) => ({ kind: flag.kind, blocking: BLOCKING_FLAG_KINDS.includes(flag.kind), position: named(flag.positionId), message: flag.message })),
+    },
+    cashFlowsNotTaken: (view.lastRun?.skipped || []).length,
+    notTakenByReason: countBy(view.lastRun?.skipped || [], (item) => item.reason),
+    restatedBy: restatedBy(view),
+    nextStep: nextStep(view, figures),
+  };
+
+  const slice: LedgerSlice = { from: view.from, to: view.to, accounts: view.setup.accounts, broughtForward: view.broughtForward, lines: view.lines, named };
+  const pnl = pnlTabData(slice, figures);
+  const trialBalanceData = trialBalanceTabData(slice, figures, options.account);
+  const journal = journalTabData(slice, figures);
+  const basisRow = view.setup.bases.find((basis) => basis.code === view.basis) || { code: view.basis, kind: 'OTHER' as const };
+  const inForce = policiesInForce(view.setup.policies || [], basisRow, { bookId: view.bookId, positionId: null, date: view.to });
+  const lots = lotsTabData({ from: view.from, to: view.to, lots: view.lots, reliefs: view.reliefs, named, methods: inForce });
+
+  const coverage = {
+    rows: view.coverage.map((row) => ({
+      basis: row.basis,
+      position: row.positionId ? named(row.positionId) : 'Whole book',
+      mode: COVERAGE_LABELS[row.mode],
+      startsOn: row.startsOn,
+      note: row.note || null,
+      setAt: row.setAt || null,
+    })),
+    bases: view.setup.bases.map((basis) => ({ basis: basis.code, label: basis.label, kept: basis.engineReady ? 'The engine keeps this ledger' : 'Not kept by the engine yet' })),
+  };
+
+  return {
+    today: { ...ACCOUNTING_TAB_INFO.today, data: today },
+    positions: { ...ACCOUNTING_TAB_INFO.positions, data: positionsData(view, figures) },
+    rollforward: { ...ACCOUNTING_TAB_INFO.rollforward, data: rollforwardData(view) },
+    transactions: { ...ACCOUNTING_TAB_INFO.transactions, data: transactionsData(view) },
+    pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: pnl },
+    trialBalance: { ...ACCOUNTING_TAB_INFO.trialBalance, data: trialBalanceData },
+    journal: { ...ACCOUNTING_TAB_INFO.journal, data: journal },
+    borrowings: { ...ACCOUNTING_TAB_INFO.borrowings, data: borrowingsData(view, figures) },
+    lots: { ...ACCOUNTING_TAB_INFO.lots, data: lots },
+    coverage: { ...ACCOUNTING_TAB_INFO.coverage, data: coverage },
+  };
+}
+
+/** The All books panel: every book with coverage the caller can see, and where it stands. */
+export const ACCOUNTING_BOOKS_TAB = {
+  label: 'Books',
+  purpose: 'Every book the client has set up in Accounting: the basis, whether it is accounted for or reported only, the day it is locked through, and the last run.',
+  howToRead: 'Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine.',
+} as const;
+
+export interface AccountingBookSummary {
+  bookId: string;
+  bookCode: string;
+  bookName: string;
+  basis: string;
+  mode: CoverageMode;
+  startsOn: string;
+  lockedThrough: string | null;
+  positionOverrides: number;
+  lastRun: { finishedAt: string; events: number; entries: number; adjustments: number; flags: number } | null;
+  eventsSinceRun: number;
+  canManage: boolean;
+}
+
+export function accountingBooksTab(books: AccountingBookSummary[] | null) {
+  return {
+    ...ACCOUNTING_BOOKS_TAB,
+    data: books
+      ? {
+          books: books.map((book) => ({
+            book: book.bookName,
+            basis: book.basis,
+            coverage: COVERAGE_LABELS[book.mode],
+            startsOn: book.startsOn,
+            lockedThrough: book.lockedThrough,
+            lastRun: book.lastRun?.finishedAt || null,
+            flags: book.lastRun?.flags ?? 0,
+            eventsSinceRun: book.eventsSinceRun,
+          })),
+          accounted: books.filter((book) => book.mode !== 'REPORTING_ONLY').length,
+          reportedOnly: books.filter((book) => book.mode === 'REPORTING_ONLY').length,
+        }
+      : null,
+  };
+}

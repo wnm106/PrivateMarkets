@@ -791,6 +791,11 @@ for the person to confirm, and an outside assistant has no such hold. The list i
 token: the token carries the person's own access, which is what the approval
 page tells them.
 
+A **support agent account** is offered the `read` tools only
+(`SUPPORT_AGENT_TOOL_EFFECTS`), and the database makes its every request
+read-only. If the endpoint cannot tell whether the caller is one, it offers
+`read` only. See [SUPPORT_AGENT.md](SUPPORT_AGENT.md).
+
 **Turning it on for a hosted project** (Supabase Dashboard):
 
 1. Authentication -> OAuth Server: enable it and set the authorization path to

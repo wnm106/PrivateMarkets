@@ -23,6 +23,8 @@ import { registerExternalIdTools } from '@tapestrai/mcp-server/src/tools/externa
 import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
 import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
 import { registerGuideTools } from '@tapestrai/mcp-server/src/tools/guide-tools';
+import { registerSupportTools } from '@tapestrai/mcp-server/src/tools/support-tools';
+import { registerWebSearchTool } from '@/lib/web-search-tool';
 // Registers the guides that live with their features (surface manifests) before any tool reads them.
 import './app-guides';
 
@@ -46,3 +48,5 @@ registerExternalIdTools(toolRegistry);
 registerCovenantTools(toolRegistry);
 registerSurfaceTools(toolRegistry);
 registerGuideTools(toolRegistry);
+registerSupportTools(toolRegistry);
+registerWebSearchTool(toolRegistry);

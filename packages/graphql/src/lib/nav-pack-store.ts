@@ -11,15 +11,18 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { flag, links, loadEntities, numeric, read, text, valuesFor, type Def, type ValueRow } from './fund-surface';
+import { loadFxQuotes } from './fx-quotes';
 import {
   emptyPack, PACK_COMPONENTS,
-  type AccountClass, type PackActivity, type PackCapitalAccount, type PackComponentKey, type PackHolding, type PackInput, type PackMarketRate,
+  type AccountClass, type PackActivity, type PackReported, type PackCapitalAccount, type PackComponentKey, type PackHolding, type PackInput, type PackMarketRate,
 } from './nav-pack';
 
 const CODES = [
   'FUND_BASE_CURRENCY', 'FUND_NAV_PACK_REQUIRED', 'FUND_VALUATION_COVERAGE_PCT', 'FUND_THIRD_PARTY_COVERAGE_PCT',
   'FUND_FX_RATE_TOLERANCE_PCT', 'FUND_FX_HEDGE_TARGET_PCT', 'FUND_TOTAL_COMMITMENTS', 'FUND_UNDRAWN_COMMITMENTS',
   'STATEMENT_NOTES_INCLUDED',
+  'STATEMENT_PACK_PARTS', 'STATEMENT_FEE_CALCULATED', 'STATEMENT_FEE_ADJUSTMENT', 'STATEMENT_FEE_ADJUSTMENT_LABEL', 'STATEMENT_FEE_DAY_COUNT',
+  'STATEMENT_FEE_DAYS', 'STATEMENT_GP_CARRY', 'STATEMENT_SUBSEQUENT_CALL', 'STATEMENT_SUBSEQUENT_DISTRIBUTION',
   'TB_PERIOD_END', 'TB_PERIOD_START', 'TB_ACCOUNT_NUMBER', 'TB_ACCOUNT_NAME', 'TB_ACCOUNT_CLASS', 'TB_DEBIT', 'TB_CREDIT', 'TB_BALANCE', 'TB_NAV_LINE',
   'CAPACCT_PERIOD_END', 'CAPACCT_OPENING', 'CAPACCT_CONTRIBUTIONS', 'CAPACCT_DISTRIBUTIONS', 'CAPACCT_PNL', 'CAPACCT_MGMT_FEE',
   'CAPACCT_FEE_RATE_PCT', 'CAPACCT_CARRY', 'CAPACCT_CARRY_BALANCE', 'CAPACCT_OTHER', 'CAPACCT_CLOSING', 'CAPACCT_COMMITMENT',
@@ -88,6 +91,7 @@ export async function loadNavPack(supabase: SupabaseClient, args: PackLoadArgs):
     loadEntities(supabase, [...tbIds, ...accountIds, ...commitmentIds, ...fxIds, ...valuationIds]),
   ]);
   const nameOf = new Map(entities.map((entity) => [entity.id, entity.entity_name]));
+  const statementEntity = args.statementId ? await loadEntities(supabase, [args.statementId]) : [];
   const at = (values: Map<string, ValueRow>) => ({
     num: (id: string, code: string) => numeric(read(values, id, defs.get(code))),
     str: (id: string, code: string) => text(read(values, id, defs.get(code))),
@@ -144,9 +148,28 @@ export async function loadNavPack(supabase: SupabaseClient, args: PackLoadArgs):
     hedgeNotional: end.num(id, 'FXT_HEDGE_NOTIONAL'), hedgeMtm: end.num(id, 'FXT_HEDGE_MTM'),
   }));
 
+  // The administrator's own workings, kept on the statement when the pack was read (nav-report.ts).
+  const sid = args.statementId;
+  const reportedCodes = ['STATEMENT_PACK_PARTS', 'STATEMENT_FEE_CALCULATED', 'STATEMENT_FEE_DAY_COUNT', 'STATEMENT_GP_CARRY', 'STATEMENT_SUBSEQUENT_CALL', 'STATEMENT_SUBSEQUENT_DISTRIBUTION'];
+  const reported: PackReported | null = sid && reportedCodes.some((code) => end.has(sid, code))
+    ? {
+      statementId: sid,
+      statementName: statementEntity[0]?.entity_name || 'NAV statement',
+      parts: end.str(sid, 'STATEMENT_PACK_PARTS').split(/[,;\s]+/).map((value) => value.trim().toUpperCase()).filter((value) => PARTS.has(value)) as PackComponentKey[],
+      feeCalculated: end.num(sid, 'STATEMENT_FEE_CALCULATED'),
+      feeAdjustment: end.num(sid, 'STATEMENT_FEE_ADJUSTMENT'),
+      feeAdjustmentLabel: end.str(sid, 'STATEMENT_FEE_ADJUSTMENT_LABEL') || null,
+      feeDayCount: end.str(sid, 'STATEMENT_FEE_DAY_COUNT') || null,
+      feeDays: end.num(sid, 'STATEMENT_FEE_DAYS'),
+      gpCarry: end.num(sid, 'STATEMENT_GP_CARRY'),
+      subsequentCall: end.num(sid, 'STATEMENT_SUBSEQUENT_CALL'),
+      subsequentDistribution: end.num(sid, 'STATEMENT_SUBSEQUENT_DISTRIBUTION'),
+    }
+    : null;
+
   const currencies = new Set([...fx.map((item) => item.currency), ...args.holdings.map((holding) => holding.currency).filter((value): value is string => Boolean(value))]);
   currencies.delete(baseCurrency);
-  const marketRates = currencies.size ? await readMarketRates(supabase, defs, [...currencies], baseCurrency, periodEnd, knowledge) : [];
+  const marketRates = currencies.size ? await readMarketRates(supabase, [...currencies], baseCurrency, periodEnd, knowledge) : [];
 
   return {
     baseCurrency,
@@ -160,6 +183,7 @@ export async function loadNavPack(supabase: SupabaseClient, args: PackLoadArgs):
     marketRates,
     activities: args.activities,
     commitments,
+    reported,
     settings: {
       valuationCoveragePct: end.num(fund.id, 'FUND_VALUATION_COVERAGE_PCT'),
       thirdPartyCoveragePct: end.num(fund.id, 'FUND_THIRD_PARTY_COVERAGE_PCT'),
@@ -173,30 +197,19 @@ export async function loadNavPack(supabase: SupabaseClient, args: PackLoadArgs):
 
 /** Spot rates between the base currency and each currency, dated in the week up to the period end. */
 async function readMarketRates(
-  supabase: SupabaseClient, defs: Map<string, Def>, currencies: string[], base: string, periodEnd: string, knowledge: string,
+  supabase: SupabaseClient, currencies: string[], base: string, periodEnd: string, knowledge: string,
 ): Promise<PackMarketRate[]> {
-  const { data, error } = await supabase.from('master_entities').select('id, entity_name').eq('domain_code', 'FX_RATE').eq('is_active', true).limit(2000);
-  if (error) throw new Error(error.message);
-  const rows = (data || []) as Array<{ id: string; entity_name: string }>;
-  if (!rows.length) return [];
-  const values = await valuesFor(supabase, rows.map((row) => row.id), defs, periodEnd, knowledge);
-  const str = (id: string, code: string) => text(read(values, id, defs.get(code))).toUpperCase();
+  const quotes = await loadFxQuotes(supabase, periodEnd, knowledge);
+  if (!quotes.length) return [];
   const earliest = new Date(new Date(`${periodEnd}T00:00:00Z`).getTime() - RATE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
   const wanted = new Set(currencies);
   const best = new Map<string, PackMarketRate & { date: string }>();
-  for (const row of rows) {
-    const from = str(row.id, 'FX_BASE_CURRENCY');
-    const to = str(row.id, 'FX_QUOTE_CURRENCY');
-    const pair = from === base && wanted.has(to) ? to : to === base && wanted.has(from) ? from : null;
-    if (!pair) continue;
-    const tenor = str(row.id, 'FX_MARKET_TENOR');
-    if (tenor && !/^(SPOT|SP|S|0D|ON|TN)$/.test(tenor)) continue;
-    const date = text(read(values, row.id, defs.get('FX_MARKET_DATE'))).slice(0, 10);
-    const rate = numeric(read(values, row.id, defs.get('FX_MARKET_RATE')));
-    if (!rate || !date || date > periodEnd || date < earliest) continue;
+  for (const quote of quotes) {
+    const pair = quote.base === base && wanted.has(quote.quote) ? quote.quote : quote.quote === base && wanted.has(quote.base) ? quote.base : null;
+    if (!pair || quote.date < earliest) continue;
     const held = best.get(pair);
-    if (held && held.date >= date) continue;
-    best.set(pair, { id: row.id, name: row.entity_name, base: from, quote: to, rate, source: text(read(values, row.id, defs.get('FX_MARKET_SOURCE'))) || null, date });
+    if (held && held.date >= quote.date) continue;
+    best.set(pair, { id: quote.id, name: quote.name, base: quote.base, quote: quote.quote, rate: quote.rate, source: quote.source, date: quote.date });
   }
   return [...best.values()].map(({ date: _date, ...rate }) => rate);
 }

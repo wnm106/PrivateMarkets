@@ -253,42 +253,41 @@ One proposed change per decision, pair, or adjustment, so each can be approved o
 const REPORT_FILE: RunInputField = { key: 'importInstanceId', label: 'Stored report', type: 'text', help: 'The id of the 10-Q, 10-K or financial statements in Load data.' };
 const REPORT_PERIOD: RunInputField = { key: 'periodEnd', label: 'Period end', type: 'date', help: 'Leave blank for the report\'s latest balance sheet date.' };
 
-const NAV_BREAKS_INSTRUCTIONS = `Explain what breaks or is open in this fund's NAV reconciliation, and propose the decisions.
+const NAV_BREAKS_INSTRUCTIONS = `Write up what breaks or is open in this fund's NAV reconciliation, and suggest how each is cleared.
 
-The run covers one fund and one filed report. The "Load the report" step says which fund (its fund.id and fund.code) and which period end; use those with every tool, and propose nothing on any other fund. The "Find the breaks" step summarized the reconciliation after the load: every check that breaks, every check with a figure missing, every review item still open, and every input not on file, each with both figures. The "Write the notes" step already kept that summary as the close's notes.
+The run covers one fund and one filed report. The "Load the report" step says which fund (its fund.id and fund.code) and which period end; use those with every tool, and write about no other fund. The NAV is already loaded and the "Write the notes" step already kept a summary as the close's notes. Nothing you write decides anything: a person clears each break and item on the reconciliation page, reading your write-up beside it. Your write-ups are kept as you write them, with no review, so write them for that person.
 
-Start by reading the summary yourself (get_nav_breaks with that fund and period end), then the reconciliation (get_nav_reconciliation) when you need the detail of a figure. What the report says about itself is in get_nav_report. The report's notes are in the stored file ("Load the report" gives its instanceId): the fee terms, the basis of each accrual, what was restated and why. ${FILE_TEXT_RULE} Recalculate nothing by hand: the reconciliation already has every figure, and your job is to explain the difference from the statements, the fund's terms, and the report.
+Start by reading the summary yourself (get_nav_breaks with that fund and period end). Its entries are the breaks, the open items, the checks missing a figure and the inputs not on file, largest first; each entry's decisionId is the itemId you write against. Read the reconciliation (get_nav_reconciliation) when you need the detail of a figure. What the report says about itself is in get_nav_report. The report's notes are in the stored file ("Load the report" gives its instanceId): the fee terms, the basis of each accrual, what was restated and why. ${FILE_TEXT_RULE} Recalculate nothing by hand: the reconciliation already has every figure, and your job is to explain the difference from the statements, the fund's terms, and the report.
 
-For each break:
-- Say what the two figures are, where each comes from, and the difference.
-- Establish the cause from what is on file: a statement line that did not load or landed on the wrong chart line (compare get_nav_report's mapping), a subtotal in the report that does not add up, a comparative that was restated, currency translation on non-dollar positions, a restructuring or write-off. Say plainly when you cannot establish it.
-- A check with a figure missing is a gap in what is on file, not a break. Name what supplies it.
+For each break and each open review item, propose one suggest_rec_decision:
+- why is the write-up, at most 2,000 bytes: what the two figures are and where each comes from, the difference, the cause established from what is on file (a statement line that did not load or landed on the wrong chart line, a subtotal that does not add up, a restated comparative, currency translation, a restructuring or write-off, timing), the document and page that show it, and what settles it and who does that. Say plainly when you cannot establish the cause.
+- For a review item, suggest ACCEPT when the administrator's figure is right, or the difference is under materiality and its cause is shown (at or above materiality, only when a second source confirms it); ADJUST when our figure is right and you can show it from what is on file, with a note saying what is adjusted, by how much and on what evidence; QUERY when the administrator has to explain or correct it, or whenever you cannot establish the cause, with the question as the note, worded so it can be sent as it is.
+- For a break (decisionId check:<id>), suggest EXPLAIN when the cause is established and acceptable (timing, a stale document, a known difference that does not change NAV), with the explanation for the file as the note; otherwise QUERY with the question.
+- confidence is HIGH only when a second source confirms the suggestion.
+A check with a figure missing, and an input not on file, are gaps rather than breaks: name what supplies them in the notes, and suggest nothing on them. Leave a decision a person has already made alone. Do not write on a certified period.
 
 ${PACK_RULE}
 
-The administrator here may be the filer of the report. ${DECIDE_RULE}
-Propose one record_rec_decision for each open review item. Leave a decision a person has already made alone unless the figures have changed since. Do not propose anything on a certified period. Never sign off or certify.
+standard in get_nav_reconciliation gives the fund's materiality (standard.materiality.threshold) and where the close stands against each criterion of done.
 
-Show the reviewer the NAV reconciliation (show_reviewer, rec.nav) with focus on the items you decided, and say what they should check.
-
-Then propose one save_reconciliation_notes change, with dependsOn naming every other change you proposed, so it is applied after them and replaces the summary the run kept. Markdown, in this order:
+Then propose one save_reconciliation_notes change, with dependsOn naming every suggestion you proposed. It replaces the summary the run kept. The close keeps at most 4,000 bytes of notes (about 550 words); longer notes are refused, so write tightly and put the detail in the write-ups. Markdown, in this order:
 ## Outcome
-Two or three sentences: does the NAV tie, how many breaks and open items, and what stands between here and certification, as it will stand once your proposed changes are applied. Then name each criterion of done that will still not be met, and what a person has to confirm.
-## What was received
-The report, its period end, the date it compares with, and what loaded: the statements, the positions, and the report's own checks.
+Lead with the verdict as get_nav_breaks gives it (ready to certify or not) and the materiality it uses. Then two sentences: how many breaks and items at or above materiality, and what stands between here and certification, naming each criterion of done still not met.
 ## Breaks
-Each break: the two figures, the difference, the cause, and what settles it.
-## Review items
-Each item: the decision you propose and why.
-## The NAV pack
-Each part of the pack: on file or not, ties or not, in one line each. Parts the fund does not need, in one line.
-## Not on file
-What could not be checked and who supplies it.
+Each break, largest first: the two figures, the difference, the cause in one sentence, and what you suggest.
+## Material items
+Each item at or above materiality, largest NAV effect first: what you suggest and why, in one sentence.
+## Reported NAV to proposed
+Reported NAV, each material item's NAV effect, and NAV with each booked at our figure, as get_nav_breaks's bridge gives them.
+## Below materiality
+One line naming the items below materiality and what you suggest.
+## The NAV pack and what is not on file
+One line for the parts that tie, one for each that does not, and who supplies what is missing.
 ## Queries
-Each query in full, ready to send.
+One line per suggested query to the administrator: what to ask and why.
 Use figures from the tools only, with record names and codes, never record ids.
 
-One proposed change per decision, so each can be approved on its own. HIGH confidence only when a second source confirms it. Finish with a short summary for the reviewer: what ties, what does not and why, and which of your proposals need their judgement.`;
+One proposed change per write-up. Send them in batches, at most five changes in one propose_changes call, largest first, and the notes in a call of their own once every write-up is in: a reply too long to finish is cut off and nothing in it is kept. Finish with a short summary: what ties, what does not and why, and which suggestions most need the person's judgement.`;
 
 /**
  * For a step that only reports. An agent step with nothing listed may propose
@@ -1185,7 +1184,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     code: 'NAV_RECONCILIATION',
     name: 'NAV reconciliation',
     description:
-      'Runs a fund\'s NAV reconciliation from its filed report (a 10-Q, a 10-K, an administrator\'s financial statements) with a person only where one is needed. It starts on its own when a report arrives (set up a trigger on filed reports), finds the fund the report names, and loads it when nothing needs a person: a person checks the report only when the fund is not found, the report does not add up, a line has nowhere to go, the trial load refuses records, or the report restates figures on file. The reconciliation runs, the break summary is kept as the close\'s notes, and the run ends there when nothing breaks and nothing is open. When something does, an agent explains it and proposes the decisions, and a person approves them. Certification stays with a person.',
+      'Runs a fund\'s NAV reconciliation from its filed report (a 10-Q, a 10-K, an administrator\'s financial statements) with a person only where one is needed. It starts on its own when a report arrives (set up a trigger on filed reports), finds the fund the report names, and loads it when nothing needs a person: a person checks the report only when the fund is not found, the report does not add up, a line has nowhere to go, the trial load refuses records, or the report restates figures on file. The reconciliation runs, the break summary is kept as the close\'s notes, and the run ends there when nothing breaks and nothing is open. When something does, an agent writes up each break and open item with a suggested decision, the write-ups are kept, and the run ends: the NAV is committed with its breaks open. A person clears each break and item on the reconciliation page, fund by fund, and certifies there.',
     inputExample: { filters: FILTERS_EXAMPLE, importInstanceId: '', periodEnd: '' },
     graph: {
       nodes: [
@@ -1220,7 +1219,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           config: {
             screen: 'nav.report',
             title: 'Check the report before it loads',
-            instructions: 'The run stopped here for the reasons listed at the top. Choose the fund if it was not found, check what is held, and load the report or stop the run.',
+            instructions: 'The run stopped here for the reasons listed beside this step. Choose the fund if it was not found, check what is held, and load the report or stop the run.',
             args: { importInstanceId: '{{input.importInstanceId}}', entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' },
             people: [],
             roles: [],
@@ -1263,38 +1262,25 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         {
           id: 'explain',
           type: 'agent',
-          label: 'Explain the breaks',
+          label: 'Write up the breaks',
           position: { x: 2200, y: 60 },
           config: {
             agent: RECONCILER_AGENT_CODE,
             instructions: NAV_BREAKS_INSTRUCTIONS,
             tools: ['get_nav_breaks', 'get_nav_reconciliation', 'get_position_reconciliation', 'get_nav_report', 'get_position_file_text', 'search_documents', 'get_document_section', 'get_entity', 'get_field_lineage', 'get_temporal_history', 'query_data', 'get_model_map'],
-            proposable: ['record_rec_decision', 'save_reconciliation_notes'],
-            showable: ['rec.nav'],
+            // Write-ups only: each break and item is cleared by a person on the reconciliation page.
+            proposable: ['suggest_rec_decision', 'save_reconciliation_notes'],
             maxRounds: 30,
             provider: 'claude',
           },
         },
-        {
-          id: 'reviewRec',
-          type: 'review',
-          label: 'Decide the NAV breaks and open items',
-          position: { x: 2420, y: 60 },
-          config: {
-            source: 'explain',
-            title: 'Decide the NAV breaks and open items',
-            instructions: 'Each change decides one item: accept the figure, query the administrator, or adjust. Approve what you agree with and edit a query before it is kept. Look hardest at anything marked for a closer look, and at any acceptance at or above the fund\'s materiality. The notes describe the reconciliation as it will stand if everything is approved, and say what is not yet done. Sign-off and certification stay on the reconciliation page.',
-            skipWhenEmpty: true,
-            // Decisions that reach investors are always approved by a person.
-            allowAutonomy: false,
-          },
-        },
-        { id: 'record', type: 'apply', label: 'Record the decisions', position: { x: 2640, y: 0 }, config: { review: 'reviewRec' } },
+        // Kept without a review: a suggestion and the notes decide nothing (docs/WORKFLOWS.md, "Keeping write-ups").
+        { id: 'writeups', type: 'apply', label: 'Keep the write-ups', position: { x: 2420, y: 60 }, config: { source: 'explain' } },
         {
           id: 'after',
           type: 'tool',
           label: 'Where the NAV stands now',
-          position: { x: 2860, y: 0 },
+          position: { x: 2640, y: 60 },
           config: { tool: 'get_nav_breaks', args: { fundId: '{{steps.load.fund.id}}', periodEnd: '{{steps.load.periodEnd}}' }, allowWrite: false },
         },
         { id: 'end', type: 'end', label: 'End', position: { x: 3080, y: 160 }, config: {} },
@@ -1314,11 +1300,9 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         { id: 'e10', from: 'notes', to: 'open' },
         { id: 'e11', from: 'open', to: 'explain', when: 'true' },
         { id: 'e12', from: 'open', to: 'end', when: 'false' },
-        { id: 'e13', from: 'explain', to: 'reviewRec' },
-        { id: 'e14', from: 'reviewRec', to: 'record', when: 'approved' },
-        { id: 'e15', from: 'reviewRec', to: 'end', when: 'rejected' },
-        { id: 'e16', from: 'record', to: 'after' },
-        { id: 'e17', from: 'after', to: 'end' },
+        { id: 'e13', from: 'explain', to: 'writeups' },
+        { id: 'e14', from: 'writeups', to: 'after' },
+        { id: 'e15', from: 'after', to: 'end' },
       ],
     },
   },

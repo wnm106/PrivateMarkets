@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecCheck } from './fund-rec';
 import {
-  buildPack, emptyPack, expectedComponents, feeSegments, rolledCapital, waterfallTiers,
+  bind as packBind, buildPack, emptyPack, expectedComponents, feeSegments, rolledCapital, waterfallTiers,
   type PackCapitalAccount, type PackContext, type PackInput,
 } from './nav-pack';
 
@@ -25,6 +25,7 @@ function context(overrides: Partial<PackContext> = {}, lines: Record<string, num
     previous: '2026-06-30',
     spanMonths: 3,
     lagDays: 45,
+    materiality: 166_750,
     amount: (key) => all[key] ?? null,
     prior: () => null,
     lineSources: (key) => (all[key] != null ? [{ entityId: 'S1', entityName: 'Statement', domainCode: 'NAV_STATEMENT', code: key, name: key, dataType: 'CURRENCY' }] : []),
@@ -187,6 +188,31 @@ describe('a pack with breaks', () => {
     expect(review.checks.find((check) => check.id === 'lpFees')).toMatchObject({ result: 'Break' });
     expect(review.checks.find((check) => check.id === 'lpFees')!.label).toMatch(/Family Office C/);
     expect(results(review).feeAllocation).toBe('Break');
+  });
+
+  it("recalculates each investor's fee on the administrator's day count and shares its true-up by commitment", () => {
+    // ACT/365 over 92 days, plus a $200,000 true-up shared across the fee-paying commitments ($331.5M; the GP pays none).
+    const reported = {
+      statementId: 'S1', statementName: 'Statement', parts: [], feeCalculated: null, feeAdjustment: 200_000, feeAdjustmentLabel: 'True-up',
+      feeDayCount: 'ACT/365', feeDays: 92, gpCarry: null, subsequentCall: null, subsequentDistribution: null,
+    };
+    const charged = ACCOUNTS.map((item) => (item.isGp ? item : {
+      ...item, mgmtFee: item.commitment! * ((item.feeRatePct ?? 1.5) / 100) * (92 / 365) + 200_000 * (item.commitment! / (331.5 * M)),
+    }));
+    expect(results(buildPack(context(), pack({ capitalAccounts: charged, reported }))).lpFees).toBe('Ties');
+    // Without the administrator's working, the same charges read as off the quarter's rate.
+    expect(results(buildPack(context(), pack({ capitalAccounts: charged }))).lpFees).toBe('Break');
+  });
+
+  it("opens the administrator's waterfall carry and the subsequent events on the statement they were kept on", () => {
+    const reported = {
+      statementId: 'S1', statementName: 'Statement', parts: [], feeCalculated: null, feeAdjustment: null, feeAdjustmentLabel: null,
+      feeDayCount: null, feeDays: null, gpCarry: 3.58 * M, subsequentCall: 30 * M, subsequentDistribution: null,
+    };
+    const review = buildPack(context(), pack({ reported }));
+    const waterfall = review.checks.find((check) => check.id === 'adminWaterfall');
+    expect(waterfall?.aSources).toEqual([expect.objectContaining({ entityId: 'S1', code: 'STATEMENT_GP_CARRY', domainCode: 'NAV_STATEMENT', name: 'GP Carried Interest on the Waterfall' })]);
+    expect(packBind('S1', 'Statement', 'STATEMENT_SUBSEQUENT_CALL')).toMatchObject({ name: 'Capital Call After the Period', dataType: 'CURRENCY' });
   });
 
   it('counts positions without support in the period and marks outside their valuation range', () => {

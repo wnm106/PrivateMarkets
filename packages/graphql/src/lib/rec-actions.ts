@@ -12,10 +12,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadCashRec } from './cash-rec-store';
 import type { AdjustmentSide, CashRec, CashRuleKind } from './cash-rec';
-import type { Decision } from './fund-rec';
+import { checkItemId, type CheckDecision, type Decision } from './fund-rec';
 import { loadFundRec } from './fund-rec-store';
+import { NOTES_LIMIT_BYTES } from './nav-breaks';
 import { recOutcome } from './rec-digest';
-import { writeGoldenValue } from './golden-write';
+import { endGoldenValue, writeGoldenValue } from './golden-write';
 
 type FundRec = Awaited<ReturnType<typeof loadFundRec>>;
 
@@ -23,8 +24,14 @@ const stamp = (periodEnd: string) => periodEnd.replace(/-/g, '');
 const slug = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 const unique = () => Date.now().toString(36);
 
+/**
+ * The day a change made now is valid from: the date where it is earliest on earth (UTC-12). A person reads the
+ * reconciliation as of their own today, so a value dated by UTC would be hidden all evening in the Americas: a
+ * decision or a suggestion an agent made at 11pm in New York would be valid from tomorrow. Dated this way it is in
+ * effect on every person's today; at most it is dated a day early, and knowledge time still says when it was made.
+ */
 export function today(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  return new Date(now.getTime() - 12 * 3_600_000).toISOString().slice(0, 10);
 }
 
 function fail(error: { message?: string } | null | undefined, fallback: string): never {
@@ -178,16 +185,25 @@ export interface PeriodRef {
 }
 
 export interface DecisionInput extends PeriodRef {
+  /** A review item's id, or check:<check id> for a break. */
   itemId: string;
-  decision: Decision;
+  /** ACCEPT, ADJUST or QUERY on a review item; EXPLAIN on a break. Empty clears the decision. */
+  decision: Decision | CheckDecision | '';
   note?: string | null;
 }
 
-const DECISIONS: readonly Decision[] = ['ACCEPT', 'ADJUST', 'QUERY'];
+const ITEM_DECISIONS: readonly string[] = ['ACCEPT', 'ADJUST', 'QUERY'];
 
 /** What is wrong with a decision before anything is read. Empty means it can be recorded. */
-export function decisionProblem(input: { decision: string; note?: string | null }): string | null {
-  if (!DECISIONS.includes(input.decision as Decision)) return 'decision must be ACCEPT, ADJUST, or QUERY.';
+export function decisionProblem(input: { decision: string; note?: string | null; itemId?: string }): string | null {
+  const onCheck = String(input.itemId || '').startsWith('check:');
+  if (input.decision === '') return null;
+  if (onCheck) {
+    if (input.decision !== 'EXPLAIN') return 'A break is cleared with EXPLAIN and a note. Fixing the figures clears it too.';
+    if (!String(input.note || '').trim()) return 'An explained break needs a note saying why it breaks and why that is acceptable.';
+    return null;
+  }
+  if (!ITEM_DECISIONS.includes(input.decision)) return 'decision must be ACCEPT, ADJUST, or QUERY.';
   if (input.decision !== 'ACCEPT' && !String(input.note || '').trim()) {
     return input.decision === 'ADJUST'
       ? 'An adjustment needs a note saying what is adjusted and why.'
@@ -196,49 +212,163 @@ export function decisionProblem(input: { decision: string; note?: string | null 
   return null;
 }
 
-/** Accept the administrator's figure on a review item, propose an adjustment, or query the administrator. */
+/** What a decision or suggestion is on: a review item, or a check that breaks. */
+interface RecSubject {
+  key: string;
+  title: string;
+  /** NAV effect for an item; the difference for a break. */
+  effect: number | null;
+  dispositionId: string | null;
+  kind: 'item' | 'check';
+  decision: string | null;
+}
+
+/** Finds the item or breaking check an id names: an item id, or check:<id> (a bare check id is read as one too). */
+export function recSubject(rec: Pick<FundRec, 'items' | 'checks' | 'periodLabel'>, itemId: string): RecSubject {
+  const item = rec.items.find((candidate) => candidate.id === itemId);
+  if (item) return { key: item.id, title: item.title, effect: item.effect, dispositionId: item.dispositionId, kind: 'item', decision: item.decision };
+  const checkId = itemId.startsWith('check:') ? itemId.slice(6) : itemId;
+  const check = rec.checks.find((candidate) => candidate.id === checkId && candidate.result === 'Break');
+  if (check) {
+    return {
+      key: checkItemId(check.id), title: check.label, effect: check.difference, dispositionId: check.dispositionId ?? null, kind: 'check',
+      // A lapsed explanation is still on file: the break is open again, but the decision is there to clear or replace.
+      decision: check.explained ? 'EXPLAIN' : null,
+    };
+  }
+  const known = [...rec.items.map((candidate) => candidate.id), ...rec.checks.filter((candidate) => candidate.result === 'Break').map((candidate) => checkItemId(candidate.id))].join(', ') || 'none';
+  throw new Error(`"${itemId}" is not a review item or a break of ${rec.periodLabel}. Open on this period: ${known}.`);
+}
+
+/** The decision record for one item or break, made the first time anything is kept on it. */
+async function dispositionFor(supabase: SupabaseClient, rec: FundRec, subject: RecSubject, attributes: Record<string, string>, asOf: string) {
+  const closeId = await ensureClose(supabase, rec, asOf);
+  if (subject.dispositionId) {
+    await setAttributes(supabase, subject.dispositionId, attributes, asOf);
+    return { closeId, dispositionId: subject.dispositionId };
+  }
+  const dispositionId = await createRecord(supabase, {
+    code: `${rec.fundCode}-REC-${stamp(rec.periodEnd)}-${slug(subject.key)}`,
+    name: subject.title,
+    domainCode: 'REC_DISPOSITION',
+    templateCode: 'REC_DISPOSITION_STANDARD',
+    description: `${subject.kind === 'check' ? 'Break' : 'Decision'} on ${subject.title}, ${rec.periodLabel} close.`,
+    clientId: await fundClientId(supabase, rec.fundId),
+    attributes: Object.fromEntries(Object.entries({ DISPOSITION_ITEM: subject.key, ...attributes }).filter(([, value]) => value !== '')),
+    links: [{ childId: closeId, type: 'Decision on close', code: 'DISPOSITION_CLOSE' }],
+    validFrom: asOf,
+  });
+  return { closeId, dispositionId };
+}
+
+/**
+ * What recording a decision writes on the decision record: the decision, its note and the NAV effect (for a break,
+ * the difference it was explained at); or, for an empty decision, the decision on file ended from the date. A write
+ * of an empty value is skipped, so clearing has to end the value rather than write a blank over it.
+ */
+export function decisionChange(subject: Pick<RecSubject, 'effect' | 'dispositionId'>, decision: string, note: string): { set: Record<string, string>; end: string[] } {
+  // Cleared, the record has no decision, no note and no effect from the date; a suggestion on it stays.
+  if (!decision) return { set: {}, end: subject.dispositionId ? ['DISPOSITION_DECISION', 'DISPOSITION_NOTE', 'DISPOSITION_EFFECT'] : [] };
+  return {
+    set: { DISPOSITION_DECISION: decision, DISPOSITION_NOTE: note.trim(), DISPOSITION_EFFECT: subject.effect == null ? '' : String(subject.effect) },
+    end: [],
+  };
+}
+
+/** Ends the manual value of each attribute from `asOf`: the record has no value from then. Earlier values stay in history. */
+async function endAttributes(supabase: SupabaseClient, entityId: string, codes: string[], asOf: string): Promise<void> {
+  if (codes.length === 0) return;
+  const defs = await attributeDefs(supabase, codes);
+  const sourceId = await manualSourceId(supabase);
+  for (const code of codes) {
+    try {
+      await endGoldenValue(supabase, { entityId, attributeId: defs.get(code)!.id, sourceId, from: asOf });
+    } catch (error) {
+      fail(error as { message?: string }, `${code} could not be cleared.`);
+    }
+  }
+}
+
+/**
+ * Accept the administrator's figure on a review item, propose an adjustment, or query the administrator;
+ * or explain a break, which then stops blocking certification. An empty decision clears the one on file.
+ * The reconciliation page and the assistant's record_rec_decision both record through this.
+ */
 export async function recordRecDecision(supabase: SupabaseClient, input: DecisionInput, asOf: string = today()) {
   const problem = decisionProblem(input);
   if (problem) throw new Error(problem);
   const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
   requireOpen(rec);
-  const item = rec.items.find((candidate) => candidate.id === input.itemId);
-  if (!item) {
-    const known = rec.items.map((candidate) => candidate.id).join(', ') || 'none';
-    throw new Error(`"${input.itemId}" is not a review item of ${rec.periodLabel}. Items on this period: ${known}.`);
+  const subject = recSubject(rec, input.itemId);
+  if (subject.kind === 'item' && input.decision === 'EXPLAIN') throw new Error('EXPLAIN is for a break. Decide a review item with ACCEPT, ADJUST or QUERY.');
+  const change = decisionChange(subject, input.decision, String(input.note || ''));
+  if (!input.decision) {
+    if (subject.dispositionId) await endAttributes(supabase, subject.dispositionId, change.end, asOf);
+    return {
+      fund: rec.fundName, period: rec.periodLabel, item: subject.title, decision: null,
+      navEffect: subject.kind === 'item' ? subject.effect : null, difference: subject.kind === 'check' ? subject.effect : null,
+      replaced: subject.decision, closeId: rec.closeEntityId ?? null, dispositionId: subject.dispositionId,
+    };
   }
-  const closeId = await ensureClose(supabase, rec, asOf);
-  const attributes = {
-    DISPOSITION_DECISION: input.decision,
-    DISPOSITION_NOTE: String(input.note || '').trim(),
-    DISPOSITION_EFFECT: String(item.effect),
-  };
-  let dispositionId = item.dispositionId;
-  if (dispositionId) {
-    await setAttributes(supabase, dispositionId, attributes, asOf);
-  } else {
-    dispositionId = await createRecord(supabase, {
-      code: `${rec.fundCode}-REC-${stamp(rec.periodEnd)}-${slug(item.id)}`,
-      name: item.title,
-      domainCode: 'REC_DISPOSITION',
-      templateCode: 'REC_DISPOSITION_STANDARD',
-      description: `Decision on ${item.title}, ${rec.periodLabel} close.`,
-      clientId: await fundClientId(supabase, rec.fundId),
-      attributes: Object.fromEntries(Object.entries({ DISPOSITION_ITEM: item.id, ...attributes }).filter(([, value]) => value !== '')),
-      links: [{ childId: closeId, type: 'Decision on close', code: 'DISPOSITION_CLOSE' }],
-      validFrom: asOf,
-    });
-  }
+  const { closeId, dispositionId } = await dispositionFor(supabase, rec, subject, change.set, asOf);
   return {
     fund: rec.fundName,
     period: rec.periodLabel,
-    item: item.title,
-    decision: input.decision,
-    navEffect: item.effect,
-    replaced: item.decision,
+    item: subject.title,
+    decision: input.decision || null,
+    navEffect: subject.kind === 'item' ? subject.effect : null,
+    difference: subject.kind === 'check' ? subject.effect : null,
+    replaced: subject.decision,
     closeId,
     dispositionId,
   };
+}
+
+export interface SuggestionInput extends PeriodRef {
+  /** A review item's id, or check:<check id> for a break. */
+  itemId: string;
+  decision: Decision | CheckDecision;
+  /** The note the decision would be recorded with. For a query, the question to the administrator. */
+  note?: string | null;
+  /** The write-up: the cause, the evidence on file and what settles it. */
+  why: string;
+  confidence?: string | null;
+  /** Who suggests it: the agent and the run. */
+  by?: string | null;
+}
+
+/** The longest write-up or note a suggestion keeps: one value of the decision record stays well under the index limit. */
+export const SUGGESTION_LIMIT_BYTES = 2000;
+
+/**
+ * Keeps an agent's suggestion and write-up on an item or break, for a person to record or decide otherwise.
+ * It decides nothing: the item stays open and the break keeps blocking until a person records a decision.
+ */
+export async function suggestRecDecision(supabase: SupabaseClient, input: SuggestionInput, asOf: string = today()) {
+  const why = String(input.why || '').trim();
+  const note = String(input.note || '').trim();
+  if (!why) throw new Error('A suggestion needs a write-up: the cause, the evidence on file and what settles it.');
+  const onCheck = input.itemId.startsWith('check:');
+  if (onCheck ? input.decision !== 'EXPLAIN' && input.decision !== 'QUERY' : !ITEM_DECISIONS.includes(input.decision)) {
+    throw new Error(onCheck ? 'For a break, suggest EXPLAIN (with the explanation as the note) or QUERY (with the question).' : 'decision must be ACCEPT, ADJUST, or QUERY.');
+  }
+  const encoder = new TextEncoder();
+  for (const [label, text] of [['write-up', why], ['note', note]] as const) {
+    const size = encoder.encode(text).length;
+    if (size > SUGGESTION_LIMIT_BYTES) throw new Error(`The ${label} is ${size.toLocaleString('en-US')} bytes; a suggestion keeps at most ${SUGGESTION_LIMIT_BYTES.toLocaleString('en-US')}. Shorten it.`);
+  }
+  const confidence = String(input.confidence || '').toUpperCase();
+  const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  requireOpen(rec);
+  const subject = recSubject(rec, input.itemId);
+  const { dispositionId } = await dispositionFor(supabase, rec, subject, {
+    DISPOSITION_SUGGESTED: input.decision,
+    DISPOSITION_SUGGESTED_NOTE: note,
+    DISPOSITION_SUGGESTED_WHY: why,
+    DISPOSITION_SUGGESTED_CONFIDENCE: ['HIGH', 'MEDIUM', 'LOW'].includes(confidence) ? confidence : '',
+    DISPOSITION_SUGGESTED_BY: String(input.by || '').trim(),
+  }, asOf);
+  return { fund: rec.fundName, period: rec.periodLabel, item: subject.title, suggested: input.decision, decided: subject.decision, dispositionId };
 }
 
 export interface CashPairing {
@@ -352,6 +482,9 @@ export interface NotesInput extends PeriodRef {
 export async function saveRecNotes(supabase: SupabaseClient, input: NotesInput, asOf: string = today()) {
   const notes = String(input.notes || '').trim();
   if (!notes) throw new Error('The notes are empty.');
+  // The close keeps the notes as one value, and the store refuses a long one with an index error.
+  const size = new TextEncoder().encode(notes).length;
+  if (size > NOTES_LIMIT_BYTES) throw new Error(`The notes are ${size.toLocaleString('en-US')} bytes; the close keeps at most ${NOTES_LIMIT_BYTES.toLocaleString('en-US')}. Shorten them and save again.`);
   const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
   const cash = await loadCashRec(supabase, rec.fundId, rec.periodEnd, asOf, null).catch(() => null);
   const outcome = `${recOutcome(rec, cash)} As of ${asOf}.`;

@@ -2,10 +2,11 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import {
     applyVerifiedCapacity,
     asNumber,
+    bisectFeasiblePar,
     buildCapacityQuote,
+    feasibleStep,
     newBreachKeys,
     normalizeProformaLegs,
-    searchFeasiblePar,
     type CapacityQuote,
     type LimitKind,
     type NormalizedProformaLeg,
@@ -332,15 +333,23 @@ export class ComplianceEngine {
             ruleCodes: options.ruleCodes,
         };
 
-        const { data: metricRows, error: metricError } = await this.cx().rpc('security_test_metrics', {
-            p_security_id: options.securityId ?? null,
-            p_security_code: options.securityCode ?? null,
-            p_as_of_date: options.asOfDate,
-            p_knowledge_date: knowledgeDate,
-            p_source_scope: options.sourceScope ?? null,
-            p_rule_codes: options.ruleCodes ?? null,
-            p_anchor_entity_id: options.anchorEntityId,
-        });
+        // The book, the two probes and the security's metrics do not depend on
+        // each other: each snapshot scores every rule (seconds on a CLO), so
+        // they are read together rather than one after another.
+        const [{ data: metricRows, error: metricError }, baseline, probed, probedAgain] = await Promise.all([
+            this.cx().rpc('security_test_metrics', {
+                p_security_id: options.securityId ?? null,
+                p_security_code: options.securityCode ?? null,
+                p_as_of_date: options.asOfDate,
+                p_knowledge_date: knowledgeDate,
+                p_source_scope: options.sourceScope ?? null,
+                p_rule_codes: options.ruleCodes ?? null,
+                p_anchor_entity_id: options.anchorEntityId,
+            }),
+            this.proformaSnapshot({ ...shared, legs: fixed }),
+            this.proformaSnapshot({ ...shared, legs: [...fixed, probe(probePar)] }),
+            this.proformaSnapshot({ ...shared, legs: [...fixed, probe(probePar * 2)] }),
+        ]);
         if (metricError) {
             throw new Error(`Capacity metrics failed: ${metricError.message}`);
         }
@@ -348,10 +357,6 @@ export class ComplianceEngine {
         for (const row of (metricRows || []) as Array<{ rule_code: string; metric: unknown }>) {
             weightedMetrics.set(row.rule_code, asNumber(row.metric));
         }
-
-        const baseline = await this.proformaSnapshot({ ...shared, legs: fixed });
-        const probed = await this.proformaSnapshot({ ...shared, legs: [...fixed, probe(probePar)] });
-        const probedAgain = await this.proformaSnapshot({ ...shared, legs: [...fixed, probe(probePar * 2)] });
         const quote = buildCapacityQuote({
             baseline,
             probe: probed,
@@ -366,10 +371,11 @@ export class ComplianceEngine {
         const closedRows = await at(quote.capacityPar);
         const breaches = newBreachKeys(baseline, closedRows, limitKind);
         if (breaches.length === 0) return quote;
-        const verified = await searchFeasiblePar(quote.capacityPar, async (par) => {
-            const rows = await at(par);
-            return newBreachKeys(baseline, rows, limitKind).length === 0;
-        });
+        // The closed form was scored just above and failed: go on from one step below it.
+        const feasible = async (par: number) => newBreachKeys(baseline, await at(par), limitKind).length === 0;
+        const step = feasibleStep(quote.capacityPar);
+        const near = quote.capacityPar - step;
+        const verified = near <= 0 ? 0 : await feasible(near) ? near : await bisectFeasiblePar(0, near, feasible, 20, step);
         return applyVerifiedCapacity(quote, verified, breaches, closedRows);
     }
 }

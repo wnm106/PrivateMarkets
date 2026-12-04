@@ -1,0 +1,93 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { AMORTIZATION_METHODS } from './amortization';
+import { RELIEF_METHODS } from './lots';
+import { POLICY_KEYS } from './policies';
+import { EVENT_EFFECTS } from './types';
+import {
+  STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES,
+} from './standard-setup';
+
+const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accounting_standard.sql'), 'utf8');
+// The newest migration that sets the allowed amount keys.
+const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8');
+// The newest migration that sets the policy setter.
+const ledgerMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261210110000_accounting_adjustments_methods.sql'), 'utf8');
+// The newest migration that sets the allowed event effects.
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261212100000_accounting_bond_coupons.sql'), 'utf8');
+// The newest migration that sets the allowed face move causes.
+const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261208100000_accounting_currency_fees.sql'), 'utf8');
+
+/** The value tuples of one INSERT INTO <table> in the seed, as lists of SQL literals. */
+function rows(table: string): string[][] {
+  const start = seed.indexOf(`INSERT INTO accounting.${table} `);
+  expect(start, table).toBeGreaterThan(-1);
+  const end = seed.indexOf(';', start);
+  const conflict = seed.indexOf('ON CONFLICT', start);
+  const body = seed.slice(seed.indexOf('VALUES', start) + 6, conflict > -1 && conflict < end ? conflict : end);
+  const tuples = body.split('\n').map((line) => line.replace(/--.*$/, '').trim()).filter((line) => line.startsWith('('));
+  return tuples.map((tuple) => {
+    const inner = tuple.replace(/^\(/, '').replace(/\),?$/, '').replace(/\)\s*ON CONFLICT.*$/, '');
+    return (inner.match(/'(?:[^']|'')*'|[^,\s][^,]*/g) || []).map((part) => part.trim().replace(/^'|'$/g, '').replace(/''/g, "'"));
+  });
+}
+
+const nullable = (value: string) => (value === 'NULL' ? null : value);
+
+describe('the accounting seed matches the engine\'s standard setup', () => {
+  it('bases', () => {
+    expect(rows('bases').map(([, code, label, kind, ready]) => ({ code, label, kind, engineReady: ready === 'TRUE' })))
+      .toEqual(STANDARD_BASES);
+  });
+
+  it('event types', () => {
+    expect(rows('event_types').map(([, code, label, level, effect, flows, accrued]) => ({
+      code, label, level, effect, cashflowTypes: flows.replace(/[{}]/g, '').split(',').filter(Boolean),
+      ...(accrued === 'TRUE' ? { accruedInterest: true } : {}),
+    }))).toEqual(STANDARD_EVENT_TYPES);
+  });
+
+  it('roles, chart and map', () => {
+    expect(rows('account_roles').map(([code]) => code)).toEqual([...STANDARD_ROLES]);
+    expect(rows('accounts').map(([, code, name, type, parent, control, header]) => ({ code, name, type, parent: nullable(parent), isControl: control === 'TRUE', isHeader: header === 'TRUE' })))
+      .toEqual(STANDARD_ACCOUNTS);
+    expect(rows('account_map').map(([, basis, book, role, account]) => ({ basis: nullable(basis), bookId: nullable(book), role, account })))
+      .toEqual(STANDARD_ACCOUNT_MAP);
+  });
+
+  it('posting rules', () => {
+    expect(rows('posting_rules').map(([, eventType, basis, lineNo, role, side, amountKey, cause]) => ({
+      eventType, basis: nullable(basis), lineNo: Number(lineNo), role, side, amountKey, cause,
+    }))).toEqual(STANDARD_POSTING_RULES);
+  });
+
+  it('every account sits under a heading in the chart, and no rule or map row names a heading', () => {
+    const codes = new Map(STANDARD_ACCOUNTS.map((account) => [account.code, account]));
+    for (const account of STANDARD_ACCOUNTS) {
+      if (account.parent) expect(codes.get(account.parent)?.isHeader, account.code).toBe(true);
+      if (!account.isHeader) expect(account.parent, account.code).not.toBeNull();
+    }
+    for (const row of STANDARD_ACCOUNT_MAP) expect(codes.get(row.account)?.isHeader, row.role).toBe(false);
+  });
+
+  it('the migration allows every amount key the rules use', () => {
+    const allowed = migration.match(/amount_key IN \(([^)]*)\)/)?.[1] || '';
+    for (const rule of STANDARD_POSTING_RULES) expect(allowed).toContain(`'${rule.amountKey}'`);
+  });
+
+  it('the migration allows every effect the engine knows, and every face move cause', () => {
+    const list = (pattern: RegExp, sql = effectsMigration) => (sql.match(pattern)?.[1] || '').split(',').map((item) => item.trim().replace(/'/g, '')).filter(Boolean);
+    expect(list(/event_types_effect_check\s+CHECK \(effect IN \(([^)]*)\)/).sort()).toEqual([...EVENT_EFFECTS].sort());
+    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toContain('FEE');
+    for (const type of STANDARD_EVENT_TYPES) expect(EVENT_EFFECTS, type.code).toContain(type.effect);
+  });
+
+  it("the policy setter takes exactly the engine's policies and choices", () => {
+    const setter = ledgerMigration.slice(ledgerMigration.indexOf('FUNCTION public.accounting_set_policy('));
+    const list = (pattern: RegExp) => (setter.match(pattern)?.[1] || '').split(',').map((item) => item.trim().replace(/'/g, ''));
+    expect(list(/p_policy_key NOT IN \(([^)]*)\)/).sort()).toEqual(Object.values(POLICY_KEYS).sort());
+    expect(list(/IN \('LOT_RELIEF', 'PAYDOWN_RELIEF'\)\s+AND v_value NOT IN \(([^)]*)\)/)).toEqual([...RELIEF_METHODS]);
+    expect(list(/'AMORTIZATION_METHOD' AND v_value NOT IN \(([^)]*)\)/)).toEqual([...AMORTIZATION_METHODS]);
+  });
+});

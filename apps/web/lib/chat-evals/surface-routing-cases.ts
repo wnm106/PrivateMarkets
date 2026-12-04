@@ -37,6 +37,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Funding tab: each fund's split, the steps counted back from the close and each fund's free cash around it.
+    name: 'deal funding',
+    question: 'On Project Halyard, how is each fund paying for its share, when must the capital call and line draw notices go out, and does the deal take any fund below its cash buffer?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Servicing tab's projected cash flows and rate build, from the cashflow engine.
     name: 'deal servicing',
     question: 'When is the next projected payment on Project Halyard, how much is it, and what rate is the term loan accruing at?',
@@ -67,6 +75,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     expectSurface: true,
     // No surface rule opens a client program on it: read_surface lists it under alsoOn.
     surfaceName: 'Client Management',
+  },
+  {
+    // The Operations hub's Cash ladder and Calendar for a fund: the lowest point, a shortfall and the steps with their last days.
+    name: 'operations cash ladder',
+    question: 'In the operations hub, where does Halyard Senior Credit Fund II\'s free cash hit its lowest point over the next year, and which capital call or draw notices must go out in the next two weeks?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // The Cash ladder's projected sources and uses, and capacity: interest, maturities, facility costs, fees, the unfunded reserve and net liquidity.
+    name: 'operations sources and uses',
+    question: 'For Halyard Senior Credit Fund II in the operations hub, how much interest and principal do we expect back from the portfolio next quarter, what do facility interest and management fees cost, and what is net liquidity after the unfunded reserve?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
   },
   {
     // A credit facility opens on no surface of its own: read_surface lists the Operations hub under alsoOn.
@@ -107,6 +131,143 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Reports',
+  },
+  {
+    // A standalone page: a fund with a NAV statement has a reconciliation, listed under alsoOn. The Breaks tab gives
+    // the verdict at materiality, what stands in the way largest first, and reported NAV walked to proposed.
+    name: 'fund reconciliation breaks',
+    question: 'Can we certify the Q3 NAV close for Halyard Senior Credit Fund II on the reconciliation? What is in the way, and what would NAV be once the material items are booked?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Fund reconciliation',
+  },
+  {
+    // The Breaks tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
+    name: 'fund reconciliation write-ups',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, which breaks still need clearing, what does the agent suggest for each, and which have already been explained?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Fund reconciliation',
+  },
+  {
+    // A standalone page: a fund set up in Accounting is covered, listed under alsoOn. Needs Halyard set up there.
+    name: 'accounting',
+    question: 'What is the daily P&L on Halyard Senior Credit Fund II this month in Accounting, and is its ledger locked up to date?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A position the engine keeps: its P&L build and accrual terms in the book that keeps it.
+    name: 'accounting position',
+    question: 'In Accounting, how was the P&L on the Bluewater Marine position built this month: what accrued, what was received, and what rate is it accruing at?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
+    // A facility (security) that kept positions hang off: total accrual, contracts, assets and liabilities.
+    name: 'accounting facility',
+    question: 'What is the total interest accrued on the Bluewater Marine loan facility across our funds, and is anything open against it?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
+    name: 'accounting trial balance and roll-forward',
+    question: 'In Accounting, does the trial balance for Halyard Senior Credit Fund II balance this month, and how did its investments roll from opening to closing fair value?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A position's tax lots: holding period, amortized cost, the relief method in force.
+    name: 'accounting tax lots',
+    question: 'In Accounting, what tax lots does the Bluewater Marine position hold, how long has each been held, and which lot would a sale relieve first?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
+    // A position's FX and fee figures: the FX gain group on its P&L build, the lot's currency and redemption, deferred fee income.
+    name: 'accounting fx and fees',
+    question: 'In Accounting, how much FX gain or loss did the Bluewater Marine position book this month, and is its up-front fee accreting into the cost of the lot?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
+    // The book's Borrowings tab: each facility's balance, rate, interest expense, payable and sweep, tied to 2200 and 2210.
+    name: 'accounting borrowings',
+    question: 'In Accounting, how much does Halyard Senior Credit Fund II owe on its subscription facility this month, at what rate, and how much interest expense has it accrued?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A facility's Accrual terms with a unitranche split: the first-out share and spread, and each holder's piece.
+    name: 'accounting unitranche split',
+    question: 'In Accounting, is the Bluewater Marine loan split into first-out and last-out pieces, and which piece does each of our funds hold?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // A position's Activity tab: each interest payment's accrued against received (the true-up).
+    name: 'accounting interest true-up',
+    question: 'In Accounting, was the last interest payment on the Bluewater Marine position paid in full, or is anything owed back or still owed?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
+    // The book's Today tab: what the last run restated against the run before, and the backdated events behind it.
+    name: 'accounting restated by',
+    question: 'In Accounting, did the last run on Halyard Senior Credit Fund II restate any earlier days, by how much, and which backdated events caused it?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A facility's Accrual terms: rate adjustments, the principal method and prepayments, and its discount policy.
+    name: 'accounting facility principal method',
+    question: 'In Accounting, what principal method and prepayment application does the Bluewater Marine loan facility use, is any default or step-up rate in force, and how is its discount amortized?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // A facility's Accrual terms for a bond: its coupon schedule (dated date, first and penultimate coupon, end-of-month rule) and settlement cycle.
+    name: 'accounting facility coupon schedule',
+    question: 'In Accounting, what are the coupon dates of the Bluewater Marine loan facility, which coupon period are we in, and how many days after the trade does a purchase settle and start accruing?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // A position's book tabs, kept to its lines: Daily P&L and the Trial balance of the accounts it posts to.
+    name: 'accounting position ledger',
+    question: 'In Accounting, what was the daily P&L on the Bluewater Marine position this month by cause, and which accounts does it post to with what closing balances?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
+    // A facility's book tabs across its holders: Roll-forward, Transactions and Journal.
+    name: 'accounting facility ledger',
+    question: 'In Accounting, how did the Bluewater Marine loan facility roll from opening to closing fair value across our funds this month, and which transactions and journal entries hit it?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The Setup item, read with a book's id: the chart of accounts, posting rules and lot relief policy.
+    name: 'accounting setup',
+    question: 'In Accounting, which lot relief method does Halyard Senior Credit Fund II use on GAAP, and which account does accreted discount post to?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: setup',
   },
   {
     name: 'many records',

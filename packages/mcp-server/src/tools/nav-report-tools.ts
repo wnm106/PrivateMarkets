@@ -2,6 +2,7 @@ import type { JSONSchema7 } from 'json-schema';
 import { loadFundRec } from '@tapestrai/graphql/src/lib/fund-rec-store';
 import { summarizeBreaks } from '@tapestrai/graphql/src/lib/nav-breaks';
 import { saveRecNotes } from '@tapestrai/graphql/src/lib/rec-actions';
+import { withoutSources } from '@tapestrai/graphql/src/lib/without-sources';
 import { userIdOf } from '../agent/harness';
 import { attachImportFile } from '../feeds/import-document';
 import { loadNavReport, readNavReport } from '../feeds/nav-report';
@@ -106,7 +107,7 @@ const loadNavReportTool: ToolDefinition = {
 const summarizeBreaksTool: ToolDefinition = {
   name: 'get_nav_breaks',
   description:
-    'The breaks of one fund\'s NAV reconciliation for one period, summarized for the person who signs it: each tie-out check that breaks, each check that cannot be made because a figure is missing, each review item still open, and each input not on file. Each comes with both figures, the difference, what usually causes it, what settles it and who does that, and the whole as markdown. pack lists the ten parts of the NAV pack (NAV bridge, trial balance, financial statements, capital accounts, management fee, carry and waterfall, valuation support, calls and distributions, commitments, FX) with whether each is on file and ties, and the entry of a pack check names its component. needsDecision is true when something breaks or a review item is open. Reads the same reconciliation as get_nav_reconciliation. Amounts are whole dollars.',
+    'The breaks of one fund\'s NAV reconciliation for one period, summarized for the person who signs it: each tie-out check that breaks, each check that cannot be made because a figure is missing, each review item still open (its id is the itemId record_rec_decision takes), and each input not on file. Each comes with both figures, the difference, what usually causes it, what settles it and who does that, and the whole as markdown. pack lists the ten parts of the NAV pack (NAV bridge, trial balance, financial statements, capital accounts, management fee, carry and waterfall, valuation support, calls and distributions, commitments, FX) with whether each is on file and ties, and the entry of a pack check names its component. needsDecision is true when something breaks or a review item is open. Reads the same reconciliation as get_nav_reconciliation. Amounts are whole dollars.',
   category: 'reconciliation',
   inputSchema: {
     type: 'object',
@@ -119,7 +120,8 @@ const summarizeBreaksTool: ToolDefinition = {
   },
   execute: async (args, supabase) => {
     const review = await loadFundRec(supabase, fund(args), text(args.periodEnd), null, null);
-    const summary = summarizeBreaks(review);
+    // The figures' sources point the page at attributes; a reader of this result has no use for them, and they are most of its size.
+    const summary = withoutSources(summarizeBreaks(review));
     const needsDecision = summary.counts.breaks > 0 || summary.counts.items > 0;
     return { ...summary, needsDecision, hasBreaks: needsDecision };
   },

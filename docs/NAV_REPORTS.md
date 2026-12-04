@@ -1,10 +1,10 @@
 # NAV reconciliation from a filed report
 
-A fund's own filing (a 10-Q, a 10-K, an annual or semi-annual report) is the administrator's NAV in its fullest form: the four primary statements, the NAV per share by class, and the schedule of investments. The NAV reconciliation workflow takes one such file from Load data to a summary of the breaks a person signs off.
+A fund's own filing (a 10-Q, a 10-K, an annual or semi-annual report) is the administrator's NAV in its fullest form: the four primary statements, the NAV per share by class, and the schedule of investments. The NAV reconciliation workflow takes one such file from Load data to a committed NAV with each break written up, for a person to clear on the reconciliation page.
 
 The reconciliation also checks the rest of the administrator's NAV pack, part by part: the NAV bridge, trial balance, capital accounts, fees, waterfall, valuation support, calls and commitments, and FX. See [NAV_PACK.md](NAV_PACK.md).
 
-The run needs no one until there is something only a person can decide. A report that arrives is read, matched to its fund, loaded, reconciled and summarized on its own. A person is asked for two things only: to look at a report the run could not trust (the hold reasons below), and to decide breaks and open review items. A period where everything ties ends with its notes kept and no one asked.
+The run needs no one until there is something only a person can decide. A report that arrives is read, matched to its fund, loaded, reconciled and summarized on its own. A person is asked for one thing only during the run: to look at a report the run could not trust (the hold reasons below). The run does not wait for breaks to be decided. It loads the NAV, keeps the notes, writes up each break and open review item with a suggested decision, and ends. A person clears the breaks afterwards on the reconciliation page, where the Funds tree lists every fund in the close, so ten funds' breaks are cleared on one screen rather than in ten runs ("Clearing breaks" below). A period where everything ties ends with its notes kept and no one asked.
 
 ## Parts
 
@@ -17,7 +17,7 @@ The run needs no one until there is something only a person can decide. A report
 | Reconciliation | `packages/graphql/src/lib/fund-rec.ts`, `fund-rec-store.ts` | The same engine every fund close uses |
 | Break summary | `packages/graphql/src/lib/nav-breaks.ts` | What breaks, what is missing, what is open, with the cause, the next step and the owner |
 | Tools | `packages/mcp-server/src/tools/nav-report-tools.ts` | `get_nav_report`, `keep_nav_report`, `load_nav_report`, `get_nav_breaks`, `save_nav_notes` |
-| Screen | `apps/web/components/workflows/stages/NavReportStage.tsx` | Check a filed report (`nav.report`), only when a report is held |
+| Screen | `apps/web/components/workflows/stages/NavReportStage.tsx` | Check a filed report (`nav.report`), only when a report is held; the same view, read-only and without a trial load, on a run's "Load the report" step once it has loaded (`STEP_VIEWS` in `stages/index.tsx`) |
 | Report trigger | `supabase/migrations/20261122110000_report_trigger.sql` | A stored report starts a run (trigger source `REPORT`) |
 | Page | `apps/web/components/fund-rec/FundRecWorkspace.tsx` | The Breaks tab of the fund's reconciliation |
 
@@ -92,7 +92,11 @@ A schedule brings hundreds of positions. The readers behind the reconciliation n
 
 ## The break summary
 
-`summarizeBreaks` reads the reconciliation and lists, in order: checks that break, review items still open, checks that cannot be made because a figure is missing, and inputs not on file. Each has both figures, the difference, the usual cause, what settles it, who does that, and whether it blocks certification. The `get_nav_breaks` tool returns it with a markdown version, and the Breaks tab of the fund's reconciliation page shows the same summary and publishes it to the assistant.
+`summarizeBreaks` reads the reconciliation and leads with a verdict: whether the period can be certified, at the reconciliation's materiality (docs/RECONCILIATION_STANDARD.md). It then lists checks that break and review items at or above materiality, ordered by the dollars of NAV at stake; reported NAV walked to proposed, each material item booked at our figure; items below materiality; checks that cannot be made because a figure is missing; and inputs not on file. Each entry has both figures, the difference, what it does to NAV, the cause, the next step and who takes it. The NAV change is split into capital (calls, distributions, other capital) and operations, the performance. Checks that tie are a count.
+
+The `get_nav_breaks` tool returns it with a markdown version. The Breaks tab of the fund's reconciliation page shows the same summary and publishes it to the assistant, and `read_surface` reads it with the page closed.
+
+The notes are kept on the close as one value of at most 4,000 bytes (`NOTES_LIMIT_BYTES`): a longer value fails the database's index. The markdown shortens each cause to its first sentence, then drops causes, to stay under it. `saveRecNotes` refuses longer notes, `save_reconciliation_notes` declares the limit as `maxLength`, and an agent step refuses a proposed change whose text is over its tool's `maxLength`, so the agent shortens it before a person approves it. A step that fails on a database or network error shows what went wrong and what to do in plain words (`plainError`); the raw message stays in the run's record.
 
 ## The workflow
 
@@ -111,16 +115,31 @@ Records are optional. The fund comes from the report: the entity name it gives i
 | Keep the report for search | Fixed | `keep_nav_report`: every page kept as a searchable document, filed as a NAV statement of the fund the report names, dated and tagged with its period and form. Never fails the run |
 | Can it load on its own? | Fixed | Goes straight to the load when nothing holds the report |
 | Check the report before it loads | Stage | `nav.report`, only for a held report: why it was held, the fund to choose, the mapping, the report's own checks, the lines left out, the schedule and a trial load. Confirming loads it as checked by that person |
-| Load the report | Fixed | `load_nav_report`. Refuses a held report no one confirmed |
+| Load the report | Fixed | `load_nav_report`. Refuses a held report no one confirmed. Opened on the run page, it shows the report beside where each line went, so a report that loaded on its own can still be looked over |
 | Find the breaks | Fixed | `get_nav_breaks` |
 | Keep the summary | Fixed | `save_nav_notes`: the summary as the period's reconciliation notes, written from the reconciliation, not by a model. Refused on a certified period |
 | Anything to decide? | Fixed | Ends the run when nothing breaks and no review item is open |
-| Explain the breaks | Agent | Runs as the Reconciler, to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Explains each break, proposes a decision or a query for each open item, and says which criteria of done are not met |
-| Decide the NAV breaks and open items | Human | Approve, edit or reject each decision and the notes |
-| Record the outcome | Fixed | Applies what was approved |
+| Write up the breaks | Agent | Runs as the Reconciler, to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Writes up each break and open item with `suggest_rec_decision`: the cause, the evidence, the decision it suggests and its confidence. Rewrites the notes, saying which criteria of done are not met. It decides nothing |
+| Keep the write-ups | Fixed | Keeps the suggestions and the notes without a review: they decide nothing (docs/WORKFLOWS.md, "Keeping write-ups") |
 | Where the NAV stands now | Fixed | `get_nav_breaks` again |
 
-No step signs off or certifies.
+No step decides a break, signs off or certifies.
+
+## Clearing breaks
+
+The reconciliation page (`/fund-rec/<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
+
+The Breaks tab lists what is left to clear, largest NAV at stake first, each with the agent's write-up. The panel beside the list shows the one picked: its figures, the write-up and the suggestion, the cause and next step from the checks, and the controls:
+
+- **Record the suggestion** records what the agent suggested, with its note. A suggestion is kept on the same decision record a decision is, in its own attributes (`DISPOSITION_SUGGESTED*`), and never counts as a decision.
+- A review item is decided **Accept**, **Adjust** or **Query admin**, as before.
+- A break (a check that does not tie) is cleared by **Explain**, with a note saying why it breaks and why that is acceptable. The decision is `EXPLAIN` on a decision record whose item is `check:<check id>`; `DISPOSITION_EFFECT` keeps the difference it was explained at. An explained break stops blocking certification. When its difference moves by more than $1 it is open again, and the panel says so.
+
+The page records each decision through the `recordRecDecision` mutation, which runs the same action as the assistant's `record_rec_decision` (`packages/graphql/src/lib/rec-actions.ts`). Choosing the decision again (Undo, or Reopen on a break) clears it: the decision, its note and its effect are ended from the As Of date, so the record has none from then, and the history keeps what was there. The suggestion stays. A break's note box starts empty unless the agent suggested an explanation; a suggested query is a question for the administrator, not an explanation. The breaks of the NAV pack (calls received, subsequent events, capital accounts) take write-ups and explanations like every other break.
+
+A change a tool makes (a decision, a suggestion, a cash pair, the notes) is valid from the earliest date anywhere on earth (UTC−12). Each person reads the reconciliation as of their own today, so a change an agent makes at 11pm in New York is in effect that evening rather than from tomorrow.
+
+Next and Previous move through what is left; the open tab and the item picked are in the URL. The page publishes the tab to the assistant with each entry's `decisionId`, decision and suggestion, so the assistant can record one with `record_rec_decision` when asked.
 
 ### When a report is held
 

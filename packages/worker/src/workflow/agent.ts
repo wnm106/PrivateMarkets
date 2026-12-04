@@ -21,6 +21,8 @@ export interface ToolSpec {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Writes only what a person reads and acts on (a suggestion, notes) and decides nothing. */
+  writeUp?: boolean;
 }
 
 export interface ModelToolCall {
@@ -63,11 +65,17 @@ interface AgentState {
   items: ProposalItem[];
   views?: ProposalView[];
   rounds: number;
+  /** Replies cut off at the output limit so far. Each is asked again in smaller pieces, up to CUTOFF_RETRIES. */
+  cutoffs?: number;
 }
 
 const DEFAULT_ROUNDS = 24;
 const MAX_ROUNDS = 60;
 const MAX_RESULT_CHARS = 24_000;
+const CUTOFF_RETRIES = 3;
+/** Told to the model when its reply was cut off at the output limit, so it sends the rest in smaller pieces. */
+export const CUTOFF_NOTE =
+  'Your last reply was cut off at the output limit before it finished, so nothing in it was kept or run. Send the same work again in smaller pieces: at most five changes in one propose_changes call, notes in a call of their own, and keep your thinking short.';
 const MAX_CONTEXT_CHARS = 60_000;
 
 export const PROPOSE_TOOL = 'propose_changes';
@@ -217,6 +225,23 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
 }
 
+/**
+ * A text argument longer than its tool allows, in words the model can act on. maxLength is held in
+ * UTF-8 bytes, which is how the store measures it, so a change that would fail when applied is refused
+ * when proposed, while the agent can still shorten it. Null when every text fits.
+ */
+export function overLength(args: Record<string, unknown>, schema: Record<string, unknown> | undefined): string | null {
+  const properties = (schema?.properties ?? {}) as Record<string, { maxLength?: unknown }>;
+  for (const [key, rule] of Object.entries(properties)) {
+    const max = Number(rule?.maxLength);
+    const value = args[key];
+    if (!Number.isFinite(max) || max <= 0 || typeof value !== 'string') continue;
+    const size = new TextEncoder().encode(value).length;
+    if (size > max) return `${key} is ${size.toLocaleString('en-US')} bytes; the most it can hold is ${max.toLocaleString('en-US')}. Shorten it and propose again.`;
+  }
+  return null;
+}
+
 export function systemPrompt(proposable: ToolSpec[], agent?: AgentDef | null): string {
   const charter = agentCharter(agent);
   const catalog = proposable.map((tool) => `### ${tool.name}\n${tool.description}\nSettings: ${JSON.stringify(tool.inputSchema)}`).join('\n\n');
@@ -355,6 +380,11 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
         refused.push(outside);
         return false;
       }
+      const long = overLength(item.args, proposable.find((tool) => tool.name === item.tool)?.inputSchema);
+      if (long) {
+        refused.push(`"${item.summary}": ${long}`);
+        return false;
+      }
       return true;
     });
     // Values that come from a list are held to the list before anything is recorded.
@@ -467,6 +497,16 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
     request.signal?.throwIfAborted();
     const turn = await auditedTurn(system, tools, state.messages);
     if (turn.stop === 'refused') throw new Error(`The model declined this step${turn.refusal ? `: ${turn.refusal}` : '.'}`);
+    if (turn.stop === 'limit' && turn.calls.length === 0 && (state.cutoffs ?? 0) < CUTOFF_RETRIES) {
+      // A reply cut off mid-call ran nothing. Its half-written call is dropped rather than sent back, and the model
+      // is asked to send the same work in smaller pieces. It counts as a round, so a model that keeps overrunning stops.
+      state.cutoffs = (state.cutoffs ?? 0) + 1;
+      state.rounds += 1;
+      await request.event('agent.note', `Its reply was cut off at the output limit (${state.cutoffs} of ${CUTOFF_RETRIES}); asked to send it in smaller pieces`);
+      state.messages.push(model.userMessage(CUTOFF_NOTE));
+      await request.checkpoint(state);
+      continue;
+    }
     state.messages.push(turn.message);
     if (turn.stop === 'pause') {
       state.rounds += 1;

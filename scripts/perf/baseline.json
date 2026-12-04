@@ -1,10 +1,10 @@
 {
-  "recordedAt": "2026-12-01T21:49:01.627Z",
+  "recordedAt": "2026-12-04T03:43:53.500Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
     "asOf": "2026-11-28",
-    "knowledge": "2026-12-01T23:59:59Z",
+    "knowledge": "2026-12-04T23:59:59Z",
     "domainCode": "CASH_FLOW",
     "entityId": "3b8ddc9b-ebb8-46e1-9cfe-e76cffb23ff9",
     "pageIds": [
@@ -79,12 +79,20 @@
         "security_id": "2e45ac51-546c-4033-9b48-36deef529710"
       }
     ],
-    "cloFundId": "8f730637-ae0e-4058-bfb7-070dfbd93543"
+    "cloFundId": "8f730637-ae0e-4058-bfb7-070dfbd93543",
+    "accountingBook": {
+      "id": "6c089975-de09-4293-bdaf-e381b4e4fab6",
+      "basis": "GAAP",
+      "from": "2026-12-01",
+      "to": "2026-12-31",
+      "positionId": "13503e6f-af67-4bff-b345-def37f98d1d2"
+    },
+    "hasAccountingTransactions": true
   },
   "dataSize": {
-    "records": 4797,
-    "values": 65940,
-    "links": 6547
+    "records": 5150,
+    "values": 71105,
+    "links": 7006
   },
   "cases": {
     "readable_entity_ids": {
@@ -188,6 +196,24 @@
       "temp": 0,
       "rows": 1,
       "ms": 35
+    },
+    "view_scope_for_caller": {
+      "blocks": 25,
+      "temp": 0,
+      "rows": 1,
+      "ms": 4
+    },
+    "view_scope_my_follows": {
+      "blocks": 2019,
+      "temp": 0,
+      "rows": 1,
+      "ms": 23
+    },
+    "view_scope_deal_list": {
+      "blocks": 4921,
+      "temp": 0,
+      "rows": 1,
+      "ms": 279
     }
   }
 }

@@ -17,6 +17,7 @@ import type { DealDates, Run, SurfaceTab } from './deal-tabs/common';
 import { ALLOCATION_TAB, allocationTab, loadPreview, type Preview } from './deal-tabs/allocation';
 import { loadSyndicate, SYNDICATE_TAB, syndicateBook, syndicateTab } from './deal-tabs/syndicate';
 import { CLOSING_TAB, closingFigures, closingTab, loadClosing } from './deal-tabs/closing';
+import { FUNDING_TAB, fundingTab, loadFunding } from './deal-tabs/funding';
 import { grossToNetBps, loadPerformance, PERFORMANCE_TAB, performanceModel, performanceTab } from './deal-tabs/performance';
 import { loadCovenantReadings, loadServicing, SERVICING_TAB, servicingTab, servicingView } from './deal-tabs/servicing';
 import { CAP_STRUCTURE_TAB, capStructureTab, capStructureView, loadCapitalStructure } from './deal-tabs/capital-structure';
@@ -88,6 +89,16 @@ const READERS: Record<string, DealTabReader> = {
       const loaded = await loadSyndicate(run, { dealId, ...dates });
       if (!('value' in loaded)) return failed(SYNDICATE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
       return syndicateTab(syndicateBook({ tranches: preview.tranches, rows: preview.rows, ...loaded.value }), loaded.value.status);
+    },
+  },
+  funding: {
+    info: FUNDING_TAB,
+    read: async ({ run, dealId, dates, preview }) => {
+      // The same funds the page reads: every fund in the allocation grid and its parent.
+      const fundIds = preview.rows.flatMap((row) => [row.fundId, row.parentFundId ?? '']).filter(Boolean);
+      const loaded = await loadFunding(run, { dealId, fundIds, ...dates });
+      if (!('value' in loaded)) return failed(FUNDING_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+      return fundingTab(loaded.value, preview.closeDate);
     },
   },
   closing: {

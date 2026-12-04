@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callerViewScope, cleanViewScopePick, normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, tagHitsByViewScope, type CallerViewScope } from './view-scope';
+import { callerViewScope, cleanViewScopePick, gridScopeNarrowing, GRID_KEY_LIMIT, normalizeViewScopeInput, parseCallerViewScope, scopeGaps, scopeNarrowing, tagHitsByViewScope, type CallerViewScope } from './view-scope';
 
 describe('tagHitsByViewScope', () => {
   const scopeRow = {
@@ -42,14 +42,14 @@ const line = (attributeCode: string, value: string, conditionGroup = 1, extra: R
   ({ attributeCode, operator: 'equals', value, conditionGroup, conditionOrder: 1, ...extra });
 
 const population = (domainCode: string, conditions: any[], certified = true) =>
-  ({ domainCode, filterId: `f-${domainCode}-${conditions[0]?.value}`, filterName: `${domainCode} ${conditions[0]?.value}`, populationCode: null, certified, conditions });
+  ({ domainCode, filterId: `f-${domainCode}-${conditions[0]?.value}`, filterName: `${domainCode} ${conditions[0]?.value}`, populationCode: null, certified, conditions, entityIds: null });
 
 const inForce = (...scopes: Array<{ name: string; populations: any[] }>): CallerViewScope => ({
   clientId: 'c1',
   source: 'ROLE',
   everyRecord: false,
   favorite: null,
-  scopes: scopes.map((s, i) => ({ id: `s${i}`, scopeCode: s.name.toUpperCase(), scopeName: s.name, populations: s.populations })),
+  scopes: scopes.map((s, i) => ({ id: `s${i}`, scopeCode: s.name.toUpperCase(), scopeName: s.name, system: false, populations: s.populations })),
 });
 
 describe('scopeNarrowing', () => {
@@ -118,13 +118,13 @@ describe('parseCallerViewScope', () => {
       scopes: [{ id: 's1', scopeCode: 'DL', scopeName: 'Direct Lending', populations: [{ domainCode: 'DEAL', filterId: 'f1', filterName: 'DL deals', certified: true, conditions: [line('DEAL_STRATEGY', 'DIRECT_LENDING')] }] }],
     });
     expect(parsed.source).toBe('PICK');
-    expect(parsed.favorite).toEqual({ scopeId: 's2', everyRecord: false });
+    expect(parsed.favorite).toEqual({ scopeId: 's2', systemScope: null, everyRecord: false });
     expect(parsed.scopes[0].populations[0]).toMatchObject({ domainCode: 'DEAL', certified: true });
   });
 
   it('reads a favorite of every record, no favorite, and the saved pick of an older database as the favorite', () => {
     expect(parseCallerViewScope({ clientId: 'c1', source: 'FAVORITE', everyRecord: true, favorite: { scopeId: null, everyRecord: true }, scopes: [] }).favorite)
-      .toEqual({ scopeId: null, everyRecord: true });
+      .toEqual({ scopeId: null, systemScope: null, everyRecord: true });
     expect(parseCallerViewScope({ clientId: 'c1', source: 'ROLE', everyRecord: true, favorite: null, scopes: [] }).favorite).toBeNull();
     expect(parseCallerViewScope({ clientId: 'c1', source: 'CHOICE', everyRecord: true, scopes: [] }).source).toBe('FAVORITE');
   });
@@ -133,6 +133,7 @@ describe('parseCallerViewScope', () => {
 describe('cleanViewScopePick', () => {
   it('takes ALL or a scope id, and nothing else', () => {
     expect(cleanViewScopePick('all')).toBe('ALL');
+    expect(cleanViewScopePick('my_follows')).toBe('MY_FOLLOWS');
     expect(cleanViewScopePick(' 6C82CF7A-6CCA-4843-AD88-02E31B2B92A4 ')).toBe('6c82cf7a-6cca-4843-ad88-02e31b2b92a4');
     expect(cleanViewScopePick("'; drop table x")).toBeNull();
     expect(cleanViewScopePick('')).toBeNull();
@@ -175,5 +176,54 @@ describe('normalizeViewScopeInput', () => {
       populations: [{ domainCode: 'DEAL', filterId: 'f1' }, { domainCode: 'DEAL', filterId: 'f2' }] }).errors.map((e) => e.field)).toEqual(['populations']);
     expect(normalizeViewScopeInput({ clientId: 'c1', scopeCode: '1X', scopeName: 'X', populations: [{ domainCode: 'DEAL', filterId: 'f1' }] }).errors.map((e) => e.field)).toEqual(['scopeCode']);
     expect(normalizeViewScopeInput({ clientId: 'c1', scopeCode: 'X', scopeName: 'X', populations: [] }).errors.map((e) => e.field)).toEqual(['populations']);
+  });
+});
+
+describe('My Follows', () => {
+  const follows = {
+    clientId: 'c1', source: 'FAVORITE', everyRecord: false,
+    favorite: { scopeId: null, systemScope: 'MY_FOLLOWS', everyRecord: false },
+    scopes: [{ id: 'MY_FOLLOWS', scopeCode: 'MY_FOLLOWS', scopeName: 'My Follows', system: true, populations: [
+      { domainCode: 'FUND', filterId: '', filterName: 'Records you follow', certified: true, conditions: [], entityIds: ['f1', 'f2'] },
+      { domainCode: 'POSITION', filterId: '', filterName: 'Records you follow', certified: true, conditions: [], entityIds: ['p1'] },
+    ] }],
+  };
+
+  it('reads the favorite and the records of each type', () => {
+    const parsed = parseCallerViewScope(follows);
+    expect(parsed.favorite).toEqual({ scopeId: null, systemScope: 'MY_FOLLOWS', everyRecord: false });
+    expect(parsed.scopes[0]).toMatchObject({ id: 'MY_FOLLOWS', system: true });
+    expect(parsed.scopes[0].populations[0].entityIds).toEqual(['f1', 'f2']);
+  });
+
+  it('keeps the followed records of a type, and leaves a type followed nothing of alone', () => {
+    const parsed = parseCallerViewScope(follows);
+    expect(scopeNarrowing(parsed, 'FUND')).toEqual({ conditions: null, entityIds: ['f1', 'f2'], gaps: [] });
+    expect(scopeNarrowing(parsed, 'DEAL').conditions).toBeNull();
+    expect(scopeNarrowing(parsed, 'DEAL').entityIds ?? null).toBeNull();
+  });
+
+  it('narrows a grid by a key filter on entity_id, up to what one key filter holds', () => {
+    expect(gridScopeNarrowing({ rows: null, entityIds: ['f1', 'f2'] })).toEqual({
+      alsoPopulation: null,
+      keyFilter: { fields: ['entity_id'], keys: [['f1'], ['f2']] },
+    });
+    const many = Array.from({ length: GRID_KEY_LIMIT + 1 }, (_, i) => `id${i}`);
+    expect(gridScopeNarrowing({ rows: null, entityIds: many })).toEqual({ alsoPopulation: null, keyFilter: null });
+    expect(gridScopeNarrowing({ rows: [{ attribute_code: 'X' }], entityIds: null }).alsoPopulation).toEqual([{ attribute_code: 'X' }]);
+    expect(gridScopeNarrowing(null)).toEqual({ alsoPopulation: null, keyFilter: null });
+  });
+
+  it('tags search hits that are not followed, without asking the database', async () => {
+    const rpcs: string[] = [];
+    const context = {
+      user: { id: 'u1' },
+      supabase: { rpc: async (fn: string) => { rpcs.push(fn); return { data: follows, error: null }; } },
+    } as any;
+    const tagged = await tagHitsByViewScope(context, [
+      { id: 'f3', domainCode: 'FUND' }, { id: 'f1', domainCode: 'FUND' }, { id: 'd1', domainCode: 'DEAL' },
+    ]);
+    expect(tagged.map((h) => [h.id, h.outsideScope])).toEqual([['f1', false], ['d1', false], ['f3', true]]);
+    expect(rpcs).toEqual(['view_scope_for_caller']);
   });
 });

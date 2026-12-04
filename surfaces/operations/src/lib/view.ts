@@ -10,6 +10,7 @@
  */
 import type {
   OperationsBook, OpsAccount, OpsActivity, OpsCashRec, OpsCertificate, OpsFacility, OpsFacilityMove, OpsFund, OpsPayment, OpsPosition, OpsTest, OpsTransfer,
+  ProjectedFlow, ProjectedKind,
 } from './data';
 
 // ---------- dates ----------
@@ -550,7 +551,13 @@ export function certificatesView(ctx: Ctx, facility: OpsFacility): CertificatesV
 
 // ---------- Liquidity forecast ----------
 
-export interface FlowLine { label: string; amount: number; kind: string; recordId: string | null; domain: string | null; fundId: string }
+export interface FlowLine {
+  label: string; amount: number; kind: string; recordId: string | null; domain: string | null; fundId: string; dealId?: string | null;
+  /** The field a right-click opens, when the domain's usual amount field is not the one behind the figure. */
+  attr?: [string, string];
+  /** A projected amount: what it accrued on, at what annual rate, over what share of a year. */
+  basis?: { balance: number; rate: number | null; years: number | null; kind: ProjectedKind };
+}
 export interface Week { start: string; end: string; inflows: FlowLine[]; outflows: FlowLine[]; in: number; out: number; net: number; closing: number; belowBuffer: boolean }
 export interface QuarterRow { quarterEnd: string; in: number; out: number; net: number; closing: number }
 export interface Suggestion { fundId: string; fund: string; week: string; shortfall: number; action: 'TRANSFER' | 'FACILITY' | 'CALL'; text: string; fromId: string | null; toId: string | null; kind: string | null; amount: number; affiliationId: string | null }
@@ -565,8 +572,40 @@ const ACTIVE_XFER = (x: OpsTransfer) => x.status === 'PROPOSED' || x.status === 
 const UPCOMING_CALL = new Set(['ISSUED', 'SCHEDULED', 'PROJECTED']);
 const UPCOMING_DIST = new Set(['DECLARED', 'SCHEDULED', 'PROJECTED']);
 
-/** Every dated flow into or out of the scope's free cash, from the As Of date on. */
-export function flows(ctx: Ctx, scope: Scope): Array<FlowLine & { date: string }> {
+/**
+ * Every dated flow into or out of the scope's free cash, from the As Of date on. A deal funding is
+ * shown gross: the whole funding goes out on the close date, and its leverage line and capital
+ * call parts come in on the same date, so only the cash part moves free cash. The funds' quarterly
+ * forecast of interest, repayments and fees is spread across the days of each quarter up to
+ * `horizonEnd` (by default the end of the 13 weeks).
+ */
+const isSubscription = (f: OpsFacility) => /SUBSCRIPTION|CAPITAL_CALL/i.test(f.type ?? '');
+
+const PROJECTED_WORD: Record<ProjectedKind, string> = {
+  INTEREST: 'interest', FEE_INCOME: 'commitment fee', AMORTIZATION: 'amortization', MATURITY: 'repaid at maturity', PREPAYMENT: 'prepayment',
+  FACILITY_INTEREST: 'interest', FACILITY_FEE: 'unused fee', FACILITY_MATURITY: 'repaid at maturity', MANAGEMENT_FEE: 'management fee', FUND_EXPENSES: 'fund expenses',
+};
+/** The field behind a projected amount: the par, drawn balance or fee term a right-click opens. */
+const PROJECTED_ATTR: Record<ProjectedKind, [string, string]> = {
+  INTEREST: ['FUNDED_PAR_AMOUNT', 'Funded Par'], FEE_INCOME: ['UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment'], AMORTIZATION: ['FUNDED_PAR_AMOUNT', 'Funded Par'],
+  MATURITY: ['FUNDED_PAR_AMOUNT', 'Funded Par'], PREPAYMENT: ['FUNDED_PAR_AMOUNT', 'Funded Par'],
+  FACILITY_INTEREST: ['FACILITY_DRAWN', 'Drawn'], FACILITY_FEE: ['FACILITY_UNUSED_FEE_BPS', 'Unused Fee (bps)'], FACILITY_MATURITY: ['FACILITY_MATURITY', 'Maturity'],
+  MANAGEMENT_FEE: ['FUND_MGMT_FEE_RATE_PCT', 'Management Fee Rate'], FUND_EXPENSES: ['FUND_EXPENSE_PCT', 'Fund Expenses'],
+};
+
+/** A projected amount as a ladder line: named for its position, facility or fund, opening the field behind it. */
+function projectedLine(ctx: Ctx, pf: ProjectedFlow): FlowLine {
+  const position = ctx.position.get(pf.sourceId);
+  const facility = ctx.facility.get(pf.sourceId);
+  const who = position ? (position.issuer || position.name) : facility ? facility.name : ctx.fundName(pf.sourceId);
+  return {
+    label: `${who}: ${PROJECTED_WORD[pf.kind]}`, amount: pf.amount, kind: PROJECTED_ROW[pf.kind], recordId: pf.sourceId,
+    domain: position ? 'POSITION' : facility ? 'CREDIT_FACILITY' : 'FUND', fundId: pf.fundId,
+    attr: PROJECTED_ATTR[pf.kind], basis: { balance: pf.balance, rate: pf.rate, years: pf.years, kind: pf.kind },
+  };
+}
+
+export function flows(ctx: Ctx, scope: Scope, horizonEnd = addDays(weekStart(ctx.asOf), WEEKS * 7 - 1)): Array<FlowLine & { date: string }> {
   const funds = ctx.funds(scope);
   const asOf = ctx.asOf;
   const out: Array<FlowLine & { date: string }> = [];
@@ -578,12 +617,31 @@ export function flows(ctx: Ctx, scope: Scope): Array<FlowLine & { date: string }
     else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: -a.amount, kind: 'Distribution', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
   }
   for (const row of fundingView(ctx, scope).rows) {
-    if (row.cash && !row.stale) add(row.date, { label: `${row.deal}${row.kind === 'DELAYED_DRAW' ? ' delayed draw' : ' funding'}`, amount: -row.cash, kind: row.kind === 'DELAYED_DRAW' ? 'Delayed draw' : 'Deal funding', recordId: row.kind === 'NEW_DEAL' ? row.id : row.id.split('|')[0], domain: row.kind === 'NEW_DEAL' ? 'DEAL_FUNDING_PLAN' : 'EXPECTED_DRAW', fundId: row.fundId });
+    if (row.stale) continue;
+    if (row.kind === 'DELAYED_DRAW') {
+      add(row.date, { label: `${row.deal} delayed draw`, amount: -row.cash, kind: 'Delayed draw', recordId: row.id.split('|')[0], domain: 'EXPECTED_DRAW', fundId: row.fundId, dealId: row.dealId });
+      continue;
+    }
+    add(row.date, { label: `${row.deal} funding`, amount: -row.amount, kind: 'Deal funding', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
+    add(row.date, { label: `${row.deal}: from the leverage line`, amount: row.line, kind: 'Funding from line', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
+    add(row.date, { label: `${row.deal}: from a capital call`, amount: row.call, kind: 'Funding from call', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
   }
   for (const m of ctx.book.facilityMoves) {
     const fac = ctx.facility.get(m.facilityId);
     if (!fac?.fundId || !funds.has(fac.fundId) || m.status === 'SETTLED' || m.status === 'CANCELLED' || m.date < asOf) continue;
-    add(m.date, { label: `${fac.name}: ${m.name}`, amount: m.kind === 'DRAW' ? m.amount : -m.amount, kind: m.kind === 'DRAW' ? 'Facility draw' : 'Facility payment', recordId: m.id, domain: 'FACILITY_DRAW', fundId: fac.fundId });
+    const sub = isSubscription(fac);
+    const kind = m.kind === 'DRAW' ? (sub ? 'Subscription line draw' : 'Facility draw')
+      : m.kind === 'REPAYMENT' ? (sub ? 'Subscription line repayment' : 'Facility repayment')
+        : /FEE/.test(m.kind) ? 'Facility fees' : 'Facility interest';
+    add(m.date, { label: `${fac.name}: ${m.name}`, amount: m.kind === 'DRAW' ? m.amount : -m.amount, kind, recordId: m.id, domain: 'FACILITY_DRAW', fundId: fac.fundId });
+  }
+  // A borrowing base deficiency is repaid within the facility's cure period.
+  for (const f of ctx.facilities(scope)) {
+    if (!f.fundId) continue;
+    const v = facilityView(ctx, f);
+    // Availability worked out from the commitment alone cannot show a deficiency.
+    if (v.availability >= 0 || v.bbSource === 'COMMITMENT') continue;
+    add(addBusinessDays(asOf, f.cureDays ?? 2), { label: `${f.name}: borrowing base deficiency`, amount: v.availability, kind: 'Borrowing base cure', recordId: f.id, domain: 'CREDIT_FACILITY', fundId: f.fundId, attr: ['FACILITY_DRAWN', 'Drawn'] });
   }
   for (const x of ctx.book.transfers) {
     if (!ACTIVE_XFER(x) || x.date < asOf) continue;
@@ -591,26 +649,46 @@ export function flows(ctx: Ctx, scope: Scope): Array<FlowLine & { date: string }
     if (from && !to) add(x.date, { label: `${x.name} to ${ctx.fundName(x.toId)}`, amount: -x.amount, kind: 'Transfer out', recordId: x.id, domain: 'FUND_TRANSFER', fundId: x.fromId });
     if (to && !from) add(x.date, { label: `${x.name} from ${ctx.fundName(x.fromId)}`, amount: x.amount, kind: 'Transfer in', recordId: x.id, domain: 'FUND_TRANSFER', fundId: x.toId });
   }
-  // A payment not tied to a record above leaves free cash on its value date.
+  // A payment not tied to a record above leaves free cash on its value date, in the row its kind names.
   for (const p of ctx.book.payments) {
     const account = ctx.account.get(p.accountId);
     if (!account || account.restricted || !funds.has(account.fundId) || p.source || !(p.status === 'INSTRUCTED' || p.status === 'SENT') || p.date < asOf) continue;
-    add(p.date, { label: `${p.name} (${p.beneficiary || 'payment'})`, amount: -p.amount, kind: 'Payment', recordId: p.id, domain: 'PAYMENT', fundId: account.fundId });
+    add(p.date, { label: `${p.name} (${p.beneficiary || 'payment'})`, amount: -p.amount, kind: PAYMENT_ROW[p.kind] ?? 'Payment', recordId: p.id, domain: 'PAYMENT', fundId: account.fundId });
   }
-  // Interest and repayments the fund's quarterly forecast expects, spread across the weeks of the quarter.
-  const horizonEnd = addDays(weekStart(asOf), WEEKS * 7 - 1);
+  // What the records imply: each position's interest, fees and principal, each facility's costs, each fund's
+  // fee and expenses. A recorded payment or facility move in the same quarter replaces a projected cost.
+  const projection = ctx.book.projection;
+  const paidIn = (fundId: string, kinds: string[], quarter: string, facilityId?: string) =>
+    ctx.book.payments.some((p) => kinds.includes(p.kind) && !['FAILED', 'RETURNED', 'CANCELLED'].includes(p.status) && quarterEndOf(p.date) === quarter && ctx.account.get(p.accountId)?.fundId === fundId)
+    || (facilityId != null && ctx.book.facilityMoves.some((m) => m.facilityId === facilityId && /INTEREST/.test(m.kind) && m.status !== 'CANCELLED' && quarterEndOf(m.date) === quarter));
+  for (const pf of projection?.flows ?? []) {
+    if (!funds.has(pf.fundId) || pf.date < asOf || pf.date > horizonEnd) continue;
+    const quarter = quarterEndOf(pf.date);
+    if (pf.kind === 'MANAGEMENT_FEE' && paidIn(pf.fundId, ['MANAGEMENT_FEE'], quarter)) continue;
+    if (pf.kind === 'FUND_EXPENSES' && paidIn(pf.fundId, ['EXPENSE', 'FUND_EXPENSE'], quarter)) continue;
+    if (pf.kind === 'FACILITY_INTEREST' && paidIn(pf.fundId, ['FACILITY_INTEREST'], quarter, pf.sourceId)) continue;
+    add(pf.date, projectedLine(ctx, pf));
+  }
+  // The fund's quarterly forecast, spread across the weeks of the quarter, only where the records project
+  // nothing: interest and repayments for a fund with no position projected, fees for a fund with no fee terms.
+  // Fees are recorded with either sign; they always go out.
+  const projectedFunds = new Set(projection?.projectedFunds ?? []);
+  const feeFunds = new Set(projection?.feeFunds ?? []);
   for (const q of ctx.book.forecast) {
     if (!funds.has(q.fundId) || !q.quarterEnd) continue;
     const qStart = addDays(quarterEndOf(addDays(q.quarterEnd, -95)), 1);
     if (q.quarterEnd < asOf || qStart > horizonEnd) continue;
     const days = daysBetween(qStart, q.quarterEnd) + 1;
-    const inflow = q.interest + q.repayments;
-    if (!inflow) continue;
+    const inflow = projectedFunds.has(q.fundId) ? 0 : q.interest + q.repayments;
+    const fees = feeFunds.has(q.fundId) ? 0 : q.fees;
+    if (!inflow && !fees) continue;
     for (let d = weekStart(qStart < asOf ? asOf : qStart); d <= q.quarterEnd && d <= horizonEnd; d = addDays(d, 7)) {
       const from = d < qStart ? qStart : d < asOf ? asOf : d;
       const to = addDays(d, 6) > q.quarterEnd ? q.quarterEnd : addDays(d, 6);
       const share = (daysBetween(from, to) + 1) / days;
-      if (share > 0) add(from, { label: 'Interest and repayments (fund forecast)', amount: inflow * share, kind: 'Forecast income', recordId: q.id, domain: 'CASH_FORECAST', fundId: q.fundId });
+      if (share <= 0) continue;
+      add(from, { label: 'Interest and repayments (fund forecast)', amount: inflow * share, kind: 'Forecast income', recordId: q.id, domain: 'CASH_FORECAST', fundId: q.fundId });
+      add(from, { label: 'Fees and expenses (fund forecast)', amount: -Math.abs(fees) * share, kind: 'Forecast fees', recordId: q.id, domain: 'CASH_FORECAST', fundId: q.fundId, attr: ['FORECAST_FEES', 'Fees'] });
     }
   }
   return out;
@@ -796,6 +874,540 @@ export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
     proposed: sum(rows, (r) => r.rec.proposed),
   };
 }
+
+// ---------- Cash ladder ----------
+
+/** One line of the ladder: what it holds (the flow kind), its label, which side it is on and the group it sits in. */
+export interface LadderRow { kind: string; label: string; side: 'in' | 'out'; group: string; optional?: boolean; note: string }
+
+/**
+ * Every source and use of cash a private credit manager funds or is funded by, in the order the ladder
+ * draws them. Each row is drawn whether or not anything falls in it, so a missing source reads as a
+ * zero or a flagged gap, never as a row that is not there. An optional row is a fallback or a catch-all
+ * and is drawn only when something falls in it.
+ */
+export const LADDER_ROWS: readonly LadderRow[] = [
+  { side: 'in', group: 'Investor capital', kind: 'Capital call', label: 'Capital calls', note: 'Capital calls issued or scheduled, on their due date.' },
+  { side: 'in', group: 'Investor capital', kind: 'Call receivable', label: 'Call receivables', note: 'Called capital investors have not yet paid, due now.' },
+  { side: 'in', group: 'Investor capital', kind: 'Funding from call', label: 'Calls for deal fundings', note: 'The capital call part of each deal funding plan, on the close date.' },
+  { side: 'in', group: 'Leverage', kind: 'Subscription line draw', label: 'Subscription line draws', note: 'Proposed draws on subscription (capital call) facilities.' },
+  { side: 'in', group: 'Leverage', kind: 'Facility draw', label: 'Asset-based facility draws', note: 'Proposed draws on asset-based and other facilities.' },
+  { side: 'in', group: 'Leverage', kind: 'Funding from line', label: 'Line draws for deal fundings', note: 'The leverage line part of each deal funding plan, on the close date.' },
+  { side: 'in', group: 'Portfolio', kind: 'Interest income', label: 'Interest income', note: 'Cash interest on each position, projected by the cashflow engine from its par and terms.' },
+  { side: 'in', group: 'Portfolio', kind: 'Fee income', label: 'Unused and commitment fees', note: 'Fees borrowers pay on undrawn delayed draw and revolver commitments.' },
+  { side: 'in', group: 'Portfolio', kind: 'Amortization', label: 'Scheduled amortization', note: 'Principal repaid on each position\u2019s amortization schedule.' },
+  { side: 'in', group: 'Portfolio', kind: 'Maturity', label: 'Repayments at maturity', note: 'Each position\u2019s par, repaid on its maturity date.' },
+  { side: 'in', group: 'Portfolio', kind: 'Prepayment', label: 'Prepayments and sweeps', note: 'Mandatory and voluntary prepayments on the contracts.' },
+  { side: 'in', group: 'Portfolio', kind: 'Forecast income', label: 'Interest and repayments (fund forecast)', optional: true, note: 'A fund\u2019s quarterly forecast, used only for a fund whose positions could not be projected.' },
+  { side: 'in', group: 'Other', kind: 'Transfer in', label: 'Transfers in from affiliates', note: 'Equity transfers into the funds in view from an affiliated entity.' },
+  { side: 'out', group: 'Portfolio', kind: 'Deal funding', label: 'New deal fundings', note: 'Each deal funding plan, gross, on the close date. Its line and call parts come in the same day.' },
+  { side: 'out', group: 'Portfolio', kind: 'Delayed draw', label: 'Delayed draw and revolver fundings', note: 'Projected draws borrowers make on their unfunded commitments, at our share.' },
+  { side: 'out', group: 'Leverage', kind: 'Subscription line repayment', label: 'Subscription line repayments', note: 'Repayments on subscription facilities.' },
+  { side: 'out', group: 'Leverage', kind: 'Facility repayment', label: 'Asset-based facility repayments', note: 'Repayments on asset-based and other facilities, and a facility\u2019s drawn balance at its maturity.' },
+  { side: 'out', group: 'Leverage', kind: 'Borrowing base cure', label: 'Borrowing base cures', note: 'A borrowing base deficiency repaid within the facility\u2019s cure period.' },
+  { side: 'out', group: 'Leverage', kind: 'Facility interest', label: 'Facility interest', note: 'Interest on drawn balances: recorded payments, else projected from each facility\u2019s benchmark and spread.' },
+  { side: 'out', group: 'Leverage', kind: 'Facility fees', label: 'Facility unused fees', note: 'Unused fees on undrawn facility commitments.' },
+  { side: 'out', group: 'Investors', kind: 'Distribution', label: 'Distributions to investors', note: 'Declared or scheduled distributions, on their payment date.' },
+  { side: 'out', group: 'Operating', kind: 'Management fee', label: 'Management fees', note: 'Recorded fee payments, else each fund\u2019s fee rate on its basis at each quarter end.' },
+  { side: 'out', group: 'Operating', kind: 'Fund expenses', label: 'Fund expenses', note: 'Recorded expense payments, else each fund\u2019s expense ratio on NAV, quarterly.' },
+  { side: 'out', group: 'Operating', kind: 'Forecast fees', label: 'Fees and expenses (fund forecast)', optional: true, note: 'A fund\u2019s quarterly forecast of fees, used only for a fund with no fee or expense terms.' },
+  { side: 'out', group: 'Operating', kind: 'Payment', label: 'Other payments', optional: true, note: 'Instructed payments not tied to any record above.' },
+  { side: 'out', group: 'Other', kind: 'Transfer out', label: 'Transfers out to affiliates', note: 'Equity transfers out of the funds in view to an affiliated entity.' },
+];
+export const LADDER_IN = LADDER_ROWS.filter((r) => r.side === 'in').map((r) => r.kind);
+export const LADDER_OUT = LADDER_ROWS.filter((r) => r.side === 'out').map((r) => r.kind);
+export const LADDER_LABEL: Record<string, string> = Object.fromEntries(LADDER_ROWS.map((r) => [r.kind, r.label]));
+
+/** The ladder row a projected amount falls in. */
+export const PROJECTED_ROW: Record<ProjectedKind, string> = {
+  INTEREST: 'Interest income', FEE_INCOME: 'Fee income', AMORTIZATION: 'Amortization', MATURITY: 'Maturity', PREPAYMENT: 'Prepayment',
+  FACILITY_INTEREST: 'Facility interest', FACILITY_FEE: 'Facility fees', FACILITY_MATURITY: 'Facility repayment',
+  MANAGEMENT_FEE: 'Management fee', FUND_EXPENSES: 'Fund expenses',
+};
+
+/** The ladder row an instructed payment not tied to a record falls in, by its kind. */
+const PAYMENT_ROW: Record<string, string> = {
+  MANAGEMENT_FEE: 'Management fee', EXPENSE: 'Fund expenses', FUND_EXPENSE: 'Fund expenses', FACILITY_INTEREST: 'Facility interest', FACILITY_FEE: 'Facility fees',
+  DISTRIBUTION: 'Distribution', DEAL_FUNDING: 'Deal funding', DELAYED_DRAW: 'Delayed draw', TRANSFER: 'Transfer out',
+};
+
+/** Business days shown one by one, then weeks to the end of the 13th week, then months. */
+export const LADDER_DAYS = 10;
+export const LADDER_MONTHS = 12;
+
+const monthEnd = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).toISOString().slice(0, 10);
+const addMonths = (day: string, n: number) => {
+  const y = Number(day.slice(0, 4)); const m = Number(day.slice(5, 7)) - 1 + n;
+  return new Date(Date.UTC(y + Math.floor(m / 12), ((m % 12) + 12) % 12, 1)).toISOString().slice(0, 10);
+};
+const minDay = (a: string, b: string) => (a < b ? a : b);
+
+export interface BucketSpan { start: string; end: string; size: 'day' | 'week' | 'month' }
+
+/** The ladder's columns from the As Of date: each business day, then weeks, then calendar months. */
+export function ladderSpans(asOf: string, days = LADDER_DAYS, months = LADDER_MONTHS): BucketSpan[] {
+  const out: BucketSpan[] = [];
+  let start = asOf;
+  for (let i = 0; i < days; i += 1) {
+    const next = addBusinessDays(start, 1);
+    out.push({ start, end: addDays(next, -1), size: 'day' });
+    start = next;
+  }
+  const weeksEnd = addDays(weekStart(asOf), WEEKS * 7 - 1);
+  while (start <= weeksEnd) {
+    const end = minDay(addDays(start, 6), weeksEnd);
+    out.push({ start, end, size: 'week' });
+    start = addDays(end, 1);
+  }
+  const last = monthEnd(addMonths(asOf, months - 1));
+  while (start <= last) {
+    const end = monthEnd(start);
+    out.push({ start, end, size: 'month' });
+    start = addDays(end, 1);
+  }
+  return out;
+}
+
+/** One size of column for the whole ladder, each over its usual planning horizon. */
+export type LadderGrain = 'day' | 'week' | 'month';
+export const LADDER_BUSINESS_DAYS = 20;
+export const LADDER_GRAINS: ReadonlyArray<{ key: LadderGrain; label: string; horizon: string }> = [
+  { key: 'day', label: 'Daily', horizon: `the next ${LADDER_BUSINESS_DAYS} business days` },
+  { key: 'week', label: 'Weekly', horizon: `the next ${WEEKS} weeks` },
+  { key: 'month', label: 'Monthly', horizon: `the next ${LADDER_MONTHS} months` },
+];
+
+/**
+ * The ladder's columns at one size from the As Of date: 20 business days (a day runs to the next
+ * business day, so a weekend falls in Friday's), 13 weeks (the first runs from the As Of date to the
+ * end of its week), or 12 calendar months (the first runs from the As Of date to the month end).
+ */
+export function grainSpans(asOf: string, grain: LadderGrain): BucketSpan[] {
+  const out: BucketSpan[] = [];
+  let start = asOf;
+  if (grain === 'day') {
+    for (let i = 0; i < LADDER_BUSINESS_DAYS; i += 1) {
+      const next = addBusinessDays(start, 1);
+      out.push({ start, end: addDays(next, -1), size: 'day' });
+      start = next;
+    }
+    return out;
+  }
+  if (grain === 'week') {
+    const last = addDays(weekStart(asOf), WEEKS * 7 - 1);
+    while (start <= last) {
+      const end = addDays(weekStart(start), 6);
+      out.push({ start, end, size: 'week' });
+      start = addDays(end, 1);
+    }
+    return out;
+  }
+  const last = monthEnd(addMonths(asOf, LADDER_MONTHS - 1));
+  while (start <= last) {
+    const end = monthEnd(start);
+    out.push({ start, end, size: 'month' });
+    start = addDays(end, 1);
+  }
+  return out;
+}
+
+export interface Bucket extends BucketSpan {
+  flows: Array<FlowLine & { date: string }>;
+  byKind: Record<string, number>;
+  in: number; out: number; net: number; opening: number; closing: number;
+  buffer: number; overBuffer: number; belowBuffer: boolean;
+  /** Undrawn facility availability left after the bucket's draws and repayments: subscription lines, the rest, and both. */
+  subscriptionAvailability: number; assetAvailability: number; availability: number;
+  /** Commitments not yet called after the bucket's calls; null when no fund in view records its commitments. */
+  uncalled: number | null;
+  /** Unfunded borrower commitments left after the bucket's delayed draws, and the share of them held in reserve. */
+  unfunded: number; reserve: number;
+  /** Free cash over the buffer, plus facility availability and uncalled capital, less the unfunded reserve. */
+  netLiquidity: number;
+}
+export interface LadderGaps {
+  /** Positions in view the cashflow engine could not project, with their par and why. */
+  skippedPositions: Array<{ id: string; par: number; reason: string }>;
+  noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[];
+  /** Funds in view with unfunded borrower commitments and no Unfunded Reserve set. */
+  noReservePct: string[];
+}
+export interface LadderView {
+  opening: number; buffer: number; buckets: Bucket[];
+  /** The rows the ladder draws, in order: every source and use, and a fallback row only when something falls in it. */
+  rows: LadderRow[];
+  /** The rows with a flow in them, in ladder order. */
+  kinds: string[];
+  lowest: Bucket | null; firstShortfall: Bucket | null; shortfalls: number;
+  subscriptionAvailability: number; assetAvailability: number; availability: number;
+  uncalled: number | null; called: number; commitments: number | null;
+  /** Unfunded borrower commitments at the As Of date by fund, and each fund's reserve share (null when not set). */
+  unfundedByFund: Array<{ fundId: string; unfunded: number; reservePct: number | null }>;
+  unfunded: number; reserve: number;
+  gaps: LadderGaps;
+  /** What the projected rows assume, and the index levels held flat. */
+  assumptions: string[]; indexes: Array<{ index: string; rate: number; from: number }>;
+}
+
+/**
+ * The full cash ladder: every flow `flows` returns, laid into business days, weeks or months (one
+ * `grain` for the whole ladder, as the Cash ladder tab shows it; without one, days then weeks then
+ * months, as a deal's ladder around its close reads it), with free cash running from the unrestricted
+ * bank balance, against the buffer, and below it what can still be raised (each kind of facility's
+ * availability and uncalled commitments) less what must be held for unfunded borrower commitments.
+ * `exclude` leaves flows out, so a deal's ladder can be read with and without the deal.
+ */
+export function ladderView(ctx: Ctx, scope: Scope, exclude?: (flow: FlowLine) => boolean, grain?: LadderGrain): LadderView {
+  const cash = cashView(ctx, scope);
+  const spans = grain ? grainSpans(ctx.asOf, grain) : ladderSpans(ctx.asOf);
+  const horizonEnd = spans[spans.length - 1].end;
+  const all = flows(ctx, scope, horizonEnd).filter((f) => !exclude?.(f));
+  const funds = ctx.funds(scope);
+  const withCommitments = [...funds].map((id) => ctx.fund.get(id)).filter((f) => f?.commitments != null);
+  const commitments = withCommitments.length ? sum(withCommitments, (f) => f!.commitments) : null;
+  const called = sum(ctx.book.activities.filter((a) => funds.has(a.fundId) && a.kind === 'CAPITAL_CALL' && a.status === 'FUNDED'), (a) => a.amount);
+  const startUncalled = commitments == null ? null : commitments - called;
+  const fin = financingView(ctx, scope);
+  const startSub = sum(fin.rows.filter((r) => isSubscription(r.facility)), (r) => Math.max(0, r.availability));
+  const startAsset = sum(fin.rows.filter((r) => !isSubscription(r.facility)), (r) => Math.max(0, r.availability));
+  // Line parts of deal fundings draw on an asset-based facility when the funds in view have one.
+  const lineFromAsset = fin.rows.some((r) => !isSubscription(r.facility));
+
+  const unfundedByFund = [...funds].map((fundId) => {
+    const fund = ctx.fund.get(fundId);
+    const onPositions = sum(ctx.book.positions.filter((p) => p.fundId === fundId), (p) => p.unfunded ?? 0);
+    return { fundId, unfunded: fund?.unfundedBorrower ?? onPositions, reservePct: fund?.unfundedReservePct ?? null };
+  }).filter((r) => r.unfunded > 0);
+  const unfundedNow = new Map(unfundedByFund.map((r) => [r.fundId, r.unfunded]));
+  const reserveOf = () => sum(unfundedByFund, (r) => (r.reservePct == null ? 0 : Math.max(0, unfundedNow.get(r.fundId) ?? 0) * r.reservePct / 100));
+
+  let running = cash.unrestricted; let sub = startSub; let asset = startAsset; let uncalled = startUncalled;
+  const buckets: Bucket[] = spans.map((span) => {
+    const lines = all.filter((f) => f.date >= span.start && f.date <= span.end);
+    const byKind: Record<string, number> = {};
+    for (const l of lines) byKind[l.kind] = (byKind[l.kind] ?? 0) + l.amount;
+    const inSum = sum(lines.filter((l) => l.amount > 0), (l) => l.amount);
+    const outSum = -sum(lines.filter((l) => l.amount < 0), (l) => l.amount);
+    const opening = running;
+    running += inSum - outSum;
+    for (const l of lines) {
+      if (l.kind === 'Subscription line draw') sub -= l.amount;
+      else if (l.kind === 'Subscription line repayment') sub -= l.amount;
+      else if (l.kind === 'Facility draw') asset -= l.amount;
+      else if (l.kind === 'Funding from line') { if (lineFromAsset) asset -= l.amount; else sub -= l.amount; }
+      // A repayment frees availability again; a facility repaid at its maturity ends, so it frees none.
+      else if (l.kind === 'Facility repayment' && l.basis?.kind !== 'FACILITY_MATURITY') asset -= l.amount;
+      else if (l.kind === 'Delayed draw') unfundedNow.set(l.fundId, (unfundedNow.get(l.fundId) ?? 0) + l.amount);
+    }
+    if (uncalled != null) uncalled -= (byKind['Capital call'] ?? 0) + (byKind['Funding from call'] ?? 0);
+    const reserve = reserveOf();
+    const unfunded = sum([...unfundedNow.values()], (v) => Math.max(0, v));
+    const availability = Math.max(0, sub) + Math.max(0, asset);
+    return {
+      ...span, flows: lines, byKind, in: inSum, out: outSum, net: inSum - outSum, opening, closing: running,
+      buffer: cash.buffer, overBuffer: running - cash.buffer, belowBuffer: running < cash.buffer,
+      subscriptionAvailability: Math.max(0, sub), assetAvailability: Math.max(0, asset), availability, uncalled, unfunded, reserve,
+      netLiquidity: running - cash.buffer + availability + (uncalled ?? 0) - reserve,
+    };
+  });
+  const present = new Set(all.filter((f) => f.date <= horizonEnd).map((f) => f.kind));
+  const lowest = buckets.reduce<Bucket | null>((m, b) => (!m || b.closing < m.closing ? b : m), null);
+  const projection = ctx.book.projection;
+  const inView = (ids: string[] | undefined) => (ids ?? []).filter((id) => funds.has(id));
+  unfundedNow.clear();
+  for (const r of unfundedByFund) unfundedNow.set(r.fundId, r.unfunded);
+  return {
+    opening: cash.unrestricted, buffer: cash.buffer, buckets,
+    rows: LADDER_ROWS.filter((r) => !r.optional || present.has(r.kind)),
+    kinds: [...LADDER_IN, ...LADDER_OUT].filter((k) => present.has(k)),
+    lowest, firstShortfall: buckets.find((b) => b.belowBuffer) ?? null, shortfalls: buckets.filter((b) => b.belowBuffer).length,
+    subscriptionAvailability: startSub, assetAvailability: startAsset, availability: startSub + startAsset,
+    uncalled: startUncalled, called, commitments,
+    unfundedByFund, unfunded: sum(unfundedByFund, (r) => r.unfunded), reserve: reserveOf(),
+    gaps: {
+      skippedPositions: (projection?.positions.skipped ?? []).filter((p) => funds.has(p.fundId)).map(({ id, par, reason }) => ({ id, par, reason })),
+      noFeeRate: inView(projection?.gaps.noFeeRate), noExpenseRatio: inView(projection?.gaps.noExpenseRatio),
+      noFacilitySpread: (projection?.gaps.noFacilitySpread ?? []).filter((id) => { const f = ctx.facility.get(id); return !!f?.fundId && funds.has(f.fundId); }),
+      noReservePct: unfundedByFund.filter((r) => r.reservePct == null).map((r) => r.fundId),
+    },
+    assumptions: projection?.assumptions ?? [], indexes: projection?.indexes ?? [],
+  };
+}
+
+// ---------- Commitments over time ----------
+
+export interface CommitmentMonth {
+  month: string; start: string; end: string;
+  cash: number; line: number; call: number; delayed: number; total: number;
+  committed: number; planned: number;
+  rows: FundingRow[];
+}
+export interface CommitmentsView {
+  months: CommitmentMonth[];
+  total: number; committed: number; planned: number;
+  /** Fundings whose date passed and are not yet funded (not stale): counted in the first month. */
+  pastDue: number;
+  later: number; undated: number;
+  /** Unfunded commitments on positions (revolvers, delayed draws) with no projected draw in view. */
+  unscheduled: number; unfunded: number; projected: number;
+  peak: CommitmentMonth | null;
+}
+
+/** What the funds in view must fund, month by month for the next 12 months, by where the money comes from. */
+export function commitmentsView(ctx: Ctx, scope: Scope): CommitmentsView {
+  const rows = fundingView(ctx, scope).rows.filter((r) => !r.stale);
+  const first = ctx.asOf.slice(0, 7) + '-01';
+  const months: CommitmentMonth[] = [];
+  for (let i = 0; i < LADDER_MONTHS; i += 1) {
+    const start = addMonths(first, i);
+    months.push({ month: start.slice(0, 7), start, end: monthEnd(start), cash: 0, line: 0, call: 0, delayed: 0, total: 0, committed: 0, planned: 0, rows: [] });
+  }
+  const lastEnd = months[months.length - 1].end;
+  let later = 0; let undated = 0; let pastDue = 0;
+  for (const r of rows) {
+    if (!r.date) { undated += r.amount; continue; }
+    if (r.date > lastEnd) { later += r.amount; continue; }
+    if (r.date < ctx.asOf) pastDue += r.amount;
+    const m = months.find((x) => (r.date < ctx.asOf ? x === months[0] : r.date >= x.start && r.date <= x.end))!;
+    m.rows.push(r);
+    if (r.kind === 'DELAYED_DRAW') m.delayed += r.amount;
+    else { m.cash += r.cash; m.line += r.line; m.call += r.call; }
+    m.total += r.amount;
+    if (r.kind === 'NEW_DEAL' && r.status === 'DRAFT') m.planned += r.amount; else m.committed += r.amount;
+  }
+  const unfunded = positionsView(ctx, scope).unfunded;
+  const projected = sum(rows.filter((r) => r.kind === 'DELAYED_DRAW'), (r) => r.amount);
+  return {
+    months, total: sum(months, (m) => m.total), committed: sum(months, (m) => m.committed), planned: sum(months, (m) => m.planned),
+    pastDue, later, undated, unfunded, projected, unscheduled: Math.max(0, unfunded - projected),
+    peak: months.reduce<CommitmentMonth | null>((m, x) => (x.total > 0 && (!m || x.total > m.total) ? x : m), null),
+  };
+}
+
+// ---------- Calendar: events and the steps that must come before them ----------
+
+export type StepStatus = 'done' | 'overdue' | 'due' | 'upcoming' | 'unset';
+export interface CalStep {
+  label: string;
+  /** The last day to do it, counted back from the event by the lead time. Null when the lead time is not set. */
+  dueBy: string | null;
+  /** Business days before the event. */
+  lead: number | null;
+  done: boolean;
+  status: StepStatus;
+  note: string;
+  /** Where the lead time is recorded: the fund term it is counted from. */
+  term: { fundId: string; fund: string; code: string; name: string } | null;
+}
+export interface CalEvent {
+  id: string; date: string; kind: string; title: string;
+  fundId: string; fund: string; dealId: string | null;
+  amount: number | null;
+  recordId: string | null; domain: string | null;
+  /** The tab where the event is worked, and the tree item it is on when that is not the selection (a facility). */
+  tab: string;
+  item?: string;
+  steps: CalStep[];
+}
+export interface CalendarView {
+  events: CalEvent[];
+  steps: Array<{ event: CalEvent; step: CalStep }>;
+  overdue: number; dueSoon: number; unset: number; next30: number;
+}
+
+/** Steps due within this many business days are due soon. */
+export const DUE_SOON_DAYS = 5;
+/** A payment is instructed this many business days before its value date (as the Funding tab checks it). */
+export const PAYMENT_LEAD = 2;
+
+const CALL_TERM = { code: 'FUND_CALL_NOTICE_DAYS', name: 'Capital Call Notice (days)' } as const;
+const LINE_TERM = { code: 'FUND_LINE_NOTICE_DAYS', name: 'Line Draw Notice (days)' } as const;
+
+/**
+ * Every dated event ahead for the funds in view, with the steps that must be done before it and the
+ * last day for each: a capital call notice the fund's Capital Call Notice (days) before, a line draw
+ * notice its Line Draw Notice (days) before, both in business days, and a payment two business days
+ * before. A vehicle with no notice term of its own uses its parent fund's. A step whose term is not
+ * set has no date and says so. With `dealId`, only that deal's fundings and delayed draws.
+ */
+export function calendarView(ctx: Ctx, scope: Scope, opts: { dealId?: string | null } = {}): CalendarView {
+  const asOf = ctx.asOf;
+  const funds = ctx.funds(scope);
+  const soon = addBusinessDays(asOf, DUE_SOON_DAYS);
+  const horizon = monthEnd(addMonths(asOf, LADDER_MONTHS - 1));
+  const paymentFor = new Map<string, OpsPayment>();
+  for (const p of ctx.book.payments) if (p.source && LIVE_PAYMENT(p)) paymentFor.set(p.source.id, p);
+  const termOf = (fundId: string, which: typeof CALL_TERM | typeof LINE_TERM) => {
+    for (let id: string | null = fundId, guard = 0; id && guard < 8; id = ctx.fund.get(id)?.parentId ?? null, guard += 1) {
+      const f = ctx.fund.get(id);
+      const days = which === CALL_TERM ? f?.callNoticeDays : f?.lineNoticeDays;
+      if (days != null) return { days, term: { fundId: id, fund: f!.name, code: which.code, name: which.name } };
+    }
+    return { days: null, term: { fundId, fund: ctx.fundName(fundId), code: which.code, name: which.name } };
+  };
+  const step = (label: string, date: string, lead: number | null, done: boolean, note: string, term: CalStep['term'] = null): CalStep => {
+    const dueBy = lead == null ? null : addBusinessDays(date, -lead);
+    const status: StepStatus = done ? 'done' : dueBy == null ? 'unset' : dueBy < asOf ? 'overdue' : dueBy <= soon ? 'due' : 'upcoming';
+    return { label, dueBy, lead, done, status, note, term };
+  };
+  const noticeStep = (label: string, fundId: string, which: typeof CALL_TERM | typeof LINE_TERM, date: string, done: boolean, doneNote: string) => {
+    const t = termOf(fundId, which);
+    const note = done ? doneNote : t.days == null ? `No ${which.name} is set for ${ctx.fundName(fundId)} or a fund above it, so there is no date to send it by.` : `${t.days} business days before, from ${t.term.fund}'s ${which.name}.`;
+    return step(label, date, t.days, done, note, t.term);
+  };
+  const paymentStep = (date: string, sourceId: string) => {
+    const p = paymentFor.get(sourceId);
+    return step('Instruct the payment', date, PAYMENT_LEAD, Boolean(p), p ? `Payment ${p.reference || p.name} is ${p.status.toLowerCase()}.` : `${PAYMENT_LEAD} business days before the value date.`);
+  };
+  const events: CalEvent[] = [];
+  const inWindow = (date: string, from = asOf) => Boolean(date) && date >= from && date <= horizon;
+
+  for (const r of fundingView(ctx, scope).rows) {
+    if (r.stale || !r.date || r.date > horizon) continue;
+    if (opts.dealId && r.dealId !== opts.dealId) continue;
+    if (r.kind === 'DELAYED_DRAW') {
+      if (r.date < asOf) continue;
+      events.push({ id: r.id, date: r.date, kind: 'Delayed draw', title: `${r.deal} delayed draw`, fundId: r.fundId, fund: r.fund, dealId: r.dealId, amount: r.amount, recordId: r.id.split('|')[0], domain: 'EXPECTED_DRAW', tab: 'funding', steps: [paymentStep(r.date, r.id.split('|')[0])] });
+      continue;
+    }
+    const plan = ctx.book.fundings.find((x) => x.id === r.id);
+    const steps: CalStep[] = [];
+    if (r.call > 0) steps.push(noticeStep('Send the capital call notice', r.fundId, CALL_TERM, r.date, Boolean(plan?.callNotice), `Call notice dated ${plan?.callNotice}.`));
+    if (r.line > 0) steps.push(noticeStep('Send the line draw notice', r.fundId, LINE_TERM, r.date, Boolean(plan?.lineNotice), `Draw notice dated ${plan?.lineNotice}.`));
+    const firstNotice = steps.map((x) => x.dueBy).filter((d): d is string => Boolean(d)).sort()[0];
+    const approved = r.status === 'APPROVED' || r.status === 'ISSUED';
+    const approveBy = firstNotice ?? addBusinessDays(r.date, -PAYMENT_LEAD);
+    steps.unshift({
+      label: 'Approve the funding plan', dueBy: approveBy, lead: businessDaysBetween(approveBy, r.date), done: approved, term: null,
+      status: approved ? 'done' : approveBy < asOf ? 'overdue' : approveBy <= soon ? 'due' : 'upcoming',
+      note: approved ? 'The funding plan is approved.' : firstNotice ? 'Before the first notice goes out.' : `${PAYMENT_LEAD} business days before the close.`,
+    });
+    steps.push(paymentStep(r.date, r.id));
+    events.push({ id: r.id, date: r.date, kind: 'Deal funding', title: `${r.deal} funding`, fundId: r.fundId, fund: r.fund, dealId: r.dealId, amount: r.amount, recordId: r.id, domain: 'DEAL_FUNDING_PLAN', tab: 'funding', steps });
+  }
+
+  if (!opts.dealId) {
+    for (const a of ctx.book.activities) {
+      if (!funds.has(a.fundId) || !inWindow(a.date)) continue;
+      if (a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status)) {
+        events.push({ id: a.id, date: a.date, kind: 'Capital call', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [noticeStep('Send the capital call notice', a.fundId, CALL_TERM, a.date, a.status === 'ISSUED', 'The call is issued.')] });
+      } else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status)) {
+        events.push({ id: a.id, date: a.date, kind: 'Distribution', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [paymentStep(a.date, a.id)] });
+      }
+    }
+    for (const m of ctx.book.facilityMoves) {
+      const fac = ctx.facility.get(m.facilityId);
+      if (!fac?.fundId || !funds.has(fac.fundId) || m.status === 'SETTLED' || m.status === 'CANCELLED' || !inWindow(m.date)) continue;
+      const draw = m.kind === 'DRAW';
+      events.push({
+        id: m.id, date: m.date, kind: draw ? 'Facility draw' : m.kind === 'REPAYMENT' ? 'Facility repayment' : 'Facility payment', title: `${fac.name}: ${m.name}`,
+        fundId: fac.fundId, fund: ctx.fundName(fac.fundId), dealId: null, amount: m.amount, recordId: m.id, domain: 'FACILITY_DRAW', tab: 'draws', item: `facility:${fac.id}`,
+        steps: [draw ? noticeStep('Send the draw notice to the agent', fac.fundId, LINE_TERM, m.date, m.status === 'NOTICED', 'The draw is noticed to the agent.') : paymentStep(m.date, m.id)],
+      });
+    }
+    for (const c of ctx.book.certificates) {
+      const fac = ctx.facility.get(c.facilityId);
+      if (!fac?.fundId || !funds.has(fac.fundId) || !c.due || c.submitted || c.due > horizon || c.due < addDays(asOf, -30)) continue;
+      const s = step('Submit the report to the lender', c.due, 0, false, 'Due on the report date.');
+      events.push({ id: c.id, date: c.due, kind: 'Certificate', title: `${fac.name}: ${c.name}`, fundId: fac.fundId, fund: ctx.fundName(fac.fundId), dealId: null, amount: null, recordId: c.id, domain: 'BB_CERTIFICATE', tab: 'certificates', item: `facility:${fac.id}`, steps: [s] });
+    }
+    for (const x of ctx.book.transfers) {
+      if (!ACTIVE_XFER(x) || !inWindow(x.date) || !(funds.has(x.fromId) || funds.has(x.toId))) continue;
+      events.push({
+        id: x.id, date: x.date, kind: 'Transfer', title: `${x.name}: ${ctx.fundName(x.fromId)} to ${ctx.fundName(x.toId)}`, fundId: funds.has(x.fromId) ? x.fromId : x.toId,
+        fund: ctx.fundName(funds.has(x.fromId) ? x.fromId : x.toId), dealId: null, amount: x.amount, recordId: x.id, domain: 'FUND_TRANSFER', tab: 'forecast',
+        steps: [step('Instruct it at the bank', x.date, PAYMENT_LEAD, x.status === 'INSTRUCTED', x.status === 'INSTRUCTED' ? 'Instructed at the bank.' : `${PAYMENT_LEAD} business days before the value date.`)],
+      });
+    }
+    for (const s of suggestions(ctx, scope)) {
+      const date = s.week < asOf ? asOf : s.week;
+      const steps = s.action === 'CALL'
+        ? [noticeStep('Send a capital call notice to cover it', s.fundId, CALL_TERM, date, false, '')]
+        : s.action === 'FACILITY'
+          ? [noticeStep('Send a draw notice to cover it', s.fundId, LINE_TERM, date, false, '')]
+          : [step('Propose and instruct the transfer', date, PAYMENT_LEAD, false, `${PAYMENT_LEAD} business days before the week.`)];
+      events.push({ id: `short|${s.fundId}`, date, kind: 'Shortfall', title: `${s.fund} below its buffer`, fundId: s.fundId, fund: s.fund, dealId: null, amount: s.shortfall, recordId: null, domain: null, tab: 'forecast', steps });
+    }
+  }
+
+  events.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  const steps = events.flatMap((event) => event.steps.map((step) => ({ event, step })))
+    .sort((a, b) => (a.step.dueBy ?? a.event.date).localeCompare(b.step.dueBy ?? b.event.date) || a.event.title.localeCompare(b.event.title));
+  const open = steps.filter((x) => !x.step.done);
+  return {
+    events, steps,
+    overdue: open.filter((x) => x.step.status === 'overdue').length,
+    dueSoon: open.filter((x) => x.step.status === 'due').length,
+    unset: open.filter((x) => x.step.status === 'unset').length,
+    next30: events.filter((e) => e.date <= addDays(asOf, 30)).length,
+  };
+}
+
+/** Business days from one day to a later one. */
+export function businessDaysBetween(from: string, to: string): number {
+  let n = 0;
+  for (let d = from; d < to; d = addBusinessDays(d, 1)) n += 1;
+  return n;
+}
+
+// ---------- One deal's funding ----------
+
+export interface DealFundLadder {
+  fundId: string; fund: string; close: string | null;
+  /** The deal's net effect on the fund's free cash: the cash part of its funding and delayed draws. */
+  dealCash: number;
+  buffer: number;
+  before: number | null; after: number | null;
+  /** The lowest free cash from the close to eight weeks after it, with the deal and without it. */
+  lowestWith: number | null; lowestWithout: number | null;
+  lowestWeek: string | null;
+  /** The deal takes the fund below its buffer where it would not be without it. */
+  pushesBelow: boolean;
+  belowAnyway: boolean;
+}
+export interface DealFundingView {
+  rows: FundingRow[];
+  total: number; cash: number; line: number; call: number; notReady: number;
+  calendar: CalendarView;
+  ladders: DealFundLadder[];
+}
+
+/** A deal's funding, read from a book of the deal's funds: each fund's split and readiness, the deal's calendar, and each fund's ladder around the close. */
+export function dealFundingView(ctx: Ctx, dealId: string): DealFundingView {
+  const firm: Scope = { kind: 'firm' };
+  const rows = fundingView(ctx, firm).rows.filter((r) => r.dealId === dealId)
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.fund.localeCompare(b.fund));
+  const ladders: DealFundLadder[] = [];
+  // A fund whose only plans are past their close has nothing to fund, so it has no ladder.
+  for (const fundId of [...new Set(rows.filter((r) => !r.stale).map((r) => r.fundId))]) {
+    const scope: Scope = { kind: 'fund', id: fundId };
+    const mine = rows.filter((r) => r.fundId === fundId && !r.stale);
+    const close = mine.map((r) => r.date).filter(Boolean).sort()[0] || null;
+    const withDeal = ladderView(ctx, scope);
+    const without = ladderView(ctx, scope, (f) => f.dealId === dealId);
+    const dealCash = sum(mine, (r) => r.cash);
+    const at = close ? withDeal.buckets.findIndex((b) => close >= b.start && close <= b.end) : -1;
+    const inRange = (l: LadderView) => (at < 0 ? [] : l.buckets.filter((b) => b.end >= close! && b.start <= addDays(close!, 56)));
+    const lowW = inRange(withDeal).reduce<Bucket | null>((m, b) => (!m || b.closing < m.closing ? b : m), null);
+    const lowO = inRange(without).reduce<Bucket | null>((m, b) => (!m || b.closing < m.closing ? b : m), null);
+    ladders.push({
+      fundId, fund: ctx.fundName(fundId), close, dealCash, buffer: withDeal.buffer,
+      before: at < 0 ? null : at === 0 ? withDeal.opening : withDeal.buckets[at - 1].closing,
+      after: at < 0 ? null : withDeal.buckets[at].closing,
+      lowestWith: lowW?.closing ?? null, lowestWithout: lowO?.closing ?? null, lowestWeek: lowW?.start ?? null,
+      pushesBelow: Boolean(lowW && lowO && lowW.closing < withDeal.buffer && lowO.closing >= withDeal.buffer),
+      belowAnyway: Boolean(lowO && lowO.closing < withDeal.buffer),
+    });
+  }
+  const live = rows.filter((r) => !r.stale);
+  return {
+    rows, total: sum(live, (r) => r.amount), cash: sum(live, (r) => r.cash), line: sum(live, (r) => r.line), call: sum(live, (r) => r.call),
+    notReady: live.filter((r) => !r.ready).length,
+    calendar: calendarView(ctx, firm, { dealId }),
+    ladders,
+  };
+}
+
 
 // ---------- Due today ----------
 

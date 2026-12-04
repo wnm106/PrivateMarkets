@@ -4,6 +4,7 @@
  * and the stored performance model all call this one function, so they cannot disagree.
  */
 
+import { aalPieceOf, aalRulesOf, distribute, PIECE_LABELS } from './distribute';
 import { monthlySchedule, type PositionPart, type Schedule } from './monthly';
 import { projectInstrument, type Projection } from './project';
 import { numberOf, resolveTerms, text, type TermRecord } from './terms';
@@ -119,10 +120,18 @@ export function projectDealTranches(input: {
       deal: records.deal,
     });
     const heldAmount = input.held(tranche.id);
-    const share = positionShare({ size: terms?.commitment || tranche.size, held: heldAmount, holdPct: tranche.holdPct });
     const market: MarketData = { curves, flat };
-    const projection = terms ? projectInstrument(terms, market) : null;
-    return { tranche, terms, projection, share, held: (terms?.commitment || tranche.size) * share };
+    const whole = terms ? projectInstrument(terms, market) : null;
+    // A tranche that is one piece of a loan split by an agreement among lenders: the loan is projected
+    // once and split, and the tranche is its piece. The share is of the piece.
+    const piece = aalPieceOf(own?.attributes.TRANCHE_AAL_PIECE);
+    const rules = piece ? aalRulesOf(security) : null;
+    const split = whole && piece && rules ? distribute(whole, rules) : null;
+    const projection = split && piece ? { ...split[piece === 'FIRST_OUT' ? 'firstOut' : 'lastOut'], checks: [...split[piece === 'FIRST_OUT' ? 'firstOut' : 'lastOut'].checks, ...split.checks] } : whole;
+    const size = projection?.terms.commitment || tranche.size;
+    const share = positionShare({ size, held: heldAmount, holdPct: tranche.holdPct });
+    if (piece && !rules && projection) projection.assumptions.push(`The tranche is the ${PIECE_LABELS[piece]}, but its security has no first-out share on file: projected as the whole loan.`);
+    return { tranche, terms: projection?.terms || terms, projection, share, held: size * share };
   });
 }
 

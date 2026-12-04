@@ -3,19 +3,29 @@
  * page and read_surface describe the tabs from one place (docs/SURFACE_TABS.md).
  *
  * Two sets. A fund, a bank account or the whole firm shows the hub tabs. A credit facility,
- * chosen in the tree, shows the facility tabs.
+ * chosen in the tree, shows the facility tabs. Due today opens first in both, for whatever is
+ * selected in the tree.
  */
 
-export type HubTab = 'cash' | 'positions' | 'funding' | 'forecast' | 'investors' | 'financing' | 'payments' | 'cashRec';
+export type HubTab = 'cash' | 'positions' | 'funding' | 'forecast' | 'calendar' | 'investors' | 'financing' | 'payments' | 'cashRec';
 export type FacilityTab = 'borrowingBase' | 'eligibility' | 'concentration' | 'covenants' | 'draws' | 'certificates';
-export type TabKey = HubTab | FacilityTab;
+export type DueTab = 'dueToday';
+export type TabKey = DueTab | HubTab | FacilityTab;
 
-export const HUB_TABS: HubTab[] = ['cash', 'positions', 'funding', 'forecast', 'investors', 'financing', 'payments', 'cashRec'];
+export const DUE_TAB: DueTab = 'dueToday';
+export const HUB_TABS: HubTab[] = ['cash', 'positions', 'funding', 'forecast', 'calendar', 'investors', 'financing', 'payments', 'cashRec'];
 export const FACILITY_TABS: FacilityTab[] = ['borrowingBase', 'eligibility', 'concentration', 'covenants', 'draws', 'certificates'];
+/** The tabs the page shows for a selection: Due today, then the hub's or the facility's own. */
+export const tabsFor = (onFacility: boolean): TabKey[] => [DUE_TAB, ...(onFacility ? FACILITY_TABS : HUB_TABS)];
 
 const AMOUNTS = 'Amounts are dollars at the As Of date.';
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRead: string }> = {
+  dueToday: {
+    label: 'Due today',
+    purpose: 'What operations must do before today’s cut-offs and what is blocking it, for the fund, account, facility or firm selected in the tree.',
+    howToRead: 'Blocking items (tone breach) come first, then items to watch, earliest first. Blocking: a failed or returned payment or one past its value date, a funding due within two business days that is not ready, a facility test in breach, a borrowing base deficiency, a certificate past due. To watch: a payment due today, a transfer proposed but not instructed within two business days, a certificate due within seven days, a facility not scored at the As Of date, a stale bank balance. Each item names the tab where it is worked; byTab counts them by that tab.',
+  },
   cash: {
     label: 'Cash',
     purpose: 'How much cash the funds in view hold, where, in which currency, and how much is free to use.',
@@ -28,13 +38,18 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   funding: {
     label: 'Funding',
-    purpose: 'What the funds in view must fund, when, from which fund and source, and whether each funding is ready to go.',
-    howToRead: `${AMOUNTS} A row is a deal funding (one fund's share of a deal, split into cash, leverage line and capital call) or a fund's share of a projected delayed draw (split by what each fund holds in the tranche). A row is ready when every check passes: the plan is approved, free cash covers the cash part after the fundings dated before it, the line and call parts have notice dates, and a payment is instructed when it is due within two business days. due7/30/90 add up fundings dated within that many days. Withdrawn and cancelled plans are left out. A plan whose close date passed more than 14 days ago and is not funded is stale: it is listed last, flagged to tidy, and left out of the totals, the forecast and Due today.`,
+    purpose: 'What the funds in view must fund, when, from which fund and source, whether each funding is ready to go, and how the commitments fall month by month over the next 12 months.',
+    howToRead: `${AMOUNTS} A row is a deal funding (one fund's share of a deal, split into cash, leverage line and capital call) or a fund's share of a projected delayed draw (split by what each fund holds in the tranche). A row is ready when every check passes: the plan is approved, free cash covers the cash part after the fundings dated before it, the line and call parts have notice dates, and a payment is instructed when it is due within two business days. due7/30/90 add up fundings dated within that many days. Withdrawn and cancelled plans are left out. A plan whose close date passed more than 14 days ago and is not funded is stale: it is listed last, flagged to tidy, and left out of the totals, the commitments, the ladder and Due today. commitments.months splits each calendar month's fundings into cash, line, call and delayed draws; committed is approved or traded plans and delayed draws, planned is draft plans. A funding whose date passed but is not stale is counted in the first month (pastDue). unscheduled is unfunded commitments on positions (revolvers, delayed draw loans) less the projected delayed draws: money that can be drawn with no date yet.`,
   },
   forecast: {
-    label: 'Liquidity forecast',
-    purpose: 'Whether the funds in view keep enough free cash over the next 13 weeks and four quarters, where they fall short, and what would cover it.',
-    howToRead: `${AMOUNTS} Week 1 opens with unrestricted bank cash. Inflows: call receivables, calls issued or scheduled, proposed facility draws, transfers in, and the funds' quarterly forecast of interest and repayments spread over the quarter's weeks. Outflows: the cash part of deal fundings (not stale ones; see Funding), delayed draws, declared distributions, facility repayments, interest and fees, transfers out and payments not tied to any of those. A week whose closing cash is below the buffer is a shortfall. Quarters after the 13 weeks come from the quarterly forecast. coverage.ratio = (cash + facility availability) / unfunded borrower commitments, against the funds' minimum. Suggestions are an equity transfer from an affiliated entity with cash to spare (when the affiliation allows it), else a facility draw, else a capital call.`,
+    label: 'Cash ladder',
+    purpose: 'Every source and use of free cash for the funds in view, shown daily (20 business days), weekly (13 weeks) or monthly (12 months) as the user chooses: investor capital, leverage, the portfolio’s projected interest, fees and principal, and operating costs; the running balance against the buffer; and what can still be raised against what must be held for unfunded commitments (net liquidity).',
+    howToRead: `${AMOUNTS} Free cash opens at unrestricted available bank cash. The user picks Daily, Weekly or Monthly; all three are published under ladders.daily, ladders.weekly and ladders.monthly, each with its own lowest point and first shortfall over its own horizon. Each column is a bucket: daily is the next 20 business days (a day's bucket runs to the next business day, so a weekend falls in Friday's), weekly the next 13 weeks (the first runs from the As Of date to the end of its week), monthly the next 12 calendar months (the first runs from the As Of date to the month end). sources and uses list every row the tab draws, grouped. Sources: investor capital (capital calls issued or scheduled, call receivables, the call part of a deal funding), leverage (subscription line draws, asset-based facility draws, the line part of a deal funding), portfolio (interest income, unused and commitment fee income, scheduled amortization, maturities and prepayments, each projected position by position by the cashflow engine from its par, coupon and maturity; a fund's own quarterly forecast only for a fund none of whose positions could be projected), and transfers in. Uses: portfolio (deal fundings gross on the close date, delayed draws), leverage (subscription line and facility repayments, a borrowing base cure when a facility is over its base, facility interest on today's drawn balance at the index plus its spread, unused fees on the undrawn part), investors (declared distributions), operating (management fees at each quarter end on the fund's fee rate and basis, fund expenses at its expense ratio of NAV, payments of other kinds), and transfers out. A recorded payment or facility interest move in the same quarter replaces the projected management fee, expense or facility interest. An index with no forward curve is held flat at the level implied by the positions' printed coupons (indexesHeldFlat). closing below buffer is a shortfall. Each bucket also carries capacity: subscriptionLineAvailability and assetBasedFacilityAvailability (undrawn availability, the lesser of commitment and borrowing base less drawn, less draws to the end of the bucket plus repayments; a repayment at a facility's maturity frees none), uncalled (commitments less funded calls, less calls and call parts to the end of the bucket; null when no fund in view records commitments), unfundedCommitments (undrawn delayed draw and revolver commitments, less delayed draws funded), unfundedReserve (each fund's unfunded commitments times its Unfunded Reserve %; a fund with no % set adds nothing and is listed in gaps.fundsWithNoReservePct) and netLiquidity = closing − buffer + both availabilities + uncalled − unfundedReserve. gaps counts what could not be projected: positions with par but no coupon or terms, past maturity or on non-accrual (one repaid in full is not a gap); funds with no fee rate or expense ratio; facilities with no spread. Asset sales and purchases settling are not on the ladder (trades are not linked to funds). coverage.ratio = (cash + facility availability) / unfunded borrower commitments, against the funds' minimum. Suggestions are an equity transfer from an affiliated entity with cash to spare (when the affiliation allows it), else a facility draw, else a capital call; the Calendar tab gives the date each must start by.`,
+  },
+  calendar: {
+    label: 'Calendar',
+    purpose: 'The events ahead for the funds in view (deal fundings, delayed draws, capital calls, distributions, facility draws and payments, certificates, transfers and forecast shortfalls) and each step that must happen before them, with the last day to do it.',
+    howToRead: 'Each step is counted back from its event in business days (weekdays; holidays are not taken out). A capital call notice goes out the fund’s Capital Call Notice (days) before; a line or facility draw notice its Line Draw Notice (days) before; a vehicle with no term of its own uses its parent fund’s. A payment or transfer is instructed two business days before its value date. A funding plan is approved by the first notice it needs. status: done (recorded on the record: notice date, issued call, noticed draw, linked payment, approved plan), overdue (the last day has passed), due (within five business days), upcoming, or unset (the fund has no notice term, so there is no date: set it on the fund). Events run 12 months from the As Of date; fundings whose close date passed but are not stale stay on the calendar with their open steps overdue. A shortfall event is the first week a fund’s own forecast falls below its buffer, with the step that would cover it.',
   },
   investors: {
     label: 'Investor capital',

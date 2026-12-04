@@ -6,7 +6,7 @@ import { EVALUATE_COMPLIANCE_RULE_MUTATION, graphqlMutation, graphqlQuery, UPDAT
 import { domainHref } from '@/lib/domain-routes';
 import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
-import { FUND_PANEL_KEYS, mountedPanel, tabReason, useLiveSurface } from '@/components/surfaces/useLiveSurface';
+import { FUND_PANEL_KEYS, mountedPanel, shownPages, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { usePublishTabs } from '@/lib/view-context';
 import { accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
@@ -576,15 +576,14 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
       </header>
 
       <div className="da-tabs" role="tablist">
-        {(livePages.length > 0 ? livePages : TABS.map(([key, label]) => ({
+        {shownPages(livePages.length > 0 ? livePages : TABS.map(([key, label]) => ({
           slotCode: key.toUpperCase(),
           slotName: label,
           status: 'RENDERED',
           decision: '',
           panelKey: key,
-        }))).map((page) => {
+        })), FUND_PANEL_KEYS).map((page) => {
           const key = mountedPanel(page, FUND_PANEL_KEYS);
-          const open = Boolean(key);
           return (
             <button
               key={page.slotCode}
@@ -592,8 +591,6 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
               role="tab"
               className={tab === key ? 'on' : ''}
               aria-selected={tab === key}
-              disabled={!open}
-              title={open ? undefined : tabReason(page, FUND_PANEL_KEYS)}
               onClick={() => { if (key) choose(key as TabKey); }}
             >
               {page.slotName}

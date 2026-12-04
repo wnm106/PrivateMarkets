@@ -16,6 +16,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, numeric, read, text, valuesFor, type Def, type EntityRow, type ValueRow } from './fund-surface';
 import { defsFor } from './performance-store';
 import { loadCashRec } from './cash-rec-store';
+import { loadSecurityTermRecords } from './cashflow-engine-store';
+import { projectOperations, type OperationsProjection } from './operations-projection';
 
 const REL = {
   fundParent: 'FUND_PARENT',
@@ -55,7 +57,9 @@ const PAYMENT_SOURCES = [
 const CODES = [
   // funds
   'NAV', 'FUND_CASH_BALANCE', 'FUND_MIN_CASH_BUFFER', 'FUND_STRUCTURE', 'FUND_STRATEGY', 'FUND_TOTAL_COMMITMENTS', 'FUND_LIQUIDITY_COVERAGE_MIN',
-  'FUND_UNFUNDED_BORROWER_COMMITMENTS', 'NAV_CURRENCY',
+  'FUND_UNFUNDED_BORROWER_COMMITMENTS', 'NAV_CURRENCY', 'FUND_CALL_NOTICE_DAYS', 'FUND_LINE_NOTICE_DAYS',
+  'FUND_MGMT_FEE_RATE_PCT', 'FUND_MGMT_FEE_PCT', 'FUND_MGMT_FEE_BASIS', 'FUND_MGMT_FEE_STEPDOWN_DATE', 'FUND_MGMT_FEE_STEPDOWN_RATE_PCT',
+  'FUND_MGMT_FEE_STEPDOWN_BASIS', 'FUND_EXPENSE_PCT', 'FUND_UNFUNDED_RESERVE_PCT',
   // accounts
   'BANK_NAME', 'BANK_ACCOUNT_NUMBER', 'BANK_ACCOUNT_LABEL', 'BANK_CURRENCY', 'BANK_ACCOUNT_PURPOSE', 'BANK_IS_RESTRICTED',
   'BANK_LEDGER_BALANCE', 'BANK_AVAILABLE_BALANCE', 'BANK_BALANCE_DATE',
@@ -71,7 +75,7 @@ const CODES = [
   'POSITION_IS_HYPOTHETICAL', 'POSITION_ASSIGNED_VALUE', 'POSITION_ADVANCE_RATE', 'COLLATERAL_EBITDA', 'COLLATERAL_SENIOR_LEVERAGE',
   'COLLATERAL_TOTAL_LEVERAGE', 'POSITION_REVALUATION_EVENT', 'POSITION_CURRENCY', 'POSITION_STRATEGY',
   'CLO_LOAN_TYPE', 'LIEN_PRIORITY', 'DENOMINATION_CURRENCY', 'IS_RECURRING_REVENUE', 'IS_COV_LITE', 'IS_FIXED_RATE', 'IS_REVOLVER',
-  'IS_DELAYED_DRAW', 'SPREAD_BPS', 'MATURITY_DATE',
+  'IS_DELAYED_DRAW', 'SPREAD_BPS', 'MATURITY_DATE', 'POSITION_COUPON',
   'ISSUER_LEGAL_NAME', 'MOODYS_INDUSTRY_CODE', 'COUNTRY_OF_DOMICILE',
   // capital activity and forecast
   'ACTIVITY_KIND', 'ACTIVITY_STATUS', 'ACTIVITY_DATE', 'ACTIVITY_AMOUNT', 'ACTIVITY_OUTSTANDING',
@@ -89,7 +93,10 @@ const CODES = [
   'PAYMENT_STATUS_AT', 'PAYMENT_BENEFICIARY', 'PAYMENT_FAILURE_REASON',
 ] as const;
 
-export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null }
+export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
+  /** Management fee and expense terms (the fee rate, its basis and step-down), and the share of unfunded borrower commitments held in reserve. */
+  feeRatePct: number | null; feeBasis: string | null; feeStepDownDate: string | null; feeStepDownRatePct: number | null; feeStepDownBasis: string | null;
+  expensePct: number | null; unfundedReservePct: number | null }
 export interface OpsAccount { id: string; code: string; name: string; fundId: string; facilityId: string | null; bank: string; number: string; label: string; currency: string; purpose: string | null; restricted: boolean; ledger: number | null; available: number | null; balanceDate: string | null }
 export interface OpsFacility {
   id: string; code: string; name: string; fundId: string | null; type: string | null; lender: string; commitment: number; drawn: number;
@@ -105,7 +112,7 @@ export interface OpsPosition {
   par: number | null; price: number | null; marketValue: number | null; cost: number | null; unfunded: number | null;
   assignedValue: number | null; advanceRate: number | null; ebitda: number | null; seniorLeverage: number | null; totalLeverage: number | null;
   nonAccrual: boolean; revaluation: string; recurring: boolean; covLite: boolean; fixedRate: boolean; revolver: boolean; delayedDraw: boolean;
-  spreadBps: number | null; maturity: string;
+  spreadBps: number | null; maturity: string; coupon: string | null;
 }
 export interface OpsActivity { id: string; name: string; fundId: string; kind: string; status: string; date: string; amount: number; outstanding: number | null }
 export interface OpsForecastQuarter { id: string; fundId: string; quarterEnd: string; interest: number; repayments: number; calls: number; fundings: number; distributions: number; fees: number; paydown: number }
@@ -148,6 +155,8 @@ export interface OperationsBook {
   tests: OpsTest[];
   /** Facilities the rules score (asset-based) that have no stored result for the As Of date. */
   unscoredFacilityIds: string[];
+  /** Twelve months of interest, fees, principal and costs the records imply (operations-projection.ts). */
+  projection: OperationsProjection;
 }
 
 type Pair = { from: string; to: string };
@@ -162,6 +171,11 @@ class Facts {
   t(id: string | null | undefined, code: string): string { return id ? text(read(this.values, id, this.defs.get(code))).trim() : ''; }
   b(id: string | null | undefined, code: string): boolean { return id ? flag(read(this.values, id, this.defs.get(code))) : false; }
   s(id: string | null | undefined, code: string): string | null { return this.t(id, code) || null; }
+}
+
+/** The last day of the twelfth calendar month from the As Of date's month, as the Cash ladder's monthly view ends. */
+export function twelveMonthsFrom(asOf: string): string {
+  return new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1 + 12, 0)).toISOString().slice(0, 10);
 }
 
 export async function loadOperationsBook(
@@ -267,6 +281,10 @@ export async function loadOperationsBook(
     recordedCash: f.n(row.id, 'FUND_CASH_BALANCE'), cashBuffer: f.n(row.id, 'FUND_MIN_CASH_BUFFER'),
     commitments: f.n(row.id, 'FUND_TOTAL_COMMITMENTS'), liquidityMin: f.n(row.id, 'FUND_LIQUIDITY_COVERAGE_MIN'),
     unfundedBorrower: f.n(row.id, 'FUND_UNFUNDED_BORROWER_COMMITMENTS'), currency: f.s(row.id, 'NAV_CURRENCY'),
+    callNoticeDays: f.n(row.id, 'FUND_CALL_NOTICE_DAYS'), lineNoticeDays: f.n(row.id, 'FUND_LINE_NOTICE_DAYS'),
+    feeRatePct: f.n(row.id, 'FUND_MGMT_FEE_RATE_PCT') ?? f.n(row.id, 'FUND_MGMT_FEE_PCT'), feeBasis: f.s(row.id, 'FUND_MGMT_FEE_BASIS'),
+    feeStepDownDate: f.s(row.id, 'FUND_MGMT_FEE_STEPDOWN_DATE'), feeStepDownRatePct: f.n(row.id, 'FUND_MGMT_FEE_STEPDOWN_RATE_PCT'),
+    feeStepDownBasis: f.s(row.id, 'FUND_MGMT_FEE_STEPDOWN_BASIS'), expensePct: f.n(row.id, 'FUND_EXPENSE_PCT'), unfundedReservePct: f.n(row.id, 'FUND_UNFUNDED_RESERVE_PCT'),
   })).sort((a, b) => a.name.localeCompare(b.name));
 
   const accounts: OpsAccount[] = accountIds.map((id) => ({
@@ -309,7 +327,7 @@ export async function loadOperationsBook(
         nonAccrual: f.b(id, 'IS_NON_ACCRUAL'), revaluation: f.t(id, 'POSITION_REVALUATION_EVENT'),
         recurring: f.b(securityId, 'IS_RECURRING_REVENUE'), covLite: f.b(securityId, 'IS_COV_LITE'), fixedRate: f.b(securityId, 'IS_FIXED_RATE'),
         revolver: f.b(securityId, 'IS_REVOLVER'), delayedDraw: f.b(securityId, 'IS_DELAYED_DRAW'),
-        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'),
+        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'), coupon: f.s(id, 'POSITION_COUPON'),
       };
     })
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -412,11 +430,18 @@ export async function loadOperationsBook(
     }
   }));
 
-  const { facilityRules, tests, unscoredFacilityIds } = await loadFacilityTests(supabase, facilities, asOf, knowledge);
+  const [{ facilityRules, tests, unscoredFacilityIds }, terms] = await Promise.all([
+    loadFacilityTests(supabase, facilities, asOf, knowledge),
+    loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf }),
+  ]);
+  const projection = projectOperations({
+    asOf, horizonEnd: twelveMonthsFrom(asOf), funds, positions, facilities,
+    securities: terms.securities, contracts: terms.contracts, curves: terms.curves,
+  });
 
   return {
     asOfDate: asOf, knowledgeDate: knowledge, funds, accounts, facilities, positions, activities, forecast, fundings, draws,
-    facilityMoves, certificates, affiliations, transfers, payments, cashRec, facilityRules, tests, unscoredFacilityIds,
+    facilityMoves, certificates, affiliations, transfers, payments, cashRec, facilityRules, tests, unscoredFacilityIds, projection,
   };
 }
 

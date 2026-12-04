@@ -10,8 +10,11 @@
  */
 
 import { attributeText } from '../attribute-text';
+import { couponSchedule, type CouponSchedule } from './coupons';
 import { addMonths, BUSINESS_DAYS, DAY_COUNTS, FREQUENCIES, STUBS, type BusinessDay, type DayCount, type Frequency, type Stub } from './dates';
-import type { FlatIndex, InstrumentTerms, PrincipalEvent, PrincipalKind, RateLeg, RateTerm, ResetMethod, Rounding, TermSource } from './types';
+import type { AmortizationMethod, FlatIndex, InstrumentTerms, PikElection, PrepaymentApplication, PrincipalEvent, PrincipalKind, RateAdjustment, RateLeg, RateTerm, ResetMethod, Rounding, TermSource } from './types';
+import { ADJUSTMENT_KIND, describeAdjustments } from './adjustments';
+import { indexConvention } from './indexes';
 
 export interface TermRecord {
   id: string;
@@ -33,6 +36,15 @@ export interface TermRecords {
   deal: TermRecord | null;
 }
 
+/** The security's dates a bond's coupon schedule is laid out from: any one of the first three makes the schedule the bond's own. */
+export const COUPON_SCHEDULE_ATTRIBUTES = ['INTEREST_ACCRUAL_DATE', 'FIRST_COUPON_DATE', 'PENULTIMATE_COUPON_DATE', 'COUPON_END_OF_MONTH'] as const;
+
+/** Whether a security states a coupon schedule of its own. */
+export function hasCouponSchedule(security: TermRecord | null | undefined): boolean {
+  if (!security) return false;
+  return ['INTEREST_ACCRUAL_DATE', 'FIRST_COUPON_DATE', 'PENULTIMATE_COUPON_DATE'].some((code) => /^\d{4}-\d{2}-\d{2}/.test(String(security.attributes[code] ?? '')));
+}
+
 /** Attribute codes the resolver reads, by entity type, so a server loader can fetch exactly these. */
 export const TERM_ATTRIBUTES = {
   INTEREST_CONTRACT: [
@@ -42,14 +54,21 @@ export const TERM_ATTRIBUTES = {
     'CONTRACT_CAP_RATE', 'CONTRACT_CAP_APPLIES_TO', 'CONTRACT_PIK_ELECTION', 'CONTRACT_PIK_RATE', 'CONTRACT_UNFUNDED_RATE',
     'CONTRACT_DAY_COUNT', 'CONTRACT_ACCRUAL_METHOD', 'CONTRACT_RESET_METHOD', 'CONTRACT_LOOKBACK_DAYS', 'CONTRACT_PAYMENT_FREQUENCY',
     'CONTRACT_BUSINESS_DAY_CONVENTION', 'CONTRACT_ACCRUAL_ADJUSTED', 'CONTRACT_STUB', 'CONTRACT_ROLL_DAY', 'CONTRACT_RATE_ROUNDING',
-    'CONTRACT_RATE_DECIMALS',
+    'CONTRACT_RATE_DECIMALS', 'CONTRACT_LOOKBACK_DAY_TYPE', 'CONTRACT_EXIT_FEE_RATE', 'CONTRACT_RESET_FREQUENCY',
+    'CONTRACT_PAYMENT_DATE', 'CONTRACT_INTEREST_PAYMENT_DAY', 'CONTRACT_PRINCIPAL_FREQUENCY', 'CONTRACT_PRINCIPAL_PAYMENT_DAY',
+    'CONTRACT_ADJUSTMENT_REASON', 'CONTRACT_ADJUSTMENT_APPLIES_TO', 'CONTRACT_ADJUSTMENT_PAYS',
+    'CONTRACT_AMORTIZATION_METHOD', 'CONTRACT_AMORTIZATION_RATE', 'CONTRACT_PREPAYMENT_APPLICATION',
   ],
   SECURITY: [
     'CURRENCY', 'MATURITY_DATE', 'ORIGINAL_PRINCIPAL_AMOUNT', 'INSTRUMENT_TYPE', 'IS_FIXED_RATE', 'COUPON_RATE', 'SPREAD_BPS',
-    'BENCHMARK_REFERENCE_RATE', 'DAY_COUNT_CONVENTION', 'INTEREST_PAYMENT_FREQUENCY', 'PIK_MARGIN',
+    'BENCHMARK_REFERENCE_RATE', 'DAY_COUNT_CONVENTION', 'INTEREST_PAYMENT_FREQUENCY', 'PIK_MARGIN', 'IS_REVOLVER',
+    // An agreement among lenders splitting the loan into first-out and last-out pieces (distribute.ts).
+    'AAL_FIRST_OUT_SHARE', 'AAL_FIRST_OUT_SPREAD_BPS', 'AAL_FIRST_OUT_FIXED_RATE', 'AAL_TRIGGER_DATE',
+    // A bond's coupon schedule (coupons.ts) and how many business days a trade settles after.
+    ...COUPON_SCHEDULE_ATTRIBUTES, 'SETTLEMENT_CYCLE_DAYS',
   ],
   AMORTIZATION: ['AMORT_DATE', 'AMORT_TYPE', 'AMORT_PRINCIPAL_AMOUNT', 'AMORT_STATUS'],
-  DEAL_TRANCHE: ['TRANCHE_SIZE', 'TRANCHE_PRICING', 'TRANCHE_IS_UNFUNDED', 'TRANCHE_COMMITMENT_FEE_PCT'],
+  DEAL_TRANCHE: ['TRANCHE_SIZE', 'TRANCHE_PRICING', 'TRANCHE_IS_UNFUNDED', 'TRANCHE_COMMITMENT_FEE_PCT', 'TRANCHE_AAL_PIECE'],
   DEAL: ['SERVICING_INDEX_RATE', 'DEAL_BASE_RATE', 'SERVICING_UNDRAWN_FEE_PCT', 'SERVICING_PIK_RATE', 'SERVICING_AMORTIZATION_PCT'],
 } as const;
 
@@ -79,6 +98,20 @@ function boolOf(raw: unknown): boolean | null {
   if (value === 'true' || value === 'yes' || value === '1') return true;
   if (value === 'false' || value === 'no' || value === '0') return false;
   return null;
+}
+
+/** An ISO 4217 code as written ("usd", "US$" read as USD), or empty when none is given. */
+export function normalCurrency(raw: unknown): string {
+  const value = text(raw).trim().toUpperCase();
+  if (!value) return '';
+  if (value === 'US$' || value === '$') return 'USD';
+  return value;
+}
+
+/** A day of the month, 1 to 31, or null. */
+function dayOfMonth(raw: unknown): number | null {
+  const day = numberOf(raw);
+  return day != null && Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
 }
 
 function dayOf(raw: unknown): string | null {
@@ -189,13 +222,15 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
   const { tranche, security, deal } = records;
   const attr = (record: TermRecord | null, code: string) => (record ? record.attributes[code] : undefined);
 
-  const contracts = records.contracts
-    .filter((row) => !['CANCELLED'].includes(text(row.attributes.CONTRACT_STATUS).toUpperCase()))
-    .filter((row) => !['UNFUNDED', 'LETTER_OF_CREDIT'].includes(text(row.attributes.CONTRACT_KIND).toUpperCase()))
+  const live = records.contracts.filter((row) => !['CANCELLED'].includes(text(row.attributes.CONTRACT_STATUS).toUpperCase()));
+  // A rate adjustment adds to the rate for its days; it never sets a period's rate or cuts a period.
+  const adjustmentRows = live.filter((row) => text(row.attributes.CONTRACT_KIND).toUpperCase() === ADJUSTMENT_KIND);
+  const contracts = live
+    .filter((row) => !['UNFUNDED', 'LETTER_OF_CREDIT', ADJUSTMENT_KIND].includes(text(row.attributes.CONTRACT_KIND).toUpperCase()))
     .sort((a, b) =>
       (dayOf(a.attributes.CONTRACT_EFFECTIVE_DATE) || '').localeCompare(dayOf(b.attributes.CONTRACT_EFFECTIVE_DATE) || '')
       || (numberOf(a.attributes.CONTRACT_SEQUENCE) ?? 0) - (numberOf(b.attributes.CONTRACT_SEQUENCE) ?? 0));
-  const unfundedContract = records.contracts.find((row) => ['UNFUNDED', 'DELAYED_DRAW'].includes(text(row.attributes.CONTRACT_KIND).toUpperCase()));
+  const unfundedContract = live.find((row) => ['UNFUNDED', 'DELAYED_DRAW'].includes(text(row.attributes.CONTRACT_KIND).toUpperCase()));
   const lead = contracts[0] || null;
   const pricingRaw = text(attr(tranche, 'TRANCHE_PRICING'));
   const pricing = parsePricing(pricingRaw);
@@ -265,6 +300,12 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
     const type = rateTypeOf(contract);
     if (type === 'FIXED') return true;
     if (type === 'FLOATING' || type === 'BASE_RATE') return false;
+    // A PIK or mixed contract (or one with no rate type) is fixed when it states a fixed rate and no index.
+    if (contract) {
+      const has = (code: string) => { const value = attr(contract, code); return value != null && value !== ''; };
+      if (has('CONTRACT_BASE_RATE') || has('CONTRACT_SPREAD_BPS')) return false;
+      if (has('CONTRACT_FIXED_RATE')) return true;
+    }
     if (securityFixed != null) return securityFixed;
     if (pricing.index) return false;
     if (pricing.fixed != null) return true;
@@ -294,6 +335,27 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
   const rollDay = numberOf(attr(lead, 'CONTRACT_ROLL_DAY'));
   const adjustAccrual = boolOf(attr(lead, 'CONTRACT_ACCRUAL_ADJUSTED')) ?? !firstFixed;
   assumptions.push('Business days skip weekends only; holiday calendars are not loaded yet.');
+
+  // A bond's own coupon dates, when the security states them: its periods follow them, not calendar period ends.
+  let couponDates: CouponSchedule | null = null;
+  if (hasCouponSchedule(security)) {
+    const labels: Record<string, string> = { INTEREST_ACCRUAL_DATE: 'Dated Date', FIRST_COUPON_DATE: 'First Coupon Date', PENULTIMATE_COUPON_DATE: 'Penultimate Coupon Date', COUPON_END_OF_MONTH: 'End-of-Month Coupons' };
+    for (const code of COUPON_SCHEDULE_ATTRIBUTES) {
+      const raw = attr(security, code);
+      if (raw != null && raw !== '') sources[`coupon:${code}`] = source('SECURITY', security, 'SECURITY', code, labels[code], text(raw));
+    }
+    couponDates = couponSchedule({
+      maturity: maturityDate as string,
+      frequency,
+      datedDate: dayOf(attr(security, 'INTEREST_ACCRUAL_DATE')),
+      firstCoupon: dayOf(attr(security, 'FIRST_COUPON_DATE')),
+      penultimateCoupon: dayOf(attr(security, 'PENULTIMATE_COUPON_DATE')),
+      endOfMonth: boolOf(attr(security, 'COUPON_END_OF_MONTH')),
+      from: startDate,
+    });
+  }
+  const settlementDays = numberOf(attr(security, 'SETTLEMENT_CYCLE_DAYS'));
+  if (settlementDays != null) sources.settlementDays = source('SECURITY', security, 'SECURITY', 'SETTLEMENT_CYCLE_DAYS', 'Settlement Cycle Days', text(attr(security, 'SETTLEMENT_CYCLE_DAYS')));
 
   /** One contract's rate leg, falling back to the security, tranche and deal for each term. */
   const legFor = (contract: TermRecord | null, termKey: string): RateLeg => {
@@ -338,8 +400,19 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
     const adjustment = bps(attr(contract, 'CONTRACT_CREDIT_ADJUSTMENT_BPS')) ?? 0;
     if (adjustment) sources[tag('adjustment')] = source('CONTRACT', contract, 'INTEREST_CONTRACT', 'CONTRACT_CREDIT_ADJUSTMENT_BPS', 'Credit Adjustment (bps)', text(attr(contract, 'CONTRACT_CREDIT_ADJUSTMENT_BPS')));
 
-    const election = text(attr(contract, 'CONTRACT_PIK_ELECTION')).toUpperCase();
-    let pikRate = election === 'CASH' ? 0 : rank(tag('pik'), TERM_RANKING.pikRate, pct, contract);
+    // The borrower's election for the period. A PIK rate type with none on file means all of it is paid in kind; mixed means part.
+    const rateType = rateTypeOf(contract);
+    const electionRaw = text(attr(contract, 'CONTRACT_PIK_ELECTION')).toUpperCase();
+    const election: PikElection | null = (['CASH', 'PARTIAL', 'FULL', 'MANDATORY'] as const).find((code) => code === electionRaw)
+      || (rateType === 'PIK' ? 'FULL' : rateType === 'MIXED' ? 'PARTIAL' : null);
+    if (election) sources[tag('pikElection')] = electionRaw
+      ? source('CONTRACT', contract, 'INTEREST_CONTRACT', 'CONTRACT_PIK_ELECTION', 'PIK Election', electionRaw)
+      : source('CONTRACT', contract, 'INTEREST_CONTRACT', 'CONTRACT_RATE_TYPE', 'Rate Type', rateType);
+    // Full and partial elections take their PIK rate from the contract alone: a coupon's PIK is not added on top of the period's own rate.
+    const ownPikOnly = election === 'FULL' || election === 'PARTIAL';
+    let pikRate = election === 'CASH' ? 0 : ownPikOnly ? (pct(attr(contract, 'CONTRACT_PIK_RATE')) ?? 0) : rank(tag('pik'), TERM_RANKING.pikRate, pct, contract);
+    if (ownPikOnly && attr(contract, 'CONTRACT_PIK_RATE') != null && attr(contract, 'CONTRACT_PIK_RATE') !== '') sources[tag('pik')] = source('CONTRACT', contract, 'INTEREST_CONTRACT', 'CONTRACT_PIK_RATE', 'PIK Rate', text(attr(contract, 'CONTRACT_PIK_RATE')));
+    if (election === 'PARTIAL' && !pikRate) assumptions.push('Partial PIK with no PIK rate on the contract; all of it is taken as paid in cash.');
     if (pikRate == null && pricing.pik != null) { pikRate = pricing.pik; sources[tag('pik')] = pricingSource('Tranche pricing'); }
     if (pikRate == null) {
       const dealPik = pct(attr(deal, 'SERVICING_PIK_RATE'));
@@ -347,7 +420,7 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
     }
 
     const reset = (codeIn<ResetMethod>(attr(contract, 'CONTRACT_RESET_METHOD'), ['IN_ADVANCE', 'IN_ARREARS', 'LOOKBACK', 'OBSERVATION_SHIFT', 'LOCKOUT', 'PAYMENT_DELAY', 'LAST_RESET', 'NOT_APPLICABLE'] as const))
-      || (index && /COMPOUNDED|AVERAGE|^SOFR$|SONIA|ESTR|SARON|TONA|CORRA/.test(index) && !/^TERM_/.test(index) ? 'IN_ARREARS' : 'IN_ADVANCE');
+      || (index && (/COMPOUNDED|AVERAGE/.test(index) || indexConvention(index)?.overnight) && !/^TERM_/.test(index) ? 'IN_ARREARS' : 'IN_ADVANCE');
     const accrual = text(attr(contract, 'CONTRACT_ACCRUAL_METHOD')).toUpperCase();
     const accrualMethod = accrual === 'COMPOUNDED' || (index || '').endsWith('_COMPOUNDED') ? 'COMPOUNDED'
       : accrual === 'SIMPLE_AVERAGE' || (index || '').endsWith('_AVERAGE') ? 'SIMPLE_AVERAGE'
@@ -362,6 +435,7 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
       resetMethod: reset,
       accrualMethod,
       lookbackDays: numberOf(attr(contract, 'CONTRACT_LOOKBACK_DAYS')) || 0,
+      lookbackDayType: text(attr(contract, 'CONTRACT_LOOKBACK_DAY_TYPE')).toUpperCase() === 'CALENDAR' ? 'CALENDAR' : 'BUSINESS',
       spread,
       adjustment,
       floor,
@@ -371,35 +445,95 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
       rounding: (codeIn<Rounding>(attr(contract, 'CONTRACT_RATE_ROUNDING'), ['HALF_UP', 'HALF_EVEN', 'HALF_DOWN', 'TRUNCATE', 'NONE'] as const)) || 'NONE',
       decimals: numberOf(attr(contract, 'CONTRACT_RATE_DECIMALS')),
       pikRate: pikRate || 0,
+      pikElection: election,
       fixing,
+      // The contract's own schedule terms; the facility's apply where it states none.
+      dayCount: dayCountRead(attr(contract, 'CONTRACT_DAY_COUNT')),
+      frequency: frequencyRead(attr(contract, 'CONTRACT_PAYMENT_FREQUENCY')),
+      rollDay: dayOfMonth(attr(contract, 'CONTRACT_ROLL_DAY')),
+      resetFrequency: frequencyRead(attr(contract, 'CONTRACT_RESET_FREQUENCY')),
+      interestPaymentDay: dayOfMonth(attr(contract, 'CONTRACT_INTEREST_PAYMENT_DAY')),
+      paymentDate: dayOf(attr(contract, 'CONTRACT_PAYMENT_DATE')),
     };
   };
 
-  // Rate terms: each funded contract for its own dates; the last rolls on to maturity.
-  const rateTerms: RateTerm[] = [];
-  if (contracts.length) {
-    contracts.forEach((contract, index) => {
-      const from = dayOf(contract.attributes.CONTRACT_EFFECTIVE_DATE) || (index === 0 ? startDate : rateTerms[rateTerms.length - 1]?.to || startDate);
+  // A contract's own currency, else the facility's. Contracts in another currency run beside the
+  // facility's own (a multi-currency revolver draws each currency on its own contracts).
+  const currencyOf = (contract: TermRecord) => normalCurrency(text(contract.attributes.CONTRACT_CURRENCY)) || currency.toUpperCase();
+  const home = currency.toUpperCase();
+
+  /** One currency's rate terms: each contract for its own dates, a later one replacing an earlier; the last rolls on to maturity. */
+  const termsOf = (list: TermRecord[], keyPrefix: string, legCurrency: string): RateTerm[] => {
+    const out: RateTerm[] = [];
+    list.forEach((contract, index) => {
+      const from = dayOf(contract.attributes.CONTRACT_EFFECTIVE_DATE) || (index === 0 ? startDate : out[out.length - 1]?.to || startDate);
       const ownEnd = dayOf(contract.attributes.CONTRACT_END_DATE);
-      const nextStart = dayOf(contracts[index + 1]?.attributes.CONTRACT_EFFECTIVE_DATE);
-      const to = index === contracts.length - 1 ? maturityDate as string : (nextStart || ownEnd || maturityDate as string);
-      const previous = rateTerms[rateTerms.length - 1];
+      const nextStart = dayOf(list[index + 1]?.attributes.CONTRACT_EFFECTIVE_DATE);
+      const to = index === list.length - 1 ? maturityDate as string : (nextStart || ownEnd || maturityDate as string);
+      const previous = out[out.length - 1];
       if (previous && from < previous.to) {
-        assumptions.push(`${contracts.length} contracts are active together; each later contract replaces the earlier one from its effective date.`);
+        assumptions.push(`${list.length} contracts in ${legCurrency} are active together; each later contract replaces the earlier one from its effective date.`);
         previous.to = from;
       }
       const label = text(contract.attributes.CONTRACT_LABEL) || contract.name || `Contract ${index + 1}`;
-      rateTerms.push({ from: index === 0 && from > startDate ? startDate : from, to, leg: legFor(contract, index === 0 ? '' : `#${index}`), contractId: contract.id, label });
-      if (index === contracts.length - 1 && ownEnd && ownEnd < (maturityDate as string)) {
+      const key = `${keyPrefix}${index === 0 ? '' : `#${index}`}`;
+      const leg = { ...legFor(contract, key), currency: legCurrency };
+      out.push({ from: index === 0 && from > startDate ? startDate : from, to, leg, contractId: contract.id, label });
+      if (index === list.length - 1 && ownEnd && ownEnd < (maturityDate as string)) {
         assumptions.push(`Contract periods after ${ownEnd} are assumed to roll on the same terms to maturity.`);
-        // A set fixing belongs to its own period; the roll uses the curve.
-        rateTerms.push({ from: ownEnd, to: maturityDate as string, leg: { ...legFor(contract, ''), fixing: null }, contractId: contract.id, label: `${label} (rolled)` });
-        rateTerms[rateTerms.length - 2].to = ownEnd;
+        // A set fixing and a stated payment date belong to its own period; the roll uses the curve and the schedule.
+        out.push({ from: ownEnd, to: maturityDate as string, leg: { ...legFor(contract, keyPrefix), currency: legCurrency, fixing: null, paymentDate: null }, contractId: contract.id, label: `${label} (rolled)` });
+        out[out.length - 2].to = ownEnd;
       }
     });
+    return out;
+  };
+
+  const rateTerms: RateTerm[] = [];
+  const otherCurrencyTerms: RateTerm[] = [];
+  if (contracts.length) {
+    const own = contracts.filter((contract) => currencyOf(contract) === home);
+    const others = [...new Set(contracts.map(currencyOf).filter((code) => code !== home))].sort();
+    // With no contract in the facility's currency, the earliest contract's currency leads.
+    const leadCurrency = own.length ? home : currencyOf(contracts[0]);
+    rateTerms.push(...termsOf(own.length ? own : contracts.filter((contract) => currencyOf(contract) === leadCurrency), '', leadCurrency));
+    for (const code of others.filter((item) => item !== leadCurrency)) {
+      otherCurrencyTerms.push(...termsOf(contracts.filter((contract) => currencyOf(contract) === code), `@${code}`, code));
+    }
+    if (otherCurrencyTerms.length) {
+      const codes = [...new Set(otherCurrencyTerms.map((term) => term.leg.currency))].join(', ');
+      assumptions.push(`Contracts in ${codes} run beside the ${leadCurrency} contracts: the books accrue each lot on the contracts in its own currency; projections show ${leadCurrency} only.`);
+    }
   } else {
     rateTerms.push({ from: startDate, to: maturityDate as string, leg: legFor(null, ''), contractId: null, label: 'Security terms' });
   }
+
+  // Rate adjustments, each for its own days. The added rate is the contract's spread in basis points.
+  const adjustments: RateAdjustment[] = [];
+  for (const row of adjustmentRows) {
+    const from = dayOf(row.attributes.CONTRACT_EFFECTIVE_DATE);
+    const added = numberOf(row.attributes.CONTRACT_SPREAD_BPS);
+    const label = text(row.attributes.CONTRACT_LABEL) || row.name || 'Rate adjustment';
+    if (!from || added == null || added === 0) {
+      assumptions.push(`${label} has no ${!from ? 'effective date' : 'added rate (Spread, bps)'}; it is left out.`);
+      continue;
+    }
+    const end = dayOf(row.attributes.CONTRACT_END_DATE);
+    const to = end && end < (maturityDate as string) ? end : maturityDate as string;
+    if (to <= from) continue;
+    const election = text(row.attributes.CONTRACT_PIK_ELECTION).toUpperCase();
+    const reason = codeIn<RateAdjustment['reason']>(row.attributes.CONTRACT_ADJUSTMENT_REASON, ['DEFAULT', 'COVENANT', 'GRID', 'OTHER'] as const) || 'OTHER';
+    const appliesTo = text(row.attributes.CONTRACT_ADJUSTMENT_APPLIES_TO).toUpperCase() === 'OVERDUE' ? 'OVERDUE' : 'ALL';
+    // Interest on overdue amounts is owed in cash.
+    const inKind = appliesTo === 'ALL' && (election === 'FULL' || election === 'MANDATORY' || text(row.attributes.CONTRACT_RATE_TYPE).toUpperCase() === 'PIK');
+    adjustments.push({
+      from, to, rate: added / 10000, appliesTo, inKind,
+      pays: text(row.attributes.CONTRACT_ADJUSTMENT_PAYS).toUpperCase() === 'ON_DEMAND' ? 'ON_DEMAND' : 'WITH_PERIOD',
+      reason, contractId: row.id, label,
+    });
+  }
+  adjustments.sort((a, b) => a.from.localeCompare(b.from) || a.label.localeCompare(b.label));
+  if (adjustments.length) sources.adjustments = source('CONTRACT', adjustmentRows[0], 'INTEREST_CONTRACT', 'CONTRACT_SPREAD_BPS', 'Rate adjustment', describeAdjustments(adjustments));
 
   // Undrawn fee: an unfunded contract, the tranche, then the deal.
   let unfundedFeeRate = 0;
@@ -423,17 +557,35 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
   principal.sort((a, b) => a.date.localeCompare(b.date));
   const repayments = principal.filter((event) => event.kind !== 'DRAW');
 
+  // The facility's own principal method: the latest contract that states one outranks the schedule rows and the deal.
+  const methodContract = [...contracts].reverse().find((row) => text(row.attributes.CONTRACT_AMORTIZATION_METHOD)) || null;
+  const methodCode = text(attr(methodContract, 'CONTRACT_AMORTIZATION_METHOD')).toUpperCase();
+  const prepaymentContract = [...contracts].reverse().find((row) => text(row.attributes.CONTRACT_PREPAYMENT_APPLICATION)) || null;
+  const prepayment = codeIn<PrepaymentApplication>(attr(prepaymentContract, 'CONTRACT_PREPAYMENT_APPLICATION'), ['INVERSE_ORDER', 'DIRECT_ORDER', 'PRO_RATA'] as const) || undefined;
+  if (prepayment) sources.prepayment = source('CONTRACT', prepaymentContract, 'INTEREST_CONTRACT', 'CONTRACT_PREPAYMENT_APPLICATION', 'Prepayments', prepayment);
+  const annualRate = numberOf(attr(methodContract, 'CONTRACT_AMORTIZATION_RATE'));
+  const ownMethod: AmortizationMethod | null = methodCode === 'PCT_ORIGINAL' ? 'PERCENT'
+    : (['SCHEDULE', 'PCT_OUTSTANDING', 'LEVEL_PAYMENT', 'BULLET'] as const).find((code) => code === methodCode) || null;
+
   let amortization: InstrumentTerms['amortization'];
-  if (repayments.length) {
-    amortization = { method: 'SCHEDULE', quarterlyRate: 0 };
+  if (ownMethod && !(ownMethod === 'SCHEDULE' && !repayments.length)) {
+    if ((ownMethod === 'PERCENT' || ownMethod === 'PCT_OUTSTANDING') && !annualRate) {
+      assumptions.push(`${methodCode === 'PCT_ORIGINAL' ? 'Percent of original' : 'Percent of outstanding'} amortization with no rate on the contract; nothing is repaid before maturity.`);
+    }
+    amortization = { method: ownMethod, quarterlyRate: (annualRate || 0) / 400, ...(prepayment ? { prepayment } : {}) };
+    sources.amortization = source('CONTRACT', methodContract, 'INTEREST_CONTRACT', 'CONTRACT_AMORTIZATION_METHOD', 'Principal method', methodCode);
+    if (annualRate != null) sources.amortizationRate = source('CONTRACT', methodContract, 'INTEREST_CONTRACT', 'CONTRACT_AMORTIZATION_RATE', 'Amortization (% a year)', text(attr(methodContract, 'CONTRACT_AMORTIZATION_RATE')));
+  } else if (repayments.length) {
+    if (ownMethod === 'SCHEDULE') assumptions.push('The contract amortizes on a schedule; the security\'s schedule rows are it.');
+    amortization = { method: 'SCHEDULE', quarterlyRate: 0, ...(prepayment ? { prepayment } : {}) };
     sources.amortization = source('SECURITY', security, 'AMORTIZATION', 'AMORT_PRINCIPAL_AMOUNT', 'Amortization schedule', `${repayments.length} payments`);
   } else {
     const dealPct = numberOf(attr(deal, 'SERVICING_AMORTIZATION_PCT'));
     if (dealPct) {
-      amortization = { method: 'PERCENT', quarterlyRate: dealPct / 100 };
+      amortization = { method: 'PERCENT', quarterlyRate: dealPct / 100, ...(prepayment ? { prepayment } : {}) };
       sources.amortization = source('DEAL', deal, 'DEAL', 'SERVICING_AMORTIZATION_PCT', 'Amortization', text(attr(deal, 'SERVICING_AMORTIZATION_PCT')));
     } else {
-      amortization = { method: 'BULLET', quarterlyRate: 0 };
+      amortization = { method: 'BULLET', quarterlyRate: 0, ...(prepayment ? { prepayment } : {}) };
       sources.amortization = DEFAULT_SOURCE('Amortization', 'BULLET');
       assumptions.push('No amortization terms; principal is repaid at maturity.');
     }
@@ -460,15 +612,21 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
       commitment,
       fundedAtStart,
       rateTerms,
+      ...(otherCurrencyTerms.length ? { otherCurrencyTerms } : {}),
       dayCount,
       frequency,
       businessDay,
       stub,
       rollDay: rollDay && rollDay > 0 ? rollDay : null,
       adjustAccrual,
+      principalFrequency: frequencyRead(attr(lead, 'CONTRACT_PRINCIPAL_FREQUENCY')),
+      principalPaymentDay: dayOfMonth(attr(lead, 'CONTRACT_PRINCIPAL_PAYMENT_DAY')),
       unfundedFeeRate,
       principal,
       amortization,
+      ...(adjustments.length ? { adjustments } : {}),
+      ...(couponDates ? { couponSchedule: couponDates } : {}),
+      ...(settlementDays != null && settlementDays >= 0 ? { settlementDays: Math.round(settlementDays) } : {}),
       sources,
       assumptions: [...new Set(assumptions)],
     },

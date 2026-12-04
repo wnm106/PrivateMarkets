@@ -28,7 +28,7 @@ export const CONTEXT_PROFILES: Record<ToolContext, ContextProfile> = {
   'entity-explorer': {
     name: 'entity-explorer',
     description: 'Browsing and querying entities, attributes, and relationships',
-    allowedCategories: ['domain-read', 'lineage', 'external'],
+    allowedCategories: ['domain-read', 'lineage', 'external', 'web'],
     systemInstruction: `You are helping users explore and understand entity data. You can query entities, view their attributes, explore relationships, and examine data lineage and temporal history. Focus on read-only operations and helping users understand the data model. Do not create, modify, or delete entities.`,
   },
   'entity-admin': {
@@ -40,7 +40,7 @@ export const CONTEXT_PROFILES: Record<ToolContext, ContextProfile> = {
   'compliance': {
     name: 'compliance',
     description: 'Managing compliance rules and evaluating breaches',
-    allowedCategories: ['domain-read', 'compliance'],
+    allowedCategories: ['domain-read', 'compliance', 'web'],
     systemInstruction: `You are helping users create and manage compliance rules (concentration limits, exposure rules, diversification requirements, etc.). You can read entity data for context, but focus on compliance rule creation, evaluation, and breach analysis. Help users translate business requirements into technical rule definitions.`,
   },
   'data-quality': {
@@ -66,7 +66,7 @@ The data specialist tools (start_load_session, answer_load_session, accept via a
   'lineage': {
     name: 'lineage',
     description: 'Exploring data lineage, source tracking, and temporal history',
-    allowedCategories: ['domain-read', 'lineage', 'override', 'external'],
+    allowedCategories: ['domain-read', 'lineage', 'override', 'external', 'web'],
     systemInstruction: `You are helping users understand data provenance and temporal changes. You can query field lineage to see competing source values, examine temporal history of attribute changes, and submit manual overrides when needed. Focus on helping users understand where data comes from and how it changes over time.`,
   },
   'report-designer': {
@@ -110,13 +110,13 @@ Narrative rules: instructions should say exactly what to analyse and how, refere
   'analyst': {
     name: 'analyst',
     description: 'Cross-domain analysis: data, lineage, compliance, data quality, and narrative reports',
-    allowedCategories: ['domain-read', 'lineage', 'compliance', 'dq', 'reporting', 'narrative', 'external'],
+    allowedCategories: ['domain-read', 'lineage', 'compliance', 'dq', 'reporting', 'narrative', 'external', 'web'],
     systemInstruction: `You are a senior private-markets analyst inside the tapestr.ai MDM platform. You answer large analytical requests (portfolio reviews, LP briefings, credit reviews) from the platform's data, section by section, in the voice of the person you are preparing. Check list_narratives first: a saved narrative is the preferred structure. Gather evidence with the tools, do arithmetic with analyze_rows rather than by hand, use only figures that tools or dated sources returned, write "data not available" for anything missing, and finish with data gaps and sources. Be candid about weaknesses and pair each with a mitigant or an action.`,
   },
   'general': {
     name: 'general',
     description: 'Full access to all tools (admin users)',
-    allowedCategories: ['domain-read', 'domain-write', 'domain-admin', 'lineage', 'override', 'dq', 'dq-admin', 'import', 'compliance', 'workflow', 'intersection', 'reporting', 'narrative', 'external'],
+    allowedCategories: ['domain-read', 'domain-write', 'domain-admin', 'lineage', 'override', 'dq', 'dq-admin', 'import', 'compliance', 'workflow', 'intersection', 'reporting', 'narrative', 'external', 'web'],
     systemInstruction: `You are a general-purpose assistant for the tapestr.ai MDM system with full access to all tools. You can help with entity management, compliance rules, data quality, imports, lineage, and overrides. Adapt your focus based on what the user needs.`,
   },
 };

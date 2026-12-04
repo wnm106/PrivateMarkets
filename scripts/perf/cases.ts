@@ -32,6 +32,10 @@ export interface Fixtures {
   dealCode: string | null;
   dealIds: string[];
   legs: Leg[];
+  /** The Accounting book with the most journal entries, its basis, the month of its latest entry, and its position with the most lots. */
+  accountingBook?: { id: string; basis: string; from: string; to: string; positionId?: string | null } | null;
+  /** Whether the database has accounting_transactions yet (checked each run, never saved). */
+  hasAccountingTransactions?: boolean;
 }
 
 export interface PerfCase {
@@ -192,6 +196,13 @@ export const CASES: PerfCase[] = [
     params: () => [],
   },
   {
+    name: 'view_scope_my_follows',
+    why: 'Read once per GraphQL request while My Follows is in force: the follows, the records under them, one access check (20261210120000; about 8s before the records were gathered first)',
+    signedIn: true,
+    sql: `SELECT public.view_scope_for_caller('MY_FOLLOWS') IS NOT NULL`,
+    params: () => [],
+  },
+  {
     name: 'view_scope_deal_list',
     why: 'The deal list narrowed by a view scope: the matcher runs once per deal under row security (about 28ms each on 2026-12-01)',
     signedIn: true,
@@ -224,6 +235,30 @@ export const CASES: PerfCase[] = [
       }),
     ],
     needs: (f) => !!f.anchorFundId,
+  },
+  {
+    name: 'accounting_book',
+    why: "Accounting page: a book's ledger for a month (lines, lots and reliefs), read beside the roll-forward and transactions",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_book($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook,
+  },
+  {
+    name: 'accounting_transactions',
+    why: "Accounting page, Transactions tab: every entry in a month by role, accruals and amortization by position and month, reliefs",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_transactions($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingTransactions,
+  },
+  {
+    name: 'accounting_activity',
+    why: "Accounting page, a position's tabs: its journal lines, accrual, amortization and commitment stretches, lots, reliefs and events for a month",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_activity($2, $3::date, $4::date, $1::uuid, ARRAY[$5::uuid])::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to, f.accountingBook!.positionId],
+    needs: (f) => !!f.accountingBook?.positionId,
   },
   {
     name: 'compliance_rule_versions',
@@ -324,6 +359,7 @@ export async function pickFixtures(db: Client): Promise<Fixtures> {
     WHERE f.client_id = $1::uuid AND f.is_active
     GROUP BY f.id ORDER BY count(p.*) DESC, f.id LIMIT 1`, [client.id]);
   const fundIds = funds.rows.map((row) => row.id as string);
+  const accountingBook = await pickAccountingBook(db, client.id);
   return {
     clientId: client.id,
     userId: user.id,
@@ -339,5 +375,27 @@ export async function pickFixtures(db: Client): Promise<Fixtures> {
     dealCode: deal?.code ?? null,
     dealIds: deal ? [deal.id, ...deal.tranche_ids] : [],
     legs: deal?.legs ?? [],
+    accountingBook,
   };
+}
+
+/** The client's Accounting book with the most journal entries, and the month of its latest entry. */
+export async function pickAccountingBook(db: Client, clientId: string): Promise<Fixtures['accountingBook']> {
+  if (!(await db.query(`SELECT to_regclass('accounting.journal_entries') IS NOT NULL AS ok`)).rows[0]?.ok) return null;
+  const { rows } = await db.query(`
+    SELECT e.book_id AS id, e.basis_code AS basis, date_trunc('month', max(e.accounting_date))::date::text AS "from",
+           (date_trunc('month', max(e.accounting_date)) + interval '1 month - 1 day')::date::text AS "to"
+    FROM accounting.journal_entries e
+    WHERE e.client_id = $1::uuid
+    GROUP BY e.book_id, e.basis_code ORDER BY count(*) DESC, e.book_id LIMIT 1`, [clientId]);
+  if (!rows[0]) return null;
+  return { id: rows[0].id, basis: rows[0].basis, from: rows[0].from, to: rows[0].to, positionId: await pickAccountingPosition(db, rows[0].id, rows[0].basis) };
+}
+
+/** The book's position with the most lots on the basis: the heaviest position page. */
+export async function pickAccountingPosition(db: Client, bookId: string, basis: string): Promise<string | null> {
+  const { rows } = await db.query(`
+    SELECT position_id::text AS id FROM accounting.lots WHERE book_id = $1::uuid AND basis_code = $2
+    GROUP BY position_id ORDER BY count(*) DESC, position_id LIMIT 1`, [bookId, basis]);
+  return rows[0]?.id ?? null;
 }

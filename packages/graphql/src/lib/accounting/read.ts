@@ -1,0 +1,327 @@
+/**
+ * Reads a book's ledger as the caller, for the Accounting page and for
+ * read_surface. The accounting_* functions decide what the caller may see.
+ */
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { aalRulesOf } from '../cashflow-engine';
+import { loadSecurityTermRecords } from '../cashflow-engine-store';
+import { links, loadEntityStates, numeric, read, text, valuesFor } from '../fund-surface';
+import { defsFor } from '../performance-store';
+import { bondCouponsOf } from './bond-trades';
+import { facilityTabs, positionTabs, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type OnFileValue } from './position-tabs';
+import type { RollforwardData } from './rollforward';
+import type { Setup } from './run';
+import type { PolicyRow } from './types';
+import { setupTabs, type AccountingSetupView } from './setup-tabs';
+import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function periodFor(from: string | null | undefined, to: string | null | undefined, asOf?: string | null): { from: string | null; to: string | null } {
+  const end = to && DATE.test(to) ? to : asOf && DATE.test(asOf.slice(0, 10)) ? asOf.slice(0, 10) : null;
+  const start = from && DATE.test(from) ? from : end ? `${end.slice(0, 7)}-01` : null;
+  return { from: start, to: end };
+}
+
+export async function loadAccountingBooks(supabase: SupabaseClient): Promise<AccountingBookSummary[]> {
+  const { data, error } = await supabase.rpc('accounting_books');
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return (Array.isArray(data) ? data : []) as AccountingBookSummary[];
+}
+
+export async function loadAccountingBook(
+  supabase: SupabaseClient,
+  bookId: string,
+  basis: string,
+  from: string | null,
+  to: string | null,
+): Promise<AccountingBookView> {
+  const [book, roll, transactions, borrowings, restated] = await Promise.all([
+    supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }),
+    from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_borrowings', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    supabase.rpc('accounting_restated', { p_book_id: bookId, p_basis_code: basis }),
+  ]);
+  if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
+  // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
+  const view = {
+    ...(book.data as Omit<AccountingBookView, 'positions'>),
+    rollforward: roll.error ? null : (roll.data as RollforwardData | null),
+    transactions: transactions.error ? null : (transactions.data as TransactionsData | null),
+    borrowings: borrowings.error ? null : (borrowings.data as BorrowingsRead | null),
+    restated: restated.error ? null : ((restated.data as { restated?: RestatedRead } | null)?.restated ?? null),
+  };
+  const ids = new Set<string>();
+  for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);
+  for (const lot of view.lots || []) ids.add(lot.positionId);
+  for (const row of view.rollforward?.moves || []) if (row.positionId) ids.add(row.positionId);
+  for (const row of view.rollforward?.opening || []) if (row.positionId) ids.add(row.positionId);
+  for (const row of view.coverage || []) if (row.positionId) ids.add(row.positionId);
+  for (const row of view.transactions?.entries || []) if (row.positionId) ids.add(row.positionId);
+  for (const row of view.transactions?.accruals || []) if (row.positionId) ids.add(row.positionId);
+  for (const id of facilityIdsOf(view)) ids.add(id);
+  for (const event of view.restated?.events || []) if (event.positionId) ids.add(event.positionId);
+  const flags = Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags : [];
+  for (const flag of flags) if (flag.positionId) ids.add(flag.positionId);
+  const positions: AccountingBookView['positions'] = {};
+  for (const row of await loadEntityStates(supabase, [...ids])) positions[row.id] = { code: row.entity_code, name: row.entity_name };
+  return { ...view, positions };
+}
+
+/** The bases a book has coverage on, the engine's first. */
+export function basesOf(books: readonly AccountingBookSummary[], bookId: string): string[] {
+  return books.filter((book) => book.bookId === bookId).sort((a, b) => Number(b.mode !== 'REPORTING_ONLY') - Number(a.mode !== 'REPORTING_ONLY') || a.basis.localeCompare(b.basis)).map((book) => book.basis);
+}
+
+/** read_surface for the Accounting page: the book's tabs on its first basis, for the month to As Of. */
+export async function readAccountingTabs(supabase: SupabaseClient, bookId: string, asOfDate?: string | null) {
+  const books = await loadAccountingBooks(supabase);
+  const basis = basesOf(books, bookId)[0];
+  if (!basis) return accountingTabs(null);
+  const period = periodFor(null, null, asOfDate || new Date().toISOString().slice(0, 10));
+  return accountingTabs(await loadAccountingBook(supabase, bookId, basis, period.from, period.to));
+}
+
+/** The caller's client's chart, posting rules and policies (accounting_setup). */
+export async function loadAccountingSetup(supabase: SupabaseClient): Promise<AccountingSetupView> {
+  const { data, error } = await supabase.rpc('accounting_setup', { p_client_id: null });
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return data as AccountingSetupView;
+}
+
+/** read_surface for the Setup item: the chart, posting rules and policies the book's client runs on. */
+export async function readAccountingSetupTabs(supabase: SupabaseClient) {
+  return setupTabs(await loadAccountingSetup(supabase));
+}
+
+export async function coversBook(supabase: SupabaseClient, bookId: string): Promise<boolean> {
+  return basesOf(await loadAccountingBooks(supabase), bookId).length > 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Position and facility views (docs/INVESTMENT_ACCOUNTING.md, "Built from the position up").
+
+const fail = (error: { message: string; code?: string }) => Object.assign(new Error(error.message), { code: error.code });
+
+/** The values on file each view sets beside its own: what was loaded for the position at the end day. */
+const ON_FILE: Record<string, string> = {
+  FUNDED_PAR_AMOUNT: 'Funded par',
+  POSITION_COST: 'Cost',
+  ACCRUED_CASH_INTEREST_AMOUNT: 'Accrued interest',
+  MARKET_VALUE: 'Market value',
+  UNFUNDED_COMMITMENT_AMOUNT: 'Unfunded commitment',
+  POSITION_COUPON: 'Coupon',
+  POSITION_AAL_PIECE: 'Unitranche piece',
+};
+const TEXT_ON_FILE = new Set(['POSITION_COUPON', 'POSITION_AAL_PIECE']);
+
+async function onFileFor(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<Record<string, Record<string, OnFileValue>>> {
+  const out: Record<string, Record<string, OnFileValue>> = {};
+  if (!positionIds.length) return out;
+  const defs = await defsFor(supabase, Object.keys(ON_FILE));
+  const values = await valuesFor(supabase, positionIds, defs, asOf, knowledge, { concurrency: 4 });
+  for (const id of positionIds) {
+    out[id] = {};
+    for (const [code, name] of Object.entries(ON_FILE)) {
+      const row = read(values, id, defs.get(code));
+      out[id][code] = { code, name, value: TEXT_ON_FILE.has(code) ? text(row) || null : numeric(row) };
+    }
+  }
+  return out;
+}
+
+/** Each position's security, read both ways round. */
+async function securitiesOf(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<Map<string, string>> {
+  const [down, up] = await Promise.all([
+    links(supabase, 'POSITION_SECURITY', 'parent_entity_id', positionIds, asOf, knowledge),
+    links(supabase, 'POSITION_SECURITY', 'child_entity_id', positionIds, asOf, knowledge),
+  ]);
+  const ids = new Set(positionIds);
+  const out = new Map<string, string>();
+  for (const row of down) if (ids.has(row.parent_entity_id)) out.set(row.parent_entity_id, row.child_entity_id);
+  for (const row of up) if (ids.has(row.child_entity_id) && !out.has(row.child_entity_id)) out.set(row.child_entity_id, row.parent_entity_id);
+  return out;
+}
+
+/** The positions the engine keeps, by book and basis. */
+export async function loadKeptPositions(supabase: SupabaseClient, basis?: string | null): Promise<Array<{ bookId: string; basis: string; positionId: string }>> {
+  const { data, error } = await supabase.rpc('accounting_kept_positions', { p_basis_code: basis || null });
+  if (error) throw fail(error);
+  return (Array.isArray(data) ? data : []) as Array<{ bookId: string; basis: string; positionId: string }>;
+}
+
+export interface AccountingFacilitySummary {
+  securityId: string;
+  code: string;
+  name: string;
+  holders: Array<{ bookId: string; positionId: string; basis: string }>;
+}
+
+/** The facilities the engine's positions hang off, each with its holders across books. */
+export async function loadAccountingFacilities(supabase: SupabaseClient, asOf?: string | null): Promise<AccountingFacilitySummary[]> {
+  const kept = await loadKeptPositions(supabase);
+  if (!kept.length) return [];
+  const day = (asOf || new Date().toISOString()).slice(0, 10);
+  const security = await securitiesOf(supabase, [...new Set(kept.map((row) => row.positionId))], day, new Date().toISOString());
+  const byFacility = new Map<string, AccountingFacilitySummary['holders']>();
+  for (const row of kept) {
+    const id = security.get(row.positionId);
+    if (!id) continue;
+    byFacility.set(id, [...(byFacility.get(id) || []), row]);
+  }
+  const names = new Map((await loadEntityStates(supabase, [...byFacility.keys()])).map((row) => [row.id, row]));
+  return [...byFacility.entries()]
+    .map(([securityId, holders]) => ({ securityId, code: names.get(securityId)?.entity_code || '', name: names.get(securityId)?.entity_name || names.get(securityId)?.entity_code || securityId, holders }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One position in one book: its roll-forward, activity, terms and values on file. */
+export async function loadAccountingPosition(
+  supabase: SupabaseClient,
+  input: { bookId: string; positionId: string; basis: string; from: string; to: string; knowledge?: string | null },
+): Promise<AccountingPositionView> {
+  const knowledge = input.knowledge || new Date().toISOString();
+  const args = { p_basis_code: input.basis, p_from: input.from, p_to: input.to, p_book_id: input.bookId, p_position_ids: [input.positionId] };
+  const [roll, activity, states, onFile, security] = await Promise.all([
+    supabase.rpc('accounting_rollforward', args),
+    supabase.rpc('accounting_activity', args),
+    loadEntityStates(supabase, [input.positionId, input.bookId]),
+    onFileFor(supabase, [input.positionId], input.to, knowledge),
+    securitiesOf(supabase, [input.positionId], input.to, knowledge),
+  ]);
+  if (roll.error) throw fail(roll.error);
+  if (activity.error) throw fail(activity.error);
+  const rollforward = roll.data as RollforwardData;
+  const securityId = security.get(input.positionId) || null;
+  const securityRow = securityId ? (await loadEntityStates(supabase, [securityId]))[0] : null;
+  const position = states.find((row) => row.id === input.positionId);
+  const book = rollforward.books.find((row) => row.bookId === input.bookId);
+  return {
+    bookId: input.bookId,
+    bookName: book?.bookName || states.find((row) => row.id === input.bookId)?.entity_name || '',
+    basis: input.basis,
+    from: input.from,
+    to: input.to,
+    canManage: Boolean(book?.canManage),
+    position: { id: input.positionId, code: position?.entity_code || '', name: position?.entity_name || position?.entity_code || input.positionId },
+    security: securityRow ? { id: securityRow.id, name: securityRow.entity_name || securityRow.entity_code } : null,
+    setup: rollforward.setup || { accounts: [], accountMap: [] },
+    rollforward,
+    activity: activity.data as ActivityData,
+    onFile: onFile[input.positionId] || {},
+  };
+}
+
+/** A facility across the books that hold it: their roll-forwards, accrual segments, the facility's contracts. */
+export async function loadAccountingFacility(
+  supabase: SupabaseClient,
+  input: { securityId: string; basis?: string | null; from: string; to: string; knowledge?: string | null },
+): Promise<AccountingFacilityView | null> {
+  const knowledge = input.knowledge || new Date().toISOString();
+  const facilities = await loadAccountingFacilities(supabase, input.to);
+  const facility = facilities.find((row) => row.securityId === input.securityId);
+  if (!facility) return null;
+  const bases = [...new Set(facility.holders.map((holder) => holder.basis))].sort((a, b) => Number(b === 'GAAP') - Number(a === 'GAAP') || a.localeCompare(b));
+  const basis = input.basis && bases.includes(input.basis) ? input.basis : bases[0];
+  const holders = facility.holders.filter((holder) => holder.basis === basis);
+  const positionIds = [...new Set(holders.map((holder) => holder.positionId))];
+  const args = { p_basis_code: basis, p_from: input.from, p_to: input.to, p_book_id: null, p_position_ids: positionIds };
+  const bookIds = [...new Set(holders.map((holder) => holder.bookId))];
+  const [roll, activity, states, onFile, terms, setup, listings] = await Promise.all([
+    supabase.rpc('accounting_rollforward', args),
+    supabase.rpc('accounting_activity', args),
+    loadEntityStates(supabase, [...positionIds, ...bookIds]),
+    onFileFor(supabase, positionIds, input.to, knowledge),
+    loadSecurityTermRecords(supabase, { securityIds: [input.securityId], asOf: input.to }),
+    supabase.rpc('accounting_setup', { p_client_id: null }),
+    // Each holder's book's transaction listing, kept to the holders' positions below.
+    Promise.all(bookIds.map((bookId) => supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: input.from, p_to: input.to }))),
+  ]);
+  if (roll.error) throw fail(roll.error);
+  if (activity.error) throw fail(activity.error);
+  const rollforward = roll.data as RollforwardData;
+  const held = activity.data as ActivityData;
+  const name = (id: string) => states.find((row) => row.id === id)?.entity_name || states.find((row) => row.id === id)?.entity_code || id;
+  const books = new Map(rollforward.books.map((book) => [book.bookId, book]));
+  const visible = holders.filter((holder) => books.has(holder.bookId));
+  return {
+    security: { id: input.securityId, code: facility.code, name: facility.name },
+    basis,
+    from: input.from,
+    to: input.to,
+    canManage: visible.some((holder) => books.get(holder.bookId)?.canManage),
+    holders: visible
+      .map((holder) => ({ bookId: holder.bookId, bookName: books.get(holder.bookId)?.bookName || name(holder.bookId), positionId: holder.positionId, positionName: name(holder.positionId), canManage: Boolean(books.get(holder.bookId)?.canManage) }))
+      .sort((a, b) => a.bookName.localeCompare(b.bookName) || a.positionName.localeCompare(b.positionName)),
+    setup: rollforward.setup || { accounts: [], accountMap: [] },
+    rollforward,
+    segments: held.segments,
+    split: aalRulesOf(terms.securities.get(input.securityId)),
+    coupons: bondCouponsOf(terms.securities.get(input.securityId), input.to),
+    // The policies in force, so the facility's own discount amortization choice can be shown and set.
+    policies: setup.error ? [] : (((setup.data as { setup?: { policies?: PolicyRow[] } } | null)?.setup?.policies) || []),
+    bases: setup.error ? [] : (((setup.data as { setup?: { bases?: Array<{ code: string; label: string; kind: string }> } } | null)?.setup?.bases) || []),
+    contracts: (terms.contracts.get(input.securityId) || []).map((contract) => ({ id: contract.id, name: contract.name || contract.id, attributes: contract.attributes as Record<string, string | null> })),
+    onFile,
+    ledger: {
+      lines: held.lines || [],
+      broughtForward: held.broughtForward || [],
+      accrualDays: held.accrualDays || [],
+      lots: held.lots || [],
+      reliefs: held.reliefs || [],
+    },
+    transactions: holderTransactions(listings, new Set(positionIds)),
+    eventTypes: setup.error ? [] : (((setup.data as { setup?: { eventTypes?: Setup['eventTypes'] } } | null)?.setup?.eventTypes) || []),
+  };
+}
+
+/** The holders' books' transaction listings added together, kept to the holders' positions; null when none could be read. */
+function holderTransactions(listings: ReadonlyArray<{ data: unknown; error: unknown }>, positionIds: Set<string>): TransactionsData | null {
+  const read = listings.filter((listing) => !listing.error && listing.data).map((listing) => listing.data as TransactionsData);
+  if (!read.length) return null;
+  const held = (id: string | null) => Boolean(id && positionIds.has(id));
+  return {
+    entries: read.flatMap((data) => data.entries.filter((entry) => held(entry.positionId))).sort((a, b) => a.date.localeCompare(b.date)),
+    accruals: read.flatMap((data) => data.accruals.filter((row) => held(row.positionId))),
+    reliefs: read.flatMap((data) => data.reliefs.filter((relief) => held(relief.positionId))),
+  };
+}
+
+/** The book a position is read in when none is named: a book keeping it on GAAP, else any. */
+async function keptIn(supabase: SupabaseClient, positionId: string): Promise<{ bookId: string; basis: string } | null> {
+  const kept = (await loadKeptPositions(supabase)).filter((row) => row.positionId === positionId);
+  return kept.find((row) => row.basis === 'GAAP') || kept[0] || null;
+}
+
+/** read_surface for a position: its tabs in the book that keeps it, for the month to As Of. */
+export async function readAccountingPositionTabs(supabase: SupabaseClient, positionId: string, asOfDate?: string | null) {
+  const period = periodFor(null, null, asOfDate || new Date().toISOString().slice(0, 10));
+  const kept = await keptIn(supabase, positionId);
+  if (!kept || !period.from || !period.to) return positionTabs(null);
+  return positionTabs(await loadAccountingPosition(supabase, { bookId: kept.bookId, positionId, basis: kept.basis, from: period.from, to: period.to }));
+}
+
+export async function coversPosition(supabase: SupabaseClient, positionId: string): Promise<boolean> {
+  return Boolean(await keptIn(supabase, positionId));
+}
+
+/** Whether a security has a position the engine keeps linked to it, either way round. */
+export async function coversFacility(supabase: SupabaseClient, securityId: string): Promise<boolean> {
+  const day = new Date().toISOString();
+  const [down, up] = await Promise.all([
+    links(supabase, 'POSITION_SECURITY', 'child_entity_id', [securityId], day.slice(0, 10), day),
+    links(supabase, 'POSITION_SECURITY', 'parent_entity_id', [securityId], day.slice(0, 10), day),
+  ]);
+  const positions = new Set([...down.map((row) => row.parent_entity_id), ...up.map((row) => row.child_entity_id)]);
+  if (!positions.size) return false;
+  return (await loadKeptPositions(supabase)).some((row) => positions.has(row.positionId));
+}
+
+/** read_surface for a facility: its tabs for the month to As Of. */
+export async function readAccountingFacilityTabs(supabase: SupabaseClient, securityId: string, asOfDate?: string | null) {
+  const period = periodFor(null, null, asOfDate || new Date().toISOString().slice(0, 10));
+  if (!period.from || !period.to) return facilityTabs(null);
+  return facilityTabs(await loadAccountingFacility(supabase, { securityId, from: period.from, to: period.to }));
+}

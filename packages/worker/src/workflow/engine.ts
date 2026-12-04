@@ -221,6 +221,8 @@ export type ToolNeed = 'read' | 'write' | 'apply';
 
 export interface ToolRunner {
   names(): ReadonlySet<string>;
+  /** The tools that write only a write-up (a suggestion, notes) and decide nothing. An apply step keeps these without a review. */
+  writeUps?(): ReadonlySet<string>;
   run(name: string, args: Record<string, unknown>, actor: Actor, need: ToolNeed, runId?: string): Promise<unknown>;
 }
 
@@ -354,7 +356,16 @@ async function callOnce<T>(node: WorkflowNode, ctx: StepContext, what: string, c
   }
   if (ctx.signal?.aborted) throw new Halted();
   if (!(await ctx.deps.store.saveStep(ctx.run.id, ctx.owner, node.id, { state: { calling: what } }))) throw new Halted();
-  return call(`${ctx.run.id}:${node.id}`);
+  try {
+    return await call(`${ctx.run.id}:${node.id}`);
+  } catch (error) {
+    // The call came back refused, so it was not cut off mid-way: the mark goes, and a retry makes the call.
+    // A lost claim is not an answer from the far end, so its mark stays.
+    if (!(error instanceof Halted) && !ctx.signal?.aborted) {
+      await ctx.deps.store.saveStep(ctx.run.id, ctx.owner, node.id, { state: null }).catch(() => undefined);
+    }
+    throw error;
+  }
 }
 
 async function runTool(node: WorkflowNode, ctx: StepContext): Promise<StepOutcome> {
@@ -555,11 +566,19 @@ interface ApplyResult {
 
 async function runApply(node: WorkflowNode, ctx: StepContext): Promise<StepOutcome> {
   const { store, tools } = ctx.deps;
+  // Keeping write-ups: an apply step that names an agent step instead of a review keeps what that agent proposed
+  // with write-up tools (a suggestion, notes), which decide nothing, without a person approving them first. A change
+  // with any other tool is not made: it needs a review step.
+  const sourceId = !node.config.review && node.config.source ? String(node.config.source) : '';
+  const writeUps = sourceId ? tools.writeUps?.() ?? new Set<string>() : null;
   const review = record(ctx.scope.steps[String(node.config.review || '')]);
-  const approved = (Array.isArray(review.approved) ? review.approved : []) as ProposalItem[];
-  const decidedBy = typeof review.decidedBy === 'string' ? review.decidedBy : null;
-  // Made by the service account, for the person who approved them. That person must be allowed to make the change.
-  const actor: Actor = { userId: decidedBy, clientId: ctx.run.clientId };
+  const proposed = sourceId ? asProposal(record(ctx.scope.steps[sourceId]).proposal).items : [];
+  const approved = (sourceId ? proposed : Array.isArray(review.approved) ? review.approved : []) as ProposalItem[];
+  const decidedBy = sourceId ? null : typeof review.decidedBy === 'string' ? review.decidedBy : null;
+  // Made by the service account, for the person who approved them, or who started the run when write-ups are kept.
+  // That person must be allowed to make the change.
+  const actor: Actor = { userId: sourceId ? ctx.run.startedBy : decidedBy, clientId: ctx.run.clientId };
+  const need: ToolNeed = sourceId ? 'write' : 'apply';
 
   // A change that already ran is not run again when the step restarts.
   const done: Record<string, ApplyResult> = { ...(record(record(ctx.step?.state).done) as Record<string, ApplyResult>) };
@@ -571,6 +590,8 @@ async function runApply(node: WorkflowNode, ctx: StepContext): Promise<StepOutco
       done[item.id] = { id: item.id, summary: item.summary, tool: item.tool, ok: false, error: `Not attempted, because "${failed.summary}" could not be applied first.` };
     } else if (!tools.names().has(item.tool)) {
       done[item.id] = { id: item.id, summary: item.summary, tool: item.tool, ok: false, error: `There is no tool called "${item.tool}".` };
+    } else if (writeUps && !writeUps.has(item.tool)) {
+      done[item.id] = { id: item.id, summary: item.summary, tool: item.tool, ok: false, error: `Not made: "${item.tool}" changes data, so a person reviews it first. Only write-ups are kept without a review.` };
     } else {
       // The job lost its claim: the job that has the run now makes the changes that are left.
       if (ctx.signal?.aborted) throw new Halted();
@@ -579,7 +600,7 @@ async function runApply(node: WorkflowNode, ctx: StepContext): Promise<StepOutco
       const pending = { ...done, [item.id]: { id: item.id, summary: item.summary, tool: item.tool, ok: false, error: 'The worker stopped while this change was being made. Check the record before applying it again.' } };
       if (!(await store.saveStep(ctx.run.id, ctx.owner, node.id, { state: { done: pending } }))) throw new Halted();
       try {
-        const result = clampOutput(await tools.run(item.tool, item.args, actor, 'apply', ctx.run.id));
+        const result = clampOutput(await tools.run(item.tool, item.args, actor, need, ctx.run.id));
         done[item.id] = { id: item.id, summary: item.summary, tool: item.tool, ok: true, result };
       } catch (error) {
         done[item.id] = { id: item.id, summary: item.summary, tool: item.tool, ok: false, error: message(error) };
@@ -593,9 +614,9 @@ async function runApply(node: WorkflowNode, ctx: StepContext): Promise<StepOutco
       ctx.run.id,
       node.id,
       outcome.ok ? 'change.applied' : 'change.failed',
-      'USER',
-      decidedBy,
-      outcome.ok ? `Applied: ${item.summary}` : `Could not apply: ${item.summary}. ${outcome.error}`,
+      sourceId ? 'SYSTEM' : 'USER',
+      sourceId ? ctx.run.startedBy : decidedBy,
+      outcome.ok ? `${sourceId ? 'Kept' : 'Applied'}: ${item.summary}` : `Could not ${sourceId ? 'keep' : 'apply'}: ${item.summary}. ${outcome.error}`,
       { itemId: item.id, action: item.action, target: item.target, tool: item.tool, args: item.args, ok: outcome.ok, error: outcome.error },
     );
     if (!(await store.saveStep(ctx.run.id, ctx.owner, node.id, { state: { done } }))) throw new Halted();

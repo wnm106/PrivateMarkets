@@ -47,6 +47,21 @@ export const OAUTH_CONSENT_PATH = '/oauth/consent';
  */
 export const REMOTE_TOOL_EFFECTS: readonly ToolEffect[] = ['read', 'stage'];
 
+/**
+ * What a support agent account is offered: reading only, not even staging a
+ * change. The database makes its every request read-only as well
+ * (public.request_guard). See docs/SUPPORT_AGENT.md.
+ */
+export const SUPPORT_AGENT_TOOL_EFFECTS: readonly ToolEffect[] = ['read'];
+
+/**
+ * The tools offered to a caller. When it could not be told whether the caller
+ * is a support agent account, it is treated as one.
+ */
+export function toolEffectsFor(supportAgent: boolean | null): readonly ToolEffect[] {
+  return supportAgent === false ? REMOTE_TOOL_EFFECTS : SUPPORT_AGENT_TOOL_EFFECTS;
+}
+
 function firstValue(header: string | null): string {
   return (header || '').split(',')[0].trim();
 }

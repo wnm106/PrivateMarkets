@@ -1,16 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
-import { ChartFrame, labelStride } from '@tapestrai/ui';
 import {
-  cashRecView, cashView, financingView, forecastView, fundingView, investorView, paymentsView, positionsView,
-  type CashRow, type Ctx, type FacilityView, type FundingRow, type PaymentRow, type PositionRow, type Scope, type Week,
+  cashRecView, cashView, financingView, fundingView, investorView, paymentsView, positionsView,
+  type CashRow, type Ctx, type FacilityView, type FundingRow, type PaymentRow, type PositionRow, type Scope,
 } from '../lib/view';
-import { fmtCount, fmtDay, fmtPct, fmtShortDay, fmtUsd, fmtX, label } from '../lib/format';
-import { Bound, BoundOr, Derived, Facts, Flag, Money, Nil, Section, Status, Table, bind, sumHow, type Derivation } from './common';
-import { TransferForm } from './TransferForm';
+import { fmtCount, fmtDay, fmtPct, fmtUsd, label } from '../lib/format';
+import { Bound, BoundOr, Derived, Facts, Flag, Money, Nil, Status, Table, bind, sumHow, type Derivation } from './common';
+import { CommitmentsSection } from './PlanningTabs';
 import { recordHref, SOURCE_DOMAIN } from '../lib/routes';
 
 const A = (id: string, code: string, name: string, entityName?: string) => bind(id, 'BANK_ACCOUNT', code, name, entityName);
@@ -146,6 +145,7 @@ export function FundingTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
         { label: 'Not ready', tone: v.notReady ? 'dn' : null, value: <Derived name="Fundings not ready" how={() => ({ title: 'Fundings not ready', value: fmtCount(v.notReady), formula: 'Fundings with at least one check failing.', rows: v.rows.filter((r) => !r.ready && !r.stale).map((r) => ({ label: r.deal, sub: r.checks.filter((c) => !c.ok).map((c) => c.label).join(', '), value: fmtDay(r.date) })) })}>{fmtCount(v.notReady)}</Derived> },
         { label: 'Past close date', tone: v.stale ? 'dn' : null, value: <Derived name="Stale funding plans" how={() => ({ title: 'Past close date, not funded', value: fmtCount(v.stale), formula: 'Funding plans whose close date passed more than 14 days ago and are not funded, withdrawn or cancelled. They are left out of the totals and the forecast.', rows: v.rows.filter((r) => r.stale).map((r) => ({ label: `${r.deal} (${r.fund})`, value: fmtDay(r.date), bind: bind(r.id, 'DEAL_FUNDING_PLAN', 'FUNDING_STATUS', 'Status') })) })}>{fmtCount(v.stale)}</Derived> },
       ]} />
+      <CommitmentsSection ctx={ctx} scope={scope} />
       <host.Grid<FundingRow>
         rows={v.rows}
         columns={columns}
@@ -161,91 +161,8 @@ export function FundingTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
 
 const daysTo = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
-// ---------- Liquidity forecast ----------
-
-function Ladder({ weeks, buffer, onPick, picked }: { weeks: Week[]; buffer: number; onPick: (i: number) => void; picked: number | null }) {
-  return (
-    <ChartFrame className="x-chart" label="Closing free cash by week against the buffer" ratio={0.22} min={200} max={260}>
-      {({ width, height }) => {
-        // The right margin holds the buffer's label, clear of the bars.
-        const pad = { l: 64, r: 56, t: 12, b: 28 };
-        const values = [...weeks.map((w) => w.closing), buffer, 0];
-        const hi = Math.max(...values); const lo = Math.min(...values);
-        const span = hi - lo || 1;
-        const y = (v: number) => pad.t + (hi - v) / span * (height - pad.t - pad.b);
-        const pitch = (width - pad.l - pad.r) / weeks.length;
-        const bar = Math.min(36, pitch * 0.6);
-        const stride = labelStride(pitch, 56);
-        const ticks = [hi, (hi + lo) / 2, lo];
-        return (
-          <g>
-            {ticks.map((t) => <g key={t}><line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--line)" /><text x={pad.l - 6} y={y(t) + 4} textAnchor="end" fontSize={12} fill="var(--ink-3)">{fmtUsd(t, 0)}</text></g>)}
-            <line x1={pad.l} x2={width - pad.r} y1={y(buffer)} y2={y(buffer)} stroke="#b3261e" strokeDasharray="4 3" />
-            <text x={width - pad.r + 6} y={y(buffer) + 4} textAnchor="start" fontSize={12} fill="#b3261e">Buffer</text>
-            {weeks.map((w, i) => {
-              const x = pad.l + i * pitch + (pitch - bar) / 2;
-              const top = Math.min(y(w.closing), y(0)); const h = Math.max(1, Math.abs(y(w.closing) - y(0)));
-              return (
-                <g key={w.start} onClick={() => onPick(i)} style={{ cursor: 'pointer' }}>
-                  <rect x={x} y={top} width={bar} height={h} fill={w.belowBuffer ? '#d9534f' : picked === i ? '#0b5d73' : '#7fb3c2'} rx={2} />
-                  {i % stride === 0 && <text x={x + bar / 2} y={height - 8} textAnchor="middle" fontSize={12} fill="var(--ink-3)">{fmtShortDay(w.start)}</text>}
-                </g>
-              );
-            })}
-          </g>
-        );
-      }}
-    </ChartFrame>
-  );
-}
-
-export function ForecastTab({ ctx, scope, editable, onSaved }: { ctx: Ctx; scope: Scope; editable: boolean; onSaved: () => void }) {
-  const v = useMemo(() => forecastView(ctx, scope), [ctx, scope]);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [drafting, setDrafting] = useState<null | { fromId: string | null; toId: string | null; kind: string | null; amount: number; date: string; reason: string; affiliationId: string | null }>(null);
-  const week = picked != null ? v.weeks[picked] : v.weeks.find((w) => w.belowBuffer) ?? v.weeks[0];
-  const lineRow = (l: { label: string; amount: number; recordId: string | null; domain: string | null }) => ({ label: l.label, value: fmtUsd(l.amount), bind: null });
-  const weekHow = (w: Week): Derivation => ({ title: `Week of ${fmtDay(w.start)}`, value: fmtUsd(w.closing), formula: 'Closing free cash: the prior week’s closing (or opening cash) plus inflows less outflows.', rows: [...w.inflows, ...w.outflows].map(lineRow) });
-  return (
-    <>
-      <div className="x-toolbar">
-        <button className="btn btn-sm" disabled={!editable} title={editable ? 'Propose an equity transfer between affiliated fund entities' : 'Proposing a transfer needs permission to edit records'} onClick={() => setDrafting({ fromId: null, toId: null, kind: null, amount: 0, date: ctx.asOf, reason: '', affiliationId: null })}>New transfer</button>
-      </div>
-      {drafting && <TransferForm ctx={ctx} draft={drafting} onClose={() => setDrafting(null)} onSaved={() => { setDrafting(null); onSaved(); }} />}
-      <Facts items={[
-        { label: 'Opening free cash', value: <Derived name="Opening cash" how={() => ({ title: 'Opening cash', value: fmtUsd(v.opening), formula: 'Unrestricted available bank cash at the As Of date.' })}>{fmtUsd(v.opening)}</Derived> },
-        { label: 'Lowest week', tone: v.lowest && v.lowest.closing < v.buffer ? 'dn' : null, value: v.lowest ? <Derived name="Lowest projected cash" how={() => weekHow(v.weeks.find((w) => w.start === v.lowest!.week)!)}>{fmtUsd(v.lowest.closing)}</Derived> : <Nil />, note: v.lowest ? `week of ${fmtShortDay(v.lowest.week)}` : undefined },
-        { label: 'Weeks below buffer', tone: v.shortfallWeeks ? 'dn' : null, value: <Derived name="Weeks below buffer" how={() => ({ title: 'Weeks below the buffer', value: fmtCount(v.shortfallWeeks), formula: `Weeks whose closing free cash is under the minimum buffer of ${fmtUsd(v.buffer)}.`, rows: v.weeks.filter((w) => w.belowBuffer).map((w) => ({ label: `Week of ${fmtDay(w.start)}`, value: fmtUsd(w.closing) })) })}>{fmtCount(v.shortfallWeeks)}</Derived> },
-        { label: 'Liquidity coverage', tone: v.coverage.ratio != null && v.coverage.min != null && v.coverage.ratio < v.coverage.min ? 'dn' : null, value: v.coverage.ratio == null ? <Nil why="No unfunded commitments" /> : <Derived name="Liquidity coverage" how={() => ({ title: 'Liquidity coverage', value: fmtX(v.coverage.ratio), formula: '(Cash + facility availability) / unfunded borrower commitments.', rows: [{ label: 'Cash', value: fmtUsd(v.coverage.cash) }, { label: 'Facility availability', value: fmtUsd(v.coverage.availability) }, { label: 'Unfunded commitments', value: fmtUsd(v.coverage.unfunded) }, { label: 'Minimum', value: fmtX(v.coverage.min) }] })}>{fmtX(v.coverage.ratio)}</Derived>, note: v.coverage.min != null ? `min ${fmtX(v.coverage.min)}` : undefined },
-      ]} />
-      <Section title="Closing free cash, next 13 weeks" aside={<span>Select a week to see its flows</span>}>
-        <Ladder weeks={v.weeks} buffer={v.buffer} onPick={setPicked} picked={picked} />
-      </Section>
-      {v.suggestions.length > 0 && (
-        <Section title="To cover the shortfalls">
-          <ul className="x-list">
-            {v.suggestions.map((s) => (
-              <li key={`${s.fundId}-${s.action}`}>
-                <Derived name={`Shortfall of ${s.fund}`} how={() => ({ title: `${s.fund}: shortfall`, value: fmtUsd(s.shortfall), formula: 'The most the fund’s own closing cash falls below its buffer over the 13 weeks.' })}><b>{s.fund}</b> is short {fmtUsd(s.shortfall)} from the week of {fmtShortDay(s.week)}.</Derived>{' '}{s.text}{' '}
-                {s.action === 'TRANSFER' && <button className="btn btn-sm" disabled={!editable} onClick={() => setDrafting({ fromId: s.fromId, toId: s.toId, kind: s.kind, amount: s.amount, date: s.week, reason: `Covers the forecast shortfall from the week of ${s.week}.`, affiliationId: s.affiliationId })}>Propose it</button>}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-      <Section title={`Week of ${fmtDay(week.start)}`} aside={<Derived name="Week closing" how={() => weekHow(week)}>Closing {fmtUsd(week.closing)}</Derived>}>
-        <Table head={['Flow', 'Kind', 'Amount']} numeric={[2]} empty="No flows this week."
-          rows={[...week.inflows, ...week.outflows].map((l) => [l.label, l.kind, <Derived key="a" name={l.label} how={() => ({ title: l.label, value: fmtUsd(l.amount), formula: `${l.kind}${l.domain === 'CASH_FORECAST' ? ': the fund’s quarterly forecast spread across the days of the quarter in this week' : ': dated in this week'}.`, rows: l.recordId && l.domain ? [{ label: l.label, value: fmtUsd(l.amount), bind: bind(l.recordId, l.domain, ...amountAttr(l.domain)) }] : [] })} className={l.amount < 0 ? 'x-dn' : 'x-up'}>{fmtUsd(l.amount)}</Derived>])} />
-      </Section>
-      <Section title="The quarters after">
-        <Table head={['Quarter end', 'In', 'Out', 'Net', 'Closing']} numeric={[1, 2, 3, 4]} empty="No quarterly forecast after the 13 weeks."
-          rows={v.quarters.map((q) => [fmtDay(q.quarterEnd), ...[q.in, q.out, q.net, q.closing].map((n, i) => <Derived key={i} name={`Quarter ${q.quarterEnd}`} how={() => ({ title: `Quarter ending ${fmtDay(q.quarterEnd)}`, value: fmtUsd(n), formula: 'From the funds’ quarterly cash forecast: interest, repayments and calls in; fundings, distributions, fees and facility paydowns out.' })}>{fmtUsd(n)}</Derived>)])} />
-      </Section>
-    </>
-  );
-}
-
-function amountAttr(domain: string): [string, string] {
+/** The attribute a flow's amount is read from, by the record type it comes from. */
+export function amountAttr(domain: string): [string, string] {
   switch (domain) {
     case 'CAPITAL_ACTIVITY': return ['ACTIVITY_AMOUNT', 'Amount'];
     case 'DEAL_FUNDING_PLAN': return ['FUNDING_CASH_AMOUNT', 'From Cash'];

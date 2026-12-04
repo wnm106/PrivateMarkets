@@ -27,7 +27,7 @@ A fund's close is done when every criterion is met. `closeStandard` reads each f
 | Criterion | Met when | Why |
 |---|---|---|
 | Every required input is on file | Each required readiness item is on file: the administrator statement, the prior certification, marks, roll-forward, bank statement, lender statement for a fund with a facility, notices, fee terms, required NAV pack parts | A check that cannot run has not passed |
-| Every tie-out check ties | No check breaks | |
+| Every tie-out check ties or is explained | No check breaks, or each break is explained with a note at its current difference | An explanation is a person's: why it breaks and why that is acceptable. It lapses when the difference moves, and the break is open again |
 | No check is missing a figure | Every check has both figures | A missing figure is a gap, not a tie. It is supplied, or the part is shown not to apply |
 | The position roll-forward ties | It is on file and ties to the statements | |
 | Cash ties to the bank to the cent | The cash reconciliation's residual is under a cent | Cash is the one figure with an outside source that cannot be argued with |
@@ -49,6 +49,8 @@ The certification gate on the reconciliation page (`certifyBlock` in `fund-rec.t
 | Under $5,000 | It is not a break. The checks already treat it as a tie |
 | From $5,000 up to materiality | ACCEPT when the cause is named and shown. ADJUST when our figure is right and shown. QUERY otherwise |
 | At or above materiality | Never accepted as immaterial. ADJUST with evidence, QUERY, or ACCEPT only when a second source confirms the administrator's figure. Every such change is marked for a closer look |
+
+The break summary and the notes use the same threshold: they lead with whether the period can be certified at it, list what is at or above it largest first, and walk reported NAV to proposed through those items. The review queue on the reconciliation page marks each item Material or Minor against it.
 
 Materiality applies to each item and to the accepted items together. It is a ceiling on what may be accepted, not a reason to accept: a difference under materiality with no cause is queried.
 

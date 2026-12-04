@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WORKFLOW_TEMPLATES } from '@tapestrai/graphql/src/lib/workflow-templates';
 import type { ReviewRouting } from '@tapestrai/graphql/src/lib/workflow-graph';
 import { normalizeItems } from '@tapestrai/graphql/src/lib/workflow-proposal';
-import { precedentsSection, runAgentStep, type AgentModel, type ModelTurn } from './agent';
+import { CUTOFF_NOTE, precedentsSection, runAgentStep, type AgentModel, type ModelTurn } from './agent';
 import { RunBusyError, advanceRun, message, scopeEntityIds, type Actor, type AutonomyCheck, type Precedent, type AgentRequest, type EngineDeps, type FormRow, type LoadedRun, type ReviewRow, type StageRow, type StepRow, type WorkflowStore } from './engine';
 import { LeaseLostError, type JobRun } from '../worker';
 import { workflowAdvanceHandler } from './handlers';
@@ -637,6 +637,23 @@ describe('runAgentStep', () => {
     expect(results[1].content).toMatch(/delete_compliance_rule, which this step cannot propose/);
   });
 
+  it('asks again in smaller pieces when a reply is cut off at the output limit, and stops after a few', async () => {
+    const tools = { names: () => new Set(specs.map((spec) => spec.name)), specs: () => specs, run: async () => ({ ok: true }) };
+    const recovered = scripted([{ stop: 'limit', text: '' }, { stop: 'end', text: 'Wrote it up in smaller pieces.' }]);
+    const first = request({ instructions: 'Write up the breaks', tools: ['get_entity'] });
+    const result = await runAgentStep(first.request, { tools, model: () => recovered });
+    expect(result.summary).toBe('Wrote it up in smaller pieces.');
+    // The cut-off reply is not sent back; the note asking for smaller pieces is.
+    const sent = recovered.seen[1];
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({ role: 'user', text: CUTOFF_NOTE });
+    expect(first.events).toContain('agent.note');
+
+    const stuck = scripted([{ stop: 'limit', text: '' }]);
+    await expect(runAgentStep(request({ instructions: 'Write up the breaks', tools: ['get_entity'] }).request, { tools, model: () => stuck })).rejects.toThrow(/ran out of room/);
+    expect(stuck.seen).toHaveLength(4);
+  });
+
   it('writes one decision about a group as one change per record it covers', async () => {
     const ran: Array<{ name: string; args: Record<string, unknown> }> = [];
     const groupSpecs = [...specs, { name: 'get_dq_group_members', description: 'List a group', inputSchema: { type: 'object', properties: {} } }];
@@ -1266,6 +1283,65 @@ describe('steps that send or write after a restart', () => {
     interrupted(cut, 'post', 'sending POST erp/navs');
     expect(await advanceRun('run-1', 'job-2', deps(cut.store, { outbound }).deps)).toMatchObject({ status: 'FAILED' });
     expect(keys).toHaveLength(1);
+  });
+
+  it('makes a refused write again when a person retries it', async () => {
+    const memory = memoryStore(graph(['notes', 'tool', { tool: 'submit_manual_override', args: {}, allowWrite: true }]));
+    let refuse = true;
+    const { deps: engine, calls } = deps(memory.store, {
+      tools: {
+        names: () => new Set(['submit_manual_override']),
+        async run(name, args, actor, permission) {
+          calls.push({ name, args, actor, permission });
+          if (refuse) throw new Error('index row size 3128 exceeds btree version 4 maximum 2704');
+          return { ok: true };
+        },
+      },
+    });
+    expect(await advanceRun('run-1', 'job-1', engine)).toMatchObject({ status: 'FAILED' });
+    // The refusal came back from the far end, so the step keeps no mark of a call cut off.
+    expect(memory.steps.get('notes')?.state).toBeNull();
+    // Retry from the failed step, as workflow_run_retry does: the step and the run run again.
+    refuse = false;
+    memory.steps.set('notes', { ...memory.steps.get('notes')!, status: 'RUNNING' });
+    memory.run.status = 'RUNNING';
+    expect(await advanceRun('run-1', 'job-2', engine)).toMatchObject({ status: 'SUCCEEDED' });
+    expect(calls.filter((call) => call.name === 'submit_manual_override')).toHaveLength(2);
+  });
+
+  it("keeps an agent's write-ups without a review, and leaves a change that decides for a person", async () => {
+    const graph = graphOf(
+      [
+        ['start', 'start'],
+        ['explain', 'agent', { instructions: 'Write up', tools: ['get_entity'], proposable: ['suggest_rec_decision', 'record_rec_decision'] }],
+        ['keep', 'apply', { source: 'explain' }],
+        ['end', 'end'],
+      ],
+      [['start', 'explain'], ['explain', 'keep'], ['keep', 'end']],
+    );
+    const memory = memoryStore(graph);
+    const items = normalizeItems([
+      { action: 'UPDATE', target: { kind: 'Review item', label: 'fee' }, summary: 'Suggest a query on the fee', tool: 'suggest_rec_decision', args: { fundId: 'F', itemId: 'fee', decision: 'QUERY', why: 'Off by the true-up.' }, confidence: 'HIGH', rationale: 'Pack page 9' },
+      { action: 'UPDATE', target: { kind: 'Review item', label: 'fee' }, summary: 'Query the fee', tool: 'record_rec_decision', args: { fundId: 'F', itemId: 'fee', decision: 'QUERY', note: 'Why?' }, confidence: 'HIGH', rationale: 'Pack page 9' },
+    ]);
+    const { deps: engine, calls } = deps(memory.store, {
+      tools: {
+        names: () => new Set(['get_entity', 'suggest_rec_decision', 'record_rec_decision']),
+        writeUps: () => new Set(['suggest_rec_decision']),
+        async run(name, args, actor, permission) {
+          calls.push({ name, args, actor, permission });
+          return { ok: true };
+        },
+      },
+      agent: async () => ({ summary: 'Wrote up 1 item.', items }),
+    });
+    expect(await advanceRun('run-1', 'job-1', engine)).toMatchObject({ status: 'SUCCEEDED' });
+    // No review opened: the write-up was kept as a step's write for the person who started the run.
+    expect(memory.reviews).toHaveLength(0);
+    expect(calls.filter((call) => call.name === 'suggest_rec_decision')).toMatchObject([{ permission: 'write', actor: { userId: memory.run.startedBy } }]);
+    // The decision was not made: it changes the close, so it needs a review step.
+    expect(calls.some((call) => call.name === 'record_rec_decision')).toBe(false);
+    expect(memory.steps.get('keep')?.output).toMatchObject({ applied: 1, failed: 1 });
   });
 
   it('still reads again after a restart, since a read changes nothing', async () => {

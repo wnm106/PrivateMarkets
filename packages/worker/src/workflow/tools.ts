@@ -74,7 +74,8 @@ export function permissionsFor(name: string, need: ToolNeed): string[] {
 }
 
 /** Tool settings that hold the reason for a change. A change is signed there with the person it was made for. */
-const REASON_KEYS = ['overrideReason', 'resolutionNotes', 'note', 'reason'];
+// madeBy first: a tool that keeps who made a write-up apart from its text takes the signature there.
+const REASON_KEYS = ['madeBy', 'overrideReason', 'resolutionNotes', 'note', 'reason'];
 
 /**
  * Settings that name a record, by id or by code, at any depth (a list of
@@ -120,10 +121,11 @@ export function buildRegistry(): ToolRegistry {
 }
 
 export function toolSpecs(registry: ToolRegistry): ToolSpec[] {
-  return (registry.listTools() as Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>).map((tool) => ({
+  return (registry.listTools() as Array<{ name: string; description: string; inputSchema: Record<string, unknown>; writeUp?: boolean }>).map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: { type: 'object', properties: {}, ...tool.inputSchema },
+    ...(tool.writeUp ? { writeUp: true } : {}),
   }));
 }
 
@@ -296,8 +298,10 @@ export function workflowTools(
     return registry.executeTool(name, finalArgs, client);
   }
 
+  const writeUps = new Set(specs.filter((tool) => tool.writeUp).map((tool) => tool.name));
   return {
     names: () => names,
+    writeUps: () => writeUps,
     specs: () => specs,
     run,
     async listValues(attributeCode, actor) {

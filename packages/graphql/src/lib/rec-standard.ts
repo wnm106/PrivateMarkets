@@ -12,10 +12,9 @@
  */
 
 import type { CashRec } from './cash-rec';
-import { TIE, type RecReview } from './fund-rec';
+import { materialityThreshold, openBreak, type RecReview } from './fund-rec';
 
-/** Materiality when the fund sets none, in basis points of reported NAV. */
-export const DEFAULT_MATERIALITY_BPS = 5;
+export { DEFAULT_MATERIALITY_BPS } from './fund-rec';
 
 export interface Materiality {
   /** Basis points of reported NAV, the fund's own or the default. */
@@ -57,10 +56,7 @@ type StandardReview = Pick<
 
 export function materialityOf(review: Pick<RecReview, 'navReported' | 'items' | 'materialityBps'>): Materiality {
   const own = review.materialityBps;
-  const fromFund = own != null && Number.isFinite(own) && own > 0;
-  const bps = fromFund ? own! : DEFAULT_MATERIALITY_BPS;
-  const nav = review.navReported;
-  const threshold = nav == null || !Number.isFinite(nav) ? null : Math.max(TIE, Math.abs(nav) * bps / 10000);
+  const { bps, fromFund, threshold } = materialityThreshold(review.navReported, own);
   const accepted = review.items.filter((item) => item.decision === 'ACCEPT');
   return {
     bps,
@@ -83,9 +79,12 @@ export function closeStandard(review: StandardReview, cash: CashRec | null | und
   add('inputs', 'Every required input is on file', lacking.length ? 'open' : 'met',
     lacking.length ? `Missing: ${lacking.map((item) => `${item.label} (${item.detail})`).join('; ')}` : `All ${review.readiness.filter((item) => item.required).length} required inputs on file`);
 
-  const breaking = review.checks.filter((check) => check.result === 'Break');
-  add('checks', 'Every tie-out check ties', breaking.length ? 'open' : 'met',
-    breaking.length ? `${plural(breaking.length, 'check')} break: ${breaking.map((check) => check.label).join('; ')}` : `${plural(review.checks.length, 'check')}, none breaks`);
+  // A break a person explained, with a note on file, meets the criterion; one whose difference has moved since does not.
+  const breaking = review.checks.filter(openBreak);
+  const explained = review.checks.filter((check) => check.result === 'Break' && !openBreak(check));
+  const explainedText = explained.length ? `; ${plural(explained.length, 'break')} explained: ${explained.map((check) => check.label).join('; ')}` : '';
+  add('checks', 'Every tie-out check ties or is explained', breaking.length ? 'open' : 'met',
+    breaking.length ? `${plural(breaking.length, 'check')} break: ${breaking.map((check) => check.label).join('; ')}${explainedText}` : `${plural(review.checks.length, 'check')}, none breaks unexplained${explainedText}`);
 
   const gaps = review.checks.filter((check) => check.result === 'Missing');
   add('figures', 'No check is missing a figure', gaps.length ? 'open' : 'met',

@@ -69,12 +69,16 @@ export function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
-/** The same day count months later, on the roll day when given, held to the month's last day. */
-export function addMonths(date: string, count: number, rollDay?: number | null): string {
+/**
+ * The same day count months later, on the roll day when given, held to the month's last day. With
+ * endOfMonth, the month's last day (a bond's end-of-month rule, from a coupon on a month end).
+ */
+export function addMonths(date: string, count: number, rollDay?: number | null, endOfMonth = false): string {
   const [year, month, day] = parts(date);
   const index = year * 12 + (month - 1) + count;
   const nextYear = Math.floor(index / 12);
   const nextMonth = (index % 12) + 1;
+  if (endOfMonth) return iso(nextYear, nextMonth, daysInMonth(nextYear, nextMonth));
   const target = rollDay && rollDay > 0 ? rollDay : day;
   return iso(nextYear, nextMonth, Math.min(target, daysInMonth(nextYear, nextMonth)));
 }
@@ -123,6 +127,12 @@ export interface PeriodContext {
   periodStart: string;
   periodEnd: string;
   perYear: number;
+  /**
+   * The regular (notional) coupon dates that span the period, in order, for Actual/Actual ICMA on an
+   * odd period: a short or long first coupon is measured against the regular periods it would have had,
+   * each part over its own regular period. Absent, the period is taken as regular.
+   */
+  quasi?: readonly string[];
 }
 
 function thirty(start: string, end: string, rule: 'US' | 'E' | 'E_ISDA'): number {
@@ -165,6 +175,18 @@ export function yearFraction(start: string, end: string, dayCount: DayCount, con
     case 'BUS_252': return businessDaysBetween(start, end) / 252;
     case 'ACT_ACT_ICMA': {
       if (!context || context.perYear <= 0) return days / 365;
+      if (context.quasi && context.quasi.length >= 2) {
+        // Each part of the span over the regular period it falls in.
+        let total = 0;
+        for (let index = 0; index < context.quasi.length - 1; index += 1) {
+          const from = context.quasi[index];
+          const to = context.quasi[index + 1];
+          const length = daysBetween(from, to);
+          const inside = daysBetween(start > from ? start : from, end < to ? end : to);
+          if (length > 0 && inside > 0) total += inside / (length * context.perYear);
+        }
+        return total;
+      }
       const periodDays = daysBetween(context.periodStart, context.periodEnd);
       return periodDays > 0 ? days / (periodDays * context.perYear) : 0;
     }

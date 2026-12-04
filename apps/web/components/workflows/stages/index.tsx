@@ -1,11 +1,11 @@
 'use client';
 
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { CheckProgress } from '@/lib/workflow-checklist';
 import type { StageView } from '@/lib/workflow-stages';
 import { LoadMapStage } from './LoadMapStage';
 import { LoadQualityStage } from './LoadQualityStage';
-import { NavReportStage } from './NavReportStage';
+import { NavReportLoaded, NavReportStage } from './NavReportStage';
 import { ReceiveStage } from './ReceiveStage';
 import { RecordStage } from './RecordStage';
 import { UnderstandStage } from './UnderstandStage';
@@ -35,4 +35,26 @@ export const STAGE_COMPONENTS: Record<string, ComponentType<StageScreenProps>> =
   'load.map': LoadMapStage,
   'load.quality': LoadQualityStage,
   'nav.report': NavReportStage,
+};
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+const fundOf = (output: Record<string, unknown>) => {
+  const fund = output.fund;
+  return fund && typeof fund === 'object' ? text((fund as Record<string, unknown>).id) : '';
+};
+
+/**
+ * What a step that ran shows of its work beside what it returned, by the
+ * step's tool: a step that does on its own what a screen would have shown a
+ * person shows that screen's view, read-only. Loading a NAV report that held
+ * nothing skips the check screen, so the load shows the report and its mapping.
+ */
+export const STEP_VIEWS: Record<string, { title: string; view: (output: Record<string, unknown>) => ReactNode | null }> = {
+  load_nav_report: {
+    title: 'The report and where each line went',
+    view: (output) => {
+      const fileId = text(output.instanceId);
+      return fileId ? <NavReportLoaded fileId={fileId} fundId={fundOf(output)} periodEnd={text(output.periodEnd)} /> : null;
+    },
+  },
 };

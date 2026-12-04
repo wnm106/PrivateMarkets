@@ -235,6 +235,25 @@ describe('instrument kernel', () => {
     expect(pik.checks.every((check) => check.ok)).toBe(true);
   });
 
+  it('resets monthly, pays interest quarterly and principal on its own day, and capitalises PIK each quarter', () => {
+    const loan = projectInstrument(terms({
+      rateTerms: [{ from: '2026-01-15', to: '2027-01-15', leg: leg({ kind: 'FIXED', fixedRate: 0.1, pikRate: 0.02, resetFrequency: 'MONTHLY' }), contractId: null, label: 'Leverage' }],
+      dayCount: 'ACT_360', amortization: { method: 'PERCENT', quarterlyRate: 0.01 }, principalFrequency: 'QUARTERLY', principalPaymentDay: 25,
+    }), { curves: [], flat: null });
+    expect(loan.periods).toHaveLength(12);
+    // Three monthly periods' interest is paid on the quarter's payment date.
+    const firstQuarter = loan.flows.filter((flow) => flow.type === 'INTEREST_CASH' && flow.date === loan.periods[2].payDate);
+    expect(firstQuarter).toHaveLength(3);
+    expect(loan.periods[0].payDate).toBe(loan.periods[2].payDate);
+    // PIK goes into principal once a quarter, not each month.
+    expect(loan.flows.filter((flow) => flow.type === 'INTEREST_PIK')).toHaveLength(4);
+    // Principal falls on the 25th after each quarter's end, between interest dates.
+    const amort = loan.flows.filter((flow) => flow.type === 'PRINCIPAL_SCHEDULED');
+    expect(amort.map((flow) => flow.date)).toEqual(['2026-04-27', '2026-07-27', '2026-10-26']);
+    expect(amort[0].amount).toBeCloseTo(1_000_000, 6);
+    expect(loan.checks.every((check) => check.ok)).toBe(true);
+  });
+
   it('repays the scheduled principal rows on their dates', () => {
     const loan = projectInstrument(terms({
       amortization: { method: 'SCHEDULE', quarterlyRate: 0 },

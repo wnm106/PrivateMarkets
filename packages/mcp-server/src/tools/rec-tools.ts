@@ -1,7 +1,8 @@
 import type { JSONSchema7 } from 'json-schema';
 import { loadCashRec } from '@tapestrai/graphql/src/lib/cash-rec-store';
 import { loadFundRec, loadFundRecBoard, summarize } from '@tapestrai/graphql/src/lib/fund-rec-store';
-import { approveCashMatch, postCashAdjustment, recordRecDecision, saveRecNotes } from '@tapestrai/graphql/src/lib/rec-actions';
+import { approveCashMatch, postCashAdjustment, recordRecDecision, saveRecNotes, SUGGESTION_LIMIT_BYTES, suggestRecDecision } from '@tapestrai/graphql/src/lib/rec-actions';
+import { NOTES_LIMIT_BYTES } from '@tapestrai/graphql/src/lib/nav-breaks';
 import { cashDigest, navDigest, positionDigest } from '@tapestrai/graphql/src/lib/rec-digest';
 import { selectedIds } from '@tapestrai/graphql/src/lib/workflow-filters';
 import { ToolRegistry } from '../lib/tool-registry';
@@ -132,20 +133,48 @@ const getCashReconciliation: ToolDefinition = {
 const recordDecision: ToolDefinition = {
   name: 'record_rec_decision',
   description:
-    'Record the decision on one review item of a fund close. ACCEPT takes the administrator\'s figure. ADJUST proposes our figure instead, which changes the proposed NAV by the item\'s NAV effect. QUERY sends the item back to the administrator and holds the close open. itemId comes from get_nav_reconciliation. A note is required for ADJUST and QUERY, and is kept on the file. Replaces an earlier decision on the same item. Refused on a certified period.',
+    'Record the decision on one review item of a fund close, or explain a break. ACCEPT takes the administrator\'s figure. ADJUST proposes our figure instead, which changes the proposed NAV by the item\'s NAV effect. QUERY sends the item back to the administrator and holds the close open. EXPLAIN, on a break (itemId check:<check id>), records why it breaks and why that is acceptable; the break then stops blocking certification until its difference moves. itemId comes from get_nav_reconciliation (items) or get_nav_breaks (entries\' decisionId). A note is required for ADJUST, QUERY and EXPLAIN, and is kept on the file. An empty decision clears the one on file. Replaces an earlier decision on the same item. Refused on a certified period.',
   category: 'reconciliation',
   inputSchema: {
     type: 'object',
     properties: {
       ...period,
-      itemId: { type: 'string', description: 'The review item, from get_nav_reconciliation: "fee", "perf", "int", "pos:<position id>", or a drift id.' },
-      decision: { type: 'string', enum: ['ACCEPT', 'ADJUST', 'QUERY'] },
-      note: { type: 'string', description: 'Why, for the file. For QUERY, the question to put to the administrator.' },
+      itemId: { type: 'string', description: 'The review item, from get_nav_reconciliation: "fee", "int", "pos:<position id>", "hold:<position id>" or a drift id; or check:<check id> for a break.' },
+      decision: { type: 'string', enum: ['ACCEPT', 'ADJUST', 'QUERY', 'EXPLAIN', ''] },
+      note: { type: 'string', description: 'Why, for the file. For QUERY, the question to put to the administrator. For EXPLAIN, why the break is acceptable.' },
     },
     required: ['fundId', 'itemId', 'decision'],
   },
   execute: async (args, supabase) =>
     recordRecDecision(supabase, { fundId: fund(args), periodEnd: periodEnd(args), itemId: String(args.itemId || ''), decision: String(args.decision || '').toUpperCase() as never, note: args.note ? String(args.note) : '' }),
+};
+
+const suggestDecision: ToolDefinition = {
+  name: 'suggest_rec_decision',
+  description:
+    'Keep a write-up and a suggested decision on one review item or one break of a fund close, for a person to record or decide otherwise on the reconciliation page. It decides nothing: the item stays open and the break keeps blocking certification until a person records a decision. why is the write-up: the cause of the difference, the evidence on file (name the document and page), and what settles it. For a review item suggest ACCEPT, ADJUST or QUERY; for a break (itemId check:<check id>) suggest EXPLAIN, with the explanation as the note, or QUERY, with the question. Replaces an earlier suggestion on the same item, and leaves any decision a person made alone. Refused on a certified period.',
+  category: 'reconciliation',
+  writeUp: true,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      ...period,
+      itemId: { type: 'string', description: 'The review item\'s id, or check:<check id> for a break: the decisionId of an entry in get_nav_breaks.' },
+      decision: { type: 'string', enum: ['ACCEPT', 'ADJUST', 'QUERY', 'EXPLAIN'] },
+      note: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The note the decision would be recorded with. For QUERY, the question to the administrator. For EXPLAIN, the explanation for the file.' },
+      why: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The write-up: what the two figures are, the cause of the difference, the evidence on file and what settles it. Plain sentences, at most 2,000 bytes.' },
+      confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source confirms the suggestion.' },
+      madeBy: { type: 'string', description: 'Filled in by the platform with who made the suggestion and in which run. Leave it out.' },
+    },
+    required: ['fundId', 'itemId', 'decision', 'why'],
+  },
+  execute: async (args, supabase) =>
+    suggestRecDecision(supabase, {
+      fundId: fund(args), periodEnd: periodEnd(args), itemId: String(args.itemId || ''), decision: String(args.decision || '').toUpperCase() as never,
+      note: args.note ? String(args.note) : '', why: String(args.why || ''), confidence: args.confidence ? String(args.confidence) : null,
+      // A workflow signs madeBy with the run; called any other way it is the assistant's.
+      by: args.madeBy ? String(args.madeBy) : 'The assistant',
+    }),
 };
 
 const approveMatch: ToolDefinition = {
@@ -188,13 +217,14 @@ const postAdjustment: ToolDefinition = {
 const saveNotes: ToolDefinition = {
   name: 'save_reconciliation_notes',
   description:
-    'Keep the reconciliation notes for one fund and one period on its close record, where the reconciliation page shows them. notes is the full write-up in Markdown. Replaces notes saved earlier for the same period; earlier versions stay in the record\'s history. Beside the notes the platform stores a one-line outcome that it reads from the reconciliation itself at the moment of saving, so make this the last change applied.',
+    'Keep the reconciliation notes for one fund and one period on its close record, where the reconciliation page shows them. notes is the full write-up in Markdown. Replaces notes saved earlier for the same period; earlier versions stay in the record\'s history. Beside the notes the platform stores a one-line outcome that it reads from the reconciliation itself at the moment of saving, so make this the last change applied. The notes hold at most 4,000 bytes (about 550 words); longer notes are refused.',
   category: 'reconciliation',
+  writeUp: true,
   inputSchema: {
     type: 'object',
     properties: {
       ...period,
-      notes: { type: 'string', description: 'The notes, in Markdown.' },
+      notes: { type: 'string', maxLength: NOTES_LIMIT_BYTES, description: 'The notes, in Markdown. At most 4,000 bytes.' },
     },
     required: ['fundId', 'notes'],
   },
@@ -207,6 +237,7 @@ export function registerRecTools(registry: ToolRegistry) {
   registry.registerTool(getPositionReconciliation);
   registry.registerTool(getCashReconciliation);
   registry.registerTool(recordDecision);
+  registry.registerTool(suggestDecision);
   registry.registerTool(approveMatch);
   registry.registerTool(postAdjustment);
   registry.registerTool(saveNotes);
