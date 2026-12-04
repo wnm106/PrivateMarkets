@@ -16,10 +16,17 @@ CREATE OR REPLACE FUNCTION pg_temp.link(p_parent UUID, p_child UUID, p_code TEXT
     INSERT INTO entity_instances.entity_relationships (parent_entity_id, child_entity_id, relationship_type, relationship_code, valid_from)
     VALUES (p_parent, p_child, p_code, p_code, DATE '2024-01-01');
 $f$;
+-- Everything here is one transaction, so every value would carry the same created_at (now()), and the
+-- cursor would order them by their random ids alone. Each write is stamped with the clock instead, as a
+-- write in its own transaction would be.
+CREATE OR REPLACE FUNCTION pg_temp.stamp() RETURNS VOID LANGUAGE sql AS $f$
+    UPDATE golden_master.entity_attribute_values SET created_at = clock_timestamp() WHERE created_at = now();
+$f$;
 CREATE OR REPLACE FUNCTION pg_temp.put(p_entity UUID, p_code TEXT, p_value NUMERIC) RETURNS VOID LANGUAGE sql AS $f$
     SELECT golden_master.write_value(p_entity, (SELECT id FROM metadata_register.attribute_register WHERE attribute_code = p_code),
         (SELECT id FROM entity_instances.source_registry WHERE source_code = 'MANUAL'), DATE '2026-01-01',
         jsonb_build_object('golden_value', p_value::TEXT, 'golden_value_numeric', p_value));
+    SELECT pg_temp.stamp();
 $f$;
 CREATE OR REPLACE FUNCTION pg_temp.jobs(p_book UUID, p_status TEXT DEFAULT NULL) RETURNS BIGINT LANGUAGE sql AS $f$
     SELECT COUNT(*) FROM ops.job_runs WHERE job_type = 'accounting.process' AND payload ->> 'bookId' = p_book::TEXT
@@ -88,6 +95,7 @@ BEGIN
     -- The engine's own figures, and a book the engine does not keep: nothing.
     PERFORM golden_master.write_derived_slices(v_pos, (SELECT id FROM metadata_register.attribute_register WHERE attribute_code = 'ACCT_GAAP_FUNDED_PAR'),
         '[{"valid_from": "2026-01-01", "valid_to": "9999-12-31", "value": 900000}]'::JSONB, 'ACCOUNTING');
+    PERFORM pg_temp.stamp();
     PERFORM pg_temp.put(v_other_pos, 'FUNDED_PAR_AMOUNT', 5);
     v_out := public.job_run_accounting_watch();
     IF pg_temp.jobs(v_book, 'QUEUED') <> 0 OR pg_temp.jobs(v_other) <> 0 THEN
