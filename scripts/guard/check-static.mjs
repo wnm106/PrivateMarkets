@@ -170,11 +170,17 @@ if (existsSync(DIRECT_READS)) {
   // readable_entity_ids). No shared reader for records or links exists yet
   // (docs/PROVISIONAL_RECORDS.md, build step 3); approved to be listed on 2026-11-29.
   // They leave the list when they move onto those readers.
+  // The accounting readers name each book (its entity_name), which no shared reader
+  // gives yet; approved to be listed on 2026-12-04, until entity_instances.records exists.
   const SANCTIONED_READS = new Set([
     'db entity_instances.record_client_id master_entities',
     'db compliance.evaluate_rules_for_funds master_entities',
     'db compliance.hop_each entity_relationships',
     'db tenancy.readable_among master_entities',
+    'db public.accounting_book master_entities',
+    'db public.accounting_books master_entities',
+    'db public.accounting_rollforward master_entities',
+    'db public.accounting_setup master_entities',
   ]);
   if (changed.has(DIRECT_READS) && tryGit('cat-file', '-e', `${base}:${DIRECT_READS}`) !== null) {
     for (const { line, text } of addedLines(DIRECT_READS, changed.get(DIRECT_READS))) {

@@ -94,6 +94,10 @@ db ops.responsible_people master_entities
 db ops.workflow_trigger_breaches master_entities
 db ops.workflow_trigger_value_changes entity_attribute_values
 db ops.workflow_trigger_value_changes master_entities
+db public.accounting_book master_entities
+db public.accounting_books master_entities
+db public.accounting_rollforward master_entities
+db public.accounting_setup master_entities
 db public.assistant_follow_save master_entities
 db public.calculated_attribute_states master_entities
 db public.confirm_attribute_receipt entity_attribute_values
