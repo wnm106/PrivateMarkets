@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
 import { attrBind } from '@/components/detail/InspectValue';
 import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingTabs, type FacilityTabs, type LotTabs, type PositionTabs } from '@/lib/accounting';
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, FACILITY_TAB_INFO, NOT_ON_ADJUSTMENT_FIELDS, POSITION_TAB_INFO, type FacilityTabKey, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
+import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { MOVE_LABELS, type BalanceKey, type MoveColumn } from '@tapestrai/graphql/src/lib/accounting/rollforward';
 
 /**
@@ -32,6 +33,32 @@ export function Fig({ name, value, formula, rows, strong }: { name: string; valu
   const body = <span className={value != null && value < 0 ? 'acct-neg' : undefined}>{text}</span>;
   return <Derived name={name} how={() => ({ title: name, value: text, formula, rows })}>{strong ? <strong>{body}</strong> : body}</Derived>;
 }
+
+/**
+ * An entry's day. When the entry came from a cash flow on that day, right-click opens the cash flow
+ * date's sources; a day it was booked on instead (a prior-day adjustment, a settle date) stays as shown.
+ */
+export function FlowDate({ flow, date }: { flow?: FlowSource | null; date: string }) {
+  if (!flow || flow.date !== date) return <>{date}</>;
+  return <Bound bind={attrBind(flow.id, 'CASH_FLOW', 'CASHFLOW_DATE', 'Cash Flow Date', flow.label)} value={date}>{date}</Bound>;
+}
+
+/** The cash flow an entry came from, as rows of a figure's working, each opening that value's sources. */
+export function flowRows(flow: FlowSource | null | undefined, face = false): DerivationRow[] | undefined {
+  if (!flow) return undefined;
+  const rows: DerivationRow[] = [{
+    label: 'Cash flow amount', sub: flow.label || undefined, value: formatMoney(flow.amount),
+    bind: attrBind(flow.id, 'CASH_FLOW', 'AMOUNT', 'Amount', flow.label),
+  }];
+  if (face) rows.push({
+    label: 'Face on the cash flow', sub: flow.face == null ? 'blank: the amount is the face' : undefined, value: flow.face == null ? 'Not on file' : formatMoney(flow.face),
+    bind: attrBind(flow.id, 'CASH_FLOW', 'CASHFLOW_FACE_AMOUNT', 'Face Amount', flow.label),
+  });
+  return rows;
+}
+
+/** A formula with the cash flow it came from named. */
+export const fromFlow = (formula: string, flow?: FlowSource | null) => (flow ? `${formula} It came from the cash flow ${flow.label || flow.id} of ${flow.date}.` : formula);
 
 /** A value on file for a position: right-click opens its sources. */
 function OnFile({ positionId, positionName, code, name, value }: { positionId: string; positionName: string; code: string; name: string; value: number | null }) {
@@ -407,11 +434,11 @@ function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: Posit
                 </tr>
               ) : (
                 <tr key={index}>
-                  <td>{row.date}</td>
+                  <td><FlowDate flow={row.flow} date={row.date} /></td>
                   <td>{row.description}<small className="acct-sub">{STATUS_LABELS[row.status] || row.status}{row.adjusts ? `, adjusting ${row.adjusts}` : ''}</small></td>
                   <td className="num"></td><td></td><td className="num"></td>
                   <td className="num">{row.amortization ? <Fig name={`Amortization, ${row.description}`} value={row.amortization} formula="The entry's lines in the accumulated amortization account: relieved with the face on a sale or paydown." /> : null}</td>
-                  <td className="num"><Fig name={`Cash, ${row.description}`} value={row.cash} formula="The entry's cash lines in the book currency: in positive, out negative. Cash in another currency is translated at the day's exchange rate." /></td>
+                  <td className="num"><Fig name={`Cash, ${row.description}`} value={row.cash} rows={flowRows(row.flow)} formula={fromFlow("The entry's cash lines in the book currency: in positive, out negative. Cash in another currency is translated at the day's exchange rate.", row.flow)} /></td>
                   {local && <td className="num">{row.cashLocal == null ? null : <><Fig name={`Local cash, ${row.description}`} value={row.cashLocal} formula={`The entry's cash lines in ${row.currency}, the currency they arose in, before translation.`} /><small className="acct-sub"><Text name="Currency" value={row.currency} formula="The currency the entry's cash arose in." /></small></>}</td>}
                   <td className="num"><Fig name={`Cost, ${row.description}`} value={row.cost} formula="The entry's lines in the investment cost account." /></td>
                   <td className="num"><Fig name={`P&L, ${row.description}`} value={row.pnl} formula="The entry's income and expense lines." /></td>

@@ -107,8 +107,9 @@ async function defsFor(supabase: SupabaseClient): Promise<Map<string, Def>> {
   return new Map((data || []).map((row) => [row.attribute_code as string, { id: row.id as string, code: row.attribute_code as string }]));
 }
 
-export async function loadBookFacts(supabase: SupabaseClient, bookId: string, startsOn: string, today: string): Promise<BookFacts> {
-  const knowledge = new Date().toISOString();
+/** What a book's run reads from the entity model, through a day, as known now or at an earlier instant. */
+export async function loadBookFacts(supabase: SupabaseClient, bookId: string, startsOn: string, today: string, knownAt?: string | null): Promise<BookFacts> {
+  const knowledge = knownAt || new Date().toISOString();
   const [book] = await loadEntityStates(supabase, [bookId]);
   if (!book) throw new Error('There is no such book.');
 

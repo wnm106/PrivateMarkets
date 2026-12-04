@@ -75,6 +75,9 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
       await db.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)`, [claims, f.userId]);
       await db.query('SET LOCAL ROLE authenticated');
     }
+    if (c.asWorker) {
+      await db.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true), set_config('request.jwt.claim.sub', '', true)`);
+    }
     const params = c.params(f);
     // Warm the plan cache and the buffer cache once, then measure.
     await db.query(c.sql, params);
@@ -102,6 +105,22 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
     await db.query('ROLLBACK TO SAVEPOINT perf_case');
     await db.query('RELEASE SAVEPOINT perf_case');
   }
+}
+
+/** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasPositionFigures' | 'hasAccountingWatch'>> {
+  const { rows } = await db.query(`SELECT
+      EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
+      to_regclass('accounting.measures') IS NOT NULL AND to_regprocedure('accounting.write_position_figures(uuid,text)') IS NOT NULL AS figures,
+      to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch`);
+  const has = rows[0] || {};
+  // Seeded rows: without them the functions have nothing to do, which is not worth measuring.
+  const seeded = async (table: string) => Boolean((await db.query(`SELECT EXISTS (SELECT 1 FROM ${table}) AS ok`)).rows[0]?.ok);
+  return {
+    hasAccountingTransactions: Boolean(has.transactions),
+    hasPositionFigures: Boolean(has.figures) && (await seeded('accounting.measures')),
+    hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),
+  };
 }
 
 async function measureAll(db: Client, f: Fixtures, cases: PerfCase[], label: string): Promise<Record<string, Measure>> {
@@ -182,8 +201,7 @@ async function main() {
     }
     // The records are the saved picks; the Knowledge date is this run's.
     fixtures = { ...fixtures, knowledge: currentKnowledge() };
-    const transactionsFn = `SELECT to_regprocedure('public.accounting_transactions(uuid,text,date,date)') IS NOT NULL AS ok`;
-    fixtures.hasAccountingTransactions = Boolean((await db.query(transactionsFn)).rows[0]?.ok);
+    fixtures = { ...fixtures, ...(await accountingPresence(db)) };
     const size = (await db.query(`SELECT
         (SELECT count(*) FROM entity_instances.master_entities WHERE client_id = $1::uuid)::int AS records,
         (SELECT count(*) FROM golden_master.entity_attribute_values)::int AS values,
@@ -213,7 +231,7 @@ async function main() {
           console.log(`  ${file}`);
           await db.query(read(file));
         }
-        after = await measureAll(db, { ...fixtures, hasAccountingTransactions: Boolean((await db.query(transactionsFn)).rows[0]?.ok) }, cases, 'after');
+        after = await measureAll(db, { ...fixtures, ...(await accountingPresence(db)) }, cases, 'after');
       }
     }
 
@@ -222,6 +240,13 @@ async function main() {
     for (const c of cases) {
       const m = now[c.name];
       if (!m) {
+        const added = after?.[c.name];
+        if (added) {
+          // Only the branch's migrations give it something to measure: shown, judged against nothing.
+          failed = failed || !!added.error;
+          rows.push([c.name, '-', '-', String(added.blocks), String(added.ms), added.error ? `error: ${added.error}` : 'new with the migrations']);
+          continue;
+        }
         rows.push([c.name, '-', '-', ...(after ? ['-'] : []), '-', 'skipped: nothing to measure']);
         continue;
       }

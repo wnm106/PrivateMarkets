@@ -11,12 +11,15 @@ import {
   loadAccountingPosition,
   loadAccountingSetup,
   loadFunds,
+  knownNote,
   lockAccountingDay,
   runAccounting,
   setAccountingCoverage,
   today,
+  type AccountingDates,
   type AccountingFacilitySummary,
   type AccountingTabs,
+  type KnownBooks,
   type FacilityTabs,
   type PositionTabs,
   type SetupTabs,
@@ -38,6 +41,7 @@ import {
   type PositionTabKey,
 } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
+import { useTemporalStore } from '@/lib/store';
 import {
   ACCOUNTING_TAB_INFO,
   ACCOUNTING_TAB_KEYS,
@@ -61,7 +65,9 @@ import {
  * The ledger is computed by the accounting.process job; this page reads it,
  * queues runs, locks days, sets coverage and policies and edits a facility's
  * interest contracts. The chosen book, position, lot, facility or setup,
- * account, basis, period and tab are in the URL.
+ * account, basis, period start and tab are in the URL. The period ends at the
+ * top bar's As Of; Known says which version of the books is read; the view
+ * scope narrows the lists of books and facilities, never a book's figures.
  * See docs/INVESTMENT_ACCOUNTING.md.
  */
 
@@ -75,6 +81,8 @@ export function AccountingWorkspace() {
   const pathname = usePathname() || '/accounting';
   const searchParams = useSearchParams();
   const [books, setBooks] = useState<AccountingBookSummary[]>([]);
+  // Books the view scope leaves out of the tree: a link to one still opens it.
+  const [outsideBooks, setOutsideBooks] = useState<AccountingBookSummary[]>([]);
   const [allBases, setAllBases] = useState<Array<{ code: string; label: string; engineReady: boolean }>>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState('');
@@ -82,8 +90,17 @@ export function AccountingWorkspace() {
   const [basis, setBasis] = useState<string | null>(searchParams.get('basis'));
   const askedTab = searchParams.get('tab');
   const [tab, setTabState] = useState<AccountingTabKey>(askedTab && (ACCOUNTING_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as AccountingTabKey) : 'today');
-  const [to, setTo] = useState(searchParams.get('to') || today());
-  const [from, setFrom] = useState(searchParams.get('from') || monthStart(searchParams.get('to') || today()));
+  // The period ends at the top bar's As Of and starts at From (the month start of As Of unless chosen).
+  const to = useTemporalStore((state) => state.asOfDate) || today();
+  const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
+  const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
+  const dates: AccountingDates = useMemo(() => ({ asOfDate: to, knowledgeDate }), [to, knowledgeDate]);
+  const [askedFrom, setFrom] = useState(searchParams.get('from'));
+  const from = askedFrom && askedFrom <= to ? askedFrom : monthStart(to);
+  const [outsideScope, setOutsideScope] = useState(0);
+  // A past Known: the books as known then, worked out by a job. While it works the page asks again.
+  const [known, setKnown] = useState<KnownBooks>({ status: 'LIVE' });
+  const [askAgain, setAskAgain] = useState(0);
   const [view, setView] = useState<AccountingBookView | null>(null);
   const [tabs, setTabs] = useState<AccountingTabs | null>(null);
   const [bookError, setBookError] = useState('');
@@ -114,26 +131,32 @@ export function AccountingWorkspace() {
   }, [pathname]);
 
   const loadList = useCallback(async () => {
-    const result = await loadAccountingBooks();
+    const result = await loadAccountingBooks(dates);
     setBooks(result.books);
+    setOutsideBooks(result.outside);
     setAllBases(result.bases);
+    setOutsideScope(result.outsideScope);
     setListError(result.error);
     setLoading(false);
-    void loadAccountingFacilities(null).then((found) => setFacilities(found.facilities));
+    void loadAccountingFacilities(dates).then((found) => setFacilities(found.facilities));
     return result.books;
-  }, []);
+    // viewScopeVersion: the lists are read again when another view scope is picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dates, viewScopeVersion]);
 
-  const bases = useMemo(() => (bookId ? books.filter((book) => book.bookId === bookId) : []), [books, bookId]);
+  const bases = useMemo(() => (bookId ? [...books, ...outsideBooks].filter((book) => book.bookId === bookId) : []), [books, outsideBooks, bookId]);
   const chosenBasis = basis && bases.some((book) => book.basis === basis) ? basis : bases.find((book) => book.mode !== 'REPORTING_ONLY')?.basis || bases[0]?.basis || null;
   const summary = bases.find((book) => book.basis === chosenBasis) || null;
 
   const loadOne = useCallback(async () => {
     if (!bookId || !chosenBasis) return;
-    const result = await loadAccountingBook(bookId, chosenBasis, from, to);
+    const result = await loadAccountingBook(bookId, chosenBasis, from, dates);
     setView(result.view);
     setTabs(result.tabs);
+    setKnown(result.known);
     setBookError(result.error);
-  }, [bookId, chosenBasis, from, to]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookId, chosenBasis, from, dates, askAgain]);
 
   useEffect(() => { void loadList(); }, [loadList]);
   useEffect(() => {
@@ -145,10 +168,12 @@ export function AccountingWorkspace() {
 
   const loadPosition = useCallback(async () => {
     if (!bookId || !chosenBasis || !positionId || facilityId) return;
-    const result = await loadAccountingPosition(bookId, positionId, chosenBasis, from, to);
+    const result = await loadAccountingPosition(bookId, positionId, chosenBasis, from, dates);
     setPositionView(result.view && result.tabs ? { view: result.view, tabs: result.tabs } : null);
+    setKnown(result.known);
     setDetailError(result.error);
-  }, [bookId, chosenBasis, positionId, facilityId, from, to]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookId, chosenBasis, positionId, facilityId, from, dates, askAgain]);
   useEffect(() => {
     setPositionView(null);
     setDetailError('');
@@ -157,15 +182,22 @@ export function AccountingWorkspace() {
 
   const loadFacility = useCallback(async () => {
     if (!facilityId) return;
-    const result = await loadAccountingFacility(facilityId, basis, from, to);
+    const result = await loadAccountingFacility(facilityId, basis, from, dates);
     setFacilityView(result.view && result.tabs ? { view: result.view, tabs: result.tabs } : null);
     setDetailError(result.error);
-  }, [facilityId, basis, from, to]);
+  }, [facilityId, basis, from, dates]);
   useEffect(() => {
     setFacilityView(null);
     setDetailError('');
     void loadFacility();
   }, [loadFacility]);
+
+  // While the books as known at a past Known are worked out, ask again every few seconds.
+  useEffect(() => {
+    if (known.status !== 'PENDING') return;
+    const timer = window.setTimeout(() => setAskAgain((value) => value + 1), 4000);
+    return () => window.clearTimeout(timer);
+  }, [known]);
 
   const loadSetup = useCallback(async () => {
     if (!setupOpen) return;
@@ -262,10 +294,9 @@ export function AccountingWorkspace() {
     setBasis(next);
     writeUrl({ basis: next });
   };
-  const setPeriod = (nextFrom: string, nextTo: string) => {
+  const setPeriod = (nextFrom: string) => {
     setFrom(nextFrom);
-    setTo(nextTo);
-    writeUrl({ from: nextFrom, to: nextTo });
+    writeUrl({ from: nextFrom === monthStart(to) ? null : nextFrom, to: null });
   };
 
   const byBook = useMemo(() => {
@@ -281,8 +312,10 @@ export function AccountingWorkspace() {
       .map((rows) => rows[0]),
   }));
 
-  const booksTab = accountingBooksTab(loading ? null : books);
+  const booksTab = accountingBooksTab(loading ? null : books, outsideScope);
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
+  // The tree lists the facilities in the view scope; one outside it still opens from a link.
+  const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
   const positionName = positionView?.view.position.name || (positionId && view?.positions[positionId]?.name) || null;
   const bookPositions = useMemo(() => {
     const rows = tabs?.positions?.data?.positions || [];
@@ -315,8 +348,8 @@ export function AccountingWorkspace() {
       chosen: setupOpen
         ? { setup: true, tab: setupTab }
         : facilityId
-        ? { facility: facilitySummary?.name || facilityId, basis: facilityView?.view.basis || basis, from, to, tab: facilityTab }
-        : summary ? { book: summary.bookName, position: positionId ? positionName : null, lot: lotId && chosenLot ? lotLabel(chosenLot) : null, account, basis: chosenBasis, from, to, tab: lotId ? lotTab : positionId ? positionTab : tab } : null,
+        ? { facility: facilitySummary?.name || facilityId, basis: facilityView?.view.basis || basis, from, to, knowledgeDate, tab: facilityTab }
+        : summary ? { book: summary.bookName, position: positionId ? positionName : null, lot: lotId && chosenLot ? lotLabel(chosenLot) : null, account, basis: chosenBasis, from, to, knowledgeDate, tab: lotId ? lotTab : positionId ? positionTab : tab } : null,
       books: booksTab.data,
     },
   });
@@ -461,14 +494,14 @@ export function AccountingWorkspace() {
               </li>
             ))}
             {!loading && books.length === 0 && <li className="resp-tree-note">No book is set up yet. Choose Set up a book.</li>}
-            {!loading && facilities && facilities.length > 0 && (
+            {!loading && listedFacilities.length > 0 && (
               <li role="treeitem" aria-expanded aria-selected={false}>
                 <div className="resp-node resp-node-type">
                   <span className="resp-node-name acct-branch">Facilities</span>
-                  <span className="resp-scope"><Text name="Facilities" value={facilities.length} formula="The number of facilities held by any book." /></span>
+                  <span className="resp-scope"><Text name="Facilities" value={listedFacilities.length} formula="The number of facilities held by any book, in the view scope." /></span>
                 </div>
                 <ul role="group">
-                  {facilities.map((row) => {
+                  {listedFacilities.map((row) => {
                     const on = row.securityId === facilityId;
                     const books = new Set(row.holders.map((holder) => holder.bookId)).size;
                     return (
@@ -523,7 +556,7 @@ export function AccountingWorkspace() {
               )}
             </>
           ) : !bookId ? (
-            <BooksPanel books={books} loading={loading} onChoose={choose} />
+            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={choose} />
           ) : lotId && positionId && summary ? (
             <>
               <h2 className="resp-detail-title">{chosenLot ? lotLabel(chosenLot) : positionView ? 'Tax lot' : 'Loading…'}<small className="acct-sub">{positionName} · {summary.bookName} · {chosenBasis}</small></h2>
@@ -547,7 +580,7 @@ export function AccountingWorkspace() {
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
               ) : !positionView ? (
-                <div className="resp-note">Loading the position…</div>
+                <div className="resp-note" role="status">{knownNote(known) || 'Loading the position…'}</div>
               ) : (
                 <PositionPanel view={positionView.view} tabs={positionShown || positionView.tabs} tab={positionTab} onTab={setPositionTab} onFacility={chooseFacility} onLot={(lot) => chooseLot(summary.bookId, positionId, lot)} account={account} onAccount={chooseAccount} />
               )}
@@ -566,6 +599,12 @@ export function AccountingWorkspace() {
                 </label>
                 <PeriodControls from={from} to={to} onChange={setPeriod} />
               </div>
+              {view?.asKnown && (
+                <p className="resp-note acct-known" role="status">The books as known at <Text name="Known at" value={new Date(view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: these books were worked out from the values, links, coverage, locks, posted entries and manual events on record then. A booking recorded later is not in them." />, worked out from what was on record then. Set Known to now to run, lock or change the books.</p>
+              )}
+              {!view?.asKnown && view?.lastRun && to > view.lastRun.finishedAt.slice(0, 10) && (
+                <p className="resp-note">Books run through <Text name="Books run through" value={view.lastRun.finishedAt.slice(0, 10)} formula="The day the last run finished: the engine works out each day up to the day it runs. Days after it, up to As Of, carry the last balances." />; As Of is later.</p>
+              )}
               <div className="da-tabs" role="tablist">
                 {ACCOUNTING_TAB_KEYS.map((key) => (
                   <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
@@ -576,10 +615,10 @@ export function AccountingWorkspace() {
               {bookError ? (
                 <div role="alert" className="resp-note resp-error">{bookError}</div>
               ) : !view || !bookTabs ? (
-                <div className="resp-note">Loading the ledger…</div>
+                <div className="resp-note" role="status">{knownNote(known) || 'Loading the ledger…'}</div>
               ) : (
                 <>
-                  <div hidden={tab !== 'today'}><TodayTab view={view} tabs={bookTabs} onChanged={refresh} /></div>
+                  <div hidden={tab !== 'today'}><TodayTab view={view} tabs={bookTabs} dates={dates} onChanged={refresh} /></div>
                   <div hidden={tab !== 'positions'}><PositionsTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} /></div>
                   <div hidden={tab !== 'rollforward'}><RollforwardTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} /></div>
                   <div hidden={tab !== 'transactions'}><TransactionsTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} /></div>
@@ -611,17 +650,18 @@ export function AccountingWorkspace() {
   );
 }
 
-function PeriodControls({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
+/** The period's start; it ends at the top bar's As Of. */
+function PeriodControls({ from, to, onChange }: { from: string; to: string; onChange: (from: string) => void }) {
   return (
     <>
       <label className="sup-field">
         <span>From</span>
-        <input className="text-input" type="date" value={from} max={to} onChange={(event) => event.target.value && onChange(event.target.value, to)} />
+        <input className="text-input" type="date" value={from} max={to} onChange={(event) => event.target.value && onChange(event.target.value)} />
       </label>
-      <label className="sup-field">
-        <span>To</span>
-        <input className="text-input" type="date" value={to} min={from} onChange={(event) => event.target.value && onChange(from, event.target.value)} />
-      </label>
+      <div className="sup-field">
+        <span>Through</span>
+        <span className="acct-through"><Text name="Period ends" value={to} formula="The As Of date in the top bar: the period read ends on it, and balances are as of it." /></span>
+      </div>
     </>
   );
 }
@@ -635,12 +675,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function BooksPanel({ books, loading, onChoose }: { books: AccountingBookSummary[]; loading: boolean; onChoose: (id: string) => void }) {
-  const tab = accountingBooksTab(loading ? null : books);
+function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string) => void }) {
+  const tab = accountingBooksTab(loading ? null : books, outsideScope);
   return (
     <>
       <h2 className="resp-detail-title">All books</h2>
       <p className="resp-note">{tab.purpose}</p>
+      {outsideScope > 0 && <p className="resp-note"><Text name="Books outside the view scope" value={outsideScope} formula="Books the client keeps that the view scope picked in the top bar leaves out of this list." /> {outsideScope === 1 ? 'book is' : 'books are'} outside the view scope and not listed.</p>}
       {loading ? (
         <div className="resp-note">Loading…</div>
       ) : books.length === 0 ? (
@@ -672,7 +713,7 @@ function BooksPanel({ books, loading, onChoose }: { books: AccountingBookSummary
   );
 }
 
-function TodayTab({ view, tabs, onChanged }: { view: AccountingBookView; tabs: AccountingTabs; onChanged: () => Promise<void> }) {
+function TodayTab({ view, tabs, dates, onChanged }: { view: AccountingBookView; tabs: AccountingTabs; dates: AccountingDates; onChanged: () => Promise<void> }) {
   const data = tabs.today.data!;
   const [through, setThrough] = useState('');
   const [note, setNote] = useState('');
@@ -693,7 +734,7 @@ function TodayTab({ view, tabs, onChanged }: { view: AccountingBookView; tabs: A
     const before = view.lastRun?.finishedAt || '';
     for (let attempt = 0; attempt < 15; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 4000));
-      const latest = await loadAccountingBook(view.bookId, view.basis, view.from, view.to);
+      const latest = await loadAccountingBook(view.bookId, view.basis, view.from, dates);
       if ((latest.view?.lastRun?.finishedAt || '') !== before) {
         setMessage('The books were run.');
         break;

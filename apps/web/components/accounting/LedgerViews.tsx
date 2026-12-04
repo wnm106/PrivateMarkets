@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { formatMoney, type AccountingTabs } from '@/lib/accounting';
-import { Fig, MethodsInForce, Pct, Section, Text } from './PositionViews';
+import { Fig, FlowDate, flowRows, fromFlow, MethodsInForce, Pct, Section, Text } from './PositionViews';
 
 /**
  * A book's ledger views on the Accounting page (docs/INVESTMENT_ACCOUNTING.md, "The ledger views"): the
@@ -232,11 +232,11 @@ export function TransactionsTab({ tabs, onOpen }: { tabs: TabsWith<'transactions
               {rows.length === 0 && <tr><td colSpan={12} className="resp-note">No transactions in this period.</td></tr>}
               {rows.map((row, index) => (
                 <tr key={index}>
-                  <td className="acct-nowrap">{row.date}{row.settles && row.settles !== row.date ? <small className="acct-sub">settles {row.settles}</small> : null}</td>
+                  <td className="acct-nowrap"><FlowDate flow={row.flow} date={row.date} />{row.settles && row.settles !== row.date ? <small className="acct-sub">settles {row.settles}</small> : null}</td>
                   <td>{row.type}{row.source ? <small className="acct-sub">{row.source}</small> : null}</td>
                   <td>{position(row.positionId, row.position)}</td>
-                  <td className="num">{row.face == null ? '—' : <Fig name={`Face, ${row.type} ${row.date}`} value={row.face} formula="The face the event moved, as its source gives it." />}</td>
-                  <td className="num"><Fig name={`Cash, ${row.type} ${row.date}`} value={row.cash} formula="The entry's cash lines in the book currency: in positive, out negative." />{row.cashLocal != null ? <small className="acct-sub"><Fig name={`Local cash, ${row.type} ${row.date}`} value={row.cashLocal} formula={`The entry's cash in ${row.currency}, the currency it arose in, before translation at the day's rate.`} /> {row.currency}</small> : null}</td>
+                  <td className="num">{row.face == null ? '—' : <Fig name={`Face, ${row.type} ${row.date}`} value={row.face} rows={flowRows(row.flow, true)} formula={fromFlow('The face the event moved, as its source gives it.', row.flow)} />}</td>
+                  <td className="num"><Fig name={`Cash, ${row.type} ${row.date}`} value={row.cash} rows={flowRows(row.flow)} formula={fromFlow("The entry's cash lines in the book currency: in positive, out negative.", row.flow)} />{row.cashLocal != null ? <small className="acct-sub"><Fig name={`Local cash, ${row.type} ${row.date}`} value={row.cashLocal} formula={`The entry's cash in ${row.currency}, the currency it arose in, before translation at the day's rate.`} /> {row.currency}</small> : null}</td>
                   <td className="num"><Fig name={`Cost, ${row.type} ${row.date}`} value={row.cost} formula="The entry's lines in the investment cost account." /></td>
                   <td className="num"><Fig name={`Amortization, ${row.type} ${row.date}`} value={row.amortization} formula="The entry's lines in the accumulated amortization account: relieved with face on a sale or paydown." /></td>
                   <td className="num"><Fig name={`Interest receivable, ${row.type} ${row.date}`} value={row.interestReceivable} formula="The entry's lines in the interest receivable account." /></td>
@@ -563,8 +563,8 @@ export function PnlTab({ tabs }: { tabs: TabsWith<'pnl'> }) {
                   <td>{day.date}</td>
                   {causes.map((cause) => <td key={cause} className="num"><Fig name={`${cause}, ${day.date}`} value={day.byCause[cause] ?? 0} formula={`Every income and gain line with cause ${cause} posted for ${day.date}.`} /></td>)}
                   <td className="num"><Fig name={`Own P&L, ${day.date}`} value={day.ownPnl} formula="The day's causes added up: what this day earned, before adjustments to locked days." /></td>
-                  <td>{day.priorDayAdjustments.length ? day.priorDayAdjustments.map((item) => `${formatMoney(item.amount)} for ${item.forDay}`).join('; ') : '—'}</td>
-                  <td className="num"><Fig strong name={`Reported, ${day.date}`} value={day.reported} formula="Own P&L plus the prior-day adjustments booked on this day." /></td>
+                  <td>{day.priorDayAdjustments.length ? day.priorDayAdjustments.map((item) => <span key={item.bookedOn} className="acct-adjust"><Fig name={`Adjustment for ${day.date} booked ${item.bookedOn}`} value={item.amount} formula={`P&L for ${day.date} booked on ${item.bookedOn}, after ${day.date} was locked: a prior-day adjustment counts on the day it adjusts.`} /> booked {item.bookedOn}</span>) : '—'}</td>
+                  <td className="num"><Fig strong name={`Reported, ${day.date}`} value={day.reported} formula="Own P&L plus the adjustments for this day booked after it was locked." /></td>
                 </tr>
               ))}
             </tbody>
@@ -591,7 +591,7 @@ export function JournalTab({ tabs }: { tabs: TabsWith<'journal'> }) {
             {data.entries.length === 0 && <tr><td colSpan={7} className="resp-note">No entries in this period.</td></tr>}
             {data.entries.flatMap((entry, index) => entry.lines.map((line, lineIndex) => (
               <tr key={`${index}:${lineIndex}`} className={lineIndex === 0 ? 'acct-entry-start' : undefined}>
-                <td>{lineIndex === 0 ? entry.date : ''}</td>
+                <td>{lineIndex === 0 ? <FlowDate flow={entry.flow} date={entry.date} /> : ''}</td>
                 <td>{lineIndex === 0 ? <>{entry.description}<small className="acct-sub">{entry.status} · {entry.kind}{entry.adjustsDay ? ` for ${entry.adjustsDay}` : ''}</small></> : ''}</td>
                 <td>{line.account} {line.accountName}</td>
                 <td>{line.position || '—'}</td>

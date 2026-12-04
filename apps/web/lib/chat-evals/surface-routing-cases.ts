@@ -230,6 +230,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The book read at an As Of and an earlier Known: read_surface passes both, and the tabs are the books as known then.
+    name: 'accounting as known',
+    question: 'In Accounting, what was the closing balance of each account for Halyard Senior Credit Fund II at 30 November 2026, as known at the end of 30 November, before anything booked since?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A position's Activity and Journal: each line from a cash flow names that cash flow, its date and amount.
+    name: 'accounting cash flow behind a line',
+    question: 'In Accounting, which cash flows on the Bluewater Marine position are behind the payments it booked this month, and on what dates and for how much?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
     // A facility's Accrual terms: rate adjustments, the principal method and prepayments, and its discount policy.
     name: 'accounting facility principal method',
     question: 'In Accounting, what principal method and prepayment application does the Bluewater Marine loan facility use, is any default or step-up rate in force, and how is its discount amortized?',

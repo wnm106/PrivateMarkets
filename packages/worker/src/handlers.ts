@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
+import { runBook, runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
 import { jobScopeProblem, jobType } from '@tapestrai/graphql/src/lib/job-types';
 import { mapFileLoader } from './feed-loader';
 import { notifyDeliverHandler } from './notify';
@@ -233,6 +233,38 @@ export function accountingProcessHandler(supabase: SupabaseClient): JobHandler {
 }
 
 /**
+ * The books as known at an earlier instant, for one book and basis (accounting_request_known_run queues it
+ * when someone reads the Accounting page or asks the assistant with a past Known date). Works them out beside
+ * the live books and changes nothing live; then drops as-known runs more than seven days old.
+ */
+export function accountingAsKnownHandler(supabase: SupabaseClient): JobHandler {
+  return async (run) => {
+    if (!run.clientId) throw new JobError('The books as known at a time are for one client.');
+    const pick = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+    const bookId = pick(run.payload.bookId);
+    const basis = pick(run.payload.basis);
+    const knowledge = pick(run.payload.knowledge);
+    if (!bookId || !basis || !knowledge) throw new JobError('Give the book, the basis and the time the books are known at.');
+    const summary = await runBook(supabase, bookId, basis, { knowledge, jobRunId: run.id });
+    const { data: pruned, error } = await supabase.rpc('accounting_prune_known_runs', { p_days: 7 });
+    if (error) throw new Error(error.message);
+    return { ...summary, pruned };
+  };
+}
+
+/**
+ * Queues a run of each book whose records changed since the watch last looked (job_run_accounting_watch,
+ * supabase/migrations/20261213130000_accounting_watch.sql). Every minute, from a platform schedule.
+ */
+export function accountingWatchHandler(supabase: SupabaseClient): JobHandler {
+  return async () => {
+    const { data, error } = await supabase.rpc('job_run_accounting_watch');
+    if (error) throw new Error(error.message);
+    return data as Record<string, unknown>;
+  };
+}
+
+/**
  * Connectors refuse private and loopback addresses. FEED_ALLOW_PRIVATE_HOSTS=true
  * lifts that, for testing against a server on this machine. Never set it where
  * the worker can reach an internal network.
@@ -271,6 +303,8 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'dq.scan': dqScanHandler(supabase),
     'stale.scan': staleScanHandler(supabase),
     'accounting.process': accountingProcessHandler(supabase),
+    'accounting.as_known': accountingAsKnownHandler(supabase),
+    'accounting.watch': accountingWatchHandler(supabase),
     'calc.process': calcProcessHandler(supabase),
     'compliance.evaluate': complianceEvaluateHandler(supabase),
     'loader.run': loaderRunHandler(supabase),

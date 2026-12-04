@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from 'pg';
+import { accountingSeed } from './accounting-seed';
 
 const root = join(__dirname, '..', '..');
 
@@ -32,7 +33,7 @@ async function main() {
       rows[0]?.adjustments ? '' : readFileSync(join(root, 'supabase/migrations/20261210110000_accounting_adjustments_methods.sql'), 'utf8'),
       rows[0]?.position_ledger ? '' : readFileSync(join(root, 'supabase/migrations/20261211100000_accounting_position_ledger.sql'), 'utf8'),
       rows[0]?.bond_coupons ? '' : readFileSync(join(root, 'supabase/migrations/20261212100000_accounting_bond_coupons.sql'), 'utf8'),
-      readFileSync(join(root, 'supabase/seed/accounting_standard.sql'), 'utf8'),
+      (await accountingSeed(client)).sql,
     ].join('\n');
     const checks = readFileSync(join(__dirname, 'accounting-currency.sql'), 'utf8').replace('-- @setup', () => setup);
     try {

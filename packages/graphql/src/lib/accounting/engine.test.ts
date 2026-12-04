@@ -209,8 +209,22 @@ describe('splitAtLock', () => {
     expect(adjustments[0]).toMatchObject({ accountingDate: '2026-02-01', adjustsDate: '2026-01-20', kind: 'PRIOR_DAY' });
     expect(adjustments[0].lines.map((line) => [line.account, line.amount])).toEqual([['1000', 5], ['4000', -5]]);
 
-    const pnl = dailyPnl(linesOf(adjustments), STANDARD_ACCOUNTS, '2026-02-01', '2026-02-01');
-    expect(pnl.days[0]).toMatchObject({ today: 0, reported: 5, priorDayAdjustments: [{ adjusts: '2026-01-20', amount: 5 }] });
+    // It counts on the day it adjusts, As Of that day, with the day it was booked; not on the day it was booked.
+    const january = dailyPnl(linesOf(adjustments), STANDARD_ACCOUNTS, '2026-01-01', '2026-01-31');
+    expect(january.days[0]).toMatchObject({ date: '2026-01-20', today: 0, reported: 5, priorDayAdjustments: [{ bookedOn: '2026-02-01', amount: 5 }] });
+    expect(dailyPnl(linesOf(adjustments), STANDARD_ACCOUNTS, '2026-02-01', '2026-02-01').days).toEqual([]);
+  });
+
+  it('shows a backdated booking in the trial balance As Of the month end it belongs to, after the month was locked', () => {
+    const posted = linesOf(entries(25).filter((entry) => entry.accountingDate <= '2026-01-31')).map((line) => ({ ...line, role: '' }));
+    const { adjustments } = splitAtLock(entries(30), posted, '2026-01-31', 'B1', 'CASH');
+    const ledger = [...linesOf(entries(25).filter((entry) => entry.accountingDate <= '2026-01-31')), ...linesOf(adjustments)];
+    const before = linesOf(entries(25).filter((entry) => entry.accountingDate <= '2026-01-31'));
+    const cash = (lines: LedgerLine[], asOf: string) => trialBalance(lines, STANDARD_ACCOUNTS, asOf).rows.find((row) => row.account === '1000')?.balance || 0;
+    // Read As Of the January month end, the 5 booked on 1 February for 20 January is in.
+    expect(money(cash(ledger, '2026-01-31') - cash(before, '2026-01-31'))).toBe(5);
+    // Not As Of a day before the one it adjusts.
+    expect(cash(ledger, '2026-01-19')).toBe(cash(before, '2026-01-19'));
   });
 
   it('counts an adjustment already posted toward the day it adjusts', () => {

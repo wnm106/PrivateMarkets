@@ -332,6 +332,44 @@ export async function viewScopeFilter(context: Context, domainCode: string | nul
   return conditions ? { rows: populationRows(conditions), entityIds: null } : null;
 }
 
+/** public.entity_ids_matching takes at most 200 ids in one call. */
+const MATCH_ID_LIMIT = 200;
+
+/**
+ * Which of the given records of one entity type the caller's view scope keeps, or null when the
+ * scope does not narrow that type. Conditions are matched as of the dates given; a system scope
+ * keeps the records it names. For a list a page builds itself (the Accounting page's books and
+ * facilities), not for what is computed from them.
+ */
+export async function idsInViewScope(
+  context: Context,
+  domainCode: string,
+  ids: readonly string[],
+  dates: { asOfDate?: string | null; knowledgeDate?: string | null } = {},
+): Promise<Set<string> | null> {
+  const filter = await viewScopeFilter(context, domainCode);
+  if (!filter) return null;
+  if (filter.entityIds) {
+    const kept = new Set(filter.entityIds);
+    return new Set(ids.filter((id) => kept.has(id)));
+  }
+  const unique = [...new Set(ids)];
+  const chunks: string[][] = [];
+  for (let at = 0; at < unique.length; at += MATCH_ID_LIMIT) chunks.push(unique.slice(at, at + MATCH_ID_LIMIT));
+  const kept = new Set<string>();
+  await Promise.all(chunks.map(async (chunk) => {
+    const { data, error } = await context.supabase.rpc('entity_ids_matching', {
+      p_ids: chunk,
+      p_conditions: filter.rows,
+      ...(dates.asOfDate ? { p_as_of_date: dates.asOfDate.slice(0, 10) } : {}),
+      ...(dates.knowledgeDate ? { p_knowledge_date: dates.knowledgeDate } : {}),
+    });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+    for (const id of (Array.isArray(data) ? data : []) as string[]) kept.add(id);
+  }));
+  return kept;
+}
+
 /**
  * The record list of one entity type (entity_master's rows), narrowed by a view
  * scope filter, for the caller to filter, order and page as it does

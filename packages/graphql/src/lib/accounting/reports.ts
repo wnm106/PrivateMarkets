@@ -4,6 +4,7 @@
  * these. Pure.
  */
 
+import { belongsTo } from './days';
 import { cents, money } from './money';
 import type { Account, AccountType, EntryKind, Lot, LotRelief } from './types';
 
@@ -43,7 +44,7 @@ export interface TrialBalance {
 export function trialBalance(lines: readonly LedgerLine[], accounts: readonly Account[], asOf: string): TrialBalance {
   const byAccount = new Map<string, number>();
   for (const line of lines) {
-    if (line.accountingDate > asOf) continue;
+    if (belongsTo(line) > asOf) continue;
     byAccount.set(line.account, (byAccount.get(line.account) || 0) + cents(line.amount));
   }
   const info = new Map(accounts.map((account) => [account.code, account]));
@@ -83,11 +84,16 @@ export interface PnlDay {
   /** Today's P&L by cause: income is positive, a loss negative. */
   byCause: Record<string, number>;
   today: number;
-  priorDayAdjustments: Array<{ adjusts: string; amount: number }>;
+  /** Adjustments for this day booked later, on a day after it was locked, by the day each was booked. */
+  priorDayAdjustments: Array<{ bookedOn: string; amount: number }>;
   reported: number;
 }
 
-/** P&L is what moves income and expense accounts, read with income as positive. */
+/**
+ * P&L is what moves income and expense accounts, read with income as positive. Each line counts on
+ * the day it belongs to: a prior-day adjustment on the locked day it adjusts, shown apart from that
+ * day's own P&L with the day it was booked.
+ */
 export function dailyPnl(lines: readonly LedgerLine[], accounts: readonly Account[], from: string, to: string): { days: PnlDay[]; total: number } {
   const types = new Map(accounts.map((account) => [account.code, account.type]));
   const days = new Map<string, PnlDay>();
@@ -100,15 +106,16 @@ export function dailyPnl(lines: readonly LedgerLine[], accounts: readonly Accoun
     return day;
   };
   for (const line of lines) {
-    if (line.accountingDate < from || line.accountingDate > to) continue;
+    const own = belongsTo(line);
+    if (own < from || own > to) continue;
     const type = types.get(line.account);
     if (type !== 'INCOME' && type !== 'EXPENSE') continue;
     const pnl = -line.amount;
-    const day = dayOf(line.accountingDate);
+    const day = dayOf(own);
     if (line.adjustsDate) {
-      const held = day.priorDayAdjustments.find((item) => item.adjusts === line.adjustsDate);
+      const held = day.priorDayAdjustments.find((item) => item.bookedOn === line.accountingDate);
       if (held) held.amount = money(held.amount + pnl);
-      else day.priorDayAdjustments.push({ adjusts: line.adjustsDate, amount: money(pnl) });
+      else day.priorDayAdjustments.push({ bookedOn: line.accountingDate, amount: money(pnl) });
     } else {
       day.byCause[line.cause] = money((day.byCause[line.cause] || 0) + pnl);
       day.today = money(day.today + pnl);
@@ -116,7 +123,7 @@ export function dailyPnl(lines: readonly LedgerLine[], accounts: readonly Accoun
   }
   const out = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
   for (const day of out) {
-    day.priorDayAdjustments = day.priorDayAdjustments.filter((item) => cents(item.amount) !== 0).sort((a, b) => a.adjusts.localeCompare(b.adjusts));
+    day.priorDayAdjustments = day.priorDayAdjustments.filter((item) => cents(item.amount) !== 0).sort((a, b) => a.bookedOn.localeCompare(b.bookedOn));
     day.reported = money(day.today + day.priorDayAdjustments.reduce((acc, item) => acc + item.amount, 0));
   }
   return { days: out, total: money(out.reduce((acc, day) => acc + day.reported, 0)) };
@@ -227,7 +234,8 @@ export function trialBalanceTree(
   };
   for (const row of carried) figureOf(row.account).opening += cents(Number(row.amount));
   for (const line of lines) {
-    if (line.accountingDate < from || line.accountingDate > asOf) continue;
+    const own = belongsTo(line);
+    if (own < from || own > asOf) continue;
     const row = figureOf(line.account);
     const amount = cents(Number(line.amount));
     if (amount > 0) row.debit += amount; else row.credit -= amount;
@@ -298,7 +306,7 @@ export function accountLedger(
   const opening = money(carried.filter((row) => row.account === account).reduce((acc, row) => acc + Number(row.amount), 0));
   let running = opening;
   const rows = lines
-    .filter((line) => line.account === account && line.accountingDate >= from && line.accountingDate <= to)
+    .filter((line) => line.account === account && belongsTo(line) >= from && belongsTo(line) <= to)
     .map((line) => {
       const amount = Number(line.amount);
       running = money(running + amount);

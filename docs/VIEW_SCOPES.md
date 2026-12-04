@@ -71,6 +71,8 @@ A caller that needs every record of a type, whatever the person picked, passes `
 | Pickers in forms (the parent picker, record references) | Not narrowed: they pass `ignoreViewScope` | A link records what is true; hiding an out-of-scope parent would make it look missing or force a wrong one |
 | Sidebar counts (`domainRecordCounts.scopedCount`) | The count of a narrowed type is the scope's, so it agrees with the list it opens; the tooltip gives the full count | A count that disagrees with its list looks like a bug |
 
+The Accounting page builds its own lists, so it narrows them itself with `idsInViewScope` (`view-scope.ts`), at the page's As Of and Known: the Books tree by the FUND conditions and the Facilities list by the SECURITY conditions (or My Follows' records). A book's own positions, its figures and every total (trial balance, roll-forward, All books) are not narrowed. The books and facilities the scope leaves out still come back (`outside` on `accountingBooks`, `outsideScope: true` on a facility), so a link to one opens it; the tree does not list them.
+
 Surfaces need nothing of their own: a surface that loads its list through `entities`, `funds` or `deals` (the deal pipeline, performance, CLO) is narrowed by the API, and its published tabs are built from the same narrowed load.
 
 ## Not narrowed yet

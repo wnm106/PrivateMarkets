@@ -31,8 +31,8 @@ export function dayBefore(date: string): string {
   return day.toISOString().slice(0, 10);
 }
 
-/** The day a line counts for: the day it adjusts, or its own. */
-function belongsTo(line: { accountingDate: string; adjustsDate: string | null }): string {
+/** The day a line counts for: the day it adjusts, or its own. As Of and a period read lines by it. */
+export function belongsTo(line: { accountingDate: string; adjustsDate: string | null }): string {
   return line.adjustsDate || line.accountingDate;
 }
 

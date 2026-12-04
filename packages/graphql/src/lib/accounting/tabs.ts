@@ -5,6 +5,7 @@
  * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
  */
 
+import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
 import { dayBefore, nextDay } from './days';
 import { cents, money } from './money';
@@ -27,7 +28,7 @@ export const ACCOUNTING_TAB_INFO = {
     label: 'Today',
     purpose: "Where this book's ledger stands: the day it is locked through, the open days, what changed since the last run, what the engine flagged, and what to do next.",
     howToRead:
-      'Days up to Locked through are posted and never change. Later days are computed and replaced on every run. A change that reaches a locked day is booked in the first open day as a prior-day adjustment naming that day. A blocking flag leaves an event unposted and stops the next lock; a position in another currency with no exchange rate on file for a day it moved is left out of the run and blocks the lock until a rate is loaded. PIK capitalized by the engine is flagged too, but does not block: book the PIK cash flow and the next run uses it instead. Restated by appears when the last run moved the P&L of days the run before had already computed: the events recorded or changed since that run and dated before it (a backdated paydown, a correction, a rate adjustment), and each day it moved, before and after.',
+      'Days up to Locked through are posted and never change. Later days are computed and replaced on every run. A change that reaches a locked day is booked in the first open day as a prior-day adjustment naming that day. A blocking flag leaves an event unposted and stops the next lock; a position in another currency with no exchange rate on file for a day it moved is left out of the run and blocks the lock until a rate is loaded. PIK capitalized by the engine is flagged too, but does not block: book the PIK cash flow and the next run uses it instead. Restated by appears when the last run moved the P&L of days the run before had already computed: the events recorded or changed since that run and dated before it (a backdated paydown, a correction, a rate adjustment), and each day it moved, before and after. As Of ends the period and every balance counts each entry on the day it belongs to, a prior-day adjustment on the day it adjusts. Known picks the version: now reads the live books; an earlier time reads the books worked out from what was on record then (asKnownAt), so a booking recorded after that time is not in them. The chart, posting rules and client-wide policies are those in force now either way.',
   },
   positions: {
     label: 'Positions',
@@ -51,7 +52,7 @@ export const ACCOUNTING_TAB_INFO = {
     label: 'Daily P&L',
     purpose: "Each day's P&L in the period by cause (interest, fees, dividends, realized gain), with prior-day adjustments shown apart from the day's own P&L.",
     howToRead:
-      "Income and gains are positive, losses negative. Reported is the day's own P&L plus adjustments booked that day for earlier, locked days. On the Cash basis income is cash received, and a gain is proceeds over the cost of the lots relieved.",
+      "Income and gains are positive, losses negative. Every figure counts on the day it belongs to: an adjustment booked after a day was locked counts on the day it adjusts, under Prior-day adjustments with the day it was booked, so a backdated booking shows As Of its own day once it is known. Reported is the day's own P&L plus those adjustments. On the Cash basis income is cash received, and a gain is proceeds over the cost of the lots relieved.",
   },
   trialBalance: {
     label: 'Trial balance',
@@ -127,6 +128,8 @@ export interface AccountingBookView {
   borrowings?: BorrowingsRead | null;
   /** What the latest run restated against the run before (accounting_restated); null before it is read. */
   restated?: RestatedRead | null;
+  /** Read with a past Known: the as-known run read, worked out from what was on record at knowledgeAt. */
+  asKnown?: { runId: string; knowledgeAt: string; finishedAt: string } | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -161,7 +164,7 @@ export interface TransactionsData {
     /** For an entry with lines in a foreign currency: each role's amount in the currency it arose in. */
     byRoleLocal?: Record<string, { currency: string | null; amount: number }> | null;
     currencies?: string[] | null;
-    event: { typeCode: string; effectiveDate: string; settleDate: string | null; amount: number; face: number | null; currency: string; sourceKind: string; sourceLabel: string | null } | null;
+    event: { typeCode: string; effectiveDate: string; settleDate: string | null; amount: number; face: number | null; currency: string; sourceKind: string; sourceId?: string | null; sourceLabel: string | null } | null;
   }>;
   accruals: Array<{ positionId: string | null; month: string; from: string; to: string; days: number; cause: string; role: string; amount: number; status: string }>;
   reliefs: ReliefRecord[];
@@ -286,6 +289,7 @@ export function accountingFigures(view: AccountingBookView) {
 }
 
 function nextStep(view: AccountingBookView, figures: ReturnType<typeof accountingFigures>): string {
+  if (view.asKnown) return `These are the books as known at ${view.asKnown.knowledgeAt}, worked out from what was on record then. Set Known to now to run, lock or change them.`;
   if (!figures.book || figures.book.mode === 'REPORTING_ONLY') return 'This book is reported on only. Set its coverage to Shadow or Book of record to keep its ledger.';
   if (!view.lastRun) return 'Run the books: nothing has been computed yet.';
   if (view.eventsSinceRun > 0) return `${view.eventsSinceRun} event${view.eventsSinceRun === 1 ? '' : 's'} changed since the last run. Run the books before locking.`;
@@ -486,6 +490,7 @@ export function transactionsData(view: Pick<AccountingBookView, 'transactions' |
       status: entry.status === 'POSTED' ? 'Posted' : 'Computed',
       adjustsDay: entry.adjustsDate,
       source: entry.event?.sourceLabel || entry.event?.sourceKind || null,
+      flow: entry.event ? flowSource(entry.event.sourceKind, entry.event.sourceId, entry.event.sourceLabel, entry.event.effectiveDate, entry.event.amount, entry.event.face) : null,
     };
   });
 
@@ -542,6 +547,8 @@ export interface LedgerSlice {
   named: (id: string | null) => string | null;
   /** What the journal calls a daily accrual entry: all positions in a book, the position's own lines in a slice. */
   accrualKind?: string;
+  /** The cash flow each event came from, by event id, for the entries that came from one. */
+  flows?: ReadonlyMap<string, FlowSource>;
 }
 
 type SliceEntry = { entryId: string; date: string; adjusts: string | null; kind: string; status: string; event: string | null; description: string; lines: LedgerLine[] };
@@ -576,7 +583,7 @@ export function pnlTabData(slice: LedgerSlice, figures: SliceFigures) {
       date: day.date,
       ownPnl: day.today,
       byCause: Object.fromEntries(Object.entries(day.byCause).map(([cause, value]) => [PNL_CAUSES[cause] || cause, value])),
-      priorDayAdjustments: day.priorDayAdjustments.map((item) => ({ forDay: item.adjusts, amount: item.amount })),
+      priorDayAdjustments: day.priorDayAdjustments.map((item) => ({ bookedOn: item.bookedOn, amount: item.amount })),
       reported: day.reported,
     })),
   };
@@ -632,6 +639,7 @@ export function journalTabData(slice: LedgerSlice, figures: SliceFigures) {
       adjustsDay: entry.adjusts,
       description: entry.description,
       event: entry.event,
+      flow: (entry.event && slice.flows?.get(entry.event)) || null,
       lines: entry.lines.map((line) => ({ account: line.account, accountName: figures.accountName.get(line.account) || line.account, position: slice.named(line.positionId), cause: line.cause, amount: line.amount })),
     })),
     entriesLeftOut: Math.max(0, entries.length - JOURNAL_CAP),
@@ -690,12 +698,24 @@ export function lotsTabData(input: {
 export interface AccountingTabOptions {
   /** The account whose ledger the Trial balance tab shows. */
   account?: string | null;
+  /** With no view: the Known instant the books are being worked out as of (an as-known run is queued). */
+  pending?: string | null;
+  /** With no view: the Known instant there is nothing to show for, and why (no books kept then, or the work failed). */
+  unavailable?: { at: string; reason: string } | null;
 }
 
 /** Every tab's published entry for one book, or every tab with data null while it loads. */
 export function accountingTabs(view: AccountingBookView | null, options: AccountingTabOptions = {}) {
   if (!view) {
-    return Object.fromEntries(ACCOUNTING_TAB_KEYS.map((key) => [key, { ...ACCOUNTING_TAB_INFO[key], data: null }])) as Record<AccountingTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+    const tabs = Object.fromEntries(ACCOUNTING_TAB_KEYS.map((key) => [key, { ...ACCOUNTING_TAB_INFO[key], data: null }])) as Record<AccountingTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+    // Books as known at an earlier time are being worked out: Today says so, and when to ask again.
+    if (options.pending) {
+      (tabs.today as { data: unknown }).data = { asKnownAt: options.pending, status: `The books as known at ${options.pending} are being worked out from what was on record then. Ask again in a few seconds.` };
+    }
+    if (options.unavailable) {
+      (tabs.today as { data: unknown }).data = { asKnownAt: options.unavailable.at, status: `No books as known at ${options.unavailable.at}: ${options.unavailable.reason}` };
+    }
+    return tabs;
   }
   const figures = accountingFigures(view);
   const named = (id: string | null) => positionName(view, id);
@@ -728,9 +748,16 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
     notTakenByReason: countBy(view.lastRun?.skipped || [], (item) => item.reason),
     restatedBy: restatedBy(view),
     nextStep: nextStep(view, figures),
+    // Read with a past Known: the books as worked out from what was on record then, not the live books.
+    asKnownAt: view.asKnown?.knowledgeAt || null,
   };
 
-  const slice: LedgerSlice = { from: view.from, to: view.to, accounts: view.setup.accounts, broughtForward: view.broughtForward, lines: view.lines, named };
+  const flows = new Map<string, FlowSource>();
+  for (const entry of view.transactions?.entries || []) {
+    const flow = entry.eventId && entry.event ? flowSource(entry.event.sourceKind, entry.event.sourceId, entry.event.sourceLabel, entry.event.effectiveDate, entry.event.amount, entry.event.face) : null;
+    if (flow && entry.eventId) flows.set(entry.eventId, flow);
+  }
+  const slice: LedgerSlice = { from: view.from, to: view.to, accounts: view.setup.accounts, broughtForward: view.broughtForward, lines: view.lines, named, flows };
   const pnl = pnlTabData(slice, figures);
   const trialBalanceData = trialBalanceTabData(slice, figures, options.account);
   const journal = journalTabData(slice, figures);
@@ -768,7 +795,7 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
 export const ACCOUNTING_BOOKS_TAB = {
   label: 'Books',
   purpose: 'Every book the client has set up in Accounting: the basis, whether it is accounted for or reported only, the day it is locked through, and the last run.',
-  howToRead: 'Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine.',
+  howToRead: 'Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
 } as const;
 
 export interface AccountingBookSummary {
@@ -785,7 +812,7 @@ export interface AccountingBookSummary {
   canManage: boolean;
 }
 
-export function accountingBooksTab(books: AccountingBookSummary[] | null) {
+export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0) {
   return {
     ...ACCOUNTING_BOOKS_TAB,
     data: books
@@ -802,6 +829,7 @@ export function accountingBooksTab(books: AccountingBookSummary[] | null) {
           })),
           accounted: books.filter((book) => book.mode !== 'REPORTING_ONLY').length,
           reportedOnly: books.filter((book) => book.mode === 'REPORTING_ONLY').length,
+          outsideScope,
         }
       : null,
   };

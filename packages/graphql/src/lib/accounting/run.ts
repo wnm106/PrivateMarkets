@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MarketData } from '../cashflow-engine';
 import { positionAccrualTerms, type PositionAccrualTerms } from './accruals';
+import { withElections } from './elections';
 import { borrowingTerms, type BorrowingSegment, type BorrowingSweep, type BorrowingTerms } from './borrowings';
 import { borrowingOpenings, eventsFromCashFlows, facilityEvents, markEvents, openingEvents, openingExtras, type SkippedFlow } from './cash-events';
 import { positionCommitment, type PositionCommitment } from './commitments';
@@ -69,7 +70,11 @@ export interface RecordedEvent {
   sourceLabel: string | null;
 }
 
-/** Source kinds the run gives whole: an event of these kinds the run no longer gives is cancelled. */
+/**
+ * Source kinds the run gives whole: an event of these kinds the run no longer gives is cancelled. They
+ * are worked out from what is on file, so a run as known at an earlier instant works them out again
+ * from the values as known then rather than reading them back.
+ */
 export const COMPLETE_SOURCE_KINDS = ['POSITION_CASHFLOW', 'OPENING_BALANCE', 'POSITION_MARK', 'FACILITY_DRAW', 'BORROWING_OPENING'];
 
 /** The book's own coverage on a basis, and the positions taken out of it. */
@@ -220,13 +225,89 @@ async function rpc<T>(supabase: SupabaseClient, name: string, args: Record<strin
   return data as T;
 }
 
-/** Run one book on one basis. Uses the service-role client: the functions it calls are the worker's. */
+/** An event worked out from what is on file, in the shape accounting_run_inputs reads events back in. */
+export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEvent {
+  return {
+    id: event.key,
+    typeCode: event.typeCode,
+    bookId,
+    positionId: event.positionId,
+    effectiveDate: event.effectiveDate,
+    settleDate: event.settleDate || event.effectiveDate,
+    amount: event.amount,
+    face: event.face,
+    currency: event.currency || 'USD',
+    settleGiven: Boolean(event.detail.settleGiven),
+    accruedInterest: typeof event.detail.accruedInterest === 'number' ? event.detail.accruedInterest : null,
+    source: { kind: event.sourceKind, id: event.sourceId, label: event.sourceLabel },
+  };
+}
+
+/** The engine over a book's facts and what the database gave back, through the run day. */
+function computeFromFacts(inputs: RunInputs, facts: BookFacts, through: string): ComputedRun {
+  const terms = facts.terms.map(positionAccrualTerms);
+  const dayCountOf = new Map(terms.map((item) => [item.positionId, item.dayCount]));
+  return computeRun(inputs, {
+    through,
+    terms,
+    market: { curves: facts.curves, flat: null },
+    commitments: facts.commitments.map((item) => positionCommitment({ ...item, dayCount: dayCountOf.get(item.positionId) })),
+    bookCurrency: facts.bookCurrency,
+    currencies: facts.currencies,
+    fxQuotes: facts.fxQuotes,
+    borrowings: facts.facilities.map(borrowingTerms),
+    pledged: facts.pledged,
+  });
+}
+
+/**
+ * The run's inputs with the elections of the book, its positions and their securities in front of the
+ * client's policies, as known at the run's knowledge (elections.ts).
+ */
+async function withRecordElections(supabase: SupabaseClient, inputs: RunInputs, facts: BookFacts, through: string, knowledge: string): Promise<RunInputs> {
+  const securities = [...new Set(facts.terms.map((item) => item.security?.id).filter((id): id is string => Boolean(id)))];
+  const policies = await withElections(supabase, inputs.setup.policies, {
+    books: [inputs.bookId], positions: facts.positions.map((position) => position.id), securities,
+  }, [inputs.basis], through, knowledge);
+  return { ...inputs, setup: { ...inputs.setup, policies } };
+}
+
+/** What accounting_write_run and accounting_write_known_run take. */
+function runPayload(run: ComputedRun, notTaken: unknown[]) {
+  return {
+    eventCount: run.eventCount,
+    entries: run.entries,
+    lots: run.lots,
+    reliefs: run.reliefs,
+    faceMoves: run.faceMoves,
+    segments: run.segments,
+    amortization: run.amortization,
+    commitments: run.commitments,
+    borrowings: run.borrowings,
+    sweeps: run.sweeps,
+    // Kept on the run, the latest 2,000 payments across the book.
+    trueUps: [...run.trueUps].sort((a, b) => b.payDate.localeCompare(a.payDate)).slice(0, 2000),
+    flags: run.flags,
+    skipped: notTaken.slice(0, 500),
+  };
+}
+
+/**
+ * Run one book on one basis. Uses the service-role client: the functions it calls are the worker's.
+ *
+ * With no knowledge it runs the live books: records the events worked out from what is on file now,
+ * and replaces the open days. With a knowledge instant it works out the books as known then, beside
+ * the live books (accounting_write_known_run): the values, links and FX as known then, the coverage set
+ * by then, the days locked by then, the entries posted by then and the manual events recorded by then,
+ * through the earlier of today and that day. It records nothing and changes nothing live.
+ */
 export async function runBook(
   supabase: SupabaseClient,
   bookId: string,
   basis: string,
-  options: { today?: string; jobRunId?: string | null } = {},
+  options: { today?: string; jobRunId?: string | null; knowledge?: string | null } = {},
 ): Promise<RunSummary> {
+  if (options.knowledge) return runKnownBook(supabase, bookId, basis, options.knowledge, options);
   const today = options.today || new Date().toISOString().slice(0, 10);
   const first = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
   const { book } = coverageOn(first.coverage, basis);
@@ -238,44 +319,51 @@ export async function runBook(
     p_book_id: bookId, p_events: events, p_complete_kinds: COMPLETE_SOURCE_KINDS,
   });
 
-  const inputs = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
-  const terms = facts.terms.map(positionAccrualTerms);
-  const dayCountOf = new Map(terms.map((item) => [item.positionId, item.dayCount]));
-  const run = computeRun(inputs, {
-    through: today,
-    terms,
-    market: { curves: facts.curves, flat: null },
-    commitments: facts.commitments.map((item) => positionCommitment({ ...item, dayCount: dayCountOf.get(item.positionId) })),
-    bookCurrency: facts.bookCurrency,
-    currencies: facts.currencies,
-    fxQuotes: facts.fxQuotes,
-    borrowings: facts.facilities.map(borrowingTerms),
-    pledged: facts.pledged,
-  });
-  const notTaken = [...facts.notTaken, ...skipped];
+  const inputs = await withRecordElections(supabase,
+    await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis }), facts, today, new Date().toISOString());
+  const run = computeFromFacts(inputs, facts, today);
   const runId = await rpc<string>(supabase, 'accounting_write_run', {
     p_book_id: bookId,
     p_basis_code: basis,
     p_locked_through: inputs.lockedThrough,
     p_job_run_id: options.jobRunId ?? null,
-    p_run: {
-      eventCount: run.eventCount,
-      entries: run.entries,
-      lots: run.lots,
-      reliefs: run.reliefs,
-      faceMoves: run.faceMoves,
-      segments: run.segments,
-      amortization: run.amortization,
-      commitments: run.commitments,
-      borrowings: run.borrowings,
-      sweeps: run.sweeps,
-      // Kept on the run, the latest 2,000 payments across the book.
-      trueUps: [...run.trueUps].sort((a, b) => b.payDate.localeCompare(a.payDate)).slice(0, 2000),
-      flags: run.flags,
-      skipped: notTaken.slice(0, 500),
-    },
+    p_run: runPayload(run, [...facts.notTaken, ...skipped]),
   });
   return { bookId, basis, runId, recorded, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length };
+}
+
+/** The books as known at an instant: see runBook. */
+async function runKnownBook(
+  supabase: SupabaseClient,
+  bookId: string,
+  basis: string,
+  knowledge: string,
+  options: { today?: string; jobRunId?: string | null },
+): Promise<RunSummary> {
+  const instant = new Date(knowledge);
+  if (Number.isNaN(instant.getTime()) || instant.getTime() >= Date.now()) throw new Error('The books as known now are the live books; give an earlier time.');
+  const known = instant.toISOString();
+  const today = options.today || new Date().toISOString().slice(0, 10);
+  const through = known.slice(0, 10) < today ? known.slice(0, 10) : today;
+  const inputs = await rpc<RunInputs>(supabase, 'accounting_run_inputs', {
+    p_book_id: bookId, p_basis_code: basis, p_knowledge: known, p_derived_kinds: COMPLETE_SOURCE_KINDS,
+  });
+  const { book } = coverageOn(inputs.coverage, basis);
+  if (!book || book.mode === 'REPORTING_ONLY') return { bookId, basis, runId: null, skipped: 'The engine did not keep this book on this basis at that time.' };
+
+  const facts = await loadBookFacts(supabase, bookId, book.startsOn, through, known);
+  const { events, skipped } = eventsToRecord(facts, inputs.setup.eventTypes);
+  const elected = await withRecordElections(supabase, inputs, facts, through, known);
+  const run = computeFromFacts({ ...elected, events: [...elected.events, ...events.map((event) => asInputEvent(event, bookId))] }, facts, through);
+  const runId = await rpc<string>(supabase, 'accounting_write_known_run', {
+    p_book_id: bookId,
+    p_basis_code: basis,
+    p_knowledge: known,
+    p_locked_through: inputs.lockedThrough,
+    p_job_run_id: options.jobRunId ?? null,
+    p_run: runPayload(run, [...facts.notTaken, ...skipped]),
+  });
+  return { bookId, basis, runId, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length };
 }
 
 /** Every book and basis the engine keeps for a client, or one book's bases. */

@@ -1251,7 +1251,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read the trial balance and an account\'s ledger',
         steps: [
-          'Choose the book in the tree, then the Basis and the From and To days above the tabs.',
+          'Choose the book in the tree, then the Basis and the From day above the tabs. The period runs through the As Of date in the top bar, shown beside Through.',
           'Choose the Trial balance tab. Every account is listed under its heading with Opening, Debits, Credits and Closing; headings add up the accounts under them, and the totals show whether the ledger balances.',
           'Choose an account to open its ledger below: the balance brought forward, every line posted in the period and the running balance. Choose Close the ledger, or the account again, to close it.',
           'Daily P&L shows each day by cause, with prior-day adjustments apart from the day\'s own P&L. Journal lists every entry with its lines.',
@@ -1263,6 +1263,23 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree and choose the Roll-forward tab: each position from opening to closing fair value through purchases and PIK, proceeds, realized gain, amortized and change in unrealized, with its income. The book\'s roll adds them up, and Check is zero when the roll holds.',
           'Choose the Transactions tab for every trade, paydown, payment, PIK, mark and manual journal in the period with its cash, cost, amortization and gain. Choose a Type to list one kind.',
           'Accrual and amortization by month adds up each position\'s daily interest, PIK and discount accreted. Lots relieved lists each lot a sale or paydown took from.',
+        ],
+      },
+      {
+        title: 'See the books as known at an earlier date',
+        steps: [
+          'Set As Of in the top bar to the day to read the books at. An entry counts on the day it belongs to, so a backdated booking shows on its own day once it is recorded, even when that day is locked.',
+          'Set Known in the top bar to an earlier time to see the books as they stood then. The page works the books out from what was on record at that time and says so above the tabs; a booking recorded later is not in them.',
+          'Clear Known, or set it to now, to run, lock or change the books. The books as known at an earlier time use the chart, posting rules and policies for every book as they are today.',
+          'Books run through, above the tabs, says the last day the books were run when As Of is later.',
+        ],
+      },
+      {
+        title: 'Find accounting figures on a position',
+        steps: [
+          'Open the record of the position. The Accounting section lists, for each basis, the cost, amortized cost, unamortized discount, accrued interest, realized and unrealized gain, funded par and mode, from source Accounting engine.',
+          'Each figure is kept for every day it held and is rewritten from the day a booking moves it, so As Of and Known read it as the books stood. A paydown or draw reaches the figures within a minute or two of being recorded.',
+          'An election for one fund, position or security (lot relief, paydown relief, amortization, amortization recast or trade recognition) is a dated attribute in the same section. Set it on Setup, Policies, with Applies to one book, or on the facility.',
         ],
       },
       {
@@ -1286,7 +1303,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See every position and its share of the P&L',
         steps: [
           'Choose the book in the tree and choose the Positions tab.',
-          'Each row is a position: par, amortized cost, interest receivable and fair value at the To day, its P&L by cause and its share of the book\'s P&L. Ties says whether its roll-forward ties.',
+          'Each row is a position: par, amortized cost, interest receivable and fair value at the As Of date, its P&L by cause and its share of the book\'s P&L. Ties says whether its roll-forward ties.',
           'Positions tie to the books compares the positions added up with the trial balance, account by account.',
           'Choose a position, in the table or under the book in the tree, to open it.',
         ],

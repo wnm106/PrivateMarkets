@@ -4672,16 +4672,16 @@ type Query {
   supportRequest(id: ID!): SupportRequest
   """How many open support requests have a message the caller has not read."""
   supportUnreadCount: Int!
-  """Books set up in Accounting that the caller can see: basis, coverage, locked through and the last run. See docs/INVESTMENT_ACCOUNTING.md."""
-  accountingBooks: JSON!
-  """One book's ledger on one basis for a period (default: the month to date): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows."""
-  accountingBook(bookId: ID!, basis: String!, from: Date, to: Date): JSON
+  """Books set up in Accounting that the caller can see, narrowed by their view scope (matched as of asOfDate and knowledgeDate): basis, coverage, locked through and the last run, and how many books the scope leaves out. See docs/INVESTMENT_ACCOUNTING.md."""
+  accountingBooks(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
+  accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
-  accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date): JSON
-  """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis."""
-  accountingFacilities(asOf: Date): JSON!
+  accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis, narrowed by the caller's view scope."""
+  accountingFacilities(asOf: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One facility across the books that hold it, for a period (default: the month to date): total accrual by holder and contract, its interest contracts, and assets and liabilities tied out against what is on file."""
-  accountingFacility(securityId: ID!, basis: String, from: Date, to: Date): JSON
+  accountingFacility(securityId: ID!, basis: String, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
   accountingSetup: JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""

@@ -118,9 +118,16 @@ BEGIN
     PERFORM public.accounting_set_policy('GAAP', 'LOT_RELIEF', 'lowest_tax');
     PERFORM public.accounting_set_policy('GAAP', 'LOT_RELIEF', 'LIFO', v_book, NULL, DATE '2026-02-01');
     v_json := public.accounting_setup();
-    IF v_json -> 'setup' -> 'policies' -> 0 ->> 'value' <> 'LIFO' OR (v_json -> 'setup' -> 'policies' -> 0 ->> 'bookId')::UUID <> v_book
-       OR NOT ((v_json -> 'setup' -> 'policies') @> '[{"key": "LOT_RELIEF", "value": "LOWEST_TAX", "validFrom": "1900-01-01"}]'::JSONB)
-       OR v_json -> 'names' ->> v_book::TEXT <> 'Ledger test fund' THEN RAISE EXCEPTION 'policies: %', v_json -> 'setup' -> 'policies'; END IF;
+    -- The client's own policy is a row; the book's is an election on the book (20261213140000).
+    IF NOT ((v_json -> 'setup' -> 'policies') @> '[{"key": "LOT_RELIEF", "value": "LOWEST_TAX", "validFrom": "1900-01-01"}]'::JSONB)
+       OR (v_json -> 'setup' -> 'policies') @> '[{"value": "LIFO"}]'::JSONB THEN RAISE EXCEPTION 'policies: %', v_json -> 'setup' -> 'policies'; END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM golden_master.entity_attribute_values eav
+        JOIN metadata_register.attribute_register a ON a.id = eav.attribute_id AND a.attribute_code = 'ACCT_GAAP_LOT_RELIEF'
+        WHERE eav.entity_id = v_book AND eav.system_to = golden_master.open_system_to()
+          AND eav.golden_value = 'LIFO' AND eav.valid_from = DATE '2026-02-01') THEN
+        RAISE EXCEPTION 'the book''s election was not written on the book';
+    END IF;
     v_failed := FALSE;
     BEGIN PERFORM public.accounting_set_policy('GAAP', 'LOT_RELIEF', 'COIN_TOSS');
     EXCEPTION WHEN invalid_parameter_value THEN v_failed := TRUE; END;

@@ -65,6 +65,23 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: { bookId: '', basis: '' },
   },
   {
+    code: 'accounting.watch',
+    label: 'Accounting watch',
+    description:
+      'Looks for values written since it last looked on the records that feed a book the engine keeps (positions, their cash flows and securities, credit facilities and their draws), and queues one Run the books for each book they feed, so a paydown or a draw reaches the books and the position figures within a minute or two. Runs every minute for every client, from a platform schedule the accounting seed creates.',
+    scope: 'PLATFORM',
+    payloadExample: {},
+  },
+  {
+    code: 'accounting.as_known',
+    label: 'Work out the books as known at a time',
+    description:
+      'Works out one book on one basis from what was on record at an earlier time (values, links, coverage, locks, posted entries and manual events as known then), beside the live books, and changes nothing live. Queued when the Accounting page or the assistant reads the books with a past Known date; runs more than seven days old are dropped.',
+    scope: 'CLIENT',
+    payloadExample: { bookId: '', basis: 'GAAP', knowledge: '2026-11-30T23:59:00Z' },
+    schedulable: false,
+  },
+  {
     code: 'loader.run',
     label: 'Run a data loader',
     description: 'Data loaders were replaced by feeds, so this job fails with that message. Use a feed instead.',

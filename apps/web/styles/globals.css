@@ -15487,6 +15487,8 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-crumb { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .acct-branch { font-weight: 700; color: var(--ink-2); padding: 4px 0 4px 8px; }
 .acct-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 4px 0 12px; }
+.acct-through { display: inline-flex; align-items: center; min-height: 34px; font-size: 13px; }
+.acct-known { border-left: 3px solid var(--accent); background: var(--surface-2, #f4f6fa); padding: 8px 12px; }
 .acct-tab { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
 .acct-section { border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
 .acct-section > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 700; }

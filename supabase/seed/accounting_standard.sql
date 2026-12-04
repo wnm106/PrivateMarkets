@@ -8,8 +8,9 @@
 --
 -- Needs migrations 20261204100000_accounting_core, 20261205100000_accounting_accruals,
 -- 20261206100000_accounting_ledger, 20261207100000_accounting_commitments,
--- 20261208100000_accounting_currency_fees, 20261209100000_accounting_borrowings and
--- 20261212100000_accounting_bond_coupons.
+-- 20261208100000_accounting_currency_fees, 20261209100000_accounting_borrowings,
+-- 20261212100000_accounting_bond_coupons, 20261213120000_accounting_position_figures,
+-- 20261213130000_accounting_watch and 20261213140000_accounting_elections.
 -- Safe to run again.
 
 INSERT INTO accounting.bases (client_id, code, label, kind, engine_ready) VALUES
@@ -263,3 +264,60 @@ ON CONFLICT (list_id, value_code) DO UPDATE
 SET value_label = EXCLUDED.value_label,
     display_order = EXCLUDED.display_order,
     synonyms = EXCLUDED.synonyms;
+
+-- Figures on each position (20261213120000): the source they are written as, what each adds up,
+-- and an attribute per basis and measure (ACCT_<BASIS>_<MEASURE>). Roles are debit positive.
+INSERT INTO entity_instances.source_registry (source_code, source_name, source_type, feed_frequency, precedence_rank, is_active, is_protected, metadata)
+VALUES ('ACCOUNTING', 'Accounting engine', 'CALCULATED', 'ON_DEMAND', 100, TRUE, TRUE, '{"color":"#475569"}'::jsonb)
+ON CONFLICT (source_code) DO UPDATE SET source_name = EXCLUDED.source_name;
+
+INSERT INTO accounting.measures (code, label, description, kind, roles, role_sign, adds_face, display_order) VALUES
+    ('COST', 'Cost', 'Cost of the lots held: paid on purchases and capitalized, less cost relieved on sales and paydowns.',
+     'BALANCE', '{INVESTMENT_COST}', 1, FALSE, 1),
+    ('AMORTIZED_COST', 'Amortized Cost', 'Cost plus the discount or premium amortized to date.',
+     'BALANCE', '{INVESTMENT_COST,INVESTMENT_AMORTIZATION}', 1, FALSE, 2),
+    ('UNAMORTIZED_DISCOUNT', 'Unamortized Discount', 'Funded par less amortized cost: the discount (or, negative, the premium) still to amortize.',
+     'BALANCE', '{INVESTMENT_COST,INVESTMENT_AMORTIZATION}', -1, TRUE, 3),
+    ('ACCRUED_INTEREST', 'Accrued Interest', 'Interest earned and not yet received.',
+     'BALANCE', '{INTEREST_RECEIVABLE}', 1, FALSE, 4),
+    ('REALIZED_GAIN', 'Realized Gain', 'Gains less losses realized on sales and paydowns to date.',
+     'BALANCE', '{REALIZED_GAIN}', -1, FALSE, 5),
+    ('UNREALIZED_GAIN', 'Unrealized Gain', 'Fair value over amortized cost, from the marks.',
+     'BALANCE', '{UNREALIZED_APPRECIATION}', 1, FALSE, 6),
+    ('FUNDED_PAR', 'Funded Par', 'Face held: bought, drawn and capitalized, less sold and paid down.',
+     'BALANCE', '{}', 1, TRUE, 7),
+    ('MODE', 'Accounting Mode', 'How the engine keeps the position: reporting only, shadow, or book of record.',
+     'MODE', '{}', 1, FALSE, 8)
+ON CONFLICT (code) DO UPDATE
+SET label = EXCLUDED.label, description = EXCLUDED.description, kind = EXCLUDED.kind, roles = EXCLUDED.roles,
+    role_sign = EXCLUDED.role_sign, adds_face = EXCLUDED.adds_face, display_order = EXCLUDED.display_order;
+
+SELECT accounting.register_basis_attributes(code) FROM (SELECT DISTINCT code FROM accounting.bases) b;
+
+-- The watch (20261213130000): the links from each kind of record that feeds a book to the book, as the
+-- engine reads them (packages/graphql/src/lib/accounting/store.ts), and its schedule, every minute.
+INSERT INTO accounting.watch_paths (domain_code, path, note) VALUES
+    ('POSITION', '[{"relationship_code": "POSITION_FUND", "direction": "UP"}]', 'A position, to its fund.'),
+    ('CASH_FLOW', '[{"relationship_code": "POSITION_CASHFLOW", "direction": "UP"}, {"relationship_code": "POSITION_FUND", "direction": "UP"}]',
+     'A cash flow, to its position, to its fund.'),
+    ('SECURITY', '[{"relationship_code": "POSITION_SECURITY", "direction": "UP"}, {"relationship_code": "POSITION_FUND", "direction": "UP"}]',
+     'A security (its terms and prices), to each position in it, to their funds.'),
+    ('CREDIT_FACILITY', '[{"relationship_code": "FACILITY_FUND", "direction": "UP"}]', 'A credit facility, to the fund that borrows on it.'),
+    ('FACILITY_DRAW', '[{"relationship_code": "FACDRAW_FACILITY", "direction": "UP"}, {"relationship_code": "FACILITY_FUND", "direction": "UP"}]',
+     'A draw or repayment, to its facility, to the fund.')
+ON CONFLICT (domain_code) DO UPDATE SET path = EXCLUDED.path, note = EXCLUDED.note;
+
+INSERT INTO ops.job_schedules (client_id, schedule_code, schedule_name, job_type, payload, cron_expression, timezone, is_active, max_attempts, next_run_at, created_by)
+SELECT NULL, 'ACCOUNTING_WATCH', 'Accounting watch', 'accounting.watch', '{}'::JSONB, '* * * * *', 'UTC', TRUE, 1, NOW(), NULL
+WHERE NOT EXISTS (SELECT 1 FROM ops.job_schedules WHERE client_id IS NULL AND schedule_code = 'ACCOUNTING_WATCH');
+
+-- Elections on a book, facility or position (20261213140000), an attribute per basis and election.
+INSERT INTO accounting.policy_keys (code, label, description, display_order) VALUES
+    ('TRADE_RECOGNITION', 'Trade Recognition', 'Whether a trade is booked on its trade date or its settle date.', 1),
+    ('LOT_RELIEF', 'Lot Relief', 'Which lots a sale relieves first (FIFO, LIFO, highest cost and so on).', 2),
+    ('PAYDOWN_RELIEF', 'Paydown Relief', 'Which lots a paydown relieves (pro rata, FIFO and so on).', 3),
+    ('AMORTIZATION_METHOD', 'Amortization Method', 'How a discount or premium is amortized: effective interest, straight line, or not at all.', 4),
+    ('AMORTIZATION_RECAST', 'Amortization Recast', 'Whether a change to the cash flows recasts the yield from now on (prospective) or from the start (retrospective).', 5)
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description, display_order = EXCLUDED.display_order;
+
+SELECT accounting.register_basis_elections(code) FROM (SELECT DISTINCT code FROM accounting.bases) b;

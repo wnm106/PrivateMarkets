@@ -168,17 +168,16 @@ BEGIN
     -- A policy for the facility, retrospective catch-up among the choices.
     PERFORM public.accounting_set_policy('GAAP', 'AMORTIZATION_RECAST', 'retrospective', NULL, NULL, NULL, NULL, v_sec);
     PERFORM public.accounting_set_policy('GAAP', 'AMORTIZATION_METHOD', 'STRAIGHT_LINE', NULL, NULL, DATE '2026-02-01', NULL, v_sec);
-    IF (SELECT string_agg(policy_key || '=' || value, ',' ORDER BY policy_key) FROM accounting.policies WHERE security_id = v_sec AND client_id = v_a)
-       IS DISTINCT FROM 'AMORTIZATION_METHOD=STRAIGHT_LINE,AMORTIZATION_RECAST=RETROSPECTIVE' THEN
-        RAISE EXCEPTION 'facility policies not written';
+    -- Each is an election on the security (20261213140000), not a row of the client's policies.
+    IF (SELECT string_agg(a.attribute_code || '=' || eav.golden_value, ',' ORDER BY a.attribute_code)
+        FROM golden_master.entity_attribute_values eav
+        JOIN metadata_register.attribute_register a ON a.id = eav.attribute_id AND a.attribute_code LIKE 'ACCT\_GAAP\_AMORTIZATION\_%'
+        WHERE eav.entity_id = v_sec AND eav.system_to = golden_master.open_system_to())
+       IS DISTINCT FROM 'ACCT_GAAP_AMORTIZATION_METHOD=STRAIGHT_LINE,ACCT_GAAP_AMORTIZATION_RECAST=RETROSPECTIVE' THEN
+        RAISE EXCEPTION 'facility elections not written';
     END IF;
-    v_json := public.accounting_setup();
-    IF NOT ((v_json -> 'setup' -> 'policies') @> jsonb_build_array(jsonb_build_object('key', 'AMORTIZATION_RECAST', 'value', 'RETROSPECTIVE', 'securityId', v_sec)))
-       OR v_json -> 'names' ->> v_sec::TEXT <> 'Adjustments test loan' THEN
-        RAISE EXCEPTION 'setup facility policy: %', v_json -> 'setup' -> 'policies';
-    END IF;
-    IF (SELECT COUNT(*) FROM jsonb_array_elements(accounting.setup_for(v_a) -> 'policies') p WHERE (p ->> 'securityId')::UUID = v_sec) <> 2 THEN
-        RAISE EXCEPTION 'setup_for leaves out the facility policies';
+    IF EXISTS (SELECT 1 FROM accounting.policies WHERE security_id = v_sec) THEN
+        RAISE EXCEPTION 'a facility election was also kept as a policy row';
     END IF;
 
     v_failed := FALSE;

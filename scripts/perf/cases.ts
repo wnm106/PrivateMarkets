@@ -36,6 +36,10 @@ export interface Fixtures {
   accountingBook?: { id: string; basis: string; from: string; to: string; positionId?: string | null } | null;
   /** Whether the database has accounting_transactions yet (checked each run, never saved). */
   hasAccountingTransactions?: boolean;
+  /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
+  hasPositionFigures?: boolean;
+  /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
+  hasAccountingWatch?: boolean;
 }
 
 export interface PerfCase {
@@ -44,6 +48,8 @@ export interface PerfCase {
   why: string;
   /** Run as the signed-in member (row security on), or as the backend. */
   signedIn: boolean;
+  /** Run as the worker (service role claims), for a function only the worker may call. */
+  asWorker?: boolean;
   sql: string;
   params: (f: Fixtures) => unknown[];
   /** Skip when the data has nothing to measure. */
@@ -259,6 +265,24 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_activity($2, $3::date, $4::date, $1::uuid, ARRAY[$5::uuid])::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to, f.accountingBook!.positionId],
     needs: (f) => !!f.accountingBook?.positionId,
+  },
+  {
+    name: 'accounting_write_position_figures',
+    why: "Every live run of a book: each position's figures by day from the run's lines and face moves, compared with the values on file. The first call writes; the measured calls find nothing changed, the usual run",
+    signedIn: false,
+    asWorker: true,
+    sql: `SELECT accounting.write_position_figures($1::uuid, $2)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasPositionFigures,
+  },
+  {
+    name: 'accounting_watch',
+    why: 'The accounting watch, every minute: values written since the cursor on records that feed a book. The first call starts the cursors; the measured calls are the idle scan (1.3s before the trigger lists were worked out once)',
+    signedIn: false,
+    asWorker: true,
+    sql: `SELECT public.job_run_accounting_watch()::text`,
+    params: () => [],
+    needs: (f) => !!f.hasAccountingWatch,
   },
   {
     name: 'compliance_rule_versions',

@@ -72,21 +72,21 @@ const READABLE: Record<string, ReadableSurface> = {
   ACCOUNTING: {
     name: 'Accounting',
     tabs: ACCOUNTING_TAB_INFO,
-    read: async (supabase, entityId, { asOfDate }) => readAccountingTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => readAccountingTabs(supabase, entityId, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
   // The same page with a position chosen under its book: its P&L build, accrual terms, activity and lots.
   ACCOUNTING_POSITION: {
     name: 'Accounting: position',
     tabs: POSITION_TAB_INFO,
-    read: async (supabase, entityId, { asOfDate }) => readAccountingPositionTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => readAccountingPositionTabs(supabase, entityId, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversPosition(supabase, entityId),
   },
   // The same page with a facility (a security) chosen: its accruals, interest contracts and balances across holders.
   ACCOUNTING_FACILITY: {
     name: 'Accounting: facility',
     tabs: FACILITY_TAB_INFO,
-    read: async (supabase, entityId, { asOfDate }) => readAccountingFacilityTabs(supabase, entityId, asOfDate) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => readAccountingFacilityTabs(supabase, entityId, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversFacility(supabase, entityId),
   },
   // The same page with Setup chosen: the chart of accounts, posting rules and policies a book's client runs on. Read with the book's id.

@@ -13,7 +13,8 @@ const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accou
 // The newest migration that sets the allowed amount keys.
 const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8');
 // The newest migration that sets the policy setter.
-const ledgerMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261210110000_accounting_adjustments_methods.sql'), 'utf8');
+// The policy setter as it stands now.
+const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
 const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261212100000_accounting_bond_coupons.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
@@ -84,10 +85,15 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
   });
 
   it("the policy setter takes exactly the engine's policies and choices", () => {
-    const setter = ledgerMigration.slice(ledgerMigration.indexOf('FUNCTION public.accounting_set_policy('));
+    const setter = setterMigration.slice(setterMigration.indexOf('FUNCTION public.accounting_set_policy('));
     const list = (pattern: RegExp) => (setter.match(pattern)?.[1] || '').split(',').map((item) => item.trim().replace(/'/g, ''));
     expect(list(/p_policy_key NOT IN \(([^)]*)\)/).sort()).toEqual(Object.values(POLICY_KEYS).sort());
     expect(list(/IN \('LOT_RELIEF', 'PAYDOWN_RELIEF'\)\s+AND v_value NOT IN \(([^)]*)\)/)).toEqual([...RELIEF_METHODS]);
     expect(list(/'AMORTIZATION_METHOD' AND v_value NOT IN \(([^)]*)\)/)).toEqual([...AMORTIZATION_METHODS]);
+  });
+
+  it('the seed registers an election for each of the engine\'s policies', () => {
+    const keys = (seed.match(/INSERT INTO accounting\.policy_keys[\s\S]*?VALUES([\s\S]*?)ON CONFLICT/)?.[1] || '').match(/\('([A-Z_]+)'/g) || [];
+    expect(keys.map((key) => key.slice(2, -1)).sort()).toEqual(Object.values(POLICY_KEYS).sort());
   });
 });
