@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-04T18:35:24.345Z",
+  "recordedAt": "2026-12-04T19:28:38.273Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
@@ -92,88 +92,88 @@
     "hasAccountingWatch": true
   },
   "dataSize": {
-    "records": 5169,
-    "values": 72887,
-    "links": 7024
+    "records": 5170,
+    "values": 72952,
+    "links": 7025
   },
   "cases": {
     "readable_entity_ids": {
-      "blocks": 375,
+      "blocks": 357,
       "temp": 0,
       "rows": 1,
-      "ms": 8
+      "ms": 6
     },
     "entity_master_page": {
-      "blocks": 1386,
+      "blocks": 1350,
       "temp": 0,
       "rows": 20,
-      "ms": 42
+      "ms": 38
     },
     "entity_master_count": {
       "blocks": 141,
       "temp": 0,
       "rows": 1,
-      "ms": 9
+      "ms": 8
     },
     "entity_master_links": {
-      "blocks": 1969,
+      "blocks": 1933,
       "temp": 0,
       "rows": 1,
-      "ms": 40
+      "ms": 32
     },
     "domain_types": {
       "blocks": 54,
       "temp": 0,
       "rows": 74,
-      "ms": 13
+      "ms": 11
     },
     "domain_record_counts": {
-      "blocks": 405,
+      "blocks": 387,
       "temp": 0,
       "rows": 68,
-      "ms": 19
+      "ms": 15
     },
     "relationship_link_counts": {
-      "blocks": 3063,
+      "blocks": 2953,
       "temp": 0,
       "rows": 91,
-      "ms": 124
+      "ms": 98
     },
     "winning_attribute_values": {
       "blocks": 188,
       "temp": 0,
       "rows": 1,
-      "ms": 17
+      "ms": 15
     },
     "walk_positions_of_funds": {
-      "blocks": 885,
+      "blocks": 860,
       "temp": 0,
       "rows": 1,
-      "ms": 16
+      "ms": 14
     },
     "deal_capacity_observations": {
-      "blocks": 350618,
+      "blocks": 350480,
       "temp": 0,
       "rows": 1,
-      "ms": 5264
+      "ms": 4936
     },
     "proforma_snapshot": {
-      "blocks": 38894,
+      "blocks": 38925,
       "temp": 0,
       "rows": 1,
-      "ms": 838
+      "ms": 700
     },
     "period_returns": {
-      "blocks": 92765,
+      "blocks": 92005,
       "temp": 0,
       "rows": 1,
-      "ms": 11882
+      "ms": 11083
     },
     "data_quality_dashboard": {
-      "blocks": 7109,
+      "blocks": 7111,
       "temp": 0,
       "rows": 1,
-      "ms": 552
+      "ms": 677
     },
     "golden_values_of_source_value": {
       "blocks": 4,
@@ -185,19 +185,19 @@
       "blocks": 108,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 6
     },
     "clo_snapshot": {
-      "blocks": 99238,
+      "blocks": 99219,
       "temp": 0,
       "rows": 1,
-      "ms": 1639
+      "ms": 1411
     },
     "compliance_rule_versions": {
       "blocks": 376,
       "temp": 0,
       "rows": 1,
-      "ms": 41
+      "ms": 39
     },
     "view_scope_for_caller": {
       "blocks": 25,
@@ -206,64 +206,64 @@
       "ms": 4
     },
     "view_scope_my_follows": {
-      "blocks": 2015,
+      "blocks": 2005,
       "temp": 0,
       "rows": 1,
-      "ms": 28
+      "ms": 22
     },
     "view_scope_deal_list": {
-      "blocks": 5016,
+      "blocks": 4976,
       "temp": 0,
       "rows": 1,
-      "ms": 311
+      "ms": 308
     },
     "period_returns_figure": {
-      "blocks": 19198,
+      "blocks": 19098,
       "temp": 0,
       "rows": 1,
-      "ms": 3129
+      "ms": 3877
     },
     "view_summary": {
-      "blocks": 5744,
+      "blocks": 5752,
       "temp": 0,
       "rows": 1,
-      "ms": 124
+      "ms": 127
     },
     "report_bind_holdings": {
       "blocks": 175,
       "temp": 0,
       "rows": 1,
-      "ms": 35
+      "ms": 26
     },
     "accounting_book": {
-      "blocks": 1747,
+      "blocks": 2431,
       "temp": 0,
       "rows": 1,
-      "ms": 22
+      "ms": 18
     },
     "accounting_transactions": {
-      "blocks": 31,
+      "blocks": 43,
       "temp": 0,
       "rows": 1,
-      "ms": 3
+      "ms": 2
     },
     "accounting_activity": {
-      "blocks": 1338,
+      "blocks": 1427,
       "temp": 0,
       "rows": 1,
-      "ms": 8
+      "ms": 10
     },
     "accounting_write_position_figures": {
-      "blocks": 1078,
+      "blocks": 1145,
       "temp": 0,
       "rows": 1,
-      "ms": 56
+      "ms": 54
     },
     "accounting_watch": {
       "blocks": 3006,
       "temp": 0,
       "rows": 1,
-      "ms": 34
+      "ms": 33
     }
   }
 }
