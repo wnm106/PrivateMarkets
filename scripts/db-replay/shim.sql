@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS auth.identities (
     id UUID PRIMARY KEY DEFAULT extensions.gen_random_uuid(), user_id UUID, provider TEXT,
     identity_data JSONB, provider_id TEXT, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, last_sign_in_at TIMESTAMPTZ
 );
+-- A sign-in session: the support agent account's sessions are started and ended by id (20261203170000).
+CREATE TABLE IF NOT EXISTS auth.sessions (
+    id UUID PRIMARY KEY DEFAULT extensions.gen_random_uuid(), user_id UUID NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now(), aal TEXT, not_after TIMESTAMPTZ
+);
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', TRUE), '')::UUID $$;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS TEXT LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.role', TRUE), '') $$;
 CREATE OR REPLACE FUNCTION auth.email() RETURNS TEXT LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.email', TRUE), '') $$;
