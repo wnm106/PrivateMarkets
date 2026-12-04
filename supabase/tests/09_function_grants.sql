@@ -3,7 +3,9 @@
 -- PostgREST exposes every function in the API schemas, so the grants are the
 -- first wall. Since 20261120101000_function_lockdown.sql:
 --   * no SECURITY DEFINER function in these schemas is executable by anon,
---     except the two workflow portal functions (the portal token is the check);
+--     except the two workflow portal functions (the portal token is the check)
+--     and request_guard(), PostgREST's db_pre_request hook, which runs before
+--     every request, anonymous ones too (20261203170000);
 --   * no function this project owns in these schemas is executable by PUBLIC
 --     (Postgres' default for a new function);
 --   * every SECURITY DEFINER function pins its search_path.
@@ -49,14 +51,16 @@ BEGIN
     FOR r IN
         SELECT signature FROM project_functions
         WHERE prosecdef AND anon_can_execute
-          AND signature NOT IN ('workflow_portal_get(text)', 'workflow_portal_submit(text,text,jsonb,text)')
+          AND signature NOT IN ('workflow_portal_get(text)', 'workflow_portal_submit(text,text,jsonb,text)',
+                                -- PostgREST's db_pre_request hook runs for anonymous requests too
+                                'request_guard()')
         ORDER BY signature
     LOOP
         n := n + 1;
         PERFORM tests.fail('SECURITY DEFINER function executable by anon: ' || r.signature, 'revoke it from anon (and PUBLIC)');
     END LOOP;
     IF n = 0 THEN
-        PERFORM tests.pass('No SECURITY DEFINER function is executable by anon except workflow_portal_get/submit');
+        PERFORM tests.pass('No SECURITY DEFINER function is executable by anon except workflow_portal_get/submit and request_guard');
     END IF;
 
     n := 0;
@@ -99,6 +103,8 @@ END $$;
 SELECT tests.check('The workflow portal functions are still open to anon',
     has_function_privilege('anon', 'public.workflow_portal_get(text)', 'EXECUTE')
     AND has_function_privilege('anon', 'public.workflow_portal_submit(text,text,jsonb,text)', 'EXECUTE'));
+SELECT tests.check('The request guard still runs for anonymous requests',
+    has_function_privilege('anon', 'public.request_guard()', 'EXECUTE'));
 
 -- New functions start closed: a function created now gets no PUBLIC or anon grant.
 CREATE FUNCTION public.zz_grant_probe() RETURNS int LANGUAGE sql AS 'SELECT 1';
