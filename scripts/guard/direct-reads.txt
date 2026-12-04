@@ -115,6 +115,7 @@ db public.dq_rule_preview master_entities
 db public.entity_external_id_save master_entities
 db public.entity_resolution_population entity_attribute_values
 db public.entity_resolution_population master_entities
+db public.followed_entity_ids master_entities
 db public.home_follows master_entities
 db public.load_batch_quality entity_attribute_values
 db public.load_batch_quality master_entities
