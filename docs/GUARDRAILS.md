@@ -74,7 +74,8 @@ checked by a machine, so they hold no matter who or what writes the change.
      that fills it sets `onlyListed`, so off-list wording is refused, not stored
      as typed, and `npm run guard:db` runs `scripts/guard/registered-industry.sql`,
      which fails on a stored value that is not a list code.
-   - `golden_master.preference_decision` picks the golden source. The value
+   - `golden_master.preference_decision` picks the golden source, a pinned
+     source included ([SOURCE_PINS.md](SOURCE_PINS.md)). The value
      triggers store it; `golden_master.explain_golden_source` explains it.
    - Which data quality rule checks which record (shared, a client's own, or a
      shared rule a client switched off, and only where the rule's entity type is

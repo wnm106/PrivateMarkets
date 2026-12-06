@@ -9,6 +9,7 @@ import { writeGoldenValue } from '../lib/golden-write';
 import { buildTimelineVersions, candidateChangeDays, type TimelineCell, type VersionSpan } from '../lib/entity-timeline';
 import { knowledgeInstant, loadWinningValues } from '../lib/temporal-attributes';
 import { ok } from '../lib/db-result';
+import { loadRecordPins } from '../lib/source-pins';
 import { attachValueSources } from '../lib/value-sources';
 import { loadValueDocuments } from '../lib/value-documents';
 import { afterDealValueWrite, bookingSummary } from '../lib/deal-bookings';
@@ -100,6 +101,7 @@ export const lineageResolvers = {
       // The place in an uploaded document each value was read from, when it was read from one.
       const documents = await loadValueDocuments(context.supabase as any, rows);
       const dirty = await dirtyAttributeCodes(context, args.entityId);
+      const pins = await loadRecordPins(context, args.entityId, knownAt);
 
       const built = Array.from(byAttribute.entries()).map(([code, values]) => {
         const sequence = sequences.get(code) ?? { chain: [], tier: 'source' as const };
@@ -135,6 +137,10 @@ export const lineageResolvers = {
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),
           lastUpdated: winningRecord?.system_from,
           calcDirty: dirty.has(code),
+          // In force when the stored decision says the pin chose the winner.
+          pinnedSource: pins.has(code)
+            ? { ...pins.get(code)!, inForce: winningRecord?.resolution_rule_applied === 'PINNED_SOURCE' }
+            : null,
         };
       });
 

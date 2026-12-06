@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sources, type FieldDrilldown, type SourceKey } from '@/lib/data';
 import { formatReceipt, isCalculationSource, isStaleReceipt, receiptAgeDays } from '@/lib/receipt-freshness';
-import { graphqlQuery } from '@/lib/graphql';
+import { PIN_GOLDEN_SOURCE_MUTATION, UNPIN_GOLDEN_SOURCE_MUTATION, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { AttributeValueInput, useAttributeDisplay, useAttributeListOptions, type ListOption } from '@/components/forms/AttributeValueInput';
 import { CalcBreakdownPanel } from './CalcBreakdownPanel';
 import { AttributeTimeline } from './AttributeTimeline';
@@ -86,6 +86,8 @@ interface AttributeSourcePanelProps {
   calcRefreshKey?: string;
   onAddSourceValue?: (attributeCode: string, source: SourceKey, value: string) => void | Promise<void>;
   onDeleteSourceValue?: (attributeCode: string, sourceCode: string) => void;
+  /** Reloads the field after a source is pinned or unpinned. Pin and Unpin show only when it is given. */
+  onPinChanged?: () => void | Promise<void>;
   availableSources?: SourceOption[];
   /** Drops the inline left border when the panel is the body of a dialog. */
   standalone?: boolean;
@@ -105,12 +107,18 @@ export function AttributeSourcePanel({
   calcRefreshKey,
   onAddSourceValue,
   onDeleteSourceValue,
+  onPinChanged,
   availableSources: availableSourcesProp,
   standalone = false,
 }: AttributeSourcePanelProps) {
   // A calculated field opens on its calculation. Its source values, the calculation's among them, are one tab over.
   const [drillTab, setDrillTab] = useState<'calculation' | 'sources' | 'timeline'>(field.calculated ? 'calculation' : 'sources');
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  /** The source a pin is being asked for, its reason, and the last pin error. */
+  const [pendingPin, setPendingPin] = useState<string | null>(null);
+  const [pinReason, setPinReason] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [showAddSource, setShowAddSource] = useState(false);
   const [newSource, setNewSource] = useState<SourceKey>('manual');
   const [newSourceValue, setNewSourceValue] = useState('');
@@ -201,6 +209,41 @@ export function AttributeSourcePanel({
         ],
       };
 
+  const pin = field.pinnedSource || null;
+  const pinnedKey = pin ? pin.sourceCode.toLowerCase() : null;
+  const canPin = Boolean(onPinChanged && entityId && field.attributeCode && field.editable !== false);
+  const sourceName = (code: string) => {
+    const key = code.toLowerCase();
+    return allSources.find((source) => source.key === key)?.name || sources[key as SourceKey]?.name || code;
+  };
+
+  const changePin = async (sourceCode: string | null) => {
+    if (!entityId || !field.attributeCode) return;
+    setPinBusy(true);
+    setPinError(null);
+    const result = sourceCode
+      ? await graphqlMutation<{ pinGoldenSource: { success: boolean; errors: Array<{ message: string }> } }>(
+          PIN_GOLDEN_SOURCE_MUTATION,
+          { entityId, attributeCode: field.attributeCode, sourceCode: sourceCode.toUpperCase(), reason: pinReason.trim() },
+        )
+      : await graphqlMutation<{ unpinGoldenSource: { success: boolean; errors: Array<{ message: string }> } }>(
+          UNPIN_GOLDEN_SOURCE_MUTATION,
+          { entityId, attributeCode: field.attributeCode },
+        );
+    const outcome = sourceCode
+      ? (result.data as { pinGoldenSource?: { success: boolean; errors: Array<{ message: string }> } } | null)?.pinGoldenSource
+      : (result.data as { unpinGoldenSource?: { success: boolean; errors: Array<{ message: string }> } } | null)?.unpinGoldenSource;
+    setPinBusy(false);
+    const message = result.error?.message || outcome?.errors?.[0]?.message;
+    if (message || !outcome?.success) {
+      setPinError(message || (sourceCode ? 'Could not pin the source.' : 'Could not unpin the source.'));
+      return;
+    }
+    setPendingPin(null);
+    setPinReason('');
+    await onPinChanged?.();
+  };
+
   const saveNewValue = () => {
     const trimmed = newSourceValue.trim();
     if (!trimmed) return;
@@ -268,6 +311,22 @@ export function AttributeSourcePanel({
         />
       ) : (
         <>
+          {pin && (
+            <div className={`sa-pin-note${pin.inForce === false ? ' idle' : ''}`} onClick={(event) => event.stopPropagation()}>
+              <span>
+                <strong>Pinned to {sourceName(pin.sourceCode)}</strong>
+                {pin.pinnedBy ? ` by ${pin.pinnedBy}` : ''}
+                {pin.pinnedAt ? ` on ${formatReceipt(pin.pinnedAt)}` : ''}: {/[.!?]$/.test(pin.reason.trim()) ? pin.reason.trim() : `${pin.reason.trim()}.`}
+                {pin.inForce === false && ` ${sourceName(pin.sourceCode)} has no current value, so the source order decides until it sends one.`}
+              </span>
+              {canPin && (
+                <button type="button" className="btn btn-sm" disabled={pinBusy} onClick={() => void changePin(null)}>
+                  Unpin
+                </button>
+              )}
+            </div>
+          )}
+          {pinError && <div className="sa-pin-note error">{pinError}</div>}
           <div className="sa-drill-table sa-source-seq">
             <div className="sa-drill-thead">
               <div className="sa-drill-th"></div>
@@ -288,6 +347,10 @@ export function AttributeSourcePanel({
               const receivedStale = isStaleReceipt(c.receivedAt, c.src);
               const deletable = Boolean(onDeleteSourceValue) && !calculationRow && Boolean(c.value) && c.value !== '—';
               const confirming = deletable && pendingDelete === String(c.src);
+              const pinnedRow = pinnedKey === normalizedSrc;
+              // A manual value already wins while open, and a calculation's own row is not a source to pin.
+              const pinnable = canPin && !pinnedRow && !calculationRow && normalizedSrc !== 'manual' && Boolean(c.value) && c.value !== '—';
+              const askingPin = pinnable && pendingPin === normalizedSrc;
               // The candidates are the field's source values in the same order, so the same index names its file.
               const document = field.competingValues?.[i]?.document || null;
 
@@ -339,6 +402,21 @@ export function AttributeSourcePanel({
                     {c.status === 'no-data' && <span className="sa-status-badge no-data">NO DATA</span>}
                     {c.status === 'skipped' && <span className="sa-status-badge skipped">SKIPPED</span>}
                     {c.status === 'applied' && <span className="sa-status-badge applied">APPLIED</span>}
+                    {pinnedRow && <span className="sa-status-badge pinned" title={pin?.reason}>PINNED</span>}
+                    {pinnable && !askingPin && (
+                      <button
+                        className="btn btn-sm"
+                        title={`Always take ${cSrc.name}'s value for this field on this record, whatever the source order says`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPinError(null);
+                          setPinReason('');
+                          setPendingPin(normalizedSrc);
+                        }}
+                      >
+                        Pin
+                      </button>
+                    )}
                     {deletable && !confirming && (
                       <button
                         className="btn btn-sm"
@@ -353,6 +431,30 @@ export function AttributeSourcePanel({
                   </div>
                   {document && (
                     <DocumentLine document={document} label={`${field.label}, ${cSrc.name}`} onOpen={(opened, target) => setViewing({ document: opened, target })} />
+                  )}
+                  {askingPin && (
+                    <div className="sa-drill-confirm" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        className="text-input sa-pin-reason"
+                        placeholder={`Why pin ${cSrc.name}?`}
+                        aria-label={`Why pin ${cSrc.name}`}
+                        value={pinReason}
+                        autoFocus
+                        onChange={(e) => setPinReason(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && pinReason.trim()) void changePin(normalizedSrc);
+                          if (e.key === 'Escape') setPendingPin(null);
+                        }}
+                      />
+                      <button
+                        className="btn btn-sm btn-primary"
+                        disabled={pinBusy || !pinReason.trim()}
+                        onClick={() => void changePin(normalizedSrc)}
+                      >
+                        Pin {cSrc.name}
+                      </button>
+                      <button className="btn btn-sm" onClick={() => setPendingPin(null)}>Cancel</button>
+                    </div>
                   )}
                   {confirming && (
                     <div className="sa-drill-confirm" onClick={(e) => e.stopPropagation()}>
