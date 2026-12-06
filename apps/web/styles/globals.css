@@ -15025,6 +15025,12 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .dqx-facts dd { margin: 0; overflow-wrap: anywhere; }
 .dqx-facts code { font-family: var(--font-mono, monospace); font-size: 12px; }
 .dqx-note { margin: 0; color: var(--ink-2); line-height: 1.5; }
+/* The Data quality page's ribbon: a counted figure keeps its fact's size, not the label's. */
+.dq-page .da-fact strong .cb-derived, .dq-page .da-fact small .cb-derived { font-size: inherit; color: inherit; }
+/* The Rules tab of the Data quality page: the grid scrolls in its own frame under a sticky header. */
+.dq-rules-grid { display: flex; flex-direction: column; height: max(360px, calc(100vh - 360px)); background: var(--surface); border: 1px solid var(--line); }
+.dq-rules-grid > .app-grid { flex: 1 1 auto; min-height: 0; height: 100% !important; }
+.dqx-warn { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--amber); background: var(--bg-alt); font-size: 13px; }
 .dqx-switch { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .dqx-field { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .dqx-actions { display: flex; gap: 8px; flex-wrap: wrap; }

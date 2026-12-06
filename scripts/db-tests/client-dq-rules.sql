@@ -161,5 +161,64 @@ BEGIN
         RAISE EXCEPTION 'a rule whose type was turned off could not be edited';
     END IF;
     RAISE NOTICE 'ok: a client''s rule names a shared type that is on for it, or its own type; never another client''s';
+
+    -- Make my own copy of a shared rule. See 20261223100000_dq_rule_fork.sql.
+    INSERT INTO tenancy.client_module_grants (client_id, kind, code) VALUES (v_b, 'domain', 'FUND');
+    INSERT INTO data_quality.dq_rules (rule_code, rule_name, domain_code, rule_type, rule_severity, rule_expression)
+        VALUES ('CDQ_SHARED_PRICE', 'Shared price check', 'FUND', 'VALIDITY', 'HIGH', 'nav < 0') RETURNING id INTO v_shared;
+    PERFORM set_config('request.jwt.claim.sub', v_ua::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ua, 'role', 'authenticated')::TEXT, TRUE);
+    IF NOT (SELECT (r ->> 'can_fork')::boolean FROM jsonb_array_elements(public.dq_rules_for_client('FUND')) AS r WHERE (r ->> 'id')::uuid = v_shared) THEN
+        RAISE EXCEPTION 'a steward of A may not copy the shared rule';
+    END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_fork(v_shared, ' '); EXCEPTION WHEN invalid_parameter_value THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'copied a shared rule without a reason'; END IF;
+    v_dash := public.dq_rule_fork(v_shared, 'Ours allows a zero NAV');
+    v_rule_a := (v_dash ->> 'id')::uuid;
+    IF v_dash ->> 'rule_code' <> 'CDQ_SHARED_PRICE_OWN' OR v_dash ->> 'scope' <> 'CLIENT' OR v_dash ->> 'forked_from_code' <> 'CDQ_SHARED_PRICE'
+       OR v_dash ->> 'rule_expression' <> 'nav < 0' OR (v_dash ->> 'shared_changed_since_fork')::boolean THEN
+        RAISE EXCEPTION 'the copy is wrong: %', v_dash;
+    END IF;
+    IF data_quality.rule_applies_to_client(v_shared, v_a) OR NOT data_quality.rule_applies_to_client(v_shared, v_b)
+       OR NOT data_quality.rule_applies_to_client(v_rule_a, v_a) OR data_quality.rule_applies_to_client(v_rule_a, v_b) THEN
+        RAISE EXCEPTION 'the copy did not replace the shared rule for A only';
+    END IF;
+    IF (SELECT reason FROM data_quality.client_rule_settings WHERE client_id = v_a AND rule_id = v_shared) <> 'Ours allows a zero NAV' THEN
+        RAISE EXCEPTION 'the shared rule was not switched off for A with the reason';
+    END IF;
+    SELECT r INTO v_dash FROM jsonb_array_elements(public.dq_rules_for_client('FUND')) AS r WHERE (r ->> 'id')::uuid = v_shared;
+    IF v_dash ->> 'own_copy_code' <> 'CDQ_SHARED_PRICE_OWN' OR (v_dash ->> 'can_fork')::boolean THEN
+        RAISE EXCEPTION 'the shared rule does not name A''s copy: %', v_dash;
+    END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_fork(v_shared, 'again'); EXCEPTION WHEN unique_violation THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'A made a second copy of one shared rule'; END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_fork(v_rule_a, 'a copy of a copy'); EXCEPTION WHEN invalid_parameter_value THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'A copied its own rule'; END IF;
+    -- The shared rule changes after the copy: the copy says so and keeps its expression.
+    UPDATE data_quality.dq_rules SET rule_expression = 'nav <= 0', updated_at = NOW() + INTERVAL '1 minute' WHERE id = v_shared;
+    SELECT r INTO v_dash FROM jsonb_array_elements(public.dq_rules_for_client('FUND')) AS r WHERE (r ->> 'id')::uuid = v_rule_a;
+    IF NOT (v_dash ->> 'shared_changed_since_fork')::boolean OR v_dash ->> 'rule_expression' <> 'nav < 0' THEN
+        RAISE EXCEPTION 'the copy does not say the shared rule changed, or followed it: %', v_dash;
+    END IF;
+    RAISE NOTICE 'ok: a client copies a shared rule once, the shared rule is off for that client only, and the copy says when the shared rule changed';
+
+    -- Client B already has a rule under the copy's code: its copy takes the next one.
+    PERFORM set_config('request.jwt.claim.sub', v_ub::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ub, 'role', 'authenticated')::TEXT, TRUE);
+    PERFORM public.dq_rule_save(NULL, 'CLIENT', NULL, 'CDQ_SHARED_PRICE_OWN', 'B''s price check', 'FUND', NULL, NULL, NULL, 'nav < -1');
+    IF public.dq_rule_fork(v_shared, 'B needs its own') ->> 'rule_code' <> 'CDQ_SHARED_PRICE_OWN_2' THEN
+        RAISE EXCEPTION 'client B''s copy did not take the next free code';
+    END IF;
+    -- Someone in A without dq.manage cannot copy.
+    DELETE FROM tenancy.user_roles WHERE user_id = v_ua;
+    PERFORM set_config('request.jwt.claim.sub', v_ua::TEXT, TRUE);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_ua, 'role', 'authenticated')::TEXT, TRUE);
+    v_failed := FALSE;
+    BEGIN PERFORM public.dq_rule_fork(v_shared, 'no right'); EXCEPTION WHEN insufficient_privilege THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'a member without dq.manage made a copy'; END IF;
+    RAISE NOTICE 'ok: a copy takes the next free code, and needs dq.manage';
 END $$;
 ROLLBACK;

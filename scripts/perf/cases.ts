@@ -67,6 +67,13 @@ export const CASES: PerfCase[] = [
     params: () => [],
   },
   {
+    name: 'dq_rules_for_client',
+    why: 'The Rules tab of the Data quality page lists every rule with its owner, whether it is switched off here, and the client\'s copies (20261223100000)',
+    signedIn: true,
+    sql: `SELECT jsonb_array_length(public.dq_rules_for_client(NULL, $1))`,
+    params: (f) => [f.clientId],
+  },
+  {
     name: 'entity_master_page',
     why: 'Record list page, the costliest app call (5.2s before 20261127210000)',
     signedIn: true,

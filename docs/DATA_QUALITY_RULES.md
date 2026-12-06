@@ -7,9 +7,22 @@ A data quality rule says when a record fails: an expression that is TRUE for a f
 | **Shared** (`client_id` NULL) | Every client's records, unless a client switched it off for its own | Tenant admins |
 | **A client's own** | That client's records only | People with `dq.manage` in that client |
 
-A client makes its own rules for attributes of its own schema, which no shared rule knows about, and for a tolerance that differs from everyone else's. To loosen or tighten a shared rule for itself, a client switches the shared rule off for its own records, with a reason, and makes its own version.
+A client makes its own rules for attributes of its own schema, which no shared rule knows about, and for a tolerance that differs from everyone else's. To loosen or tighten a shared rule for itself, a client makes its own copy of it (below) and changes the copy, or switches the shared rule off for its own records with no replacement.
 
-The tables and functions are in `supabase/migrations/20261129220000_client_dq_rules.sql`.
+The levels match those planned for compliance rules ([COMPLIANCE_CLIENT_RULES.md](COMPLIANCE_CLIENT_RULES.md)): opt out, fork, own rule, and a suggestion upstream.
+
+The tables and functions are in `supabase/migrations/20261129220000_client_dq_rules.sql`; the copy is in `20261223100000_dq_rule_fork.sql`.
+
+## A client's copy of a shared rule
+
+**Make our own copy** (`dq_rule_fork`, needs `dq.manage`) does in one step what a client did in two:
+
+1. It makes the client's rule `<CODE>_OWN` (then `_OWN_2`, `_OWN_3` when that code is taken), with the shared rule's expression, type, severity, entity type and attribute.
+2. It switches the shared rule off for the client, with the reason given.
+
+`dq_rules.forked_from_rule_id` and `forked_at` record where the copy came from. A client has at most one copy of each shared rule. The copy does not follow later changes to the shared rule: the rule list marks it **Shared rule changed since** when the shared rule's `updated_at` is later than `forked_at`, and the client decides whether to change its copy. Nothing merges automatically.
+
+`data_quality.fork_rule` is the one place a copy is made. A tenant admin's **Accept for this client only** on a suggested change calls it too, with the suggested changes.
 
 ## Codes
 
@@ -34,7 +47,7 @@ A client's rule is visible to that client's members only, through the `dq_rules`
 
 ## Where they are managed
 
-- **Data Quality → Rules** (`/quality/rules`) for every member. It lists the shared rules and the client's own, with an Owner column. A shared rule the caller cannot change opens read-only, with **Switch off for this client** for someone with `dq.manage`. New rules default to the client; a tenant admin can choose a shared rule.
+- **Data quality → Rules tab** (`/quality?tab=rules`; `/quality/rules` redirects there) for every member, as Compliance shows its rule book beside its dashboard. It lists the shared rules and the client's own, with an Owner column (copies name their shared rule; a shared rule names the client's copy), counts the rules in force, and filters by type, severity, owner and status. A shared rule the caller cannot change opens read-only (`/quality/rules/<code>`), with **Make our own copy** and **Switch off for this client** for someone with `dq.manage`. New rules default to the client; a tenant admin can choose a shared rule. The tab is published to the assistant as `dq-rules` (`apps/web/lib/dq-rules-tab.ts`).
 - **Admin → DQ Rules** (`/admin/dq-rules`) is the same list and editor for tenant admins.
 - From the assistant and workflows:
 
@@ -46,12 +59,14 @@ A client's rule is visible to that client's members only, through the `dq_rules`
 | `create_dq_rule` | Creates a rule, the client's by default | write |
 | `save_dq_rule` | Creates or changes one of the client's own rules | write |
 | `set_dq_rule_for_client` | Switches a shared rule off or on for the client | write |
+| `fork_dq_rule` | Makes the client's own copy of a shared rule and switches the shared one off there | write |
 | `suggest_dq_rule_change` | Asks a tenant admin to change a shared rule | stage |
 
 | Function | Who |
 |---|---|
 | `dq_rule_save` | A client's rule: `dq.manage` there. A shared rule: a tenant admin |
 | `dq_rule_set_for_client` | `dq.manage` in the client; switching off needs a reason |
+| `dq_rule_fork` | `dq.manage` in the client; needs a reason |
 | `dq_rules_for_client` | Any member |
 | `dq_rule_write_access` | What the caller may create |
 
@@ -69,7 +84,7 @@ A client's reviewer cannot change a shared rule. The data quality reviewer files
 - **Accept for every client** makes the change to the shared rule.
 - **Accept for this client only**:
   - a new rule becomes the client's own;
-  - a change becomes the client's own copy (`<CODE>_OWN`), with the shared rule switched off for that client;
+  - a change becomes the client's own copy (`<CODE>_OWN`, through `data_quality.fork_rule`), with the shared rule switched off for that client;
   - retiring switches the shared rule off for that client.
 - **Decline**, with a note.
 
