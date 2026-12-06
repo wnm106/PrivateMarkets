@@ -9,7 +9,7 @@
 import type { SurfaceManifest, SurfaceModule } from '@tapestrai/surface-sdk';
 import { SURFACE_MANIFESTS } from './surface-manifests';
 
-const { clo, dealPipeline, fundIndex, investors, ocio, ocioPipeline, operations, performance } = SURFACE_MANIFESTS;
+const { bdc, clo, dealPipeline, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance } = SURFACE_MANIFESTS;
 
 export interface SurfaceRegistration {
   manifest: SurfaceManifest;
@@ -17,9 +17,11 @@ export interface SurfaceRegistration {
 }
 
 export const SURFACES: readonly SurfaceRegistration[] = [
+  { manifest: bdc, load: () => import('@surfaces/bdc/src') },
   { manifest: clo, load: () => import('@surfaces/clo/src') },
   { manifest: dealPipeline, load: () => import('@surfaces/deal-pipeline/src') },
   { manifest: fundIndex, load: () => import('@surfaces/fund-index/src') },
+  { manifest: fundRec, load: () => import('@surfaces/fund-rec/src') },
   { manifest: investors, load: () => import('@surfaces/investors/src') },
   { manifest: ocio, load: () => import('@surfaces/ocio/src') },
   // The same package mounts Commitment Pipeline; it shares Client Management's records and engine.

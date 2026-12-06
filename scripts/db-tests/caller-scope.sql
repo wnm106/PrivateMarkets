@@ -1,5 +1,5 @@
 -- Who the caller is, worked out once per transaction (docs/SCALING.md 3.2,
--- supabase/migrations/20261214140000_caller_scope.sql).
+-- supabase/migrations/20261222110000_caller_scope.sql).
 -- Run by scripts/db-tests/caller-scope.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
 --
@@ -13,7 +13,7 @@
 BEGIN;
 SET LOCAL track_functions = 'all';
 
--- The policies before 20261214140000, written out with the separate functions.
+-- The policies before 20261222110000, written out with the separate functions.
 -- Run as the table owner, so row security does not apply.
 CREATE FUNCTION pg_temp.expected_counts(p_clients UUID[], OUT n_values BIGINT, OUT n_records BIGINT, OUT n_links BIGINT)
 LANGUAGE plpgsql AS $$

@@ -1,6 +1,6 @@
 /**
  * Database test for heavy work waiting its turn (docs/SCALING.md 2.1). See
- * supabase/migrations/20261214130000_heavy_work_limits.sql.
+ * supabase/migrations/20261222100000_heavy_work_limits.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/heavy-runs.ts
  *

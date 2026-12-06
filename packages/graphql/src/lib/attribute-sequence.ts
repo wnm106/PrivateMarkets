@@ -35,6 +35,7 @@ export function sequenceLabel(sequence: AttributeSequence): string {
 }
 
 export function storedRuleLabel(code: string | null | undefined): string | null {
+  if (code === 'PINNED_SOURCE') return 'Pinned source';
   if (code === 'TEMPLATE_SEQUENCE') return 'Template sequence';
   if (code === 'ATTRIBUTE_SEQUENCE') return 'Global attribute sequence';
   if (code === 'DATA_SOURCE_SEQUENCE') return 'Data source sequence';

@@ -11,7 +11,8 @@
  * =TAPESTRY.TAP(attribute, record, as of), so the add-in can refresh it.
  */
 import type { Binding } from './bindings';
-import type { ColumnDef, ReportDefinition, TableDef } from './definition';
+import type { ChartBlock } from './chart-layout';
+import type { ChartDef, ColumnDef, ReportDefinition, TableDef } from './definition';
 import { atPointer } from './interpret';
 import { cellRef, colLetter, columnAggregate, toExcelFormula } from './excel-formula';
 import { excelKeepsValue, excelNumberFormat } from './office-format';
@@ -39,6 +40,26 @@ export interface WbCell {
   block?: string;
 }
 
+/**
+ * A chart on a sheet: a native Excel chart anchored over cells r1..r2, c1..c2 (inclusive),
+ * with its caption in the cell above. The PDF draws the same chart in the same cells.
+ */
+export interface WbChart {
+  chart: ChartBlock;
+  block?: string;
+  r1: number;
+  r2: number;
+  c1: number;
+  c2: number;
+}
+
+/** Rows a chart under the block above takes, at Excel's default row height in points. */
+export const CHART_ROW_PT = 15;
+/** The fewest rows a chart beside a block takes, so a short block still gets a readable chart. */
+const BESIDE_MIN_ROWS = 8;
+/** Row height in Excel for the rows a chart beside a block covers. */
+const BESIDE_ROW_PT = 21;
+
 export interface WbSheet {
   at: string;
   name: string;
@@ -52,6 +73,7 @@ export interface WbSheet {
   freezeRow?: number;
   autoFilter?: string;
   tabColor?: string;
+  charts: WbChart[];
   rows: number;
 }
 
@@ -111,6 +133,9 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     let autoFilter: string | undefined;
     const widen = (c: number, w: number) => (widths[c - 1] = Math.max(widths[c - 1] ?? 10, clampWidth(w)));
     let r = 1;
+    const charts: WbChart[] = [];
+    // The block placed last: its rows, the columns it used and its caption's merge, so a chart can sit beside it.
+    let prev: { start: number; end: number; maxCol: number; captionMerge?: number } | null = null;
     const put = (cell: Omit<WbCell, 'r' | 'c'> & { r?: number; c: number }) => cells.push({ r: cell.r ?? r, ...cell } as WbCell);
 
     // Text blocks span the sheet's table width.
@@ -127,6 +152,9 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     }
 
     for (const b of sheet.blocks) {
+      const startRow = r;
+      const cellsBefore = cells.length;
+      const mergesBefore = merges.length;
       switch (b.kind) {
         case 'heading': {
           // A heading spans the sheet, as text does, rather than squeezing into column A.
@@ -253,15 +281,56 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
           r++;
           break;
         }
+        case 'chart': {
+          const d = atPointer(def, b.at ?? '') as ChartDef | undefined;
+          const width = span();
+          if (d?.beside && prev && width - prev.maxCol >= 2) {
+            // Over the block above's rows, in the columns to its right; that block's caption keeps to its own columns.
+            const c1 = prev.maxCol + 1;
+            if (prev.captionMerge !== undefined) {
+              const m = merges[prev.captionMerge];
+              if (prev.maxCol > m[1]) m[3] = prev.maxCol;
+              else merges.splice(prev.captionMerge, 1);
+            }
+            put({ r: prev.start, c: c1, v: b.caption, display: b.caption, style: 'h2', block: b.at });
+            merges.push([prev.start, c1, prev.start, width]);
+            const r2 = Math.max(prev.end, prev.start + BESIDE_MIN_ROWS);
+            // Excel's default rows are shorter than the PDF's; give the chart's rows room so it is not squat.
+            for (let i = prev.start + 1; i <= r2; i++) heights[i] = Math.max(heights[i] ?? 0, BESIDE_ROW_PT);
+            charts.push({ chart: b, block: b.at, r1: prev.start + 1, r2, c1, c2: width });
+            if (r2 >= r) r = r2 + 2;
+            prev = null;
+            continue;
+          }
+          const row = textRow(b.caption, 'h2', b);
+          merges.push([row, 1, row, width]);
+          r++;
+          const widthPt = widths.slice(0, width).reduce((t, w) => t + (w ?? 10), 0) * CHAR_PT;
+          const heightPt = b.type === 'bar' ? b.categories.length * 16 * Math.max(1, b.series.length * 0.6) + 34 : b.height ?? Math.min(260, Math.max(160, Math.round(widthPt * 0.3)));
+          const rows = Math.ceil(heightPt / CHART_ROW_PT);
+          for (let i = 0; i < rows; i++) heights[r + i] = CHART_ROW_PT;
+          charts.push({ chart: b, block: b.at, r1: r, r2: r + rows - 1, c1: 1, c2: width });
+          r += rows + 1;
+          break;
+        }
         case 'pagebreak':
         case 'bars':
-        case 'chart':
           break;
+      }
+      const added = cells.slice(cellsBefore);
+      if (added.length && b.kind !== 'chart') {
+        const caption = merges.slice(mergesBefore).findIndex((m) => m[0] === startRow);
+        prev = {
+          start: startRow,
+          end: Math.max(...added.map((x) => x.r)),
+          maxCol: Math.max(...added.map((x) => x.c)),
+          captionMerge: caption >= 0 ? mergesBefore + caption : undefined,
+        };
       }
     }
     // Long text in a cell wraps: widen to a point, then let the row grow.
     for (const cell of cells) if (cell.style === 'cell' && typeof cell.v === 'string' && cell.v.length > (widths[cell.c - 1] ?? 10) * 1.2) cell.wrap = true;
-    return { at: sheet.at, name: sheetName(sheet.name, taken), widths: widths.map((w) => w ?? 10), cells, heights, merges, freezeRow, autoFilter, tabColor: sheet.tabColor, rows: r - 1 };
+    return { at: sheet.at, name: sheetName(sheet.name, taken), widths: widths.map((w) => w ?? 10), cells, heights, merges, freezeRow, autoFilter, tabColor: sheet.tabColor, charts, rows: r - 1 };
   });
   return { code: def.code, sheets: built, formulas, tapped };
 }

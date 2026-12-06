@@ -2,6 +2,7 @@
 // Its tab modules live with the page (apps/web/lib/deal-tabs) and have no React, so they load here too.
 import '../../../../apps/web/lib/deal-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
+import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
 import { loadEntities, loadEntitiesOfDomain } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
@@ -9,6 +10,9 @@ import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } f
 import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
 import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
 import { manifest as performanceManifest } from '../../../../surfaces/performance/src/manifest';
+import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
+import type { Book as BdcBook } from '../../../../surfaces/bdc/src/lib/data';
+import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -17,6 +21,9 @@ import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } fro
 import { parseScope as parseOperationsScope } from '../../../../surfaces/operations/src/lib/view';
 import type { OperationsBook } from '../../../../surfaces/operations/src/lib/data';
 import { manifest as operationsManifest } from '../../../../surfaces/operations/src/manifest';
+import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
+import { REC_TAB_INFO, recTabs } from '../../../../surfaces/fund-rec/src/lib/publish';
+import { closeCertification, coversFundRec, loadFundRecClose } from '@tapestrai/graphql/src/lib/fund-rec-close';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
@@ -73,6 +80,22 @@ registerReadableSurface(cloManifest.code, {
 });
 
 /**
+ * The BDC surface, read on the server. It is the surface a business development company's fund
+ * page opens on (the fund surface rules hand the fund to it). Every tab is built by the surface's
+ * own builder from the one load its bdcBook query makes, so the assistant reads the same figures
+ * the page draws, at the same As Of and Knowledge dates.
+ */
+registerReadableSurface(bdcManifest.code, {
+  name: bdcManifest.title,
+  tabs: BDC_TAB_INFO,
+  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
+    const book = await loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+    // The book is the JSON the surface's bdcBook query returns.
+    return buildBdcTabs({ book: book as unknown as BdcBook });
+  },
+});
+
+/**
  * The Performance surface, read on the server for one fund. No surface rule opens a record on it
  * (the page is firm-wide), so read_surface lists it under alsoOn for a fund and reads it when
  * asked for by `surface`. The book is the one the surface's performanceBook query returns,
@@ -124,6 +147,26 @@ registerReadableSurface(operationsManifest.code, {
 });
 
 /**
+ * Fund reconciliation (/s/fund-rec), read on the server for a fund with a NAV statement. No surface
+ * rule opens a fund on it (a fund opens on its own page), so read_surface lists it under alsoOn for
+ * such a fund and reads it when asked for by `surface`. Its tabs are built by the surface's own
+ * builder from the same load its fundRecClose query makes, for the period now closing, with the
+ * close's certification as it stands. It reads current data, so a certified close says so in its
+ * close tab; the model's further points are the page's alone and read as null.
+ */
+registerReadableSurface(fundRecManifest.code, {
+  name: fundRecManifest.title,
+  tabs: REC_TAB_INFO,
+  covers: (supabase, entityId) => coversFundRec(supabase, entityId),
+  read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
+    // The server's own result: tsc checks it against the shapes the surface reads.
+    const close = await loadFundRecClose(supabase, fundId, null, asOfDate ?? null, knowledgeDate ?? null);
+    const { certification, reopened } = await closeCertification(run, close.rec);
+    return recTabs({ close, insights: null, certification, view: 'current', reopened });
+  },
+});
+
+/**
  * A record's surface, read without opening its page. The surface is the curated
  * story the app tells about a record: the figures, flags and rankings the page's
  * tabs show. Questions about one record start here, not from its raw attributes.
@@ -146,6 +189,7 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
     useQueryParam: () => [null, () => undefined],
     query: (document: string, variables?: Record<string, unknown>) => run(document, variables),
     mutate: async () => ({ error: { message: 'The surface reader does not write.' } }),
+    post: async () => { throw new Error('The surface reader does not post.'); },
     href: (path: string) => path,
     useCrumbs: () => undefined,
     inspectAttribute: () => undefined,

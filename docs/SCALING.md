@@ -14,8 +14,8 @@ the platform grows past one database. Each design ships on its own.
 
 | Piece | Where | Not yet |
 |---|---|---|
-| 2.1 `max_heavy_runs`, job weights, `heavy_budget` | `20261214130000_heavy_work_limits.sql`, `scripts/db-tests/heavy-runs.sql`, docs/JOBS.md | `max_rows_per_load`; a time limit per job type |
-| 3.2 `tenancy.caller_scope()` | `20261214140000_caller_scope.sql`, `scripts/db-tests/caller-scope.sql`, perf case `golden_numeric_one_by_one`, `guard:db` rule on `tenancy.*` settings | Measured on hosted |
+| 2.1 `max_heavy_runs`, job weights, `heavy_budget` | `20261222100000_heavy_work_limits.sql`, `scripts/db-tests/heavy-runs.sql`, docs/JOBS.md | `max_rows_per_load`; a time limit per job type |
+| 3.2 `tenancy.caller_scope()` | `20261222110000_caller_scope.sql`, `scripts/db-tests/caller-scope.sql`, perf case `golden_numeric_one_by_one`, `guard:db` rule on `tenancy.*` settings | Measured on hosted |
 | 4.5 The contract guard | `npm run guard` (`scripts/guard/check-static.mjs`, rule 7) | `npm run promote` |
 | 4.6 Table classes | `scripts/cells/tables.json` and its README, checked by `npm run guard` and `npm run guard:db` | `cells:move`; the tables its notes mark "Open" |
 

@@ -9,7 +9,7 @@ import type { ToolDefinition } from '../lib/types';
 const getAppGuide: ToolDefinition = {
   name: 'get_app_guide',
   description:
-    "Read the app's training guide: what a page is for, the steps for its common tasks, naming the controls as the screen labels them, and the terms it uses. Call it when the user asks how to do something, where something is, or what a term or control means, and the guide for the page on screen does not cover it. Pass `topic` (the user's words) to find the pages that cover it, `path` for one page (such as /fund-rec or /imports), or nothing for a one-line index of every page. Answer from the guide; do not describe controls it does not name.",
+    "Read the app's training guide: what a page is for, the steps for its common tasks, naming the controls as the screen labels them, and the terms it uses. Call it when the user asks how to do something, where something is, or what a term or control means, and the guide for the page on screen does not cover it. Pass `topic` (the user's words) to find the pages that cover it, `path` for one page (such as /s/fund-rec or /imports), or nothing for a one-line index of every page. Answer from the guide; do not describe controls it does not name.",
   category: 'domain-read',
   effect: 'read',
   inputSchema: {

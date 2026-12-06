@@ -1,6 +1,6 @@
 /**
  * Database test for working out who the caller is once per transaction (docs/SCALING.md 3.2). See
- * supabase/migrations/20261214140000_caller_scope.sql.
+ * supabase/migrations/20261222110000_caller_scope.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/caller-scope.ts
  *

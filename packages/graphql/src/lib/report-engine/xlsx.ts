@@ -4,11 +4,13 @@
  * number format of its report format, real formulas where Excel can work a cell out
  * (each with the value the report worked out as its cached result, so the file opens
  * with numbers), styles from the theme (fonts under their Office names), merged text,
- * frozen header rows, filters and tab colours. Node only.
+ * frozen header rows, filters and tab colours. Charts on a sheet are added afterwards
+ * as native Excel charts (xlsx-charts.ts). Node only.
  */
 import ExcelJS from 'exceljs';
 import { officeFont } from './fonts';
 import type { Theme } from './theme';
+import { addCharts } from './xlsx-charts';
 import type { CellStyle, Workbook } from './workbook-model';
 
 const argb = (hex: string) => `FF${hex.toUpperCase()}`;
@@ -51,5 +53,5 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
     if (sheet.autoFilter) ws.autoFilter = sheet.autoFilter;
   }
   const buf = await wb.xlsx.writeBuffer();
-  return new Uint8Array(buf as ArrayBuffer);
+  return addCharts(new Uint8Array(buf as ArrayBuffer), book, theme, officeFont(S.small.family ?? S.cell.family));
 }

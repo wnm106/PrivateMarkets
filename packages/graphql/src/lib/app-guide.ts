@@ -59,6 +59,16 @@ export const BASICS_GUIDE: PageGuide = {
       ],
     },
     {
+      title: 'Always take one source for a value',
+      steps: [
+        'Right-click the value and open Data Source Sequence in its Sources.',
+        'Choose Pin on the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
+        'The pinned source now wins for this field on this record whatever the source order says, and each new value it sends is used as it arrives. An open manual value still wins over it.',
+        'The note above the sources says who pinned it, when and why. If the pinned source has no current value, the note says the order decides until it sends one.',
+        'Choose Unpin on the note to let the source order decide again. Earlier Known dates still show the winner known then.',
+      ],
+    },
+    {
       title: 'Look at the data as it was on another date',
       steps: [
         'Set As Of at the top of the page to the date the data should be true for.',
@@ -120,6 +130,7 @@ export const BASICS_GUIDE: PageGuide = {
     { term: 'As Of', meaning: 'The date the data should be true for.' },
     { term: 'Known', meaning: 'The knowledge date: only what had been recorded by then. Blank means everything known now.' },
     { term: 'Override', meaning: 'A value a person set by hand that wins over every source until it is cleared.' },
+    { term: 'Pinned source', meaning: 'A source a person chose for one field on one record. It wins over the source order, and follows that source\'s new values, until it is unpinned. A manual value still wins over it.' },
     { term: 'Surface', meaning: 'A page built for one kind of work on one kind of record, such as the deal allocation or a fund close, with its views in tabs.' },
     { term: 'Certified', meaning: 'Signed off at a point in time. A certified page keeps showing what was signed off, even when data changes later, until it is reopened.' },
   ],
@@ -369,71 +380,6 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [
       { title: 'Choose a fund', steps: ['Pick the fund in the list or tree on the left.', 'The open fund and tab are in the address, so you can share a link to them.'] },
       { title: 'Read a figure', steps: ['Right-click any figure to see its sources or how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
-    ],
-  },
-  {
-    id: 'fund-rec-board',
-    title: 'Reconciliation',
-    paths: ['/fund-rec'],
-    summary: 'Every fund\'s period close: whether its NAV ties to the administrator, what still blocks it and when it is due to be certified.',
-    tasks: [
-      { title: 'Open a fund\'s close', steps: ['Find the fund under Current closes. At risk and Blocked closes sort first.', 'Choose it to open its reconciliation. The Funds tree there lists every fund, so you can move from one to the next without coming back.'] },
-    ],
-    related: ['fund-rec'],
-  },
-  {
-    id: 'fund-rec',
-    title: 'A fund\'s NAV close',
-    paths: ['/fund-rec/:fundId'],
-    summary: 'Reconcile one fund\'s period NAV against the administrator\'s pack, clear what breaks, and certify the close. The Funds tree beside it lists every fund in the close, so you can clear one fund\'s breaks and pick the next.',
-    tasks: [
-      {
-        title: 'Clear the breaks of several funds',
-        steps: [
-          'The Funds tree on the left groups the funds in the close: To clear, Ready to certify, Awaiting the pack and Certified. The number beside a fund is its breaks not explained and items not decided. Type in Find a fund to narrow it.',
-          'Choose a fund. Its reconciliation opens on Breaks, with the first thing to clear picked.',
-          'The list To clear, largest first shows each break and open item with the agent\'s write-up. Use the filter above it to show To clear, With a suggestion, Explained or queried, or All.',
-          'The panel beside the list shows the one picked: its figures, the Write-up and what it Suggests, the Cause and next step from the checks, and the controls to clear it. Choose Next and Previous to move through what is left.',
-          'When the fund\'s list is clear, choose the next fund in the tree.',
-        ],
-      },
-      {
-        title: 'Clear a break or decide an item',
-        steps: [
-          'Pick it in the list on Breaks. Read the Write-up: the cause, the evidence and what the agent suggests, with its confidence.',
-          'To take the suggestion, choose Record the suggestion. It is not recorded until you do.',
-          'Or decide it yourself. For a review item, choose Accept, Adjust or Query admin; Adjust and Query admin need a note. For a break, write why it breaks and why that is acceptable, then choose Explain. An explained break stops blocking certification until its difference moves.',
-          'Choose the decision again (Undo, or Reopen for a break) to take it back.',
-        ],
-      },
-      {
-        title: 'Close a period',
-        steps: [
-          'Start on Close status: it lists the steps to certify, who owns each, and what blocks certification.',
-          'Open Breaks. It leads with the verdict: whether the period can be certified, at the reconciliation\'s materiality. Checks that tie are a count; choose List them to see them.',
-          'Work the list To clear, largest first, from the top. Each says where it stands, its write-up and who takes it. In the panel, Open on its tab opens the tab it belongs to.',
-          'Reported NAV to proposed walks the reported NAV through each material item booked at our figure.',
-          'When nothing blocks, choose Certify NAV and add a note.',
-        ],
-      },
-      {
-        title: 'Decide a difference',
-        steps: ['Open the break in its tab, such as Positions vs administrator.', 'The review queue beside it lists the largest NAV effect first. Material marks an item at or above materiality, and Next says what settles it.', 'Accept takes the administrator\'s figure, Adjust proposes ours, and Query admin asks the administrator. Your decision is kept in the close\'s notes.'],
-      },
-      {
-        title: 'Reopen a certified close',
-        steps: ['Choose Reopen and give a reason. The certification is kept in history with who reopened it and why.'],
-      },
-    ],
-    terms: [
-      { term: 'NAV pack', meaning: 'The administrator\'s quarter-end package: NAV bridge, trial balance, statements, investors\' capital accounts, fees, carry, valuations, capital activity, commitments and FX.' },
-      { term: 'Ties / Breaks', meaning: 'Two figures that must agree do, or do not.' },
-      { term: 'Partial', meaning: 'A part of the pack is on file but a figure or the notes are missing.' },
-      { term: 'Blocks certification', meaning: 'A break that must be cleared or decided before the close can be certified.' },
-      { term: 'Write-up', meaning: 'What the NAV workflow\'s agent found about a break or item: the cause, the evidence on file and the decision it suggests. It decides nothing until a person records it.' },
-      { term: 'Explained', meaning: 'A break a person cleared with a note saying why it breaks and why that is acceptable. It stops blocking certification until its difference moves, and then it is open again.' },
-      { term: 'Materiality', meaning: 'The size of difference that holds up certification: the larger of $5,000 and a number of basis points of reported NAV, 5 unless the fund sets its own.' },
-      { term: 'Capital and operations', meaning: 'The NAV change split into what investors put in or took out (calls, distributions, other capital) and the rest, which is the fund\'s performance.' },
     ],
   },
   {
@@ -697,7 +643,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Make a new template',
         steps: [
           'Under the template tree, choose New template.',
-          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Investment Committee deck).',
+          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Company tear sheet, Copy of Investment Committee deck).',
           'Give it a Name; the Code fills in from it. Choose who it is For each (a copy of an example keeps its own record type), then choose Make the template.',
           'The template opens on the Design tab. It belongs to your client; runs use it as soon as it is made, and each Publish after that makes a new version.',
         ],
@@ -705,7 +651,8 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Lay out a workbook (report designers)',
         steps: [
-          'In a workbook, Insert offers Sheet, then the blocks a sheet can hold: Heading, Text, Figure cards, Table, Statement, Check, Only when… and For each row…. Charts are not written to Excel yet.',
+          'In a workbook, Insert offers Sheet, then the blocks a sheet can hold: Heading, Text, Figure cards, Table, Statement, Column chart, Bar chart, Line chart, Check, Only when… and For each row…. Charts are written as native Excel charts; waterfalls are not offered on a sheet.',
+          'To put a chart in the space beside a short block such as a Statement, select the chart, open Look and tick Beside the block above.',
           'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
           "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
@@ -938,14 +885,16 @@ export const PAGE_GUIDES: PageGuide[] = [
     related: ['data-quality'],
   },
   {
-    id: 'admin-compliance',
-    title: 'Compliance rules',
-    paths: ['/admin/compliance', '/admin/compliance/:ruleCode', '/admin/compliance/funds'],
-    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now.',
+    id: 'compliance',
+    title: 'Compliance',
+    paths: ['/compliance', '/compliance/:ruleCode', '/compliance/funds'],
+    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now. It is under Tools.',
     tasks: [
-      { title: 'Change a fund\'s limit', steps: ['Open Fund Thresholds.', 'Set the limit for that fund and rule. Deals and capacity read it at once.'] },
+      { title: 'See where the rules stand', steps: ['Open Compliance under Tools. Dashboard shows hard breaches and warnings by entity type.', 'Choose Rules for the rule book, then a rule name to open it.'] },
+      { title: 'Change a fund\'s limit', steps: ['Choose Thresholds by fund.', 'Pick the fund, then the rule, and set its limit in the panel. Deals and capacity read it at once.', 'Choose Recalculate this fund to score it again.'] },
       { title: 'See why a rule is near its limit', steps: ['Open the rule\'s result and choose it to see what contributes to it.'] },
     ],
+    tips: ['Anyone with Compliance can read the rules and run them. Creating or changing a rule, its scope or a fund\'s limit is for a tenant admin; for anyone else those controls are not shown.'],
   },
   {
     id: 'admin-reports',
@@ -1227,8 +1176,27 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Accounting',
     paths: ['/accounting'],
     summary:
-      'The investment ledger for the books your client accounts for, built from the position up: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
+      'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
+      {
+        title: 'Read a fund\'s GAV story and drill into a position',
+        steps: [
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar.',
+          'GAV story shows the GAV the book opened and closed at, the P&L and return, and the bridge between them: Invested, Sold and repaid, Income earned, Income collected and Revalued.',
+          'P&L and accrual splits the P&L by cause beside what accrued, what was collected and what is still receivable.',
+          'Each position\'s contribution ranks the positions by P&L with their GAV, share of GAV and contribution in basis points. Choose a position, in the chart or the table, to open it.',
+          'A position opens on its own Overview: Value and P&L, Accruing at (the rate in force, per day and the interest due), and Key activity and trial balance side by side. Each section links to the tab that shows it in full.',
+        ],
+      },
+      {
+        title: 'Read a facility\'s economics and key activity',
+        steps: [
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab.',
+          'Facility economics shows the global facility (the Amount on the contract in force) and our share, our par and commitment, GAV, the rate in force, the Next roll and the P&L, then each holder with its book, par, share and rate. Choose a holder to open its position.',
+          'Key activity lists each draw, paydown, contract roll and rate set, PIK and interest payment in the period, added up across the holders, newest first. Transactions lists every entry.',
+          'P&L and accrual shows the facility\'s P&L by cause with its interest accrued, received and receivable.',
+        ],
+      },
       {
         title: 'Set up a book',
         steps: [
@@ -1241,7 +1209,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree. The Today tab says where it stands and the Next step.',
+          'Choose the book in the tree, then the Today tab. It says where the book stands and the Next step; the Overview repeats the Next step at its top.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
           'When the open days are right, enter a day in Lock through and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',

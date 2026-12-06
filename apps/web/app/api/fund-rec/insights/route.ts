@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { callerClientId } from '@/lib/agent-audit';
-import { parseRecInsights, withoutRuleEchoes, type RecInsightPayload } from '@/lib/fund-rec-insights';
+import { parseRecInsights, recInsightPayload, withoutRuleEchoes, type RecInsightPayload } from '@/lib/fund-rec-insights';
+import { loadFundRec } from '@tapestrai/graphql/src/lib/fund-rec-store';
 import { invokeAgent, usageForClient } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 
@@ -37,15 +38,24 @@ export async function POST(request: NextRequest) {
   const { data: userData, error: userError } = await supabase.auth.getUser(token);
   if (userError || !userData?.user) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
+  // The close is read here, as the signed-in user at the page's dates, so the model sees what the
+  // page shows and nothing the caller could not read.
+  let ask: { fundId?: unknown; periodEnd?: unknown; asOfDate?: unknown; knowledgeDate?: unknown; driftThresholdPct?: unknown };
+  try {
+    ask = (await request.json()) ?? {};
+  } catch {
+    return NextResponse.json({ error: 'The request could not be read' }, { status: 400 });
+  }
+  const field = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const fundId = field(ask.fundId);
+  const periodEnd = field(ask.periodEnd);
+  if (!fundId || !periodEnd) return NextResponse.json({ error: 'A fund and period are required' }, { status: 400 });
+  const threshold = typeof ask.driftThresholdPct === 'number' && Number.isFinite(ask.driftThresholdPct) ? ask.driftThresholdPct : 10;
   let payload: RecInsightPayload;
   try {
-    const body = await request.json();
-    payload = body?.rec;
-  } catch {
-    return NextResponse.json({ error: 'The reconciliation could not be read' }, { status: 400 });
-  }
-  if (!payload || typeof payload !== 'object' || !payload.fundName || !payload.periodEnd) {
-    return NextResponse.json({ error: 'A period reconciliation is required' }, { status: 400 });
+    payload = recInsightPayload(await loadFundRec(supabase, fundId, periodEnd, field(ask.asOfDate), field(ask.knowledgeDate), threshold));
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'The close could not be read' }, { status: 400 });
   }
   const packed = JSON.stringify(payload);
   if (packed.length > 350_000) return NextResponse.json({ error: 'This period is too large to review' }, { status: 413 });

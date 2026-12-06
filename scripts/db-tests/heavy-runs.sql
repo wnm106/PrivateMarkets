@@ -1,7 +1,7 @@
 -- Heavy work waits its turn: per-client max_heavy_runs and the database's heavy_budget.
 -- Run by scripts/db-tests/heavy-runs.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20261214130000_heavy_work_limits.sql and docs/SCALING.md 2.1.
+-- See supabase/migrations/20261222100000_heavy_work_limits.sql and docs/SCALING.md 2.1.
 BEGIN;
 DO $$
 DECLARE

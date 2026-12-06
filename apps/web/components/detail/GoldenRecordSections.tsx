@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EntityData } from './types';
 import { SourceAttributedFieldRow, type FieldData } from './SourceAttributedFieldRow';
-import type { SourceDocument } from './attribute-source';
+import type { PinnedSource, SourceDocument } from './attribute-source';
 import { type SourceKey } from '@/lib/data';
 import { useTemporalStore } from '@/lib/store';
 import { ATTRIBUTE_SECTIONS_QUERY, graphqlQuery } from '@/lib/graphql';
@@ -56,6 +56,7 @@ export interface LineageData {
   }>;
   resolutionRule: string;
   lastUpdated: string | null;
+  pinnedSource?: PinnedSource | null;
 }
 
 interface GoldenRecordSectionsProps {
@@ -512,6 +513,7 @@ export function GoldenRecordSections({
               })
               : (lineageLoaded ? [] : undefined),
             resolutionRule: formula || lineage?.resolutionRule,
+            pinnedSource: lineage?.pinnedSource ?? null,
             editable: templateAttr.isEditable !== false,
           };
 
@@ -542,6 +544,7 @@ export function GoldenRecordSections({
                 onValueChange={onValueChange}
                 onAddSourceValue={onAddSourceValue}
                 onDeleteSourceValue={onDeleteSourceValue}
+                onPinChanged={onReload}
                 asOfDate={asOfDate}
                 knowledgeDate={knowledgeDate}
                 entityId={entity.id}

@@ -36,7 +36,7 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 `20261210100000_rec_suggestions`: the REC_DECISION value EXPLAIN and the five suggestion attributes on a decision record (docs/NAV_REPORTS.md, "Clearing breaks"). Metadata only. Applied to the hosted project with the seed `supabase/seed/reconciler_charter.sql` (which adds `suggest_rec_decision` to the Reconciler's tools) over pg in one transaction, after a rolled-back dry run, and recorded in `schema_migrations` on 2026-12-03. Its version is earlier than `20261210120000`, which was already applied, so `db push` would have skipped it.
 
-`20261214130000_heavy_work_limits` and `20261214140000_caller_scope` (docs/SCALING.md 2.1 and 3.2): not applied. The second replaces the value, record and link read policies, so run `npm run perf -- --pending` against hosted first.
+`20261222100000_heavy_work_limits` and `20261222110000_caller_scope` (docs/SCALING.md 2.1 and 3.2): not applied. The second replaces the value, record and link read policies, so run `npm run perf -- --pending` against hosted first.
 
 ## Applying a new migration
 
@@ -440,3 +440,5 @@ Afterwards: 8 measures, 5 watch paths, 5 election keys, 16 figure attributes and
 
 `20261213150000_accounting_known_run_none` followed the same day, after asking for Halyard as known on 1 December (before its coverage was set) queued the as-known job again on every ask of the page (15 jobs, each finding nothing). It replaces `accounting_request_known_run` only. Tested in a rolled-back transaction (`scripts/db-tests/accounting-as-known.ts`), applied over a direct connection and recorded with its SQL. The page then said there were no books as known then and queued nothing.
 
+
+`20261220100000_bdc_model` was applied on 2026-12-06 through the Management API in one transaction, together with `supabase/seed/bdc_book.sql` and `supabase/seed/bdc_handoff.sql`, and recorded in `supabase_migrations.schema_migrations`. A dry run in the same form came first and aborted on purpose after counting what it wrote. The migration was first numbered `20261215100000`, but the hosted history already had `20261215100000_accounting_workflows`, so it was renumbered past every applied version. It adds rows only (the `BDC_QUARTER` and `BDC_FINANCING` record types, their attributes, templates, relationships and reference lists, the BDC fund terms, and `bdc` in the Funds module); no function, index or policy changes. Afterwards there were 18 `BDCQ-*` quarters, 9 `BDCFIN-*` and 3 `BDCFAC-*` instruments and 1,144 sample values on Harbor Senior Income and Meridian Credit Fund I, plus one handoff, `BDC` → `bdc`, on `FUND_SURFACE` for funds whose `FUND_STRUCTURE` is `PUBLIC_BDC`. The BDC book built from the hosted data matched the one built locally figure for figure.

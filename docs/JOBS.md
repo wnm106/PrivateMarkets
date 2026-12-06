@@ -75,7 +75,7 @@ After an outage a schedule runs once, not once for every slot it missed. A sched
 ## Heavy work waits its turn
 
 Loads and scans are heavy: one client's month-end must not crowd out every other
-client, or the database. Three settings, all data (`supabase/migrations/20261214130000_heavy_work_limits.sql`, docs/SCALING.md 2.1):
+client, or the database. Three settings, all data (`supabase/migrations/20261222100000_heavy_work_limits.sql`, docs/SCALING.md 2.1):
 
 | Setting | Where | Default |
 |---|---|---|

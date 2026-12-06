@@ -27,6 +27,7 @@ import {
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
 import { FacilityPanel, Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
 import { SetupPanel } from './SetupViews';
+import { BookOverviewTab } from './OverviewViews';
 import { LOT_TAB_KEYS, lotTabs, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import { SETUP_TAB_KEYS, setupTabs, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import { lotLabel } from '@tapestrai/graphql/src/lib/accounting/tax-lots';
@@ -89,7 +90,7 @@ export function AccountingWorkspace() {
   const [bookId, setBookId] = useState<string | null>(searchParams.get('book'));
   const [basis, setBasis] = useState<string | null>(searchParams.get('basis'));
   const askedTab = searchParams.get('tab');
-  const [tab, setTabState] = useState<AccountingTabKey>(askedTab && (ACCOUNTING_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as AccountingTabKey) : 'today');
+  const [tab, setTabState] = useState<AccountingTabKey>(askedTab && (ACCOUNTING_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as AccountingTabKey) : 'overview');
   // The period ends at the top bar's As Of and starts at From (the month start of As Of unless chosen).
   const to = useTemporalStore((state) => state.asOfDate) || today();
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
@@ -107,8 +108,8 @@ export function AccountingWorkspace() {
   const [settingUp, setSettingUp] = useState(false);
   const [positionId, setPositionId] = useState<string | null>(searchParams.get('position'));
   const [facilityId, setFacilityId] = useState<string | null>(searchParams.get('facility'));
-  const [positionTab, setPositionTabState] = useState<PositionTabKey>(askedTab && (POSITION_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as PositionTabKey) : 'build');
-  const [facilityTab, setFacilityTabState] = useState<FacilityTabKey>(askedTab && (FACILITY_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as FacilityTabKey) : 'accruals');
+  const [positionTab, setPositionTabState] = useState<PositionTabKey>(askedTab && (POSITION_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as PositionTabKey) : 'overview');
+  const [facilityTab, setFacilityTabState] = useState<FacilityTabKey>(askedTab && (FACILITY_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as FacilityTabKey) : 'overview');
   const [facilities, setFacilities] = useState<AccountingFacilitySummary[] | null>(null);
   const [positionView, setPositionView] = useState<{ view: AccountingPositionView; tabs: PositionTabs } | null>(null);
   const [facilityView, setFacilityView] = useState<{ view: AccountingFacilityView; tabs: FacilityTabs } | null>(null);
@@ -223,7 +224,7 @@ export function AccountingWorkspace() {
     setLotId(null);
     setAccount(null);
     writeUrl({ book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null });
-    setTabState('today');
+    setTabState('overview');
   };
   const chooseSetup = () => {
     setSetupOpen(true);
@@ -267,7 +268,7 @@ export function AccountingWorkspace() {
     setPositionId(id);
     setLotId(null);
     setAccount(null);
-    writeUrl({ book, position: id, lot: null, facility: null, setup: null, account: null, basis: book !== bookId ? facilityView?.view.basis || null : basis, tab: id ? (positionTab === 'build' ? null : positionTab) : null });
+    writeUrl({ book, position: id, lot: null, facility: null, setup: null, account: null, basis: book !== bookId ? facilityView?.view.basis || null : basis, tab: id ? (positionTab === 'overview' ? null : positionTab) : null });
     if (!id) setTabState('positions');
   };
   const chooseFacility = (id: string) => {
@@ -276,19 +277,19 @@ export function AccountingWorkspace() {
     setLotId(null);
     setSetupOpen(false);
     setAccount(null);
-    writeUrl({ facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'accruals' ? null : facilityTab });
+    writeUrl({ facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
   };
   const setTab = (next: AccountingTabKey) => {
     setTabState(next);
-    writeUrl({ tab: next === 'today' ? null : next });
+    writeUrl({ tab: next === 'overview' ? null : next });
   };
   const setPositionTab = (next: PositionTabKey) => {
     setPositionTabState(next);
-    writeUrl({ tab: next === 'build' ? null : next });
+    writeUrl({ tab: next === 'overview' ? null : next });
   };
   const setFacilityTab = (next: FacilityTabKey) => {
     setFacilityTabState(next);
-    writeUrl({ tab: next === 'accruals' ? null : next });
+    writeUrl({ tab: next === 'overview' ? null : next });
   };
   const chooseBasis = (next: string) => {
     setBasis(next);
@@ -405,7 +406,7 @@ export function AccountingWorkspace() {
           <div style={{ width: '4px', height: '48px', background: 'var(--accent)' }}></div>
           <div>
             <div className="page-title">Accounting</div>
-            <div className="page-meta">The investment ledger built from the position up: each book's trial balance, roll-forward, transactions and tax lots, each position's P&amp;L, accruals, amortization and cash, each lot's activity and relief, each facility's accrual terms, the chart of accounts and policies, and the day lock.</div>
+            <div className="page-meta">The investment ledger built from the position up. A book opens on its GAV story and each position's contribution; a position on its value, P&amp;L, accrual terms, activity and trial balance; a facility on its economics, key activity and P&amp;L across its holders.</div>
           </div>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setSettingUp(true)}>Set up a book</button>
@@ -618,6 +619,7 @@ export function AccountingWorkspace() {
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the ledger…'}</div>
               ) : (
                 <>
+                  <div hidden={tab !== 'overview'}><BookOverviewTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} onTab={setTab} /></div>
                   <div hidden={tab !== 'today'}><TodayTab view={view} tabs={bookTabs} dates={dates} onChanged={refresh} /></div>
                   <div hidden={tab !== 'positions'}><PositionsTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} /></div>
                   <div hidden={tab !== 'rollforward'}><RollforwardTab tabs={bookTabs} onOpen={(id) => choosePosition(view.bookId, id)} /></div>
