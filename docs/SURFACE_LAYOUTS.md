@@ -4,6 +4,24 @@ Status: plan, not built. Sizes come from an audit of `surfaces/` that
 classified files by skimming them. Splits are about ±15%; three files were not
 read in full (listed under "What the audit did not read").
 
+## Decisions (Bill, 2026-12-06)
+
+- **Separate for now.** Surface layouts are their own piece of work. They do
+  not depend on `docs/CODES_PER_CLIENT.md` or `docs/COMPLIANCE_CLIENT_RULES.md`,
+  and they do not yet replace or merge with the screen configuration already
+  in the database (`record_experiences`, `surface_definitions`,
+  `surface_page_variants`, `surface_components`, `record_surfaces`,
+  `display_layouts`, `surface_blueprints`). How they relate is decided before
+  package 1 starts.
+- **`AGENTS.md` changes with it.** Generating the guide and tab publishers
+  from a layout changes the `AGENTS.md` rules on `app-guide.ts` and
+  `surface-routing-cases.ts`, and `app-guide.test.ts`. Change them in the same
+  phase that ships the generator.
+- **Build after the scaling work.** This plan starts once the pieces of
+  `docs/SCALING.md` it leans on are built; neither is in code yet: per-client
+  cost limits (`max_heavy_runs`, 2) for capabilities, and the
+  expand-then-contract guard `-- guard: contract` (4.5).
+
 ## Goal
 
 A client's screens are rows in the database, not code in the repository. A
@@ -209,7 +227,8 @@ changes the guide in the same publish.
   parent_layout_id, base_version, status, doc, patch)` and
   `surface_layout_versions` for history. Row-level security as for other
   client-owned configuration (`tenancy.schema_row_visible`,
-  `can_write_schema_row`). Layout codes per client, per `docs/CODES_PER_CLIENT.md`.
+  `can_write_schema_row`). How layout codes relate across clients is decided
+  with this work, not by `docs/CODES_PER_CLIENT.md` (see Decisions).
 - **Upstream release.** A new shared version tries to rebase each client patch.
   Where a patch's block id still exists and its target field is unchanged, it
   applies. Where it does not, the client's layout stays on the old base and is

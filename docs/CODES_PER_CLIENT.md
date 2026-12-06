@@ -2,6 +2,23 @@
 
 Status: plan, not built. Nothing here has been applied to a database.
 
+## Decisions (Bill, 2026-12-06)
+
+- **The rule.** A code for a client's own item is unique within that client.
+  Two clients may use the same code. No client code may equal a shared
+  (global) code, and a shared code may not equal any client's code. This is
+  the invariant below, confirmed.
+- **Surfaces are an exception today, to settle with surface layouts.**
+  `surface_code` and `component_code` (`20261103110000_surface_client_components`)
+  let a client row with the same code replace the shared one. Surface layouts
+  are a separate piece of work for now (`docs/SURFACE_LAYOUTS.md`), so the
+  surface tables are left out of this plan until that work decides how a
+  client's screen relates to the shared one.
+- **Build after the scaling work.** This plan starts once these pieces of
+  `docs/SCALING.md` are built, because it leans on them and none is in code
+  yet: `tenancy.caller_scope()` (3.2), the expand-then-contract guard
+  `-- guard: contract` (4.5), and `scripts/cells/tables.json` (4.6).
+
 ## Goal
 
 Every code a client can create is unique within what that client can see, and
@@ -45,7 +62,7 @@ dashboard, narrative and experience migrations):
 | `experience_code` | `public.record_experiences` |
 
 Globally unique, **client ownership not yet confirmed** (read each table before
-planning it): `surface_code` (`public.surface_definitions`), `source_code`
+planning it): `source_code`
 (`entity_instances.source_registry`), `loader_code` and `connection_code`
 (`entity_instances.data_loaders`, `data_connections`), `definition_code`
 (`metadata_register.reconciliation_definitions`), `group_code`
@@ -53,6 +70,14 @@ planning it): `surface_code` (`public.surface_definitions`), `source_code`
 (`position_master.dimensional_intersections`), plus workflow, covenant,
 agent and statement-template codes not surveyed here. A survey query is in
 Phase 0.
+
+`surface_code` is already per client, with partial unique indexes and a client
+row allowed to replace the shared one; it is out of scope (see Decisions).
+`template_code` has its own global `UNIQUE` as well as
+`UNIQUE(domain_code, template_code)` (`00002`); both go in step 2.
+`20261123170000_client_reference_lists` raises "Reference list % belongs to
+another client", and `guard_rule_code` uses two messages; Phase 0 item 3
+covers both.
 
 The scope migration says why the first group stayed global: foreign keys
 point at codes, and a partial unique index cannot be a foreign key target.

@@ -3,6 +3,16 @@
 Status: plan, not built. The model is the one data quality rules already use
 (`docs/DATA_QUALITY_RULES.md`). Read that first.
 
+## Decisions (Bill, 2026-12-06)
+
+- **Compliance is client-centric, and clients edit it.** Every level below is
+  in scope for people with `compliance.manage` in their client: limits, opting
+  out, forks, their own rules. Shared rules stay tenant-admin only.
+- **Build after the scaling work.** This plan starts once these pieces of
+  `docs/SCALING.md` are built, because it leans on them and none is in code
+  yet: `tenancy.caller_scope()` (3.2), the expand-then-contract guard
+  `-- guard: contract` (4.5), and `scripts/cells/tables.json` (4.6).
+
 ## Goal
 
 A client changes how compliance applies to it without a platform release and
@@ -27,8 +37,13 @@ One engine still interprets every rule (`compliance.evaluate_rule`,
 | 4. Own rule | Create a rule from scratch | A client-owned `compliance.rules` row | `compliance.manage` |
 | Upstream | Ask for the shared rule to change | New `compliance.rule_suggestions` row, decided by a tenant admin | Reviewer files, tenant admin decides |
 
-Levels 1 and 4 exist today in the schema (`rules.client_id`, thresholds,
-per-client rule codes from `20261122230000`). Levels 2 and 3 and the
+The schema for levels 1 and 4 exists (`rules.client_id`, thresholds,
+per-client rule codes from `20261122230000`), but clients cannot use it yet.
+`compliance.rules`, `rule_versions`, `rule_conditions`, `rule_measure_lines`
+and `rule_thresholds` are writable only by tenant admins
+(`tenancy.is_tenant_admin()`), and `upsertComplianceThreshold` writes through
+row-level security, so a client user's save is refused. Levels 1 and 4 need
+save functions that check `compliance.manage`. Levels 2 and 3 and the
 suggestions are new.
 
 ## How scoring already behaves
