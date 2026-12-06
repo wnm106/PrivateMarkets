@@ -39,6 +39,15 @@
  *    uncapped on that rule. proforma-coverage.json lists the exceptions by rule
  *    and attribute, each with a reason.
  *
+ * 8. Every table has a class in scripts/cells/tables.json (docs/SCALING.md
+ *    4.6), and every listed table exists. A child names its parent table and
+ *    one of its own columns, and the parent is a client or child table, so a
+ *    move between databases can find each row's client.
+ *
+ * 9. Only tenancy.caller_scope and tenancy.caller_scope_reset set a tenancy.*
+ *    setting (docs/SCALING.md 3.2). The row security policies trust
+ *    tenancy.scope, so no other function, and no caller, may write it.
+ *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale. A pro forma coverage entry is judged only where its rule is scored.
  */
@@ -174,6 +183,60 @@ async function proformaCoverage(db: Client, problems: string[]) {
   return allowed.length;
 }
 
+const SUPABASE_SCHEMAS = ['pg_catalog', 'information_schema', 'pg_toast', 'auth', 'storage', 'vault', 'supabase_migrations', 'extensions', 'realtime', 'graphql', 'graphql_public', 'net', 'pgsodium', 'supabase_functions', 'cron'];
+
+async function tableClasses(db: Client, problems: string[]) {
+  const file = JSON.parse(readFileSync(join(dir, '..', 'cells', 'tables.json'), 'utf8')) as { tables: Record<string, string> };
+  const { rows } = await db.query<{ name: string; columns: string[] }>(
+    `SELECT n.nspname || '.' || c.relname AS name, array_agg(a.attname::text) AS columns
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+      WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname <> ALL ($1::text[]) AND n.nspname NOT LIKE 'pg_temp%'
+      GROUP BY 1`,
+    [SUPABASE_SCHEMAS],
+  );
+  const columns = new Map(rows.map((row) => [row.name, new Set(row.columns)]));
+  for (const name of columns.keys()) {
+    if (!file.tables[name]) problems.push(`${name} has no class in scripts/cells/tables.json. Add it as client, child:<parent table>.<column>, catalog or platform`);
+  }
+  for (const [name, kind] of Object.entries(file.tables)) {
+    const own = columns.get(name);
+    if (!own) { problems.push(`scripts/cells/tables.json lists ${name}, which does not exist; remove it`); continue; }
+    if (kind === 'client') {
+      if (!own.has('client_id') && name !== 'tenancy.clients') problems.push(`scripts/cells/tables.json classes ${name} as client, but it has no client_id`);
+    } else if (kind.startsWith('child:')) {
+      const target = kind.slice('child:'.length);
+      const column = target.slice(target.lastIndexOf('.') + 1);
+      const parent = target.slice(0, target.lastIndexOf('.'));
+      if (!own.has(column)) problems.push(`scripts/cells/tables.json: ${name} has no column ${column} (${kind})`);
+      const parentKind = file.tables[parent];
+      if (!parentKind || !(parentKind === 'client' || parentKind.startsWith('child:'))) problems.push(`scripts/cells/tables.json: the parent of ${name}, ${parent}, is not a client or child table`);
+    } else if (kind !== 'catalog' && kind !== 'platform') {
+      problems.push(`scripts/cells/tables.json: ${name} has the unknown class ${kind}`);
+    }
+  }
+  return columns.size;
+}
+
+const SCOPE_WRITERS = new Set(['tenancy.caller_scope', 'tenancy.caller_scope_reset']);
+
+async function scopeWriters(db: Client, problems: string[]) {
+  const { rows } = await db.query<{ function_name: string }>(
+    `SELECT DISTINCT n.nspname || '.' || p.proname AS function_name
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname <> ALL ($1::text[])
+        AND (p.prosrc ~* $2 OR p.prosrc ~* $3
+          OR EXISTS (SELECT 1 FROM unnest(p.proconfig) AS setting WHERE setting LIKE 'tenancy.%'))`,
+    [SUPABASE_SCHEMAS, String.raw`set_config\s*\(\s*'tenancy\.`, String.raw`\mset\s+(local\s+)?tenancy\.`],
+  );
+  for (const row of rows) {
+    if (!SCOPE_WRITERS.has(row.function_name)) problems.push(`${row.function_name} sets a tenancy.* setting. Only tenancy.caller_scope writes the caller's scope (docs/SCALING.md 3.2)`);
+  }
+  return rows.length;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to a database built from supabase/migrations.');
@@ -182,7 +245,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems)];
   } finally {
     await db.end();
   }
@@ -191,7 +254,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; definer functions mask restricted values (${counts[5]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[6]} listed exception(s)).`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; definer functions mask restricted values (${counts[5]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[6]} listed exception(s)); all ${counts[7]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings.`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });
