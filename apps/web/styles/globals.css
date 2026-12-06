@@ -13111,8 +13111,10 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-stagedetail { font-size: 13px; }
 .rec-stagedetail .da-st { margin-right: 4px; }
 .rec-stagenav { flex: none; display: flex; gap: 8px; }
-.rec-process { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.rec-process li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
+.rec-process { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; counter-reset: rec-step; }
+/* The step's number is an ordinal, drawn from a counter so it reads as a label, not a figure. */
+.rec-process .rec-stage-num::before { content: counter(rec-step); }
+.rec-process li { counter-increment: rec-step; display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
 .rec-process b { display: block; font-size: 13.5px; font-weight: 600; }
 .rec-process small { display: block; font-size: 12px; color: var(--da-muted); line-height: 1.35; }
 .rec-dots { display: inline-flex; gap: 4px; vertical-align: middle; }

@@ -193,8 +193,8 @@ export function CashRecTab({
     <div className="cr">
       <div className="da-ribbon" aria-label="Cash reconciliation summary">
         <div className="da-facts five cr-facts">
-          <RecFact className="da-fact" sources={amountsOf(openTxns)} display={String(summary.openTxnCount)}><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></RecFact>
-          <RecFact className="da-fact" sources={amountsOf([], openFlows)} display={String(summary.openFlowCount)}><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf(openTxns)} display={String(summary.openTxnCount)} how={() => ({ title: 'Open bank transactions', value: String(summary.openTxnCount), formula: 'Bank transactions in the period with no approved or proposed match. None is open.' })}><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf([], openFlows)} display={String(summary.openFlowCount)} how={() => ({ title: 'Open cash flows', value: String(summary.openFlowCount), formula: 'Cash flows in the period with no approved or proposed match. None is open.' })}><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></RecFact>
           <RecFact className="da-fact" sources={amountsOf(proposals.map((row) => row.txn), proposals.flatMap((row) => row.flows))} display={String(summary.proposedCount)}><span>Pending review</span><strong className={summary.proposedCount ? 'warn' : ''}>{summary.proposedCount}</strong><small>{summary.proposedCount ? `${cashMoney(proposedAmount)} proposed by rules` : 'Nothing waiting'}</small></RecFact>
           <RecFact className="da-fact" sources={amountsOf(matchedTxns.length ? matchedTxns : cash.transactions)} display={`${completion}%`}>
             <span>Completion</span><strong>{completion}%</strong>
@@ -434,7 +434,9 @@ export function CashRecTab({
 
 /** A footer total: the label, and the figure, which opens the records it adds up. */
 function FootFig({ label, value, sources, className }: { label: string; value: string; sources: RecBind[]; className?: string }) {
-  return <RecFact className={className} sources={sources} display={value}><span>{label}</span><b>{value}</b></RecFact>;
+  // With no records to add up, the figure is nothing, and says so on right-click.
+  const how = () => ({ title: label, value, formula: `${label} of the rows listed. No row counts towards it, so it is zero.` });
+  return <RecFact className={className} sources={sources} display={value} how={how}><span>{label}</span><b>{value}</b></RecFact>;
 }
 
 /** A tie-out figure, which opens the records it adds up. */

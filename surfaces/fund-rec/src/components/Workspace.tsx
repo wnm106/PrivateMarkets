@@ -616,7 +616,17 @@ function RollTab({ rec }: { rec: FundRec }) {
                   <RecCell sources={row.sources[12] || row.sources[0]} display={row.name}>{row.name}</RecCell>
                   {row.values.map((value, index) => {
                     const text = Math.abs(value) < 5000 ? '—' : millions(value);
-                    return <RecCell key={index} className={`num ${value < 0 ? 'neg' : ''}`} sources={row.sources[index]} display={text}>{text}</RecCell>;
+                    // A group's row adds up the positions in it, so it opens them.
+                    const how = row.header ? () => {
+                      const members = roll.rows.filter((other) => !other.header && other.group === row.group);
+                      return {
+                        title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
+                        value: text,
+                        formula: `The sum of the ${members.length} position${members.length === 1 ? '' : 's'} in ${row.name}.`,
+                        rows: members.map((member) => ({ label: member.name, value: millions(member.values[index]) })),
+                      };
+                    } : undefined;
+                    return <RecCell key={index} className={`num ${value < 0 ? 'neg' : ''}`} sources={row.sources[index]} display={text} how={how}>{text}</RecCell>;
                   })}
                 </tr>
               ))}

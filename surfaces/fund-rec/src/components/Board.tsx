@@ -140,7 +140,7 @@ export function FundRecBoard() {
       <ol className="rec-process" aria-label="How a close runs">
         {(board?.process ?? []).map((stage, index) => (
           <li key={stage.key}>
-            <span className="rec-stage-num">{index + 1}</span>
+            <span className="rec-stage-num" aria-label={`Step ${index + 1}`} />
             <span><b>{stage.label}</b><small>{stage.question}</small></span>
           </li>
         ))}
