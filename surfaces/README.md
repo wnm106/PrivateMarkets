@@ -10,7 +10,7 @@ Where a feature lives follows what it reads and who works in it:
 - **A tool** (Tools in the sidebar, a page in `apps/web/app`) when it works the same over any entity type and business users work in it: Compliance, Record reviews, Entity Resolution, Load data.
 - **Admin** when it is entity-generic configuration of the platform: entity types, attributes, sources, templates, security.
 
-A tool's switch code is its href (`TOOL_FEATURES` in `apps/web/lib/client-features.ts`); moving a page means a migration that renames the code in `tenancy.module_catalog` and `tenancy.client_feature_choices` (see `20261214100000_business_tools_and_rec_surface.sql`).
+A tool's switch code is its href (`TOOL_FEATURES` in `apps/web/lib/client-features.ts`); moving a page means a migration that renames the code in `tenancy.module_catalog` and `tenancy.client_feature_choices` (see `20261223100000_business_tools_and_rec_surface.sql`).
 
 ## Rules
 
