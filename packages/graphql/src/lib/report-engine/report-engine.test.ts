@@ -516,11 +516,12 @@ describe('workbooks', () => {
     ],
   };
 
-  it('validates sheets, and refuses charts on a sheet and blocks loose in a workbook', () => {
+  it('validates sheets, takes charts but not waterfalls on a sheet, and refuses blocks loose in a workbook', () => {
     expect(validateDefinition(book)).toEqual([]);
     expect(validateDefinition(backingBook as unknown as ReportDefinition)).toEqual([]);
     expect(validateDefinition({ ...book, body: [{ kind: 'heading', text: 'x' }] }).join(' ')).toMatch(/A workbook holds sheets/);
-    expect(validateDefinition({ ...book, body: [{ kind: 'sheet', name: 'S', blocks: [{ kind: 'chart', type: 'column', caption: 'c', from: 'positions', category: 'entity_name', series: [{ label: 's', value: 'SUM(MARKET_VALUE)' }] }] }] }).join(' ')).toMatch(/Charts are not written to Excel/);
+    expect(validateDefinition({ ...book, body: [{ kind: 'sheet', name: 'S', blocks: [{ kind: 'chart', type: 'column', caption: 'c', from: 'positions', category: 'entity_name', series: [{ label: 's', value: 'SUM(MARKET_VALUE)' }] }] }] })).toEqual([]);
+    expect(validateDefinition({ ...book, body: [{ kind: 'sheet', name: 'S', blocks: [{ kind: 'chart', type: 'waterfall', caption: 'c', steps: [{ label: 'a', value: '1' }] }] }] }).join(' ')).toMatch(/Excel waterfalls are not written/);
     expect(validateDefinition({ ...def, body: [{ kind: 'sheet', name: 'S', blocks: [] }] }).join(' ')).toMatch(/Sheets belong to workbooks/);
     expect(validateDefinition({ ...book, body: [{ kind: 'sheet', name: 'a/b', blocks: [] }] }).join(' ')).toMatch(/cannot hold/);
   });
@@ -674,5 +675,33 @@ describe('the company tear sheet', () => {
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions']);
+  });
+
+  it('puts the quarterly chart beside Company and deal, in the PDF and as a native Excel chart', async () => {
+    const [ch] = wb.sheets[0].charts;
+    expect(ch.chart.categories).toEqual(['Q4 2024', 'Q1 2025', 'Q2 2025', 'Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026', 'Q3 2026']);
+    expect(ch.chart.series.map((s) => s.label)).toEqual(['Revenue', 'EBITDA']);
+    expect(ch.c1).toBe(3);
+    const lines = wb.sheets[0].cells.filter((c) => c.style === 'label');
+    expect(ch.r1).toBe(Math.min(...lines.map((c) => c.r)));
+    // The Statement's caption keeps to its own columns, so the chart's caption fits beside it.
+    const caption = wb.sheets[0].cells.find((c) => c.v === 'Revenue and EBITDA by quarter')!;
+    expect(caption.r).toBe(ch.r1 - 1);
+    expect(wb.sheets[0].merges.some((m) => m[0] === caption.r && m[1] === 1 && m[3] >= 3)).toBe(false);
+    // Every bar is bound and drawn on the tear sheet's one page.
+    const bars = out.report.pages[0].boxes.filter((b) => b.kind === 'rect' && (b as any).bind);
+    expect(bars.length).toBe(16);
+    const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const zip = await JSZip.loadAsync(bytes);
+    const chartXml = await zip.file('xl/charts/chart1.xml')!.async('string');
+    expect(chartXml).toContain('<c:barDir val="col"/>');
+    expect(chartXml).toContain('<c:v>Q3 2026</c:v>');
+    expect(chartXml).toContain(`<c:v>${quarters[0].STATEMENT_REVENUE}</c:v>`);
+    expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).toContain('<drawing r:id="rIdTapChart1"/>');
+    expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('/xl/drawings/drawing1.xml');
+    // exceljs still reads the file.
+    const read = new ExcelJS.Workbook();
+    await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(read.worksheets).toHaveLength(3);
   });
 });

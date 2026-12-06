@@ -41,7 +41,7 @@ export function ChartBuilder({ pointer }: { pointer: string }) {
   return (
     <div className="rd-builder">
       <div className="rd-seg rd-types" role="radiogroup" aria-label="Chart type">
-        {TYPES.map((t) => (
+        {TYPES.filter((t) => api.def.canvas !== 'workbook' || t.type !== 'waterfall').map((t) => (
           <button key={t.type} type="button" role="radio" aria-checked={c.type === t.type} onClick={() => setType(t.type)}>
             <ChartIcon type={t.type} />
             {t.label}
@@ -172,6 +172,12 @@ export function ChartBuilder({ pointer }: { pointer: string }) {
           <FormatValue pointer={`${pointer}/axisFormat`} label="Axis format" />
           {c.type !== 'bar' ? <NumberValue pointer={`${pointer}/height`} label="Height (pt)" min={100} max={400} placeholder="30% of the width" hint="Between 160 and 260 pt by default." /> : <p className="rd-hint">A bar chart grows with its categories.</p>}
           <TextInput pointer={`${pointer}/empty`} label="When there is nothing to chart, print" rows={1} />
+          {api.def.canvas === 'workbook' ? (
+            <>
+              <CheckValueDefault pointer={`${pointer}/beside`} label="Beside the block above" def={false} />
+              <p className="rd-hint">The chart sits to the right of the block above, over its rows, when the sheet has room; otherwise it goes under it.</p>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

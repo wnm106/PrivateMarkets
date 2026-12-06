@@ -5,6 +5,7 @@
  * written from the same cells (xlsx.ts), so every figure is the same in both. Every
  * cell's figure keeps its binding, so it answers right-click on the page.
  */
+import { drawChart } from './chart-layout';
 import { noEvents, type Box, type LaidReport, type LayoutEvents, type Page, type TextStyle } from './model';
 import type { Theme } from './theme';
 import type { TypeSetter } from './typesetter';
@@ -68,6 +69,19 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
     for (const cell of sheet.cells) byRow.set(cell.r, [...(byRow.get(cell.r) ?? []), cell]);
     const mergeOf = (r: number, col: number) => sheet.merges.find((m) => m[0] === r && m[1] === col);
 
+    // Rows a chart covers count as content, and a chart under a block keeps with its caption.
+    const chartRows = new Set<number>();
+    for (const ch of sheet.charts ?? []) for (let r = ch.r1; r <= ch.r2; r++) chartRows.add(r);
+    const keepFrom = new Map<number, number>();
+    for (const ch of sheet.charts ?? []) {
+      if (ch.c1 !== 1) continue;
+      let total = 0;
+      for (let r = ch.r1; r <= ch.r2; r++) total += sheet.heights[r] ?? ROW_H;
+      keepFrom.set(ch.r1 - 1, total);
+    }
+    const rowTop = new Map<number, { page: Page; y: number }>();
+    const rowEnd = new Map<number, { page: Page; y: number }>();
+
     let page!: Page;
     let y = 0;
     let continued = false;
@@ -104,10 +118,16 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
         }
         return { cell, box: b, w };
       });
-      const h = Math.max(row.length ? ROW_H : ROW_H * 0.6, sheet.heights[r] ? sheet.heights[r] * 0.75 : 0, ...laid.map((l) => l.box.h + PAD * 2));
+      const inChart = chartRows.has(r);
+      const h = inChart && !row.length ? (sheet.heights[r] ?? ROW_H) : Math.max(row.length ? ROW_H : ROW_H * 0.6, sheet.heights[r] ? sheet.heights[r] * 0.75 : 0, ...laid.map((l) => l.box.h + PAD * 2));
+      const keep = keepFrom.get(r);
+      if (keep !== undefined && y + h + keep > bottom && y > top) {
+        newPage();
+        events.tableContinued++;
+      }
       // A blank row (the gap after a table) never starts a page: a sheet whose last
       // table fills its page would otherwise end on an empty "(continued)" page.
-      if (!row.length && y + h > bottom) {
+      if (!row.length && !inChart && y + h > bottom) {
         y = bottom;
         continue;
       }
@@ -124,7 +144,21 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
         const placed = ts.text(cell.display, box.style, x + PAD, y + PAD, Math.max(8, w - PAD * 2), cell.bind);
         page.boxes.push({ ...placed, block: cell.block, ...(cell.origin ? { origin: cell.origin } : {}) });
       }
+      rowTop.set(r, { page, y });
       y += h;
+      rowEnd.set(r, { page, y });
+    }
+
+    // Each chart in the cells it covers, drawn by the same code as a document's charts.
+    for (const ch of sheet.charts ?? []) {
+      const a = rowTop.get(ch.r1);
+      const b = rowEnd.get(ch.r2);
+      if (!a || !b) continue;
+      const yEnd = b.page === a.page ? b.y : bottom;
+      const x = xOf(ch.c1) + PAD * 2;
+      const w = wOf(ch.c1, ch.c2) - PAD * 2;
+      const h = Math.max(60, yEnd - a.y - 6);
+      for (const box of drawChart(ch.chart, ts, theme, x, a.y + 4, w, h)) a.page.boxes.push({ ...box, block: ch.block });
     }
   }
 

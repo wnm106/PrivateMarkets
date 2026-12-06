@@ -4,10 +4,10 @@
 
 -- COMPANY_TEAR_SHEET: Company tear sheet
 INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
-SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
+SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
   "code": "COMPANY_TEAR_SHEET",
   "name": "Company tear sheet",
-  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.",
+  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.",
   "domainCode": "ISSUER",
   "canvas": "workbook",
   "theme": {
@@ -455,6 +455,32 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
               "format": "text"
             }
           ]
+        },
+        {
+          "kind": "chart",
+          "type": "column",
+          "caption": "Revenue and EBITDA by quarter",
+          "from": "financials",
+          "category": "STATEMENT_END",
+          "categoryFormat": "quarter",
+          "order": "category",
+          "dir": "asc",
+          "series": [
+            {
+              "label": "Revenue",
+              "value": "SUM(STATEMENT_REVENUE)",
+              "format": "usd_m"
+            },
+            {
+              "label": "EBITDA",
+              "value": "SUM(STATEMENT_REVENUE) - SUM(STATEMENT_COGS) - SUM(STATEMENT_SM) - SUM(STATEMENT_RD) - SUM(STATEMENT_GA)",
+              "format": "usd_m"
+            }
+          ],
+          "axisFormat": "usd_m:0",
+          "labels": false,
+          "beside": true,
+          "empty": "No reported quarters to chart."
         },
         {
           "kind": "table",
