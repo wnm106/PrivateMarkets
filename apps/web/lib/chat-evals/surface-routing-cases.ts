@@ -174,6 +174,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The landing view of a book: its GAV story and each position's contribution (the Overview tab).
+    name: 'accounting gav story',
+    question: 'In Accounting, how did the GAV of Halyard Senior Credit Fund II move this month, and which positions contributed most to its P&L?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The landing view of a facility: its economics, the contract in force and its key activity across holders.
+    name: 'accounting facility economics',
+    question: 'In Accounting, what is our share of the Bluewater Marine loan facility, what rate is it on, and were there any paydowns or contract rolls this month?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
     name: 'accounting trial balance and roll-forward',
     question: 'In Accounting, does the trial balance for Halyard Senior Credit Fund II balance this month, and how did its investments roll from opening to closing fair value?',
