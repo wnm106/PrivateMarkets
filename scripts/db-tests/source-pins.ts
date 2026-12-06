@@ -3,7 +3,7 @@
  * wins the golden-source decision after an open manual value, follows that
  * source's new values, falls through while it has none, and is written only by
  * someone who may change the record.
- * See supabase/migrations/20261214120000_pinned_golden_source.sql.
+ * See supabase/migrations/20261221100000_pinned_golden_source.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/source-pins.ts
  *

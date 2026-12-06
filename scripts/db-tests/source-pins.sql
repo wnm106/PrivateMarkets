@@ -2,7 +2,7 @@
 -- A source pinned for one record's attribute wins after an open manual value,
 -- follows that source's new values, falls through while it has none, and is
 -- written only by someone who may change the record
--- (20261214120000_pinned_golden_source.sql).
+-- (20261221100000_pinned_golden_source.sql).
 BEGIN;
 DO $$
 DECLARE
