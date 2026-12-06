@@ -697,7 +697,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Make a new template',
         steps: [
           'Under the template tree, choose New template.',
-          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Investment Committee deck).',
+          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Company tear sheet, Copy of Investment Committee deck).',
           'Give it a Name; the Code fills in from it. Choose who it is For each (a copy of an example keeps its own record type), then choose Make the template.',
           'The template opens on the Design tab. It belongs to your client; runs use it as soon as it is made, and each Publish after that makes a new version.',
         ],
@@ -705,7 +705,8 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Lay out a workbook (report designers)',
         steps: [
-          'In a workbook, Insert offers Sheet, then the blocks a sheet can hold: Heading, Text, Figure cards, Table, Statement, Check, Only when… and For each row…. Charts are not written to Excel yet.',
+          'In a workbook, Insert offers Sheet, then the blocks a sheet can hold: Heading, Text, Figure cards, Table, Statement, Column chart, Bar chart, Line chart, Check, Only when… and For each row…. Charts are written as native Excel charts; waterfalls are not offered on a sheet.',
+          'To put a chart in the space beside a short block such as a Statement, select the chart, open Look and tick Beside the block above.',
           'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
           "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
