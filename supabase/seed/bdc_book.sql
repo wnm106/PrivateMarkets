@@ -1,6 +1,6 @@
 -- BDC book: two sample BDCs with eight quarters of history and their capital structures.
 -- Read by the BDC surface (surfaces/bdc) through bdcBook (packages/graphql/src/lib/bdc-book.ts).
--- Needs migration 20261215100000_bdc_model. Safe to run again: values are rewritten, records and
+-- Needs migration 20261220100000_bdc_model. Safe to run again: values are rewritten, records and
 -- links are kept.
 --
 -- The funds are the two sample funds whose FUND_STRUCTURE is PUBLIC_BDC (supabase/seed/fund_structure.sql):
@@ -41,7 +41,7 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM entity_instances.master_entities me WHERE me.entity_code = code AND me.domain_code = 'FUND');
     IF v_src IS NULL OR v_missing IS NOT NULL
        OR NOT EXISTS (SELECT 1 FROM metadata_register.domain_types WHERE domain_code = 'BDC_QUARTER') THEN
-        RAISE NOTICE 'Skipping the BDC book seed: source %, missing funds %, or migration 20261215100000 not applied', v_src, v_missing;
+        RAISE NOTICE 'Skipping the BDC book seed: source %, missing funds %, or migration 20261220100000 not applied', v_src, v_missing;
         RETURN;
     END IF;
 

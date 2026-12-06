@@ -9,7 +9,7 @@ It tells the story a BDC tells the street each quarter: NII and the fees taken o
 - `BDC_QUARTER` records, one per filed 10-Q or 10-K, linked to the fund by `BDCQ_FUND`. Each holds the quarter's own figures as filed (income, expenses, fees, balance sheet, shares, dividends declared per share, portfolio, tax estimates and the quarter-end RIC/BDC test figures). Its `system_from` is the filing date, so the Knowledge date shows what had been filed by then.
 - `BDC_FINANCING` records (notes, baby bonds, securitizations, SBA debentures, preferred stock) linked by `BDCFIN_FUND`, and the existing `CREDIT_FACILITY` records linked by `FACILITY_FUND`. `BDCFIN_OUTSTANDING` and `FACILITY_DRAWN` vary over time.
 - The adviser's terms are fund attributes (`BDC_BASE_FEE_PCT`, `BDC_BASE_FEE_BASIS`, `BDC_HURDLE_QTR_PCT`, `BDC_INCENTIVE_INCOME_PCT`, `BDC_INCENTIVE_CG_PCT`, `BDC_MIN_ASSET_COVERAGE_PCT`, target leverage and so on).
-- Schema and metadata: `supabase/migrations/20261215100000_bdc_model.sql`. Sample records for the two sample BDCs (Harbor Senior Income, Meridian Credit Fund I): `supabase/seed/bdc_book.sql`.
+- Schema and metadata: `supabase/migrations/20261220100000_bdc_model.sql`. Sample records for the two sample BDCs (Harbor Senior Income, Meridian Credit Fund I): `supabase/seed/bdc_book.sql`.
 
 Every figure is worked out on the server by `packages/graphql/src/lib/bdc-book.ts` (pure, tested in `bdc-book.test.ts`) and read by `bdc-book-store.ts`, served as `bdcBook(fundId, asOfDate, knowledgeDate)`. The surface only arranges what comes back. The assistant reads the same tabs through `read_surface` (registered in `packages/mcp-server/src/tools/surface-tools.ts`), built by the same `src/lib/publish.ts`.
 

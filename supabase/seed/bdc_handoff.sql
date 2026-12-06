@@ -4,7 +4,7 @@
 -- "Public BDC performance" qualification and the BDC book (bdcBook) use. The handoff is written on
 -- every FUND_SURFACE definition, the platform one and any client's own copy, because a client copy
 -- takes the platform one's place. Needs migrations 20261127230000_surface_handoffs and
--- 20261215100000_bdc_model. Safe to run again.
+-- 20261220100000_bdc_model. Safe to run again.
 
 INSERT INTO public.surface_handoffs (
     surface_id, handoff_code, handoff_name, description, target_surface_code,
