@@ -92,16 +92,27 @@ checked by a machine, so they hold no matter who or what writes the change.
    attribute values and relationships go in `supabase/seed`. A migration that
    must move data says why with `-- guard: data-migration <reason>`.
 4. **An applied migration is never edited.** Add a new one.
+   A migration also only adds (expand, then contract: docs/SCALING.md 4.5).
+   During a release some databases run the code from before it, so a `DROP
+   COLUMN`, `DROP TABLE`, `DROP FUNCTION` or `RENAME` waits until no code uses
+   the old shape, and then says so with
+   `-- guard: contract <the release or PR that stopped using it>`. Dropping a
+   function and creating it again with the same arguments, plus new ones that
+   have defaults, is an expand and needs no line. So is dropping a view and
+   creating it again.
+   Every table has a class in `scripts/cells/tables.json` (client, child,
+   catalog or platform), so a client can be moved between databases
+   ([scripts/cells/README.md](../scripts/cells/README.md)).
 5. **Surfaces reach the platform only through `@tapestrai/surface-sdk`.**
 
 ## How they are enforced
 
 | Check | What it catches | Where it runs |
 |---|---|---|
-| `npm run guard` (`scripts/guard/check-static.mjs`) | Rules 1, 3 and 4 on what changed since `master` | Claude Code Stop hook (`.claude/settings.json`), CI `guard` job |
+| `npm run guard` (`scripts/guard/check-static.mjs`) | Rules 1, 3 and 4 on what changed since `master`, including a removal or rename without `-- guard: contract` and a new table with no class in `scripts/cells/tables.json` | Claude Code Stop hook (`.claude/settings.json`), CI `guard` job |
 | `npm run lint:surfaces` | Rule 5 | CI `guard` job |
 | `npm run db:replay` (`scripts/db-replay`) | A migration that does not apply on a fresh database | CI `database` job |
-| `npm run guard:db` (`scripts/guard/check-db.ts`) | Rule 1 in every function in the database, against the real rule, client and entity codes. Also that provisional rows are read only by the functions in `provisional-readers.json`, that a function taking `p_scope` defaults it to null and checks it with `entity_instances.scope_for_caller`, and that every function reading the entity attribute tables directly is listed in `direct-reads.txt` ([PROVISIONAL_RECORDS.md](PROVISIONAL_RECORDS.md)), and that every SECURITY DEFINER function reading attribute values masks restricted ones with `golden_master.mask_restricted` or is listed in `restricted-readers.json` with a reason, and that every attribute a scored position rule measures is one a pro forma buy fills, or is listed in `proforma-coverage.json` with a reason | CI `database` job |
+| `npm run guard:db` (`scripts/guard/check-db.ts`) | Rule 1 in every function in the database, against the real rule, client and entity codes. Also that provisional rows are read only by the functions in `provisional-readers.json`, that a function taking `p_scope` defaults it to null and checks it with `entity_instances.scope_for_caller`, and that every function reading the entity attribute tables directly is listed in `direct-reads.txt` ([PROVISIONAL_RECORDS.md](PROVISIONAL_RECORDS.md)), and that every SECURITY DEFINER function reading attribute values masks restricted ones with `golden_master.mask_restricted` or is listed in `restricted-readers.json` with a reason, and that every attribute a scored position rule measures is one a pro forma buy fills, or is listed in `proforma-coverage.json` with a reason. Also that every table has a class in `scripts/cells/tables.json` and every listed table exists, and that only `tenancy.caller_scope` and `tenancy.caller_scope_reset` set a `tenancy.*` setting (docs/SCALING.md 3.2) | CI `database` job |
 | `npm run guard` (same script as rules 1, 3 and 4) | A new direct read of `entity_attribute_values`, `entity_relationships` or `master_entities` in application code, a new line in `direct-reads.txt`, or a line there that no longer matches | Claude Code Stop hook, CI `guard` job |
 | `npm run test:db` (`scripts/db-tests/capacity-parity.ts`) | Rule 2 for capacity. For every deal, fund and rule, buying exactly the room passes the evaluator and buying a little more breaches it. A parent fund equals the sum of its child funds. The scoring plan's enrollment holds. | CI `database` job |
 

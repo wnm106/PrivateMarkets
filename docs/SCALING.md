@@ -10,6 +10,15 @@ Four designs, in the order to build them:
 The first three keep one database healthy as it grows. The fourth is how
 the platform grows past one database. Each design ships on its own.
 
+## Built so far
+
+| Piece | Where | Not yet |
+|---|---|---|
+| 2.1 `max_heavy_runs`, job weights, `heavy_budget` | `20261214130000_heavy_work_limits.sql`, `scripts/db-tests/heavy-runs.sql`, docs/JOBS.md | `max_rows_per_load`; a time limit per job type |
+| 3.2 `tenancy.caller_scope()` | `20261214140000_caller_scope.sql`, `scripts/db-tests/caller-scope.sql`, perf case `golden_numeric_one_by_one`, `guard:db` rule on `tenancy.*` settings | Measured on hosted |
+| 4.5 The contract guard | `npm run guard` (`scripts/guard/check-static.mjs`, rule 7) | `npm run promote` |
+| 4.6 Table classes | `scripts/cells/tables.json` and its README, checked by `npm run guard` and `npm run guard:db` | `cells:move`; the tables its notes mark "Open" |
+
 ## Where things stand (hosted, read on 2026-12-03)
 
 | Measure | Value |
@@ -169,6 +178,12 @@ two conditions: a client's running heavy runs stay under its
 fails. The 50-client month-end peak then queues instead of piling onto the
 database.
 
+As built: a run is heavy when its type weighs more than 1, and only heavy
+runs count against `heavy_budget`, so light work (notices, workflow steps) is
+never held behind a load. When nothing heavy is running the next heavy run
+starts whatever it weighs, so a weight above the budget cannot stall the
+queue.
+
 Each job also sets its own time limit as it starts (`set_config
 ('statement_timeout', …, true)` from the job type's setting), because
 `service_role` has none.
@@ -284,8 +299,15 @@ client_low, client_high, hidden_attribute_ids, has_mfa
 ```
 
 It keeps the answer in a transaction-local setting (`tenancy.scope`),
-stamped with `txid_current()` and a hash of `request.jwt.claims` and
-`app.job_client_id`. A call in the same transaction with the same claims
+stamped with a hash of `request.jwt.claims`, `request.jwt.claim.sub`,
+`app.job_client_id` and `request.headers` (the assistant reader header
+changes which attributes are hidden). As built there is no `txid_current()`
+in the stamp: a local setting ends with its transaction anyway, and
+`txid_current()` would give every read-only request a transaction id and
+fail on a read replica. A statement trigger on each table the answer reads
+(memberships, roles, permissions, grants, support sessions, attribute
+restrictions and the rest) clears the setting, so a write earlier in the same
+transaction is seen. A call in the same transaction with the same claims
 reads the setting. A change of claims (`ops.act_as` in a job) or a new
 transaction works it out again. The policies on values, records and links
 read `tenancy.caller_scope()` in place of the six separate functions.

@@ -36,6 +36,8 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 `20261210100000_rec_suggestions`: the REC_DECISION value EXPLAIN and the five suggestion attributes on a decision record (docs/NAV_REPORTS.md, "Clearing breaks"). Metadata only. Applied to the hosted project with the seed `supabase/seed/reconciler_charter.sql` (which adds `suggest_rec_decision` to the Reconciler's tools) over pg in one transaction, after a rolled-back dry run, and recorded in `schema_migrations` on 2026-12-03. Its version is earlier than `20261210120000`, which was already applied, so `db push` would have skipped it.
 
+`20261214130000_heavy_work_limits` and `20261214140000_caller_scope` (docs/SCALING.md 2.1 and 3.2): not applied. The second replaces the value, record and link read policies, so run `npm run perf -- --pending` against hosted first.
+
 ## Applying a new migration
 
 1. Dry-run it in a transaction that rolls back: `begin;` + the file + `rollback;`, run with `npx supabase db query --linked -f <file>`.
