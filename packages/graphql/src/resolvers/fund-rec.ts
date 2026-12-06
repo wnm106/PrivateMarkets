@@ -1,12 +1,22 @@
 import type { Context } from '../context';
 import { loadCashRec } from '../lib/cash-rec-store';
+import { loadFundRecClose } from '../lib/fund-rec-close';
 import { loadFundRec, loadFundRecBoard } from '../lib/fund-rec-store';
 import { recordRecDecision, today } from '../lib/rec-actions';
+import { STAGES } from '../lib/rec-stages';
 
 export const fundRecResolvers = {
   Query: {
-    fundRecBoard: async (_: unknown, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) =>
-      loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate),
+    fundRecBoard: async (_: unknown, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => ({
+      ...(await loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate)),
+      // The stages every close runs through, for the board's "how a close runs" strip.
+      process: STAGES.map(({ key, label, question }) => ({ key, label, question })),
+    }),
+    fundRecClose: async (
+      _: unknown,
+      args: { fundId: string; periodEnd?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; driftThresholdPct?: number | null },
+      context: Context,
+    ) => loadFundRecClose(context.supabase, args.fundId, args.periodEnd, args.asOfDate, args.knowledgeDate, args.driftThresholdPct ?? 10),
     fundRec: async (
       _: unknown,
       args: { fundId: string; periodEnd?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; driftThresholdPct?: number | null },

@@ -32,6 +32,102 @@ export interface SurfaceAttributeTarget {
   value?: string;
   /** Valid date to open, when the figure was read at a date other than the page's As Of. */
   asOfDate?: string;
+  /** Knowledge cutoff to open, when the figure was read at a cutoff other than the page's. */
+  knowledgeDate?: string;
+  /** The attribute's data type, when the surface has it, so the drawer formats the value as stored. */
+  dataType?: string;
+  /** Called after the person corrects the value in the drawer, so the surface can read it again. */
+  onChanged?: () => void;
+}
+
+/** One key figure a person saw when certifying. */
+export type SurfaceFigureValue = number | string | boolean | null;
+/** The key figures of what a surface loaded, by key: certified with a certification and compared with later reads. */
+export type SurfaceFigures = Record<string, { label: string; value: SurfaceFigureValue }>;
+
+/** A certification another one was read against, as it stands now. */
+export interface SurfaceCertificationDependency {
+  id: string;
+  processCode: string;
+  periodEnd: string | null;
+  version: number;
+  certifiedAt: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+}
+
+/** A certification of a process on a record (docs/CERTIFICATION.md). */
+export interface SurfaceCertification {
+  id: string;
+  processCode: string;
+  subjectEntityId: string;
+  periodEnd: string | null;
+  asOfDate: string;
+  knowledgeAt: string;
+  figures: SurfaceFigures;
+  fingerprint: string;
+  note: string | null;
+  certifiedBy: string | null;
+  certifiedAt: string;
+  /** 1 for the first certification of a record and period, then one more for each re-certification. */
+  version: number;
+  supersedesId: string | null;
+  dependsOn: string[];
+  dependencies?: SurfaceCertificationDependency[];
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+}
+
+/** What a surface certifies: the process, the record it is certified on, and the period when the process has one. */
+export interface SurfaceCertificationSubject {
+  processCode: string;
+  subjectEntityId: string | null | undefined;
+  periodEnd?: string | null;
+}
+
+/** The As Of and Knowledge dates a surface reads at. knowledgeDate is a day or an exact instant. */
+export interface SurfaceDates {
+  asOfDate: string;
+  knowledgeDate: string;
+  /** Set when a certification fixes both dates; says what fixed them. */
+  pinnedBy?: string | null;
+  /** Set when only the As Of date is fixed: a reopened certification is being re-certified at its As Of date. */
+  asOfKeptBy?: string | null;
+}
+
+/** Whether the surface shows what was certified, or what is known now. */
+export type SurfaceCertificationView = 'certified' | 'current';
+
+/** A surface pinned to a certification: what `host.useCertification` returns. */
+export interface SurfaceCertificationScope {
+  subject: SurfaceCertificationSubject;
+  /** The certification in force, or null. Undefined while it loads. */
+  certification: SurfaceCertification | null | undefined;
+  /** The reopened certification a re-certification would replace, when none is in force. */
+  reopened: SurfaceCertification | null;
+  /** Every version for this record and period, newest first. */
+  versions: SurfaceCertification[];
+  error: string | null;
+  view: SurfaceCertificationView;
+  setView: (view: SurfaceCertificationView) => void;
+  /** The dates the surface reads at: the certification's while pinned, else the user's. */
+  dates: SurfaceDates;
+  /** True while the surface shows what was certified. */
+  pinned: boolean;
+  /** True once the certification has been read, so loads do not start at the wrong dates. */
+  ready: boolean;
+  /** Why the person cannot certify from the dates they browse at (a past Knowledge date), or null. */
+  blockedBy: string | null;
+  /**
+   * Certify at the dates the surface reads at. A re-certification keeps the reopened one's As Of
+   * date. `subjectEntityId` names the record when it was only just created; `dependsOn` names
+   * certifications the page was read against, such as the prior period's.
+   */
+  certify: (figures: SurfaceFigures, options?: { note?: string | null; subjectEntityId?: string | null; dependsOn?: string[] }) => Promise<SurfaceCertification>;
+  reopen: (reason: string) => Promise<void>;
+  reload: () => Promise<void>;
 }
 
 /** One dated amount a return (IRR) is solved from. */
@@ -115,6 +211,26 @@ export interface SurfaceHost {
     document: string,
     variables?: Record<string, unknown>,
   ): Promise<GraphqlResult<TData>>;
+  /**
+   * POST JSON to one of the platform's own `/api/` routes as the signed-in user, for work that is
+   * not GraphQL (a model's reading of a page). Resolves with the route's JSON; rejects with its
+   * error message. Any other path is refused.
+   */
+  post<TData = unknown>(path: string, body: unknown, options?: { signal?: AbortSignal }): Promise<TData>;
+  /**
+   * Pin the surface to a certification of a process on a record (docs/CERTIFICATION.md). A hook:
+   * call it unconditionally. While pinned, load with `scope.dates`, and the assistant reads at them too.
+   */
+  useCertification(subject: SurfaceCertificationSubject): SurfaceCertificationScope;
+  /**
+   * The platform's certification banner: what the surface reads at, Certified / Current data, the
+   * figures that changed since, and the version history. Render it as <host.CertifiedBanner ... />.
+   */
+  CertifiedBanner: (props: { scope: SurfaceCertificationScope; figures: SurfaceFigures | null }) => ReactNode;
+  /** A Reopen button that asks why first; the reason is kept with the certification it reopens. */
+  ReopenButton: (props: { disabled?: boolean; label?: string; onReopen: (reason: string) => Promise<void> | void }) => ReactNode;
+  /** Markdown drawn the way the platform draws it everywhere else. Render it as <host.Markdown text="..." />. */
+  Markdown: (props: { text: string; className?: string }) => ReactNode;
   /** Link to a platform page, e.g. host.href('/funds/123/overview'). */
   href(path: string): string;
   /** Set the top-bar trail while the surface is mounted. A hook: call it unconditionally. */

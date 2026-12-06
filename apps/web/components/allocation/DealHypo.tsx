@@ -331,7 +331,7 @@ export function DealHypoPanel({ funds, hypo }: { funds: ComplianceFundRef[]; hyp
                     return (
                       <tr key={line.key} className={isBreach(line.after?.status) ? 'dh-over' : ''}>
                         <td className="dc-rule">
-                          <b><Link href={`/admin/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</Link></b>
+                          <b><Link href={`/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</Link></b>
                           <small>{[groupLabel, CATEGORY[rule.ruleCategory] || rule.ruleCategory].filter(Boolean).join(' · ')}</small>
                         </td>
                         <td className="num">{formatMeasure(side?.hardLimitValue ?? side?.softLimitValue, rule.resultUnit)}</td>

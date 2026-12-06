@@ -32,7 +32,9 @@ export const BLOCK_PALETTE: Array<{ kind: BandKind; chart?: ChartType; label: st
 /** A workbook's palette: sheets, then the blocks a sheet can hold. */
 export const WORKBOOK_PALETTE: Array<{ kind: BandKind; chart?: ChartType; label: string; hint: string }> = [
   { kind: 'sheet', label: 'Sheet', hint: 'A worksheet: its blocks go down it in order, with real Excel formulas for totals.' },
-  ...BLOCK_PALETTE.filter((b) => ['heading', 'paragraph', 'kpis', 'table', 'lines', 'check', 'when'].includes(b.kind)),
+  ...BLOCK_PALETTE.filter((b) => ['heading', 'paragraph', 'kpis', 'table', 'lines', 'check', 'when'].includes(b.kind) || (b.kind === 'chart' && b.chart !== 'waterfall')).map((b) =>
+    b.kind === 'chart' ? { ...b, hint: `${b.hint} Written as a native Excel chart.` } : b,
+  ),
   { kind: 'repeat', label: 'For each row…', hint: 'Repeat the sheets inside once per row of a query: a sheet for every fund.' },
 ];
 

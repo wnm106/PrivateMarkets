@@ -38,7 +38,15 @@ function unauthorized(request: Request, resourcePath: string, error?: { code: st
   );
 }
 
-export async function handleMcpEndpoint(request: NextRequest, clientRef?: string): Promise<Response> {
+/** What the endpoint calls outside itself, so tests can stand in for them. */
+export interface McpEndpointDeps {
+  authenticate: (request: NextRequest) => ReturnType<typeof authenticate>;
+  serve: typeof handleMcpHttpRequest;
+}
+
+const LIVE_DEPS: McpEndpointDeps = { authenticate, serve: handleMcpHttpRequest };
+
+export async function handleMcpEndpoint(request: NextRequest, clientRef?: string, deps: McpEndpointDeps = LIVE_DEPS): Promise<Response> {
   const resourcePath = mcpPathFor(clientRef);
   // A name that cannot be a client is not looked up.
   if (clientRef && resourcePath === mcpPathFor()) {
@@ -47,7 +55,7 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
 
   if (!bearerToken(request)) return unauthorized(request, resourcePath);
 
-  const auth = await authenticate(request);
+  const auth = await deps.authenticate(request);
   if (!auth) {
     return unauthorized(request, resourcePath, { code: 'invalid_token', description: 'The access token is not valid or has expired.' });
   }
@@ -73,5 +81,5 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
 
   // A support agent account reads only. Not knowing counts as one.
   const supportAgent = agent.error || typeof agent.data !== 'boolean' ? null : agent.data;
-  return handleMcpHttpRequest(request, { client: auth.supabase, effects: toolEffectsFor(supportAgent) });
+  return deps.serve(request, { client: auth.supabase, effects: toolEffectsFor(supportAgent) });
 }

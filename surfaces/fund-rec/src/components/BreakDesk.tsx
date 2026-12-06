@@ -1,10 +1,8 @@
-'use client';
-
 import { useEffect, useState } from 'react';
-import { longDate, millions, percent, signedMillions, type FundRec, type RecBind } from '@/lib/fund-rec';
-import type { DecisionSubject } from '@/lib/fund-rec';
-import type { RecTabKey as TabKey } from '@tapestrai/graphql/src/lib/fund-rec-tabs';
-import type { BreakEntry, BreakSummary } from '@tapestrai/graphql/src/lib/nav-breaks';
+import type { DecisionSubject } from '../lib/data';
+import { longDate, millions, percent, signedMillions } from '../lib/format';
+import type { TabKey } from '../lib/publish';
+import type { BreakEntry, BreakSummary, FundRec, RecBind } from '../lib/types';
 import { RecBit, RecCell, RecFact, RecPress, joinSources } from './RecInspect';
 
 /**
@@ -249,7 +247,8 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
     if (!suggested?.note) return '';
     return picked.kind === 'item' || suggested.decision === 'EXPLAIN' ? suggested.note : '';
   };
-  useEffect(() => { setNote(seed(entry)); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The note is seeded when another entry is picked, not on every read of the same one.
+  useEffect(() => { setNote(seed(entry)); }, [key]);
 
   if (!entry) {
     return (

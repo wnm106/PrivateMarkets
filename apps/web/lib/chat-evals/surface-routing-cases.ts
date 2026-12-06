@@ -147,7 +147,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     question: 'Can we certify the Q3 NAV close for Halyard Senior Credit Fund II on the reconciliation? What is in the way, and what would NAV be once the material items are booked?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Fund reconciliation',
+    surfaceName: 'Reconciliation',
   },
   {
     // The Breaks tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
@@ -155,7 +155,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     question: 'On the Halyard Senior Credit Fund II reconciliation, which breaks still need clearing, what does the agent suggest for each, and which have already been explained?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Fund reconciliation',
+    surfaceName: 'Reconciliation',
   },
   {
     // A standalone page: a fund set up in Accounting is covered, listed under alsoOn. Needs Halyard set up there.
@@ -177,6 +177,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // A facility (security) that kept positions hang off: total accrual, contracts, assets and liabilities.
     name: 'accounting facility',
     question: 'What is the total interest accrued on the Bluewater Marine loan facility across our funds, and is anything open against it?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The landing view of a book: its GAV story and each position's contribution (the Overview tab).
+    name: 'accounting gav story',
+    question: 'In Accounting, how did the GAV of Halyard Senior Credit Fund II move this month, and which positions contributed most to its P&L?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The landing view of a facility: its economics, the contract in force and its key activity across holders.
+    name: 'accounting facility economics',
+    question: 'In Accounting, what is our share of the Bluewater Marine loan facility, what rate is it on, and were there any paydowns or contract rolls this month?',
     recordName: 'Bluewater Marine loan',
     expectSurface: true,
     surfaceName: 'Accounting: facility',
@@ -292,6 +308,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: setup',
+  },
+  {
+    // A standalone surface: a fund with a NAV statement is covered, and the period now closing is read from fundRecClose.
+    name: 'fund reconciliation',
+    question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
   },
   {
     name: 'many records',

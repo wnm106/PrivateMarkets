@@ -3,7 +3,6 @@ import { surfaceResolvers } from '../resolvers/surface';
 import { loadFundSurface } from './fund-surface';
 import { callerContext, queryRunnerFor, type RunQuery } from './run-as-caller';
 import { FUND_TAB_INFO, fundTabs, type SurfaceTab } from './fund-surface-tabs';
-import { REC_TAB_INFO, coversFundRec, readRecTabs } from './fund-rec-tabs';
 import { FACILITY_TAB_INFO, POSITION_TAB_INFO } from './accounting/position-tabs';
 import { coversBook, coversFacility, coversPosition, readAccountingFacilityTabs, readAccountingPositionTabs, readAccountingSetupTabs, readAccountingTabs } from './accounting/read';
 import { SETUP_TAB_INFO } from './accounting/setup-tabs';
@@ -60,13 +59,6 @@ const READABLE: Record<string, ReadableSurface> = {
     tabs: FUND_TAB_INFO,
     read: async (supabase, entityId, { open, asOfDate, knowledgeDate }) =>
       fundTabs(await loadFundSurface(supabase, entityId, asOfDate, knowledgeDate), open),
-  },
-  // The fund reconciliation page (/fund-rec/<fund>): the NAV close for the latest period. Standalone: it shows a fund with a NAV statement.
-  FUND_RECONCILIATION: {
-    name: 'Fund reconciliation',
-    tabs: REC_TAB_INFO,
-    read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readRecTabs(entityId, run, asOfDate, knowledgeDate),
-    covers: (supabase, entityId) => coversFundRec(supabase, entityId),
   },
   // The Accounting page (/accounting): a book's ledger. Standalone: it shows a fund the client accounts for.
   ACCOUNTING: {

@@ -7,6 +7,7 @@ import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, 
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, FACILITY_TAB_INFO, NOT_ON_ADJUSTMENT_FIELDS, POSITION_TAB_INFO, type FacilityTabKey, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
+import { FacilityOverviewTab, PositionOverviewTab } from './OverviewViews';
 import { JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { MOVE_LABELS, type BalanceKey, type MoveColumn } from '@tapestrai/graphql/src/lib/accounting/rollforward';
@@ -183,6 +184,7 @@ export function PositionPanel({ view, tabs, tab, onTab, onFacility, onLot, accou
   return (
     <>
       <Tabs keys={Object.keys(POSITION_TAB_INFO) as PositionTabKey[]} labels={POSITION_TAB_INFO} tab={tab} onTab={onTab} />
+      <div hidden={tab !== 'overview'}><PositionOverviewTab tabs={tabs} onTab={onTab} onFacility={onFacility} securityId={view.security?.id || null} /></div>
       <div hidden={tab !== 'build'}><BuildTab view={view} tabs={tabs} /></div>
       <div hidden={tab !== 'terms'}><TermsTab view={view} tabs={tabs} onFacility={onFacility} /></div>
       <div hidden={tab !== 'commitment'}><CommitmentTab view={view} tabs={tabs} onFacility={onFacility} /></div>
@@ -715,6 +717,7 @@ export function FacilityPanel({ view, tabs, tab, onTab, onOpen, onLot, onChanged
   return (
     <>
       <Tabs keys={Object.keys(FACILITY_TAB_INFO) as FacilityTabKey[]} labels={FACILITY_TAB_INFO} tab={tab} onTab={onTab} />
+      <div hidden={tab !== 'overview'}><FacilityOverviewTab tabs={tabs} onOpen={onOpen} onTab={onTab} /></div>
       <div hidden={tab !== 'accruals'}><AccrualsTab view={view} tabs={tabs} onOpen={onOpen} /></div>
       <div hidden={tab !== 'terms'}><ContractsTab view={view} tabs={tabs} onChanged={onChanged} /></div>
       <div hidden={tab !== 'balances'}><BalancesTab view={view} tabs={tabs} onOpen={onOpen} /></div>

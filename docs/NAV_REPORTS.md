@@ -19,7 +19,7 @@ The run needs no one until there is something only a person can decide. A report
 | Tools | `packages/mcp-server/src/tools/nav-report-tools.ts` | `get_nav_report`, `keep_nav_report`, `load_nav_report`, `get_nav_breaks`, `save_nav_notes` |
 | Screen | `apps/web/components/workflows/stages/NavReportStage.tsx` | Check a filed report (`nav.report`), only when a report is held; the same view, read-only and without a trial load, on a run's "Load the report" step once it has loaded (`STEP_VIEWS` in `stages/index.tsx`) |
 | Report trigger | `supabase/migrations/20261122110000_report_trigger.sql` | A stored report starts a run (trigger source `REPORT`) |
-| Page | `apps/web/components/fund-rec/FundRecWorkspace.tsx` | The Breaks tab of the fund's reconciliation |
+| Page | `surfaces/fund-rec/src/components/Workspace.tsx` (reads `fundRecClose`, `packages/graphql/src/lib/fund-rec-close.ts`) | The Breaks tab of the fund's reconciliation |
 
 ## Reading a report
 
@@ -127,7 +127,7 @@ No step decides a break, signs off or certifies.
 
 ## Clearing breaks
 
-The reconciliation page (`/fund-rec/<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
+The reconciliation surface (`/s/fund-rec?fund=<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
 
 The Breaks tab lists what is left to clear, largest NAV at stake first, each with the agent's write-up. The panel beside the list shows the one picked: its figures, the write-up and the suggestion, the cause and next step from the checks, and the controls:
 

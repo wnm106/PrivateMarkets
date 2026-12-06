@@ -17,6 +17,7 @@ import type { Setup } from './run';
 import { lotRow, reliefRow } from './tax-lots';
 import { TRUE_UP_LABELS, type InterestTrueUp } from './true-up';
 import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } from './types';
+import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
 
 export interface SegmentRow {
   bookId: string;
@@ -165,6 +166,7 @@ export interface AccountingFacilityView {
 }
 
 export const POSITION_TAB_INFO = {
+  overview: POSITION_OVERVIEW_INFO,
   build: {
     label: 'P&L build',
     purpose: "The position's books from opening to closing for the days chosen: par, amortized cost, interest and PIK receivable, unrealized and fair value, each with its movements by cause, then the P&L by cause and the check that ties them.",
@@ -218,6 +220,7 @@ export type PositionTabKey = keyof typeof POSITION_TAB_INFO;
 export const POSITION_TAB_KEYS = Object.keys(POSITION_TAB_INFO) as PositionTabKey[];
 
 export const FACILITY_TAB_INFO = {
+  overview: FACILITY_OVERVIEW_INFO,
   accruals: {
     label: 'Accruals',
     purpose: "The facility's total accrual: interest and PIK accrued over the days chosen and receivable at the end day, by holder (each book's position, with its par and share) and by contract.",
@@ -667,7 +670,27 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
     flows,
   }, options.account);
 
+  const lastAccrual = [...activity.rows].reverse().find((row) => row.type === 'accrual') as Extract<(typeof activity.rows)[number], { type: 'accrual' }> | undefined;
+  const overview = positionOverviewData({
+    position: view.position.name,
+    book: view.bookName,
+    basis: view.basis,
+    from: view.from,
+    to: view.to,
+    roll,
+    current: terms.current ? { rate: terms.current.rate, allInRatePct: terms.current.allInRatePct, pikRatePct: terms.current.pikRatePct, dayCount: terms.current.dayCount, term: terms.current.term, source: terms.current.source, accruing: terms.current.accruing, note: terms.current.note } : null,
+    facility: view.security?.name || null,
+    lastAccrual: lastAccrual && !lastAccrual.overdue ? { date: lastAccrual.date, through: lastAccrual.through, days: lastAccrual.days, accrued: lastAccrual.accrued, pik: lastAccrual.pik, face: lastAccrual.face } : null,
+    payments: activity.payments,
+    stillOwed: activity.stillOwed,
+    owedBack: activity.owedBack,
+    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
+    accounts: (ledger.trialBalance.accounts || []).map((row) => ({ account: row.account, name: row.name, heading: row.heading, opening: row.opening, closing: row.closing })),
+    onFile: comparisons,
+  });
+
   return {
+    overview: { ...POSITION_TAB_INFO.overview, data: overview },
     build: { ...POSITION_TAB_INFO.build, data: build },
     terms: { ...POSITION_TAB_INFO.terms, data: terms },
     commitment: { ...POSITION_TAB_INFO.commitment, data: commitment },
@@ -677,6 +700,23 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
     journal: { ...POSITION_TAB_INFO.journal, data: ledger.journal },
     lots: { ...POSITION_TAB_INFO.lots, data: lots },
   };
+}
+
+/** A contract's rate as one line: the base rate and its fixing plus the spread, or the fixed rate, and any PIK. */
+export function contractRateText(attributes: Record<string, string | null>): string {
+  const value = (code: string) => String(attributes[code] ?? '').trim();
+  const number = (code: string) => (value(code) === '' || !Number.isFinite(Number(value(code))) ? null : Number(value(code)));
+  const fixed = number('CONTRACT_FIXED_RATE');
+  const spread = number('CONTRACT_SPREAD_BPS');
+  const fixing = number('CONTRACT_BASE_RATE_FIXING');
+  const pik = number('CONTRACT_PIK_RATE');
+  const floor = number('CONTRACT_FLOOR_RATE');
+  const base = value('CONTRACT_BASE_RATE');
+  const parts: string[] = [];
+  if (value('CONTRACT_RATE_TYPE').toUpperCase() === 'FIXED' || (fixed != null && !base)) parts.push(fixed == null ? 'Fixed, no rate on file' : `${fixed}% fixed`);
+  else parts.push(`${base || 'Index'}${fixing != null ? ` (${fixing}%)` : ''}${spread != null ? ` + ${spread} bps` : ''}${floor ? `, ${floor}% floor` : ''}`);
+  if (pik) parts.push(`${pik}% PIK`);
+  return parts.join(', ');
 }
 
 /** The contract attributes the facility's Accrual terms tab shows and edits, in order. */
@@ -744,6 +784,10 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
   const latestRate = (holder: { bookId: string; positionId: string }) => {
     const own = view.segments.filter((segment) => segment.bookId === holder.bookId && segment.positionId === holder.positionId && segment.startsOn <= view.to).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
     return own ? rateText(own) : null;
+  };
+  const latestAllIn = (holder: { bookId: string; positionId: string }) => {
+    const own = view.segments.filter((segment) => segment.bookId === holder.bookId && segment.positionId === holder.positionId && segment.startsOn <= view.to).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
+    return own && own.allInRate != null ? percent(Number(own.allInRate)) : null;
   };
 
   const byContract = new Map<string, { contract: string; contractId: string | null; source: string | null; from: string; to: string; rate: string; accrued: number; pik: number }>();
@@ -951,7 +995,37 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
       })
     : null;
 
+  const kindOf = (contract: { attributes: Record<string, string | null> }) => attr(contract, 'CONTRACT_KIND').toUpperCase();
+  const overview = facilityOverviewData({
+    facility: view.security.name,
+    basis: view.basis,
+    from: view.from,
+    to: view.to,
+    total,
+    holders: view.holders.map((holder) => ({
+      book: holder.bookName, bookId: holder.bookId, position: holder.positionName, positionId: holder.positionId,
+      roll: rollOf(holder), rate: latestRate(holder), allInRatePct: latestAllIn(holder), unfunded: num(view.onFile[holder.positionId]?.UNFUNDED_COMMITMENT_AMOUNT),
+    })),
+    contracts: view.contracts
+      .filter((contract) => attr(contract, 'CONTRACT_STATUS').toUpperCase() !== 'CANCELLED' && !['UNFUNDED', 'LETTER_OF_CREDIT'].includes(kindOf(contract)))
+      .map((contract) => ({
+        id: contract.id,
+        name: attr(contract, 'CONTRACT_LABEL') || contract.name,
+        kind: kindOf(contract),
+        from: attr(contract, 'CONTRACT_EFFECTIVE_DATE').slice(0, 10) || null,
+        to: attr(contract, 'CONTRACT_END_DATE').slice(0, 10) || null,
+        rate: contractRateText(contract.attributes),
+        amount: attr(contract, 'CONTRACT_AMOUNT') === '' || !Number.isFinite(Number(attr(contract, 'CONTRACT_AMOUNT'))) ? null : Number(attr(contract, 'CONTRACT_AMOUNT')),
+      })),
+    transactions: (transactions?.transactions || []).map((row) => ({ date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
+    accrued: accruals.accrued,
+    pikAccrued: accruals.pikAccrued,
+    received: accruals.received,
+    receivable: accruals.receivable,
+  });
+
   return {
+    overview: { ...FACILITY_TAB_INFO.overview, data: overview },
     accruals: { ...FACILITY_TAB_INFO.accruals, data: accruals },
     terms: { ...FACILITY_TAB_INFO.terms, data: terms },
     balances: { ...FACILITY_TAB_INFO.balances, data: balances },
