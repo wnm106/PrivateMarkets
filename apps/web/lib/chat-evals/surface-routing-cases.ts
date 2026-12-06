@@ -21,6 +21,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
+    name: 'bdc',
+    question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',
+    recordName: 'Harbor Senior Income',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
     name: 'deal',
     question: 'How is syndication going on Project Halyard? How much is still to place?',
     recordName: 'Project Halyard',
