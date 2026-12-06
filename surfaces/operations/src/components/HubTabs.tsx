@@ -300,7 +300,7 @@ export function CashRecTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
       ]} />
       <Table head={['Fund', 'Period end', 'Matched', 'Proposed', 'Open cash flows', 'Open bank items', 'Residual', 'Tied']} numeric={[2, 3, 4, 5, 6]} empty="No fund in view has a bank account to reconcile."
         rows={v.rows.map((r) => [
-          <span key="f" className="x-name"><a className="x-rec" href={host.href(`/fund-rec/${r.rec.fundId}?tab=cash`)}>{r.fund}</a>{r.rec.error && <small className="x-dn">{r.rec.error}</small>}</span>,
+          <span key="f" className="x-name"><a className="x-rec" href={host.href(`/s/fund-rec?fund=${r.rec.fundId}&tab=cash`)}>{r.fund}</a>{r.rec.error && <small className="x-dn">{r.rec.error}</small>}</span>,
           fmtDay(r.rec.periodEnd),
           <Derived key="m" name={`${r.fund} matched`} how={() => recHow(r, 'matched pairs', fmtCount(r.rec.matched))}>{fmtCount(r.rec.matched)}</Derived>,
           <Derived key="p" name={`${r.fund} proposed`} how={() => recHow(r, 'proposed pairs', fmtCount(r.rec.proposed))}>{fmtCount(r.rec.proposed)}</Derived>,

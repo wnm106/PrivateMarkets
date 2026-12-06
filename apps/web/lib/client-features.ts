@@ -31,7 +31,6 @@ export const TOOL_FEATURES: readonly ToolFeature[] = [
   // a surface once the client has it; this switch is the Tools link to the same page.
   { href: '/s/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
   { href: '/compliance', label: 'Compliance', icon: 'list', place: 'tools', description: 'The rule book, where each rule stands, and each fund\'s thresholds.' },
-  { href: '/filters', label: 'Filters', icon: 'list', place: 'tools', description: 'Saved population filters and the view scopes built from them.' },
   { href: '/accounting', label: 'Accounting', icon: 'list', place: 'tools', description: 'The investment ledger: daily P&L, trial balance, journal, tax lots and the day lock.' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
   { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },

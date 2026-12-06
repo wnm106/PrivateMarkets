@@ -28,7 +28,6 @@ const PAGES: Record<string, string> = {
   '/quality/rules': 'Data quality rules',
   '/compliance': 'Compliance',
   '/compliance/funds': 'Fund thresholds',
-  '/filters': 'Filters',
   '/admin/dashboards': 'Dashboards',
   '/admin/narratives': 'Narratives',
   '/admin/skills': 'Skills',

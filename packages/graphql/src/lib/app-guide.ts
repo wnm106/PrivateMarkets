@@ -873,14 +873,16 @@ export const PAGE_GUIDES: PageGuide[] = [
     related: ['data-quality'],
   },
   {
-    id: 'admin-compliance',
-    title: 'Compliance rules',
-    paths: ['/admin/compliance', '/admin/compliance/:ruleCode', '/admin/compliance/funds'],
-    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now.',
+    id: 'compliance',
+    title: 'Compliance',
+    paths: ['/compliance', '/compliance/:ruleCode', '/compliance/funds'],
+    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now. It is under Tools.',
     tasks: [
-      { title: 'Change a fund\'s limit', steps: ['Open Fund Thresholds.', 'Set the limit for that fund and rule. Deals and capacity read it at once.'] },
+      { title: 'See where the rules stand', steps: ['Open Compliance under Tools. Dashboard shows hard breaches and warnings by entity type.', 'Choose Rules for the rule book, then a rule name to open it.'] },
+      { title: 'Change a fund\'s limit', steps: ['Choose Thresholds by fund.', 'Pick the fund, then the rule, and set its limit in the panel. Deals and capacity read it at once.', 'Choose Recalculate this fund to score it again.'] },
       { title: 'See why a rule is near its limit', steps: ['Open the rule\'s result and choose it to see what contributes to it.'] },
     ],
+    tips: ['Anyone with Compliance can read the rules and run them. Creating or changing a rule, its scope or a fund\'s limit is for a tenant admin; for anyone else those controls are not shown.'],
   },
   {
     id: 'admin-reports',

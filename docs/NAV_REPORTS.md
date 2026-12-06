@@ -127,7 +127,7 @@ No step decides a break, signs off or certifies.
 
 ## Clearing breaks
 
-The reconciliation page (`/fund-rec/<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
+The reconciliation surface (`/s/fund-rec?fund=<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
 
 The Breaks tab lists what is left to clear, largest NAV at stake first, each with the agent's write-up. The panel beside the list shows the one picked: its figures, the write-up and the suggestion, the cause and next step from the checks, and the controls:
 
