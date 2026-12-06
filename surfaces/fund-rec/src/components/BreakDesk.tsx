@@ -247,7 +247,8 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
     if (!suggested?.note) return '';
     return picked.kind === 'item' || suggested.decision === 'EXPLAIN' ? suggested.note : '';
   };
-  useEffect(() => { setNote(seed(entry)); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The note is seeded when another entry is picked, not on every read of the same one.
+  useEffect(() => { setNote(seed(entry)); }, [key]);
 
   if (!entry) {
     return (
