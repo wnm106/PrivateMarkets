@@ -72,6 +72,25 @@ A worker that dies mid-run loses its claim when the lease expires, and another w
 
 After an outage a schedule runs once, not once for every slot it missed. A schedule whose last run is still queued or running skips its next slot.
 
+## Heavy work waits its turn
+
+Loads and scans are heavy: one client's month-end must not crowd out every other
+client, or the database. Three settings, all data (`supabase/migrations/20261214130000_heavy_work_limits.sql`, docs/SCALING.md 2.1):
+
+| Setting | Where | Default |
+|---|---|---|
+| `weight` | `ops.job_type_settings`, one row per job type | 1. `load.stage`, `load.promote`, `loader.run`, `dq.scan` and `stale.scan` weigh 3 |
+| `max_heavy_runs` | `tenancy.clients` | 1 |
+| `heavy_budget` | `ops.worker_settings` (one row) | 6 |
+
+A run is heavy when its type weighs more than 1. `job_claim` leaves a heavy run
+queued while its client already has `max_heavy_runs` heavy runs going, or while
+starting it would take the running heavy weight past `heavy_budget`. It starts
+when one finishes. Nothing fails, and light runs are never held. When no heavy
+run is going, the next one starts whatever it weighs, so a weight above the
+budget cannot stall the queue. A run whose worker stopped does not count once
+its lease expires.
+
 ## Permissions
 
 `job.manage` lets a person create and change schedules, queue jobs, and retry or cancel runs for their client. Client admins have it. Any member of a client can see that client's schedules and runs.
@@ -81,3 +100,4 @@ After an outage a schedule runs once, not once for every slot it missed. A sched
 1. Add it to `JOB_TYPES` in `packages/graphql/src/lib/job-types.ts`.
 2. Write a handler in `packages/worker/src/handlers.ts` and register it in `buildHandlers`.
 3. Return a small JSON result. It is stored on the run and shown in the history.
+4. If it reads or writes a lot (a load, a scan of every record, a report run), give it a weight above 1 in `ops.job_type_settings`, in the migration that needs it.
