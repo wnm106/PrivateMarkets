@@ -14,10 +14,11 @@ import {
 } from '@/lib/view-scopes';
 
 /**
- * Admin, Security, View Scopes. A scope is a named set of certified
+ * Tools, Views, Scope filters (view scopes). A scope is a named set of certified
  * populations, one per entity type; a role can open with one. The list on the
  * left picks Role defaults or one scope; the panel shows that one subject.
- * Scopes belong to the client you work in (row security).
+ * Scopes belong to the client you work in (row security); changing one needs
+ * role.manage, which the database enforces.
  */
 
 interface Role { id: string; roleCode: string; roleName: string }
@@ -66,7 +67,6 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
   const setItem = (next: string) => {
     setItemState(next);
     const url = new URL(window.location.href);
-    url.searchParams.set('tab', 'view-scopes');
     url.searchParams.set('scope', next);
     window.history.replaceState(null, '', url.toString());
   };
@@ -317,7 +317,7 @@ function ScopeEditor({ clientId, scope, domains, onSaved, onDeleted, onError }: 
         </tbody>
       </table>
       <p className="vs-note">
-        Only a certified population can join a scope. Build and certify one on Admin, Filters, or under Filter on an entity type&apos;s Views tab.
+        Only a certified population can join a scope. Build and certify one under Population filters on this page, or under Filter on a view.
         Editing a population withdraws its certification, and the scope stops narrowing that type until it is certified again.
       </p>
 

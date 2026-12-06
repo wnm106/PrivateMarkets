@@ -169,41 +169,15 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'entity-list',
     title: 'Records of one type',
     paths: ['/:domain', '/funds', '/issuers', '/securities', '/investors', '/positions', '/deals'],
-    summary: 'Every record of one type, such as funds or securities, with saved views, dashboards and data quality for that type.',
+    summary: 'Every record of one type, such as funds or securities, with reports, dashboards and data quality for that type. Its saved views open from Saved views beside the tabs, on Tools, Views.',
     tasks: [
       {
         title: 'Open a record',
         steps: ['Search or filter the list.', 'Choose a row, then Open record.'],
       },
       {
-        title: 'Make a view',
-        steps: [
-          'Open the Views tab and choose New view. Give it a Name.',
-          'Choose an entity under Entities, then tick the attributes to show. Related records are listed under the entity type they belong to.',
-          'Under Columns, drag to change the order, set an Alias or a Source, or tick Lock left.',
-          'Beside Order by, choose Add ordering for each column to order by. Rows that tie on the first are ordered by the next; the arrow moves an ordering earlier.',
-          'Choose Save view.',
-        ],
-      },
-      {
-        title: 'Group records and total them',
-        steps: [
-          'On the Views tab, choose New view, or Edit on a view. Set Table type to Summary.',
-          'Under Columns, set Summarize on each one: Group by, or a total such as Sum, Average, Weighted average, Minimum, Maximum, Count or Distinct count. The totals offered depend on what the attribute holds.',
-          'Rows group by the Group by columns, first to last. Use + total to total one attribute a second way.',
-          'Add ordering can order by a group, a total or Records, the number of records in a row.',
-          'Choose Save view. The totals are worked out over every record, and the bottom row covers them all.',
-          'Right-click any figure to see the records behind it.',
-        ],
-      },
-      {
-        title: 'Open the records behind summary rows',
-        steps: [
-          'In a summary view, tick one or more rows.',
-          'Beside Open in, choose Records behind these rows or another view of the same type, then choose Open. Double-clicking a row opens its records.',
-          'The view opens narrowed to those rows, and to the filter that was in use where you chose them. Its own filter applies as well.',
-          'If it is a summary too, tick rows to narrow further. Choose × on a From label to remove that filter, or Back to return.',
-        ],
+        title: 'Open a saved view of this type',
+        steps: ['Choose Saved views beside the tabs. Tools, Views opens on this entity type, where its views are opened and built.'],
       },
       {
         title: 'Follow records and see only what you follow',
@@ -226,11 +200,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Open the Data Quality tab. Its figures are read when you open it, so it can take a moment.'],
       },
     ],
-    terms: [
-      { term: 'View', meaning: 'A saved table of one record type: either a list of records, or a summary that groups them and totals their attributes.' },
-      { term: 'Summary', meaning: 'A view with one row for each combination of its Group by values. A record counts once in a row and once in the total. A record with related records in two groups is in both rows, so rows can add up to more than the total.' },
-    ],
-    related: ['record', 'data-quality'],
+    related: ['record', 'data-quality', 'views'],
   },
   {
     id: 'record',
@@ -820,19 +790,49 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [{ title: 'Add a rule', steps: ['Choose + New Rule, say which records it applies to and what must be true.', 'Its exceptions appear on Data quality.'] }],
   },
   {
-    id: 'admin-filters',
-    title: 'Filters',
-    paths: ['/admin/filters'],
-    summary: 'Every saved population filter of this client, by entity type, in one place: what each selects, the records it selects now, and what uses it. Filters are also built and picked on each entity type\'s Views tab.',
+    id: 'views',
+    title: 'Views',
+    paths: ['/views'],
+    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which at the top.',
     tasks: [
       {
+        title: 'Make a view',
+        steps: [
+          'Choose the entity type in the tree, then New view. Give it a Name.',
+          'Choose an entity under Entities, then tick the attributes to show. Related records are listed under the entity type they belong to.',
+          'Under Columns, drag to change the order, set an Alias or a Source, or tick Lock left.',
+          'Beside Order by, choose Add ordering for each column to order by. Rows that tie on the first are ordered by the next; the arrow moves an ordering earlier.',
+          'Choose Save view.',
+        ],
+      },
+      {
+        title: 'Group records and total them',
+        steps: [
+          'Choose the entity type in the tree, then New view, or Edit on a view. Set Table type to Summary.',
+          'Under Columns, set Summarize on each one: Group by, or a total such as Sum, Average, Weighted average, Minimum, Maximum, Count or Distinct count. The totals offered depend on what the attribute holds.',
+          'Rows group by the Group by columns, first to last. Use + total to total one attribute a second way.',
+          'Add ordering can order by a group, a total or Records, the number of records in a row.',
+          'Choose Save view. The totals are worked out over every record, and the bottom row covers them all.',
+          'Right-click any figure to see the records behind it.',
+        ],
+      },
+      {
+        title: 'Open the records behind summary rows',
+        steps: [
+          'In a summary view, tick one or more rows.',
+          'Beside Open in, choose Records behind these rows or another view of the same type, then choose Open. Double-clicking a row opens its records.',
+          'The view opens narrowed to those rows, and to the filter that was in use where you chose them. Its own filter applies as well.',
+          'If it is a summary too, tick rows to narrow further. Choose × on a From label to remove that filter, or Back to return.',
+        ],
+      },
+      {
         title: 'Find a filter',
-        steps: ['Type in Search filters, or open an entity type in the tree. Each filter shows Certified or Not certified.', 'Choose the filter to open it.'],
+        steps: ['Choose Population filters at the top. Type in Search filters, or open an entity type in the tree. Each filter shows Certified or Not certified.', 'Choose the filter to open it.'],
       },
       {
         title: 'Make a filter',
         steps: [
-          'Choose + New filter, then pick the Entity type it selects from.',
+          'Choose Population filters at the top, then + New filter, and pick the Entity type it selects from.',
           'Give it a Name, a Code and a Description, and add its conditions under Conditions.',
           'Choose Save filter.',
         ],
@@ -849,10 +849,22 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See which records a filter selects, and what uses it',
         steps: ['Open the filter and choose Records: the records it selects as of your As Of and Known dates. Show more lists more.', 'Choose Used by for the saved views that open with it and the view scopes that narrow by it.'],
       },
+      {
+        title: 'Show a team only its own book, such as direct lending deals',
+        steps: [
+          'Make a population for each entity type the team works in: under Population filters choose + New filter (or on a view use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
+          'Choose Scope filters at the top, then + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
+          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
+        ],
+      },
     ],
     terms: [
+      { term: 'View', meaning: 'A saved table of one record type: either a list of records, or a summary that groups them and totals their attributes.' },
+      { term: 'Summary', meaning: 'A view with one row for each combination of its Group by values. A record counts once in a row and once in the total. A record with related records in two groups is in both rows, so rows can add up to more than the total.' },
       { term: 'Certified', meaning: 'An administrator has checked the filter\'s definition. Only a certified filter can join a view scope, and the assistant can ask for it by its code.' },
+      { term: 'Scope filter', meaning: 'A view scope: which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch scope, or Every record, with Scope in the top bar.' },
     ],
+    related: ['entity-list', 'admin-tenancy'],
   },
   {
     id: 'quality-rules',
@@ -923,18 +935,11 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'Give a client a set of features at once', steps: ['Open Clients and go to Client experience.', 'Choose the client, tick Curated experience and the modules it should have, and choose Save experience. Items switched on or off one at a time on Features & Entities are kept.'] },
       { title: 'Set up single sign-on', steps: ['Open Authentication (tenant admins only).', 'Add the identity provider, such as Microsoft Entra ID, with its metadata, and list the email domains that sign in through it.'] },
       { title: 'Close a record to everyone but some people', steps: ['Open Entity Access and find the record.', 'Assign a role to it. Only that role, and people granted it, can then open the record and every child under it.'] },
-      {
-        title: 'Show a team only its own book, such as direct lending deals',
-        steps: [
-          'Make a population for each entity type the team works in: on Admin, Filters choose + New filter (or on that type\'s Views tab use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
-          'Open View Scopes, choose + New scope, give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope.',
-          'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
-        ],
-      },
+      { title: 'Show a team only its own book', steps: ['Scope filters (view scopes) are built on Tools, Views: choose Scope filters at the top.'] },
     ],
     terms: [
       { term: 'Client', meaning: 'A firm whose data is kept apart from every other firm\'s. Everything you see is for the client chosen in your user menu.' },
-      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar, and star one as their favorite to open with. To keep a record from someone, use Entity Access instead.' },
+      { term: 'View scope', meaning: 'Which records a person\'s lists show by default, such as direct lending only. It narrows lists of the entity types it names; a record\'s own page, totals and compliance still count every record. Anyone can switch to another scope or Every record with Scope in the top bar, and star one as their favorite to open with. Scopes are built on Tools, Views, Scope filters. To keep a record from someone, use Entity Access instead.' },
       { term: 'Needs certifying', meaning: 'A population in a scope changed after it was certified. Until it is certified again, the scope does not narrow that entity type.' },
     ],
   },

@@ -35,7 +35,7 @@ Pointing at Scope says how many records of each type it keeps.
 
 So the scope in force is: this visit's pick, else the favorite, else the roles' defaults, else every record. Scope in the top bar turns blue, with a filter mark, whenever a scope other than Every record is in force (amber is kept for an As Of or Known date in the past).
 
-Defined on Admin, Security, View Scopes by whoever holds `role.manage` in the client (and platform staff).
+Defined on Tools, Views, Scope filters by whoever holds `role.manage` in the client (and platform staff).
 
 ## A lens, not a barrier
 

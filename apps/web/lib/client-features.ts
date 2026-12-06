@@ -21,6 +21,8 @@ export interface ToolFeature {
   place: ToolPlace;
   /** Further sidebar links the same switch shows or hides. */
   alsoCovers?: readonly string[];
+  /** Shown to every client, with no switch: what it builds is used on every entity type. */
+  alwaysOn?: boolean;
 }
 
 export const TOOL_FEATURES: readonly ToolFeature[] = [
@@ -34,6 +36,8 @@ export const TOOL_FEATURES: readonly ToolFeature[] = [
   { href: '/accounting', label: 'Accounting', icon: 'list', place: 'tools', description: 'The investment ledger: daily P&L, trial balance, journal, tax lots and the day lock.' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
   { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },
+  // Views, population filters and scope filters are built here for every entity type, so no client goes without it.
+  { href: '/views', label: 'Views', icon: 'list', place: 'tools', alwaysOn: true, description: 'Build views, population filters and scope filters in one place.' },
   { href: '/lists', label: 'Value Lists', icon: 'layers', place: 'tools', description: 'The lists a field\'s values come from.' },
   { href: '/intersections', label: 'Composite Entities', icon: 'nodes', place: 'tools', description: 'Records made of two or more others.' },
   { href: '/imports', label: 'Load data', icon: 'download', place: 'tools', description: 'Files received and loaded.' },
@@ -63,6 +67,9 @@ export function featureChoice(features: ClientFeatures, kind: FeatureKind, code:
   const choice = features.choices.find((item) => item.kind === kind && item.code === code);
   return choice ? (choice.on ? 'on' : 'off') : null;
 }
+
+/** The tools a client can switch on or off: every tool but those always on. */
+export const SWITCHABLE_TOOLS: readonly ToolFeature[] = TOOL_FEATURES.filter((tool) => !tool.alwaysOn);
 
 /** A sidebar link in the Admin section is shown unless a switch for it is off. */
 export function adminLinkAllowed(href: string, enabledToolHrefs: readonly string[] | null): boolean {

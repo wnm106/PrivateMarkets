@@ -42,7 +42,6 @@ const ADMIN = [
   { href: '/admin/expression-functions', label: 'Expression Functions', icon: 'list' },
   { href: '/admin/templates', label: 'Templates', icon: 'layers' },
   { href: '/admin/dq-rules', label: 'DQ Rules', icon: 'alert' },
-  { href: '/admin/filters', label: 'Filters', icon: 'list' },
   { href: '/admin/dashboards', label: 'Dashboards', icon: 'chart' },
   { href: '/admin/surfaces', label: 'Surface qualification', icon: 'layers' },
   { href: '/admin/surface-builder', label: 'Surface Builder', icon: 'layers' },
@@ -240,7 +239,8 @@ export function AppSidebar({
   const tools = useMemo(() => {
     const visible = omitSurfacesFromTools(TOOLS, surfaceLinks);
     if (!enabledToolHrefs) return visible;
-    return filterByTools(visible, { restricted: true, surfaces: [], tools: enabledToolHrefs });
+    const allowed = new Set(filterByTools(visible, { restricted: true, surfaces: [], tools: enabledToolHrefs }).map((tool) => tool.href));
+    return visible.filter((tool) => tool.alwaysOn || allowed.has(tool.href));
   }, [surfaceLinks, enabledToolHrefs]);
   const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);

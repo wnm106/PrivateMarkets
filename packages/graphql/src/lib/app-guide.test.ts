@@ -32,7 +32,7 @@ describe('guideForPath', () => {
     ['/compliance/funds', 'compliance'],
     ['/compliance/CONC_ISSUER', 'compliance'],
     ['/admin/tenancy', 'admin-tenancy'],
-    ['/admin/filters', 'admin-filters'],
+    ['/views', 'views'],
     ['/admin', 'admin'],
     ['/admin/something-new', 'admin'],
   ])('%s opens the %s guide', (path, id) => {
