@@ -1,10 +1,6 @@
-'use client';
-
-import type { RecBind, RecCheck } from '@tapestrai/graphql/src/lib/fund-rec';
-import type { PackReview, PackStatus } from '@tapestrai/graphql/src/lib/nav-pack';
-import { millions, signedMillions } from '@/lib/fund-rec';
-import { Derived } from '@/components/detail/DerivedValue';
-import { RecBit, RecCell, joinSources } from './RecInspect';
+import type { PackReview, PackStatus, RecBind, RecCheck } from '../lib/types';
+import { millions, signedMillions } from '../lib/format';
+import { RecBit, RecCell, RecDerived, joinSources } from './RecInspect';
 
 const STATUS_TONE: Record<PackStatus, string> = {
   Ties: 'ok', Breaks: 'breach', Open: 'near', Partial: 'near', 'Not on file': 'blocked', 'Not expected': 'na',
@@ -39,7 +35,7 @@ function CheckFig({ check, side }: { check: RecCheck; side: 'a' | 'b' }) {
   const counts = Math.abs(check.b ?? 0) < 1000 && Number.isInteger(check.b ?? 0) && Number.isInteger(check.a ?? 0) && !/^(pcapOwnership|valuationCoverage|thirdParty|fxHedge)$/.test(check.id);
   return (
     <td className="num">
-      <Derived
+      <RecDerived
         name={`${check.label}: ${side === 'a' ? 'figure' : 'compared with'}`}
         how={() => ({
           title: check.label,
@@ -53,7 +49,7 @@ function CheckFig({ check, side }: { check: RecCheck; side: 'a' | 'b' }) {
         })}
       >
         {text}
-      </Derived>
+      </RecDerived>
     </td>
   );
 }
@@ -245,7 +241,12 @@ export function NavPackTab({ pack, checks }: { pack: PackReview; checks: RecChec
                   <tr><td>Committed ({pack.commitments.investors} investors)</td><Fig text={millions(pack.commitments.committed)} sources={pack.commitments.sources?.committed} /></tr>
                   <tr className="indent"><td>Contributed to date</td><Fig text={filedMillions(pack.commitments.contributed, pack.commitments.sources?.contributed)} sources={pack.commitments.sources?.contributed} /></tr>
                   <tr className="indent"><td>Unfunded</td><Fig text={filedMillions(pack.commitments.unfunded, pack.commitments.sources?.unfunded)} sources={pack.commitments.sources?.unfunded} /></tr>
-                  <tr className="indent"><td>Calls still to come</td><Fig text={millions(pack.commitments.pendingCalls)} sources={pack.commitments.sources?.pendingCalls} /></tr>
+                  <tr className="indent"><td>Calls still to come</td><RecCell
+                    className="num"
+                    sources={pack.commitments.sources?.pendingCalls}
+                    display={millions(pack.commitments.pendingCalls)}
+                    how={() => ({ title: 'Calls still to come', value: millions(pack.commitments!.pendingCalls), formula: 'Capital calls noticed for the period and not yet received. No call notice on file is outstanding, so it is zero.' })}
+                  >{millions(pack.commitments.pendingCalls)}</RecCell></tr>
                 </>}
               </tbody>
             </table>

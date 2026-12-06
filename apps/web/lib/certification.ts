@@ -20,18 +20,14 @@ import {
   CERTIFICATION_FIELDS as FIELDS, CERTIFICATION_HISTORY_QUERY, versionsFor,
   type Certification, type CertificationDependency, type CertificationView, type Figures, type FigureValue,
 } from '@tapestrai/graphql/src/lib/certification-core';
+import type { SurfaceCertificationSubject } from '@tapestrai/surface-sdk';
 
 export * from '@tapestrai/graphql/src/lib/certification-core';
 
 const day = (value: string | null | undefined) => String(value ?? '').slice(0, 10);
 
 /** What a surface certifies: the process, the record it is certified on, and the period when the process has one. */
-export interface CertificationSubject {
-  processCode: string;
-  subjectEntityId: string | null | undefined;
-  periodEnd?: string | null;
-}
-
+export type CertificationSubject = SurfaceCertificationSubject;
 /** The As Of and Knowledge dates a surface reads at. knowledgeDate is a day or an exact instant. */
 export interface SurfaceDates {
   asOfDate: string;
@@ -41,7 +37,6 @@ export interface SurfaceDates {
   /** Set when only the As Of date is fixed: a reopened certification is being re-certified at its As Of date. */
   asOfKeptBy?: string | null;
 }
-
 
 const CERTIFY_MUTATION = `
   mutation Certify($input: CertifyInput!) {

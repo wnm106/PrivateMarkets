@@ -1,52 +1,18 @@
 /**
- * The fund reconciliation page's tabs (/fund-rec/<fund>): what each tab tells the assistant, built from
- * the one load that feeds every tab. The page publishes these with usePublishTabs, and read_surface
- * builds the same from the same query when the page is not open. docs/SURFACE_TABS.md.
+ * What every tab of a fund's close tells the assistant, open or not (docs/SURFACE_TABS.md). Built
+ * from the one load that feeds every tab (fundRecClose), with the dates the page reads at. The
+ * page publishes it, and the server reader (packages/mcp-server/src/tools/surface-tools.ts) builds
+ * the same tabs for a fund that is not on screen. No React here. Amounts are in dollars.
  */
-import type { SupabaseClient } from '@supabase/supabase-js';
-import type { CashRec } from './cash-rec';
-import { CERTIFICATION_HISTORY_QUERY, replacedDependencies, standing, versionsFor, type Certification, type CertificationView } from './certification-core';
-import type { RecReview } from './fund-rec';
-import { links } from './fund-surface';
-import type { SurfaceTab } from './fund-surface-tabs';
-import { summarizeBreaks, type BreakSummary } from './nav-breaks';
-import { currentStage, recStages, type RecStage } from './rec-stages';
-import type { RunQuery } from './run-as-caller';
-import { withoutSources } from './without-sources';
+import type { SurfaceCertification, SurfaceCertificationView, SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { RecInsight } from './data';
+import { HEALTH_LABEL } from './format';
+import type { FundRecBoardView, FundRecClose, RecItem } from './types';
 
-/** The page's one query: the close and its cash reconciliation, at the dates the page reads. */
-export const FUND_REC_QUERY = `
-  query FundRec($fundId: ID!, $periodEnd: Date, $asOfDate: Date, $knowledgeDate: DateTime, $driftThresholdPct: Float) {
-    fundRec(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, driftThresholdPct: $driftThresholdPct)
-    cashRec(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate)
-  }
-`;
+export type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
-/** The certification process a NAV close is certified under (golden_master.certification_processes). */
-export const CLOSE_PROCESS = 'FUND_CLOSE';
-
-/** The close as the page's query returns it. */
-export type FundRecRead = RecReview & {
-  periods: string[];
-  priorOpen: boolean;
-  fundCode: string;
-  /** Reconciliation notes kept on the close, and where the reconciliation stood when they were saved. */
-  closeNotes?: { notes: string; outcome: string } | null;
-  /** The prior period's certification this close compares against: the one in force at this read's knowledge. */
-  priorCertification?: { id: string; version: number; periodEnd: string | null; knowledgeAt: string; certifiedAt: string } | null;
-};
-
-/** A point the model made beside the rules. Only the page asks for these. */
-export interface RecInsightLike {
-  title: string;
-  detail: string;
-  severity: string;
-}
-
-export type RecTabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
-
-
-export const REC_TABS: Array<[RecTabKey, string]> = [
+/** The tabs in the order the page shows them. */
+export const TABS: Array<[TabKey, string]> = [
   ['close', 'Close status'],
   ['breaks', 'Breaks'],
   ['pack', 'NAV pack'],
@@ -61,9 +27,22 @@ export const REC_TABS: Array<[RecTabKey, string]> = [
   ['inputs', 'Rec inputs'],
 ];
 
-export const REC_TAB_LABEL = Object.fromEntries(REC_TABS) as Record<RecTabKey, string>;
+export const TAB_LABEL = Object.fromEntries(TABS) as Record<TabKey, string>;
 
 const head = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
+
+/** Drops source references, which only the page's right-click uses (docs/SURFACE_TABS.md rule 7). */
+export function withoutSources<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => withoutSources(item)) as unknown as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => key !== 'sources' && !key.endsWith('Sources'))
+        .map(([key, item]) => [key, withoutSources(item)]),
+    ) as T;
+  }
+  return value;
+}
 
 /** The name, purpose and reading notes of each tab, published whether or not the close has loaded. */
 export const REC_TAB_INFO = {
@@ -127,10 +106,10 @@ export const REC_TAB_INFO = {
     purpose: 'Whether everything the reconciliation needs is on file for the period.',
     howToRead: 'A required input with ok false blocks the reconciliation. readyForRec is true when none do.',
   },
-} satisfies Record<string, Omit<SurfaceTab, 'data'>>;
+} satisfies Record<TabKey, Omit<SurfaceTabPayload, 'data'>>;
 
 /** Every tab with data: null, for while the close is still loading. */
-export function pendingRecTabs(): Record<string, SurfaceTab> {
+export function pendingRecTabs(): Record<string, SurfaceTabPayload> {
   return Object.fromEntries(Object.entries(REC_TAB_INFO).map(([key, tab]) => [key, { ...tab, data: null }]));
 }
 
@@ -138,18 +117,18 @@ export function pendingRecTabs(): Record<string, SurfaceTab> {
  * What each tab tells the assistant, built from the one load that feeds every tab,
  * so it sees all of them at once. Amounts are in dollars.
  */
-export function recTabs(
-  rec: FundRecRead,
-  cash: CashRec | null,
-  insights: RecInsightLike[] | null,
-  breaks: BreakSummary,
-  certification: Certification | null,
-  view: CertificationView,
-  reopened: Certification | null,
-  stages: RecStage[],
-): Record<string, SurfaceTab> {
+export function recTabs(input: {
+  close: FundRecClose;
+  insights: RecInsight[] | null;
+  /** The certification in force for the period read, when it has been read (the page reads it; the server reader does not). */
+  certification?: SurfaceCertification | null;
+  view?: SurfaceCertificationView;
+  reopened?: SurfaceCertification | null;
+}): Record<string, SurfaceTabPayload> {
+  const { close, insights, certification = null, view = 'current', reopened = null } = input;
+  const { rec, cash, breaks, stages } = close;
   const undecided = rec.items.filter((item) => item.decision == null);
-  const item = (row: FundRecRead['items'][number]) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, next: row.next ?? null, decision: row.decision, note: row.note });
+  const item = (row: RecItem) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, next: row.next ?? null, decision: row.decision, note: row.note });
   return withoutSources({
     close: {
       ...REC_TAB_INFO.close,
@@ -158,8 +137,8 @@ export function recTabs(
         certified: rec.certified, canCertify: rec.canCertify, certifyBlock: rec.certifyBlock, targetDate: rec.targetDate, daysToTarget: rec.daysToTarget,
         navReported: rec.navReported, navProposed: rec.navProposed, navPrior: rec.navPrior, navChangePct: rec.navChangePct, netIrr: rec.netIrr,
         adjustments: rec.adjustments,
-        current: currentStage(stages).label,
-        stages: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => REC_TAB_LABEL[key as RecTabKey]) })),
+        current: stages.find((stage) => stage.key === close.current)?.label ?? null,
+        stages: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => TAB_LABEL[key as TabKey]) })),
         stepsDone: rec.stepsDone, steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
         itemsDecided: rec.itemsDecided, itemsOpen: undecided.length, openItems: head(undecided, 40).map(item),
         insights: insights?.map((point) => point) ?? null,
@@ -168,7 +147,7 @@ export function recTabs(
             certifiedBy: certification.certifiedBy, certifiedAt: certification.certifiedAt,
             asOfDate: certification.asOfDate, knowledgeAt: certification.knowledgeAt, version: certification.version,
             showing: view === 'certified' ? 'what was certified, as known at knowledgeAt' : 'current data, not what was certified',
-            priorPeriodReopenedSince: replacedDependencies(certification).map((item) => ({ periodEnd: item.periodEnd, version: item.version, reason: item.revokeReason })),
+            priorPeriodReopenedSince: (certification.dependencies || []).filter((item) => Boolean(item.revokedAt)).map((item) => ({ periodEnd: item.periodEnd, version: item.version, reason: item.revokeReason })),
           }
           : null,
         reopened: reopened
@@ -275,33 +254,31 @@ export function recTabs(
   });
 }
 
-/** The drift threshold the page opens with, in percent. */
-export const DEFAULT_DRIFT_PCT = 10;
+export const BOARD_TAB_INFO = {
+  label: 'Current closes',
+  purpose: 'Where every fund stands in its monthly or quarterly close: its status, the six stages, breaks, items open and what is missing.',
+  howToRead: 'One row per fund, for the period now closing, sorted at risk and blocked first. health is Certified, Blocked, Awaiting pack or In review. stages are the six stages in order with their state (done, open, blocked with the administrator, waiting for the pack, ready to certify). breaks counts statement checks that do not tie; itemsOpen counts review items still undecided; queries are items with the administrator. navProposed is the NAV with proposed adjustments, in dollars. gaps lists the inputs not on file.',
+} as const;
 
-/** Whether a record has a reconciliation: a fund with a NAV statement on file. One cheap read. */
-export async function coversFundRec(supabase: SupabaseClient, entityId: string): Promise<boolean> {
-  const now = new Date().toISOString();
-  return (await links(supabase, 'STATEMENT_FUND', 'child_entity_id', [entityId], now.slice(0, 10), now)).length > 0;
-}
-
-/**
- * Every tab of a fund's reconciliation for its latest period, off the page: the page's own query and
- * tab builder, at the caller's dates. It reads current data, so a certified close says so in its close
- * tab; the model's points are the page's alone and read as null.
- */
-export async function readRecTabs(fundId: string, run: RunQuery, asOfDate?: string | null, knowledgeDate?: string | null): Promise<Record<string, SurfaceTab>> {
-  const result = await run<{ fundRec: FundRecRead | null; cashRec: CashRec | null }>(FUND_REC_QUERY, {
-    fundId, periodEnd: null, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null, driftThresholdPct: DEFAULT_DRIFT_PCT,
-  });
-  if (result.error) throw new Error(result.error.message);
-  const rec = result.data?.fundRec;
-  if (!rec) return pendingRecTabs();
-  const cash = result.data?.cashRec ?? null;
-  let certification: Certification | null = null;
-  let reopened: Certification | null = null;
-  if (rec.closeEntityId) {
-    const history = await run<{ certificationHistory: Certification[] }>(CERTIFICATION_HISTORY_QUERY, { subjectEntityId: rec.closeEntityId, processCode: CLOSE_PROCESS });
-    ({ active: certification, reopened } = standing(versionsFor(history.data?.certificationHistory ?? [], rec.periodEnd)));
-  }
-  return recTabs(rec, cash, null, summarizeBreaks(rec), certification, 'current', reopened, recStages(rec, cash ? cash.summary : null));
+/** The board's story: every fund's close, flags first. */
+export function boardTabs(board: FundRecBoardView | null): Record<string, SurfaceTabPayload> {
+  if (!board) return { board: { ...BOARD_TAB_INFO, data: null } };
+  return {
+    board: {
+      ...BOARD_TAB_INFO,
+      data: {
+        asOfDate: board.asOfDate,
+        totals: board.totals,
+        funds: head(board.funds, 80).map((row) => ({
+          fund: row.fundName, strategy: row.strategy, frequency: row.frequency, period: row.periodLabel, periodEnd: row.periodEnd,
+          certifyBy: row.targetDate, daysToTarget: row.daysToTarget, health: HEALTH_LABEL[row.health] ?? row.health, healthNote: row.healthNote,
+          atRisk: row.atRisk, priorOpen: row.priorOpen, breaks: row.breaks, missing: row.missing, itemsOpen: row.itemsOpen, itemsTotal: row.itemsTotal,
+          queries: row.queries, navReported: row.navReported, navProposed: row.navProposed, navChangePct: row.navChangePct,
+          stepsDone: row.stepsDone, stepsTotal: row.stepsTotal, nextStep: row.nextStep, nextDue: row.nextDue,
+          stages: (row.stages ?? []).map((stage) => ({ label: stage.label, state: stage.state, open: stage.open, detail: stage.detail })),
+          readyForRec: row.readyForRec, gaps: row.gaps,
+        })),
+      },
+    },
+  };
 }

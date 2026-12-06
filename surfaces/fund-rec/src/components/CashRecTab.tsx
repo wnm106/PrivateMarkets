@@ -1,10 +1,9 @@
-'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { domainHref } from '@/lib/domain-routes';
-import { cashMoney, cashTypeLabel, clearingAdjustment, moveCashRule, type AdjustmentSide, type CashRec, type CashRule } from '@/lib/cash-rec';
-import type { RecBind } from '@/lib/fund-rec';
+import { SurfaceLink } from '@tapestrai/surface-sdk/react';
+import { moveCashRule } from '../lib/data';
+import { cashMoney, cashTypeLabel, recordPath } from '../lib/format';
+import type { AdjustmentSide, CashRec, CashRule, RecBind } from '../lib/types';
 import { RecBit, RecCell, RecFact, RecLabel, joinSources } from './RecInspect';
 
 /** The stored attribute a cash figure is read from, for the right-click sources panel. */
@@ -80,6 +79,7 @@ function total(rows: Array<{ amount: number }>): number {
 
 export function CashRecTab({
   cash,
+  clearing,
   busy,
   onApprove,
   onPair,
@@ -88,6 +88,8 @@ export function CashRecTab({
   onRules,
 }: {
   cash: CashRec;
+  /** The adjustment that would clear the residual, as the platform works it out; null when cash ties. */
+  clearing: { amount: number; side: AdjustmentSide } | null;
   busy: boolean;
   onApprove: (bankTxnId: string) => Promise<void>;
   onPair: (bankTxnId: string, flowIds: string[]) => Promise<void>;
@@ -160,7 +162,6 @@ export function CashRecTab({
   const canUnmatch = Boolean(selected?.status === 'APPROVED' && selected.matchId && !locked);
   const checkedAmount = total(checked.flatMap((id) => flowById.get(id) ?? []));
   const pairGap = selected ? Math.round((selected.amount - checkedAmount) * 100) / 100 : 0;
-  const clearing = clearingAdjustment(summary.residual);
   const txnCount = cash.transactions.length;
   const completion = txnCount ? Math.round((summary.approvedCount / txnCount) * 100) : 0;
 
@@ -192,8 +193,8 @@ export function CashRecTab({
     <div className="cr">
       <div className="da-ribbon" aria-label="Cash reconciliation summary">
         <div className="da-facts five cr-facts">
-          <RecFact className="da-fact" sources={amountsOf(openTxns)} display={String(summary.openTxnCount)}><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></RecFact>
-          <RecFact className="da-fact" sources={amountsOf([], openFlows)} display={String(summary.openFlowCount)}><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf(openTxns)} display={String(summary.openTxnCount)} how={() => ({ title: 'Open bank transactions', value: String(summary.openTxnCount), formula: 'Bank transactions in the period with no approved or proposed match. None is open.' })}><span>Open bank transactions</span><strong>{summary.openTxnCount}</strong><small>{cashMoney(summary.openTxnAmount)} outstanding</small></RecFact>
+          <RecFact className="da-fact" sources={amountsOf([], openFlows)} display={String(summary.openFlowCount)} how={() => ({ title: 'Open cash flows', value: String(summary.openFlowCount), formula: 'Cash flows in the period with no approved or proposed match. None is open.' })}><span>Open cash flows</span><strong>{summary.openFlowCount}</strong><small>{cashMoney(summary.openFlowAmount)} outstanding</small></RecFact>
           <RecFact className="da-fact" sources={amountsOf(proposals.map((row) => row.txn), proposals.flatMap((row) => row.flows))} display={String(summary.proposedCount)}><span>Pending review</span><strong className={summary.proposedCount ? 'warn' : ''}>{summary.proposedCount}</strong><small>{summary.proposedCount ? `${cashMoney(proposedAmount)} proposed by rules` : 'Nothing waiting'}</small></RecFact>
           <RecFact className="da-fact" sources={amountsOf(matchedTxns.length ? matchedTxns : cash.transactions)} display={`${completion}%`}>
             <span>Completion</span><strong>{completion}%</strong>
@@ -255,7 +256,7 @@ export function CashRecTab({
                   return (
                     <tr key={txn.id} className={`pick ${txn.id === selectedId ? 'sel' : rowTone(txn.status)}`} aria-selected={txn.id === selectedId} onClick={() => selectTxn(txn.id)}>
                       <RecCell className="date" sources={txnSrc(txn, 'BANK_TXN_DATE', 'Date', 'DATE')} display={txn.date}>{txn.date}</RecCell>
-                      <RecCell sources={txnSrc(txn, 'BANK_TXN_DESCRIPTION', 'Description')} display={txn.description || txn.code}><Link href={`${domainHref('BANK_TRANSACTION')}/${txn.id}`} onClick={(event) => event.stopPropagation()}>{txn.description || txn.code}</Link><small>{txn.accountName}{txn.counterparty ? <RecBit sources={txnSrc(txn, 'BANK_TXN_COUNTERPARTY', 'Counterparty')} display={txn.counterparty}>{` · ${txn.counterparty}`}</RecBit> : ''}</small></RecCell>
+                      <RecCell sources={txnSrc(txn, 'BANK_TXN_DESCRIPTION', 'Description')} display={txn.description || txn.code}><SurfaceLink href={recordPath('BANK_TRANSACTION', txn.id)} onClick={(event) => event.stopPropagation()}>{txn.description || txn.code}</SurfaceLink><small>{txn.accountName}{txn.counterparty ? <RecBit sources={txnSrc(txn, 'BANK_TXN_COUNTERPARTY', 'Counterparty')} display={txn.counterparty}>{` · ${txn.counterparty}`}</RecBit> : ''}</small></RecCell>
                       <RecCell className="num" sources={txnSrc(txn, 'BANK_TXN_AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(txn.amount)}>{cashMoney(txn.amount)}</RecCell>
                       <td><span className={`da-st ${tone(txn.status)}`}>{txn.ruleName || 'Open'}</span></td>
                       <RecCell className={`num ${txn.variance == null ? 'muted' : Math.abs(gap) < 0.01 ? 'zero' : 'neg'}`} sources={pairSources(txn)} display={cashMoney(gap)}>{cashMoney(gap)}</RecCell>
@@ -300,7 +301,7 @@ export function CashRecTab({
                     >
                       <td className="chk"><input type="checkbox" checked={inPair} disabled={!selected || selected.status === 'APPROVED' || taken || locked} aria-label={`Pair ${flow.positionName || flow.name}`} onClick={(event) => event.stopPropagation()} onChange={() => toggleFlow(flow.id)} /></td>
                       <RecCell className="date" sources={flowSrc(flow, 'CASHFLOW_DATE', 'Date', 'DATE')} display={flow.date}>{flow.date}</RecCell>
-                      <td><Link href={`${domainHref('CASH_FLOW')}/${flow.id}`} onClick={(event) => event.stopPropagation()}>{flow.positionName || flow.name}</Link></td>
+                      <td><SurfaceLink href={recordPath('CASH_FLOW', flow.id)} onClick={(event) => event.stopPropagation()}>{flow.positionName || flow.name}</SurfaceLink></td>
                       <RecCell sources={flowSrc(flow, 'CASHFLOW_TYPE', 'Type')} display={cashTypeLabel(flow.type)}><span className={`cr-type ${typeTone(flow.type)}`}>{cashTypeLabel(flow.type)}</span></RecCell>
                       <RecCell className="num" sources={flowSrc(flow, 'AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(flow.amount)}>{cashMoney(flow.amount)}</RecCell>
                       <td><span className={`da-st ${tone(flow.status)}`}>{STATUS_LABEL[flow.status]}</span></td>
@@ -348,7 +349,7 @@ export function CashRecTab({
                       {span > 0 && <td rowSpan={span} className="date"><RecBit sources={txnSrc(txn, 'BANK_TXN_DATE', 'Date', 'DATE')} display={txn.date}>{txn.date}</RecBit></td>}
                       {span > 0 && <td rowSpan={span} className="num"><RecBit sources={txnSrc(txn, 'BANK_TXN_AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(match.bankAmount)}>{cashMoney(match.bankAmount)}</RecBit></td>}
                       {span > 0 && <td rowSpan={span}><span className="cr-rule">{match.ruleName}</span><small>{match.confidence}% confidence</small></td>}
-                      <td><Link href={`${domainHref('CASH_FLOW')}/${flow.id}`}>{flow.positionName || flow.name}</Link></td>
+                      <td><SurfaceLink href={recordPath('CASH_FLOW', flow.id)}>{flow.positionName || flow.name}</SurfaceLink></td>
                       <RecCell sources={flowSrc(flow, 'CASHFLOW_TYPE', 'Type')} display={cashTypeLabel(flow.type)}><span className={`cr-type ${typeTone(flow.type)}`}>{cashTypeLabel(flow.type)}</span></RecCell>
                       <RecCell className="date" sources={flowSrc(flow, 'CASHFLOW_DATE', 'Date', 'DATE')} display={flow.date}>{flow.date}</RecCell>
                       <RecCell className="num" sources={flowSrc(flow, 'AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(flow.amount)}>{cashMoney(flow.amount)}</RecCell>
@@ -388,7 +389,7 @@ export function CashRecTab({
                 <tbody>
                   {cash.adjustments.map((item) => (
                     <tr key={item.id}>
-                      <RecCell sources={src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_REASON', 'Reason')} display={item.reason}><Link href={`${domainHref('CASH_ADJUSTMENT')}/${item.id}`}>{item.reason}</Link><small><RecBit sources={src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_SIDE', 'Side')} display={item.side}>{item.side === 'BANK' ? 'Bank' : 'Position book'}</RecBit></small></RecCell>
+                      <RecCell sources={src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_REASON', 'Reason')} display={item.reason}><SurfaceLink href={recordPath('CASH_ADJUSTMENT', item.id)}>{item.reason}</SurfaceLink><small><RecBit sources={src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_SIDE', 'Side')} display={item.side}>{item.side === 'BANK' ? 'Bank' : 'Position book'}</RecBit></small></RecCell>
                       <RecCell className="num" sources={src(item.id, item.reason, 'CASH_ADJUSTMENT', 'ADJ_AMOUNT', 'Amount', 'CURRENCY')} display={cashMoney(item.amount)}>{cashMoney(item.amount)}</RecCell>
                     </tr>
                   ))}
@@ -433,7 +434,9 @@ export function CashRecTab({
 
 /** A footer total: the label, and the figure, which opens the records it adds up. */
 function FootFig({ label, value, sources, className }: { label: string; value: string; sources: RecBind[]; className?: string }) {
-  return <RecFact className={className} sources={sources} display={value}><span>{label}</span><b>{value}</b></RecFact>;
+  // With no records to add up, the figure is nothing, and says so on right-click.
+  const how = () => ({ title: label, value, formula: `${label} of the rows listed. No row counts towards it, so it is zero.` });
+  return <RecFact className={className} sources={sources} display={value} how={how}><span>{label}</span><b>{value}</b></RecFact>;
 }
 
 /** A tie-out figure, which opens the records it adds up. */

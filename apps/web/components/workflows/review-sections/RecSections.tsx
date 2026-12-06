@@ -5,7 +5,7 @@ import type { BankTxnRow, CashFlowRow, CashRec } from '@tapestrai/graphql/src/li
 import type { RecItem } from '@tapestrai/graphql/src/lib/fund-rec';
 import type { ProposalItem } from '@tapestrai/graphql/src/lib/workflow-proposal';
 import { reviewView, type ProposalView } from '@tapestrai/graphql/src/lib/workflow-views';
-import type { FundRec } from '@/lib/fund-rec';
+import type { FundRecReview as FundRec } from '@tapestrai/graphql/src/lib/fund-rec-close';
 import { graphqlQuery } from '@/lib/graphql';
 import { markdownToHtml } from '@/lib/markdown';
 import { recKey, shareText, type RecKey, type ReviewSection } from '@/lib/review-sections';

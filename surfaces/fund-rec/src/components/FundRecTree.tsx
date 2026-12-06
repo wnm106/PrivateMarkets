@@ -1,10 +1,9 @@
-'use client';
-
 import { useEffect, useMemo, useState } from 'react';
-import { Derived } from '@/components/detail/DerivedValue';
-import { graphqlQuery } from '@/lib/graphql';
-import { useTemporalStore } from '@/lib/store';
-import { FUND_REC_BOARD_QUERY, HEALTH_LABEL, shortDate, type FundRecBoard as Board } from '@/lib/fund-rec';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import { loadBoard } from '../lib/data';
+import { HEALTH_LABEL, shortDate } from '../lib/format';
+import type { FundRecBoardView as Board } from '../lib/types';
+import { RecDerived } from './RecInspect';
 
 /**
  * The funds in the close, beside one fund's reconciliation: pick a fund, clear its breaks, pick the next.
@@ -36,7 +35,8 @@ export function FundRecTree({ fundId, version, onSelect }: {
   version: number;
   onSelect: (fundId: string) => void;
 }) {
-  const asOfDate = useTemporalStore((state) => state.asOfDate);
+  const host = useSurfaceHost();
+  const { asOfDate, knowledgeDate } = host;
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -44,13 +44,14 @@ export function FundRecTree({ fundId, version, onSelect }: {
 
   useEffect(() => {
     let cancelled = false;
-    graphqlQuery<{ fundRecBoard: Board }, { asOfDate: string }>(FUND_REC_BOARD_QUERY, { asOfDate }, 'network-only').then((result) => {
+    void loadBoard(host, { asOfDate, knowledgeDate }).then((result) => {
       if (cancelled) return;
-      if (result.error) setError(result.error.message || 'Could not read the funds');
-      else { setBoard(result.data?.fundRecBoard ?? null); setError(null); }
+      if (result.error) setError(result.error);
+      else { setBoard(result.board); setError(null); }
     });
     return () => { cancelled = true; };
-  }, [asOfDate, version]);
+    // The host object changes with the user's dates; the dates the board reads at are listed.
+  }, [asOfDate, knowledgeDate, version]);
 
   const needle = query.trim().toLowerCase();
   const groups = useMemo(() => {
@@ -92,7 +93,7 @@ export function FundRecTree({ fundId, version, onSelect }: {
               <button type="button" className="rec-tree-group" onClick={() => setClosed((all) => ({ ...all, [group.key]: open }))}>
                 <span aria-hidden>{open ? '▾' : '▸'}</span>
                 <span className="rec-tree-name">{group.label}</span>
-                <Derived
+                <RecDerived
                   name={`${group.label}: funds`}
                   how={() => ({
                     title: group.label,
@@ -102,7 +103,7 @@ export function FundRecTree({ fundId, version, onSelect }: {
                   })}
                 >
                   <span className="rec-tree-count">{group.rows.length}</span>
-                </Derived>
+                </RecDerived>
               </button>
               {open && (
                 <ul role="group">
@@ -114,9 +115,9 @@ export function FundRecTree({ fundId, version, onSelect }: {
                         <button type="button" className={`rec-tree-fund${active ? ' on' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => onSelect(row.fundId)}>
                           <span className="rec-tree-name">{row.fundName}</span>
                           {count > 0 && (
-                            <Derived name={`${row.fundName}: to clear`} how={how(row)}>
+                            <RecDerived name={`${row.fundName}: to clear`} how={how(row)}>
                               <span className={`rec-tree-badge${row.breaks ? ' breach' : ''}`}>{count}</span>
-                            </Derived>
+                            </RecDerived>
                           )}
                           <small>{row.periodLabel} · {row.healthNote || HEALTH_LABEL[row.health]}</small>
                         </button>

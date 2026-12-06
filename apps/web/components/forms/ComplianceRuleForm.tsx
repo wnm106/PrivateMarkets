@@ -206,9 +206,11 @@ interface ComplianceRuleFormProps {
   testDisabled?: boolean;
   /** Rule name and details, shown at the top of the summary ribbon so they stay in view. */
   ribbonHeader?: React.ReactNode;
+  /** Shows the rule without Save: the caller may read it but not change it. Holds the reason. */
+  readOnlyNote?: string | null;
 }
 
-export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, submitting, onTest, testing, testDisabled, ribbonHeader }: ComplianceRuleFormProps) {
+export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, submitting, onTest, testing, testDisabled, ribbonHeader, readOnlyNote }: ComplianceRuleFormProps) {
   const [formData, setFormData] = useState<ComplianceRuleFormData>({
     ...defaultFormData(),
     ...initial,
@@ -1000,12 +1002,14 @@ export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, 
       </section>
 
       <div className="builder-footer rb-footer">
-        <div className="left" />
+        <div className="left">{readOnlyNote && <p className="rb-note">{readOnlyNote}</p>}</div>
         <div className="right">
-          <button type="button" className="btn" onClick={onCancel} disabled={submitting}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={submitting}>
-            {submitting ? 'Saving...' : lockIdentity ? 'Save as new version' : initial?.ruleCode ? 'Save rule' : 'Create rule'}
-          </button>
+          <button type="button" className="btn" onClick={onCancel} disabled={submitting}>{readOnlyNote ? 'Back' : 'Cancel'}</button>
+          {!readOnlyNote && (
+            <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={submitting}>
+              {submitting ? 'Saving...' : lockIdentity ? 'Save as new version' : initial?.ruleCode ? 'Save rule' : 'Create rule'}
+            </button>
+          )}
         </div>
       </div>
     </div>

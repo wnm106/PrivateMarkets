@@ -17,6 +17,7 @@ import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
 import { ComplianceRuleForm, ComplianceRuleFormData, buildComplianceVersionInput } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
 
 interface ComplianceRuleRow {
   id: string;
@@ -64,6 +65,7 @@ function unitLabel(unit?: string | null) {
 
 export default function ComplianceRulesPage() {
   const router = useRouter();
+  const canEdit = useCanEditCompliance();
   const [rules, setRules] = useState<ComplianceRuleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -151,7 +153,7 @@ export default function ComplianceRulesPage() {
       comparator: (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }),
       cellRenderer: (params: { data?: ComplianceRuleRow }) => (
         params.data ? (
-          <Link href={`/admin/compliance/${encodeURIComponent(params.data.ruleCode)}`} style={{ fontWeight: 600 }}>
+          <Link href={`/compliance/${encodeURIComponent(params.data.ruleCode)}`} style={{ fontWeight: 600 }}>
             {params.data.ruleName}
           </Link>
         ) : null
@@ -249,7 +251,7 @@ export default function ComplianceRulesPage() {
 
       setShowCreateForm(false);
       await fetchRules();
-      router.push(`/admin/compliance/${data.ruleCode}`);
+      router.push(`/compliance/${data.ruleCode}`);
     } catch (error: any) {
       console.error('Error creating compliance rule:', error);
       alert(`Error: ${error.message}`);
@@ -283,7 +285,7 @@ export default function ComplianceRulesPage() {
       <div className="da-tabs" role="tablist">
         <button type="button" className={tab === 'dashboard' ? 'on' : ''} onClick={() => setTab('dashboard')}>Dashboard</button>
         <button type="button" className={tab === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}>Rules</button>
-        <button type="button" onClick={() => router.push('/admin/compliance/funds')}>Thresholds by fund</button>
+        <button type="button" onClick={() => router.push('/compliance/funds')}>Thresholds by fund</button>
       </div>
 
       {tab === 'dashboard' ? (
@@ -314,7 +316,9 @@ export default function ComplianceRulesPage() {
               <p>Select a rule name to open and edit it. Use the column filters to search.</p>
             </div>
             <div className="page-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setShowCreateForm(true)}>New rule</button>
+              {canEdit ? (
+                <button type="button" className="btn btn-primary" onClick={() => setShowCreateForm(true)}>New rule</button>
+              ) : canEdit === false ? <span className="da-note">{COMPLIANCE_READ_ONLY_NOTE}</span> : null}
             </div>
           </div>
 
