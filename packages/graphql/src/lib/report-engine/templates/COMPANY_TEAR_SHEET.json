@@ -1,0 +1,785 @@
+{
+  "code": "COMPANY_TEAR_SHEET",
+  "name": "Company tear sheet",
+  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.",
+  "domainCode": "ISSUER",
+  "canvas": "workbook",
+  "theme": {
+    "family": "Carlito"
+  },
+  "page": {
+    "width": 792,
+    "height": 612,
+    "margin": {
+      "top": 36,
+      "right": 36,
+      "bottom": 36,
+      "left": 36
+    }
+  },
+  "footer": {
+    "left": "Company tear sheet · {{ SUBJECT_NAME }} · As of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}"
+  },
+  "queries": [
+    {
+      "key": "company",
+      "label": "The company",
+      "start": "CONTEXT",
+      "includeAnchor": true,
+      "path": [],
+      "select": [
+        "entity_code",
+        "entity_name",
+        "ISSUER_LEGAL_NAME",
+        "SECTOR",
+        "COUNTRY_OF_DOMICILE",
+        "MOODYS_INDUSTRY_CODE"
+      ]
+    },
+    {
+      "key": "deal",
+      "label": "Deals with the company",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "DEAL_ISSUER",
+          "domainCode": "DEAL"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "sp",
+          "direction": "DOWN",
+          "relationshipCode": "DEAL_SPONSOR",
+          "domainCode": "SPONSOR",
+          "label": "Sponsor"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "sp.entity_id",
+        "sp.entity_name",
+        "DEAL_DESCRIPTION",
+        "DEAL_STAGE",
+        "DEAL_STRATEGY",
+        "DEAL_TEAM",
+        "DEAL_TARGET_CLOSE_DATE",
+        "DEAL_MATURITY_DATE",
+        "DEAL_FACILITY_SIZE",
+        "DEAL_PRICING_SUMMARY",
+        "DEAL_OID_PRICE",
+        "DEAL_ALL_IN_YIELD",
+        "DEAL_EBITDA",
+        "DEAL_LEVERAGE_SENIOR",
+        "DEAL_LEVERAGE_TOTAL",
+        "SERVICING_RATING",
+        "SERVICING_MARK",
+        "SERVICING_MARK_DATE"
+      ],
+      "orderBy": [
+        {
+          "field": "DEAL_TARGET_CLOSE_DATE",
+          "dir": "desc"
+        }
+      ]
+    },
+    {
+      "key": "tranches",
+      "label": "Facilities",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "DEAL_ISSUER",
+          "domainCode": "DEAL"
+        },
+        {
+          "direction": "UP",
+          "relationshipCode": "TRANCHE_DEAL",
+          "domainCode": "DEAL_TRANCHE"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "TRANCHE_RANK",
+        "TRANCHE_SENIORITY",
+        "TRANCHE_PRICING",
+        "TRANCHE_CALL_PROTECTION",
+        "TRANCHE_SIZE",
+        "TRANCHE_HOLD_AMOUNT"
+      ],
+      "orderBy": [
+        {
+          "field": "TRANCHE_RANK",
+          "dir": "asc"
+        }
+      ]
+    },
+    {
+      "key": "financials",
+      "label": "Reported quarters, latest first",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "STATEMENT_ISSUER",
+          "domainCode": "STATEMENT_PERIOD"
+        }
+      ],
+      "filters": [
+        {
+          "field": "STATEMENT_END",
+          "op": "lte",
+          "param": "asOfDate"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "STATEMENT_END",
+        "STATEMENT_REVENUE",
+        "STATEMENT_COGS",
+        "STATEMENT_SM",
+        "STATEMENT_RD",
+        "STATEMENT_GA",
+        "STATEMENT_INTEREST",
+        "STATEMENT_DEBT",
+        "STATEMENT_CASH",
+        "STATEMENT_COV_NET_LEVERAGE",
+        "STATEMENT_COV_NET_LEVERAGE_LIMIT",
+        "STATEMENT_COV_INTEREST_COVERAGE",
+        "STATEMENT_COV_INTEREST_COVERAGE_LIMIT",
+        "STATEMENT_COV_LIQUIDITY",
+        "STATEMENT_COV_LIQUIDITY_LIMIT"
+      ],
+      "orderBy": [
+        {
+          "field": "STATEMENT_END",
+          "dir": "desc"
+        }
+      ],
+      "limit": 8
+    },
+    {
+      "key": "ltm",
+      "label": "Last four reported quarters",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "STATEMENT_ISSUER",
+          "domainCode": "STATEMENT_PERIOD"
+        }
+      ],
+      "filters": [
+        {
+          "field": "STATEMENT_END",
+          "op": "lte",
+          "param": "asOfDate"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "STATEMENT_END",
+        "STATEMENT_REVENUE",
+        "STATEMENT_COGS",
+        "STATEMENT_SM",
+        "STATEMENT_RD",
+        "STATEMENT_GA"
+      ],
+      "orderBy": [
+        {
+          "field": "STATEMENT_END",
+          "dir": "desc"
+        }
+      ],
+      "limit": 4
+    },
+    {
+      "key": "positions",
+      "label": "Our positions",
+      "start": "CONTEXT",
+      "path": [
+        {
+          "direction": "UP",
+          "relationshipCode": "SECURITY_ISSUER",
+          "domainCode": "SECURITY"
+        },
+        {
+          "direction": "UP",
+          "relationshipCode": "POSITION_SECURITY",
+          "domainCode": "POSITION"
+        }
+      ],
+      "lookups": [
+        {
+          "alias": "fund",
+          "direction": "DOWN",
+          "relationshipCode": "POSITION_FUND",
+          "domainCode": "FUND",
+          "label": "Fund"
+        },
+        {
+          "alias": "sec",
+          "direction": "DOWN",
+          "relationshipCode": "POSITION_SECURITY",
+          "domainCode": "SECURITY",
+          "label": "Security"
+        }
+      ],
+      "select": [
+        "entity_id",
+        "entity_name",
+        "fund.entity_id",
+        "fund.entity_name",
+        "sec.entity_id",
+        "sec.entity_name",
+        "FUNDED_PAR_AMOUNT",
+        "UNFUNDED_COMMITMENT_AMOUNT",
+        "MARKET_VALUE"
+      ]
+    }
+  ],
+  "names": [
+    {
+      "name": "LATEST_END",
+      "label": "Latest reported quarter",
+      "formula": "MAX(financials.STATEMENT_END)",
+      "format": "quarter"
+    },
+    {
+      "name": "LTM_REVENUE",
+      "label": "Revenue, last four quarters",
+      "formula": "SUM(ltm.STATEMENT_REVENUE)",
+      "format": "usd_m"
+    },
+    {
+      "name": "LTM_EBITDA",
+      "label": "EBITDA, last four quarters",
+      "formula": "SUM(ltm.STATEMENT_REVENUE) - SUM(ltm.STATEMENT_COGS) - SUM(ltm.STATEMENT_SM) - SUM(ltm.STATEMENT_RD) - SUM(ltm.STATEMENT_GA)",
+      "format": "usd_m"
+    },
+    {
+      "name": "LTM_MARGIN",
+      "label": "EBITDA margin, last four quarters",
+      "formula": "LTM_EBITDA / LTM_REVENUE",
+      "format": "ratio_pct:1"
+    },
+    {
+      "name": "NET_DEBT",
+      "label": "Net debt at the latest quarter",
+      "formula": "financials.STATEMENT_DEBT - financials.STATEMENT_CASH",
+      "format": "usd_m"
+    },
+    {
+      "name": "FAIR_VALUE",
+      "label": "Our positions at fair value",
+      "formula": "SUM(positions.MARKET_VALUE)",
+      "format": "usd_m"
+    },
+    {
+      "name": "FUNDED_PAR",
+      "label": "Our funded par",
+      "formula": "SUM(positions.FUNDED_PAR_AMOUNT)",
+      "format": "usd_m"
+    },
+    {
+      "name": "LEVERAGE_CUSHION",
+      "label": "Net leverage cushion",
+      "formula": "1 - financials.STATEMENT_COV_NET_LEVERAGE / financials.STATEMENT_COV_NET_LEVERAGE_LIMIT",
+      "format": "ratio_pct:1"
+    },
+    {
+      "name": "COVERAGE_CUSHION",
+      "label": "Interest coverage cushion",
+      "formula": "financials.STATEMENT_COV_INTEREST_COVERAGE / financials.STATEMENT_COV_INTEREST_COVERAGE_LIMIT - 1",
+      "format": "ratio_pct:1"
+    }
+  ],
+  "checks": [
+    {
+      "key": "ltm_quarters",
+      "label": "four reported quarters make up the last-twelve-month figures",
+      "formula": "COUNT(ltm.STATEMENT_END) - 4",
+      "tolerance": 0,
+      "format": "int"
+    },
+    {
+      "key": "hold_within_facility",
+      "label": "our hold is no larger than the facilities",
+      "formula": "IF(SUM(tranches.TRANCHE_HOLD_AMOUNT) > SUM(tranches.TRANCHE_SIZE), SUM(tranches.TRANCHE_HOLD_AMOUNT) - SUM(tranches.TRANCHE_SIZE), 0)",
+      "tolerance": 0,
+      "format": "usd_m"
+    }
+  ],
+  "body": [
+    {
+      "kind": "sheet",
+      "name": "Tear sheet",
+      "tabColor": "1B3A4B",
+      "freezeHeader": false,
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "{{ SUBJECT_NAME }}",
+          "level": 1
+        },
+        {
+          "kind": "paragraph",
+          "text": "{{ COALESCE(company.SECTOR, \"Sector not recorded\") }} · Sponsor {{ COALESCE(deal.sp.entity_name, \"not recorded\") }} · {{ COALESCE(deal.DEAL_DESCRIPTION, \"No deal description\") }}. Latest financials {{ LATEST_END | quarter }}; as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}.",
+          "tone": "muted"
+        },
+        {
+          "kind": "kpis",
+          "items": [
+            {
+              "label": "Our fair value",
+              "value": "FAIR_VALUE",
+              "format": "usd_m"
+            },
+            {
+              "label": "LTM revenue",
+              "value": "LTM_REVENUE",
+              "format": "usd_m"
+            },
+            {
+              "label": "LTM EBITDA",
+              "value": "LTM_EBITDA",
+              "format": "usd_m"
+            },
+            {
+              "label": "EBITDA margin",
+              "value": "LTM_MARGIN",
+              "format": "ratio_pct:1"
+            },
+            {
+              "label": "Net leverage",
+              "value": "financials.STATEMENT_COV_NET_LEVERAGE",
+              "format": "x"
+            },
+            {
+              "label": "Interest coverage",
+              "value": "financials.STATEMENT_COV_INTEREST_COVERAGE",
+              "format": "x"
+            }
+          ]
+        },
+        {
+          "kind": "kpis",
+          "items": [
+            {
+              "label": "Funded par",
+              "value": "FUNDED_PAR",
+              "format": "usd_m"
+            },
+            {
+              "label": "Latest mark",
+              "value": "deal.SERVICING_MARK",
+              "format": "num:2"
+            },
+            {
+              "label": "Net debt",
+              "value": "NET_DEBT",
+              "format": "usd_m"
+            },
+            {
+              "label": "Leverage cushion",
+              "value": "LEVERAGE_CUSHION",
+              "format": "ratio_pct:1"
+            },
+            {
+              "label": "Coverage cushion",
+              "value": "COVERAGE_CUSHION",
+              "format": "ratio_pct:1"
+            },
+            {
+              "label": "Liquidity",
+              "value": "financials.STATEMENT_COV_LIQUIDITY",
+              "format": "usd_m"
+            }
+          ]
+        },
+        {
+          "kind": "lines",
+          "caption": "Company and deal",
+          "columnHeader": "",
+          "empty": "No deal is recorded with this company.",
+          "lines": [
+            {
+              "label": "Deal",
+              "value": "deal.entity_name",
+              "format": "text"
+            },
+            {
+              "label": "Strategy",
+              "value": "deal.DEAL_STRATEGY",
+              "format": "words"
+            },
+            {
+              "label": "Closed",
+              "value": "deal.DEAL_TARGET_CLOSE_DATE",
+              "format": "date"
+            },
+            {
+              "label": "Maturity",
+              "value": "deal.DEAL_MATURITY_DATE",
+              "format": "date"
+            },
+            {
+              "label": "Pricing",
+              "value": "deal.DEAL_PRICING_SUMMARY",
+              "format": "text"
+            },
+            {
+              "label": "All-in yield at close",
+              "value": "deal.DEAL_ALL_IN_YIELD",
+              "format": "pct:2"
+            },
+            {
+              "label": "Total leverage at close",
+              "value": "deal.DEAL_LEVERAGE_TOTAL",
+              "format": "x:1"
+            },
+            {
+              "label": "Internal rating",
+              "value": "deal.SERVICING_RATING",
+              "format": "text"
+            }
+          ]
+        },
+        {
+          "kind": "chart",
+          "type": "column",
+          "caption": "Revenue and EBITDA by quarter",
+          "from": "financials",
+          "category": "STATEMENT_END",
+          "categoryFormat": "quarter",
+          "order": "category",
+          "dir": "asc",
+          "series": [
+            {
+              "label": "Revenue",
+              "value": "SUM(STATEMENT_REVENUE)",
+              "format": "usd_m"
+            },
+            {
+              "label": "EBITDA",
+              "value": "SUM(STATEMENT_REVENUE) - SUM(STATEMENT_COGS) - SUM(STATEMENT_SM) - SUM(STATEMENT_RD) - SUM(STATEMENT_GA)",
+              "format": "usd_m"
+            }
+          ],
+          "axisFormat": "usd_m:0",
+          "labels": false,
+          "beside": true,
+          "empty": "No reported quarters to chart."
+        },
+        {
+          "kind": "table",
+          "caption": "Facilities and our hold",
+          "from": "tranches",
+          "columns": [
+            {
+              "header": "Facility",
+              "width": 230,
+              "value": "entity_name"
+            },
+            {
+              "header": "Seniority",
+              "width": 140,
+              "value": "TRANCHE_SENIORITY"
+            },
+            {
+              "header": "Pricing",
+              "width": 150,
+              "value": "TRANCHE_PRICING"
+            },
+            {
+              "header": "Size ($)",
+              "width": 100,
+              "align": "right",
+              "value": "TRANCHE_SIZE",
+              "format": "usd",
+              "total": "SUM(TRANCHE_SIZE)"
+            },
+            {
+              "header": "Our hold ($)",
+              "width": 100,
+              "align": "right",
+              "value": "TRANCHE_HOLD_AMOUNT",
+              "format": "usd",
+              "total": "SUM(TRANCHE_HOLD_AMOUNT)"
+            },
+            {
+              "header": "Hold share",
+              "width": 80,
+              "align": "right",
+              "value": "TRANCHE_HOLD_AMOUNT / TRANCHE_SIZE",
+              "format": "ratio_pct:1",
+              "total": "SUM(TRANCHE_HOLD_AMOUNT) / SUM(TRANCHE_SIZE)"
+            }
+          ],
+          "total": {
+            "label": "All facilities"
+          },
+          "empty": "No facilities are recorded for this company's deals."
+        },
+        {
+          "kind": "check",
+          "key": "hold_within_facility"
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Financials",
+      "blocks": [
+        {
+          "kind": "heading",
+          "text": "Quarterly results to {{ LATEST_END | quarter }}",
+          "level": 1
+        },
+        {
+          "kind": "table",
+          "caption": "Results by quarter",
+          "from": "financials",
+          "sort": [
+            {
+              "by": "STATEMENT_END",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Quarter",
+              "width": 70,
+              "value": "STATEMENT_END",
+              "format": "quarter"
+            },
+            {
+              "header": "Revenue",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_REVENUE",
+              "format": "usd_m"
+            },
+            {
+              "header": "Cost of revenue",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COGS",
+              "format": "usd_m"
+            },
+            {
+              "header": "Gross profit",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_REVENUE - STATEMENT_COGS",
+              "format": "usd_m"
+            },
+            {
+              "header": "Sales and marketing",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_SM",
+              "format": "usd_m"
+            },
+            {
+              "header": "R&D",
+              "width": 70,
+              "align": "right",
+              "value": "STATEMENT_RD",
+              "format": "usd_m"
+            },
+            {
+              "header": "G&A",
+              "width": 70,
+              "align": "right",
+              "value": "STATEMENT_GA",
+              "format": "usd_m"
+            },
+            {
+              "header": "EBITDA",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_REVENUE - STATEMENT_COGS - STATEMENT_SM - STATEMENT_RD - STATEMENT_GA",
+              "format": "usd_m"
+            },
+            {
+              "header": "EBITDA margin",
+              "width": 70,
+              "align": "right",
+              "value": "(STATEMENT_REVENUE - STATEMENT_COGS - STATEMENT_SM - STATEMENT_RD - STATEMENT_GA) / STATEMENT_REVENUE",
+              "format": "ratio_pct:1"
+            },
+            {
+              "header": "Interest expense",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_INTEREST",
+              "format": "usd_m"
+            },
+            {
+              "header": "Net debt",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_DEBT - STATEMENT_CASH",
+              "format": "usd_m"
+            }
+          ],
+          "empty": "No reported financials are on file for this company."
+        },
+        {
+          "kind": "check",
+          "key": "ltm_quarters"
+        },
+        {
+          "kind": "table",
+          "caption": "Covenant tests by quarter",
+          "from": "financials",
+          "where": "NOT(ISBLANK(STATEMENT_COV_NET_LEVERAGE_LIMIT))",
+          "sort": [
+            {
+              "by": "STATEMENT_END",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Quarter",
+              "width": 70,
+              "value": "STATEMENT_END",
+              "format": "quarter"
+            },
+            {
+              "header": "Net leverage",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_NET_LEVERAGE",
+              "format": "x"
+            },
+            {
+              "header": "Leverage maximum",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_NET_LEVERAGE_LIMIT",
+              "format": "x"
+            },
+            {
+              "header": "Leverage cushion",
+              "width": 80,
+              "align": "right",
+              "value": "1 - STATEMENT_COV_NET_LEVERAGE / STATEMENT_COV_NET_LEVERAGE_LIMIT",
+              "format": "ratio_pct:1"
+            },
+            {
+              "header": "Interest coverage",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_INTEREST_COVERAGE",
+              "format": "x"
+            },
+            {
+              "header": "Coverage minimum",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_INTEREST_COVERAGE_LIMIT",
+              "format": "x"
+            },
+            {
+              "header": "Coverage cushion",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_INTEREST_COVERAGE / STATEMENT_COV_INTEREST_COVERAGE_LIMIT - 1",
+              "format": "ratio_pct:1"
+            },
+            {
+              "header": "Liquidity",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_LIQUIDITY",
+              "format": "usd_m"
+            },
+            {
+              "header": "Liquidity minimum",
+              "width": 80,
+              "align": "right",
+              "value": "STATEMENT_COV_LIQUIDITY_LIMIT",
+              "format": "usd_m"
+            }
+          ],
+          "empty": "No covenant tests are reported for this company."
+        }
+      ]
+    },
+    {
+      "kind": "sheet",
+      "name": "Positions",
+      "blocks": [
+        {
+          "kind": "table",
+          "caption": "Our positions by security",
+          "from": "positions",
+          "sort": [
+            {
+              "by": "MARKET_VALUE",
+              "dir": "desc"
+            }
+          ],
+          "groupBy": {
+            "value": "sec.entity_name",
+            "blank": "Security not recorded",
+            "sortBy": "SUM(MARKET_VALUE)",
+            "dir": "desc",
+            "subtotals": "always"
+          },
+          "columns": [
+            {
+              "header": "Fund",
+              "width": 240,
+              "value": "fund.entity_name"
+            },
+            {
+              "header": "Funded par ($)",
+              "width": 110,
+              "align": "right",
+              "value": "FUNDED_PAR_AMOUNT",
+              "format": "usd",
+              "total": "SUM(FUNDED_PAR_AMOUNT)"
+            },
+            {
+              "header": "Unfunded ($)",
+              "width": 100,
+              "align": "right",
+              "value": "UNFUNDED_COMMITMENT_AMOUNT",
+              "format": "usd",
+              "total": "SUM(UNFUNDED_COMMITMENT_AMOUNT)"
+            },
+            {
+              "header": "Fair value ($)",
+              "width": 110,
+              "align": "right",
+              "value": "MARKET_VALUE",
+              "format": "usd",
+              "total": "SUM(MARKET_VALUE)"
+            },
+            {
+              "header": "Share of our fair value",
+              "width": 100,
+              "align": "right",
+              "value": "MARKET_VALUE / FAIR_VALUE",
+              "format": "ratio_pct:1",
+              "total": "SUM(MARKET_VALUE) / FAIR_VALUE"
+            }
+          ],
+          "total": {
+            "label": "All our positions"
+          },
+          "empty": "We hold no positions in this company's securities."
+        }
+      ]
+    }
+  ]
+}

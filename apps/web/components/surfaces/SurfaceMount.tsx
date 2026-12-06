@@ -11,6 +11,9 @@ import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
 import { SurfaceGrid } from '@/components/surfaces/SurfaceGrid';
+import { SurfaceMarkdown } from '@/components/surfaces/SurfaceMarkdown';
+import { CertifiedBanner, ReopenButton, useCertification } from '@/components/certification/CertificationScope';
+import { surfacePost } from '@/lib/surface-post';
 
 interface SurfaceMountProps {
   code: string;
@@ -101,6 +104,11 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       useQueryParam: useHostQueryParam,
       query: (document, variables, policy) => graphqlQuery(document, variables ?? {}, policy) as never,
       mutate: (document, variables) => graphqlMutation(document, variables ?? {}) as never,
+      post: (path, body, options) => surfacePost(path, body, options),
+      useCertification,
+      CertifiedBanner: CertifiedBanner as SurfaceHost['CertifiedBanner'],
+      ReopenButton: ReopenButton as SurfaceHost['ReopenButton'],
+      Markdown: SurfaceMarkdown as SurfaceHost['Markdown'],
       href: (path) => path,
       useCrumbs: useSurfaceNav,
       usePublishTabs,

@@ -16,6 +16,17 @@ const nextConfig = {
       },
     ],
   },
+  // Pages that moved. Old links and bookmarks land on the new place, query string kept.
+  async redirects() {
+    return [
+      // Compliance is a business tool in Tools, not an admin page.
+      { source: '/admin/compliance', destination: '/compliance', permanent: true },
+      { source: '/admin/compliance/:path*', destination: '/compliance/:path*', permanent: true },
+      // Fund reconciliation is a surface (surfaces/fund-rec): it reads the client's NAV schema.
+      { source: '/fund-rec', destination: '/s/fund-rec', permanent: true },
+      { source: '/fund-rec/:fundId', destination: '/s/fund-rec?fund=:fundId', permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

@@ -557,11 +557,34 @@ export const FIELD_LINEAGE_QUERY = `
       }
       resolutionRule
       lastUpdated
+      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce }
     }
   }
 `;
 
 // ============== GOLDEN SOURCE QUERIES ==============
+
+export const PIN_GOLDEN_SOURCE_MUTATION = `
+  mutation PinGoldenSource($entityId: ID!, $attributeCode: String!, $sourceCode: String!, $reason: String!) {
+    pinGoldenSource(entityId: $entityId, attributeCode: $attributeCode, sourceCode: $sourceCode, reason: $reason) {
+      success
+      winningSource
+      tier
+      errors { message }
+    }
+  }
+`;
+
+export const UNPIN_GOLDEN_SOURCE_MUTATION = `
+  mutation UnpinGoldenSource($entityId: ID!, $attributeCode: String!, $reason: String) {
+    unpinGoldenSource(entityId: $entityId, attributeCode: $attributeCode, reason: $reason) {
+      success
+      winningSource
+      tier
+      errors { message }
+    }
+  }
+`;
 
 export const GOLDEN_SOURCES_FOR_ENTITY_QUERY = `
   query GoldenSourcesForEntity($entityId: ID!) {

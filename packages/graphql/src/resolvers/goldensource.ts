@@ -1,11 +1,13 @@
 ﻿import { Context } from "../context";
 import { ok } from '../lib/db-result';
 import { evaluateRules } from "../lib/surface-composition/resolve";
+import { pinFromExplanation, type ExplainedPin } from "../lib/source-pins";
 
 /** The tiers of golden_master.preference_decision, in the order it tries them. */
-const DECISION_TIERS = ["MANUAL_OVERRIDE", "CALCULATED", "TEMPLATE_SEQUENCE", "ATTRIBUTE_SEQUENCE", "DATA_SOURCE_SEQUENCE"];
+const DECISION_TIERS = ["MANUAL_OVERRIDE", "PINNED_SOURCE", "CALCULATED", "TEMPLATE_SEQUENCE", "ATTRIBUTE_SEQUENCE", "DATA_SOURCE_SEQUENCE"];
 const DECISION_TIER_NAMES: Record<string, string> = {
   MANUAL_OVERRIDE: "Manual override",
+  PINNED_SOURCE: "Pinned source",
   CALCULATED: "Calculated value",
   TEMPLATE_SEQUENCE: "Template source order",
   ATTRIBUTE_SEQUENCE: "Attribute source order",
@@ -111,7 +113,7 @@ export const goldenSourceResolvers = {
         .schema("golden_master")
         .rpc("explain_golden_source", { p_entity_id: args.entityId, p_attribute_code: args.attributeCode });
       if (error) throw new Error(error.message);
-      const explained = (data || {}) as { winningSource?: string | null; winningSourceId?: string | null; tier?: string | null; chainVersion?: number; candidates?: unknown[] };
+      const explained = (data || {}) as { winningSource?: string | null; winningSourceId?: string | null; tier?: string | null; chainVersion?: number; candidates?: unknown[]; pin?: ExplainedPin | null };
       const tier = explained.tier || null;
       return {
         winningSource: explained.winningSource || "NONE",
@@ -123,11 +125,25 @@ export const goldenSourceResolvers = {
         appliedRuleCode: tier,
         appliedRuleName: tier ? DECISION_TIER_NAMES[tier] || tier : null,
         allCandidates: explained.candidates || [],
+        pin: await pinFromExplanation(context, explained.pin),
       };
     },
   },
 
   Mutation: {
+    // A pin is written and the winner re-decided by golden_master.pin_golden_source; nothing is decided here.
+    pinGoldenSource: async (_: any, args: { entityId: string; attributeCode: string; sourceCode: string; reason: string }, context: Context) => {
+      return pinOutcome(context, await context.supabase.schema("golden_master").rpc("pin_golden_source", {
+        p_entity_id: args.entityId, p_attribute_code: args.attributeCode, p_source_code: args.sourceCode, p_reason: args.reason,
+      }));
+    },
+
+    unpinGoldenSource: async (_: any, args: { entityId: string; attributeCode: string; reason?: string | null }, context: Context) => {
+      return pinOutcome(context, await context.supabase.schema("golden_master").rpc("unpin_golden_source", {
+        p_entity_id: args.entityId, p_attribute_code: args.attributeCode, p_reason: args.reason ?? null,
+      }));
+    },
+
     resolveGoldenSource: async (_: any, args: { entityId: string; attributeCode: string; domainCode: string; templateId?: string; validFrom?: string }, context: Context) => {
       try {
         const result = await resolveAndPersistGolden(context, args.entityId, args.attributeCode, args.domainCode, args.templateId || null, args.validFrom || new Date().toISOString().split("T")[0]);
@@ -199,6 +215,21 @@ export const goldenSourceResolvers = {
 };
 
 // ─── Internal helpers ────────────────────────────────────────────────
+
+/** The result of pin_golden_source or unpin_golden_source: the explanation after the winner was re-decided. */
+async function pinOutcome(context: Context, result: { data: unknown; error: { message: string; code?: string } | null }) {
+  if (result.error) {
+    return { success: false, winningSource: null, tier: null, pin: null, errors: [{ field: "general", message: result.error.message, code: result.error.code || "PIN_FAILED" }] };
+  }
+  const explained = (result.data || {}) as { winningSource?: string | null; tier?: string | null; pin?: ExplainedPin | null };
+  return {
+    success: true,
+    winningSource: explained.winningSource || null,
+    tier: explained.tier || null,
+    pin: await pinFromExplanation(context, explained.pin),
+    errors: [],
+  };
+}
 
 /** Re-decides one record's golden source with golden_master.reresolve_golden_sources and returns the winner. */
 async function resolveAndPersistGolden(

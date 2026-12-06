@@ -149,6 +149,11 @@ export interface ChartDef {
   /** Print each value on its mark (default on for bars, columns and waterfalls). */
   labels?: boolean;
   empty?: string;
+  /**
+   * On a sheet: put the chart to the right of the block above it, over that block's rows,
+   * instead of under it. Falls back to under it when the sheet has no room to the right.
+   */
+  beside?: boolean;
 }
 
 export interface LinesDef {
@@ -220,8 +225,8 @@ export interface SheetDef {
   tabColor?: string;
 }
 
-/** What a sheet can hold: no charts (Excel charts are not written yet) and no page breaks. */
-export const SHEET_BLOCKS = ['heading', 'paragraph', 'kpis', 'table', 'lines', 'check', 'when', 'repeat'] as const;
+/** What a sheet can hold: no page breaks, and charts as native Excel charts (column, bar and line). */
+export const SHEET_BLOCKS = ['heading', 'paragraph', 'kpis', 'table', 'lines', 'chart', 'check', 'when', 'repeat'] as const;
 
 export type BandDef =
   | BlockDef
@@ -346,7 +351,9 @@ export function validateDefinition(def: ReportDefinition): string[] {
       if (!deck && b.kind === 'slide') say(at, 'Slides belong to decks.');
       if (workbook && !inSheet && b.kind !== 'sheet' && !wrapper) say(at, 'A workbook holds sheets: put this block on a sheet.');
       if (b.kind === 'sheet' && (!workbook || inSheet)) say(at, workbook ? 'A sheet cannot be inside another sheet.' : 'Sheets belong to workbooks.');
-      if (inSheet && !(SHEET_BLOCKS as readonly string[]).includes(b.kind)) say(at, b.kind === 'chart' || b.kind === 'bars' ? 'Charts are not written to Excel yet; show the figures in a table.' : 'This block cannot go on a sheet.');
+      if (inSheet && !(SHEET_BLOCKS as readonly string[]).includes(b.kind)) say(at, b.kind === 'bars' ? 'Bars are not written to Excel; use a Chart of type bar.' : 'This block cannot go on a sheet.');
+      if (inSheet && b.kind === 'chart' && b.type === 'waterfall') say(at, 'Excel waterfalls are not written yet; use a column, bar or line chart on a sheet.');
+      if (!inSheet && b.kind === 'chart' && b.beside) say(at, 'Beside the block above applies to charts on a sheet.');
       switch (b.kind) {
         case 'sheet': {
           text(at, b.name);

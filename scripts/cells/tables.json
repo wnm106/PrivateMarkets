@@ -46,6 +46,7 @@
     "entity_instances.provisional_scopes": "client",
     "golden_master.entity_attribute_values": "client",
     "golden_master.entity_attribute_values_unpartitioned": "client",
+    "golden_master.source_pins": "client",
     "metadata_register.attribute_aliases": "client",
     "metadata_register.attribute_register": "client",
     "metadata_register.attribute_sections": "client",

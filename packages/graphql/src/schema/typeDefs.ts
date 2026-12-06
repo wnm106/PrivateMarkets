@@ -168,6 +168,8 @@ type FieldLineage {
   lastUpdated: DateTime
   # True while a materialized calc that owns this attribute is waiting to be recomputed.
   calcDirty: Boolean!
+  # The source pinned for this attribute on the record, as known at the Knowledge date.
+  pinnedSource: SourcePin
 }
 
 # One recorded write of an attribute value, newest first in entityActivity.
@@ -4620,8 +4622,12 @@ type Query {
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
+  """One fund close as the reconciliation surface reads it: the close (fundRec), its cash matching (cashRec), the six stages, the stage to open on, the stage of each check, the break summary and the adjustment that would clear cash."""
+  fundRecClose(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
   """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One business development company (a fund whose structure is PUBLIC_BDC) as it reports to the street: its last eight filed quarters with NII before and after the adviser's fees, dividends and coverage, NAV per share and its bridge, the fee terms checked against the fees charged, the capital structure with asset coverage, the RIC tax years and tests, and what to look at first."""
+  bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
@@ -5100,6 +5106,10 @@ type Mutation {
   resolveGoldenSource(entityId: ID!, attributeCode: String!, domainCode: String!, templateId: ID, validFrom: Date): ResolveGoldenSourceResult!
   batchResolveGoldenSources(domainCode: String!, attributeCode: String!, templateCode: String): BatchResolveGoldenSourcesResult!
   updateTemplatePrecedenceChain(templateId: ID!, attributeCode: String!, chain: [String!]!): UpdateTemplatePrecedenceChainResult!
+  # Pin one source for a record's attribute, so it wins whatever the source sequence says. Needs a reason.
+  pinGoldenSource(entityId: ID!, attributeCode: String!, sourceCode: String!, reason: String!): SourcePinResult!
+  # Remove the pin; the sequence decides again.
+  unpinGoldenSource(entityId: ID!, attributeCode: String!, reason: String): SourcePinResult!
 
   # Tenancy mutations
   createClient(input: CreateClientInput!): MutationResult!
@@ -5919,15 +5929,35 @@ type TemplateQualificationResult {
 type EvaluateGoldenSourceResult {
   winningSource: String!
   winningSourceId: ID
-  # MANUAL_OVERRIDE, CALCULATED, TEMPLATE_SEQUENCE, ATTRIBUTE_SEQUENCE or DATA_SOURCE_SEQUENCE.
+  # MANUAL_OVERRIDE, PINNED_SOURCE, CALCULATED, TEMPLATE_SEQUENCE, ATTRIBUTE_SEQUENCE or DATA_SOURCE_SEQUENCE.
   tier: String
-  # The tier's place in that order, 1 to 5. 0 when nothing holds a value.
+  # The tier's place in that order, 1 to 6. 0 when nothing holds a value.
   tierUsed: Int!
   isDefault: Boolean!
   resolutionVersion: Int!
   appliedRuleCode: String
   appliedRuleName: String
   allCandidates: JSON
+  # The source pinned for this record and attribute, whether or not it decided the winner.
+  pin: SourcePin
+}
+
+# A source pinned for one record's attribute. It wins after an open manual value
+# while it holds a value; with no value from it the sequence decides (inForce false).
+type SourcePin {
+  sourceCode: String!
+  reason: String!
+  pinnedBy: String
+  pinnedAt: DateTime
+  inForce: Boolean
+}
+
+type SourcePinResult {
+  success: Boolean!
+  winningSource: String
+  tier: String
+  pin: SourcePin
+  errors: [MutationError!]!
 }
 
 type ResolveGoldenSourceResult {

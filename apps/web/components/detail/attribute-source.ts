@@ -70,6 +70,18 @@ export interface FieldData {
   storedSourceName?: string;
   /** False when the attribute register marks the field read-only. */
   editable?: boolean;
+  /** The source pinned for this field on the record, if any. */
+  pinnedSource?: PinnedSource | null;
+}
+
+/** A source pinned for one record's field: it wins after an open manual value while it holds a value. */
+export interface PinnedSource {
+  sourceCode: string;
+  reason: string;
+  pinnedBy?: string | null;
+  pinnedAt?: string | null;
+  /** False while the pinned source has no value and the sequence decides. */
+  inForce?: boolean | null;
 }
 
 export interface LineageField {
@@ -77,6 +89,7 @@ export interface LineageField {
   attributeName?: string | null;
   currentValue?: string | null;
   resolutionRule?: string | null;
+  pinnedSource?: PinnedSource | null;
   competingValues?: Array<{
     source: string;
     sourceName: string;
@@ -134,5 +147,6 @@ export function fieldFromLineage(
     receivedAt: winner?.receivedAt,
     competingValues: values,
     resolutionRule: meta.formula || lineage?.resolutionRule || undefined,
+    pinnedSource: lineage?.pinnedSource ?? null,
   };
 }

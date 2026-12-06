@@ -67,7 +67,7 @@ The banner lets the person switch between **Certified** (pinned) and **Current d
 
 ## Where it is used
 
-- **Fund reconciliation** (`components/fund-rec/FundRecWorkspace.tsx`). Certify NAV marks the close records, then certifies on the `FUND_CLOSE` record for the period. Reopen revokes, then clears the marks. A close certified before certifications existed shows a "Certified, but not pinned" notice and can be recorded; it is then pinned at the time it is recorded, not the original time.
+- **Fund reconciliation** (`surfaces/fund-rec/src/components/Workspace.tsx`, through `host.useCertification`, `host.CertifiedBanner` and `host.ReopenButton`). Certify NAV marks the close records, then certifies on the `FUND_CLOSE` record for the period. Reopen revokes, then clears the marks. A close certified before certifications existed shows a "Certified, but not pinned" notice and can be recorded; it is then pinned at the time it is recorded, not the original time.
 - **Deal allocation** (`components/allocation/AllocationBoard.tsx`). Certify allocation is enabled once the saved book is on screen. The preview, the saved-book compliance score and every deal tab that reads dates follow the pin.
 
 ## Limits

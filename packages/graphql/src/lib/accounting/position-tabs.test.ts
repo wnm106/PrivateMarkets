@@ -90,7 +90,7 @@ describe('the position view', () => {
   const tabs = positionTabs(view);
 
   it('publishes every tab, and every tab with no data while it loads', () => {
-    expect(Object.keys(tabs)).toEqual(['build', 'terms', 'commitment', 'activity', 'pnl', 'trialBalance', 'journal', 'lots']);
+    expect(Object.keys(tabs)).toEqual(['overview', 'build', 'terms', 'commitment', 'activity', 'pnl', 'trialBalance', 'journal', 'lots']);
     expect(Object.values(positionTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });
 
@@ -150,6 +150,26 @@ describe('the position view', () => {
     expect(tabs.journal.data!.entryCount).toBe(new Set(activity.lines.map((line) => line.entryId)).size);
   });
 
+  it('the overview tells the GAV story from the same roll as the P&L build', () => {
+    const data = tabs.overview.data!;
+    const build = tabs.build.data!;
+    const closing = (key: string) => build.balances.find((row) => row.key === key)!.closing;
+    expect(data.value.gav).toBe(money(closing('fairValue') + closing('interestReceivable') + closing('pikReceivable')));
+    expect(data.bridgeCheck).toBe(0);
+    const step = (key: string) => data.bridge.find((row) => row.key === key)?.amount ?? 0;
+    // The paydown relieves half the carrying value: cost 490,000 and unrealized 10,000.
+    expect(step('returned')).toBe(-500_000);
+    expect(step('collected')).toBe(-12_000);
+    expect(step('earned')).toBe(build.balances.find((row) => row.key === 'interestReceivable')!.accrued);
+    expect(data.pnl.total).toBe(build.pnlTotal);
+    expect(data.pnl.return.periodPct).toBe(Math.round((build.pnlTotal / data.value.openingGav) * 1e6) / 1e4);
+    expect(data.accruing).toMatchObject({ rate: '12.00% fixed', accruing: true, perDayOn: { from: '2026-02-10', face: 500_000 } });
+    expect(data.accruing.perDay).toBe(money(500_000 * 0.12 / 360));
+    expect(data.keyActivity.map((row) => row.date)).toEqual([...data.keyActivity.map((row) => row.date)].sort().reverse());
+    expect(data.trialBalanceTies).toBe(true);
+    expect(data.trialBalance.find((row) => row.account === build.accounts.interestReceivable)!.closing).toBe(closing('interestReceivable'));
+  });
+
   it('the terms say the rate and where it came from', () => {
     expect(tabs.terms.data!.current).toMatchObject({ rate: '12.00% fixed', source: "The facility's contract", accruing: true, dayCount: 'Actual/360' });
     expect(tabs.terms.data!.terms).toHaveLength(1);
@@ -173,7 +193,7 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['accruals', 'terms', 'balances', 'rollforward', 'transactions', 'pnl', 'trialBalance', 'journal', 'lots']);
+    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'terms', 'balances', 'rollforward', 'transactions', 'pnl', 'trialBalance', 'journal', 'lots']);
     expect([tabs.pnl.data, tabs.trialBalance.data, tabs.journal.data, tabs.lots.data]).toEqual([null, null, null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });
@@ -198,6 +218,34 @@ describe('the facility view', () => {
     expect(data.accrued).toBe(money(data.byHolder.reduce((sum, row) => sum + row.accrued, 0)));
     expect(money(data.byContract.reduce((sum, row) => sum + row.accrued, 0))).toBe(data.accrued);
     expect(data.receivable).toBe(money(data.byHolder.reduce((sum, row) => sum + row.receivable, 0)));
+  });
+
+  it('the overview: our share of the global facility, its rolls and activity across holders', () => {
+    const rolled = facilityTabs({
+      ...view,
+      contracts: [
+        { id: 'C0', name: 'Q4 2025', attributes: { CONTRACT_RATE_TYPE: 'FIXED', CONTRACT_FIXED_RATE: '11', CONTRACT_EFFECTIVE_DATE: '2025-10-01', CONTRACT_END_DATE: '2026-02-14', CONTRACT_AMOUNT: '10000000' } },
+        { id: 'C1', name: 'Q1 2026', attributes: { CONTRACT_BASE_RATE: 'TERM_SOFR_3M', CONTRACT_BASE_RATE_FIXING: '4.3', CONTRACT_SPREAD_BPS: '575', CONTRACT_EFFECTIVE_DATE: '2026-02-15', CONTRACT_END_DATE: '2026-05-14', CONTRACT_AMOUNT: '8000000' } },
+        { id: 'C2', name: 'Unused', attributes: { CONTRACT_KIND: 'UNFUNDED', CONTRACT_EFFECTIVE_DATE: '2026-02-15' } },
+      ],
+      transactions: {
+        entries: [
+          { entryId: 'e1', date: '2026-02-10', adjustsDate: null, kind: 'EVENT', status: 'COMPUTED', eventId: 'x1', description: 'Paydown', positionId: 'P1', byRole: { CASH: 500_000 }, causes: null, event: { typeCode: 'PAYDOWN', effectiveDate: '2026-02-10', settleDate: null, amount: 500_000, face: 500_000, currency: 'USD', sourceKind: 'TEST', sourceLabel: null } },
+          { entryId: 'e2', date: '2026-02-10', adjustsDate: null, kind: 'EVENT', status: 'COMPUTED', eventId: 'x2', description: 'Paydown', positionId: 'P1', byRole: { CASH: 1_500_000 }, causes: null, event: { typeCode: 'PAYDOWN', effectiveDate: '2026-02-10', settleDate: null, amount: 1_500_000, face: 1_500_000, currency: 'USD', sourceKind: 'TEST', sourceLabel: null } },
+        ],
+        accruals: [],
+        reliefs: [],
+      },
+      eventTypes: [],
+    }).overview.data!;
+    expect(rolled.economics).toMatchObject({ par: 2_000_000, unfunded: 500_000, commitment: 2_500_000, globalAmount: 8_000_000, ourSharePct: 25, holders: 2, books: 2 });
+    expect(rolled.contract).toMatchObject({ name: 'Q1 2026', rate: 'TERM_SOFR_3M (4.3%) + 575 bps' });
+    expect(rolled.nextRoll).toMatchObject({ date: '2026-05-14', what: 'Q1 2026 ends' });
+    expect(rolled.keyActivity[0]).toMatchObject({ date: '2026-02-15', type: 'Contract roll', what: 'Q4 2025 to Q1 2026', globalChange: -2_000_000 });
+    expect(rolled.allInRatePct).toBe(12);
+    expect(rolled.keyActivity.find((row) => row.type === 'PAYDOWN')).toMatchObject({ date: '2026-02-10', face: 2_000_000, cash: 2_000_000, holders: 1 });
+    expect(rolled.holders.map((row) => row.sharePct)).toEqual([75, 25]);
+    expect(rolled.pnl.total).toBe(money(rolled.holders.reduce((sum, row) => sum + row.pnl, 0)));
   });
 
   it('assets and liabilities: totals tie to the holders, and open items list unfunded commitments', () => {
