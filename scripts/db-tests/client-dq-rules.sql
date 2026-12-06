@@ -162,7 +162,7 @@ BEGIN
     END IF;
     RAISE NOTICE 'ok: a client''s rule names a shared type that is on for it, or its own type; never another client''s';
 
-    -- Make my own copy of a shared rule. See 20261223100000_dq_rule_fork.sql.
+    -- Make my own copy of a shared rule. See 20261224100000_dq_rule_fork.sql.
     INSERT INTO tenancy.client_module_grants (client_id, kind, code) VALUES (v_b, 'domain', 'FUND');
     INSERT INTO data_quality.dq_rules (rule_code, rule_name, domain_code, rule_type, rule_severity, rule_expression)
         VALUES ('CDQ_SHARED_PRICE', 'Shared price check', 'FUND', 'VALIDITY', 'HIGH', 'nav < 0') RETURNING id INTO v_shared;

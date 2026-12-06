@@ -11,7 +11,7 @@ A client makes its own rules for attributes of its own schema, which no shared r
 
 The levels match those planned for compliance rules ([COMPLIANCE_CLIENT_RULES.md](COMPLIANCE_CLIENT_RULES.md)): opt out, fork, own rule, and a suggestion upstream.
 
-The tables and functions are in `supabase/migrations/20261129220000_client_dq_rules.sql`; the copy is in `20261223100000_dq_rule_fork.sql`.
+The tables and functions are in `supabase/migrations/20261129220000_client_dq_rules.sql`; the copy is in `20261224100000_dq_rule_fork.sql`.
 
 ## A client's copy of a shared rule
 
