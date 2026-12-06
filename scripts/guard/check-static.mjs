@@ -100,6 +100,140 @@ const DATE_FORMAT = /^(?:YYYY|IYYY|YY|MM|MON|MONTH|DD|DY|HH24|HH12|HH|MI|SS|Q|IW
 const CODE_COMPARE = /\b(client_code|rule_code|entity_code)\s*(?:=|<>|!=|IN\s*\()\s*'/i;
 const DATA_TABLES = /\b(INSERT\s+INTO|UPDATE)\s+(entity_instances\.master_entities|golden_master\.entity_attribute_values|entity_instances\.entity_relationships)\b/i;
 
+// 7. Expand, then contract (docs/SCALING.md 4.5). The app deploys once and talks to
+//    every database, and during a release some databases are a version behind. So a
+//    migration only adds; a removal or rename waits until no code uses the old shape,
+//    and says so with: -- guard: contract <the release or PR that stopped using it>
+const CONTRACT_MARK = /--\s*guard:\s*contract\s+\S/;
+
+/** The SQL with comments blanked, line numbers kept. */
+function withoutComments(sql) {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, (text) => text.replace(/[^\n]/g, ' ')).replace(/--[^\n]*/g, (text) => ' '.repeat(text.length));
+}
+
+/** Each statement of the SQL, with the line it starts on. Function bodies must already be blanked. */
+function statements(sql) {
+  const out = [];
+  let start = 0;
+  const text = withoutComments(sql);
+  for (let index = 0; index <= text.length; index += 1) {
+    if (index === text.length || text[index] === ';') {
+      const body = text.slice(start, index);
+      const lead = body.length - body.trimStart().length;
+      if (body.trim()) out.push({ text: body.trim().replace(/\s+/g, ' '), line: text.slice(0, start + lead).split('\n').length });
+      start = index + 1;
+    }
+  }
+  return out;
+}
+
+const NAME = String.raw`((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\.(?:"[^"]+"|[A-Za-z_][\w$]*))?)`;
+const qualified = (name) => {
+  const plain = name.replace(/"/g, '').toLowerCase();
+  return plain.includes('.') ? plain : `public.${plain}`;
+};
+
+/** The top-level comma-separated parts of a parameter list. */
+function splitParams(list) {
+  const parts = [];
+  let depth = 0;
+  let current = '';
+  for (const char of list) {
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (char === ',' && depth === 0) { parts.push(current); current = ''; } else current += char;
+  }
+  if (current.trim()) parts.push(current);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The text between the parenthesis at `open` and its match. */
+function inParens(text, open) {
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    if (text[index] === '(') depth += 1;
+    if (text[index] === ')') { depth -= 1; if (depth === 0) return text.slice(open + 1, index); }
+  }
+  return null;
+}
+
+const TYPE_START = new Set(['double', 'character', 'char', 'varchar', 'timestamp', 'timestamptz', 'time', 'timetz', 'bit', 'interval', 'national', 'numeric', 'decimal', 'int', 'int2', 'int4', 'int8', 'integer', 'bigint', 'smallint', 'text', 'uuid', 'boolean', 'bool', 'date', 'jsonb', 'json', 'real', 'float4', 'float8', 'bytea', 'regclass', 'name', 'inet', 'anyelement', 'anyarray', 'record', 'void', 'tsvector', 'vector']);
+const TYPE_ALIASES = [
+  [/\bint4\b|\bint\b/g, 'integer'], [/\bint8\b/g, 'bigint'], [/\bint2\b/g, 'smallint'], [/\bbool\b/g, 'boolean'],
+  [/\btimestamptz\b/g, 'timestamp with time zone'], [/\btimetz\b/g, 'time with time zone'],
+  [/\bvarchar\b/g, 'character varying'], [/\bfloat8\b/g, 'double precision'], [/\bfloat4\b/g, 'real'], [/\bdecimal\b/g, 'numeric'],
+];
+
+/** One parameter as its type and whether it has a default. */
+function paramShape(param) {
+  let text = param.replace(/^(IN|OUT|INOUT|VARIADIC)\s+/i, '');
+  const hasDefault = /\s(DEFAULT|=)\s/i.test(` ${text} `);
+  text = text.replace(/\s+(DEFAULT|=)\s[\s\S]*$/i, '').trim();
+  const words = text.split(/\s+/);
+  if (words.length > 1 && !TYPE_START.has(words[0].toLowerCase().replace(/\W.*$/, ''))) words.shift();
+  let type = words.join(' ').toLowerCase().replace(/\(\s*[\d\s,]+\)/g, '').replace(/\b(pg_catalog|public)\./g, '').replace(/\s+/g, ' ').trim();
+  for (const [from, to] of TYPE_ALIASES) type = type.replace(from, to);
+  return { type, hasDefault, out: /^OUT\s/i.test(param) };
+}
+
+/** The removals and renames in a migration that a running app could still depend on. */
+function contractChanges(sql) {
+  const found = [];
+  const all = statements(sql);
+  const created = (kind, name) => all.some(({ text }) => {
+    const match = text.match(new RegExp(String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?${kind}\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}`, 'i'));
+    return match && qualified(match[1]) === name;
+  });
+  const createdSignatures = (name) => all.flatMap(({ text }) => {
+    const match = text.match(new RegExp(String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${NAME}\s*\(`, 'i'));
+    if (!match || qualified(match[1]) !== name) return [];
+    const list = inParens(text, match.index + match[0].length - 1);
+    return list === null ? [] : [splitParams(list).map(paramShape).filter((param) => !param.out)];
+  });
+  for (const { text, line } of all) {
+    if (/^ALTER\s+TABLE\b/i.test(text) && /\bDROP\s+COLUMN\b/i.test(text)) {
+      found.push({ line, what: `A column is dropped (${text.slice(0, 120)})` });
+    } else if (/^ALTER\s+(TABLE|VIEW|MATERIALIZED\s+VIEW|FUNCTION|PROCEDURE|SCHEMA|TYPE|SEQUENCE)\b/i.test(text) && /\sRENAME\s(?!CONSTRAINT\b)/i.test(text)) {
+      found.push({ line, what: `Something is renamed (${text.slice(0, 120)})` });
+    } else if (/^DROP\s+(TABLE|SCHEMA|TYPE)\b/i.test(text)) {
+      found.push({ line, what: `Something is dropped (${text.slice(0, 120)})` });
+    } else {
+      const view = text.match(new RegExp(String.raw`^DROP\s+(MATERIALIZED\s+)?VIEW\s+(?:IF\s+EXISTS\s+)?${NAME}`, 'i'));
+      if (view && !created('VIEW', qualified(view[2]))) found.push({ line, what: `A view is dropped and not created again (${qualified(view[2])})` });
+      const fn = text.match(new RegExp(String.raw`^DROP\s+(FUNCTION|PROCEDURE)\s+(?:IF\s+EXISTS\s+)?${NAME}\s*(\()?`, 'i'));
+      if (fn) {
+        const name = qualified(fn[2]);
+        const kept = createdSignatures(name);
+        // Dropped and created again taking the same arguments, plus new ones with a
+        // default, is an expand: every call that worked before still works.
+        const list = fn[3] ? inParens(text, fn.index + fn[0].length - 1) : null;
+        const dropped = list === null ? null : splitParams(list).map(paramShape).filter((param) => !param.out);
+        const compatible = kept.some((params) => dropped === null
+          || (params.length >= dropped.length
+            && dropped.every((param, index) => param.type === params[index].type)
+            && params.slice(dropped.length).every((param) => param.hasDefault)));
+        if (!compatible) found.push({ line, what: `The function ${name}${list === null ? '' : `(${list})`} is dropped${kept.length ? ' and created again with arguments an older call would not match' : ' and not created again'}` });
+      }
+    }
+  }
+  return found;
+}
+
+// 8. Every table has a class for moving a client between databases (docs/SCALING.md 4.6).
+const TABLES_FILE = 'scripts/cells/tables.json';
+const TABLE_CLASSES = existsSync(TABLES_FILE)
+  ? new Set(Object.keys(JSON.parse(readFileSync(TABLES_FILE, 'utf8')).tables))
+  : null;
+
+/** The tables a migration creates (not partitions or temporary tables). */
+function createdTables(sql) {
+  return statements(sql).flatMap(({ text, line }) => {
+    const match = text.match(new RegExp(String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}`, 'i'));
+    if (!match || /\sPARTITION\s+OF\s/i.test(text)) return [];
+    return [{ line, name: qualified(match[1]) }];
+  });
+}
+
 for (const [path, status] of changed) {
   if (!existsSync(path)) continue;
 
@@ -123,6 +257,16 @@ for (const [path, status] of changed) {
     if (DATA_TABLES.test(outside) && !/--\s*guard:\s*data-migration\s+\S/.test(sql)) {
       const line = outside.split('\n').findIndex((text) => DATA_TABLES.test(text)) + 1;
       report(path, line, 'A migration writes records. Sample and client data go in supabase/seed. If this data move is needed, add: -- guard: data-migration <reason>');
+    }
+    if (!CONTRACT_MARK.test(sql)) {
+      for (const { line, what } of contractChanges(outside)) {
+        report(path, line, `${what}. During a release some databases run the code before this migration, so a removal waits until no code uses it (docs/SCALING.md 4.5). If none does, add: -- guard: contract <the release or PR that stopped using it>`);
+      }
+    }
+    if (TABLE_CLASSES) {
+      for (const { line, name } of createdTables(outside)) {
+        if (!TABLE_CLASSES.has(name)) report(path, line, `The table ${name} has no class in ${TABLES_FILE}. Add it as client, child:<parent table>.<column>, catalog or platform (scripts/cells/README.md).`);
+      }
     }
     continue;
   }
