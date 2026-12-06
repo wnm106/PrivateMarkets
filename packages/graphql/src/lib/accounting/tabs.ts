@@ -16,6 +16,7 @@ import { BALANCE_LABELS, BALANCE_ROLES, PNL_GROUPS, positionRolls, totalRoll, ty
 import type { CoverageRow, Setup } from './run';
 import { lotRow, reliefRow, type ReliefRecord } from './tax-lots';
 import { BLOCKING_FLAG_KINDS, type CoverageMode, type LedgerFlag, type Lot, type LotRelief } from './types';
+import { BOOK_OVERVIEW_INFO, bookOverviewData } from './overview';
 
 export const COVERAGE_LABELS: Record<CoverageMode, string> = {
   REPORTING_ONLY: 'Reported only',
@@ -24,6 +25,7 @@ export const COVERAGE_LABELS: Record<CoverageMode, string> = {
 };
 
 export const ACCOUNTING_TAB_INFO = {
+  overview: BOOK_OVERVIEW_INFO,
   today: {
     label: 'Today',
     purpose: "Where this book's ledger stands: the day it is locked through, the open days, what changed since the last run, what the engine flagged, and what to do next.",
@@ -765,6 +767,9 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
   const inForce = policiesInForce(view.setup.policies || [], basisRow, { bookId: view.bookId, positionId: null, date: view.to });
   const lots = lotsTabData({ from: view.from, to: view.to, lots: view.lots, reliefs: view.reliefs, named, methods: inForce });
 
+  const borrowings = borrowingsData(view, figures);
+  const overview = view.rollforward ? bookOverview(view, figures, pnl, borrowings?.totals.closing ?? null, today) : null;
+
   const coverage = {
     rows: view.coverage.map((row) => ({
       basis: row.basis,
@@ -778,6 +783,7 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
   };
 
   return {
+    overview: { ...ACCOUNTING_TAB_INFO.overview, data: overview },
     today: { ...ACCOUNTING_TAB_INFO.today, data: today },
     positions: { ...ACCOUNTING_TAB_INFO.positions, data: positionsData(view, figures) },
     rollforward: { ...ACCOUNTING_TAB_INFO.rollforward, data: rollforwardData(view) },
@@ -785,10 +791,40 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
     pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: pnl },
     trialBalance: { ...ACCOUNTING_TAB_INFO.trialBalance, data: trialBalanceData },
     journal: { ...ACCOUNTING_TAB_INFO.journal, data: journal },
-    borrowings: { ...ACCOUNTING_TAB_INFO.borrowings, data: borrowingsData(view, figures) },
+    borrowings: { ...ACCOUNTING_TAB_INFO.borrowings, data: borrowings },
     lots: { ...ACCOUNTING_TAB_INFO.lots, data: lots },
     coverage: { ...ACCOUNTING_TAB_INFO.coverage, data: coverage },
   };
+}
+
+/** The Overview tab: the book's GAV story and each position's contribution, from the same roll-forward as Positions. */
+function bookOverview(
+  view: AccountingBookView,
+  figures: ReturnType<typeof accountingFigures>,
+  pnl: ReturnType<typeof pnlTabData>,
+  borrowings: number | null,
+  today: { lastRun: { finishedAt: string } | null; nextStep: string },
+) {
+  const facilities = facilityIdsOf(view);
+  const rolls = positionRolls(view.rollforward!, view.setup.accounts, view.setup.accountMap).filter((roll) => !roll.positionId || !facilities.has(roll.positionId));
+  return bookOverviewData({
+    book: view.bookName,
+    basis: view.basis,
+    from: view.from,
+    to: view.to,
+    rolls: rolls.map((roll) => ({ roll, name: roll.positionId ? positionName(view, roll.positionId) || roll.positionId : 'Not on a position' })),
+    total: totalRoll(rolls),
+    borrowings: borrowings && cents(borrowings) !== 0 ? borrowings : null,
+    status: {
+      lockedThrough: view.lockedThrough,
+      lastRun: today.lastRun?.finishedAt || null,
+      eventsSinceRun: view.eventsSinceRun,
+      flags: figures.lastFlags.length,
+      blocking: figures.blocking.length,
+      nextStep: today.nextStep,
+    },
+    days: pnl.days.map((day) => ({ date: day.date, reported: day.reported })),
+  });
 }
 
 /** The All books panel: every book with coverage the caller can see, and where it stands. */

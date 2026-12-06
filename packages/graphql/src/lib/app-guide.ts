@@ -1227,8 +1227,27 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Accounting',
     paths: ['/accounting'],
     summary:
-      'The investment ledger for the books your client accounts for, built from the position up: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
+      'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
+      {
+        title: 'Read a fund\'s GAV story and drill into a position',
+        steps: [
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar.',
+          'GAV story shows the GAV the book opened and closed at, the P&L and return, and the bridge between them: Invested, Sold and repaid, Income earned, Income collected and Revalued.',
+          'P&L and accrual splits the P&L by cause beside what accrued, what was collected and what is still receivable.',
+          'Each position\'s contribution ranks the positions by P&L with their GAV, share of GAV and contribution in basis points. Choose a position, in the chart or the table, to open it.',
+          'A position opens on its own Overview: Value and P&L, Accruing at (the rate in force, per day and the interest due), and Key activity and trial balance side by side. Each section links to the tab that shows it in full.',
+        ],
+      },
+      {
+        title: 'Read a facility\'s economics and key activity',
+        steps: [
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab.',
+          'Facility economics shows the global facility (the Amount on the contract in force) and our share, our par and commitment, GAV, the rate in force, the Next roll and the P&L, then each holder with its book, par, share and rate. Choose a holder to open its position.',
+          'Key activity lists each draw, paydown, contract roll and rate set, PIK and interest payment in the period, added up across the holders, newest first. Transactions lists every entry.',
+          'P&L and accrual shows the facility\'s P&L by cause with its interest accrued, received and receivable.',
+        ],
+      },
       {
         title: 'Set up a book',
         steps: [
@@ -1241,7 +1260,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree. The Today tab says where it stands and the Next step.',
+          'Choose the book in the tree, then the Today tab. It says where the book stands and the Next step; the Overview repeats the Next step at its top.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
           'When the open days are right, enter a day in Lock through and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',

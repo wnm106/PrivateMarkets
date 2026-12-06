@@ -649,6 +649,16 @@ A basis picker sits beside As Of and Knowledge, and the basis, the selected item
 | **Agency** > a borrower > an agented facility (clients with Agency on) | Register (every lender, its share, assignments); Contract roll; Billing and collections; Distributions; Notices out (batches, recipients, delivery); Consents; Agency ledger |
 | **Facilities** > an issuer > a facility | Contract roll; Global accruals; Notices; Allocation (each global event split to lenders of record, books, positions and lots, with each lender's stated share against ours, and the other lenders' line) |
 
+### The landing view
+
+Asked for 2026-12-06: the page must take an accrual and P&L focus from the first screen. A book, a position and a facility each open on an **Overview** tab (`packages/graphql/src/lib/accounting/overview.ts`, drawn by `apps/web/components/accounting/OverviewViews.tsx`), built from the same roll-forward and tab data as the deeper tabs, so every figure on it is one those tabs show in full.
+
+- **A book (the fund).** The GAV story: GAV is fair value plus interest, PIK and fee receivable. Opening GAV, the bridge (brought in, invested, sold and repaid at carrying value, income earned, income collected, revalued, other) and closing GAV, drawn as a waterfall; the P&L by cause, return on opening GAV and its simple annualized rate; what accrued, was collected and is receivable; and each position's contribution: its GAV and share, income, gains, P&L and contribution in basis points of opening GAV (the contributions add up to the book's return). Choosing a position opens it. The ledger status and next step sit in one line above.
+- **A position.** Value and P&L (the same bridge), Accruing at (the rate in force, all-in and PIK, day count, the terms and where they came from, per day, the interest payments due and the next one), Key activity (every entry but the daily accrual, newest first) and its trial balance; each links to the full tab.
+- **A facility.** Its economics across every book that holds it: the global facility (the Amount on the contract in force) and our share, our par and commitment, GAV, the rate in force, the next roll and the P&L, with each holder; its key activity in the period (each contract roll and the rate it set, and each kind of entry on each day added up across holders: draws, paydowns, interest and PIK); and its P&L by cause and accrual.
+
+PIK capitalized moves the PIK receivable into cost and leaves GAV unchanged, so it is taken out of both Invested and Income collected.
+
 ### The global contract roll
 
 The facility's Contract roll tab is where a facility's contracts are worked, at the global level.

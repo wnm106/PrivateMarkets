@@ -15536,3 +15536,26 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-tablewrap .acct-table.acct-tb tr.acct-tb-heading td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .acct-table tr.is-chosen td, .acct-tablewrap .acct-table tr.is-chosen td:first-child { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .acct-table tr.acct-closed td { color: var(--ink-2); }
+/* Accounting Overview: the landing tab of a book, a position and a facility. */
+.acct-status { margin: 0; }
+.acct-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.acct-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface); min-width: 0; }
+.acct-tile-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.acct-tile-value { font-size: 18px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.acct-tile-sub { display: block; font-size: 12px; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.acct-chart-note { margin: 4px 0 0; }
+.acct-pos { color: #1b6f46; }
+.acct-split-2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+.acct-chart-axis { stroke: var(--line-strong); stroke-width: 1; }
+.acct-chart-label { font-size: 12px; fill: var(--ink-2); }
+.acct-chart-value { font-size: 12px; fill: var(--ink, #1e293b); font-variant-numeric: tabular-nums; }
+.acct-chart-bar.is-total { fill: var(--accent); }
+.acct-chart-bar.is-up { fill: #3c8c62; }
+.acct-chart-bar.is-down { fill: #b4413b; }
+.acct-chart-link { cursor: pointer; }
+.acct-chart-link:hover .acct-chart-bar { opacity: 0.8; }
+.acct-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.acct-chip { display: inline-flex; gap: 4px; align-items: center; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 12px; background: var(--bg-alt); }
+.acct-table tr.acct-total-row td { font-weight: 700; background: var(--bg-alt); }
+.acct-table tr.acct-roll-row td, .acct-tablewrap .acct-table tr.acct-roll-row td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+@media (max-width: 1100px) { .acct-split-2 { grid-template-columns: minmax(0, 1fr); } }
