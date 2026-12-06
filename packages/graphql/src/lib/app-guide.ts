@@ -697,7 +697,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Make a new template',
         steps: [
           'Under the template tree, choose New template.',
-          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Investment Committee deck).',
+          'Under Start from, choose Blank document, Blank deck, Blank workbook, or a copy of a shipped example (Copy of Report to investors, Copy of Fund backing book, Copy of Company tear sheet, Copy of Investment Committee deck).',
           'Give it a Name; the Code fills in from it. Choose who it is For each (a copy of an example keeps its own record type), then choose Make the template.',
           'The template opens on the Design tab. It belongs to your client; runs use it as soon as it is made, and each Publish after that makes a new version.',
         ],

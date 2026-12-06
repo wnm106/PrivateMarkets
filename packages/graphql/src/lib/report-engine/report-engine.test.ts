@@ -8,6 +8,7 @@ import { officeNumberFormat, writePptx } from './pptx';
 import { writeXlsx } from './xlsx';
 import ExcelJS from 'exceljs';
 import backingBook from './templates/FUND_BACKING_BOOK.json';
+import tearSheet from './templates/COMPANY_TEAR_SHEET.json';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { definitionsInSeed, SEED_FILE, shippedTemplates } from './template-seed';
@@ -572,5 +573,106 @@ describe('workbooks', () => {
     const cell = read.worksheets[0].getCell(total.r, 2).value as { formula: string; result: number };
     expect(cell.formula).toBe(total.f);
     expect(cell.result).toBe(total.v);
+  });
+});
+
+describe('the company tear sheet', () => {
+  const def = tearSheet as unknown as ReportDefinition;
+  const ts = new TypeSetter(reportFonts(familiesFor(def.theme)));
+  // Eight quarters, latest first as the query orders them; covenant limits from the fourth.
+  const quarters = Array.from({ length: 8 }, (_, i) => {
+    const q = 7 - i;
+    const end = ['2024-12-31', '2025-03-31', '2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30'][q];
+    const revenue = 30_000_000 + q * 1_000_000;
+    return {
+      entity_id: `st-${q}`,
+      entity_name: `Q${q}`,
+      STATEMENT_END: end,
+      STATEMENT_REVENUE: revenue,
+      STATEMENT_COGS: revenue * 0.3,
+      STATEMENT_SM: 5_000_000,
+      STATEMENT_RD: 4_000_000,
+      STATEMENT_GA: 3_000_000,
+      STATEMENT_INTEREST: 3_500_000,
+      STATEMENT_DEBT: 150_000_000,
+      STATEMENT_CASH: 40_000_000 + q * 1_000_000,
+      STATEMENT_COV_NET_LEVERAGE: 3.4 - q * 0.05,
+      STATEMENT_COV_INTEREST_COVERAGE: 2.9,
+      STATEMENT_COV_LIQUIDITY: 30_000_000,
+      ...(q >= 3 ? { STATEMENT_COV_NET_LEVERAGE_LIMIT: 3.25, STATEMENT_COV_INTEREST_COVERAGE_LIMIT: 1.75, STATEMENT_COV_LIQUIDITY_LIMIT: 7_000_000 } : {}),
+    };
+  });
+  // Three securities held by nine, six and four funds: the positions table then fills its page exactly.
+  const positions = [9, 6, 4].flatMap((n, s) =>
+    Array.from({ length: n }, (_, i) => ({
+      entity_id: `pos-${s}-${i}`,
+      entity_name: `Position ${s}-${i}`,
+      'fund.entity_id': `fund-${i}`,
+      'fund.entity_name': `Fund ${i}`,
+      'sec.entity_id': `sec-${s}`,
+      'sec.entity_name': ['Term loan', 'Delayed draw term loan', 'Warrant'][s],
+      FUNDED_PAR_AMOUNT: 10_000_000 - i * 500_000,
+      UNFUNDED_COMMITMENT_AMOUNT: s === 1 ? 2_000_000 : 0,
+      MARKET_VALUE: (10_000_000 - i * 500_000) * 0.99,
+    })),
+  );
+  const data: BoundData = {
+    subject: { id: 'iss-1', code: 'ISS-1', name: 'Example Software', domain: 'ISSUER' },
+    dates: { asOfDate: '2026-11-30', knowledgeDate: '2026-12-06T12:00:00Z' },
+    results: {
+      company: [{ entity_id: 'iss-1', entity_name: 'Example Software', SECTOR: 'Vertical software' }],
+      deal: [{ entity_id: 'deal-1', entity_name: 'Project Example', 'sp.entity_id': 'sp-1', 'sp.entity_name': 'Example Sponsor', DEAL_DESCRIPTION: 'Sponsor-backed unitranche', DEAL_STRATEGY: 'DIRECT_LENDING', DEAL_TARGET_CLOSE_DATE: '2025-06-12', DEAL_MATURITY_DATE: '2032-11-30', DEAL_PRICING_SUMMARY: 'SOFR + 575', DEAL_ALL_IN_YIELD: 10.55, DEAL_LEVERAGE_TOTAL: 4.8, SERVICING_RATING: 'R2', SERVICING_MARK: 99.8 }],
+      tranches: [
+        { entity_id: 't-1', entity_name: 'Term loan', TRANCHE_SENIORITY: '1st lien', TRANCHE_PRICING: 'SOFR + 575', TRANCHE_SIZE: 150_000_000, TRANCHE_HOLD_AMOUNT: 90_000_000 },
+        { entity_id: 't-2', entity_name: 'Delayed draw term loan', TRANCHE_SENIORITY: '1st lien', TRANCHE_PRICING: 'SOFR + 575', TRANCHE_SIZE: 50_000_000, TRANCHE_HOLD_AMOUNT: 30_000_000 },
+      ],
+      financials: quarters,
+      ltm: quarters.slice(0, 4),
+      positions,
+    },
+  };
+  const out = renderDocument(def, data, ts, HOUSE_THEME);
+  const wb = out.workbook!;
+  const pageTitles = out.report.pages.map((p) => (p.boxes.find((b) => b.kind === 'text') as any).source as string);
+
+  it('is a valid workbook on the company record type, offered as a starter', () => {
+    expect(validateDefinition(def)).toEqual([]);
+    expect(def.domainCode).toBe('ISSUER');
+    expect(wb.sheets.map((s) => s.name)).toEqual(['Tear sheet', 'Financials', 'Positions']);
+    expect(out.problems).toEqual([]);
+  });
+
+  it('fits the tear sheet on one page and never ends a sheet on an empty page', () => {
+    expect(pageTitles.filter((t) => t.startsWith('Tear sheet'))).toEqual(['Tear sheet']);
+    for (const p of out.report.pages) expect(p.boxes.filter((b) => b.kind === 'text' && b.block !== '/footer').length).toBeGreaterThan(1);
+  });
+
+  it('works out the last twelve months, the cushions and the checks', () => {
+    const kpi = (label: string) => {
+      const s = wb.sheets[0];
+      const head = s.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
+      return s.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!.v as number;
+    };
+    expect(kpi('LTM revenue')).toBe(quarters.slice(0, 4).reduce((t, q) => t + q.STATEMENT_REVENUE, 0));
+    expect(kpi('Leverage cushion')).toBeCloseTo(1 - quarters[0].STATEMENT_COV_NET_LEVERAGE / 3.25, 10);
+    expect(kpi('Our fair value')).toBeCloseTo(positions.reduce((t, p) => t + p.MARKET_VALUE, 0), 2);
+    expect(out.checks.map((c) => [c.key, c.ties])).toEqual([['hold_within_facility', true], ['ltm_quarters', true]]);
+  });
+
+  it('writes gross profit, EBITDA, cushions and totals as live Excel formulas', async () => {
+    const fin = wb.sheets[1];
+    const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
+    expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
+    const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
+    expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
+    expect(ebitda.v).toBeCloseTo(quarters[7].STATEMENT_REVENUE * 0.7 - 12_000_000, 2);
+    // Covenant tests start at the first quarter with limits.
+    expect(fin.cells.filter((c) => c.c === 4 && c.style === 'cell' && /^\(1-/.test(c.f ?? '')).length).toBe(5);
+    const total = wb.sheets[2].cells.find((c) => c.style === 'total' && c.c === 4)!;
+    expect(total.f).toMatch(/^SUBTOTAL\(9,D\d+:D\d+\)$/);
+    const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const read = new ExcelJS.Workbook();
+    await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions']);
   });
 });

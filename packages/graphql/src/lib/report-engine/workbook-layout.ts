@@ -105,6 +105,12 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
         return { cell, box: b, w };
       });
       const h = Math.max(row.length ? ROW_H : ROW_H * 0.6, sheet.heights[r] ? sheet.heights[r] * 0.75 : 0, ...laid.map((l) => l.box.h + PAD * 2));
+      // A blank row (the gap after a table) never starts a page: a sheet whose last
+      // table fills its page would otherwise end on an empty "(continued)" page.
+      if (!row.length && y + h > bottom) {
+        y = bottom;
+        continue;
+      }
       if (y + h > bottom && y > top) {
         newPage();
         events.tableContinued++;
