@@ -309,6 +309,7 @@ const INSPECT_QUERY = `
       }
       resolutionRule
       lastUpdated
+      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce }
     }
     attributeRegister(domainCode: $domainCode) {
       attributeCode
@@ -414,6 +415,7 @@ function AttributeInspectBody({ target }: { target: AttributeInspectTarget }) {
           calcRefreshKey={String(refreshKey)}
           onAddSourceValue={addSource}
           onDeleteSourceValue={deleteSource}
+          onPinChanged={reload}
         />
       )}
     </>

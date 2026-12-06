@@ -2513,6 +2513,45 @@
     color: var(--badge-info-fg);
   }
 
+  .sa-status-badge.pinned {
+    margin-left: 4px;
+    background: var(--badge-info-bg);
+    color: var(--badge-info-fg);
+  }
+
+  /* The pin on a field: who pinned which source and why, above its sources. */
+  .sa-pin-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    border-left: 3px solid var(--badge-info-fg);
+    background: var(--badge-info-bg);
+    font-size: 12px;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .sa-pin-note .btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .sa-pin-note.idle {
+    border-left-color: var(--line-strong);
+    background: var(--bg-alt);
+  }
+  .sa-pin-note.error {
+    border-left-color: var(--danger, #b91c1c);
+    color: var(--danger, #b91c1c);
+    background: transparent;
+  }
+  .sa-source-seq .sa-pin-reason {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+
   /* Right Rail */
   .rail-card {
     background: var(--surface);

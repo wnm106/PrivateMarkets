@@ -168,6 +168,8 @@ type FieldLineage {
   lastUpdated: DateTime
   # True while a materialized calc that owns this attribute is waiting to be recomputed.
   calcDirty: Boolean!
+  # The source pinned for this attribute on the record, as known at the Knowledge date.
+  pinnedSource: SourcePin
 }
 
 # One recorded write of an attribute value, newest first in entityActivity.
@@ -5104,6 +5106,10 @@ type Mutation {
   resolveGoldenSource(entityId: ID!, attributeCode: String!, domainCode: String!, templateId: ID, validFrom: Date): ResolveGoldenSourceResult!
   batchResolveGoldenSources(domainCode: String!, attributeCode: String!, templateCode: String): BatchResolveGoldenSourcesResult!
   updateTemplatePrecedenceChain(templateId: ID!, attributeCode: String!, chain: [String!]!): UpdateTemplatePrecedenceChainResult!
+  # Pin one source for a record's attribute, so it wins whatever the source sequence says. Needs a reason.
+  pinGoldenSource(entityId: ID!, attributeCode: String!, sourceCode: String!, reason: String!): SourcePinResult!
+  # Remove the pin; the sequence decides again.
+  unpinGoldenSource(entityId: ID!, attributeCode: String!, reason: String): SourcePinResult!
 
   # Tenancy mutations
   createClient(input: CreateClientInput!): MutationResult!
@@ -5923,15 +5929,35 @@ type TemplateQualificationResult {
 type EvaluateGoldenSourceResult {
   winningSource: String!
   winningSourceId: ID
-  # MANUAL_OVERRIDE, CALCULATED, TEMPLATE_SEQUENCE, ATTRIBUTE_SEQUENCE or DATA_SOURCE_SEQUENCE.
+  # MANUAL_OVERRIDE, PINNED_SOURCE, CALCULATED, TEMPLATE_SEQUENCE, ATTRIBUTE_SEQUENCE or DATA_SOURCE_SEQUENCE.
   tier: String
-  # The tier's place in that order, 1 to 5. 0 when nothing holds a value.
+  # The tier's place in that order, 1 to 6. 0 when nothing holds a value.
   tierUsed: Int!
   isDefault: Boolean!
   resolutionVersion: Int!
   appliedRuleCode: String
   appliedRuleName: String
   allCandidates: JSON
+  # The source pinned for this record and attribute, whether or not it decided the winner.
+  pin: SourcePin
+}
+
+# A source pinned for one record's attribute. It wins after an open manual value
+# while it holds a value; with no value from it the sequence decides (inForce false).
+type SourcePin {
+  sourceCode: String!
+  reason: String!
+  pinnedBy: String
+  pinnedAt: DateTime
+  inForce: Boolean
+}
+
+type SourcePinResult {
+  success: Boolean!
+  winningSource: String
+  tier: String
+  pin: SourcePin
+  errors: [MutationError!]!
 }
 
 type ResolveGoldenSourceResult {

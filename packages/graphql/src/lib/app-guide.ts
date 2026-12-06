@@ -59,6 +59,16 @@ export const BASICS_GUIDE: PageGuide = {
       ],
     },
     {
+      title: 'Always take one source for a value',
+      steps: [
+        'Right-click the value and open Data Source Sequence in its Sources.',
+        'Choose Pin on the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
+        'The pinned source now wins for this field on this record whatever the source order says, and each new value it sends is used as it arrives. An open manual value still wins over it.',
+        'The note above the sources says who pinned it, when and why. If the pinned source has no current value, the note says the order decides until it sends one.',
+        'Choose Unpin on the note to let the source order decide again. Earlier Known dates still show the winner known then.',
+      ],
+    },
+    {
       title: 'Look at the data as it was on another date',
       steps: [
         'Set As Of at the top of the page to the date the data should be true for.',
@@ -120,6 +130,7 @@ export const BASICS_GUIDE: PageGuide = {
     { term: 'As Of', meaning: 'The date the data should be true for.' },
     { term: 'Known', meaning: 'The knowledge date: only what had been recorded by then. Blank means everything known now.' },
     { term: 'Override', meaning: 'A value a person set by hand that wins over every source until it is cleared.' },
+    { term: 'Pinned source', meaning: 'A source a person chose for one field on one record. It wins over the source order, and follows that source\'s new values, until it is unpinned. A manual value still wins over it.' },
     { term: 'Surface', meaning: 'A page built for one kind of work on one kind of record, such as the deal allocation or a fund close, with its views in tabs.' },
     { term: 'Certified', meaning: 'Signed off at a point in time. A certified page keeps showing what was signed off, even when data changes later, until it is reopened.' },
   ],

@@ -22,6 +22,8 @@ interface SourceAttributedFieldRowProps {
   onValueChange?: (label: string, newValue: string) => void | Promise<void>;
   onAddSourceValue?: (attributeCode: string, source: SourceKey, value: string) => void | Promise<void>;
   onDeleteSourceValue?: (attributeCode: string, sourceCode: string) => void;
+  /** Reloads the record after a source is pinned or unpinned. Pin controls show only when it is given. */
+  onPinChanged?: () => void | Promise<void>;
   asOfDate?: string;
   knowledgeDate?: string;
   entityId?: string;
@@ -34,7 +36,7 @@ interface SourceAttributedFieldRowProps {
   required?: boolean;
 }
 
-export function SourceAttributedFieldRow({ field, onDrilldown, onValueChange, onAddSourceValue, onDeleteSourceValue, asOfDate, knowledgeDate, entityId, entityCode, calcRefreshKey, presentation = 'row', spanRows = 1, required = false }: SourceAttributedFieldRowProps) {
+export function SourceAttributedFieldRow({ field, onDrilldown, onValueChange, onAddSourceValue, onDeleteSourceValue, onPinChanged, asOfDate, knowledgeDate, entityId, entityCode, calcRefreshKey, presentation = 'row', spanRows = 1, required = false }: SourceAttributedFieldRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [availableSources, setAvailableSources] = useState<SourceOption[]>([]);
 
@@ -183,6 +185,7 @@ export function SourceAttributedFieldRow({ field, onDrilldown, onValueChange, on
           calcRefreshKey={calcRefreshKey}
           onAddSourceValue={onAddSourceValue}
           onDeleteSourceValue={onDeleteSourceValue}
+          onPinChanged={onPinChanged}
           availableSources={availableSources}
         />
       )}
