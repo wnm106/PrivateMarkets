@@ -16084,6 +16084,62 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table tr.acct-total-row td { font-weight: 700; background: var(--bg-alt); }
 .acct-table tr.acct-roll-row td, .acct-tablewrap .acct-table tr.acct-roll-row td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 @media (max-width: 1100px) { .acct-split-2 { grid-template-columns: minmax(0, 1fr); } }
+/* A facility's six tabs (FacilityViews.tsx): what to resolve, lines of figures, the lifecycle and terms charts, contract cards, the roll-forward matrix. */
+.acct-issues { border: 1px solid #e7c873; border-left: 4px solid #c58a00; background: #fff8e6; border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.acct-issues-title { font-size: 14px; color: #6b4a00; }
+.acct-issues ul { margin: 0; padding-left: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 24px; }
+.acct-issues p { margin: 0; }
+.acct-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.acct-line:last-child { border-bottom: 0; }
+.acct-line > span:first-child { color: var(--ink-2); }
+.acct-line-value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.acct-line.is-strong { font-weight: 700; border-top: 1px solid var(--line-strong); }
+.acct-line.is-strong > span:first-child { color: var(--ink); }
+.acct-line.is-warn .acct-line-value, .acct-warn { color: #8a5a00; font-weight: 600; }
+.acct-split-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 1280px) { .acct-split-3 { grid-template-columns: minmax(0, 1fr); } }
+.acct-col-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.acct-col-title > .acct-aside { text-transform: none; letter-spacing: 0; }
+.acct-col + .acct-col, .acct-split-2 + .acct-col { margin-top: 16px; }
+.acct-split-2 > .acct-col + .acct-col, .acct-split-3 > .acct-col + .acct-col { margin-top: 0; }
+.acct-chart-grid { stroke: var(--line); stroke-width: 1; }
+.acct-life-held { fill: color-mix(in srgb, var(--accent) 16%, var(--surface)); stroke: var(--accent); stroke-width: 1; }
+.acct-life-ahead { fill: none; stroke: var(--line-strong); stroke-dasharray: 4 3; }
+.acct-life-contract { fill: #dbe4ee; stroke: #9fb3c8; stroke-width: 1; }
+.acct-life-contract.is-on { fill: color-mix(in srgb, var(--accent) 22%, var(--surface)); stroke: var(--accent); }
+.acct-life-contract.is-pik { fill: #e6dcf2; stroke: #8a63b8; }
+.acct-life-text { paint-order: stroke; stroke: var(--surface, #fff); stroke-width: 3px; stroke-linejoin: round; }
+.acct-life-open { fill: #f3d58a; opacity: 0.6; }
+.acct-life-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
+.acct-calc { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg-alt); border-radius: 6px; font-size: 13px; }
+.acct-contracts { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .acct-contracts { grid-template-columns: minmax(0, 1fr); } }
+.acct-contract-cards { display: flex; flex-direction: column; gap: 8px; }
+.acct-contract-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font: inherit; font-size: 13px; cursor: pointer; }
+.acct-contract-card small { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.acct-contract-card.is-chosen { border: 2px solid var(--accent); padding: 7px 9px; }
+.acct-contract-name { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; overflow-wrap: anywhere; }
+.acct-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--bg-alt); color: var(--ink-2); }
+.acct-badge.is-ok { background: #e3f3ea; color: #1b6f46; }
+.acct-badge.is-warn, .acct-badge.is-pik { background: #fff1cc; color: #7a4a00; }
+.acct-badge.is-cash { background: #e3f3ea; color: #1b6f46; }
+.acct-badge.is-terms, .acct-badge.is-lots { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.acct-badge.is-marks { background: #fde8e7; color: #8f1d1d; }
+.acct-contract-detail { border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.acct-contract-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.acct-field-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 20px; }
+.acct-field-group { display: flex; flex-direction: column; }
+.acct-field-title { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; padding-bottom: 2px; }
+.acct-table.acct-matrix td:first-child { white-space: nowrap; }
+.acct-table .acct-pnl-col { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.acct-table tr.acct-check-row td { color: #1b6f46; font-weight: 600; }
+.acct-callout { border: 1px solid #e7c873; background: #fff8e6; border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+.acct-callout p { margin: 4px 0 0; }
+.acct-chip.is-on { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
+.acct-presets { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 8px; align-self: flex-end; }
+.acct-presets button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+.acct-presets button.is-on { background: var(--accent); color: #fff; font-weight: 600; }
 /* Accounting workflows (WorkflowViews.tsx): inputs inside table cells, and a row's Roll back action. */
 .acct-input-sm { width: 120px; min-width: 0; }
 .acct-input-md { width: 180px; min-width: 0; }

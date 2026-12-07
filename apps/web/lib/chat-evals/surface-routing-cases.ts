@@ -230,6 +230,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The facility's stories: what to resolve, the par break against the agent and its likely cause, and how the receivable rolls.
+    name: 'accounting facility stories',
+    question: 'In Accounting, what needs resolving on the Bluewater Marine loan facility, why does our par differ from the agent, and how did its interest receivable roll this month?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
     name: 'accounting trial balance and roll-forward',
     question: 'In Accounting, does the trial balance for Halyard Senior Credit Fund II balance this month, and how did its investments roll from opening to closing fair value?',

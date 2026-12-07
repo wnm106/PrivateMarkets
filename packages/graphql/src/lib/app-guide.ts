@@ -1399,12 +1399,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
-        title: 'Read a facility\'s economics and key activity',
+        title: 'Read a facility\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab.',
-          'Facility economics shows the global facility (the Amount on the contract in force) and our share, our par and commitment, GAV, the rate in force, the Next roll and the P&L, then each holder with its book, par, share and rate. Choose a holder to open its position.',
-          'Key activity lists each draw, paydown, contract roll and rate set, PIK and interest payment in the period, added up across the holders, newest first. Transactions lists every entry.',
-          'P&L and accrual shows the facility\'s P&L by cause with its interest accrued, received and receivable.',
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
+          'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
+          'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
+          'Accruals shows each contract on a timeline and as a card (choose one for its terms), what is accruing and the coupon worked out, the interest receivable roll-forward with the Next coupon, each holder, and every day\'s accrual.',
+          'Positions rolls par, amortized cost, unrealized, fair value, the receivables, GAV and P&L from opening to closing, ties each to what is on file, and shows how par got here.',
+          'Activity lists every event in the period; choose a type (Cash, Accruals, PIK, Terms, Marks, Lots) to see only those. P&L shows the P&L by cause, each day and each month, and carry against the mark.',
+          'Ledger has Journal, Trial balance, Tax lots and Policies. Entries are computed until their day is locked: choose Review and lock in a holder\'s book to open its Today tab and lock them. On Policies, choose Confirm for this facility to set each default policy for this facility explicitly; every holder\'s book is queued to run.',
         ],
       },
       {
@@ -1545,7 +1549,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Read the books for one position or one facility',
         steps: [
           'Choose the position under its book in the tree. Daily P&L, Trial balance and Journal are the book\'s tabs kept to the position\'s own lines: its P&L each day by cause, only the accounts it posts to with the balance brought forward, and every entry with a line on it. Choose an account on Trial balance for the position\'s lines in it.',
-          'Choose the facility under Facilities in the tree. Roll-forward, Transactions, Daily P&L, Trial balance, Journal and Tax lots are the book\'s tabs across every holder of the facility, added up over their books. Choose a holder on Roll-forward or Transactions, or a lot on Tax lots, to open it in its own book.',
+          'Choose the facility under Facilities in the tree. Positions, Activity, P&L and Ledger (Journal, Trial balance and Tax lots) are the book\'s figures across every holder of the facility, added up over their books. Choose a holder on Overview, or a lot on Tax lots, to open it in its own book.',
           'With more than five holders, each day\'s accrual in a book is one line per account added up across the holders, so a single holder\'s share of it is on its own position.',
         ],
       },
@@ -1554,16 +1558,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose the facility under Facilities in the tree.',
           'Accruals shows the facility\'s total accrual and receivable, by holder and by contract.',
-          'On Accrual terms, choose Add a contract, or Change on a contract, fill in the Label, Kind, dates, Currency, Rate type, Base rate and Fixing (%), Spread (bps), Floor (%), PIK rate (%), PIK election, Unfunded rate (%), Exit fee (%), Day count, Resets, Frequency, Roll day, Interest day, Pays on, Principal every, Principal day, Rate set, Lookback (days) and Lookback counts, and choose Add the contract or Save the change. Every holder\'s book is queued to run.',
+          'On Accruals, under Terms in play and interest contracts, choose Add a contract, or choose a contract and Change terms, fill in the Label, Kind, dates, Currency, Rate type, Base rate and Fixing (%), Spread (bps), Floor (%), PIK rate (%), PIK election, Unfunded rate (%), Exit fee (%), Day count, Resets, Frequency, Roll day, Interest day, Pays on, Principal every, Principal day, Rate set, Lookback (days) and Lookback counts, and choose Add the contract or Save the change. Every holder\'s book is queued to run.',
           'For a loan that resets monthly and pays quarterly, set Resets to Monthly and Frequency to Quarterly: each month is an interest period at its own rate, and the three are paid together. Interest day 15 pays on the 15th after the quarter ends; Principal every Monthly with Principal day 25 makes scheduled principal due on the 25th of each month, apart from interest.',
           'For a PIK toggle, add one contract per interest period at the rate the agreement sets for the election made: Fixed rate (%) 13 with PIK election Cash for a cash-pay period, Fixed rate (%) 16 with PIK election Full PIK for a PIK-pay period. Leave Ends blank on the current one.',
           'For a fee on what the borrower has not drawn, add a contract with Kind Unfunded (or Delayed draw), the Effective date, Unfunded rate (%) a year (0.5 for 50 basis points) and its Day count. It accrues no interest itself.',
           'For an exit (back-end) fee, enter the Exit fee (%) on the contract (2 for 2 percent of the principal repaid). On GAAP each lot accretes to face plus the fee over its life, and a repayment takes the fee into its proceeds. With no Exit fee (%) on file, the fee is income when it is received.',
           'For a multicurrency facility, give each contract its Currency (an ISO code such as EUR). Contracts in different currencies run side by side, and each lot accrues on the contracts in its own currency.',
           'For default interest, a covenant step-up or a pricing grid step, add a contract with Kind Rate adjustment, its Effective date and Ends, Rate added (bps), Adjustment for, Adjustment on (All principal, or Overdue amounts for default interest on interest past its pay date) and Adjustment paid (With the period or On demand); PIK election Full PIK pays it in kind. It adds to the rate for its days without starting a new interest period, so the fixing and pay dates stay.',
-          'To set how scheduled principal is worked out, choose Change on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
+          'To set how scheduled principal is worked out, choose Change terms on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
           'To amortize this facility\'s discount and premium differently from the book, under Adjustments, principal and discount choose the Basis, Discount and premium and When cash flows change (Prospective, or Retrospective to catch up to the re-solved yield), and choose Set for this facility. Every holder\'s book is queued to run.',
-          'Assets and liabilities shows each holder\'s par, interest receivable and fair value against what is on file, and the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
+          'Positions shows the facility\'s par, interest receivable and fair value against what is on file, and under Liabilities and items to clear the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
         ],
       },
       {
@@ -1572,7 +1576,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'On the security, enter First-Out Share (60 for 60 percent) and First-Out Spread in basis points, or First-Out Fixed Rate for a fixed-rate loan, under Agreement Among Lenders. Enter Waterfall Trigger Date when a payment or bankruptcy default takes effect.',
           'On each position that holds a piece, set Unitranche Piece to First out or Last out. A deal tranche takes the same Unitranche Piece for its projected flows.',
           'Choose Run the books. The first-out accrues at its own spread or fixed rate with no PIK; the last-out accrues the rest of the borrower\'s interest on its share and all the PIK.',
-          'Choose the facility under Facilities in the tree. Accrual terms shows Split under the agreement among lenders and, under What each holder accrues on, the Piece each holder holds.',
+          'Choose the facility under Facilities in the tree. Accruals shows Split under the agreement among lenders beside the chosen contract, and By holder the Piece each holder holds.',
         ],
       },
       {
@@ -1582,7 +1586,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'With any of Dated Date, First Coupon Date or Penultimate Coupon Date on file, every holder accrues on the coupon periods, worked back from maturity, instead of calendar period ends. An odd period on Actual/Actual ICMA is measured against the regular periods it would have had.',
           'On a purchase or sale cash flow, enter Settle Date when it is not the trade\'s date (else the security\'s Settlement Cycle Days after it), Face Amount when it is not the amount paid, and Accrued Interest as the trade confirm states it. Accrued interest paid or received as its own cash flow takes the type Accrued interest bought or Accrued interest sold.',
           'Choose Run the books. A purchase between coupons adds the interest bought to interest receivable and the holder accrues from the settle date, so the coupon clears both; a sale takes the interest sold off it. With no accrued interest on file, the engine works it out from the coupon schedule and flags it; a stated amount that differs is flagged too.',
-          'Choose the facility under Facilities in the tree. Accrual terms shows Coupon schedule: the dates on file, the Settlement cycle, the Coupon period the end day is in and the Coming coupons. Activity on the position shows Accrued interest bought or sold with the trade.',
+          'Choose the facility under Facilities in the tree. Accruals shows Coupon schedule beside the chosen contract: the dates on file, the Settlement cycle, the Coupon period the end day is in and the Coming coupons. Activity on the position shows Accrued interest bought or sold with the trade.',
         ],
       },
       {

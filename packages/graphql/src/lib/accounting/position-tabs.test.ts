@@ -193,8 +193,8 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'terms', 'balances', 'rollforward', 'transactions', 'pnl', 'trialBalance', 'journal', 'lots']);
-    expect([tabs.pnl.data, tabs.trialBalance.data, tabs.journal.data, tabs.lots.data]).toEqual([null, null, null, null]);
+    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
+    expect([tabs.pnl.data, tabs.ledger.data]).toEqual([null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });
 
@@ -205,19 +205,21 @@ describe('the facility view', () => {
       setup: { accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP }, rollforward: roll, activity, onFile: {},
     });
     const [one, two] = [holder('B1'), holder('B2')];
-    expect(withLedger.pnl.data!.total).toBe(money(one.pnl.data!.total + two.pnl.data!.total));
-    expect(withLedger.trialBalance.data!.balances).toBe(true);
-    expect(withLedger.trialBalance.data!.totals.debit).toBe(money(one.trialBalance.data!.totals.debit + two.trialBalance.data!.totals.debit));
-    expect(withLedger.journal.data!.entryCount).toBe(one.journal.data!.entryCount + two.journal.data!.entryCount);
-    expect(withLedger.rollforward.data!.positions).toHaveLength(2);
+    expect(withLedger.pnl.data!.dailyTotals.reported).toBe(money(one.pnl.data!.total + two.pnl.data!.total));
+    expect(withLedger.ledger.data!.trialBalance.balances).toBe(true);
+    expect(withLedger.ledger.data!.trialBalance.totals.debit).toBe(money(one.trialBalance.data!.totals.debit + two.trialBalance.data!.totals.debit));
+    expect(withLedger.ledger.data!.journal.entryCount).toBe(one.journal.data!.entryCount + two.journal.data!.entryCount);
+    expect(withLedger.positions.data!.fairValueRoll!.positions).toHaveLength(2);
   });
 
   it('the total accrual is the sum of its holders, and splits by share and by contract', () => {
     const data = tabs.accruals.data!;
     expect(data.byHolder.map((row) => row.sharePct)).toEqual([25, 75]);
-    expect(data.accrued).toBe(money(data.byHolder.reduce((sum, row) => sum + row.accrued, 0)));
-    expect(money(data.byContract.reduce((sum, row) => sum + row.accrued, 0))).toBe(data.accrued);
-    expect(data.receivable).toBe(money(data.byHolder.reduce((sum, row) => sum + row.receivable, 0)));
+    expect(data.receivableRoll.interestAccrued).toBe(money(data.byHolder.reduce((sum, row) => sum + row.accrued, 0)));
+    expect(money(data.byContract.reduce((sum, row) => sum + row.accrued, 0))).toBe(data.receivableRoll.interestAccrued);
+    expect(data.receivableRoll.closing).toBe(money(data.byHolder.reduce((sum, row) => sum + row.receivable, 0)));
+    const roll = data.receivableRoll;
+    expect(money(roll.opening + roll.interestAccrued + roll.pikAccrued - roll.cashReceived - roll.pikCapitalized + roll.other)).toBe(roll.closing);
   });
 
   it('the overview: our share of the global facility, its rolls and activity across holders', () => {
@@ -238,27 +240,27 @@ describe('the facility view', () => {
       },
       eventTypes: [],
     }).overview.data!;
-    expect(rolled.economics).toMatchObject({ par: 2_000_000, unfunded: 500_000, commitment: 2_500_000, globalAmount: 8_000_000, ourSharePct: 25, holders: 2, books: 2 });
-    expect(rolled.contract).toMatchObject({ name: 'Q1 2026', rate: 'TERM_SOFR_3M (4.3%) + 575 bps' });
+    expect(rolled.global).toMatchObject({ par: 2_000_000, unfunded: 500_000, commitment: 2_500_000, globalAmount: 8_000_000, ourSharePct: 25, holders: 2, books: 2 });
+    expect(rolled.contractInForce).toMatchObject({ name: 'Q1 2026', rate: 'TERM_SOFR_3M (4.3%) + 575 bps' });
     expect(rolled.nextRoll).toMatchObject({ date: '2026-05-14', what: 'Q1 2026 ends' });
     expect(rolled.keyActivity[0]).toMatchObject({ date: '2026-02-15', type: 'Contract roll', what: 'Q4 2025 to Q1 2026', globalChange: -2_000_000 });
     expect(rolled.allInRatePct).toBe(12);
     expect(rolled.keyActivity.find((row) => row.type === 'PAYDOWN')).toMatchObject({ date: '2026-02-10', face: 2_000_000, cash: 2_000_000, holders: 1 });
-    expect(rolled.holders.map((row) => row.sharePct)).toEqual([75, 25]);
-    expect(rolled.pnl.total).toBe(money(rolled.holders.reduce((sum, row) => sum + row.pnl, 0)));
+    expect(rolled.holders.map((row) => row.sharePct)).toEqual([25, 75]);
+    expect(rolled.measures.gav).toBe(money(rolled.holders.reduce((sum, row) => sum + row.gav, 0)));
   });
 
   it('assets and liabilities: totals tie to the holders, and open items list unfunded commitments', () => {
-    const data = tabs.balances.data!;
-    expect(data.totals.par).toBe(2_000_000);
-    expect(data.totals.fairValue).toBe(money(data.holders.reduce((sum, holder) => sum + holder.assets.fairValue, 0)));
+    const data = tabs.positions.data!;
+    expect(data.measures.par).toBe(2_000_000);
+    expect(data.measures.fairValue).toBe(money(data.holders.reduce((sum, holder) => sum + holder.assets.fairValue, 0)));
     expect(data.openItems.filter((item) => item.kind === 'Unfunded commitment')).toHaveLength(2);
-    expect(tabs.terms.data!.contracts[0]).toMatchObject({ id: 'C1', CONTRACT_FIXED_RATE: '12' });
+    expect(tabs.accruals.data!.terms.contracts[0]).toMatchObject({ id: 'C1', CONTRACT_FIXED_RATE: '12' });
   });
 
   it('accrual terms leave out a contract a rollback cancelled', () => {
     const cancelled = { id: 'C9', name: 'Rolled back', attributes: { CONTRACT_RATE_TYPE: 'FIXED', CONTRACT_FIXED_RATE: '14', CONTRACT_STATUS: 'CANCELLED' } };
-    const listed = facilityTabs({ ...view, contracts: [...view.contracts, cancelled] }).terms.data!.contracts;
+    const listed = facilityTabs({ ...view, contracts: [...view.contracts, cancelled] }).accruals.data!.terms.contracts;
     expect(listed.map((row) => row.id)).toEqual(['C1']);
   });
 });

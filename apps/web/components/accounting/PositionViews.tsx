@@ -6,9 +6,9 @@ import { attrBind } from '@/components/detail/InspectValue';
 import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingTabs, type FacilityTabs, type LotTabs, type PositionTabs } from '@/lib/accounting';
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
-import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, FACILITY_TAB_INFO, NOT_ON_ADJUSTMENT_FIELDS, POSITION_TAB_INFO, type FacilityTabKey, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
-import { FacilityOverviewTab, PositionOverviewTab } from './OverviewViews';
-import { JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
+import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_TAB_INFO, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
+import { PositionOverviewTab } from './OverviewViews';
+import { JournalTab, PnlTab, TrialBalanceTab } from './LedgerViews';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { MOVE_LABELS, type BalanceKey, type MoveColumn } from '@tapestrai/graphql/src/lib/accounting/rollforward';
 
@@ -62,7 +62,7 @@ export function flowRows(flow: FlowSource | null | undefined, face = false): Der
 export const fromFlow = (formula: string, flow?: FlowSource | null) => (flow ? `${formula} It came from the cash flow ${flow.label || flow.id} of ${flow.date}.` : formula);
 
 /** A value on file for a position: right-click opens its sources. */
-function OnFile({ positionId, positionName, code, name, value }: { positionId: string; positionName: string; code: string; name: string; value: number | null }) {
+export function OnFile({ positionId, positionName, code, name, value }: { positionId: string; positionName: string; code: string; name: string; value: number | null }) {
   if (value == null) return <span className="acct-muted">Not on file</span>;
   return <Bound bind={attrBind(positionId, 'POSITION', code, name, positionName)} value={String(value)}>{formatMoney(value)}</Bound>;
 }
@@ -699,87 +699,7 @@ function LotReliefTab({ tabs }: { tabs: LotTabs }) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// One facility across the books that hold it.
-
-export function FacilityPanel({ view, tabs, tab, onTab, onOpen, onLot, onChanged, account, onAccount }: { view: AccountingFacilityView; tabs: FacilityTabs; tab: FacilityTabKey; onTab: (key: FacilityTabKey) => void; onOpen: (bookId: string, positionId: string) => void; onLot: (bookId: string, positionId: string, lotId: string) => void; onChanged: () => Promise<void>; account: string | null; onAccount: (code: string | null) => void }) {
-  // The ledger views name a position only; each holder's position sits in one book.
-  const bookOf = (positionId: string) => view.holders.find((holder) => holder.positionId === positionId)?.bookId;
-  const openHolder = (positionId: string) => { const bookId = bookOf(positionId); if (bookId) onOpen(bookId, positionId); };
-  const openLot = (positionId: string, lotId: string) => { const bookId = bookOf(positionId); if (bookId) onLot(bookId, positionId, lotId); };
-  return (
-    <>
-      <Tabs keys={Object.keys(FACILITY_TAB_INFO) as FacilityTabKey[]} labels={FACILITY_TAB_INFO} tab={tab} onTab={onTab} />
-      <div hidden={tab !== 'overview'}><FacilityOverviewTab tabs={tabs} onOpen={onOpen} onTab={onTab} /></div>
-      <div hidden={tab !== 'accruals'}><AccrualsTab view={view} tabs={tabs} onOpen={onOpen} /></div>
-      <div hidden={tab !== 'terms'}><ContractsTab view={view} tabs={tabs} onChanged={onChanged} /></div>
-      <div hidden={tab !== 'balances'}><BalancesTab view={view} tabs={tabs} onOpen={onOpen} /></div>
-      <div hidden={tab !== 'rollforward'}><RollforwardTab tabs={tabs} onOpen={openHolder} /></div>
-      <div hidden={tab !== 'transactions'}><TransactionsTab tabs={tabs} onOpen={openHolder} /></div>
-      <div hidden={tab !== 'pnl'}><PnlTab tabs={tabs} /></div>
-      <div hidden={tab !== 'trialBalance'}><TrialBalanceTab tabs={tabs} account={account} onAccount={onAccount} /></div>
-      <div hidden={tab !== 'journal'}><JournalTab tabs={tabs} /></div>
-      <div hidden={tab !== 'lots'}><TaxLotsTab tabs={tabs} onLot={openLot} /></div>
-    </>
-  );
-}
-
-function AccrualsTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tabs: FacilityTabs; onOpen: (bookId: string, positionId: string) => void }) {
-  const data = tabs.accruals.data!;
-  return (
-    <div className="acct-tab">
-      <Section title={`Total accrual, ${data.period.from} to ${data.period.to}`}>
-        <dl className="sup-facts">
-          <dt>Par held</dt><dd><Fig name="Par held" value={data.par} formula="Every holder's par at the end day added up." /></dd>
-          <dt>Interest accrued</dt><dd><strong><Fig name="Interest accrued" value={data.accrued} formula="Every holder's accrued interest for the period added up." /></strong></dd>
-          <dt>PIK accrued</dt><dd><Fig name="PIK accrued" value={data.pikAccrued} formula="Every holder's PIK accrued for the period added up." /></dd>
-          <dt>Interest received</dt><dd><Fig name="Interest received" value={data.received} formula="Every holder's interest received in the period added up." /></dd>
-          <dt>Interest receivable</dt><dd><strong><Fig name="Interest receivable" value={data.receivable} formula="Every holder's interest receivable at the end day added up." /></strong></dd>
-        </dl>
-      </Section>
-      <Section title="By holder">
-        <div className="acct-tablewrap">
-          <table className="acct-table">
-            <thead><tr><th>Book</th><th>Position</th><th className="num">Par</th><th className="num">Share</th><th>Rate</th><th className="num">Accrued</th><th className="num">PIK</th><th className="num">Received</th><th className="num">Receivable</th></tr></thead>
-            <tbody>
-              {data.byHolder.map((row) => (
-                <tr key={`${row.bookId}:${row.positionId}`} className="acct-link" onClick={() => onOpen(row.bookId, row.positionId)}>
-                  <td>{row.book}</td>
-                  <td><button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); onOpen(row.bookId, row.positionId); }}>{row.position}</button></td>
-                  <td className="num"><Fig name={`Par, ${row.book}`} value={row.par} formula="The holder's face at the end day." /></td>
-                  <td className="num"><Pct name={`Share, ${row.book}`} value={row.sharePct} formula="The holder's par over the par all holders hold." /></td>
-                  <td><Text name="Rate" value={row.rate} formula="The holder's terms in force at the end day." /></td>
-                  <td className="num"><Fig name={`Accrued, ${row.book}`} value={row.accrued} formula="The holder's interest accrued in the period." /></td>
-                  <td className="num"><Fig name={`PIK, ${row.book}`} value={row.pikAccrued} formula="The holder's PIK accrued in the period." /></td>
-                  <td className="num"><Fig name={`Received, ${row.book}`} value={row.received} formula="The holder's interest received in the period." /></td>
-                  <td className="num"><Fig name={`Receivable, ${row.book}`} value={row.receivable} formula="The holder's interest receivable at the end day." /></td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot><tr><th colSpan={2}>Total</th><th className="num">{formatMoney(data.par)}</th><th></th><th></th><th className="num">{formatMoney(data.accrued)}</th><th className="num">{formatMoney(data.pikAccrued)}</th><th className="num">{formatMoney(data.received)}</th><th className="num">{formatMoney(data.receivable)}</th></tr></tfoot>
-          </table>
-        </div>
-      </Section>
-      <Section title="By contract">
-        <table className="acct-table">
-          <thead><tr><th>Terms</th><th>From</th><th>Through</th><th>Rate</th><th>Source</th><th className="num">Accrued</th><th className="num">PIK</th></tr></thead>
-          <tbody>
-            {data.byContract.length === 0 && <tr><td colSpan={7} className="resp-note">Nothing accrued in this period.</td></tr>}
-            {data.byContract.map((row, index) => (
-              <tr key={index}>
-                <td>{row.contract}</td><td>{row.from}</td><td>{row.to}</td>
-                <td><Text name="Rate" value={row.rate} formula="The rate these terms set." /></td>
-                <td>{row.source || '—'}</td>
-                <td className="num"><Fig name={`Accrued, ${row.contract}`} value={row.accrued} formula="Every holder's accrual on these terms, for the days inside the period." /></td>
-                <td className="num"><Fig name={`PIK, ${row.contract}`} value={row.pik} formula="Every holder's PIK on these terms, for the days inside the period." /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {view.holders.length > 0 && <p className="resp-note">{view.holders.length} {view.holders.length === 1 ? 'holder' : 'holders'} on the {view.basis} basis.</p>}
-      </Section>
-    </div>
-  );
-}
+// A facility's interest contracts, principal method and discount policy: drawn on its Accruals tab (FacilityViews.tsx).
 
 const FREQUENCY_OPTIONS: Array<[string, string]> = [['MONTHLY', 'Monthly'], ['QUARTERLY', 'Quarterly'], ['SEMI_ANNUAL', 'Semi-annual'], ['ANNUAL', 'Annual'], ['AT_MATURITY', 'At maturity']];
 export const LIST_OPTIONS: Record<string, Array<[string, string]>> = {
@@ -807,100 +727,32 @@ export const LIST_OPTIONS: Record<string, Array<[string, string]>> = {
   CONTRACT_PIK_ELECTION: [['CASH', 'Cash: all paid in cash'], ['FULL', 'Full PIK: all paid in kind'], ['PARTIAL', 'Partial: the PIK rate in kind, the rest in cash'], ['MANDATORY', 'Mandatory: the PIK rate in kind on top of cash']],
 };
 
-type ContractRow = NonNullable<FacilityTabs['terms']['data']>['contracts'][number];
+type FacilityTerms = NonNullable<FacilityTabs['accruals']['data']>['terms'];
+type ContractRow = FacilityTerms['contracts'][number];
 
-function ContractsTab({ view, tabs, onChanged }: { view: AccountingFacilityView; tabs: FacilityTabs; onChanged: () => Promise<void> }) {
-  const data = tabs.terms.data!;
-  const [editing, setEditing] = useState<ContractRow | 'new' | null>(null);
-  const [message, setMessage] = useState('');
-  const bind = (contract: ContractRow, code: string, label: string) => attrBind(contract.id, 'INTEREST_CONTRACT', code, label, contract.name);
+/** A unitranche's split under the agreement among lenders, from the security's terms. */
+export function UnitrancheSplit({ view, split }: { view: AccountingFacilityView; split: NonNullable<FacilityTerms['split']> }) {
+  const data = { split };
   return (
-    <div className="acct-tab">
-      <Section title="Interest contracts" aside={view.canManage && !editing ? <button type="button" className="btn btn-sm" onClick={() => { setMessage(''); setEditing('new'); }}>Add a contract</button> : undefined}>
-        <div className="acct-tablewrap">
-          <table className="acct-table">
-            <thead><tr><th>Contract</th>{CONTRACT_FIELDS.filter((field) => field.code !== 'CONTRACT_LABEL').map((field) => <th key={field.code} className={field.kind === 'number' ? 'num' : undefined}>{field.label}</th>)}{view.canManage && <th></th>}</tr></thead>
-            <tbody>
-              {data.contracts.length === 0 && <tr><td colSpan={CONTRACT_FIELDS.length + 1} className="resp-note">No interest contracts on this facility.</td></tr>}
-              {data.contracts.map((contract) => (
-                <tr key={contract.id}>
-                  <td>{contract.name}</td>
-                  {CONTRACT_FIELDS.filter((field) => field.code !== 'CONTRACT_LABEL').map((field) => {
-                    const value = (contract as Record<string, unknown>)[field.code];
-                    const raw = value == null || value === '' ? '—' : String(value);
-                    // A list value shows its short label, such as Full PIK for FULL.
-                    const text = field.kind === 'list' ? (LIST_OPTIONS[field.code] || []).find(([code]) => code === raw)?.[1].split(':')[0] || raw : raw;
-                    return <td key={field.code} className={field.kind === 'number' ? 'num' : undefined}><Bound bind={bind(contract, field.code, field.label)} value={raw}>{text}</Bound></td>;
-                  })}
-                  {view.canManage && <td><button type="button" className="btn btn-sm" onClick={() => { setMessage(''); setEditing(contract); }}>Change</button></td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {editing && (
-          <ContractForm
-            view={view}
-            contract={editing === 'new' ? null : editing}
-            onCancel={() => setEditing(null)}
-            onSaved={async (text) => {
-              setEditing(null);
-              setMessage(text);
-              await onChanged();
-            }}
-          />
+    <table className="acct-table acct-narrow">
+      <tbody>
+        <tr><td>First-out share</td><td className="num"><Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_SHARE', 'First-Out Share', view.security.name)} value={String(data.split.firstOutSharePct)}>{`${data.split.firstOutSharePct}%`}</Bound></td></tr>
+        <tr><td>Last-out share</td><td className="num"><Pct name="Last-out share" value={data.split.lastOutSharePct} formula="100% less the first-out share." /></td></tr>
+        {data.split.firstOutFixedRatePct != null ? (
+          <tr><td>First-out fixed rate</td><td className="num"><Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_FIXED_RATE', 'First-Out Fixed Rate', view.security.name)} value={String(data.split.firstOutFixedRatePct)}>{`${data.split.firstOutFixedRatePct}%`}</Bound></td></tr>
+        ) : (
+          <tr><td>First-out spread</td><td className="num">{data.split.firstOutSpreadBps == null ? '—' : <Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_SPREAD_BPS', 'First-Out Spread', view.security.name)} value={String(data.split.firstOutSpreadBps)}>{`${data.split.firstOutSpreadBps} bps`}</Bound>}</td></tr>
         )}
-        {message && <p className="resp-note" role="status">{message}</p>}
-      </Section>
-      {(data.coupons || data.split) && (
-        // The security's own terms: a bond's coupon schedule, a unitranche's split. One section, so the panel keeps four.
-        <Section title={[data.coupons ? 'Coupon schedule' : '', data.split ? (data.coupons ? 'split under the agreement among lenders' : 'Split under the agreement among lenders') : ''].filter(Boolean).join(' and ')}>
-          {data.coupons && <CouponSchedule view={view} coupons={data.coupons} />}
-          {data.split && (
-            <table className="acct-table acct-narrow">
-              <tbody>
-                <tr><td>First-out share</td><td className="num"><Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_SHARE', 'First-Out Share', view.security.name)} value={String(data.split.firstOutSharePct)}>{`${data.split.firstOutSharePct}%`}</Bound></td></tr>
-                <tr><td>Last-out share</td><td className="num"><Pct name="Last-out share" value={data.split.lastOutSharePct} formula="100% less the first-out share." /></td></tr>
-                {data.split.firstOutFixedRatePct != null ? (
-                  <tr><td>First-out fixed rate</td><td className="num"><Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_FIXED_RATE', 'First-Out Fixed Rate', view.security.name)} value={String(data.split.firstOutFixedRatePct)}>{`${data.split.firstOutFixedRatePct}%`}</Bound></td></tr>
-                ) : (
-                  <tr><td>First-out spread</td><td className="num">{data.split.firstOutSpreadBps == null ? '—' : <Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_FIRST_OUT_SPREAD_BPS', 'First-Out Spread', view.security.name)} value={String(data.split.firstOutSpreadBps)}>{`${data.split.firstOutSpreadBps} bps`}</Bound>}</td></tr>
-                )}
-                <tr><td>Principal</td><td>{data.split.triggerDate ? <Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_TRIGGER_DATE', 'Waterfall Trigger Date', view.security.name)} value={data.split.triggerDate}>{data.split.principal}</Bound> : <Text name="Principal" value={data.split.principal} formula="No trigger date on file: principal is shared by the pieces' shares." />}</td></tr>
-              </tbody>
-            </table>
-          )}
-        </Section>
-      )}
-      <PrincipalAndDiscount view={view} tabs={tabs} onChanged={onChanged} />
-      <Section title="What each holder accrues on">
-        <table className="acct-table">
-          <thead><tr><th>Book</th><th>Position</th><th>Piece</th><th>Rate</th><th>From</th><th>Coupon on file</th><th>Accruing</th></tr></thead>
-          <tbody>
-            {data.holdersAccrueOn.map((row, index) => {
-              const holder = view.holders[index];
-              return (
-                <tr key={index}>
-                  <td>{row.book}</td><td>{row.position}</td>
-                  <td>{row.piece ? <Bound bind={attrBind(holder?.positionId, 'POSITION', 'POSITION_AAL_PIECE', 'Unitranche Piece', row.position)} value={row.piece}>{row.piece}</Bound> : '—'}</td>
-                  <td><Text name="Rate" value={row.rate} formula="The holder's terms in force at the end day." /></td>
-                  <td>{row.source || '—'}</td>
-                  <td>{row.coupon ? <Bound bind={attrBind(holder?.positionId, 'POSITION', 'POSITION_COUPON', 'Position Coupon', row.position)} value={String(row.coupon)}>{String(row.coupon)}</Bound> : '—'}</td>
-                  <td>{row.accruing ? 'Yes' : <span className="acct-neg">No: {row.note}</span>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Section>
-    </div>
+        <tr><td>Principal</td><td>{data.split.triggerDate ? <Bound bind={attrBind(view.security.id, 'SECURITY', 'AAL_TRIGGER_DATE', 'Waterfall Trigger Date', view.security.name)} value={data.split.triggerDate}>{data.split.principal}</Bound> : <Text name="Principal" value={data.split.principal} formula="No trigger date on file: principal is shared by the pieces' shares." />}</td></tr>
+      </tbody>
+    </table>
   );
 }
 
-type CouponRows = NonNullable<NonNullable<FacilityTabs['terms']['data']>['coupons']>;
+type CouponRows = NonNullable<FacilityTerms['coupons']>;
 
 /** A bond's coupon schedule from the security's dates: each date as on file, and the coupons it gives. */
-function CouponSchedule({ view, coupons }: { view: AccountingFacilityView; coupons: CouponRows }) {
+export function CouponSchedule({ view, coupons }: { view: AccountingFacilityView; coupons: CouponRows }) {
   const bind = (code: string, label: string) => attrBind(view.security.id, 'SECURITY', code, label, view.security.name);
   const dated = (code: string, label: string, value: string | null, blank: string) => (value
     ? <Bound bind={bind(code, label)} value={value}>{value}</Bound>
@@ -941,8 +793,8 @@ const POLICY_CHOICES: Record<string, Array<[string, string]>> = {
 };
 
 /** Rate adjustments on file, the facility's principal method, and its discount amortization on each basis, which can be set for the facility. */
-function PrincipalAndDiscount({ view, tabs, onChanged }: { view: AccountingFacilityView; tabs: FacilityTabs; onChanged: () => Promise<void> }) {
-  const data = tabs.terms.data!;
+export function PrincipalAndDiscount({ view, terms, onChanged }: { view: AccountingFacilityView; terms: FacilityTerms; onChanged: () => Promise<void> }) {
+  const data = terms;
   const [basis, setBasis] = useState(data.discount[0]?.basis || view.basis);
   const row = data.discount.find((item) => item.basis === basis) || null;
   const [method, setMethod] = useState('');
@@ -1037,7 +889,7 @@ function PrincipalAndDiscount({ view, tabs, onChanged }: { view: AccountingFacil
   );
 }
 
-function ContractForm({ view, contract, onCancel, onSaved }: { view: AccountingFacilityView; contract: ContractRow | null; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
+export function ContractForm({ view, contract, onCancel, onSaved }: { view: AccountingFacilityView; contract: ContractRow | null; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
   const initial = Object.fromEntries(CONTRACT_FIELDS.map((field) => [field.code, contract ? String((contract as Record<string, unknown>)[field.code] ?? '') : field.code === 'CONTRACT_DAY_COUNT' ? 'ACT_360' : field.code === 'CONTRACT_RATE_TYPE' ? 'FLOATING' : field.code === 'CONTRACT_EFFECTIVE_DATE' ? view.from : '']));
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [name, setName] = useState(contract?.name || '');
@@ -1102,77 +954,3 @@ function ContractForm({ view, contract, onCancel, onSaved }: { view: AccountingF
     </form>
   );
 }
-
-function BalancesTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tabs: FacilityTabs; onOpen: (bookId: string, positionId: string) => void }) {
-  const data = tabs.balances.data!;
-  const names: Record<string, string> = { FUNDED_PAR_AMOUNT: 'Funded Par Amount', ACCRUED_CASH_INTEREST_AMOUNT: 'Accrued Cash Interest Amount', MARKET_VALUE: 'Market Value' };
-  const compared: Array<{ key: 'par' | 'interestReceivable' | 'fairValue'; label: string }> = [
-    { key: 'par', label: 'Par' }, { key: 'interestReceivable', label: 'Interest receivable' }, { key: 'fairValue', label: 'Fair value' },
-  ];
-  return (
-    <div className="acct-tab">
-      <Section title={`Assets by holder at ${data.asOf}`}>
-        <div className="acct-tablewrap">
-          <table className="acct-table">
-            <thead>
-              <tr><th rowSpan={2}>Holder</th>{compared.map((item) => <th key={item.key} colSpan={3} className="acct-group">{item.label}</th>)}<th rowSpan={2} className="num">Amortized cost</th><th rowSpan={2} className="num">PIK receivable</th><th rowSpan={2} className="num">Unrealized</th></tr>
-              <tr>{compared.flatMap((item) => [<th key={`${item.key}o`} className="num">Ours</th>, <th key={`${item.key}f`} className="num">On file</th>, <th key={`${item.key}d`} className="num">Difference</th>])}</tr>
-            </thead>
-            <tbody>
-              {data.holders.map((holder) => (
-                <tr key={`${holder.bookId}:${holder.positionId}`}>
-                  <td><button type="button" className="acct-linkbtn" onClick={() => onOpen(holder.bookId, holder.positionId)}>{holder.book}</button><small className="acct-sub">{holder.position}</small></td>
-                  {compared.flatMap((item) => {
-                    const row = holder.compared[item.key];
-                    return [
-                      <td key={`${item.key}o`} className="num"><Fig name={`${item.label}, ${holder.book}`} value={row.ours} formula={`The holder's ${item.label.toLowerCase()} in our books at ${data.asOf}.`} /></td>,
-                      <td key={`${item.key}f`} className="num"><OnFile positionId={holder.positionId} positionName={holder.position} code={row.attribute} name={names[row.attribute] || row.attribute} value={row.onFile} /></td>,
-                      <td key={`${item.key}d`} className="num">{row.difference == null ? '—' : <Fig strong name={`${item.label} difference, ${holder.book}`} value={row.difference} formula="Ours less on file." />}</td>,
-                    ];
-                  })}
-                  <td className="num"><Fig name={`Amortized cost, ${holder.book}`} value={holder.assets.cost} formula="The holder's investment cost account at the end day." /></td>
-                  <td className="num"><Fig name={`PIK receivable, ${holder.book}`} value={holder.assets.pikReceivable} formula="PIK accrued and not yet capitalized." /></td>
-                  <td className="num"><Fig name={`Unrealized, ${holder.book}`} value={holder.assets.unrealized} formula="Fair value marked less cost, as held at the end day." /></td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th>Total</th>
-                <th className="num">{formatMoney(data.totals.par)}</th><th></th><th></th>
-                <th className="num">{formatMoney(data.totals.interestReceivable)}</th><th></th><th></th>
-                <th className="num">{formatMoney(data.totals.fairValue)}</th><th></th><th></th>
-                <th className="num">{formatMoney(data.totals.cost)}</th><th className="num">{formatMoney(data.totals.pikReceivable)}</th><th className="num">{formatMoney(data.totals.unrealized)}</th>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Section>
-      <Section title={`Open liabilities and items to clear (${data.openItems.length})`}>
-        <dl className="sup-facts">
-          <dt>Unfunded commitment</dt><dd><Fig name="Unfunded commitment" value={data.totalUnfunded} formula="Every holder's unfunded commitment on file added up." /></dd>
-        </dl>
-        {data.openItems.length === 0 ? (
-          <p className="resp-note">Nothing open.</p>
-        ) : (
-          <table className="acct-table">
-            <thead><tr><th>Item</th><th>Book</th><th>Position</th><th className="num">Amount</th><th>What it means</th></tr></thead>
-            <tbody>
-              {data.openItems.map((item, index) => (
-                <tr key={index}>
-                  <td>{item.kind}</td><td>{item.book}</td><td>{item.position}</td>
-                  <td className="num">{item.amount == null ? '—' : item.kind === 'Unfunded commitment'
-                    ? <OnFile positionId={item.positionId} positionName={item.position} code="UNFUNDED_COMMITMENT_AMOUNT" name="Unfunded Commitment Amount" value={item.amount} />
-                    : <Fig name={item.kind} value={item.amount} formula={item.note} />}</td>
-                  <td>{item.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Section>
-      {view.holders.length === 0 && <p className="resp-note">No holder you can see.</p>}
-    </div>
-  );
-}
-

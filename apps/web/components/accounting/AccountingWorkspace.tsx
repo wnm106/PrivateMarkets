@@ -42,7 +42,9 @@ import {
 import type { WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
-import { FacilityPanel, Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
+import { Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
+import { FacilityPanel } from './FacilityViews';
+import { FACILITY_LEDGER_PART_KEYS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import { SetupPanel } from './SetupViews';
 import { BookOverviewTab } from './OverviewViews';
 import { LOT_TAB_KEYS, lotTabs, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
@@ -128,7 +130,11 @@ export function AccountingWorkspace() {
   const [positionId, setPositionId] = useState<string | null>(searchParams.get('position'));
   const [facilityId, setFacilityId] = useState<string | null>(searchParams.get('facility'));
   const [positionTab, setPositionTabState] = useState<PositionTabKey>(askedTab && (POSITION_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as PositionTabKey) : 'overview');
-  const [facilityTab, setFacilityTabState] = useState<FacilityTabKey>(askedTab && (FACILITY_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as FacilityTabKey) : 'overview');
+  // A link to one of the facility's earlier tabs opens the tab that now tells its story.
+  const facilityAsked = askedTab ? FACILITY_TAB_MOVED[askedTab] || askedTab : null;
+  const [facilityTab, setFacilityTabState] = useState<FacilityTabKey>(facilityAsked && (FACILITY_TAB_KEYS as string[]).includes(facilityAsked) ? (facilityAsked as FacilityTabKey) : 'overview');
+  const askedPart = searchParams.get('part') || (askedTab && askedTab in LEDGER_PART_MOVED ? LEDGER_PART_MOVED[askedTab] : null) || (searchParams.get('account') ? 'trialBalance' : null);
+  const [ledgerPart, setLedgerPartState] = useState<FacilityLedgerPart>(askedPart && (FACILITY_LEDGER_PART_KEYS as string[]).includes(askedPart) ? (askedPart as FacilityLedgerPart) : 'journal');
   const [facilities, setFacilities] = useState<AccountingFacilitySummary[] | null>(null);
   const [positionView, setPositionView] = useState<{ view: AccountingPositionView; tabs: PositionTabs } | null>(null);
   const [facilityView, setFacilityView] = useState<{ view: AccountingFacilityView; tabs: FacilityTabs } | null>(null);
@@ -357,7 +363,17 @@ export function AccountingWorkspace() {
   };
   const setFacilityTab = (next: FacilityTabKey) => {
     setFacilityTabState(next);
-    writeUrl({ tab: next === 'overview' ? null : next });
+    writeUrl({ tab: next === 'overview' ? null : next, part: next === 'ledger' && ledgerPart !== 'journal' ? ledgerPart : null });
+  };
+  const setLedgerPart = (next: FacilityLedgerPart) => {
+    setLedgerPartState(next);
+    writeUrl({ part: next === 'journal' ? null : next });
+  };
+  // Review and lock: a holder's book on its Today tab, where its days are locked and its entries post.
+  const lockInBook = (id: string) => {
+    choose(id);
+    setTabState('today');
+    writeUrl({ tab: 'today' });
   };
   const chooseBasis = (next: string) => {
     setBasis(next);
@@ -397,6 +413,14 @@ export function AccountingWorkspace() {
   // The Trial balance tab with an account's ledger open is built here, from the same view, by the same builder.
   const bookTabs = useMemo(() => (view && account ? accountingTabs(view, { account }) : tabs), [view, tabs, account]);
   const positionShown = useMemo(() => (positionView && account ? positionTabs(positionView.view, { account }) : positionView?.tabs || null), [positionView, account]);
+  const facilityOverview = (facilityView?.tabs.overview.data || null) as NonNullable<FacilityTabs['overview']['data']> | null;
+  // Opened on: the first lot's trade date, kept once read so Since opening stays chosen while the period loads.
+  const [facilityOpenedOn, setFacilityOpenedOn] = useState<string | null>(null);
+  useEffect(() => { if (facilityOverview?.lifecycle.openedOn) setFacilityOpenedOn(facilityOverview.lifecycle.openedOn); }, [facilityOverview]);
+  useEffect(() => { setFacilityOpenedOn(null); }, [facilityId]);
+  const facilityHeader = facilityOverview
+    ? [facilityOverview.books.join(', '), facilityOverview.lifecycle.openedOn ? `Opening lot ${facilityOverview.lifecycle.openedOn}` : null, facilityOverview.lifecycle.maturity ? `Matures ${facilityOverview.lifecycle.maturity}` : null, `Basis ${facilityOverview.basis}`].filter(Boolean).join(' · ')
+    : null;
   const facilityShown = useMemo(() => (facilityView && account ? facilityTabs(facilityView.view, { account }) : facilityView?.tabs || null), [facilityView, account]);
   const facilityBases = facilitySummary ? [...new Set(facilitySummary.holders.map((holder) => holder.basis))].sort() : [];
   usePublishViewContext({
@@ -650,7 +674,7 @@ export function AccountingWorkspace() {
             </>
           ) : facilityId ? (
             <>
-              <h2 className="resp-detail-title">{facilitySummary?.name || facilityView?.view.security.name || 'Loading…'}</h2>
+              <h2 className="resp-detail-title">{facilitySummary?.name || facilityView?.view.security.name || 'Loading…'}{facilityHeader ? <small className="acct-sub">{facilityHeader}</small> : null}</h2>
               <div className="acct-controls">
                 {facilityBases.length > 1 && (
                   <label className="sup-field">
@@ -660,14 +684,14 @@ export function AccountingWorkspace() {
                     </select>
                   </label>
                 )}
-                <PeriodControls from={from} to={to} onChange={setPeriod} />
+                <PeriodControls from={from} to={to} onChange={setPeriod} openedOn={facilityOpenedOn} />
               </div>
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
               ) : !facilityView ? (
                 <div className="resp-note">Loading the facility…</div>
               ) : (
-                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onChanged={refresh} account={account} onAccount={chooseAccount} />
+                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} />
               )}
             </>
           ) : !bookId ? (
@@ -767,10 +791,22 @@ export function AccountingWorkspace() {
   );
 }
 
-/** The period's start; it ends at the top bar's As Of. */
-function PeriodControls({ from, to, onChange }: { from: string; to: string; onChange: (from: string) => void }) {
+/** Where a link to a facility's earlier tabs goes now. */
+const FACILITY_TAB_MOVED: Record<string, string> = { terms: 'accruals', balances: 'positions', rollforward: 'positions', transactions: 'activity', trialBalance: 'ledger', journal: 'ledger', lots: 'ledger' };
+const LEDGER_PART_MOVED: Record<string, string> = { trialBalance: 'trialBalance', journal: 'journal', lots: 'lots' };
+
+const quarterStart = (date: string) => `${date.slice(0, 4)}-${String(Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+
+/** The period's start; it ends at the top bar's As Of. Presets for the month, quarter and year to date, and Since opening when it is known. */
+function PeriodControls({ from, to, onChange, openedOn }: { from: string; to: string; onChange: (from: string) => void; openedOn?: string | null }) {
+  const presets: Array<[string, string]> = [['MTD', monthStart(to)], ['QTD', quarterStart(to)], ['YTD', `${to.slice(0, 4)}-01-01`], ...(openedOn && openedOn <= to ? [['Since opening', openedOn] as [string, string]] : [])];
   return (
     <>
+      {openedOn !== undefined && (
+        <div className="acct-presets" role="group" aria-label="Period">
+          {presets.map(([label, start]) => <button key={label} type="button" className={from === start ? 'is-on' : undefined} aria-pressed={from === start} onClick={() => onChange(start)}>{label}</button>)}
+        </div>
+      )}
       <label className="sup-field">
         <span>From</span>
         <input className="text-input" type="date" value={from} max={to} onChange={(event) => event.target.value && onChange(event.target.value)} />

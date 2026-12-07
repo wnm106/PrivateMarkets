@@ -19,6 +19,7 @@ import { lotRow, reliefRow } from './tax-lots';
 import { TRUE_UP_LABELS, type InterestTrueUp } from './true-up';
 import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } from './types';
 import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
+import { facilityStories } from './facility-stories';
 
 export interface SegmentRow {
   bookId: string;
@@ -165,6 +166,8 @@ export interface AccountingFacilityView {
   /** The holders' books' transactions, accruals by month and reliefs, kept to the holders' positions (none before they are read). */
   transactions?: TransactionsData | null;
   eventTypes?: Setup['eventTypes'];
+  /** The security's own maturity, currency and payment frequency at the end day (none before they are read). */
+  securityTerms?: { maturity: string | null; currency: string | null; frequency: string | null };
 }
 
 export const POSITION_TAB_INFO = {
@@ -222,56 +225,52 @@ export type PositionTabKey = keyof typeof POSITION_TAB_INFO;
 export const POSITION_TAB_KEYS = Object.keys(POSITION_TAB_INFO) as PositionTabKey[];
 
 export const FACILITY_TAB_INFO = {
-  overview: FACILITY_OVERVIEW_INFO,
+  overview: {
+    label: 'Overview',
+    purpose:
+      "The facility's whole story on one page: what to resolve first, its life from the first lot to maturity, par, amortized cost and fair value against what is on file, the value from cost to GAV, income and cash for the period, its returns, the terms in force, what it pays to maturity, each holder, and the global facility and key activity.",
+    howToRead:
+      FACILITY_OVERVIEW_INFO.howToRead +
+      " Issues are what keeps a figure from being whole (entries computed but not posted, par that differs from the par on file, no payment schedule, a contract with no end date, a coupon on file that differs from the contract in force), each naming the tab that shows it. The value bridge goes from the lots' cost as bought, through PIK and add-ons, sales and accretion to amortized cost, then the mark to fair value, then the receivables to GAV; its check is the lots against the ledger. Period figures (income, cash, return) are for the days chosen; choose Since opening for the facility's whole life, which also gives the return since opening (an IRR of the cash in and out with GAV at the end day). Yield at cost and current yield are the annual coupon at the rate in force over amortized cost and fair value. Interest to maturity is today's rate on today's par to maturity, on the contract's day count; a floating rate is held where it is.",
+  },
   accruals: {
     label: 'Accruals',
-    purpose: "The facility's total accrual: interest and PIK accrued over the days chosen and receivable at the end day, by holder (each book's position, with its par and share) and by contract.",
+    purpose:
+      "What is accruing, on which terms, and how each figure is worked out: the term issues, the contracts on a timeline and which one the engine uses on the end day, each component (cash coupon, PIK, accretion, fees) daily and for the period, the coupon worked as face x rate x day fraction, the interest receivable from opening to closing, each holder's accrual against its coupon on file, the contracts and their terms (add or change one here), the principal method and discount policy, and each day's accrual.",
     howToRead:
-      "Totals are our holders' share of the facility, the sum of each holder's books. By contract, an accrual stretch that runs past the days chosen counts for its days inside them.",
+      "A contract runs from its effective date to its end date; one with no end date runs to the day before the next contract starts, which is flagged so its end can be set. Rate applied is the rate of the accrual stretches the engine ran. The receivable rolls opening + interest accrued + PIK accrued - cash received - PIK capitalized +/- other = closing; Posted is the receivable in the ledger from posted lines only, so it lags until the days are locked. Implied days is the receivable over one day's accrual at today's rate: whole days when the last payment cleared the receivable. Daily rows come from the journal: each day's interest, PIK and accretion income for the holders, the stretch it fell in, the period to date and the receivable after it. " +
+      'Terms: ' + "Each contract runs from its effective date to its end, or to the next contract's start. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. Frequency is how often interest is paid; Resets how often the rate is set. Principal method outranks the security's schedule: Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet; Prepayments says where a prepayment goes against the installments to come. A saved change applies to every holder from its effective date at their next run. Discount and premium shows the amortization method in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
   },
-  terms: {
-    label: 'Accrual terms',
-    purpose: "The facility's interest contracts, which every holder accrues on: dates, rate type, base rate and fixing, spread, floor, PIK rate, the borrower's PIK election and day count; for a bond, its coupon schedule and settlement cycle. Add a contract for a new interest period, rate set or PIK election, or change one. Rate adjustments, the facility's principal method and prepayment application, and its discount and premium amortization on each basis are shown and set here too.",
+  positions: {
+    label: 'Positions',
+    purpose:
+      "What the holders hold, how it moved and whether it ties: par, amortized cost, fair value, receivables, GAV and liabilities at the end day; every balance from opening to closing by movement with the P&L beside it and a check on each column; each balance against what is on file (the agent or administrator) with the likely cause of a par break; how par got to where it is; and the liabilities and items to clear.",
     howToRead:
-      "Each contract runs from its effective date to its end, or to the next contract's start; the current one runs on to maturity when its end is blank. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. A toggle loan is one contract per interest period, at the rate the agreement sets for the election made. Each contract's start and end is an interest period boundary; within a long contract an interest period is as long as the rate is set for: Resets (the reset frequency), else Frequency, else the facility's, on calendar period ends unless a Roll day is set. Frequency is how often interest is paid: where it is longer than Resets, several periods, each at its own rate, are paid together, on Interest day (a day of the month) after the payment period ends when one is set. Pays on is a contract's own interest payment date, for its last period. Principal every and Principal day say when scheduled amortization is due, apart from interest. Rate set, Lookback (days) and Lookback counts say how a floating rate is observed; each contract accrues on its own Day count. PIK accrued is added to principal at the end of each payment period, by the capitalization on file or by the engine when none is booked. Kind says which piece of the facility a contract prices: a Funded contract sets the interest on the face drawn; an Unfunded or Delayed draw contract sets the Unfunded rate, the fee a year on what is still undrawn, and accrues no interest itself. With no contracts, each holder accrues on the security's terms or its own coupon, shown with where they came from. A saved change applies to every holder from its effective date at their next run. A unitranche split under an agreement among lenders (First-Out Share and the first-out's spread or fixed rate, on the security) gives each holder the interest of the piece it holds (Unitranche piece on the position): the first-out earns its own spread or fixed rate with no PIK, the last-out earns the rest of the borrower's interest on its share, so its spread is the loan's less the first-out's share of the first-out spread, over its own share, and it takes all the PIK. Principal is shared pro rata until the trigger date, then paid to the first-out first. A contract of kind Rate adjustment adds its Spread (bps) from its Effective date to its Ends date (blank runs to maturity) on all principal or on interest overdue, paid with the period or on demand, in cash or (PIK election Full) in kind; it never starts a new interest period, so a covenant breach mid-period keeps the period's fixing and pay date. Principal method (on the latest contract that states one) outranks the security's schedule and the deal: Fixed schedule repays the schedule rows, Percent of original and Percent of outstanding repay Amortization (% a year) of the original principal or the balance over the principal dates, Level payment keeps interest and principal together the same each date, Bullet repays at maturity. Prepayments says where a prepayment goes against the installments to come: Inverse order (the default) takes it off the last, Direct order off the next ones, Pro rata off every one (the schedule is recast). Coupon schedule shows a bond's coupon dates from the security: Dated date (interest accrues from it), First coupon and Penultimate coupon (an odd first or last period; blank is regular), Frequency, Maturity and End-of-month coupons, the coupon period the end day is in and the coming coupons; every holder's interest periods follow them. Settlement cycle settles a trade with no settle date of its own that many business days after the trade date, and a trade between coupons buys or sells the interest accrued to its settle date. Discount and premium shows the amortization method and what happens when expected cash flows change (Prospective, or Retrospective catch-up from the day each lot was bought) in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
+      "Each row of the roll-forward is a movement and each column a balance, so every column rolls on its own: opening plus the movements is closing, and Check is zero when it ties. Amortized cost is cost plus accretion; fair value is amortized cost plus unrealized; GAV is fair value plus interest, PIK and fee receivable. PIK capitalized moves the PIK receivable into par and cost, so it leaves GAV where it was. The P&L column ties to the P&L tab. On file is the value loaded for each holder's position at the end day; Difference is ours less on file. A par break that equals a face move (a PIK capitalized, a paydown) or the growth of a lot's face since it opened is named as the likely cause: the par on file is from before it. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.",
   },
-  balances: {
-    label: 'Assets and liabilities',
-    purpose: 'What the facility holds and owes for each holder and in total: par, amortized cost, receivables, unrealized and fair value against what is on file, and the open liabilities and items to clear.',
+  activity: {
+    label: 'Activity',
+    purpose:
+      "Every event in the period that moved cash, par, the receivable or P&L, cash and non-cash: trades, paydowns, interest and fees received, PIK, marks, contracts taking effect and ending, and the accrual by month, with the cash in and out, interest and PIK accrued, realized and unrealized for the period; then the accrual by month and the lots (open, relieved, turning long-term).",
     howToRead:
-      'Ours is the ledger at the end day; On file is the value loaded for the position (the administrator, agent or our own records). Difference is ours less on file. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.',
-  },
-  rollforward: {
-    label: 'Roll-forward',
-    purpose: "Each holder's fair value of the facility from the opening day to the closing day, the way the book's roll-forward rolls it (opening, purchases and PIK, proceeds, realized gain, amortized, change in unrealized, closing), with par at each end and the period's income, and the facility's total.",
-    howToRead: ACCOUNTING_TAB_INFO.rollforward.howToRead + " Each row is one holder's position in its own book; the total adds them up.",
-  },
-  transactions: {
-    label: 'Transactions',
-    purpose: "Every transaction on the facility in its holders' books in the period: each trade, paydown, payment, PIK capitalization and mark with its face, cash, cost, amortization relieved, receivable and gain; then each holder's daily accrual and amortization added up by month, and each lot relieved.",
-    howToRead: ACCOUNTING_TAB_INFO.transactions.howToRead + " Each row names the holder, its position in its book.",
+      "Cash is in (positive) or out (negative). Accrual rows are each month's daily accruals added up; open a month on Accruals for its days. A contract taking effect changes the rate from that day without a cash event. Type groups the events: Cash, Accruals, PIK, Terms, Marks, Lots. Sales relieve lots by the sale method in force and paydowns by the paydown method (Ledger, Policies). A lot turns long-term after 365 days held.",
   },
   pnl: {
-    label: 'Daily P&L',
-    purpose: "The facility's P&L each day in the period across its holders, by cause, with prior-day adjustments shown apart from the day's own P&L.",
-    howToRead: ACCOUNTING_TAB_INFO.pnl.howToRead + " Each holder's lines on the facility in its own book are added up; each book is in its own currency.",
-  },
-  trialBalance: {
-    label: 'Trial balance',
-    purpose: "The holders' lines on the facility by account, in the chart's order: the balance brought forward the day before the period, the period's debits and credits and the closing balance, added up across the holders' books. Choose an account for its ledger.",
+    label: 'P&L',
+    purpose:
+      "What the facility earned in the period, by cause (interest, PIK, accretion, unrealized, realized, fees, FX) and by day, with prior-day adjustments apart from the day's own P&L, the months in the period, and carry against the mark: how much of the income the change in value used up.",
     howToRead:
-      ACCOUNTING_TAB_INFO.trialBalance.howToRead +
-      " Only the accounts the holders' positions post to are listed. With more than five holders, each day's accrual is one line per account added up across them.",
+      ACCOUNTING_TAB_INFO.pnl.howToRead +
+      " Each holder's lines on the facility in its own book are added up; each book is in its own currency. Return is P&L over opening GAV, annualized on a 365-day year. Carry is interest, PIK and fees; mark is the change in unrealized. Days of carry in the mark is the unrealized loss over one day's accrual at today's rate.",
   },
-  journal: {
-    label: 'Journal',
-    purpose: "Every journal entry in the holders' books in the period with a line on the facility, with those lines.",
-    howToRead: ACCOUNTING_TAB_INFO.journal.howToRead + " A daily accrual entry shows only the holders' lines; with more than five holders, each day's accrual in a book is one entry added up across them.",
-  },
-  lots: {
-    label: 'Tax lots',
-    purpose: "Every tax lot the holders hold in the facility: when it was opened and how long it has been held, its face, cost, amortization and amortized cost, the yield it amortizes at and its maturity; each holder's holding; every relief in the period; and the relief and amortization methods in force for the facility.",
-    howToRead: ACCOUNTING_TAB_INFO.lots.howToRead + " Each holder's lots are in its own book; the methods shown are those in force for the facility (a facility's own choice outranks a book's).",
+  ledger: {
+    label: 'Ledger',
+    purpose:
+      "The audit trail behind the other tabs: how many entries are computed and posted and what the ledger is short until they post, each balance account against the figure the other tabs show, and the Journal, Trial balance, Tax lots and Policies (the relief, amortization and recognition methods in force and whether each is set for the facility or only a default).",
+    howToRead:
+      ACCOUNTING_TAB_INFO.journal.howToRead +
+      ' ' + ACCOUNTING_TAB_INFO.trialBalance.howToRead +
+      " Only the accounts the holders' positions post to are listed. Entries post when their day is locked (Setup, Lock days). Ties compares each balance account's closing with the Positions and Tax lots figures. A policy set for the facility outranks a book's; Default means no one has set it, and Confirm for this facility sets the default for the facility so it reads as chosen.",
   },
 } as const;
 
@@ -1028,16 +1027,40 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
     receivable: accruals.receivable,
   });
 
+  // The six tabs' stories, from the same figures (facility-stories.ts).
+  const holderLines = read ? read.lines.filter(holderOf) : [];
+  const incomeAccounts = new Set(view.setup.accounts.filter((account) => account.type === 'INCOME' || account.type === 'EXPENSE').map((account) => account.code));
+  const receivableAccount = anyHolder ? balanceAccounts(view.setup as Setup, view.basis, anyHolder.bookId).interestReceivable : undefined;
+  const stories = facilityStories({
+    view,
+    total,
+    holders: view.holders.map((holder) => ({ holder, roll: rollOf(holder) })),
+    rateOf: latestRate,
+    contractRateText,
+    ledger: ledger ? {
+      pnlDays: ledger.pnl.days,
+      trialBalance: ledger.trialBalance,
+      entries: { count: ledger.journal.entryCount, posted: ledger.journal.posted, computed: ledger.journal.computed },
+    } : null,
+    transactions,
+    policies: policiesInForce(view.policies || [], basisRow as { code: string; kind: 'GAAP' | 'CASH' | 'TAX' | 'STAT' | 'OTHER' }, { bookId: view.holders.length === 1 ? anyHolder.bookId : null, positionId: null, securityId: view.security.id, date: view.to }),
+    accounts: anyHolder ? balanceAccounts(view.setup as Setup, view.basis, anyHolder.bookId) : {},
+    unpostedPnl: money(-holderLines.filter((line) => line.status !== 'POSTED' && incomeAccounts.has(line.account)).reduce((acc, line) => acc + Number(line.amount), 0)),
+    receivablePosted: read && receivableAccount
+      ? money(broughtForwardOf(read.broughtForward, holderOf).filter((row) => row.account === receivableAccount).reduce((acc, row) => acc + row.amount, 0)
+        + holderLines.filter((line) => line.status === 'POSTED' && line.account === receivableAccount).reduce((acc, line) => acc + Number(line.amount), 0))
+      : null,
+  });
+
   return {
-    overview: { ...FACILITY_TAB_INFO.overview, data: overview },
-    accruals: { ...FACILITY_TAB_INFO.accruals, data: accruals },
-    terms: { ...FACILITY_TAB_INFO.terms, data: terms },
-    balances: { ...FACILITY_TAB_INFO.balances, data: balances },
-    rollforward: { ...FACILITY_TAB_INFO.rollforward, data: rollforward },
-    transactions: { ...FACILITY_TAB_INFO.transactions, data: transactions },
-    pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger?.pnl ?? null },
-    trialBalance: { ...FACILITY_TAB_INFO.trialBalance, data: ledger?.trialBalance ?? null },
-    journal: { ...FACILITY_TAB_INFO.journal, data: ledger?.journal ?? null },
-    lots: { ...FACILITY_TAB_INFO.lots, data: lots },
+    overview: {
+      ...FACILITY_TAB_INFO.overview,
+      data: { ...stories.overview, global: overview.economics, contractInForce: overview.contract, nextRoll: overview.nextRoll, allInRatePct: overview.allInRatePct, keyActivity: overview.keyActivity, activityByType: overview.activityByType, activityLeftOut: overview.activityLeftOut, pnlByCause: overview.pnl },
+    },
+    accruals: { ...FACILITY_TAB_INFO.accruals, data: { ...stories.accruals, byContract: accruals.byContract, terms } },
+    positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
+    activity: { ...FACILITY_TAB_INFO.activity, data: transactions ? { ...stories.activity, reliefs: transactions.reliefs, transactionsLeftOut: transactions.transactionsLeftOut } : null },
+    pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger ? stories.pnl : null },
+    ledger: { ...FACILITY_TAB_INFO.ledger, data: ledger ? { ...stories.ledger, journal: ledger.journal, trialBalance: ledger.trialBalance, lots } : null },
   };
 }
