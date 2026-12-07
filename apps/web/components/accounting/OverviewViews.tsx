@@ -2,7 +2,7 @@
 
 import { ChartFrame } from '@tapestrai/ui';
 import type { ReactNode } from 'react';
-import { formatMoney, type AccountingTabs, type PositionTabs } from '@/lib/accounting';
+import { formatMoney, type AccountingParts, type PositionParts } from '@/lib/accounting';
 import { Fig, Pct, Section, Text } from './PositionViews';
 
 /**
@@ -12,11 +12,11 @@ import { Fig, Pct, Section, Text } from './PositionViews';
  * What each says is built in packages/graphql/src/lib/accounting/overview.ts.
  */
 
-type BookOverview = NonNullable<AccountingTabs['overview']['data']>;
-type PositionOverview = NonNullable<PositionTabs['overview']['data']>;
+type BookOverview = NonNullable<AccountingParts['overview']['data']>;
+type PositionOverview = NonNullable<PositionParts['overview']['data']>;
 export type Step = { key: string; label: string; amount: number; total: boolean };
 
-const BRIDGE_FORMULAS: Record<string, string> = {
+export const BRIDGE_FORMULAS: Record<string, string> = {
   opening: 'Fair value (cost, accretion and unrealized) plus interest, PIK and fee receivable, the day before the period.',
   broughtIn: 'Opening balances taken on when accounting started, inside the period.',
   invested: 'Cost of purchases and draws, and accrued interest bought; PIK capitalized is left out, since it moves the PIK receivable into cost.',
@@ -56,7 +56,7 @@ export function Bars({ label, rows, floor = 0 }: { label: string; rows: BarRow[]
   return (
     <ChartFrame label={label} height={rows.length * rowHeight + top + bottom}>
       {({ width }) => {
-        const left = Math.min(190, Math.max(120, Math.round(width * 0.3)));
+        const left = Math.min(220, Math.max(120, Math.round(width * 0.3)));
         const right = 112;
         const low = Math.min(floor, ...rows.map((row) => Math.min(row.from, row.to)));
         const high = Math.max(0, ...rows.map((row) => Math.max(row.from, row.to)));
@@ -122,7 +122,7 @@ export function bridgeRows(steps: Step[], floor = 0): BarRow[] {
   });
 }
 
-function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
+export function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
   const floor = bridgeFloor(steps);
   return (
     <div>
@@ -132,7 +132,7 @@ function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
   );
 }
 
-function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; name: string }) {
+export function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; name: string }) {
   return (
     <table className="acct-table">
       <tbody>
@@ -150,7 +150,7 @@ function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; nam
   );
 }
 
-function PnlByCause({ rows, total, name, period }: { rows: Array<{ key: string; label: string; amount: number }>; total: number; name: string; period: { from: string; to: string } }) {
+export function PnlByCause({ rows, total, name, period }: { rows: Array<{ key: string; label: string; amount: number }>; total: number; name: string; period: { from: string; to: string } }) {
   return (
     <table className="acct-table">
       <tbody>
@@ -177,7 +177,7 @@ function ReturnFigure({ name, period, annualized }: { name: string; period: numb
 // -------------------------------------------------------------------------------------------------
 // A book
 
-export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingTabs; onOpen: (positionId: string) => void; onTab: (key: 'today' | 'positions' | 'pnl' | 'transactions' | 'rollforward') => void }) {
+export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts; onOpen: (positionId: string) => void; onTab: (key: 'today' | 'positions' | 'pnl' | 'transactions' | 'rollforward') => void }) {
   const data = tabs.overview.data as BookOverview | null;
   if (!data) return <p className="resp-note">The book has no roll-forward yet. Run the books to build its GAV story.</p>;
   const name = data.book;
@@ -277,14 +277,14 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingTabs;
 // -------------------------------------------------------------------------------------------------
 // A position
 
-export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { tabs: PositionTabs; onTab: (key: 'build' | 'terms' | 'activity' | 'trialBalance' | 'pnl') => void; onFacility: (securityId: string) => void; securityId: string | null }) {
+export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { tabs: PositionParts; onTab: (key: 'balances' | 'accruals' | 'activity' | 'ledger' | 'pnl') => void; onFacility: (securityId: string) => void; securityId: string | null }) {
   const data = tabs.overview.data as PositionOverview | null;
   if (!data) return <p className="resp-note">Loading the position…</p>;
   const name = data.position;
   const accruing = data.accruing;
   return (
     <div className="acct-tab">
-      <Section title={`Value and P&L, ${data.period.from} to ${data.period.to}`} aside={<More to="build" label="P&L build" onTab={onTab} />}>
+      <Section title={`Value and P&L, ${data.period.from} to ${data.period.to}`} aside={<More to="balances" label="Balances" onTab={onTab} />}>
         <div className="acct-tiles">
           <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} value={data.value.openingGav} formula={BRIDGE_FORMULAS.opening} /></>}><Fig name={`GAV, ${name}`} value={data.value.gav} formula={BRIDGE_FORMULAS.closing} /></Tile>
           <Tile label="Fair value" sub={<>par <Fig name={`Par, ${name}`} value={data.value.par} formula="Face held at the end day, from the tax lots." /></>}><Fig name={`Fair value, ${name}`} value={data.value.fairValue} formula="Amortized cost plus unrealized at the end day." /></Tile>
@@ -297,10 +297,10 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
           <PnlByCause rows={data.pnl.byCause} total={data.pnl.total} name={name} period={data.period} />
         </div>
         {data.differencesOnFile.length > 0 && (
-          <p className="resp-note resp-error">Differs from what is on file: {data.differencesOnFile.map((row, index) => <span key={row.balance}>{index ? ', ' : ''}{row.balance} by <Fig name={`${row.balance} difference`} value={row.difference} formula="Ours less the value on file at the end day." /></span>)}. See the P&amp;L build.</p>
+          <p className="resp-note resp-error">Differs from what is on file: {data.differencesOnFile.map((row, index) => <span key={row.balance}>{index ? ', ' : ''}{row.balance} by <Fig name={`${row.balance} difference`} value={row.difference} formula="Ours less the value on file at the end day." /></span>)}. See Balances.</p>
         )}
       </Section>
-      <Section title="Accruing at" aside={<span className="acct-actions"><More to="terms" label="Accrual terms" onTab={onTab} />{securityId && <button type="button" className="acct-linkbtn" onClick={() => onFacility(securityId)}>The facility</button>}</span>}>
+      <Section title="Accruing at" aside={<span className="acct-actions"><More to="accruals" label="Accruals" onTab={onTab} />{securityId && <button type="button" className="acct-linkbtn" onClick={() => onFacility(securityId)}>The facility</button>}</span>}>
         <div className="acct-split-2">
           <dl className="sup-facts">
             <dt>Rate</dt><dd><strong><Text name={`Rate, ${name}`} value={accruing.rate} formula="Index fixing plus spread (floored), or the fixed rate, in force at the end day." /></strong>{!accruing.accruing && accruing.note ? <small className="acct-sub acct-neg">{accruing.note}</small> : null}</dd>
@@ -321,7 +321,7 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
           </dl>
         </div>
       </Section>
-      <Section title={`Key activity (${data.activityCount}) and trial balance`} aside={<span className="acct-actions"><More to="activity" label="Activity" onTab={onTab} /><More to="trialBalance" label={data.trialBalanceTies ? 'Trial balance' : 'Trial balance: does not balance'} onTab={onTab} /></span>}>
+      <Section title={`Key activity (${data.activityCount}) and trial balance`} aside={<span className="acct-actions"><More to="activity" label="Activity" onTab={onTab} /><More to="ledger" label={data.trialBalanceTies ? 'Trial balance' : 'Trial balance: does not balance'} onTab={onTab} /></span>}>
         <div className="acct-split-2">
           {data.keyActivity.length === 0 ? (
             <p className="resp-note">No trade, paydown, payment or mark in this period: the position only accrued.</p>

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { positionAccrualTerms } from './accruals';
 import { computeLedger } from './ledger';
 import { money } from './money';
-import { facilityTabs, positionTabs, rateText, segmentInside, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
+import { facilityTabs, positionParts, positionTabs, rateText, segmentInside, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
 import type { RollforwardData } from './rollforward';
 import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES } from './standard-setup';
 import type { AccountingEvent } from './types';
+
+const partsOf = (...args: Parameters<typeof positionTabs>) => positionParts(positionTabs(...args));
 
 const gaap = STANDARD_BASES.find((basis) => basis.code === 'GAAP')!;
 const market = { curves: [], flat: null };
@@ -87,7 +89,8 @@ describe('the position view', () => {
     setup: { accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP }, rollforward: roll, activity,
     onFile: { ACCRUED_CASH_INTEREST_AMOUNT: { code: 'ACCRUED_CASH_INTEREST_AMOUNT', name: 'Accrued interest', value: 1_000 } },
   };
-  const tabs = positionTabs(view);
+  const published = positionTabs(view);
+  const tabs = positionParts(published);
 
   it('publishes every tab, and every tab with no data while it loads', () => {
     expect(Object.keys(tabs)).toEqual(['overview', 'build', 'terms', 'commitment', 'activity', 'pnl', 'trialBalance', 'journal', 'lots']);
@@ -125,7 +128,7 @@ describe('the position view', () => {
       bookId: 'B1', positionId: 'P1', revolving: true, startsOn, endsOn, days, commitment: 10_000_000, funded: 10_000_000 - undrawn, undrawn,
       feeRate: 0.005, dayCount: 'ACT_360', yearFraction: days / 360, fee, contractId: 'C2', termLabel: 'Unused fee', note: null,
     });
-    const withCommitment = positionTabs({
+    const withCommitment = partsOf({
       ...view,
       onFile: { ...view.onFile, UNFUNDED_COMMITMENT_AMOUNT: { code: 'UNFUNDED_COMMITMENT_AMOUNT', name: 'Unfunded commitment', value: 5_000_000 } },
       activity: { ...activity, commitments: [row('2026-01-16', '2026-02-01', 16, 4_000_000, 888.89), row('2026-02-01', '2026-02-10', 9, 4_000_000, 500), row('2026-02-10', '2026-03-01', 19, 5_000_000, 1_319.44)] },
@@ -145,7 +148,7 @@ describe('the position view', () => {
     const receivable = build.accounts.interestReceivable!;
     const row = trial.accounts.find((item) => item.account === receivable)!;
     expect(row.closing).toBe(build.balances.find((item) => item.key === 'interestReceivable')!.closing);
-    const ledger = positionTabs(view, { account: receivable }).trialBalance.data!.ledger!;
+    const ledger = partsOf(view, { account: receivable }).trialBalance.data!.ledger!;
     expect(ledger).toMatchObject({ account: receivable, opening: row.opening, closing: row.closing });
     expect(tabs.journal.data!.entryCount).toBe(new Set(activity.lines.map((line) => line.entryId)).size);
   });
@@ -199,7 +202,7 @@ describe('the facility view', () => {
   });
 
   it('the facility ledger adds up its holders across their books', () => {
-    const holder = (bookId: string) => positionTabs({
+    const holder = (bookId: string) => partsOf({
       bookId, bookName: `Fund ${bookId}`, basis: 'GAAP', from: FROM, to: TO, canManage: true,
       position: { id: 'P1', code: 'P1', name: 'Loan' }, security: { id: 'S1', name: 'Facility' },
       setup: { accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP }, rollforward: roll, activity, onFile: {},

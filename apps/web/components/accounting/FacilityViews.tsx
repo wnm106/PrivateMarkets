@@ -9,7 +9,7 @@ import type { AccountingFacilityView } from '@tapestrai/graphql/src/lib/accounti
 import { FACILITY_TAB_INFO, type FacilityTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import { Bars, bridgeFloor, bridgeRows, More, signed, Tile } from './OverviewViews';
-import { ContractForm, CouponSchedule, Fig, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
+import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
 
 /**
@@ -19,7 +19,6 @@ import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
  */
 
 type Data<K extends FacilityTabKey> = NonNullable<FacilityTabs[K]['data']>;
-type Issue = Data<'overview'>['issues'][number];
 type Terms = Data<'accruals'>['terms'];
 type ContractRow = Terms['contracts'][number];
 
@@ -63,43 +62,6 @@ function Loading({ what = 'Loading the facility…' }: { what?: string }) {
 }
 
 /** What keeps a story from being whole, each pointing at the tab that shows it. */
-function IssueList({ issues, title, onTab }: { issues: Issue[]; title: string; onTab?: (key: FacilityTabKey) => void }) {
-  if (!issues.length) return null;
-  return (
-    <div className="acct-issues" role="status">
-      <strong className="acct-issues-title">{title}</strong>
-      <ul>
-        {issues.map((issue) => (
-          <li key={issue.key}>
-            <strong><Text name={issue.title} value={issue.title} formula={issue.detail} /></strong> {issue.detail}
-            {onTab ? <> <button type="button" className="acct-linkbtn" onClick={() => onTab(issue.tab)}>{FACILITY_TAB_INFO[issue.tab].label}</button></> : null}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** A labelled figure in a two-column list. */
-/** One column of a headed section that sets two or three side by side: a small title, not a section of its own. */
-function Col({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="acct-col">
-      <div className="acct-col-title">{title}{aside ? <span className="acct-aside">{aside}</span> : null}</div>
-      {children}
-    </div>
-  );
-}
-
-function Line({ label, children, tone }: { label: ReactNode; children: ReactNode; tone?: 'warn' | 'strong' }) {
-  return (
-    <div className={`acct-line${tone ? ` is-${tone}` : ''}`}>
-      <span>{label}</span>
-      <span className="acct-line-value">{children}</span>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------------------------
 // Overview
 
@@ -111,7 +73,7 @@ function OverviewTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data<
   const floor = bridgeFloor(data.bridge.steps);
   return (
     <div className="acct-tab">
-      <IssueList issues={data.issues} title={`${data.issues.length} ${data.issues.length === 1 ? 'thing' : 'things'} to resolve`} onTab={onTab} />
+      <IssueList issues={data.issues} labels={FACILITY_TAB_INFO} title={`${data.issues.length} ${data.issues.length === 1 ? 'thing' : 'things'} to resolve`} onTab={onTab} />
       <Section title="Lifecycle · par, terms and key dates" aside={life.daysHeld != null ? <Text name={`Life, ${name}`} value={[`${life.daysHeld} days held`, life.daysToMaturity != null ? `${life.daysToMaturity} to maturity` : null, life.elapsedPct != null ? `${life.elapsedPct.toFixed(1)}% of term elapsed` : null].filter(Boolean).join(' · ')} formula="Days from the first lot's trade date to the end day, days from the end day to maturity, and the share of the life from the first lot to maturity that has passed." /> : undefined}>
         <Lifecycle data={data} />
         <div className="acct-tiles">
@@ -300,7 +262,7 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
   const calc = data.calculation;
   return (
     <div className="acct-tab">
-      <IssueList issues={data.issues} title={`${data.issues.length} term ${data.issues.length === 1 ? 'issue affects' : 'issues affect'} this accrual`} />
+      <IssueList issues={data.issues} labels={FACILITY_TAB_INFO} title={`${data.issues.length} term ${data.issues.length === 1 ? 'issue affects' : 'issues affect'} this accrual`} />
       <Section title="Terms in play and interest contracts" aside={data.rateEngineOn ? <Text name={`Rate engine on ${data.rateEngineOn.date}`} value={`Rate engine on ${data.rateEngineOn.date}: ${data.rateEngineOn.contract}`} formula="The contract whose days take in the end day: the one every holder accrues on now." /> : undefined}>
         <TermsTimeline data={data} />
         <Contracts view={view} data={data} onChanged={onChanged} />

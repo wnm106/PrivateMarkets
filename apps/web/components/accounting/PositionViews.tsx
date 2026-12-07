@@ -3,10 +3,10 @@
 import { useState, type ReactNode } from 'react';
 import { Bound, Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
 import { attrBind } from '@/components/detail/InspectValue';
-import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingTabs, type FacilityTabs, type LotTabs, type PositionTabs } from '@/lib/accounting';
+import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingParts, type FacilityTabs, type LotTabs, type PositionParts, type PositionTabs } from '@/lib/accounting';
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
-import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_TAB_INFO, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
+import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_LEDGER_PARTS, POSITION_TAB_INFO, POSITION_TAB_KEYS, positionParts, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { PositionOverviewTab } from './OverviewViews';
 import { JournalTab, PnlTab, TrialBalanceTab } from './LedgerViews';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
@@ -25,6 +25,44 @@ export function Section({ title, children, aside }: { title: string; children: R
       <h4>{title}{aside ? <span className="acct-aside">{aside}</span> : null}</h4>
       {children}
     </section>
+  );
+}
+
+/** What keeps a story from tying, each with the tab that shows it in full. */
+export function IssueList<K extends string>({ issues, title, labels, onTab }: { issues: ReadonlyArray<{ key: string; tab: K; title: string; detail: string }>; title: string; labels: Record<K, { label: string }>; onTab?: (key: K) => void }) {
+  if (!issues.length) return null;
+  return (
+    <div className="acct-issues" role="status">
+      <strong className="acct-issues-title">{title}</strong>
+      <ul>
+        {issues.map((issue) => (
+          <li key={issue.key}>
+            <strong><Text name={issue.title} value={issue.title} formula={issue.detail} /></strong> {issue.detail}
+            {onTab ? <> <button type="button" className="acct-linkbtn" onClick={() => onTab(issue.tab)}>{labels[issue.tab].label}</button></> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One column of a headed section that sets two or three side by side: a small title, not a section of its own. */
+export function Col({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="acct-col">
+      <div className="acct-col-title">{title}{aside ? <span className="acct-aside">{aside}</span> : null}</div>
+      {children}
+    </div>
+  );
+}
+
+/** A labelled figure in a two-column list. */
+export function Line({ label, children, tone }: { label: ReactNode; children: ReactNode; tone?: 'warn' | 'strong' }) {
+  return (
+    <div className={`acct-line${tone ? ` is-${tone}` : ''}`}>
+      <span>{label}</span>
+      <span className="acct-line-value">{children}</span>
+    </div>
   );
 }
 
@@ -92,7 +130,7 @@ export function Tabs<K extends string>({ keys, labels, tab, onTab }: { keys: rea
 // ---------------------------------------------------------------------------------------------
 // The book's Positions tab: every position's balances and P&L, its share, and the tie to the trial balance.
 
-export function PositionsTab({ tabs, onOpen }: { tabs: AccountingTabs; onOpen: (positionId: string) => void }) {
+export function PositionsTab({ tabs, onOpen }: { tabs: AccountingParts; onOpen: (positionId: string) => void }) {
   const data = tabs.positions.data;
   if (!data) return <p className="resp-note">The position roll-forward is not available for this book yet. Run the books.</p>;
   // Other, and FX gain (loss), show only when a position has some.
@@ -179,19 +217,38 @@ export function PositionsTab({ tabs, onOpen }: { tabs: AccountingTabs; onOpen: (
 // ---------------------------------------------------------------------------------------------
 // One position.
 
-export function PositionPanel({ view, tabs, tab, onTab, onFacility, onLot, account, onAccount }: { view: AccountingPositionView; tabs: PositionTabs; tab: PositionTabKey; onTab: (key: PositionTabKey) => void; onFacility: (securityId: string) => void; onLot: (lotId: string) => void; account: string | null; onAccount: (code: string | null) => void }) {
+/**
+ * A position in a book, told in the facility's arc: Overview (with what changes the numbers), Accruals
+ * (the terms it accrues on and any commitment), Balances (the roll-forward build), Activity, P&L and
+ * Ledger (Trial balance, Journal, Tax lots). The page receives the published tabs; the parts are read
+ * back out of them for the views that draw each figure set.
+ */
+export function PositionPanel({ view, tabs: published, tab, onTab, part, onPart, onFacility, onLot, account, onAccount }: { view: AccountingPositionView; tabs: PositionTabs; tab: PositionTabKey; onTab: (key: PositionTabKey) => void; part: string | null; onPart: (part: string) => void; onFacility: (securityId: string) => void; onLot: (lotId: string) => void; account: string | null; onAccount: (code: string | null) => void }) {
+  const tabs = positionParts(published);
+  const issues = published.overview.data?.issues || [];
+  const ledgerKeys = Object.keys(POSITION_LEDGER_PARTS) as Array<keyof typeof POSITION_LEDGER_PARTS>;
+  const ledgerPart = (ledgerKeys as string[]).includes(part || '') ? (part as keyof typeof POSITION_LEDGER_PARTS) : 'trialBalance';
+  const ledgerLabels = Object.fromEntries(ledgerKeys.map((key) => [key, { label: POSITION_LEDGER_PARTS[key] }])) as Record<keyof typeof POSITION_LEDGER_PARTS, { label: string }>;
   return (
     <>
-      <Tabs keys={Object.keys(POSITION_TAB_INFO) as PositionTabKey[]} labels={POSITION_TAB_INFO} tab={tab} onTab={onTab} />
-      <div hidden={tab !== 'overview'}><PositionOverviewTab tabs={tabs} onTab={onTab} onFacility={onFacility} securityId={view.security?.id || null} /></div>
-      <div hidden={tab !== 'build'}><BuildTab view={view} tabs={tabs} /></div>
-      <div hidden={tab !== 'terms'}><TermsTab view={view} tabs={tabs} onFacility={onFacility} /></div>
-      <div hidden={tab !== 'commitment'}><CommitmentTab view={view} tabs={tabs} onFacility={onFacility} /></div>
-      <div hidden={tab !== 'activity'}><ActivityTab view={view} tabs={tabs} /></div>
-      <div hidden={tab !== 'pnl'}><PnlTab tabs={tabs} /></div>
-      <div hidden={tab !== 'trialBalance'}><TrialBalanceTab tabs={tabs} account={account} onAccount={onAccount} /></div>
-      <div hidden={tab !== 'journal'}><JournalTab tabs={tabs} /></div>
-      <div hidden={tab !== 'lots'}><PositionLotsTab tabs={tabs} onLot={onLot} /></div>
+      <Tabs keys={POSITION_TAB_KEYS} labels={POSITION_TAB_INFO} tab={tab} onTab={onTab} />
+      <div className="acct-position-tab" hidden={tab !== 'overview'}>
+        {issues.length > 0 && <IssueList issues={issues} labels={POSITION_TAB_INFO} title={`${issues.length} ${issues.length === 1 ? 'thing changes' : 'things change'} the numbers`} onTab={onTab} />}
+        <PositionOverviewTab tabs={tabs} onTab={onTab} onFacility={onFacility} securityId={view.security?.id || null} />
+      </div>
+      <div className="acct-position-tab" hidden={tab !== 'accruals'}>
+        {tabs.terms.data ? <TermsTab view={view} tabs={tabs} onFacility={onFacility} /> : <p className="resp-note">Loading the terms…</p>}
+        {tabs.commitment.data ? <CommitmentTab view={view} tabs={tabs} onFacility={onFacility} /> : null}
+      </div>
+      <div className="acct-position-tab" hidden={tab !== 'balances'}>{tabs.build.data ? <BuildTab view={view} tabs={tabs} /> : <p className="resp-note">The roll-forward is not available yet. Run the books.</p>}</div>
+      <div className="acct-position-tab" hidden={tab !== 'activity'}><ActivityTab view={view} tabs={tabs} /></div>
+      <div className="acct-position-tab" hidden={tab !== 'pnl'}><PnlTab tabs={tabs} /></div>
+      <div className="acct-position-tab" hidden={tab !== 'ledger'}>
+        <Tabs keys={ledgerKeys} labels={ledgerLabels} tab={ledgerPart} onTab={onPart} />
+        <div hidden={ledgerPart !== 'trialBalance'}><TrialBalanceTab tabs={tabs} account={account} onAccount={onAccount} /></div>
+        <div hidden={ledgerPart !== 'journal'}><JournalTab tabs={tabs} /></div>
+        <div hidden={ledgerPart !== 'lots'}><PositionLotsTab tabs={tabs} onLot={onLot} /></div>
+      </div>
     </>
   );
 }
@@ -207,7 +264,7 @@ const COLUMN_FORMULAS: Record<MoveColumn, string> = {
   other: 'Lines with any other cause, such as manual entries.',
 };
 
-function BuildTab({ view, tabs }: { view: AccountingPositionView; tabs: PositionTabs }) {
+function BuildTab({ view, tabs }: { view: AccountingPositionView; tabs: PositionParts }) {
   const data = tabs.build.data!;
   const columns = (Object.keys(MOVE_LABELS) as MoveColumn[]).filter((column) => data.balances.some((row) => row[column]));
   const name = view.position.name;
@@ -271,7 +328,7 @@ function BuildTab({ view, tabs }: { view: AccountingPositionView; tabs: Position
   );
 }
 
-function TermsTab({ view, tabs, onFacility }: { view: AccountingPositionView; tabs: PositionTabs; onFacility: (securityId: string) => void }) {
+function TermsTab({ view, tabs, onFacility }: { view: AccountingPositionView; tabs: PositionParts; onFacility: (securityId: string) => void }) {
   const data = tabs.terms.data!;
   const current = data.current;
   return (
@@ -324,13 +381,13 @@ function TermsTab({ view, tabs, onFacility }: { view: AccountingPositionView; ta
   );
 }
 
-function CommitmentTab({ view, tabs, onFacility }: { view: AccountingPositionView; tabs: PositionTabs; onFacility: (securityId: string) => void }) {
+function CommitmentTab({ view, tabs, onFacility }: { view: AccountingPositionView; tabs: PositionParts; onFacility: (securityId: string) => void }) {
   const data = tabs.commitment.data!;
   const end = data.atEnd;
   const pct = (value: number | null) => (value == null ? 'None on file' : `${value.toFixed(4)}%`);
   return (
     <div className="acct-tab">
-      <Section title={`At ${data.period.to}`} aside={view.security ? <button type="button" className="acct-linkbtn" onClick={() => onFacility(view.security!.id)}>Set the unfunded rate on the facility</button> : undefined}>
+      <Section title={`Commitment at ${data.period.to}`} aside={view.security ? <button type="button" className="acct-linkbtn" onClick={() => onFacility(view.security!.id)}>Set the unfunded rate on the facility</button> : undefined}>
         {!data.kept ? (
           <>
             <p className="resp-note">Nothing undrawn on this position in the books: the commitment is the face drawn.</p>
@@ -380,7 +437,7 @@ function CommitmentTab({ view, tabs, onFacility }: { view: AccountingPositionVie
   );
 }
 
-function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: PositionTabs }) {
+function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: PositionParts }) {
   const data = tabs.activity.data!;
   const name = view.position.name;
   // Columns for a position in another currency: its cash in that currency, and the FX each entry realized.
@@ -397,7 +454,7 @@ function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: Posit
           <dt>PIK accrued</dt><dd><Fig name="PIK accrued" value={data.pikAccrued} formula="Face x PIK rate x day-count fraction, every stretch added up." /></dd>
           <dt>Discount accreted</dt><dd><Fig name="Amortized" value={data.amortized} formula="Every amortization stretch below added up: the change in the lots' amortized cost towards face (a premium amortizing is negative)." /></dd>
           <dt>Interest receivable, closing</dt><dd><strong><Fig name="Closing receivable" value={data.closingReceivable} formula="Opening plus accrued less interest received." /></strong></dd>
-          {fx && <><dt>FX gain (loss) realized</dt><dd><Fig name="FX realized" value={data.fxGain} formula="Every entry's FX below added up: the exchange gain or loss realized as amounts in the position's currency settled or were relieved, in the book currency. The month-end revaluation of what is still held is on the P&L build." /></dd></>}
+          {fx && <><dt>FX gain (loss) realized</dt><dd><Fig name="FX realized" value={data.fxGain} formula="Every entry's FX below added up: the exchange gain or loss realized as amounts in the position's currency settled or were relieved, in the book currency. The month-end revaluation of what is still held is on Balances." /></dd></>}
         </dl>
         {data.rowsLeftOut ? <p className="resp-note">The first {data.rows.length} rows are shown; narrow the period for the rest.</p> : null}
         <div className="acct-tablewrap">
@@ -492,7 +549,7 @@ export function MethodsInForce({ methods }: { methods: Array<{ policy: string; c
   );
 }
 
-function PositionLotsTab({ tabs, onLot }: { tabs: PositionTabs; onLot: (lotId: string) => void }) {
+function PositionLotsTab({ tabs, onLot }: { tabs: PositionParts; onLot: (lotId: string) => void }) {
   const data = tabs.lots.data!;
   return (
     <div className="acct-tab">
