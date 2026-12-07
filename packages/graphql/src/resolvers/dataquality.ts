@@ -1,5 +1,6 @@
 import { GraphQLResolveInfo, Kind, SelectionSetNode } from 'graphql';
 import { Context } from '../context';
+import { supabaseContextReader, workOutContexts } from '../lib/record-context';
 import { gateHolds, gateSummary, type GateScopeArgs } from '../lib/gate-holds';
 
 function dq(context: Context) {
@@ -123,6 +124,11 @@ export const dataQualityResolvers = {
         count: report.count ?? 0,
         attributes: report.attributes || [],
       };
+    },
+
+    recordContexts: async (_: any, args: { entityIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => {
+      const asOf = args.asOfDate || new Date().toISOString().slice(0, 10);
+      return workOutContexts(supabaseContextReader(context.supabase, asOf, args.knowledgeDate || ''), args.entityIds || []);
     },
 
     dataQualityDashboard: async (_: any, args: { domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context, info: GraphQLResolveInfo) => {
