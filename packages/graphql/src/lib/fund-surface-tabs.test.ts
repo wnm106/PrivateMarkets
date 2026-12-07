@@ -27,7 +27,7 @@ const fund = {
   investors: [{ id: 'v1', investorId: 'inv-1', typeCode: 'PENSION', name: 'State Pension', typeLabel: 'Pension', commitment: 200, sharePct: 100, called: 100, unfunded: 100, distributions: 20, nav: 90, status: 'ACTIVE', pastDue: 0, source: 'STATEMENT', statementDate: '2026-09-30', statementId: 's1' }],
   investorTypes: [{ label: 'Pension', amount: 200, sharePct: 100 }],
   exposure: { strategy: [{ ...bar, key: 'DL', ruleId: 'rule-1', thresholdId: 't1' }], sector: [], issuer: [] },
-  pacing: { calledPct: 50, planPct: 55, planLabel: 'Q3 2026', behindPts: 5, behindAmount: 10, requiredCall: 8, trailingCall: 6 },
+  pacing: { calledPct: 50, planPct: 55, planLabel: 'Q3 2026', behindPts: 5, behindAmount: 10, requiredCall: 8, trailingCall: 6, quartersRemaining: 5, callToTarget: 40 },
   nextCall: { id: 'c5', amount: 12, notice: '2026-10-15', date: '2026-11-01' },
   largestInvestor: { name: 'State Pension', sharePct: 100 },
   pastDue: null,
@@ -55,5 +55,11 @@ describe('fund surface tabs', () => {
     const tabs = fundTabs(fund, new Set());
     expect((tabs.exposure.data as { byStrategy: unknown[] }).byStrategy[0]).toEqual(bar);
     expect((tabs.activity.data as { nextCall: unknown }).nextCall).toEqual({ amount: 12, notice: '2026-10-15', date: '2026-11-01' });
+  });
+
+  it('gives the call still to make and the quarters it is spread over, so a reader never divides them out', () => {
+    const pacing = (fundTabs(fund, new Set()).pacing.data as { pacing: Record<string, unknown> }).pacing;
+    expect(pacing).toMatchObject({ requiredCall: 8, quartersRemaining: 5, callToTarget: 40 });
+    expect(FUND_TAB_INFO.pacing.howToRead).toMatch(/quartersRemaining/);
   });
 });

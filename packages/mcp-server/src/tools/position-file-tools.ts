@@ -20,6 +20,7 @@ import {
   getImportInstance,
   listImportInstances,
   listMappingCatalog,
+  listReferenceLists,
   processImportInstance,
   saveImportInstance,
 } from '../feeds/import-instances';
@@ -37,6 +38,8 @@ import {
   stageImportInstance,
 } from '../feeds/load-batches';
 import { mappingTargets } from '../feeds/suggest';
+import { getImportMap, listImportMaps } from '../feeds/import-maps';
+import { IMPORT_MAP_TABS, importMapTabs, type ImportMapTab } from '../feeds/import-map-tabs';
 import type { ColumnAssignment } from '../feeds/suggest';
 
 const columnMappingSchema: JSONSchema7 = {
@@ -514,7 +517,36 @@ const attachFileTool: ToolDefinition = {
   },
 };
 
+const getImportMapTool: ToolDefinition = {
+  name: 'get_import_map',
+  description: 'The saved import maps files are read with, as the Import maps page (/maps) shows them. With no mapCode: every map this client reads, with its source, version and how many files used it. With a mapCode: the tabs of that map, built the way the page builds them: columns (where each column goes, its cleanup and row filter), values (the translations of each list column and the values in the latest file that matched nothing), files (each file loaded with it and the map version it was read with) and history (each version, who changed it, why, and the columns it changed). Use it to answer why a column was stored on a field, who changed a map, or which files were read with an earlier version. Name tabs to return only those.',
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      mapCode: { type: 'string', description: 'The map, from the list this tool returns with no mapCode, or the mapCode of a file in get_position_file_import.' },
+      tabs: { type: 'array', items: { type: 'string', enum: [...IMPORT_MAP_TABS] }, description: 'Only these tabs. Leave out for all four.' },
+    },
+  },
+  execute: async (args, supabase) => {
+    const clientId = await sessionClientId(supabase);
+    if (!args.mapCode) return { maps: await listImportMaps(clientId), page: '/maps' };
+    const map = await getImportMap(clientId, String(args.mapCode));
+    if (!map) return { error: `Map ${args.mapCode} was not found for this client.` };
+    const catalog = await listMappingCatalog(clientId);
+    const targets = mappingTargets(catalog.attributes, catalog.domains, { domains: catalog.domainAliases, names: catalog.nameAliases, labels: catalog.domainLabels });
+    const tabs = importMapTabs(map, targets, await listReferenceLists());
+    const wanted = Array.isArray(args.tabs) && args.tabs.length ? (args.tabs as string[]).filter((key): key is ImportMapTab => (IMPORT_MAP_TABS as readonly string[]).includes(key)) : [...IMPORT_MAP_TABS];
+    return {
+      map: { mapCode: map.mapCode, name: map.name, kind: map.kindLabel, source: map.sourceName, shared: map.shared, version: map.version },
+      page: `/maps?map=${encodeURIComponent(map.mapCode)}`,
+      tabs: Object.fromEntries(wanted.map((key) => [key, tabs[key]])),
+    };
+  },
+};
+
 export function registerPositionFileTools(registry: ToolRegistry): void {
+  registry.registerTool(getImportMapTool);
   registry.registerTool(confirmWhenSureTool);
   registry.registerTool(attachFileTool);
   registry.registerTool(identifyRecordTool);

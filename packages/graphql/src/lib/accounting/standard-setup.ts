@@ -54,6 +54,18 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   { code: 'BORROWING_FEE_PAID', label: 'Fee paid on a facility', level: 'POSITION', effect: 'BORROWING', cashflowTypes: ['FACILITY_FEE'] },
   { code: 'BORROWING_INTEREST_ACCRUAL', label: 'Interest expense accrued', level: 'POSITION', effect: 'BORROWING', cashflowTypes: [] },
   { code: 'BORROWING_FEE_ACCRUAL', label: 'Unused fee accrued', level: 'POSITION', effect: 'BORROWING', cashflowTypes: [] },
+  // Workflows (docs/INVESTMENT_ACCOUNTING.md, "Workflows"). A transfer to another book, or a restructuring
+  // into new tranches, at carrying value: the in names the out (CASHFLOW_CARRY) and takes its lots.
+  { code: 'TRANSFER_OUT', label: 'Transferred out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: ['TRANSFER_OUT'] },
+  { code: 'TRANSFER_IN', label: 'Transferred in', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: ['TRANSFER_IN'] },
+  { code: 'RESTRUCTURE_OUT', label: 'Restructured out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: ['RESTRUCTURE_OUT'] },
+  { code: 'RESTRUCTURE_IN', label: 'Restructured into', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: ['RESTRUCTURE_IN'] },
+  // A restructuring at fair value: a sale of the old and purchases of the new, settled through clearing, not cash.
+  { code: 'EXCHANGE_SALE', label: 'Exchanged out at fair value', level: 'POSITION', effect: 'SELL', cashflowTypes: ['EXCHANGE_SALE'] },
+  { code: 'EXCHANGE_PURCHASE', label: 'Exchanged into at fair value', level: 'POSITION', effect: 'BUY', cashflowTypes: ['EXCHANGE_PURCHASE'] },
+  // Made by the engine with a carry: the accrued interest that moves with it.
+  { code: 'TRANSFER_INTEREST_OUT', label: 'Accrued interest carried out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: [] },
+  { code: 'TRANSFER_INTEREST_IN', label: 'Accrued interest carried in', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: [] },
 ];
 
 /** The event type a book's opening borrowings on each facility are brought in by. */
@@ -66,7 +78,7 @@ export const STANDARD_ROLES = [
   'CASH', 'INVESTMENT_COST', 'OPENING_BALANCE', 'REALIZED_GAIN', 'INTEREST_INCOME', 'FEE_INCOME', 'DIVIDEND_INCOME', 'PIK_INCOME',
   'INTEREST_RECEIVABLE', 'PIK_RECEIVABLE', 'UNREALIZED_APPRECIATION', 'UNREALIZED_GAIN', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_INCOME',
   'FEE_RECEIVABLE', 'COMMITMENT_FEE_INCOME', 'DEFERRED_FEE_INCOME', 'FX_REALIZED_GAIN', 'FX_UNREALIZED_GAIN',
-  'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE',
+  'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'TRANSFER_CLEARING',
 ] as const;
 
 /**
@@ -81,6 +93,7 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '1100', name: 'Interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1120', name: 'Fee receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1150', name: 'PIK interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1190', name: 'Transfers and exchanges clearing', type: 'ASSET', parent: '11', isControl: false, isHeader: false },
   { code: '12', name: 'Investments', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
   { code: '1200', name: 'Investments at cost', type: 'ASSET', parent: '12', isControl: true, isHeader: false },
   { code: '1210', name: 'Accumulated amortization of discount and premium', type: 'ASSET', parent: '12', isControl: true, isHeader: false },
@@ -120,6 +133,7 @@ export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
   ['INVESTMENT_AMORTIZATION', '1210'], ['AMORTIZATION_INCOME', '4050'], ['FEE_RECEIVABLE', '1120'], ['COMMITMENT_FEE_INCOME', '4110'],
   ['DEFERRED_FEE_INCOME', '2150'], ['FX_REALIZED_GAIN', '4510'], ['FX_UNREALIZED_GAIN', '4610'],
   ['BORROWINGS', '2200'], ['BORROWING_INTEREST_PAYABLE', '2210'], ['INTEREST_EXPENSE', '5100'], ['UNUSED_FEE_EXPENSE', '5110'],
+  ['TRANSFER_CLEARING', '1190'],
 ].map(([role, account]) => ({ basis: null, bookId: null, role, account }));
 
 const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
@@ -227,4 +241,35 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('BORROWING_INTEREST_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'INTEREST_PAID', 'GAAP'),
   rule('BORROWING_FEE_PAID', 1, 'DEBIT', 'BORROWING_INTEREST_PAYABLE', 'AMOUNT', 'FEE_PAID', 'GAAP'),
   rule('BORROWING_FEE_PAID', 2, 'CREDIT', 'CASH', 'AMOUNT', 'FEE_PAID', 'GAAP'),
+  // A carry at carrying value, on every basis: out of cost, amortization and unrealized into clearing, and
+  // back out of clearing into the same on the in side. Lines that come to nothing (a cash basis has no
+  // amortization or unrealized) are left out.
+  ...['TRANSFER_OUT', 'RESTRUCTURE_OUT'].flatMap((code) => [
+    rule(code, 1, 'DEBIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'TRANSFER_OUT'),
+    rule(code, 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'TRANSFER_OUT'),
+    rule(code, 3, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
+    rule(code, 4, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
+  ]),
+  ...['TRANSFER_IN', 'RESTRUCTURE_IN'].flatMap((code) => [
+    rule(code, 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'TRANSFER_IN'),
+    rule(code, 2, 'DEBIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION', 'TRANSFER_IN'),
+    rule(code, 3, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'TRANSFER_IN'),
+    rule(code, 4, 'CREDIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'TRANSFER_IN'),
+  ]),
+  rule('TRANSFER_INTEREST_OUT', 1, 'DEBIT', 'TRANSFER_CLEARING', 'AMOUNT', 'TRANSFER_OUT'),
+  rule('TRANSFER_INTEREST_OUT', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_OUT'),
+  rule('TRANSFER_INTEREST_IN', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_IN'),
+  rule('TRANSFER_INTEREST_IN', 2, 'CREDIT', 'TRANSFER_CLEARING', 'AMOUNT', 'TRANSFER_IN'),
+  // A restructuring at fair value: a sale and purchases as usual, settled through clearing.
+  rule('EXCHANGE_SALE', 1, 'DEBIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'SALE'),
+  rule('EXCHANGE_SALE', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'SALE'),
+  rule('EXCHANGE_SALE', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
+  rule('EXCHANGE_SALE', 1, 'DEBIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'SALE', 'GAAP'),
+  rule('EXCHANGE_SALE', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'SALE', 'GAAP'),
+  rule('EXCHANGE_SALE', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN', 'GAAP'),
+  rule('EXCHANGE_SALE', 4, 'DEBIT', 'UNREALIZED_GAIN', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  rule('EXCHANGE_SALE', 5, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+  rule('EXCHANGE_SALE', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'SALE', 'GAAP'),
+  rule('EXCHANGE_PURCHASE', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
+  rule('EXCHANGE_PURCHASE', 2, 'CREDIT', 'TRANSFER_CLEARING', 'COST', 'PURCHASE'),
 ];

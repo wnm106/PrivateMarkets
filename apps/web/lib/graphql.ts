@@ -2505,30 +2505,8 @@ export const DELETE_COMPLIANCE_SCOPE_ASSIGNMENT_MUTATION = `
   }
 `;
 
-export const COMPLIANCE_FUND_BOARD_QUERY = `
-  query ComplianceFundBoard {
-    complianceFundBoard {
-      funds { entityId entityCode entityName parentEntityId }
-      rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode consolidateDescendants isActive }
-      thresholds { id ruleId ruleCode ruleName entityId groupValue rankFrom rankTo limitDirection softLimitValue hardLimitValue applies notes }
-      results { id ruleId anchorEntityId groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
-      enrollments { ruleId fundIds }
-    }
-  }
-`;
-
-export const COMPLIANCE_DASHBOARD_QUERY = `
-  query ComplianceDashboard($asOfDate: Date, $knowledgeDate: DateTime) {
-    complianceDashboard(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
-      asOfDate
-      knowledgeDate
-      domains { domainCode domainName ruleCount entityCount resultCount passCount softBreachCount hardBreachCount noDataCount }
-      rules { id ruleCode ruleName ruleCategory anchorDomainCode resultUnit limitDirection groupByAttributeCode softLimitValue hardLimitValue }
-      thresholds { id ruleId entityId groupValue rankFrom limitDirection softLimitValue hardLimitValue applies }
-      results { id ruleId anchorEntityId anchorEntityCode anchorEntityName groupByValue rankPosition asOfDate computedValue limitDirection softLimitValue hardLimitValue status contributingCount }
-    }
-  }
-`;
+// The Compliance page's queries live with its tab builder, so read_surface runs the same ones.
+export { COMPLIANCE_RESULTS_QUERY, COMPLIANCE_RULE_BOOK_QUERY, COMPLIANCE_TARGET_BOARD_QUERY } from '@tapestrai/graphql/src/lib/compliance-tabs';
 
 export const UPSERT_COMPLIANCE_THRESHOLD_MUTATION = `
   mutation UpsertComplianceThreshold($input: UpsertComplianceThresholdInput!) {
@@ -2565,6 +2543,15 @@ export const EVALUATE_COMPLIANCE_RULE_MUTATION = `
         startedAt
         completedAt
       }
+      errors { field message code }
+    }
+  }
+`;
+
+export const ENQUEUE_COMPLIANCE_RUN_MUTATION = `
+  mutation EnqueueComplianceRun($input: EnqueueComplianceRunInput!) {
+    enqueueComplianceRun(input: $input) {
+      runId
       errors { field message code }
     }
   }

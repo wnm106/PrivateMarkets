@@ -6,7 +6,7 @@
 
 /** What an event does to a position. Each event type names one; posting rules turn its amounts into lines. */
 export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUAL' | 'VALUE' | 'ACCRUED' | 'COMMITMENT_INCREASE' | 'COMMITMENT_DECREASE'
-  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD';
+  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN';
 
 /**
  * VALUE is a mark: the position's fair value on a day, posted as the change in unrealized.
@@ -23,8 +23,12 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * BORROWING is a movement on a credit facility the book borrows on (a liability): its opening balance, a
  * draw, a repayment, or interest or a fee paid. The event's position is the facility. Its rules post the
  * amount; what they post to the borrowings role moves the balance that interest accrues on.
+ * CARRY_OUT and CARRY_IN move a holding at its carrying value, with no gain: a transfer to another book or a
+ * restructuring into new tranches. The out side relieves lots and keeps what each basis held in them (cost,
+ * amortization, unrealized); the in side, which names the out event, opens lots with the same, from the
+ * same trade dates. Each basis carries its own figures, so the books need no price.
  */
-export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD'];
+export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN'];
 
 export type CoverageMode = 'REPORTING_ONLY' | 'SHADOW' | 'BOOK_OF_RECORD';
 
@@ -83,6 +87,9 @@ export interface AccountingEvent {
   settleGiven?: boolean;
   /** Accrued interest bought or sold with the trade, as on the trade (CASHFLOW_ACCRUED_INTEREST). */
   accruedInterest?: number | null;
+  /** A carry in: the carry out event it takes its lots from, and the share of them (1 when absent). */
+  carryFrom?: string | null;
+  carryShare?: number | null;
   source: { kind: string; id: string | null; label?: string | null };
 }
 
@@ -196,12 +203,28 @@ export interface LedgerFlag {
     | 'DRAW_OVER_COMMITMENT' | 'COMMITMENT_BELOW_FUNDED' | 'UNDRAWN_DIFFERS' | 'NO_FEE_RATE'
     | 'NO_FX_RATE' | 'FX_RATE_STALE' | 'FEE_DEFERRED'
     | 'BORROWING_NO_RATE' | 'BORROWING_NO_TERMS' | 'BORROWING_OVER_COMMITMENT' | 'BORROWING_BELOW_ZERO' | 'BORROWING_PAST_MATURITY'
-    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS';
+    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED';
   message: string;
 }
 
 /** Flags that leave an event unposted. The day lock refuses while the last run has any (accounting_lock_day keeps the same list). */
-export const BLOCKING_FLAG_KINDS: readonly LedgerFlag['kind'][] = ['NO_ACCOUNT', 'UNBALANCED', 'UNKNOWN_TYPE', 'NO_POSTING_RULE', 'NO_FX_RATE'];
+export const BLOCKING_FLAG_KINDS: readonly LedgerFlag['kind'][] = ['NO_ACCOUNT', 'UNBALANCED', 'UNKNOWN_TYPE', 'NO_POSTING_RULE', 'NO_FX_RATE', 'CARRY_MISSING', 'CARRY_OVER_SHARED'];
+
+/**
+ * What a carry out took out of one lot, on one basis: the face, and the cost, amortization and unrealized
+ * that went with it, from the lot's own trade date. A carry in opens its lots from these.
+ */
+export interface Carry {
+  eventId: string;
+  positionId: string;
+  lotId: string;
+  currency?: string;
+  tradeDate: string;
+  face: number;
+  cost: number;
+  amortized: number;
+  unrealized: number;
+}
 
 /** Face moved into or out of a lot, by cause: what a position's par roll-forward adds up. */
 export interface FaceMove {
@@ -214,7 +237,7 @@ export interface FaceMove {
   /** Cost that moved with the face: paid on a purchase, capitalized with PIK, relieved on a sale or paydown, taken off by an up-front fee. */
   cost?: number;
   /** FEE moves cost only: an up-front fee taken into the lot's cost. */
-  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE';
+  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
   /** The lot's currency. */
   currency?: string;
   /** A trade that settles after the day it is booked: the face accrues interest from (or stops on) this day. */

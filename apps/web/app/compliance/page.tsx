@@ -1,148 +1,210 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   graphqlQuery,
   graphqlMutation,
-  COMPLIANCE_RULES_QUERY,
+  COMPLIANCE_RESULTS_QUERY,
+  COMPLIANCE_RULE_BOOK_QUERY,
+  COMPLIANCE_TARGET_BOARD_QUERY,
   CREATE_COMPLIANCE_RULE_MUTATION,
   CREATE_COMPLIANCE_RULE_VERSION_MUTATION,
-  COMPLIANCE_DASHBOARD_QUERY,
+  UPSERT_COMPLIANCE_THRESHOLD_MUTATION,
+  DELETE_COMPLIANCE_THRESHOLD_MUTATION,
+  EVALUATE_COMPLIANCE_RULE_MUTATION,
+  ENQUEUE_COMPLIANCE_RUN_MUTATION,
 } from '@/lib/graphql';
-import { ComplianceDashboard } from '@/components/compliance/ComplianceDashboard';
-import { dashboardTabData, type ComplianceDashboardData } from '@/lib/compliance-dashboard';
+import { ComplianceTests } from '@/components/compliance/ComplianceTests';
+import type { GroupLimitInput } from '@/components/compliance/ComplianceGroupLimits';
+import { CATEGORY_LABEL } from '@/lib/compliance-dashboard';
+import {
+  complianceTabs,
+  unitWord,
+  type ComplianceResults,
+  type ComplianceTabKey,
+  type RuleBookRow,
+  type TargetBoard,
+  type TestRow,
+} from '@tapestrai/graphql/src/lib/compliance-tabs';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
 import { ComplianceRuleForm, ComplianceRuleFormData, buildComplianceVersionInput } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
 
-interface ComplianceRuleRow {
-  id: string;
-  ruleCode: string;
-  ruleName: string;
-  ruleCategory: string;
-  anchorDomainCode: string;
-  appliesToAll: boolean;
-  isActive: boolean;
-  description: string;
-  currentVersion?: {
-    limitDirection: string;
-    softLimitValue: number | null;
-    hardLimitValue: number | null;
-    resultUnit: string;
-    versionNumber: number;
-  } | null;
+const TABS: ComplianceTabKey[] = ['results', 'rules'];
+
+/** The entity type and the open tab are kept in the URL. Older links to Tests or Targets open Results. */
+function readUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  return {
+    tab: (TABS.includes(tab as ComplianceTabKey) ? tab : 'results') as ComplianceTabKey,
+    type: params.get('type'),
+  };
 }
 
-const CATEGORY: Record<string, string> = {
-  CONCENTRATION: 'Concentration',
-  EXPOSURE: 'Exposure',
-  DIVERSIFICATION: 'Diversification',
-  ELIGIBILITY: 'Eligibility',
-  LEVERAGE: 'Leverage',
-  LIQUIDITY: 'Liquidity',
-  FORTY_ACT: '40 Act',
-  COVERAGE: 'Coverage',
-  COLLATERAL_QUALITY: 'Collateral quality',
-  OTHER: 'Other',
-};
-
-function plainCode(code?: string | null) {
-  if (!code) return '—';
-  return code.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+function writeUrl(next: { tab: ComplianceTabKey; type: string | null }) {
+  const params = new URLSearchParams(window.location.search);
+  const set = (key: string, value: string | null) => (value ? params.set(key, value) : params.delete(key));
+  set('type', next.type);
+  set('tab', next.tab === 'results' ? null : next.tab);
+  params.delete('entity');
+  const query = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
 }
 
-function unitLabel(unit?: string | null) {
-  if (unit === 'PERCENTAGE') return 'Percentage';
-  if (unit === 'CURRENCY') return 'Currency';
-  if (unit === 'COUNT') return 'Count';
-  if (unit === 'RATIO') return 'Ratio';
-  return unit || '';
+/** How long ago an ISO instant was, in words ("2 minutes ago"). */
+function relativeAge(iso: string, now: number = Date.now()): string {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return 'earlier';
+  const seconds = Math.max(0, Math.round((now - then) / 1000));
+  if (seconds < 45) return 'just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
-export default function ComplianceRulesPage() {
+export default function CompliancePage() {
   const router = useRouter();
   const canEdit = useCanEditCompliance();
-  const [rules, setRules] = useState<ComplianceRuleRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [tab, setTab] = useState<'dashboard' | 'rules'>('dashboard');
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
-  const [board, setBoard] = useState<ComplianceDashboardData | null>(null);
+  const [tab, setTab] = useState<ComplianceTabKey>('results');
+  const [typeCode, setTypeCode] = useState<string | null>(null);
+  const [urlRead, setUrlRead] = useState(false);
+
+  // The type's entities, rules and targets.
+  const [board, setBoard] = useState<TargetBoard | null>(null);
   const [boardLoading, setBoardLoading] = useState(true);
   const [boardError, setBoardError] = useState<string | null>(null);
-  const [domainCode, setDomainCode] = useState<string | null>(null);
+
+  // The type's results at the user's dates.
+  const [results, setResults] = useState<ComplianceResults | null>(null);
+  const [resultsLoading, setResultsLoading] = useState(true);
+  const [resultsError, setResultsError] = useState<string | null>(null);
+
+  // Rules
+  const [rules, setRules] = useState<RuleBookRow[]>([]);
+  const [rulesLoading, setRulesLoading] = useState(true);
+  const [rulesError, setRulesError] = useState<string | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Limits saved from the Results grid
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  // Clears the results poll when the page unmounts.
+  const pollTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (pollTimer.current != null) window.clearInterval(pollTimer.current); }, []);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'rules') setTab('rules');
+    const url = readUrl();
+    setTab(url.tab);
+    setTypeCode(url.type);
+    setUrlRead(true);
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    if (urlRead) writeUrl({ tab, type: typeCode });
+  }, [urlRead, tab, typeCode]);
+
+  const loadBoard = useCallback(async (type: string | null) => {
     setBoardLoading(true);
     setBoardError(null);
-    graphqlQuery<{ complianceDashboard: ComplianceDashboardData }, { asOfDate: string | null; knowledgeDate: string | null }>(
-      COMPLIANCE_DASHBOARD_QUERY,
-      { asOfDate: asOfDate || null, knowledgeDate: knowledgeDate || null },
-      'network-only',
-    ).then((result) => {
-      if (cancelled) return;
-      const next = result.data?.complianceDashboard;
-      if (result.error || !next) {
-        setBoardError(result.error?.message || 'The compliance results could not be loaded.');
-        setBoard(null);
-        return;
-      }
+    try {
+      const result = await graphqlQuery<{ complianceTargetBoard: TargetBoard }, { domainCode: string | null }>(
+        COMPLIANCE_TARGET_BOARD_QUERY,
+        { domainCode: type },
+        'network-only',
+      );
+      const next = result.data?.complianceTargetBoard;
+      if (result.error || !next) throw new Error(result.error?.message || 'The tests could not be loaded.');
       setBoard(next);
-      setDomainCode((current) => (
-        current && next.domains.some((item) => item.domainCode === current)
-          ? current
-          : [...next.domains].sort((a, b) => b.resultCount - a.resultCount)[0]?.domainCode || null
-      ));
-    }).catch((err) => {
-      if (!cancelled) setBoardError(err instanceof Error ? err.message : 'The compliance results could not be loaded.');
-    }).finally(() => {
-      if (!cancelled) setBoardLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [asOfDate, knowledgeDate]);
+      if (!next.domainCode) {
+        // No type chosen, or one with no active rule: open the type with the most targets.
+        setTypeCode(next.types[0]?.domainCode || null);
+      }
+    } catch (err) {
+      setBoardError(err instanceof Error ? err.message : 'The tests could not be loaded.');
+    } finally {
+      setBoardLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (urlRead) loadBoard(typeCode);
+  }, [urlRead, typeCode, loadBoard]);
+
+  const loadResults = useCallback(async () => {
+    if (!typeCode) return;
+    setResultsLoading(true);
+    setResultsError(null);
+    try {
+      const result = await graphqlQuery<{ complianceDashboard: ComplianceResults }, { asOfDate: string | null; knowledgeDate: string | null; domainCode: string }>(
+        COMPLIANCE_RESULTS_QUERY,
+        { asOfDate: asOfDate || null, knowledgeDate: knowledgeDate || null, domainCode: typeCode },
+        'network-only',
+      );
+      const next = result.data?.complianceDashboard;
+      if (result.error || !next) throw new Error(result.error?.message || 'The compliance results could not be loaded.');
+      setResults(next);
+    } catch (err) {
+      setResultsError(err instanceof Error ? err.message : 'The compliance results could not be loaded.');
+      setResults(null);
+    } finally {
+      setResultsLoading(false);
+    }
+  }, [typeCode, asOfDate, knowledgeDate]);
+
+  useEffect(() => { loadResults(); }, [loadResults]);
 
   const fetchRules = async () => {
-    setLoading(true);
-    setLoadError(null);
+    setRulesLoading(true);
+    setRulesError(null);
     try {
-      const result = await graphqlQuery<{ complianceRules: ComplianceRuleRow[] }, {}>(
-        COMPLIANCE_RULES_QUERY,
-        {},
-        'network-only'
-      );
+      const result = await graphqlQuery<{ complianceRules: RuleBookRow[] }, {}>(COMPLIANCE_RULE_BOOK_QUERY, {}, 'network-only');
       if (result.error || !result.data?.complianceRules) {
-        const message = result.error?.message || 'The rule book could not be loaded.';
-        setLoadError(message);
+        setRulesError(result.error?.message || 'The rule book could not be loaded.');
         setRules([]);
         return;
       }
       setRules(result.data.complianceRules);
     } catch (error) {
-      console.error('Error fetching compliance rules:', error);
-      setLoadError(error instanceof Error ? error.message : 'The rule book could not be loaded.');
+      setRulesError(error instanceof Error ? error.message : 'The rule book could not be loaded.');
       setRules([]);
     } finally {
-      setLoading(false);
+      setRulesLoading(false);
     }
   };
 
-  useEffect(() => {
-    fetchRules();
-  }, []);
+  useEffect(() => { fetchRules(); }, []);
 
-  const columns = useMemo<ColDef<ComplianceRuleRow>[]>(() => [
+  // The board and results shown are the chosen type's; a switch shows nothing stale.
+  const typeBoard = board && board.domainCode === typeCode ? board : null;
+  const typeRules = useMemo(() => rules.filter((rule) => rule.anchorDomainCode === typeCode), [rules, typeCode]);
+
+  usePublishTabs(complianceTabs({
+    results,
+    rules: rulesLoading ? null : rules,
+    board: typeBoard,
+  }));
+
+  const ruleColumns = useMemo<ColDef<RuleBookRow>[]>(() => [
+    {
+      colId: 'category',
+      headerName: 'Category',
+      rowGroup: true,
+      hide: true,
+      sort: 'asc',
+      valueGetter: (params) => (params.data ? CATEGORY_LABEL[params.data.ruleCategory] || params.data.ruleCategory : ''),
+    },
     {
       colId: 'ruleName',
       headerName: 'Rule',
@@ -151,7 +213,7 @@ export default function ComplianceRulesPage() {
       sort: 'asc',
       valueGetter: (params) => params.data?.ruleName || '',
       comparator: (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }),
-      cellRenderer: (params: { data?: ComplianceRuleRow }) => (
+      cellRenderer: (params: { data?: RuleBookRow }) => (
         params.data ? (
           <Link href={`/compliance/${encodeURIComponent(params.data.ruleCode)}`} style={{ fontWeight: 600 }}>
             {params.data.ruleName}
@@ -160,60 +222,153 @@ export default function ComplianceRulesPage() {
       ),
     },
     { colId: 'ruleCode', headerName: 'Code', minWidth: 170, flex: 1, cellClass: 'mono', valueGetter: (params) => params.data?.ruleCode || '' },
-    { colId: 'category', headerName: 'Category', minWidth: 150, flex: 1, valueGetter: (params) => (params.data ? CATEGORY[params.data.ruleCategory] || params.data.ruleCategory : '') },
-    { colId: 'anchor', headerName: 'Anchor', minWidth: 140, flex: 1, valueGetter: (params) => plainCode(params.data?.anchorDomainCode) },
     { colId: 'appliesTo', headerName: 'Applies to', minWidth: 150, flex: 1, valueGetter: (params) => (params.data ? (params.data.appliesToAll ? 'All entities' : 'Specific entities') : '') },
-    { colId: 'unit', headerName: 'Result', minWidth: 120, flex: 1, valueGetter: (params) => (params.data?.currentVersion ? unitLabel(params.data.currentVersion.resultUnit) : 'No version') },
+    { colId: 'unit', headerName: 'Result', minWidth: 120, flex: 1, valueGetter: (params) => (params.data?.currentVersion ? unitWord(params.data.currentVersion.resultUnit) : 'No version') },
     {
       colId: 'status',
       headerName: 'Status',
       minWidth: 120,
       valueGetter: (params) => (params.data ? (params.data.isActive ? 'Active' : 'Disabled') : ''),
-      cellRenderer: (params: { data?: ComplianceRuleRow }) => (
+      cellRenderer: (params: { data?: RuleBookRow }) => (
         params.data ? <span className={`da-st ${params.data.isActive ? 'ok' : 'na'}`}>{params.data.isActive ? 'Active' : 'Disabled'}</span> : null
       ),
     },
   ], []);
 
-  const totals = useMemo(() => {
-    const domains = board?.domains || [];
-    return {
-      types: domains.length,
-      tests: domains.reduce((sum, item) => sum + item.resultCount, 0),
-      hard: domains.reduce((sum, item) => sum + item.hardBreachCount, 0),
-      soft: domains.reduce((sum, item) => sum + item.softBreachCount, 0),
-    };
-  }, [board]);
+  const upsert = async (input: Record<string, unknown>) => {
+    const result = await graphqlMutation<{ upsertComplianceThreshold: { errors: Array<{ message: string }> } }, any>(
+      UPSERT_COMPLIANCE_THRESHOLD_MUTATION,
+      { input },
+    );
+    if (result.error) throw new Error(result.error.message);
+    const errors = result.data?.upsertComplianceThreshold?.errors || [];
+    if (errors.length) throw new Error(errors.map((item) => item.message).join(', '));
+  };
 
-  usePublishTabs({
-    dashboard: {
-      label: 'Dashboard',
-      purpose: 'Which entity types have compliance results, and for the selected type where each rule stands against its limit and how much cushion is left.',
-      howToRead: 'Results are the newest score for each rule, entity, group and rank at the As Of and Knowledge dates. Warning is the soft limit and Limit is the hard limit; a Maximum is breached above the limit and a Minimum below it. Cushion is the room left before the hard limit (the warning level when there is no hard limit), in the result unit; percentage results are in percentage points, and cushionPctOfLimit is that room as a share of the limit. A negative cushion is past the limit. Not scored means the rule has no result at these dates. Rows are sorted breaches first, then by least cushion.',
-      data: board ? dashboardTabData(board, domainCode) : null,
-    },
-    rules: {
-      label: 'Rules',
-      purpose: 'The rule book: every compliance rule, its category, anchor entity type, result unit and whether it is active.',
-      data: loading ? null : {
-        ruleCount: rules.length,
-        activeCount: rules.filter((rule) => rule.isActive).length,
-        rules: rules.slice(0, 120).map((rule) => ({
-          rule: rule.ruleName,
-          code: rule.ruleCode,
-          category: CATEGORY[rule.ruleCategory] || rule.ruleCategory,
-          anchor: plainCode(rule.anchorDomainCode),
-          result: rule.currentVersion ? unitLabel(rule.currentVersion.resultUnit) : 'No version',
-          active: rule.isActive,
-        })),
-      },
-    },
-    thresholds: {
-      label: 'Thresholds by fund',
-      purpose: 'Set the limit each fund applies for each rule.',
-      data: { note: 'This tab opens its own page, where the fund limits are edited. Its figures are read when that page is open.' },
-    },
-  });
+  /** A limit edited in the Results grid: the entity's own limit for the rule. */
+  const saveTestTarget = useCallback(async (row: TestRow, change: { soft?: number | null; hard?: number | null; applies?: boolean; direction?: 'MAX' | 'MIN' }) => {
+    setBusy(true);
+    setNotice('');
+    try {
+      await upsert({
+        id: row.targetId ?? undefined,
+        ruleId: row.ruleId,
+        entityId: row.entityId,
+        applies: change.applies ?? true,
+        limitDirection: change.direction ?? row.direction,
+        softLimitValue: 'soft' in change ? change.soft : row.soft,
+        hardLimitValue: 'hard' in change ? change.hard : row.hard,
+      });
+      await loadBoard(typeCode);
+      setNotice(`Saved. Recalculate ${row.entityName} in the test's working to score it against the new limit.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [loadBoard, typeCode]);
+
+  /** A limit for one group, or for groups by rank, of a grouped rule on one entity. */
+  const saveGroupLimit = useCallback(async (row: TestRow, input: GroupLimitInput) => {
+    setBusy(true);
+    setNotice('');
+    try {
+      await upsert({ ...input, ruleId: row.ruleId, entityId: row.entityId, applies: true });
+      await loadBoard(typeCode);
+      setNotice(`Saved. Recalculate ${row.entityName} to score it against the new limit.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [loadBoard, typeCode]);
+
+  const removeTarget = async (id: string) => {
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await graphqlMutation<{ deleteComplianceThreshold: { errors: Array<{ message: string }> } }, any>(
+        DELETE_COMPLIANCE_THRESHOLD_MUTATION,
+        { id },
+      );
+      if (result.error) throw new Error(result.error.message);
+      const errors = result.data?.deleteComplianceThreshold?.errors || [];
+      if (errors.length) throw new Error(errors.map((item) => item.message).join(', '));
+      await loadBoard(typeCode);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Scores every rule of the type for one entity, at the As Of date. */
+  const recalculate = useCallback(async (row: TestRow) => {
+    if (!typeBoard) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      for (const rule of typeBoard.rules) {
+        const result = await graphqlMutation<{ evaluateComplianceRule: { errors: Array<{ message: string }> } }, any>(
+          EVALUATE_COMPLIANCE_RULE_MUTATION,
+          { input: { ruleCode: rule.ruleCode, asOfDate, knowledgeDate: knowledgeDate || undefined, entityId: row.entityId } },
+        );
+        if (result.error) throw new Error(`${rule.ruleName}: ${result.error.message}`);
+        const errors = result.data?.evaluateComplianceRule?.errors || [];
+        if (errors.length) throw new Error(`${rule.ruleName}: ${errors.map((item) => item.message).join(', ')}`);
+      }
+      await Promise.all([loadResults(), loadBoard(typeCode)]);
+      setNotice(`Recalculated ${row.entityName} as of ${asOfDate}. Positions of entities below it count when the rule includes them.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Recalculation failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [typeBoard, asOfDate, knowledgeDate, loadResults, loadBoard, typeCode]);
+
+  /** Queues one compliance.evaluate run for the type's rules at the prevailing As Of and Known dates. */
+  const runAll = useCallback(async () => {
+    if (!typeBoard || !typeBoard.rules.length) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await graphqlMutation<{ enqueueComplianceRun: { runId: string | null; errors: Array<{ message: string }> } }, any>(
+        ENQUEUE_COMPLIANCE_RUN_MUTATION,
+        { input: { ruleCodes: typeBoard.rules.map((rule) => rule.ruleCode), asOfDate, knowledgeDate: knowledgeDate || undefined, targets: [{ domainCode: typeBoard.domainCode }] } },
+      );
+      if (result.error) throw new Error(result.error.message);
+      const errors = result.data?.enqueueComplianceRun?.errors || [];
+      if (errors.length) throw new Error(errors.map((item) => item.message).join(', '));
+      setNotice(`Queued a run as of ${asOfDate}. The results refresh when it finishes.`);
+      // Reload every few seconds so the figures catch up when the worker's run lands, then stop.
+      if (pollTimer.current != null) window.clearInterval(pollTimer.current);
+      let ticks = 0;
+      pollTimer.current = window.setInterval(() => {
+        ticks += 1;
+        loadResults();
+        if (ticks >= 30) {
+          window.clearInterval(pollTimer.current!);
+          pollTimer.current = null;
+        }
+      }, 6000);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Run failed to queue');
+    } finally {
+      setBusy(false);
+    }
+  }, [typeBoard, asOfDate, knowledgeDate, loadResults]);
+
+  // When the latest run was scored, from the newest result's system time.
+  const scoredAt = useMemo(() => {
+    const times = (results?.results ?? [])
+      .map((row) => row.evaluatedAt)
+      .filter((value): value is string => typeof value === 'string' && value.length > 0);
+    if (!times.length) return null;
+    return times.reduce((latest, value) => (value > latest ? value : latest), times[0]);
+  }, [results]);
+
+  // A field one of the rules reads was written after its run: the figures may be out of date.
+  const anyStale = useMemo(() => (results?.results ?? []).some((row) => row.stale === true), [results]);
 
   const handleCreate = async (data: ComplianceRuleFormData) => {
     setSubmitting(true);
@@ -260,43 +415,62 @@ export default function ComplianceRulesPage() {
     }
   };
 
+  const types = board?.types || [];
+
   return (
     <div className="view-fade da">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Compliance</strong>
+      <div className="cp-head">
+        <h1>Compliance</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <span className="cp-scored" title={scoredAt ?? undefined}>
+            {scoredAt ? <>Scored {relativeAge(scoredAt)}{anyStale && <span className="cp-stale"> · Stale</span>}</> : 'Not scored yet'}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={runAll}
+            disabled={busy || !typeBoard || !typeBoard.rules.length}
+            title="Re-score every rule of this type at the As Of and Known dates at the top"
+          >
+            {busy ? 'Running…' : 'Run'}
+          </button>
+          <div className="cp-seg" role="group" aria-label="Entity type">
+          {types.map((type) => (
+            <button
+              key={type.domainCode}
+              type="button"
+              className={type.domainCode === typeCode ? 'on' : ''}
+              aria-pressed={type.domainCode === typeCode}
+              onClick={() => { if (type.domainCode !== typeCode) { setTypeCode(type.domainCode); setResults(null); } }}
+            >
+              {type.domainName}<span>{type.ruleCount}</span>
+            </button>
+          ))}
+          </div>
+        </div>
       </div>
-
-      <header className="da-ribbon">
-        <div className="da-title">
-          <span className="da-chip">Rule book</span>
-          <h1>Compliance</h1>
-          <p>Limits that score a fund, an issuer, or a book. A fund can keep the book limit or set its own.</p>
-        </div>
-        <div className="da-facts">
-          <div className="da-fact big"><span>Hard breaches</span><strong className={totals.hard ? 'dn' : ''}>{board ? totals.hard : '—'}</strong></div>
-          <div className="da-fact"><span>Warnings</span><strong>{board ? totals.soft : '—'}</strong></div>
-          <div className="da-fact"><span>Tests</span><strong>{board ? totals.tests.toLocaleString() : '—'}</strong><small>{board ? `${totals.types} entity type${totals.types === 1 ? '' : 's'}` : ''}</small></div>
-          <div className="da-fact"><span>As of</span><strong>{asOfDate}</strong><small>Known by {knowledgeDate}</small></div>
-        </div>
-      </header>
 
       <div className="da-tabs" role="tablist">
-        <button type="button" className={tab === 'dashboard' ? 'on' : ''} onClick={() => setTab('dashboard')}>Dashboard</button>
-        <button type="button" className={tab === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}>Rules</button>
-        <button type="button" onClick={() => router.push('/compliance/funds')}>Thresholds by fund</button>
+        <button type="button" role="tab" aria-selected={tab === 'results'} className={tab === 'results' ? 'on' : ''} onClick={() => setTab('results')}>Results</button>
+        <button type="button" role="tab" aria-selected={tab === 'rules'} className={tab === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}>Rules</button>
       </div>
 
-      {tab === 'dashboard' ? (
-        <ComplianceDashboard
-          data={board}
-          loading={boardLoading}
-          error={boardError}
-          selectedCode={domainCode}
-          onSelect={setDomainCode}
+      {tab === 'results' && (
+        <ComplianceTests
+          board={typeBoard}
+          results={results?.results ?? null}
+          loading={boardLoading || resultsLoading}
+          error={boardError || resultsError}
+          busy={busy}
+          notice={notice}
+          onSaveTarget={saveTestTarget}
+          onSaveGroupLimit={saveGroupLimit}
+          onDeleteLimit={removeTarget}
+          onRecalculate={recalculate}
         />
-      ) : showCreateForm ? (
+      )}
+
+      {tab === 'rules' && (showCreateForm ? (
         <section className="da-sec">
           <div className="da-sechead">
             <h2>New rule</h2>
@@ -313,7 +487,7 @@ export default function ComplianceRulesPage() {
           <div className="da-sechead">
             <div>
               <h2>Rules</h2>
-              <p>Select a rule name to open and edit it. Use the column filters to search.</p>
+              <p>The rules anchored on this entity type. Select a rule name to open and edit it. Use the column filters to search.</p>
             </div>
             <div className="page-actions">
               {canEdit ? (
@@ -322,17 +496,21 @@ export default function ComplianceRulesPage() {
             </div>
           </div>
 
-          {loadError && <p className="da-note" style={{ color: 'var(--red)' }}>{loadError}</p>}
+          {rulesError && <p className="da-note" style={{ color: 'var(--red)' }}>{rulesError}</p>}
           <AppGrid
-            rows={rules}
-            columns={columns}
+            className="cp-rules-grid"
+            rows={typeRules}
+            columns={ruleColumns}
             getRowId={(row) => row.id}
-            loading={loading}
+            loading={rulesLoading}
             autoHeight
-            emptyMessage="No compliance rules found."
+            groupDefaultExpanded={-1}
+            groupDisplayType="groupRows"
+            rowGroupPanelShow="never"
+            emptyMessage="No compliance rule is anchored on this entity type."
           />
         </section>
-      )}
+      ))}
     </div>
   );
 }

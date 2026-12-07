@@ -164,6 +164,11 @@ export type WorkflowTools = ToolRunner & {
   foundation(args: Record<string, unknown>, actor: Actor): Promise<FoundationAttribute[]>;
   /** The values an attribute accepts, or null when it takes any value. */
   listValues(attributeCode: string, actor: Actor): Promise<ListValue[] | null>;
+  /**
+   * A client signed in as this client's workflow service account, for work that reads and writes
+   * through the database rather than a tool (a scheduled narrative). Check the person first.
+   */
+  clientFor(clientId: string): Promise<SupabaseClient>;
 };
 
 interface Session {
@@ -304,6 +309,7 @@ export function workflowTools(
     writeUps: () => writeUps,
     specs: () => specs,
     run,
+    clientFor: (clientId) => accountClient(clientId),
     async listValues(attributeCode, actor) {
       const result = (await run('get_attribute_list_values', { attributeCode }, actor, 'read')) as { hasList?: boolean; values?: ListValue[] };
       return result.hasList && Array.isArray(result.values) ? result.values : null;

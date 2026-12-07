@@ -1,6 +1,8 @@
 // The deal page's tabs, registered before read_surface's description lists what can be read.
 // Its tab modules live with the page (apps/web/lib/deal-tabs) and have no React, so they load here too.
 import '../../../../apps/web/lib/deal-surface-reader';
+// The Narrative tab on the other surfaces that mount it (the fund page), built by the tab's one builder.
+import '../../../../apps/web/lib/narrative-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
@@ -18,7 +20,9 @@ import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/li
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
-import { parseScope as parseOperationsScope } from '../../../../surfaces/operations/src/lib/view';
+import { Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
+import type { CashRec as OperationsCashRec } from '../../../../surfaces/operations/src/lib/cash-rec';
+import { loadCashRec } from '@tapestrai/graphql/src/lib/cash-rec-store';
 import type { OperationsBook } from '../../../../surfaces/operations/src/lib/data';
 import { manifest as operationsManifest } from '../../../../surfaces/operations/src/manifest';
 import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
@@ -131,6 +135,7 @@ registerReadableSurface(performanceManifest.code, {
  * forecast's suggestions reach across affiliated funds), and its tabs are built by the surface's
  * own builder with the record selected in its tree, as the page shows it. A facility reads as the
  * page shows it: its stored test results for the As Of date, or not scored. The reader never scores.
+ * A fund or bank account also reads the fund's cash reconciliation for the period now closing.
  */
 const OPERATIONS_DOMAINS: Record<string, 'fund' | 'facility' | 'account'> = { FUND: 'fund', CREDIT_FACILITY: 'facility', BANK_ACCOUNT: 'account' };
 registerReadableSurface(operationsManifest.code, {
@@ -142,7 +147,15 @@ registerReadableSurface(operationsManifest.code, {
     const kind = OPERATIONS_DOMAINS[record?.domain_code ?? ''] ?? 'fund';
     // The book is the JSON the surface's operationsBook query returns.
     const book = (await loadOperationsBook(supabase, { asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null })) as unknown as OperationsBook;
-    return buildOperationsTabs({ book, scope: parseOperationsScope(book, `${kind}:${entityId}`) });
+    const scope = parseOperationsScope(book, `${kind}:${entityId}`);
+    // A fund or account reads the fund's own cash reconciliation, as the page reads it when the fund is chosen.
+    const ctx = new OperationsCtx(book);
+    const hubScope = scope.kind === 'facility' ? { kind: 'fund' as const, id: ctx.facility.get(scope.id)?.fundId ?? '' } : scope;
+    const recFund = recFundOf(ctx, hubScope);
+    const cashRec = recFund
+      ? (await loadCashRec(supabase, recFund, null, book.asOfDate, knowledgeDate ?? null).catch(() => null)) as unknown as OperationsCashRec | null
+      : null;
+    return buildOperationsTabs({ book, scope, cashRec });
   },
 });
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jobType } from '@tapestrai/graphql/src/lib/job-types';
-import { buildHandlers, calcProcessHandler, complianceEvaluateHandler, dqScanHandler, loaderRunHandler, scoped, staleScanHandler } from './handlers';
+import { buildHandlers, calcProcessHandler, complianceEvaluateHandler, complianceWatchHandler, dqScanHandler, loaderRunHandler, scoped, staleScanHandler } from './handlers';
 import { toDueSchedule, toJobRun } from './store';
 import { JobError, LeaseLostError, fireDueSchedules, runLoop, tick, type DueSchedule, type JobHandler, type JobRun, type JobStore } from './worker';
 
@@ -334,9 +334,9 @@ describe('calcProcessHandler', () => {
 
 describe('complianceEvaluateHandler', () => {
   const rules = [
-    { rule_code: 'SHARED_ISSUER', client_id: null },
-    { rule_code: 'A_ONLY', client_id: 'client-a' },
-    { rule_code: 'B_ONLY', client_id: 'client-b' },
+    { rule_code: 'SHARED_ISSUER', client_id: null, anchor_domain_code: 'ISSUER' },
+    { rule_code: 'A_ONLY', client_id: 'client-a', anchor_domain_code: 'FUND' },
+    { rule_code: 'B_ONLY', client_id: 'client-b', anchor_domain_code: 'FUND' },
   ];
   const today = () => new Date('2026-11-14T03:00:00Z');
 
@@ -379,10 +379,10 @@ describe('complianceEvaluateHandler', () => {
     const result = await complianceEvaluateHandler(supabase, today)(run({ clientId: null }));
     expect(result).toMatchObject({ evaluated: 4 });
     expect(calls.filter((call) => call[0] === 'rpc').map((call) => [call[1], (call[2] as any).p_rule_code, (call[2] as any).p_client_id ?? null])).toEqual([
-      ['evaluate_rule_for_client', 'A_ONLY', 'client-a'],
-      ['evaluate_rule_for_client', 'A_ONLY', 'client-b'],
-      ['evaluate_rule_for_client', 'B_ONLY', 'client-b'],
-      ['evaluate_rule', 'SHARED_ISSUER', null],
+      ['evaluate_rule_scoped', 'A_ONLY', 'client-a'],
+      ['evaluate_rule_scoped', 'A_ONLY', 'client-b'],
+      ['evaluate_rule_scoped', 'B_ONLY', 'client-b'],
+      ['evaluate_rule_scoped', 'SHARED_ISSUER', null],
     ]);
   });
 
@@ -390,8 +390,23 @@ describe('complianceEvaluateHandler', () => {
     const { supabase, calls } = scripted();
     await complianceEvaluateHandler(supabase, today)(run({ payload: { ruleCodes: ['SHARED_ISSUER'], asOfDate: '2026-09-30' } }));
     expect(calls.filter((call) => call[0] === 'rpc')).toEqual([
-      ['rpc', 'evaluate_rule', { p_rule_code: 'SHARED_ISSUER', p_as_of_date: '2026-09-30' }],
+      ['rpc', 'evaluate_rule_scoped', { p_rule_code: 'SHARED_ISSUER', p_as_of_date: '2026-09-30', p_client_id: null, p_anchor_ids: null }],
     ]);
+  });
+
+  it('runs only the entity types a target names, skipping the rest', async () => {
+    const { supabase, calls } = scripted();
+    const result = await complianceEvaluateHandler(supabase, today)(run({ clientId: null, payload: { targets: [{ domainCode: 'FUND' }] } }));
+    expect(result).toMatchObject({ evaluated: 2 });
+    const scored = calls.filter((call) => call[0] === 'rpc').map((call) => (call[2] as any).p_rule_code);
+    expect(scored).toEqual(['A_ONLY', 'B_ONLY']);
+  });
+
+  it('passes a target\'s records as the anchors to score', async () => {
+    const { supabase, calls } = scripted();
+    await complianceEvaluateHandler(supabase, today)(run({ clientId: null, payload: { targets: [{ domainCode: 'FUND', entityIds: ['f1', 'f2'] }] } }));
+    const called = calls.filter((call) => call[0] === 'rpc').map((call) => [(call[2] as any).p_rule_code, (call[2] as any).p_anchor_ids]);
+    expect(called).toEqual([['A_ONLY', ['f1', 'f2']], ['B_ONLY', ['f1', 'f2']]]);
   });
 
   it('refuses another client\'s rule and a bad date without scoring anything', async () => {
@@ -496,7 +511,7 @@ describe('scoped', () => {
 
   it('refuses a platform job queued by someone who is not platform staff now', async () => {
     const { supabase, calls } = staff(false);
-    const failure = await scoped(supabase, inner)(run({ jobType: 'compliance.evaluate', clientId: null, requestedBy: 'user-1' })).catch((error) => error);
+    const failure = await scoped(supabase, inner)(run({ jobType: 'calc.process', clientId: null, requestedBy: 'user-1' })).catch((error) => error);
     expect(failure).toBeInstanceOf(JobError);
     expect(failure.message).toMatch(/not platform staff/);
     expect(handled).toEqual([]);
@@ -527,5 +542,21 @@ describe('scoped', () => {
       await expect(handler(run({ jobType: code, clientId: wrong }))).rejects.toBeInstanceOf(JobError);
     }
     expect(calls).toEqual([]);
+  });
+});
+
+describe('complianceWatchHandler', () => {
+  it('runs the watch and returns what it found', async () => {
+    const { supabase, calls } = fakeSupabase({ rpc: () => ({ data: { detect: { changes: 3 }, drain: { queued: 1 } }, error: null }) });
+    const result = await complianceWatchHandler(supabase)(run({ clientId: null }));
+    expect(result).toMatchObject({ detect: { changes: 3 }, drain: { queued: 1 } });
+    expect(JSON.stringify(calls)).toContain('job_run_compliance_watch');
+  });
+
+  it('throws a retryable error when the database call fails', async () => {
+    const { supabase } = fakeSupabase({ rpc: () => ({ data: null, error: { message: 'timeout' } }) });
+    const failure = await complianceWatchHandler(supabase)(run({ clientId: null })).catch((error) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(JobError);
   });
 });

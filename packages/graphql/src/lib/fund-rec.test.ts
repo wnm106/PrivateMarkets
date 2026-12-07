@@ -16,7 +16,7 @@ import {
   type RecPosition,
 } from './fund-rec';
 import { NOTES_LIMIT_BYTES, summarizeBreaks } from './nav-breaks';
-import { currentStage, recStages, stageOfTab } from './rec-stages';
+import { currentStage, recStages, stageOfCheck, stageOfTab } from './rec-stages';
 import { emptyPack, type PackCapitalAccount } from './nav-pack';
 
 const M = 1e6;
@@ -397,7 +397,7 @@ describe('close stages', () => {
   it('walks the close in order and starts on the first stage with something to settle', () => {
     const review = buildReview(input());
     const stages = recStages(review);
-    expect(stages.map((stage) => stage.key)).toEqual(['inputs', 'nav', 'positions', 'roll', 'cash', 'signoff']);
+    expect(stages.map((stage) => stage.key)).toEqual(['inputs', 'nav', 'positions', 'roll', 'signoff']);
     expect(stages.find((stage) => stage.key === 'inputs')?.state).toBe('done');
     // The fee items are NAV items, the two marks are position items, unexplained drift is roll-forward.
     expect(stages.find((stage) => stage.key === 'nav')?.state).toBe('open');
@@ -418,9 +418,9 @@ describe('close stages', () => {
     expect(waiting.every((stage) => stage.state === 'waiting')).toBe(true);
   });
 
-  it('counts unmatched cash when the cash reconciliation is read', () => {
-    const stages = recStages(buildReview(input()), { tied: false, openFlowCount: 2, openTxnCount: 1 });
-    expect(stages.find((stage) => stage.key === 'cash')).toMatchObject({ state: 'open', open: 3 });
+  it('settles the cash checks in the NAV stage: bank matching is not part of the close', () => {
+    expect(stageOfCheck('bank')).toBe('nav');
+    expect(stageOfCheck('cashCf')).toBe('nav');
   });
 });
 

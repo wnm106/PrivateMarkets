@@ -12,11 +12,13 @@
  *
  * A fund is grouped by its Structure (FUND_STRUCTURE). A fund without one is grouped by the fund
  * surface handoff it qualifies for (a CLO fund opens on the CLO surface), else as "Structure not
- * set". Reads are batched across funds and use the caller's As Of and Knowledge dates.
+ * set". A child fund (FUND_PARENT) carries its parent's id and sits in the group of the fund at
+ * the top of its family, so the list can nest it under its parent. Reads are batched across funds
+ * and use the caller's As Of and Knowledge dates.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  asOfDate, capitalToDate, dryPowder, facilityAvailable, knowledgeInstant, liveBook, loadEntities, loadEntitiesOfDomain, numeric, read, text,
+  asOfDate, capitalToDate, dryPowder, facilityAvailable, knowledgeInstant, links, liveBook, loadEntities, loadEntitiesOfDomain, numeric, read, text,
   type Def, type ValueRow,
 } from './fund-surface';
 import { defsFor, neighbours, values } from './performance-store';
@@ -58,6 +60,8 @@ export interface FundSummaryRow extends FundSummaryFigures {
   fundCode: string;
   fundName: string;
   description: string | null;
+  /** The fund this one rolls up to (FUND_PARENT), when that fund is in the list. */
+  parentFundId: string | null;
   groupKey: string;
   groupLabel: string;
   /** STRUCTURE (from FUND_STRUCTURE), HANDOFF (from the fund surface handoff) or NONE. */
@@ -217,12 +221,18 @@ export async function loadFundSummaries(
     ? handoffFacts(supabase, fundIds, handoffList, ...tie).catch(failSoft('Fund types', new Map<string, Record<string, FactValue>>()))
     : Promise.resolve(new Map<string, Record<string, FactValue>>());
   const toFund = (code: string) => neighbours(supabase, [code], fundIds, ...tie);
-  const [positionPairs, activityPairs, facilityPairs, defs] = await Promise.all([
+  const [positionPairs, activityPairs, facilityPairs, parentLinks, defs] = await Promise.all([
     toFund(REL.position),
     toFund(REL.activity),
     toFund(REL.facility),
+    links(supabase, 'FUND_PARENT', 'child_entity_id', fundIds, ...tie).catch(failSoft('Parent funds', [] as Awaited<ReturnType<typeof links>>)),
     defsRead,
   ]);
+  const listed = new Set(fundIds);
+  const parentOf = new Map<string, string>();
+  for (const link of parentLinks) {
+    if (link.parent_entity_id !== link.child_entity_id && listed.has(link.parent_entity_id) && !parentOf.has(link.child_entity_id)) parentOf.set(link.child_entity_id, link.parent_entity_id);
+  }
   const positionsOf = groupOf(positionPairs);
   const activitiesOf = groupOf(activityPairs);
   const facilitiesOf = groupOf(facilityPairs);
@@ -278,6 +288,7 @@ export async function loadFundSummaries(
     const failing = breaches.byFund.get(fund.id) || [];
     return {
       fundId: fund.id, fundCode: fund.entity_code, fundName: fund.entity_name, description: fund.description || null,
+      parentFundId: parentOf.get(fund.id) ?? null,
       ...group,
       cashSource,
       funds: 1,
@@ -300,10 +311,24 @@ export async function loadFundSummaries(
     };
   });
 
+  // A child sits in the group of the fund at the top of its family.
+  const byId = new Map(rows.map((r) => [r.fundId, r]));
+  const topOf = (row: FundSummaryRow) => {
+    const seen = new Set([row.fundId]);
+    let top = row;
+    for (let up = byId.get(top.parentFundId ?? ''); up && !seen.has(up.fundId); up = byId.get(up.parentFundId ?? '')) {
+      seen.add(up.fundId);
+      top = up;
+    }
+    return top;
+  };
+  const ownGroup = new Map(rows.map((r) => [r.fundId, { groupKey: r.groupKey, groupLabel: r.groupLabel, groupSource: r.groupSource }]));
+  for (const row of rows) Object.assign(row, ownGroup.get(topOf(row).fundId));
+
   // Names only for the positions listed in the working, not for every position.
-  const listed = [...new Set(rows.flatMap((r) => r.livePositions.map((p) => p.id)))];
+  const shownPositions = [...new Set(rows.flatMap((r) => r.livePositions.map((p) => p.id)))];
   const chunks: string[][] = [];
-  for (let i = 0; i < listed.length; i += 100) chunks.push(listed.slice(i, i + 100));
+  for (let i = 0; i < shownPositions.length; i += 100) chunks.push(shownPositions.slice(i, i + 100));
   const names = new Map((await Promise.all(chunks.map((chunk) => loadEntities(supabase, chunk)))).flat().map((r) => [r.id, r.entity_name]));
   for (const row of rows) for (const p of row.livePositions) p.name = names.get(p.id) || p.name;
 

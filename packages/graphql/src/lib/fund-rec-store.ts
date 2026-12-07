@@ -752,7 +752,7 @@ export interface FundRecSummary {
   stepsTotal: number;
   overdueSteps: number;
   nextStep: string | null;
-  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, cash (bank tie only), sign-off. */
+  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, sign-off. */
   stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail'>>;
   nextDue: string | null;
   itemsOpen: number;

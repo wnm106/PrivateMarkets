@@ -64,6 +64,19 @@ export const OPS_CSS = `
 .operations .x-sechead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 12px; background: var(--bg-alt); border-left: 3px solid #0b5d73; font-size: 14px; font-weight: 600; }
 .operations .x-secaside { font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .operations .x-sec > .x-frame { margin: 0; border: 0; border-radius: 0; }
+
+/* ---- cash reconciliation desk: the host's cr- kit, with the hub's bound and derived spans kept in the figure's own type ---- */
+.operations .x-cr { margin-top: 12px; container-type: inline-size; }
+.operations .x-cr .cr-grid .da-st, .operations .x-cr .cr-rule { white-space: normal; }
+.operations .x-cr .x-tray td { padding-left: 10px; padding-right: 10px; vertical-align: top; }
+.operations .x-cr .x-tray small { margin-top: 2px; }
+.operations .x-cr .x-tflow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.operations .x-cr .x-tflow + .x-tflow { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--da-line); }
+.operations .x-cr .x-tamt { white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; }
+@container (max-width: 1250px) { .operations .x-cr .cr-work { grid-template-columns: minmax(0, 1fr); } }
+.operations .x-cr .da-fact strong .x-derived, .operations .x-cr .da-fact strong .x-bound,
+.operations .x-cr .cr-pfoot b .x-derived, .operations .x-cr .cr-pickfig b .x-derived, .operations .x-cr .cr-pickfig b .x-bound { display: inline; font: inherit; letter-spacing: inherit; text-transform: none; color: inherit; }
+.operations .x-cr .cr-adjust .x-derived { display: block; border-bottom: 0; }
 .operations .x-sec > .x-list, .operations .x-sec > .x-empty { margin: 0; padding: 10px 12px; }
 .operations .x-frame { max-height: min(520px, calc(100vh - 320px)); overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .operations .x-table { font-variant-numeric: tabular-nums; }
@@ -73,6 +86,8 @@ export const OPS_CSS = `
 .operations .x-name small { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .operations .x-rec { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .operations .x-rec:hover { text-decoration: underline; }
+.operations .x-linkbtn { padding: 0; border: 0; background: none; font: inherit; color: var(--accent, #0b5d73); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.operations .x-linkbtn:hover { text-decoration: underline; }
 .operations .x-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .operations .x-link:hover { text-decoration: underline; }
 .operations .x-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }

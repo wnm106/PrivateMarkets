@@ -44,6 +44,29 @@ describe('scoreDealCompliance access', () => {
   });
 });
 
+describe('complianceTargetBoard categories', () => {
+  const board = complianceResolvers.Query.complianceTargetBoard;
+
+  it('offers only the entity types active for the caller client, not every rule anchor', async () => {
+    const db = fakeSupabase((call) => {
+      if (call.table === 'rules') {
+        return { data: [
+          { id: 'r-fund', anchor_domain_code: 'FUND' },
+          { id: 'r-covenant', anchor_domain_code: 'STATEMENT_PERIOD' },
+        ] };
+      }
+      if (call.table === 'domain_types') return { data: [{ domain_code: 'FUND', domain_name: 'Mandate' }] };
+      if (call.table === 'rule_thresholds') return { data: [] };
+      return undefined;
+    });
+    const result = await board(undefined, { domainCode: null }, context(db.client));
+    expect(result.types.map((type: { domainCode: string }) => type.domainCode)).toEqual(['FUND']);
+    expect(result.types[0].domainName).toBe('Mandate');
+    const domainRead = db.calls.find((call) => call.table === 'domain_types')!;
+    expect(filterValue(domainRead, 'eq', 'is_active')).toBe(true);
+  });
+});
+
 describe('createComplianceRuleVersion', () => {
   const create = complianceResolvers.Mutation.createComplianceRuleVersion;
   const input = {

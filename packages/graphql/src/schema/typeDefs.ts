@@ -1285,6 +1285,9 @@ type ComplianceEvaluationResult {
   rankPosition: Int
   detail: JSON
   evaluatedAt: DateTime!
+  # True when a field this rule reads (its group, numerator, denominator or condition
+  # attributes) was written after the run that produced this result.
+  stale: Boolean!
 }
 
 type ComplianceThreshold {
@@ -1323,22 +1326,40 @@ type ComplianceFundRule {
   groupByAttributeCode: String
   # What one group of the result is called (Issuer, Sector), from the rule.
   groupLabel: String
+  # How limits are set on a record: UNIFORM (one limit), RANK (by rank band) or NAMED (by group).
+  limitMode: String
   consolidateDescendants: Boolean!
   isActive: Boolean!
 }
 
-type ComplianceFundBoard {
-  funds: [ComplianceFundNode!]!
-  rules: [ComplianceFundRule!]!
-  thresholds: [ComplianceThreshold!]!
-  results: [ComplianceEvaluationResult!]!
-  # The funds each rule is scored for today, as compliance.deal_score_plans decides.
-  enrollments: [ComplianceRuleEnrollment!]!
+# An entity type an active rule is anchored on, for the Compliance page.
+type ComplianceTargetType {
+  domainCode: String!
+  domainName: String!
+  ruleCount: Int!
+  # Entities of the type with a threshold of their own on any of its rules.
+  targetedCount: Int!
 }
 
-type ComplianceRuleEnrollment {
+# The Compliance page's board: the types, and for the chosen type its entities, rules,
+# open thresholds and which entities each rule is scored for today.
+type ComplianceTargetBoard {
+  types: [ComplianceTargetType!]!
+  domainCode: String
+  # Nested by the relationship types that link the type to itself.
+  entities: [ComplianceFundNode!]!
+  entityCount: Int!
+  # True when the type has more entities than the tree lists.
+  entitiesCapped: Boolean!
+  rules: [ComplianceFundRule!]!
+  thresholds: [ComplianceThreshold!]!
+  # The entities each rule is scored for today, as compliance.deal_score_plans decides.
+  enrollments: [ComplianceTargetEnrollment!]!
+}
+
+type ComplianceTargetEnrollment {
   ruleId: ID!
-  fundIds: [ID!]!
+  entityIds: [ID!]!
 }
 
 # One entity type that has compliance results at the dashboard's dates.
@@ -1771,6 +1792,25 @@ input EvaluateComplianceRuleInput {
   allFunds: Boolean
 }
 
+# One entity type a compliance run may score, and optionally the records of it.
+# Leave entityIds out to score every record of the type. With targets, only rules
+# anchored on these types run.
+input ComplianceRunTargetInput {
+  domainCode: String!
+  entityIds: [ID!]
+}
+
+# Queue an asynchronous compliance.evaluate run. The worker scores the given
+# ruleCodes (or every active rule the client can use) as of these dates; the page
+# reads the result when the run lands. A client job: it scores one client's rules.
+# targets narrows it to some entity types, and to some of their records.
+input EnqueueComplianceRunInput {
+  ruleCodes: [String!]
+  asOfDate: Date!
+  knowledgeDate: DateTime
+  targets: [ComplianceRunTargetInput!]
+}
+
 # Draft filter drill-down: which records of a domain qualify before the rule is saved.
 input CompliancePopulationPreviewInput {
   domainCode: String!
@@ -1841,6 +1881,11 @@ type DeleteComplianceScopeAssignmentResult {
 
 type EvaluateComplianceRuleResult {
   run: ComplianceEvaluationRun
+  errors: [MutationError!]!
+}
+
+type EnqueueComplianceRunResult {
+  runId: ID
   errors: [MutationError!]!
 }
 
@@ -3273,6 +3318,99 @@ type EntityGraph {
   edges: [EntityGraphEdge!]!
 }
 
+# The client's entity model as one graph, for the knowledge graph pop-out:
+# records, the links between them, the sources behind their values and the dates on each.
+type KnowledgeGraphSourceUse {
+  sourceCode: String!
+  values: Int!
+}
+
+type KnowledgeGraphNode {
+  id: ID!
+  code: String!
+  name: String!
+  domainCode: String!
+  since: String!
+  degree: Int!
+  valueCount: Int!
+  sources: [KnowledgeGraphSourceUse!]!
+  records: Int
+}
+
+type KnowledgeGraphEdge {
+  id: ID!
+  parentId: ID!
+  childId: ID!
+  code: String!
+  validFrom: String!
+  validTo: String!
+  knownFrom: String!
+  knownTo: String!
+  links: Int
+  counts: [Int!]
+}
+
+type KnowledgeGraphSource {
+  code: String!
+  name: String!
+  type: String!
+  rank: Int
+  values: Int!
+  entities: Int!
+}
+
+type KnowledgeGraphAttribute {
+  code: String!
+  name: String!
+  dataType: String!
+  timeVarying: Boolean!
+  refDomain: String
+  values: Int!
+}
+
+type KnowledgeGraphDomain {
+  code: String!
+  name: String!
+  groupName: String!
+  color: String!
+  entities: Int!
+  attributes: [KnowledgeGraphAttribute!]!
+  attributeCount: Int!
+  timeVaryingCount: Int!
+  referenceCount: Int!
+}
+
+type KnowledgeGraphLinkType {
+  code: String!
+  name: String!
+  parentDomain: String
+  childDomain: String
+  cardinality: String!
+  declared: Boolean!
+  links: Int!
+}
+
+type KnowledgeGraphTotals {
+  linksRead: Int!
+  entitiesLinked: Int!
+  truncated: Boolean!
+  valuesRead: Int!
+  sampledRecords: Int!
+}
+
+type KnowledgeGraph {
+  level: String!
+  asOfDate: String!
+  knowledgeDate: String
+  focusId: ID
+  nodes: [KnowledgeGraphNode!]!
+  edges: [KnowledgeGraphEdge!]!
+  sources: [KnowledgeGraphSource!]!
+  domains: [KnowledgeGraphDomain!]!
+  linkTypes: [KnowledgeGraphLinkType!]!
+  totals: KnowledgeGraphTotals!
+}
+
 input MergeCandidateFilter {
   entityId: ID
   query: String
@@ -3936,6 +4074,8 @@ type FundPacing {
   behindAmount: Float
   requiredCall: Float
   trailingCall: Float
+  quartersRemaining: Int!
+  callToTarget: Float
 }
 
 type FundNextCall {
@@ -3989,6 +4129,8 @@ type FundSummaryRow {
   fundCode: String!
   fundName: String!
   description: String
+  """The fund this one rolls up to (FUND_PARENT), when that fund is in the list. A child sits in its family's group."""
+  parentFundId: ID
   groupKey: String!
   groupLabel: String!
   """STRUCTURE, HANDOFF or NONE."""
@@ -4617,6 +4759,8 @@ type Query {
   mergeCandidates(filter: MergeCandidateFilter): MergeCandidateResult!
   mergePreview(survivorId: ID!, retiredId: ID!, ruleCode: String): MergePreview!
   entityGraph(entityId: ID!, depth: Int, relationshipCodes: [String!]): EntityGraph!
+  knowledgeGraph(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): KnowledgeGraph!
+  entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): KnowledgeGraph!
   previewAllocation(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
   # Returns over any period. No start date is inception to date. The codes are series calcs such as DEAL_IRR_ITD.
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!
@@ -4702,6 +4846,12 @@ type Query {
   accountingFacility(securityId: ID!, basis: String, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
   accountingSetup: JSON
+  """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
+  accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
+  """Works out what a workflow would write, writing nothing: kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
+  accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
+  """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
+  accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
   agents(clientId: ID): [Agent!]!
   """How an agent's proposed changes were decided by people in one client, per tool, and its autonomy grant."""
@@ -4866,8 +5016,10 @@ type Query {
   # The records behind one amount of a result. side is NUMERATOR, DENOMINATOR or LIMIT.
   complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
-  complianceFundBoard: ComplianceFundBoard!
-  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime): ComplianceDashboard!
+  # The Compliance page's board (Results tab). Without domainCode only the types are filled in.
+  complianceTargetBoard(domainCode: String): ComplianceTargetBoard!
+  # domainCode limits it to the rules anchored on one entity type.
+  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String): ComplianceDashboard!
   # Booked book plus any number of buys and sells, scored together.
   evaluateComplianceProforma(
     anchorEntityId: ID!
@@ -4933,6 +5085,8 @@ type Query {
   narrative(id: ID, narrativeCode: String): Narrative
   narrativeRuns(narrativeId: ID!, entityId: ID, first: Int, statuses: [String!]): [NarrativeRun!]!
   narrativeRun(id: ID!): NarrativeRun
+  "Every narrative schedule on one record the caller can read (docs/NARRATIVES.md, Schedules)."
+  narrativeSchedules(entityId: ID!): [NarrativeSchedule!]!
   runDataQueries(queries: JSON!, entityId: ID, entityCode: String, params: JSON, asOfDate: String, knowledgeDate: String): DataQueryResponse!
   # Report templates (docs/REPORT_BUILDER.md). Previews and runs are laid out by the app's /api/reports route.
   reportTemplates(domainCode: String, includeInactive: Boolean): [ReportTemplate!]!
@@ -4953,6 +5107,10 @@ type Query {
   viewScopeRoleDefaults(clientId: ID!): [ViewScopeRoleDefault!]!
   # The caller's view scope in the client they work in, and the scopes they may pick.
   myViewScope: MyViewScope!
+  "A draft of related records (docs/RECORD_BUNDLES.md): its records, links and values. Null when it is not found or not the caller's to use."
+  bundle(id: ID!): BundleDraft
+  "The caller's drafts in the clients they work in: those not yet promoted, or with all every draft they started."
+  myBundles(all: Boolean): [BundleSummary!]!
 
   # Surface composition
   surfaces: [SurfaceDefinition!]!
@@ -5155,6 +5313,7 @@ type Mutation {
   createComplianceScopeAssignment(input: CreateComplianceScopeAssignmentInput!): CreateComplianceScopeAssignmentResult!
   deleteComplianceScopeAssignment(id: ID!): DeleteComplianceScopeAssignmentResult!
   evaluateComplianceRule(input: EvaluateComplianceRuleInput!): EvaluateComplianceRuleResult!
+  enqueueComplianceRun(input: EnqueueComplianceRunInput!): EnqueueComplianceRunResult!
   # Read as of the user's dates. Unsaved holds or adjustments can only be scored against what is known now.
   scoreDealCompliance(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): DealComplianceScore!
   runDealHypo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): DealHypoRun!
@@ -5187,6 +5346,25 @@ type Mutation {
   # Administrators only. Needs a code and a description. Withdrawn when the definition changes.
   certifyPopulationFilter(id: ID!, note: String): SavePopulationFilterResult!
   withdrawPopulationCertification(id: ID!): SavePopulationFilterResult!
+  # Record bundles (docs/RECORD_BUNDLES.md): a draft of related records, written at once by promoteBundle.
+  "Start a draft. anchorEntityId adds a live record to work from, such as the deal or fund new records hang off."
+  startBundle(input: StartBundleInput!): BundleResult!
+  "Add a new record to a draft, or change a new record's name, code or template (input.recordId). Answers the record's id."
+  bundleAddRecord(bundleId: ID!, input: BundleRecordInput!): BundleResult!
+  "Bring a live record into a draft, to change its values or link new records to it."
+  bundleUseRecord(bundleId: ID!, entityId: ID!): BundleResult!
+  "Take a record out of a draft, with its values and links."
+  bundleRemoveRecord(bundleId: ID!, recordId: ID!): BundleResult!
+  "Set a value in a draft. An empty value ends a live record's value from validFrom."
+  bundleSetValue(bundleId: ID!, input: BundleValueInput!): BundleResult!
+  bundleRemoveValue(bundleId: ID!, recordId: ID!, attributeCode: String!): BundleResult!
+  "Link two records in a draft. One end must be in the draft; the types must be the ones the relationship joins."
+  bundleLink(bundleId: ID!, input: BundleLinkInput!): BundleResult!
+  bundleUnlink(bundleId: ID!, input: BundleLinkInput!): BundleResult!
+  renameBundle(bundleId: ID!, title: String, asOfDate: Date): BundleResult!
+  discardBundle(bundleId: ID!): MutationResult!
+  "Write a draft: every record, link and value at once, or nothing. Refused while BundleDraft.check names a blocker; overrideReason lifts a data quality block."
+  promoteBundle(bundleId: ID!, overrideReason: String): PromoteBundleResult!
   saveViewScope(id: ID, input: ViewScopeInput!): SaveViewScopeResult!
   deleteViewScope(id: ID!): ViewScopeMutationResult!
   # A role's default scope: scopeId, or everyRecord, or neither to remove it.
@@ -5204,12 +5382,23 @@ type Mutation {
   createReportTemplate(input: CreateReportTemplateInput!): ReportTemplateResult!
   publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!
   unpublishNarrativeRun(id: ID!): NarrativeRun!
+  "Puts a narrative on a schedule for one record, or changes that schedule. Anyone who can read the record may add one."
+  saveNarrativeSchedule(input: SaveNarrativeScheduleInput!): NarrativeScheduleResult!
+  deleteNarrativeSchedule(id: ID!): MutationResult!
 
   openReconciliationRun(input: OpenReconciliationRunInput!): ReconciliationRunResult!
   resolveReconciliationLine(input: ResolveReconciliationLineInput!): ReconciliationRunResult!
   decideReconciliationRun(input: DecideReconciliationRunInput!): ReconciliationRunResult!
   """Record a decision on one review item or break of a fund close: ACCEPT, ADJUST or QUERY on an item, EXPLAIN with a note on check:<check id>, or an empty decision to clear the one on file. The same action as the assistant's record_rec_decision."""
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
+  "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
+  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
+  "Undo an approved cash pair from the As Of date."
+  unmatchCash(fundId: ID!, periodEnd: Date!, matchId: ID!, asOfDate: Date): JSON!
+  "Post a reconciling entry to the position book or the bank side of a fund's cash reconciliation."
+  postCashAdjustment(fundId: ID!, periodEnd: Date!, amount: Float!, side: String!, reason: String!, asOfDate: Date): JSON!
+  "Save a fund's cash match rules: every rule in the order it runs, with whether it is on."
+  saveCashRules(fundId: ID!, periodEnd: Date!, rules: JSON!, asOfDate: Date): JSON!
 
   # Job schedules and runs
   saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!
@@ -5298,6 +5487,12 @@ type Mutation {
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
+  """Books a workflow (kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
+  bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
+  """Rolls a booked workflow back, with the reason: its cash flows are marked Rolled back, its contracts cancelled and what it changed put back, as current knowledge. Needs accounting.manage on every book it touched."""
+  rollBackAccountingWorkflow(batchId: ID!, reason: String!): AccountingResult!
+  """Rolls back one cash flow on a position, with the reason. One a workflow wrote is not rolled back alone: data.bookedBy names its booking to roll back instead."""
+  rollBackAccountingTransaction(cashFlowId: ID!, reason: String!): AccountingResult!
   """Files a support request in one of the caller's clients, with the page and dates they were on."""
   createSupportRequest(input: CreateSupportRequestInput!): CreateSupportRequestResult!
   """Adds a message to a support request. A staff reply marks it answered; a client reply reopens it."""
@@ -6441,7 +6636,45 @@ type NarrativeRun {
   publishedBy: ID
   publishedByLabel: String
   publishedLabel: String
+  "The schedule that wrote this run, when origin is SCHEDULE."
+  scheduleId: ID
+  "The person a scheduled run was written for."
+  requestedBy: ID
   sections: [NarrativeRunSection!]!
+}
+
+"A narrative on a schedule for one record. The worker writes a run each time it is due (job type narrative.run)."
+type NarrativeSchedule {
+  id: ID!
+  narrativeId: ID!
+  entityId: ID!
+  "today, month_end or quarter_end: the As Of date each run is written for."
+  asOf: String!
+  cronExpression: String!
+  timezone: String!
+  isActive: Boolean!
+  nextRunAt: DateTime
+  lastRunAt: DateTime
+  lastRunStatus: String
+  lastRunError: String
+  createdByLabel: String
+  mine: Boolean!
+  canChange: Boolean!
+}
+
+input SaveNarrativeScheduleInput {
+  id: ID
+  narrativeId: ID!
+  entityId: ID!
+  cronExpression: String!
+  timezone: String
+  asOf: String
+  isActive: Boolean
+}
+
+type NarrativeScheduleResult {
+  schedule: NarrativeSchedule
+  errors: [MutationError!]!
 }
 
 type NarrativeRunSection {
@@ -6651,6 +6884,159 @@ type SaveViewScopeResult {
 type ViewScopeMutationResult {
   success: Boolean!
   errors: [MutationError!]!
+}
+
+"A draft of related records. Ids of new records are the ids they are created with."
+type BundleDraft {
+  id: ID!
+  clientId: ID!
+  title: String!
+  asOfDate: Date!
+  "STAGED while it is a draft; PROMOTED, DISCARDED or REVERTED after."
+  status: String!
+  stagedBy: ID
+  expired: Boolean!
+  records: [BundleRecord!]!
+  links: [BundleLink!]!
+  values: [BundleValue!]!
+  "What a promote would check, without promoting. The data quality part reads every record the draft changes."
+  check(overrideReason: String): BundleCheck!
+}
+
+type BundleRecord {
+  id: ID!
+  rowId: ID!
+  "True for a record the draft creates; false for a live record it changes or links to."
+  isNew: Boolean!
+  domainCode: String!
+  entityCode: String!
+  entityName: String!
+  templateId: ID
+}
+
+type BundleLink {
+  rowId: ID!
+  relationshipCode: String!
+  parentId: ID!
+  childId: ID!
+  isPrimary: Boolean!
+  validFrom: Date!
+  validTo: Date!
+}
+
+type BundleValue {
+  rowId: ID!
+  recordId: ID!
+  attributeId: ID!
+  attributeCode: String!
+  sourceId: ID
+  validFrom: Date!
+  validTo: Date
+  text: String
+  "True when the draft ends the value from validFrom."
+  ends: Boolean!
+  "True when it changes a live record's current value."
+  isChange: Boolean!
+  "The value the person saw when they set this one; a promote is refused if it has changed since."
+  seenSourceId: ID
+  seenValidFrom: Date
+  seenText: String
+}
+
+"A live value that changed after it was set in the draft."
+type BundleConflict {
+  recordId: ID!
+  attributeCode: String!
+  validFrom: Date!
+  seenText: String
+  seenSourceId: ID
+  nowText: String
+  nowSourceId: ID
+  nowValidFrom: Date
+  draftText: String
+}
+
+type BundleCheck {
+  conflicts: [BundleConflict!]!
+  "New records missing a parent their type requires, as sentences."
+  requiredParents: [String!]!
+  "The data quality checks on the records the draft adds or changes, as a staged load reports them."
+  quality: JSON
+  "Every reason a promote is refused now, in the order to fix them."
+  blockedBy: [String!]!
+  ready: Boolean!
+}
+
+type BundleSummary {
+  id: ID!
+  clientId: ID!
+  title: String!
+  asOfDate: Date!
+  status: String!
+  stagedAt: DateTime!
+  promotedAt: DateTime
+  records: Int!
+  newRecords: Int!
+  values: Int!
+}
+
+type BundleResult {
+  draft: BundleDraft
+  "The record the change was about: a new record's id, or the live record brought in."
+  recordId: ID
+  errors: [MutationError!]!
+}
+
+type BundleOutcome {
+  recordsCreated: Int!
+  linksAdded: Int!
+  valuesWritten: Int!
+  valuesEnded: Int!
+  "What followed from the write, such as a deal's positions booked."
+  notes: [String!]!
+}
+
+type PromoteBundleResult {
+  draft: BundleDraft
+  outcome: BundleOutcome
+  errors: [MutationError!]!
+}
+
+input StartBundleInput {
+  "The client the records belong to; the one the caller works in when left out."
+  clientId: ID
+  title: String
+  "The date new values hold from, unless a value says otherwise. Today when left out."
+  asOfDate: Date
+  anchorEntityId: ID
+}
+
+input BundleRecordInput {
+  domainCode: String!
+  entityName: String!
+  "Made from the entity type when left out."
+  entityCode: String
+  templateCode: String
+  "A new record already in the draft, to change it."
+  recordId: ID
+}
+
+input BundleValueInput {
+  recordId: ID!
+  attributeCode: String!
+  value: String
+  "The draft's date when left out."
+  validFrom: Date
+  "MANUAL when left out."
+  sourceCode: String
+}
+
+input BundleLinkInput {
+  relationshipCode: String!
+  parentId: ID!
+  childId: ID!
+  isPrimary: Boolean
+  validFrom: Date
 }
 
 input EntityViewInput {

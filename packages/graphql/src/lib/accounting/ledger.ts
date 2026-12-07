@@ -21,7 +21,7 @@ import { POLICY_KEYS, policyValue } from './policies';
 import { AccountResolver, postAmounts, postManual, rulesFor } from './posting';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, EventEffect, EventType, FaceMove, JournalEntry, JournalLine,
-  LedgerFlag, Lot, LotRelief, PolicyRow, PostingRule,
+  Carry, LedgerFlag, Lot, LotRelief, PolicyRow, PostingRule,
 } from './types';
 
 const shown = (value: number) => money(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,6 +31,12 @@ export const ACCRUAL_EVENT_TYPES = {
   cash: 'INTEREST_ACCRUAL', pik: 'PIK_ACCRUAL', amortization: 'AMORTIZATION', fee: 'COMMITMENT_FEE_ACCRUAL',
   borrowingInterest: 'BORROWING_INTEREST_ACCRUAL', borrowingFee: 'BORROWING_FEE_ACCRUAL',
 } as const;
+
+/**
+ * The event types whose posting rules move accrued interest with a carry: out of the receivable on the
+ * carry out, into it on the carry in. Only a basis that accrues posts them.
+ */
+export const CARRY_EVENT_TYPES = { interestOut: 'TRANSFER_INTEREST_OUT', interestIn: 'TRANSFER_INTEREST_IN' } as const;
 
 /** The role a borrowing's balance is kept under: what a BORROWING event's rules post there moves the balance interest accrues on. */
 export const BORROWINGS_ROLE = 'BORROWINGS';
@@ -60,6 +66,8 @@ export interface LedgerInput {
   currencies?: ReadonlyMap<string, string>;
   /** Rates for what is in another currency; none means nothing foreign can be translated (it is flagged). */
   fx?: FxRates | null;
+  /** What carry outs in other books took out of their lots on this basis, by out event id, for this book's carry ins. */
+  carries?: ReadonlyMap<string, readonly Carry[]>;
 }
 
 export interface LedgerResult {
@@ -77,12 +85,16 @@ export interface LedgerResult {
   sweeps: BorrowingSweep[];
   /** Interest received against accrued, payment by payment, for positions with interest periods. */
   trueUps: InterestTrueUp[];
+  /** What each carry out took out of each lot, for the carry ins (in this book or another) that name it. */
+  carries: Carry[];
   flags: LedgerFlag[];
 }
 
 /** Same-day order: what comes in before what goes out, and the day's mark after all of it. */
 const EFFECT_ORDER: Record<EventEffect, number> = {
   COMMITMENT_INCREASE: 0, BORROWING: 0, BUY: 1, INTEREST_BOUGHT: 1, UPFRONT_FEE: 2, ACCRUED: 3, PIK: 4, INCOME: 5, PAYDOWN: 6, SELL: 7, INTEREST_SOLD: 7, EXIT_FEE: 8, COMMITMENT_DECREASE: 9, MANUAL: 10, VALUE: 11,
+  // A carry goes out after the day's other movements on the holding, and comes in straight after.
+  CARRY_OUT: 7.5, CARRY_IN: 7.6,
 };
 
 /** The role a basis defers an up-front fee under: what its rules post there goes into the lots' cost. */
@@ -161,6 +173,9 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
   const receipts: Array<{ positionId: string; date: string; amount: number; within?: boolean }> = [];
   // Exit fees a same-day sale or paydown took into its proceeds: they post nothing themselves.
   const exitFeesTaken = new Set<string>();
+  // What each carry out in this book took out of its lots, and how much of each a carry in has taken.
+  const carries: Carry[] = [];
+  const carriedShare = new Map<string, number>();
   const accrues = basis.kind !== 'CASH';
   // Discount and premium amortize on a basis that accrues, by its policy, to each position's maturity.
   const terms = input.accrual?.terms;
@@ -244,6 +259,25 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     const posted = postAmounts({ ...event, id: `${event.id}:interest`, typeCode: interestType.code, amount }, { AMOUNT: amount }, interestRules, resolver, basis.code);
     flags.push(...posted.flags);
     if (accrues) receipts.push({ positionId: event.positionId, date: settle, amount: side === 'BOUGHT' ? -amount : amount, within: true });
+    return posted.lines;
+  };
+
+  /**
+   * Accrued interest that moves with a carry, as stated on it: out of the receivable on the carry out, into
+   * it on the carry in. Only a basis that accrues has a receivable to move.
+   */
+  const carriedInterest = (event: AccountingEvent, side: 'OUT' | 'IN'): JournalEntry['lines'] => {
+    const amount = event.accruedInterest != null && Number.isFinite(event.accruedInterest) ? money(Math.abs(event.accruedInterest)) : 0;
+    if (!accrues || !cents(amount)) return [];
+    const code = side === 'OUT' ? CARRY_EVENT_TYPES.interestOut : CARRY_EVENT_TYPES.interestIn;
+    const interestRules = rulesFor(input.rules, code, basis.code);
+    if (!interestRules.length) {
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_POSTING_RULE', message: `No posting rule moves accrued interest with a carry on ${basis.label} (${code}); ${shown(amount)} was not moved.` });
+      return [];
+    }
+    const posted = postAmounts({ ...event, id: `${event.id}:interest`, typeCode: code, amount }, { AMOUNT: amount }, interestRules, resolver, basis.code);
+    flags.push(...posted.flags);
+    if (posted.lines.length) receipts.push({ positionId: event.positionId, date: settleOf(event), amount: side === 'OUT' ? amount : -amount, within: true });
     return posted.lines;
   };
 
@@ -457,6 +491,98 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         entry(posted.lines, `${type.label}`);
         break;
       }
+      case 'CARRY_OUT': {
+        // Out at carrying value on this basis: no gain. The lots go by the sale method (or the lots named).
+        const face = faceOf();
+        const method = reliefMethod(policyValue(input.policies, basis.code, POLICY_KEYS.lotRelief, at, 'FIFO'), 'FIFO');
+        const held = lotsIn(event.positionId, currency);
+        const faceBefore = held.reduce((sum, lot) => sum + lot.face, 0);
+        if (!held.some((lot) => lot.face > 0)) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: `${type.label} on ${date} found no open lots, so nothing was carried.` });
+        }
+        const { relieved, short } = relieve(held, face, method, event.lotIds || [], null);
+        if (short > 0 && held.some((lot) => lot.originalFace > 0)) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'OVER_RELIEVED', message: `${type.label} on ${date} takes out ${shown(short)} more face than the lots hold.` });
+        }
+        const faceOut = relieved.reduce((sum, part) => sum + part.face, 0);
+        const held0 = unrealized.get(event.positionId) || 0;
+        const reversal = faceBefore > 0 ? money(held0 * Math.min(1, faceOut / faceBefore)) : 0;
+        if (reversal) unrealized.set(event.positionId, money(held0 - reversal));
+        const unrealizedParts = relieved.length ? allocate(reversal, relieved.map((part) => part.face)) : [];
+        relieved.forEach((part, index) => {
+          const lot = held.find((item) => item.id === part.lotId);
+          const carrying = money(part.cost + part.amortized);
+          carries.push({ eventId: event.id, positionId: event.positionId, lotId: part.lotId, currency, tradeDate: lot?.tradeDate || date, face: part.face, cost: part.cost, amortized: part.amortized, unrealized: unrealizedParts[index] || 0 });
+          reliefs.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: part.face, cost: part.cost, amortization: part.amortized, proceeds: carrying, gain: 0, method, holdingDays: lot ? daysHeld(lot.tradeDate, date) : 0 });
+          faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: money(-part.face), cost: money(-part.cost), cause: 'TRANSFER_OUT', currency });
+        });
+        committed.remove(event, date, faceOut, 'SELL');
+        const costOut = money(relieved.reduce((sum, part) => sum + part.cost, 0));
+        const amortizedOut = money(relieved.reduce((sum, part) => sum + part.amortized, 0));
+        noRules();
+        const posted = postAmounts(event, {
+          PROCEEDS: money(costOut + amortizedOut + reversal), COST_RELIEVED: costOut, AMORTIZATION_RELIEVED: amortizedOut, UNREALIZED_REVERSAL: reversal,
+        }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        const interest = carriedInterest(event, 'OUT');
+        entry([...posted.lines, ...interest], interest.length ? `${type.label}, with accrued interest` : `${type.label}`);
+        break;
+      }
+      case 'CARRY_IN': {
+        const from = event.carryFrom || '';
+        const source = carries.filter((item) => item.eventId === from);
+        const slices = source.length ? source : [...(input.carries?.get(from) || [])];
+        if (!slices.length) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'CARRY_MISSING', message: `${type.label} on ${date} names a carry out that took nothing out on ${basis.label}${from ? '' : ' (none is named)'}, so no lots were opened. Run the book it came from first, or check the transfer's dates.` });
+          break;
+        }
+        const share = event.carryShare != null && Number.isFinite(event.carryShare) && event.carryShare > 0 ? event.carryShare : 1;
+        const taken = (carriedShare.get(from) || 0) + share;
+        carriedShare.set(from, taken);
+        if (taken > 1.000001) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'CARRY_OVER_SHARED', message: `The carry ins from one carry out take ${(taken * 100).toFixed(2)}% of it; they must not take more than all of it.` });
+          break;
+        }
+        const total = (pick: (item: Carry) => number) => money(slices.reduce((sum, item) => sum + pick(item), 0) * share);
+        const weights = slices.map((item) => item.face);
+        const faceIn = event.face != null && event.face > 0 ? event.face : total((item) => item.face);
+        const faces = allocate(faceIn, weights);
+        // Each lot keeps its own cost and amortization, scaled by the share; the rounding goes to the largest.
+        const scaled = (pick: (item: Carry) => number) => {
+          const parts = slices.map((item) => money(pick(item) * share));
+          const rest = money(total(pick) - parts.reduce((sum, value) => sum + value, 0));
+          if (rest && parts.length) {
+            const largest = parts.reduce((best, value, index) => (Math.abs(value) > Math.abs(parts[best]) ? index : best), 0);
+            parts[largest] = money(parts[largest] + rest);
+          }
+          return parts;
+        };
+        const costs = scaled((item) => item.cost);
+        const amortized = scaled((item) => item.amortized);
+        const unrealizedIn = total((item) => item.unrealized);
+        slices.forEach((item, index) => {
+          if (faces[index] <= 0) return;
+          const lot: Lot = {
+            id: `${event.id}:${item.lotId}`, positionId: event.positionId, currency: item.currency || currency, openedBy: event.id, tradeDate: item.tradeDate,
+            originalFace: faces[index], originalCost: costs[index], face: faces[index], cost: costs[index], amortized: amortized[index],
+          };
+          lots.push(lot);
+          amortizer?.open(lot, date);
+          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: faces[index], cost: costs[index], cause: 'TRANSFER_IN', currency: lot.currency });
+          committed.add(event, date, faces[index], 'BUY');
+        });
+        if (unrealizedIn) unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + unrealizedIn));
+        const costIn = money(costs.reduce((sum, value) => sum + value, 0));
+        const amortizedIn = money(amortized.reduce((sum, value) => sum + value, 0));
+        noRules();
+        const posted = postAmounts(event, {
+          PROCEEDS: money(costIn + amortizedIn + unrealizedIn), COST: costIn, AMORTIZATION: amortizedIn, UNREALIZED: unrealizedIn,
+        }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        const interest = carriedInterest(event, 'IN');
+        entry([...posted.lines, ...interest], interest.length ? `${type.label}, with accrued interest` : `${type.label}`);
+        break;
+      }
       case 'MANUAL': {
         const posted = postManual(event, resolver, basis.code);
         flags.push(...posted.flags);
@@ -529,7 +655,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     segments, receipts, from: input.accrual.from, through: input.accrual.through,
     groupStartOf: (positionId, paymentEnd) => (heldAtStart.has(positionId) ? terms?.get(positionId)?.periods?.find((period) => (period.paymentEnd || period.end) === paymentEnd)?.start ?? null : null),
   }) : [];
-  return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, flags }, capitalizations };
+  return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, carries, flags }, capitalizations };
 }
 
 /**

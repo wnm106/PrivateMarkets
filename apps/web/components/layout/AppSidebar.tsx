@@ -452,6 +452,20 @@ export function AppSidebar({
         </button>
         {!collapsed && openSection === 'domains' && (
           <div className="sidebar-sub">
+            <Link
+              href="/knowledge-graph"
+              className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/knowledge-graph') ? 'active' : ''}`}
+              aria-current={navActive(pathname, '/knowledge-graph') ? 'page' : undefined}
+              title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="6" cy="7" r="2.4" />
+                <circle cx="18" cy="6" r="2.4" />
+                <circle cx="12" cy="18" r="2.4" />
+                <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
+              </svg>
+              <span className="sidebar-label">Knowledge graph</span>
+            </Link>
             {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
             {domainRows.map(({ domain, depth, showGroup }) => (
               <div key={domain.code}>

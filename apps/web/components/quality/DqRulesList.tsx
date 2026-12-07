@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { usePublishTab, usePublishViewContext } from '@/lib/view-context';
-import { DQ_RULES_QUERY, graphqlQuery } from '@/lib/graphql';
+import { DOMAIN_TYPES_QUERY, DQ_RULES_QUERY, graphqlQuery } from '@/lib/graphql';
+import { domainLabel } from '@/lib/dq-model';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import {
@@ -56,6 +57,20 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
   const rules = ownLoad ? loaded : given;
   const error = ownLoad ? loadError : givenError ?? null;
   const loading = rules === null;
+  /** The client's name for each entity type, so a renamed type reads its name here too. */
+  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void graphqlQuery<{ domainTypes: Array<{ domainCode: string; domainName: string }> }>(DOMAIN_TYPES_QUERY, {})
+      .then((result) => {
+        if (!cancelled && result.data?.domainTypes) {
+          setTypeNames(Object.fromEntries(result.data.domainTypes.map((type) => [type.domainCode, type.domainName])));
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (!ownLoad) return undefined;
@@ -91,7 +106,16 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
 
   const openRule = (rule: DQRule) => router.push(`${basePath}/${encodeURIComponent(rule.ruleCode)}`);
 
+  // Rules are grouped under the entity type they check (as the compliance rules are grouped).
   const columns = useMemo<ColDef<DQRule>[]>(() => [
+    {
+      colId: 'entity',
+      headerName: 'Entity',
+      rowGroup: true,
+      hide: true,
+      sort: 'asc',
+      valueGetter: (params) => (params.data ? (params.data.domainCode ? domainLabel(params.data.domainCode, typeNames) : 'All entities') : ''),
+    },
     {
       field: 'ruleCode',
       headerName: 'Code',
@@ -140,7 +164,7 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
         if (!rule) return params.value || '';
         return (
           <div>
-            <div>{rule.domainCode || 'All domains'}</div>
+            <div>{rule.domainCode ? domainLabel(rule.domainCode, typeNames) : 'All domains'}</div>
             <div className="mono" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{rule.attributeCode ? <Code value={rule.attributeCode} /> : 'Any attribute'}</div>
           </div>
         );
@@ -197,7 +221,7 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
         return <span style={active ? activeChip : inactiveChip}>{params.value}</span>;
       },
     },
-  ], []);
+  ], [typeNames]);
 
   const summary = loading ? 'Loading…' : (
     <>
@@ -260,7 +284,10 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
           height="100%"
           loading={loading}
           emptyMessage="No data quality rules match this selection."
-          onRowClicked={openRule}
+          onRowClicked={(rule) => { if (rule) openRule(rule); }}
+          groupDefaultExpanded={-1}
+          groupDisplayType="groupRows"
+          rowGroupPanelShow="never"
           getRowClass={(params) => (params.data && !inForce(params.data) ? 'is-inactive' : '')}
         />
       </div>

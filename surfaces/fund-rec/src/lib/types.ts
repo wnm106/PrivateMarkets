@@ -625,7 +625,7 @@ export interface BreakSummary {
   markdown: string;
 }
 
-export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'cash' | 'signoff';
+export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'signoff';
 
 export type StageState = 'done' | 'open' | 'blocked' | 'waiting' | 'ready';
 
@@ -764,19 +764,16 @@ export type FundRec = RecReview & {
   priorCertification?: PriorCertification | null;
 };
 
-/** What fundRecClose returns: the close, its cash matching, and what the platform works out from them. */
+/** What fundRecClose returns: the close, and what the platform works out from it. */
 export interface FundRecClose {
   rec: FundRec;
-  cash: CashRec | null;
-  /** The six stages, in order, as the close board reads them too. */
+  /** The five stages, in order, as the close board reads them too. */
   stages: RecStage[];
   /** The stage the page opens on: the first with something to do. */
   current: StageKey;
   /** The stage that settles each statement check, by check id. */
   checkStages: Record<string, StageKey>;
   breaks: BreakSummary;
-  /** The adjustment that would clear the cash residual, or null when cash ties. */
-  cashClearing: { amount: number; side: AdjustmentSide } | null;
 }
 
 /** fundRecBoard, with the stages every close runs through. */

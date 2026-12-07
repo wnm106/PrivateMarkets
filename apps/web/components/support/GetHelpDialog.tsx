@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { knowledgeArgument } from '@/lib/dq-scores';
 import { graphqlQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
@@ -10,7 +10,9 @@ import { announceSupportChange, createSupportRequest, uploadSupportFiles } from 
 import { SUPPORT_KIND_LABELS, SUPPORT_PRIORITY_LABELS } from '@tapestrai/graphql/src/lib/support-tabs';
 
 /**
- * Ask for help from any page. The request keeps the page, the open tab and the
+ * Ask for help from any page, opened from the Guide panel (Ask support for help)
+ * and from the Support page (Ask for help). It is drawn on the page body, above
+ * every other layer of the app. The request keeps the page, the open tab and the
  * As Of and Knowledge dates the person had, so support sees what they saw.
  */
 
@@ -19,29 +21,6 @@ const MY_CLIENTS_QUERY = `query SupportClients { me { clients { id clientName is
 interface ClientChoice {
   id: string;
   name: string;
-}
-
-export function GetHelpButton() {
-  const pathname = usePathname() || '/';
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        className="tasks-launcher is-icon"
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-        aria-label="Get help"
-        title="Get help"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
-          <path d="M12 8v4M12 15.5h.01" />
-        </svg>
-      </button>
-      {open && <GetHelpDialog pathname={pathname} onClose={() => setOpen(false)} />}
-    </>
-  );
 }
 
 export function GetHelpDialog({ pathname, onClose, onFiled }: { pathname: string; onClose: () => void; onFiled?: (id: string) => void }) {
@@ -114,8 +93,8 @@ export function GetHelpDialog({ pathname, onClose, onFiled }: { pathname: string
     onFiled?.(created.id);
   }
 
-  return (
-    <div className="rd-backdrop" role="presentation" onClick={onClose}>
+  return createPortal(
+    <div className="sup-backdrop" role="presentation" onClick={onClose}>
       <div className="sup-dialog" role="dialog" aria-modal="true" aria-label="Get help" onClick={(event) => event.stopPropagation()}>
         <div className="sup-dialog-head">
           <h2>Get help</h2>
@@ -184,6 +163,7 @@ export function GetHelpDialog({ pathname, onClose, onFiled }: { pathname: string
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

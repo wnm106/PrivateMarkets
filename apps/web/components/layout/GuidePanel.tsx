@@ -6,6 +6,7 @@ import { BASICS_GUIDE, guideForPath, type GuideTask, type PageGuide } from '@tap
 import { subscribeViewContext } from '@/lib/view-context';
 import { useTemporalStore } from '@/lib/store';
 import '@/lib/app-guides';
+import { GetHelpDialog } from '@/components/support/GetHelpDialog';
 
 interface PublishedTab {
   label: string;
@@ -57,6 +58,7 @@ export function GuideButton() {
   const pathname = usePathname() || '/';
   const askAssistant = useTemporalStore((state) => state.askAssistant);
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [tabs, setTabs] = useState<PublishedTab[]>([]);
   const box = useRef<HTMLDivElement>(null);
   const guide = guideForPath(pathname);
@@ -119,6 +121,9 @@ export function GuideButton() {
                       <dd>
                         {tab.purpose}
                         {tab.howToRead && tab.howToRead.length <= 320 && <span className="guide-read"> {tab.howToRead}</span>}
+                        {tab.howToRead && tab.howToRead.length > 320 && (
+                          <details className="guide-more"><summary>How to read it</summary><p className="guide-read">{tab.howToRead}</p></details>
+                        )}
                       </dd>
                     </div>
                   ))}
@@ -151,9 +156,20 @@ export function GuideButton() {
             <button type="button" className="guide-ask" onClick={() => ask(`Explain this page to me: what is it for and how do I use it?`)}>
               Ask the assistant to explain this page
             </button>
+            <button
+              type="button"
+              className="guide-ask guide-support"
+              onClick={() => {
+                setOpen(false);
+                setAsking(true);
+              }}
+            >
+              Ask support for help
+            </button>
           </div>
         </div>
       )}
+      {asking && <GetHelpDialog pathname={pathname} onClose={() => setAsking(false)} />}
     </div>
   );
 }

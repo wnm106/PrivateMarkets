@@ -159,36 +159,61 @@ async function replaceClauses(supabase: SupabaseClient, ruleId: string, clauses:
   }
 }
 
-async function loadEdges(supabase: SupabaseClient): Promise<GraphEdge[]> {
-  const edges: GraphEdge[] = [];
-  const pageSize = 1000;
+/**
+ * The links of the client's graph. With no window, the links in force now. With a window, the links
+ * valid on `asOf` or at any point since `from`, as recorded by `known` (an instant), each carrying
+ * its valid and recorded dates: what the knowledge graph pop-out draws and slides through time.
+ * Pages after the first are read together once the first has said how many there are.
+ */
+export interface EdgeWindow {
+  asOf: string;
+  from: string;
+  known: string;
+}
+
+const EDGE_COLUMNS = 'id, parent_entity_id, child_entity_id, relationship_code, relationship_type, is_primary, metadata, valid_from, valid_to, system_from, system_to';
+const EDGE_PAGE = 1000;
+const EDGE_PAGES = 20;
+
+function edgeFromRow(row: any, dated: boolean): GraphEdge {
+  return {
+    id: row.id,
+    parentEntityId: row.parent_entity_id,
+    childEntityId: row.child_entity_id,
+    relationshipCode: row.relationship_code,
+    relationshipType: row.relationship_type,
+    isPrimary: row.is_primary,
+    metadata: row.metadata || null,
+    ...(dated ? { validFrom: String(row.valid_from).slice(0, 10), validTo: String(row.valid_to).slice(0, 10), knownFrom: String(row.system_from), knownTo: String(row.system_to) } : {}),
+  };
+}
+
+export async function loadEdges(supabase: SupabaseClient, window?: EdgeWindow): Promise<{ edges: GraphEdge[]; total: number; truncated: boolean }> {
   const now = new Date().toISOString();
-  const asOf = now.slice(0, 10);
-  for (let from = 0; from < 20000; from += pageSize) {
-    const { data, error } = await supabase
-      .from('entity_relationships')
-      .select('id, parent_entity_id, child_entity_id, relationship_code, relationship_type, is_primary, metadata')
-      .lte('valid_from', asOf)
-      .gte('valid_to', asOf)
-      .lte('system_from', now)
-      .gte('system_to', now)
-      .order('id', { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    for (const row of data || []) {
-      edges.push({
-        id: row.id,
-        parentEntityId: row.parent_entity_id,
-        childEntityId: row.child_entity_id,
-        relationshipCode: row.relationship_code,
-        relationshipType: row.relationship_type,
-        isPrimary: row.is_primary,
-        metadata: row.metadata || null,
-      });
-    }
-    if (!data || data.length < pageSize) break;
+  const asOf = window?.asOf ?? now.slice(0, 10);
+  const from = window?.from ?? asOf;
+  const known = window?.known ?? now;
+  const page = (start: number) => supabase
+    .from('entity_relationships')
+    .select(EDGE_COLUMNS, start === 0 ? { count: 'exact' } : undefined)
+    .lte('valid_from', asOf)
+    .gte('valid_to', from)
+    .lte('system_from', known)
+    .gt('system_to', known)
+    .order('id', { ascending: true })
+    .range(start, start + EDGE_PAGE - 1);
+
+  const first = await page(0);
+  if (first.error) throw first.error;
+  const total = first.count ?? first.data?.length ?? 0;
+  const pages = Math.min(EDGE_PAGES, Math.ceil(total / EDGE_PAGE));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => page((index + 1) * EDGE_PAGE)));
+  const rows = [...(first.data || [])];
+  for (const result of rest) {
+    if (result.error) throw result.error;
+    rows.push(...(result.data || []));
   }
-  return edges;
+  return { edges: rows.map((row) => edgeFromRow(row, Boolean(window))), total, truncated: total > EDGE_PAGES * EDGE_PAGE };
 }
 
 async function relationshipCounts(supabase: SupabaseClient, ids: string[]): Promise<Map<string, number>> {
@@ -303,7 +328,7 @@ function childRecords(ids: string[], byId: Map<string, MatchableEntity>, descend
   return records;
 }
 
-async function countEdges(supabase: SupabaseClient, entityId: string): Promise<number> {
+export async function countEdges(supabase: SupabaseClient, entityId: string): Promise<number> {
   const counts = await relationshipCounts(supabase, [entityId]);
   return counts.get(entityId) || 0;
 }
@@ -390,7 +415,7 @@ export const entityResolutionResolvers = {
       args: { entityId: string; depth?: number | null; relationshipCodes?: string[] | null },
       context: Context,
     ) => {
-      const edges = await loadEdges(context.supabase);
+      const { edges } = await loadEdges(context.supabase);
       const walked = walkEntityGraph(args.entityId, edges, args.depth ?? 3, args.relationshipCodes);
       const ids = walked.nodes.map((node) => node.id);
       const details = new Map<string, { entity_code: string; entity_name: string; domain_code: string }>();

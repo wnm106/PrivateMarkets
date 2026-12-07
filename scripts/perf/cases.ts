@@ -8,6 +8,7 @@
  * are saved in baseline.json so later runs measure the same records.
  */
 import type { Client } from 'pg';
+import { LATEST_KNOWN } from '../../packages/graphql/src/lib/temporal-attributes';
 
 export interface Leg {
   security_id: string;
@@ -40,6 +41,7 @@ export interface Fixtures {
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
   hasAccountingWatch?: boolean;
+  hasComplianceWatch?: boolean;
 }
 
 export interface PerfCase {
@@ -122,6 +124,16 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM public.winning_attribute_values($1::uuid[], $2::uuid[], $3::date, $4::timestamptz, false)`,
     params: (f) => [f.pageIds, f.pageAttributeIds, f.asOf, f.knowledge],
     needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
+  },
+  {
+    name: 'knowledge_graph_links',
+    why: 'The Knowledge graph pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
+    signedIn: true,
+    // The first slider stop is the quarter end seven quarters before the quarter the As Of date falls in (timePoints).
+    sql: `SELECT count(*) FROM public.entity_relationships
+          WHERE valid_from <= $1::date AND valid_to >= ($1::date - interval '24 months')::date
+            AND system_from <= $2::timestamptz AND system_to > $2::timestamptz`,
+    params: (f) => [f.asOf, f.knowledge],
   },
   {
     name: 'golden_values_of_source_value',
@@ -307,6 +319,15 @@ export const CASES: PerfCase[] = [
     needs: (f) => !!f.hasAccountingWatch,
   },
   {
+    name: 'compliance_watch',
+    why: 'The compliance watch, every minute: values and links written since the cursors on anything a rule reads, then the queue of stale results. The first call starts the cursors; the measured calls are the idle scan and drain',
+    signedIn: false,
+    asWorker: true,
+    sql: `SELECT public.job_run_compliance_watch()::text`,
+    params: () => [],
+    needs: (f) => !!f.hasComplianceWatch,
+  },
+  {
     name: 'compliance_rule_versions',
     why: 'Compliance Rules list: every rule\'s current version in one call (one call per rule ran past the Worker subrequest limit)',
     signedIn: true,
@@ -338,13 +359,13 @@ export async function fixturesStillValid(db: Client, f: Fixtures): Promise<boole
 }
 
 /**
- * The end of today, so a read sees what is known now, as a screen does by
- * default. A saved date falls into the past the next day, and a past Knowledge
- * date takes another path (golden_source_at looks up the history of every value
- * row), so the case would fail with nothing changed.
+ * The latest records, the instant a screen reads at when no Knowledge date is set
+ * (knowledgeInstant in packages/graphql/src/lib/temporal-attributes.ts). It never
+ * falls into the past, so a saved baseline keeps reading the live path; a past
+ * Knowledge date takes another (golden_source_at looks up the history of every value row).
  */
 export function currentKnowledge(): string {
-  return `${new Date().toISOString().slice(0, 10)}T23:59:59Z`;
+  return LATEST_KNOWN;
 }
 
 /** Pick the inputs from the data. */

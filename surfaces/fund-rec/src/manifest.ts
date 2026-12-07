@@ -4,13 +4,13 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest } from '@tapestrai/surface-sd
  * Server-safe: no React, so the host can read it without loading the surface.
  *
  * Fund reconciliation reads the client's own NAV schema (statement lines, close and disposition
- * records, cash matching records), so it is a surface, switched on per client in the catalog.
+ * records), so it is a surface, switched on per client in the catalog.
  * It is open to every client that has it switched on: no `clients` list.
  */
 export const manifest: SurfaceManifest = {
   code: 'fund-rec',
   title: 'Reconciliation',
-  description: 'Each fund\'s close: NAV, positions, roll-forward and cash against the administrator, worked in six stages to a certified NAV.',
+  description: 'Each fund\'s close: NAV, positions and roll-forward against the administrator, worked in five stages to a certified NAV.',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
   domains: ['FUND', 'FUND_CLOSE', 'REC_DISPOSITION', 'NAV_STATEMENT', 'NAV_LINE', 'POSITION', 'CASH_FLOW', 'BANK_TRANSACTION', 'CASH_MATCH', 'CASH_MATCH_RULE', 'CASH_ADJUSTMENT'],
@@ -40,7 +40,7 @@ export const manifest: SurfaceManifest = {
       {
         title: 'Close a period',
         steps: [
-          'Work the stages in order: Inputs, NAV, Positions, Roll-forward, Cash, Sign-off. Each stage says the question it answers and opens its own tabs; Next and Back move between stages.',
+          'Work the stages in order: Inputs, NAV, Positions, Roll-forward, Sign-off. Each stage says the question it answers and opens its own tabs; Next and Back move between stages.',
           'Open Breaks. It leads with the verdict: whether the period can be certified, at the reconciliation\'s materiality. Checks that tie are a count; choose List them to see them.',
           'Work the list To clear, largest first, from the top. Each says where it stands, its write-up and who takes it. In the panel, Open on its tab opens the tab it belongs to.',
           'Reported NAV to proposed walks the reported NAV through each material item booked at our figure.',
@@ -52,7 +52,6 @@ export const manifest: SurfaceManifest = {
         steps: ['Open the break in its tab, such as Positions vs administrator.', 'The review queue beside it lists the largest NAV effect first. Material marks an item at or above materiality, and Next says what settles it.', 'Accept takes the administrator\'s figure, Adjust proposes ours, and Query admin asks the administrator. Your decision is kept in the close\'s notes.'],
       },
       { title: 'Look at another period', steps: ['Choose it under Period in the toolbar.'] },
-      { title: 'Match cash to the bank', steps: ['Open the Cash stage. Approve a proposed pair, or pick a bank transaction and the cash flows that make it up and pair them.', 'Book an adjustment, with a reason, for anything left.'] },
       {
         title: 'Reopen a certified close',
         steps: ['Choose Reopen and give a reason. The certification is kept in history with who reopened it and why.'],

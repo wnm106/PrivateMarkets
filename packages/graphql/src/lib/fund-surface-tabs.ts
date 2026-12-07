@@ -130,7 +130,7 @@ export interface FundTabSource {
   investors: TabInvestor[];
   investorTypes: Array<{ label: string; amount: number; sharePct: number | null }>;
   exposure: { strategy: TabBar[]; sector: TabBar[]; issuer: TabBar[] };
-  pacing: { calledPct: number | null; planPct: number | null; planLabel: string; behindPts: number | null; behindAmount: number | null; requiredCall: number | null; trailingCall: number | null };
+  pacing: { calledPct: number | null; planPct: number | null; planLabel: string; behindPts: number | null; behindAmount: number | null; requiredCall: number | null; trailingCall: number | null; quartersRemaining: number; callToTarget: number | null };
   nextCall: { amount: number; notice: string; date: string } | null;
   largestInvestor: { name: string; sharePct: number | null } | null;
   pastDue: { name: string; amount: number | null } | null;
@@ -146,7 +146,7 @@ export const FUND_TAB_INFO = {
   pacing: {
     label: 'Capital pacing',
     purpose: 'Whether capital is being called on plan: called to date against the deployment plan, and the call needed to reach the target by the end of the investment period.',
-    howToRead: 'behindPts above zero means behind plan. requiredCallPerQuarter is what must be called each quarter to hit the target; compare it with the trailing four-quarter average.',
+    howToRead: 'behindPts above zero means behind plan. callToTarget is the capital still to call to reach targetCalledPct. requiredCall is callToTarget spread over quartersRemaining, the plan quarters from the As Of date to investmentPeriodEnd; monthsRemaining also counts from the As Of date, not from reportingDate. Compare requiredCall with trailingCall, the trailing four-quarter average.',
   },
   activity: {
     label: 'Capital activity',
@@ -260,6 +260,7 @@ export function fundTabs(fund: FundTabSource, open: ReadonlySet<string>): Record
           calledPct: fund.pacing.calledPct, planPct: fund.pacing.planPct, planLabel: fund.pacing.planLabel,
           behindPts: fund.pacing.behindPts, behindAmount: fund.pacing.behindAmount,
           requiredCall: fund.pacing.requiredCall, trailingCall: fund.pacing.trailingCall,
+          quartersRemaining: fund.pacing.quartersRemaining, callToTarget: fund.pacing.callToTarget,
         },
         called: fund.called, commitments: fund.commitments, targetCalledPct: fund.targetCalledPct,
         investmentPeriodEnd: fund.investmentPeriodEnd, monthsRemaining: fund.monthsRemaining,

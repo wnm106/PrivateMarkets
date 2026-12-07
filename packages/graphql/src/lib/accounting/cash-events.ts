@@ -21,8 +21,11 @@ export interface CashFlowFact {
   settleDate?: string | null;
   /** Face (par) traded, for a purchase or sale (CASHFLOW_FACE_AMOUNT). */
   face?: number | null;
-  /** Accrued interest bought or sold with a bond trade (CASHFLOW_ACCRUED_INTEREST). */
+  /** Accrued interest bought or sold with a bond trade, or moved with a carry (CASHFLOW_ACCRUED_INTEREST). */
   accruedInterest?: number | null;
+  /** A carry in: the out cash flow it takes its lots from (CASHFLOW_CARRY), and the share of them (CASHFLOW_CARRY_SHARE). */
+  carryFrom?: string | null;
+  carryShare?: number | null;
 }
 
 export interface SkippedFlow {
@@ -39,6 +42,9 @@ export function typeForCashFlow(eventTypes: readonly EventType[]): Map<string, E
   for (const type of eventTypes) for (const flow of type.cashflowTypes) out.set(cashTypeKey(flow), type);
   return out;
 }
+
+/** The event a cash flow becomes is keyed by its id. */
+export const carryEventId = (flowId: string) => `cf:${flowId}`;
 
 export function eventsFromCashFlows(flows: readonly CashFlowFact[], eventTypes: readonly EventType[]): { events: AccountingEvent[]; skipped: SkippedFlow[] } {
   const byFlow = typeForCashFlow(eventTypes);
@@ -67,6 +73,8 @@ export function eventsFromCashFlows(flows: readonly CashFlowFact[], eventTypes: 
       amount: money(Math.abs(flow.amount)),
       face: flow.face != null && Number.isFinite(flow.face) && flow.face !== 0 ? money(Math.abs(flow.face)) : null,
       ...(flow.accruedInterest != null && Number.isFinite(flow.accruedInterest) ? { accruedInterest: money(Math.abs(flow.accruedInterest)) } : {}),
+      ...(flow.carryFrom ? { carryFrom: carryEventId(flow.carryFrom) } : {}),
+      ...(flow.carryShare != null && Number.isFinite(flow.carryShare) && flow.carryShare > 0 ? { carryShare: flow.carryShare } : {}),
       currency: flow.currency || 'USD',
       source: { kind: 'POSITION_CASHFLOW', id: flow.id, label: flow.code },
     });

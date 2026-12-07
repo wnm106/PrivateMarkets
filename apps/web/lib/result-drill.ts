@@ -196,6 +196,19 @@ export function measure(x: Pick<DrillExplanation, 'version'>, value: number | nu
   return `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${FORMAT_SUFFIX[x.version.value_format || ''] ?? ''}`;
 }
 
+/**
+ * A numerator record's part of the result, in the result's unit: its contribution over the
+ * numerator, times the result. The parts of every record of the numerator add up to the result
+ * (a 10.66% test, not 100%). Null where that does not hold: a denominator or limit line, a line
+ * not counted, a rule with logic of its own or a transform, or no numerator to divide by.
+ */
+export function resultPart(x: Pick<DrillExplanation, 'numerator' | 'computed' | 'logic' | 'version'>, line: Pick<DrillLine, 'side' | 'counted'>, contribution: number | null | undefined) {
+  if (line.side !== 'NUMERATOR' || line.counted === false || x.logic) return null;
+  if (x.version.transform && x.version.transform !== 'NONE') return null;
+  if (contribution == null || x.computed == null || !x.numerator || !Number.isFinite(contribution) || !Number.isFinite(x.computed)) return null;
+  return (contribution * x.computed) / x.numerator;
+}
+
 /** A difference of two results: points for a percentage. */
 export function measureGap(x: Pick<DrillExplanation, 'version'>, value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -220,8 +233,9 @@ export function limitSourceText(x: DrillExplanation) {
   const l = x.limit;
   if (l.from === 'LINE') return `Read from ${l.attribute_name || l.label || 'a related record'}${l.kind && l.kind !== 'VALUE' ? ` (${(KIND_WORD[l.kind] || l.kind).toLowerCase()})` : ''} on a related record.`;
   if (l.from === 'ATTRIBUTE') return `Read from ${l.attribute_name || l.attribute_code} on ${x.anchor.entity_name || 'the record'}${l.soft_factor != null ? `; the watch level is ${pct(l.soft_factor * 100, 0)} of it` : ''}.`;
-  if (l.source === 'THRESHOLD' || l.from === 'THRESHOLD') return 'Set for this record on the fund limits page.';
-  return 'Set on the rule.';
+  if (l.source === 'THRESHOLD' || l.source === 'FUND' || l.from === 'THRESHOLD') return "This record's limit for the rule, set on the Compliance Results tab.";
+  if (l.source === 'PREVIEW') return "The rule's preview limit, read only when trying the rule.";
+  return 'Set on the rule, before every limit was set on the record.';
 }
 
 /** The distance to the limit in the rule's unit, negative past it. */
@@ -338,14 +352,19 @@ export function drillStory(x: DrillExplanation, records: Record<string, DrillRec
           haircut: line.excess.excess,
         } : undefined,
         records: rows ? rows.total : undefined,
-        topRecords: rows ? rows.rows.slice(0, 10).map((row) => ({ record: recordName(row), value: row.value ?? null, weight: row.weight ?? undefined, contribution: row.contribution ?? null, sharePct: row.sharePercent == null ? null : Number(row.sharePercent.toFixed(2)) })) : undefined,
+        topRecords: rows ? rows.rows.slice(0, 10).map((row) => {
+          const part = resultPart(x, line, row.contribution ?? row.value);
+          return part != null
+            ? { record: recordName(row), value: row.value ?? null, weight: row.weight ?? undefined, contribution: row.contribution ?? null, partOfResult: Number(part.toFixed(4)) }
+            : { record: recordName(row), value: row.value ?? null, weight: row.weight ?? undefined, contribution: row.contribution ?? null, sharePct: row.sharePercent == null ? null : Number(row.sharePercent.toFixed(2)) };
+        }) : undefined,
         recordsAddUp: rows ? reconciles(line, rows) : undefined,
       };
     }),
   };
 }
 
-export const DRILL_HOW_TO_READ = 'One compliance result taken apart. value is the result in the rule\'s unit; limit says at most or at least; headroom is the distance to the limit (points for a percentage), negative past it. numeratorCushion is how far the numerator may move before the result reaches the limit (for an at-least test, how much it may fall), and denominatorCushion the same for the denominator. amounts are the lines the evaluator scored, in order: contribution is signed, a line that is not counted is shown for context only. For an excess over a cap, the haircut is bucket less capPct of measuredOn, times one less averagePrice over 100 when it is reduced to market value. topRecords are the largest records of a line whose records have been opened; recordsAddUp says whether they add to the scored amount at the result\'s dates. proForma names the hypothetical trade the result was scored with. ruleLogic names logic of its own; working is the figures it stored, and its records then need not add up to the numerator.';
+export const DRILL_HOW_TO_READ = 'One compliance result taken apart. value is the result in the rule\'s unit; limit says at most or at least; headroom is the distance to the limit (points for a percentage), negative past it. numeratorCushion is how far the numerator may move before the result reaches the limit (for an at-least test, how much it may fall), and denominatorCushion the same for the denominator. amounts are the lines the evaluator scored, in order: contribution is signed, a line that is not counted is shown for context only. For an excess over a cap, the haircut is bucket less capPct of measuredOn, times one less averagePrice over 100 when it is reduced to market value. topRecords are the largest records of a line whose records have been opened; on the numerator, partOfResult is a record\'s part of the result in the result\'s unit (its contribution over the numerator, times the result), so the parts add up to the result; on other lines sharePct is its share of the line; recordsAddUp says whether they add to the scored amount at the result\'s dates. proForma names the hypothetical trade the result was scored with. ruleLogic names logic of its own; working is the figures it stored, and its records then need not add up to the numerator.';
 
 /** A stored figure's key, in words: book_coverage is "Book coverage". */
 export function words(key: string) {

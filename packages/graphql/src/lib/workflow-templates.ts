@@ -931,7 +931,7 @@ How to propose a rule depends on whose it is. list_dq_rules says each rule's sco
 - A shared rule (scope SHARED) that does not suit this client: set_dq_rule_for_client to switch it off here, with the reason, and save_dq_rule for the client's own version, the second depending on the first.
 - A shared rule that is wrong for everyone, or a new rule every client would want: suggest_dq_rule_change. It goes to a tenant admin and changes nothing until they accept it.
 
-Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, or a record id. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
+Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, a rule code, or a record id. Name a rule by its display name. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
 
 In your summary, say which groups you decided and how (how many records each decision covers and how sure you are), what you left and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
 

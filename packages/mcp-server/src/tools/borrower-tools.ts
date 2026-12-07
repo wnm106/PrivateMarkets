@@ -76,7 +76,7 @@ const getBorrowerFinancials: ToolDefinition = {
 const recalculateCovenants: ToolDefinition = {
   name: 'recalculate_borrower_covenants',
   description:
-    "Store every covenant on a borrower's deals again from its definition and the statement lines now on file, and rewrite the covenant section of the borrower's statements. Use it after statement lines are loaded or corrected, so the stored values are current. It changes no statement line, limit or definition.",
+    "Store every covenant on a borrower's deals again from its definition and the statement lines now on file, and rewrite the covenant section of the borrower's statements. Use it after statement lines are loaded or corrected, so the stored values are current. Each statement's covenant targets (its compliance threshold rows) are written from the limits stored, so the quarter is scored; a restated limit updates the target and a blank limit writes none. It changes no statement line, limit or definition.",
   category: 'compliance',
   inputSchema: {
     type: 'object',

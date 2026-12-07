@@ -7,6 +7,7 @@
  * changes run, with the reviewer's answers filled in.
  */
 
+import { RULE_TARGET_TOOLS, ruleDisplayName } from './rule-names';
 import { normalizeViews, type ProposalView } from './workflow-views';
 
 export type ProposalAction = 'CREATE' | 'UPDATE' | 'DELETE';
@@ -382,13 +383,20 @@ export function asProposal(value: unknown): Proposal {
   const { views } = normalizeViews(raw.views, null);
   return {
     ...(views.length > 0 ? { views } : {}),
-    items: items.map((item) => ({
-      ...item,
-      args: record(item.args),
-      target: { kind: 'Record', label: '', ...record(item.target) } as ProposalItem['target'],
-      evidence: Array.isArray(item.evidence) ? item.evidence : [],
-      missing: Array.isArray(item.missing) ? item.missing : [],
-    })),
+    items: items.map((item) => {
+      const args = record(item.args);
+      const target = record(item.target);
+      // A rule change's target is the rule. A person reads its name, never the code.
+      const rule = RULE_TARGET_TOOLS.has(text(item.tool));
+      const label = rule ? ruleDisplayName(text(args.ruleCode), text(target.label), text(args.ruleName)) : text(target.label);
+      return {
+        ...item,
+        args,
+        target: { kind: 'Record', ...target, label } as ProposalItem['target'],
+        evidence: Array.isArray(item.evidence) ? item.evidence : [],
+        missing: Array.isArray(item.missing) ? item.missing : [],
+      };
+    }),
   };
 }
 

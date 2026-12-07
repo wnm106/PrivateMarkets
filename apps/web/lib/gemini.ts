@@ -2,6 +2,7 @@ import type { ChatConversation } from './chat-history';
 import type { SkillId, SkillState, SkillView } from '@tapestrai/mcp-server/src/lib/chat-skills';
 import { authHeaders } from './reporting';
 import { viewScopeHeaders } from './view-scope-pick';
+import { splitLines, type ChatProgressEvent } from './chat-progress';
 
 export interface ChatMessage {
   role: 'user' | 'model';
@@ -105,9 +106,44 @@ export interface ChatUsage {
   }>;
 }
 
+/**
+ * Reads the chat route's JSON lines: each progress event goes to `onProgress`, and the
+ * `result` line is the reply. Returns it as the plain response would have been read.
+ */
+async function readProgressStream(response: Response, onProgress: (event: ChatProgressEvent) => void): Promise<{ status: number; data: any }> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result: { status: number; data: any } | null = null;
+  const read = (line: string) => {
+    let event: ChatProgressEvent;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (event.type === 'result') result = { status: event.status, data: event.body ?? {} };
+    else onProgress(event);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const { lines, rest } = splitLines(buffer);
+    buffer = rest;
+    lines.forEach(read);
+  }
+  splitLines(`${buffer}${decoder.decode()}
+`).lines.forEach(read);
+  if (!result) throw new Error('The reply was cut off before it finished. Try again.');
+  return result;
+}
+
 export async function sendGeminiMessage(
   messages: ChatMessage[],
-  context?: ChatContext
+  context?: ChatContext,
+  /** Shows what the assistant is doing while it works. Asks the route to stream. */
+  onProgress?: (event: ChatProgressEvent) => void,
 ): Promise<ChatResponse> {
   const response = await fetch('/api/chat', {
     method: 'POST',
@@ -126,21 +162,26 @@ export async function sendGeminiMessage(
       designerDraft: context?.designerDraft,
       skill: context?.skill,
       skillState: context?.skillState,
+      ...(onProgress ? { stream: true } : {}),
     }),
   });
 
-  const text = await response.text();
-
   let data: any;
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    console.error('[Chat] Failed to parse response:', text);
-    throw new Error(`Invalid response from server: ${response.status} ${response.statusText}`);
+  let status = response.status;
+  if (onProgress && response.ok && response.body && (response.headers.get('content-type') || '').includes('ndjson')) {
+    ({ status, data } = await readProgressStream(response, onProgress));
+  } else {
+    const text = await response.text();
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      console.error('[Chat] Failed to parse response:', text);
+      throw new Error(`Invalid response from server: ${response.status} ${response.statusText}`);
+    }
   }
 
-  if (!response.ok) {
-    throw new Error(data.error || `API error: ${response.status}`);
+  if (status < 200 || status >= 300) {
+    throw new Error(data.error || `API error: ${status}`);
   }
 
   return {

@@ -4,6 +4,7 @@
  * See docs/INVESTMENT_ACCOUNTING.md, "Built from the position up".
  */
 
+import { indexLabel } from '../cashflow-engine/indexes';
 import { flowSource, type FlowSource } from './lineage';
 import { aalPieceOf, PIECE_LABELS, type AalRules } from '../cashflow-engine/distribute';
 import type { BondCoupons } from './bond-trades';
@@ -309,11 +310,11 @@ function rateTextOf(segment: Pick<SegmentRow, 'kind' | 'index' | 'indexRate' | '
   if (segment.kind === 'NONE') return 'No terms';
   // A full PIK election: nothing in cash, the whole rate paid in kind.
   if (segment.allInRate != null && Number(segment.allInRate) === 0 && Number(segment.pikRate) > 0) {
-    return segment.kind === 'FIXED' ? `${pct(Number(segment.pikRate))} fixed, paid in kind` : `${segment.index || 'Index'} ${pct(segment.indexRate)} + ${pct(segment.spread)}, ${pct(Number(segment.pikRate))} paid in kind`;
+    return segment.kind === 'FIXED' ? `${pct(Number(segment.pikRate))} fixed, paid in kind` : `${indexLabel(segment.index) || 'Index'} ${pct(segment.indexRate)} + ${pct(segment.spread)}, ${pct(Number(segment.pikRate))} paid in kind`;
   }
   if (segment.kind === 'FIXED') return `${pct(segment.allInRate)} fixed${pik}`;
-  if (segment.allInRate == null) return `${segment.index || 'Index'} (no fixing) + ${pct(segment.spread)}${pik}`;
-  return `${segment.index || 'Index'} ${pct(segment.indexRate)} + ${pct(segment.spread)} = ${pct(segment.allInRate)}${pik}`;
+  if (segment.allInRate == null) return `${indexLabel(segment.index) || 'Index'} (no fixing) + ${pct(segment.spread)}${pik}`;
+  return `${indexLabel(segment.index) || 'Index'} ${pct(segment.indexRate)} + ${pct(segment.spread)} = ${pct(segment.allInRate)}${pik}`;
 }
 
 /** Day counts as an accountant writes them. */
@@ -828,7 +829,9 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
     byContract: [...byContract.values()].sort((a, b) => a.from.localeCompare(b.from)),
   };
 
-  const contracts = [...view.contracts]
+  // A cancelled contract (one a rollback took back) is read by no accrual, so it is not listed with the live ones.
+  const contracts = view.contracts
+    .filter((contract) => String(contract.attributes.CONTRACT_STATUS ?? '').trim().toUpperCase() !== 'CANCELLED')
     .sort((a, b) => String(a.attributes.CONTRACT_EFFECTIVE_DATE || '').localeCompare(String(b.attributes.CONTRACT_EFFECTIVE_DATE || '')))
     .map((contract) => ({ id: contract.id, name: contract.name, ...Object.fromEntries(CONTRACT_FIELDS.map((field) => [field.code, contract.attributes[field.code] ?? null])) }));
   const split = view.split || null;

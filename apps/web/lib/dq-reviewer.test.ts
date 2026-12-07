@@ -34,7 +34,7 @@ describe('data quality reviewer', () => {
       suggestions: [{ id: 's', clientName: null, kind: 'CHANGE_RULE', ruleCode: 'R', ruleName: null, domainCode: null, attributeCode: null, ruleType: null, severity: 'HIGH', ruleExpression: null, ruleDescription: null, rationale: 'feeds leverage', evidence: [], sampled: 25, wouldFail: 2, status: 'OPEN', sourceRunId: null, decidedByName: null, decidedAt: null, decisionNote: null, updatedAt: '', canDecide: false, current: { ruleName: 'Rule R', severity: 'LOW', ruleExpression: 'x', active: true } }] };
     const data = reviewerTab(reviewer, reviewScope({ domainCode: 'FUND' })).data as Record<string, any>;
     assert.equal(data.openRuleSuggestions, 1);
-    assert.deepEqual(data.ruleSuggestions[0], { kind: 'Change', rule: 'R', name: 'Rule R', proposedSeverity: 'HIGH', currentSeverity: 'LOW', proposedExpression: null, currentExpression: 'x', why: 'feeds leverage', triedOn: 25, wouldFail: 2 });
+    assert.deepEqual(data.ruleSuggestions[0], { kind: 'Change', rule: 'Rule R', name: 'Rule R', proposedSeverity: 'HIGH', currentSeverity: 'LOW', proposedExpression: null, currentExpression: 'x', why: 'feeds leverage', triedOn: 25, wouldFail: 2 });
     assert.equal(data.recentRuns[0].status, 'Waiting for your review');
   });
 });

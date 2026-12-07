@@ -5,6 +5,7 @@
  */
 
 import { SHARED_ID_PROBLEM, hasSharedIds, withListIds } from './workflow-proposal';
+import { ruleDisplayName } from './rule-names';
 import { DQ_REVIEWER_CODE, DQ_REVIEW_WORKFLOW_CODE } from './workflow-templates';
 
 type Row = Record<string, any>;
@@ -66,7 +67,7 @@ function text(value: unknown): string | null {
 }
 
 /** What one run of the reviewer found and proposed, from its stored steps and reviews. */
-export function reviewerRun(row: Row): DqReviewerRun {
+export function reviewerRun(row: Row, ruleNames?: ReadonlyMap<string, string>): DqReviewerRun {
   const steps: Row[] = Array.isArray(row.steps) ? row.steps : [];
   const agentStep = steps.find((step) => step.node_id === DQ_REVIEW_AGENT_STEP);
   const output: Row = agentStep?.output && typeof agentStep.output === 'object' ? agentStep.output : {};
@@ -88,21 +89,24 @@ export function reviewerRun(row: Row): DqReviewerRun {
     approvedByGrant: reviews.some((review) => review.status === 'APPROVED' && review.decision && typeof review.decision.autonomy === 'object' && review.decision.autonomy !== null),
     errorMessage: text(row.error_message),
     entityIds: Array.isArray(ids) ? ids.map(String).slice(0, 200) : [],
-    items: items.slice(0, ITEMS_SHOWN).map(reviewerItem),
+    items: items.slice(0, ITEMS_SHOWN).map((item) => reviewerItem(item, ruleNames)),
   };
 }
 
-function reviewerItem(item: Row): DqReviewerItem {
+function reviewerItem(item: Row, ruleNames?: ReadonlyMap<string, string>): DqReviewerItem {
   const args: Row = item.args && typeof item.args === 'object' ? item.args : {};
   const rule = isRuleChange(item.tool);
   const value = args.value ?? args.newValue ?? null;
+  const target = String(item.target?.label || '');
+  const known = ruleNames?.get(String(args.ruleCode || '').toUpperCase());
   return {
     summary: String(item.summary || ''),
     tool: String(item.tool || ''),
     kind: rule ? 'RULE' : 'FIX',
     confidence: String(item.confidence || '').toUpperCase(),
     needsReview: item.needsReview === true,
-    target: String(item.target?.label || ''),
+    // A rule change names the rule: its display name, never its code.
+    target: rule ? ruleDisplayName(text(args.ruleCode), known, target, text(args.ruleName)) : target,
     entityId: text(args.entityId) ?? text(item.target?.entityId),
     attributeCode: text(args.attributeCode),
     value: value === null || value === undefined ? null : String(value),
@@ -172,12 +176,13 @@ function num(value: unknown): number | null {
 export function mapSuggestion(row: Row): DqRuleSuggestion {
   const kind = row.kind === 'CHANGE_RULE' || row.kind === 'RETIRE_RULE' ? row.kind : 'NEW_RULE';
   const current = row.current && typeof row.current === 'object' ? row.current : null;
+  const currentRuleName = current ? text(current.ruleName) : null;
   return {
     id: String(row.id),
     clientName: text(row.clientName),
     kind,
     ruleCode: String(row.ruleCode || ''),
-    ruleName: text(row.ruleName),
+    ruleName: ruleDisplayName(String(row.ruleCode || ''), text(row.ruleName), currentRuleName),
     domainCode: text(row.domainCode),
     attributeCode: text(row.attributeCode),
     ruleType: text(row.ruleType),
@@ -275,7 +280,7 @@ function ruleKindOf(tool: string, args: Row): string | null {
 }
 
 /** The open reviews of reviewer runs, and every change in them, out of workflow_run_get rows. */
-export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; items: DqSuggestion[] } {
+export function openSuggestions(runRows: Row[], ruleNames?: ReadonlyMap<string, string>): { reviews: DqOpenReview[]; items: DqSuggestion[] } {
   const reviews: DqOpenReview[] = [];
   const items: DqSuggestion[] = [];
   for (const run of runRows) {
@@ -305,6 +310,7 @@ export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; item
         const tool = String(item.tool || '');
         const rule = isRuleChange(tool);
         const value = args.value ?? null;
+        const ruleCode = rule ? text(args.ruleCode) : null;
         const evidence: unknown[] = Array.isArray(item.evidence) ? item.evidence : Array.isArray(args.evidence) ? args.evidence : [];
         items.push({
           reviewId: String(review.id),
@@ -322,8 +328,8 @@ export function openSuggestions(runRows: Row[]): { reviews: DqOpenReview[]; item
           domainCode: text(item.target?.domainCode) ?? text(args.domainCode),
           attributeCode: text(args.attributeCode),
           value: rule || value === null || value === undefined ? null : String(value),
-          ruleCode: rule ? text(args.ruleCode) : null,
-          ruleName: rule ? text(args.ruleName) ?? text(args.ruleCode) : null,
+          ruleCode,
+          ruleName: rule ? ruleDisplayName(ruleCode, ruleNames?.get(String(ruleCode || '').toUpperCase()), text(item.target?.label), text(args.ruleName)) : null,
           ruleKind: ruleKindOf(tool, args),
           ruleExpression: rule ? text(args.ruleExpression) : null,
           sampled: rule ? num(args.observed?.sampled) : null,

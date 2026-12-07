@@ -2,5 +2,29 @@
   {
     "function": "entity_instances.scope_for_caller",
     "reason": "The access check every shared reader passes its scope through. Reads provisional_scopes only."
+  },
+  {
+    "function": "entity_instances.bundle_draft",
+    "reason": "Reads a bundle draft (docs/RECORD_BUNDLES.md) for whoever may use it: its scope, its CREATE rows' provisional_entity_id and its load_batch_links. Not a reader of live data."
+  },
+  {
+    "function": "entity_instances.bundle_claim",
+    "reason": "Refuses to promote a bundle draft whose MANUAL scope is closed or expired. Reads provisional_scopes only."
+  },
+  {
+    "function": "entity_instances.bundle_finish",
+    "reason": "Resolves a promoted bundle draft's MANUAL scope. Writes provisional_scopes only."
+  },
+  {
+    "function": "public.bundle_start",
+    "reason": "Starts a bundle draft (docs/RECORD_BUNDLES.md): writes its MANUAL provisional_scopes row and its staged batch. Reads no live data."
+  },
+  {
+    "function": "public.bundle_edit",
+    "reason": "Changes a staged bundle draft for whoever may use it: its CREATE rows' provisional_entity_id, its values and its load_batch_links. Writes draft rows only; reads no live data."
+  },
+  {
+    "function": "public.bundle_discard",
+    "reason": "Drops a staged bundle draft and marks its MANUAL provisional_scopes row discarded. Nothing of it was live."
   }
 ]

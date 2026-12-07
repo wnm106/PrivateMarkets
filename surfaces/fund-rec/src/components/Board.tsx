@@ -115,7 +115,7 @@ export function FundRecBoard() {
         <div className="da-title">
           <span className="da-chip">Close</span>
           <h1>Reconciliation</h1>
-          <p>Where every fund stands in its monthly or quarterly close, as of {shortDate(asOfDate)}. Each close runs the same six stages, from the administrator&apos;s pack to a certified NAV.</p>
+          <p>Where every fund stands in its monthly or quarterly close, as of {shortDate(asOfDate)}. Each close runs the same five stages, from the administrator&apos;s pack to a certified NAV.</p>
         </div>
         <div className="da-facts five">
           <Counted className="da-fact big" title="Funds closing" value={String(count)} formula="Every fund with a close calendar, for the period now closing." funds={all}><span>Funds closing</span><strong>{loading ? '—' : count}</strong></Counted>

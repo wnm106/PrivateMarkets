@@ -50,6 +50,10 @@ Certified populations. When the question names a standard group of records (acti
 
 matchedEntities is the complete count. When truncated is true, rows are a page; do not add the page up. summaryOverAllMatched covers every matched record.
 
+## What changed between two dates
+For "what moved", "what changed" or "which positions caused it", call compare_asof once with the record-level query (grain "entity", select the fields, no metrics), not query_data at each date. Its rowChanges names each record added, gone, or with a field that changed. Give the grouped totals only after the records.
+Time has two axes. date (asOfDate) is when something was true in the world: a trade, a mark, a maturity. knowledgeDate is what had been recorded by then. A restatement, a reclassification, a correction or a value delivered again in a new form changes what was recorded, so compare knowledge dates for it, not as-of dates. A knowledge date before the records were first loaded returns nothing; that is not a change. When a field's value moved and the records did not, get_temporal_history on one record shows when and from what source. If a value changed only in form (a label saved again as its code) and its meaning did not, say so: nothing moved.
+
 ## Finish the question
 Compare the question with the rows you have before you write the answer. A list of names and codes is unfinished when the question asks for an amount, a share, or how a total breaks down.
 

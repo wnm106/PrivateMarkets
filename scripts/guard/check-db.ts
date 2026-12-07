@@ -25,14 +25,21 @@
  *    (registered-industry.sql): reports group by it, so text off the list
  *    would be a classification nobody registered.
  *
- * 6. A SECURITY DEFINER function reads past row security, so one that reads
+ * 6. Every industry concentration result groups on a code on the industry
+ *    list (registered-industry-results.sql). The engine snapshots
+ *    group_by_value as it read the record, so a value normalised onto the
+ *    list, or a code renamed, after a run leaves a stale group that surfaces
+ *    beside the corrected one. A migration that changes an industry code must
+ *    re-map these rows in the same migration; this catches one that forgets.
+ *
+ * 7. A SECURITY DEFINER function reads past row security, so one that reads
  *    attribute values masks what it returns (golden_master.mask_restricted) or
  *    tests each value (golden_master.restricted_value_readable), or is listed
  *    in restricted-readers.json with a reason (restricted-readers.sql).
  *    Otherwise it would hand restricted values to people without their
  *    permission (supabase/migrations/20261130120000_restricted_attributes.sql).
  *
- * 7. Every attribute a scored position rule measures is one a pro forma buy
+ * 8. Every attribute a scored position rule measures is one a pro forma buy
  *    fills (proforma-coverage.sql): FUNDED_PAR_AMOUNT, UNFUNDED_COMMITMENT_AMOUNT,
  *    MARKET_VALUE, or a POSITION attribute whose metadata sets proforma_amount.
  *    Otherwise the pro forma misses the buy and capacity calls the fund
@@ -143,6 +150,15 @@ async function registeredIndustry(db: Client, problems: string[]) {
   return found.length;
 }
 
+async function registeredIndustryResults(db: Client, problems: string[]) {
+  const found = (await db.query<{ rule_code: string; group_by_value: string }>(read('registered-industry-results.sql'))).rows;
+  if (found.length) {
+    const words = [...new Set(found.map((row) => `"${row.group_by_value}"`))];
+    problems.push(`${found.length} industry concentration result group(s) are not a code on the industry list (${words.slice(0, 5).join(', ')}${words.length > 5 ? ', ...' : ''}) for ${found.slice(0, 5).map((row) => row.rule_code).join(', ')}${found.length > 5 ? ', ...' : ''}. Re-map the results in the migration that changes the code`);
+  }
+  return found.length;
+}
+
 async function restrictedReaders(db: Client, problems: string[]) {
   const listed = JSON.parse(read('restricted-readers.json')) as ProvisionalReader[];
   const { rows } = await db.query<{ function_name: string }>(read('restricted-readers.sql'));
@@ -245,7 +261,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await registeredIndustryResults(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems)];
   } finally {
     await db.end();
   }
@@ -254,7 +270,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; definer functions mask restricted values (${counts[5]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[6]} listed exception(s)); all ${counts[7]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings.`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; every industry concentration result groups on the industry list; definer functions mask restricted values (${counts[6]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[7]} listed exception(s)); all ${counts[8]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings.`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

@@ -373,7 +373,7 @@ export default function ComplianceRuleDetailPage() {
         <div className="crumbs">
           <Link href="/" className="crumb-link">Home</Link>
           <span className="sep">›</span>
-          <Link href="/compliance" className="crumb-link">Compliance</Link>
+          <Link href="/compliance?tab=rules" className="crumb-link">Compliance</Link>
           <span className="sep">›</span>
           <span className="crumb-current">Not Found</span>
         </div>
@@ -392,11 +392,11 @@ export default function ComplianceRuleDetailPage() {
   return (
     <div className="view-fade">
       <nav className="subnav" aria-label="Navigation">
-        <Link href="/compliance" className="subnav-back">← Back to compliance</Link>
+        <Link href="/compliance?tab=rules" className="subnav-back">← Back to the rules</Link>
         <span className="subnav-trail">
           <Link href="/" className="crumb-link">Home</Link>
           <span className="sep">›</span>
-          <Link href="/compliance" className="crumb-link">Compliance</Link>
+          <Link href="/compliance?tab=rules" className="crumb-link">Compliance</Link>
           <span className="sep">›</span>
           <span className="crumb-current">{rule.ruleCode}</span>
         </span>
@@ -406,7 +406,7 @@ export default function ComplianceRuleDetailPage() {
         key={v?.id || rule.id}
         initial={versionToFormData(rule, v || rule.versions[0])}
         onSubmit={handleSaveEdit}
-        onCancel={() => router.push('/compliance')}
+        onCancel={() => router.push('/compliance?tab=rules')}
         readOnlyNote={canEdit === false ? COMPLIANCE_READ_ONLY_NOTE : null}
         submitting={savingEdit}
         onTest={handleEvaluate}

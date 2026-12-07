@@ -28,6 +28,7 @@ import { COMPLIANCE_TAB, complianceTab, complianceView, loadComplianceScore } fr
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
 import type { Loaded } from './deal-tabs/common';
+import { loadNarrativeBook, NARRATIVE_TAB, narrativeTab } from './narrative-tab';
 import type { ReBook } from './re-credit';
 
 /**
@@ -35,7 +36,7 @@ import type { ReBook } from './re-credit';
  * resolver that checks the caller and then reads with it (deal compliance scoring) answers here
  * as it does on the page. Null when the key is not configured.
  */
-function routeServiceClient() {
+export function routeServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   return url && key ? createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) : null;
@@ -214,6 +215,16 @@ function realEstateReader(key: ReTabKey): DealTabReader {
   };
 }
 for (const key of RE_PANEL_KEYS) READERS[key] = realEstateReader(key);
+
+/** The deal's written reports: every narrative designed for deals, as the Narrative tab opens. */
+READERS.narrative = {
+  info: NARRATIVE_TAB,
+  read: async ({ run, dealId, dates }) => {
+    const loaded = await loadNarrativeBook(run, { entityId: dealId, domainCode: 'DEAL', asOfDate: asOfOf(dates) });
+    if (!('value' in loaded)) return failed(NARRATIVE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+    return narrativeTab(loaded.value);
+  },
+};
 
 /** What every deal tab the page can show is, for read_surface's description. */
 export const DEAL_TAB_INFO = Object.fromEntries(Object.entries(READERS).map(([key, reader]) => [key, reader.info]));

@@ -21,6 +21,7 @@ import { recordSurfaceResolvers } from './record-surfaces';
 import { calculationResolvers } from './calculation';
 import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
+import { knowledgeGraphResolvers } from './knowledge-graph';
 import { allocationResolvers } from './allocation';
 import { fundSurfaceResolvers } from './fund-surface';
 import { investorSurfaceResolvers } from './investor-surface';
@@ -48,6 +49,7 @@ import { viewScopeResolvers } from './view-scopes';
 import { certificationResolvers } from './certification';
 import { clientCatalogResolvers } from './client-catalog';
 import { reportTemplateResolvers } from './report-templates';
+import { bundleResolvers } from './bundles';
 
 export const resolvers = {
   Query: {
@@ -84,6 +86,7 @@ export const resolvers = {
     mergeCandidates: entityResolutionResolvers.Query.mergeCandidates,
     mergePreview: entityResolutionResolvers.Query.mergePreview,
     entityGraph: entityResolutionResolvers.Query.entityGraph,
+    ...knowledgeGraphResolvers.Query,
     previewAllocation: allocationResolvers.Query.previewAllocation,
     periodReturns: allocationResolvers.Query.periodReturns,
     performanceBook: allocationResolvers.Query.performanceBook,
@@ -114,9 +117,11 @@ export const resolvers = {
     ...certificationResolvers.Query,
     ...clientCatalogResolvers.Query,
     ...reportTemplateResolvers.Query,
+    ...bundleResolvers.Query,
   },
   
   Certification: certificationResolvers.Certification,
+  BundleDraft: bundleResolvers.BundleDraft,
   PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
@@ -173,6 +178,7 @@ export const resolvers = {
     ...certificationResolvers.Mutation,
     ...clientCatalogResolvers.Mutation,
     ...reportTemplateResolvers.Mutation,
+    ...bundleResolvers.Mutation,
   },
   
   Subscription: {},

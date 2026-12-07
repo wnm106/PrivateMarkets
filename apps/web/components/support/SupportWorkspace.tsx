@@ -32,7 +32,7 @@ import {
   SUPPORT_TAB_INFO,
   type SupportTabKey,
 } from '@tapestrai/graphql/src/lib/support-tabs';
-import { GetHelpDialog } from './GetHelpButton';
+import { GetHelpDialog } from './GetHelpDialog';
 
 /**
  * The Support page: a tree of requests beside the chosen one's Conversation
@@ -113,7 +113,7 @@ export function SupportWorkspace() {
     });
   }, [loadList]);
 
-  // A request filed from Get help in the top bar, or changed elsewhere, shows here at once.
+  // A request filed from the Guide panel, or changed elsewhere, shows here at once.
   useEffect(() => {
     const reload = () => void loadList();
     window.addEventListener(SUPPORT_CHANGED_EVENT, reload);
@@ -194,7 +194,7 @@ export function SupportWorkspace() {
             <div className="page-meta">
               {staffView
                 ? 'Every client’s requests for help. Choose a client, then a request, to read it and reply.'
-                : 'Your requests for help and the replies to them. Use Get help in the top bar, or Ask for help here, from any page.'}
+                : 'Your requests for help and the replies to them. Ask from any page: open the Guide (the ? in the top bar) and choose Ask support for help, or use Ask for help here.'}
             </div>
           </div>
         </div>

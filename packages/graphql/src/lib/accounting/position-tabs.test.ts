@@ -255,6 +255,12 @@ describe('the facility view', () => {
     expect(data.openItems.filter((item) => item.kind === 'Unfunded commitment')).toHaveLength(2);
     expect(tabs.terms.data!.contracts[0]).toMatchObject({ id: 'C1', CONTRACT_FIXED_RATE: '12' });
   });
+
+  it('accrual terms leave out a contract a rollback cancelled', () => {
+    const cancelled = { id: 'C9', name: 'Rolled back', attributes: { CONTRACT_RATE_TYPE: 'FIXED', CONTRACT_FIXED_RATE: '14', CONTRACT_STATUS: 'CANCELLED' } };
+    const listed = facilityTabs({ ...view, contracts: [...view.contracts, cancelled] }).terms.data!.contracts;
+    expect(listed.map((row) => row.id)).toEqual(['C1']);
+  });
 });
 
 describe('helpers', () => {
@@ -262,6 +268,6 @@ describe('helpers', () => {
     expect(segmentInside({ startsOn: '2026-01-20', endsOn: '2026-02-10', days: 21, cash: 2100, pik: 0 }, FROM, TO)).toEqual({ days: 9, cash: 900, pik: 0 });
   });
   it('says a floating rate with no fixing plainly', () => {
-    expect(rateText({ kind: 'FLOATING', index: 'TERM_SOFR_3M', indexRate: null, spread: 0.0575, allInRate: null, pikRate: 0, note: null })).toBe('TERM_SOFR_3M (no fixing) + 5.75%');
+    expect(rateText({ kind: 'FLOATING', index: 'TERM_SOFR_3M', indexRate: null, spread: 0.0575, allInRate: null, pikRate: 0, note: null })).toBe('Term SOFR 3 month (no fixing) + 5.75%');
   });
 });

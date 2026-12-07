@@ -264,6 +264,12 @@
       "temp": 0,
       "rows": 1,
       "ms": 33
+    },
+    "knowledge_graph_links": {
+      "blocks": 1854,
+      "temp": 0,
+      "rows": 1,
+      "ms": 31
     }
   }
 }

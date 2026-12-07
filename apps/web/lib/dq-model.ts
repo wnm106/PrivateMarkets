@@ -206,9 +206,14 @@ export function formatDay(iso: string) {
   return parseIso(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function domainLabel(code?: string | null) {
+/**
+ * An entity type's name, as this client calls it. `names` is the client's catalog
+ * (`domainTypes`), where a type may have been renamed; without it the code is
+ * title-cased. Never show the raw code where a client name exists.
+ */
+export function domainLabel(code?: string | null, names?: Record<string, string>) {
   if (!code) return '—';
-  return code.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return names?.[code] || names?.[code.toUpperCase()] || code.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function formatPercent(value: number | null | undefined) {

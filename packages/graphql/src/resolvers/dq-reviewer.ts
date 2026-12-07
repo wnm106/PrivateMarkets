@@ -37,11 +37,19 @@ async function soleClient(context: Context): Promise<string | null> {
 
 async function readReviewer(context: Context) {
   const clientId = await soleClient(context);
-  const [workflows, agents, suggestions] = await Promise.all([
+  const [workflows, agents, suggestions, rules] = await Promise.all([
     context.supabase.rpc('workflow_list', {}),
     context.supabase.rpc('agents_list', { p_client_id: clientId }),
     context.supabase.rpc('dq_rule_suggestions_list', { p_status: null, p_limit: 40 }),
+    context.supabase.rpc('dq_rules_for_client', { p_domain_code: null, p_client_id: null }),
   ]);
+  /** What each rule is called, so a rule suggestion names it the way a person does and never by its code. */
+  const ruleNames = new Map<string, string>();
+  if (!rules.error) {
+    for (const row of (rules.data as Row[] | null) || []) {
+      if (row.rule_code && row.rule_name) ruleNames.set(String(row.rule_code).toUpperCase(), String(row.rule_name));
+    }
+  }
   const workflow = workflows.error ? null : reviewerWorkflow((workflows.data as Row[] | null) || [], clientId);
   const published = workflow?.published_version ?? null;
   let runs: ReturnType<typeof reviewerRun>[] = [];
@@ -55,8 +63,8 @@ async function readReviewer(context: Context) {
     ]);
     const ids = list.error ? [] : ((list.data as Row[] | null) || []).map((row) => String(row.id));
     const full = await Promise.all(ids.map((id) => context.supabase.rpc('workflow_run_get', { p_run_id: id })));
-    runs = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row)]));
-    open = openSuggestions(full.flatMap((result) => (result.error || !result.data ? [] : [result.data as Row])));
+    runs = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row, ruleNames)]));
+    open = openSuggestions(full.flatMap((result) => (result.error || !result.data ? [] : [result.data as Row])), ruleNames);
     for (const result of full) if (!result.error && result.data) inputs.set(String((result.data as Row).id), ((result.data as Row).input || {}) as Row);
     const found = triggers.error ? null : autoReviewTrigger((triggers.data as Row[] | null) || []);
     trigger = found ? mapTrigger(found) : null;

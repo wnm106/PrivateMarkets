@@ -5,7 +5,7 @@
 export interface SkillArtifact {
   id: string;
   title: string;
-  phases: Array<'guided' | 'spec' | 'build' | 'apply'>;
+  phases: Array<'guided' | 'draft' | 'spec' | 'build' | 'apply'>;
   /** How the model should use the body. */
   instruction: string;
   body: string;
@@ -14,7 +14,7 @@ export interface SkillArtifact {
 export const DASHBOARD_SHELL: SkillArtifact = {
   id: 'dashboard-shell',
   title: 'Dashboard shell',
-  phases: ['build', 'apply'],
+  phases: ['draft', 'spec', 'build', 'apply'],
   instruction:
     'Match this shell: one primary figure, then one chart, then one table, with loading, empty and error states and the As Of date. Keep the x- class pattern (one style block, tokens only), the bindings on every figure, and right-aligned figures. Replace the labels, attribute codes, query keys and numbers with the ledger and the previewed queries.',
   body: `<div class="x-wrap">

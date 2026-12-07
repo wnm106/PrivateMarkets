@@ -122,6 +122,19 @@ describe('formulas', () => {
     expect(ev.evaluate('WORDS("SERVICES_BUSINESS")').value).toBe('Services business');
     expect(ev.evaluate('NOT(ISBLANK(statement.NAV_CH_ENDING)) AND COUNT(activity) = 0').value).toBe(true);
   });
+
+  it('shows a value on a reference list by its list name, in WORDS and in the words format', () => {
+    const listLabels = { SERVICES_BUSINESS: 'Services: Business', 'Services: Business': 'Services: Business', HIGH_TECH: 'High Tech Industries' };
+    const d: BoundData = { ...data, listLabels };
+    const ev = new Evaluator(def, d, new Binder(d));
+    expect(ev.evaluate('WORDS("SERVICES_BUSINESS")').value).toBe('Services: Business');
+    expect(ev.evaluate('WORDS("Services: Business")').value).toBe('Services: Business');
+    expect(ev.evaluate('WORDS("NOT_ON_A_LIST")').value).toBe('Not on a list');
+    const out = buildDocument({ ...def, body: [{ kind: 'bars', caption: 'Fair value by industry', from: 'positions', group: 'iss.MOODYS_INDUSTRY_CODE', groupFormat: 'words', value: 'SUM(MARKET_VALUE)', format: 'usd_m', top: 3 }] }, d);
+    const bars = out.spec.blocks.find((b) => b.kind === 'bars') as { items: Array<{ label: string }> };
+    expect(bars.items.map((i) => i.label)).toEqual(expect.arrayContaining(['High Tech Industries', 'Services: Business', 'Retail']));
+    expect(formatValue('RETAIL', 'words', undefined, listLabels)).toBe('Retail');
+  });
 });
 
 describe('report definition', () => {

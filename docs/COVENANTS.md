@@ -60,9 +60,17 @@ Editing a component or a statement line queues the covenant and the borrower's s
 
 ## Compliance
 
-`COV_NET_LEVERAGE`, `COV_TOTAL_LEVERAGE`, `COV_INTEREST_COVERAGE`, `COV_FIXED_CHARGE`, and `COV_LIQUIDITY` read the statement's value as the numerator and the statement's limit attribute as the hard limit (`hard_limit_attribute_code`). Leverage rules warn within 10% of the limit (`soft_limit_factor` 0.9). Every quarter that has ended, has a covenant of the metric, and is on or after the first test is scored.
+`COV_NET_LEVERAGE`, `COV_TOTAL_LEVERAGE`, `COV_INTEREST_COVERAGE`, `COV_FIXED_CHARGE`, and `COV_LIQUIDITY` read the statement's value as the numerator. Since `20261218100000_targets_are_thresholds_only` the limit is the statement's own target in `compliance.rule_thresholds`, as on every other record: a statement with no target is not scored. `supabase/seed/explicit_rule_targets.sql` wrote each scored statement's target from its limit attribute (`hard_limit_attribute_code`, the warning at `soft_limit_factor` of it) as of 2026-12-04. The rule's limit attribute and soft limit factor are now read only when trying the rule in the builder.
 
-These rules set `score_all_anchors` in their version metadata, so `compliance.evaluate_rule` scores every statement without the per-fund enrollment rows that fund rules need.
+**Targets are written when the limits are stored** (`20261218110000_covenant_targets_from_limits`). Each covenant rule's version metadata names the value its target is written from: `"target_from": {"attribute": "STATEMENT_COV_NET_LEVERAGE_LIMIT", "warning_share": 0.9}` (no `warning_share` for the minimums). Whenever a statement's covenant section is stored, `compliance.write_targets_from_record` writes the statement's own plain row in `compliance.rule_thresholds` for each such rule: the hard limit is the stored limit, the warning is the limit times the share, the direction is the rule's. So a quarter loaded from a borrower's package or compliance certificate is scored without anyone typing a target, once its quarter end passes the anchor filter.
+
+- Both writers of the covenant section call it: `golden_master.refresh_statement_covenants` (run by `recalculate_covenant`, which the Borrower financials load, `set_up_covenants` and the Test tab's Recalculate use) and `golden_master.process_calc_invalidations_each` when a queued calculation changes a limit.
+- A restated limit updates the row in place; its notes keep the old numbers. The same numbers leave the row alone. Group and rank-band rows are never touched.
+- A blank limit (a quarter before the first test) writes no row and changes none. Nothing is deleted.
+- The notes say what set the row: `recalculate_covenant(p_set_by)` names the load or certificate (`recalculateBorrowerCovenants`, `setUpCovenants`), else "recalculating covenant …", else "when the value was stored".
+- The engine still reads only `compliance.rule_thresholds`; nothing here is a fallback in `resolve_threshold` or `evaluate_rule`. A rule is driven by its metadata, not its code. `supabase/seed/covenant_targets_from_limits.sql` sets the metadata and writes the rows missing since 2026-12-04. `scripts/db-tests/covenant-targets` tests it.
+
+These rules still carry `score_all_anchors` in their version metadata. It no longer enrolls anything: the backfill read it to find the statements that were being scored.
 
 The rule editor shows the anchor filters and the limit attribute as fixed parts of the rule, and saving a new version keeps them, along with the soft limit factor, the version metadata (including `score_all_anchors`) and fund consolidation.
 

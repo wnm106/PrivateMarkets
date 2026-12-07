@@ -14,6 +14,7 @@
  *   was repaid; they do not book a repayment that is not on file.
  */
 
+import { indexLabel } from '../cashflow-engine/indexes';
 import {
   buildRate, daysBetween, interestPeriods, monthStartsBetween, normalCurrency, numberOf, resolveTerms, text, yearFraction,
   type DayCount, type InterestPeriod, type MarketData, type RateBuild, type RateTerm, type TermRecord,
@@ -71,7 +72,7 @@ export function borrowingTerms(records: FacilityRecords): BorrowingTerms {
   const maturity = day(attrs.FACILITY_MATURITY);
   const benchmark = text(attrs.FACILITY_BENCHMARK);
   const spread = numberOf(attrs.FACILITY_SPREAD_BPS);
-  const pricing = benchmark || spread != null ? `${benchmark || 'Fixed'}${spread != null ? ` + ${spread}` : ''}` : '';
+  const pricing = benchmark || spread != null ? `${indexLabel(benchmark) || 'Fixed'}${spread != null ? ` + ${spread}` : ''}` : '';
   const fee = bps(attrs.FACILITY_UNUSED_FEE_BPS);
   const step = bps(attrs.FACILITY_UNUSED_FEE_STEP_BPS);
   const stepAt = pct(attrs.FACILITY_UNUSED_FEE_STEP_PCT);
@@ -237,7 +238,7 @@ export function accrueBorrowings(input: BorrowingInput): { segments: BorrowingSe
         yearFraction: Math.round((yearFraction(period.start, endsOn, dayCount, context) - before) * 1e9) / 1e9,
         feeRate,
       };
-      if (!rated) flagOnce(`rate:${facilityId}:${term.label}`, { eventId: null, positionId: facilityId, kind: 'BORROWING_NO_RATE', message: `Floating at ${term.leg.index || 'an index'} + ${(term.leg.spread * 100).toFixed(2)}%, and no index fixing or curve is on file: no interest expense accrues from ${startsOn}. The unused fee still does.` });
+      if (!rated) flagOnce(`rate:${facilityId}:${term.label}`, { eventId: null, positionId: facilityId, kind: 'BORROWING_NO_RATE', message: `Floating at ${indexLabel(term.leg.index) || 'an index'} + ${(term.leg.spread * 100).toFixed(2)}%, and no index fixing or curve is on file: no interest expense accrues from ${startsOn}. The unused fee still does.` });
       const rate = rated ? built.allIn : 0;
       let interest = 0;
       let fee = 0;

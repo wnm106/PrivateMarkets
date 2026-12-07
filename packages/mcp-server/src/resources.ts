@@ -249,14 +249,11 @@ Example: "per-fund industry concentration" → base=POSITION, group-by hop to SE
 Relationship direction follows the registry. POSITION is the parent of FUND and of SECURITY, and SECURITY is the parent of ISSUER. From a fund, positions are direction UP. From a position, the security and then the issuer are direction DOWN.
 
 ### Limits
-Limits are not part of the rule. Each fund sets a limit as a maximum or a minimum.
+Limits are not part of the rule. Every limit is a target (a threshold row) set on one record (a fund, a deal, a facility, a statement period) for the rule, as a maximum or a minimum, optionally per group or rank band. A record with no target for a rule is not scored on it; nothing falls back to the rule.
 - A maximum is breached when the result is above it. A minimum is breached when the result is below it.
-- softLimitValue: warning threshold, in the result unit
-- hardLimitValue: breach threshold, in the result unit
-- hardLimitAttributeCode: optional attribute on the fund that supplies the hard limit
-- softLimitFactor: when the hard limit comes from the fund, the warning is the hard limit times this factor (0 to 1)
+- softLimitValue, hardLimitValue, hardLimitAttributeCode, softLimitFactor on the rule are a preview limit only: the rule builder's test run reads them to try the rule on every record. Scoring never reads them.
 - resultUnit: PERCENTAGE, RATIO, CURRENCY, or COUNT
-- Do not set limitDirection on the rule. Older rules may still carry it as a fallback until the fund has its own limit.
+- Do not set limitDirection on the rule.
 
 ### Conditions (Eligibility Filters)
 - appliesTo: ANCHOR or BASE

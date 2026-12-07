@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { POSITION_FILE_MAP } from './position-file-map';
 import { domainLabel, type ColumnAssignment } from './suggest';
@@ -158,7 +158,14 @@ export async function findStoredMap(client: SupabaseClient, clientId: string, si
 
 export async function saveLoadMap(
   client: SupabaseClient,
-  input: LoadMapIdentity & { clientId: string; signature: string; template: ColumnAssignment[]; feedMap?: FeedMap }
+  input: LoadMapIdentity & {
+    clientId: string;
+    signature: string;
+    template: ColumnAssignment[];
+    feedMap?: FeedMap;
+    /** Who confirmed the map and why. Left out, the version is kept as a load saving the map on its own. */
+    who?: { actorId: string; reason: string };
+  }
 ): Promise<void> {
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', input.sourceCode).maybeSingle();
   if (source.error || !source.data) throw new Error(source.error?.message || `Source ${input.sourceCode} was not found`);
@@ -171,6 +178,7 @@ export async function saveLoadMap(
     assignment_template: input.template,
     is_active: true,
     updated_at: new Date().toISOString(),
+    ...(input.who ? { changed_by: input.who.actorId, change_reason: input.who.reason, change_token: randomUUID() } : {}),
   };
   const bySignature = await client.schema('entity_instances').from('feed_maps').select('id').eq('client_id', input.clientId).eq('header_signature', input.signature).maybeSingle();
   if (bySignature.error) throw new Error(bySignature.error.message);

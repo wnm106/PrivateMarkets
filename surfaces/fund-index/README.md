@@ -25,6 +25,8 @@ The list is the host's grid (`host.Grid`, AG Grid; `apps/web/components/surfaces
 
 Group rows are tinted bands with an accent bar and stay at the top while their funds scroll; the firm total is pinned under the grid. When a search or filter hides funds, the group and firm rows total only the funds shown ("4 of 13 funds") and the ribbon keeps the firm-wide figures. Those totals are worked out in the browser by `totalOf` (`src/data.ts`), the same rule as the server's `totalFigures`; `apps/web/lib/fund-index-totals.test.ts` holds the two equal. The assistant is told which funds are shown (`shownOnScreen`).
 
+**Child funds nest under their parent.** A fund linked to a parent by `FUND_PARENT` (a sleeve, feeder or financing vehicle) carries `parentFundId` and is drawn indented right after its parent (top-level rows at 13.5px, nested rows at the grid's 12.5px), in the group of the fund at the top of its family, whatever its own Structure. The grid's `parentId` prop does this (`familyOrder` in `apps/web/lib/family-order.ts`): a sort orders each family's top funds and each parent's children among themselves, and a child whose parent the search or filters hide stands at the top level. Each row shows that fund's own figures; group and firm totals add every fund in them, parents and children alike.
+
 ## Where the figures are worked out
 
 One GraphQL query, `fundSummaries(asOfDate, knowledgeDate)` (`packages/graphql/src/lib/fund-summaries.ts`), batched across all funds. It reuses the fund page's own helpers so the list and the page agree: `liveBook`, `capitalToDate`, `facilityAvailable` and `dryPowder` (`fund-surface.ts`), the CLO book's `loadCloPrincipalCash`, and the compliance board's `compliance.latest_fund_board_results` with enrolment from `compliance.deal_score_plans`. Reads go through the shared readers (`links`, `valuesFor`, `loadEntitiesOfDomain`).
@@ -45,7 +47,13 @@ One GraphQL query, `fundSummaries(asOfDate, knowledgeDate)` (`packages/graphql/s
 - **Bench and load-test funds are listed.** The compliance board leaves out funds flagged `metadata.bench`; this list shows every active fund, as before.
 - **The fund page reads positions linked one way only** (the fund as the link's child). The bench funds link the other way, so the fund page shows them with no positions while this list counts them. This list reads both directions, as the performance book does. The fund page is unchanged.
 - **The search and column filters are not kept in the URL.** Only the sort is.
+- **A parent's children cannot be folded away.** Only fund-type groups collapse. Hiding children through the grid would also drop them from the group totals.
+- **Totals count a parent and its children both.** Where a parent records a NAV that its sleeves also record (Harbor Senior Income and its two sleeves), the group and firm NAV count it twice, as they did before nesting.
 - **The grid's own right-click menu is off.** Right-click opens a value's sources or how it is worked out instead.
+
+## Acceptance (2026-12-04, nested funds)
+
+`acceptance.js` passed every line at 1440x900 and 1920x1080, with the grid scrolled to the top and to the bottom (1920 top: 114 figures, all answering right-click, 30 bound and 84 derived). Checked by hand: a NAV sort in either direction keeps each family together, and a search for "Sleeve" shows the two Harbor sleeves at the top level.
 
 ## Acceptance (2026-11-28, grid)
 

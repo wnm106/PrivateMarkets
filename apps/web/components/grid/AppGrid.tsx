@@ -16,6 +16,7 @@ import {
   type GridReadyEvent,
   type IAggFuncs,
   type IsFullWidthRow,
+  type PostSortRowsParams,
   type RowClassParams,
   type RowClickedEvent,
   type RowDoubleClickedEvent,
@@ -173,6 +174,12 @@ export interface AppGridProps<T> {
   groupMaintainOrder?: boolean;
   /** -1 opens every group. */
   groupDefaultExpanded?: number;
+  /** groupRows: each group is a full-width row, with no group column. */
+  groupDisplayType?: 'singleColumn' | 'multipleColumns' | 'groupRows';
+  /** For groupRows: what a group row shows, such as its own count. */
+  groupRowRendererParams?: Record<string, unknown>;
+  /** Reorders the rows of each level after the sort. Reorder `nodes` in place; never add or remove. */
+  postSortRows?: (params: PostSortRowsParams<T>) => void;
   /** After sort, filter or new rows. */
   onModelUpdated?: (api: GridApi<T>) => void;
 }
@@ -219,7 +226,10 @@ export function AppGrid<T>({
   includeHiddenColumnsInQuickFilter,
   getGroupRowAgg,
   groupMaintainOrder,
+  postSortRows,
   groupDefaultExpanded,
+  groupDisplayType,
+  groupRowRendererParams,
   onModelUpdated,
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
@@ -243,7 +253,9 @@ export function AppGrid<T>({
     minWidth: 110,
     autoHeight: autoRowHeight,
     wrapText: autoRowHeight,
-    suppressKeyboardEvent: (params) => interactiveTarget(params.event.target),
+    // Keys typed in a control drawn in a cell stay with it; the grid's own cell editor is an
+    // input too, and needs Enter, Tab and Escape to save or cancel the edit.
+    suppressKeyboardEvent: (params) => !params.editing && interactiveTarget(params.event.target),
   }), [autoRowHeight, enableSortFilter]);
 
   const columnDefs = useMemo(
@@ -333,7 +345,10 @@ export function AppGrid<T>({
         includeHiddenColumnsInQuickFilter={includeHiddenColumnsInQuickFilter}
         getGroupRowAgg={getGroupRowAgg}
         groupMaintainOrder={groupMaintainOrder}
+        postSortRows={postSortRows}
         groupDefaultExpanded={groupDefaultExpanded}
+        {...(groupDisplayType ? { groupDisplayType } : {})}
+        {...(groupRowRendererParams ? { groupRowRendererParams } : {})}
         onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
         popupParent={popupParent}
         enableCellTextSelection
@@ -347,6 +362,10 @@ export function AppGrid<T>({
 }
 
 function clickedCellIsEditable<T>(event: RowClickedEvent<T>): boolean {
+  // With singleClickEdit the editor has already replaced the clicked element, which is then
+  // detached and has no cell to find: a row being edited is the click on an editable cell.
+  const rowIndex = event.node?.rowIndex;
+  if (rowIndex != null && event.api.getEditingCells().some((cell) => cell.rowIndex === rowIndex && !cell.rowPinned)) return true;
   const target = event.event?.target;
   const cell = target instanceof Element ? target.closest('.ag-cell') : null;
   const colId = cell?.getAttribute('col-id');

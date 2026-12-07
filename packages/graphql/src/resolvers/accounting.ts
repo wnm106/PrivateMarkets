@@ -4,6 +4,8 @@ import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, load
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
+import { bookWorkflow, loadHoldings, loadWorkflowsView, planWorkflow, rollBackTransaction, rollBackWorkflow } from '../lib/accounting/workflow-store';
+import { WORKFLOW_KINDS, type WorkflowInput } from '../lib/accounting/workflows';
 
 /**
  * Accounting: a client's investment ledger (docs/INVESTMENT_ACCOUNTING.md).
@@ -27,6 +29,15 @@ async function change(context: Context, fn: string, args: Record<string, unknown
   const { data, error } = await context.supabase.rpc(fn, args);
   if (error) return { ok: false, data: null, errors: [mutationError(error)] };
   return { ok: true, data: data ?? null, errors: [] };
+}
+
+/** A workflow's kind and input from the API, checked for kind; the plan checks the rest. */
+function workflowInput(kind: string, input: unknown): WorkflowInput {
+  if (!(WORKFLOW_KINDS as readonly string[]).includes(kind)) throw Object.assign(new Error(`There is no workflow ${kind}.`), { code: '22023' });
+  if (!input || typeof input !== 'object') throw Object.assign(new Error('Give the workflow its input.'), { code: '22023' });
+  const list = { CONTRACT_ROLL: 'rolls', CROSS_TRANSFER: 'items', RESTRUCTURING: 'tranches' }[kind as 'CONTRACT_ROLL'];
+  if (list && !Array.isArray((input as Record<string, unknown>)[list])) throw Object.assign(new Error(`Give the workflow its ${list}.`), { code: '22023' });
+  return { kind, input } as WorkflowInput;
 }
 
 export const accountingResolvers = {
@@ -74,12 +85,45 @@ export const accountingResolvers = {
       const view = await loadAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
       return view ? { view, tabs: facilityTabs(view) } : null;
     },
+    accountingWorkflows: async (_: unknown, args: Dates & { rollFrom?: string | null; rollTo?: string | null }, context: Context) =>
+      loadWorkflowsView(context.supabase, todayOf(args), { from: args.rollFrom, to: args.rollTo }),
+    accountingWorkflowHoldings: async (_: unknown, args: { bookId?: string | null; securityId?: string | null } & Dates, context: Context) =>
+      loadHoldings(context.supabase, { bookId: args.bookId || null, securityIds: args.securityId ? [args.securityId] : null }, todayOf(args)),
+    accountingWorkflowPreview: async (_: unknown, args: { kind: string; input: unknown } & Dates, context: Context) =>
+      planWorkflow(context.supabase, workflowInput(args.kind, args.input), new Date().toISOString().slice(0, 10)),
     accountingSetup: async (_: unknown, __: unknown, context: Context) => {
       const view = await loadAccountingSetup(context.supabase);
       return { view, tabs: setupTabs(view) };
     },
   },
   Mutation: {
+    bookAccountingWorkflow: async (_: unknown, args: { kind: string; input: unknown }, context: Context) => {
+      try {
+        const result = await bookWorkflow(context.supabase, workflowInput(args.kind, args.input), { userId: context.user?.id || null, today: new Date().toISOString().slice(0, 10) });
+        return { ok: true, data: result, errors: [] };
+      } catch (error) {
+        const batch = error && typeof error === 'object' && 'batch' in error ? (error as { batch: unknown }).batch : null;
+        return { ok: false, data: batch ? { batch } : null, errors: [mutationError(error)] };
+      }
+    },
+    rollBackAccountingWorkflow: async (_: unknown, args: { batchId: string; reason: string }, context: Context) => {
+      try {
+        return { ok: true, data: { batch: await rollBackWorkflow(context.supabase, args.batchId, args.reason, new Date().toISOString().slice(0, 10)) }, errors: [] };
+      } catch (error) {
+        return { ok: false, data: null, errors: [mutationError(error)] };
+      }
+    },
+    rollBackAccountingTransaction: async (_: unknown, args: { cashFlowId: string; reason: string }, context: Context) => {
+      try {
+        const result = await rollBackTransaction(context.supabase, args.cashFlowId, args.reason, new Date().toISOString().slice(0, 10));
+        if (result.bookedBy) {
+          return { ok: false, data: result, errors: [{ field: null, message: `This cash flow was booked by "${result.bookedBy.title}". Roll back that booking: its cash flows go back together.`, code: 'BOOKED_BY_WORKFLOW' }] };
+        }
+        return { ok: true, data: result, errors: [] };
+      } catch (error) {
+        return { ok: false, data: null, errors: [mutationError(error)] };
+      }
+    },
     setAccountingCoverage: (
       _: unknown,
       args: { bookId: string; basis: string; mode: string; startsOn: string; positionId?: string | null; note?: string | null },

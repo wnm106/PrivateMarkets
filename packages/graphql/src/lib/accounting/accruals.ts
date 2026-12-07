@@ -30,6 +30,7 @@
  *   days add up to the segment exactly.
  */
 
+import { indexLabel } from '../cashflow-engine/indexes';
 import {
   aalPieceOf, aalRulesOf, adjustmentCuts, adjustmentsOn, buildRate, describeAdjustments, interestPeriods, normalCurrency, numberOf, parsePricing, pieceLeg, PIECE_LABELS, resolveTerms, TERM_ATTRIBUTES, yearFraction,
   type CouponSchedule, type DayCount, type InterestPeriod, type MarketData, type RateAdjustment, type RateBuild, type RateTerm, type TermRecord,
@@ -419,7 +420,7 @@ export function accrue(input: AccrualInput): AccrualResult {
             termLabel: term.label,
           };
           if (!rated) {
-            const note = `Floating at ${term.leg.index || 'an index'} + ${percent(term.leg.spread)}, and no index fixing or curve is on file; nothing accrues.`;
+            const note = `Floating at ${indexLabel(term.leg.index) || 'an index'} + ${percent(term.leg.spread)}, and no index fixing or curve is on file; nothing accrues.`;
             flagOnce(`rate:${positionId}:${term.label}`, { eventId: null, positionId, kind: 'NO_RATE', message: `${note} From ${startsOn} (${term.label}).` });
             segments.push({ ...shape, allInRate: null, pikRate: built.pik, cash: 0, pik: 0, note });
             continue;

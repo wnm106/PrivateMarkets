@@ -52,6 +52,22 @@ export interface NestedTable {
   groups: NestedTableGroup[];
 }
 
+export interface ChatQuestion {
+  /** The question the assistant is asking, displayed above the choices. */
+  prompt: string;
+  /**
+   * The choices offered as clickable chips. 2–6 items.
+   * Absent for free-text questions: the prompt is shown as a callout and
+   * the user types their answer in the input.
+   */
+  choices?: string[];
+  /**
+   * More than one choice may be true. The screen shows checkboxes and a Send
+   * button, and the picked labels go back as one message, joined by commas.
+   */
+  multiple?: boolean;
+}
+
 export interface ChatAnswer {
   prose: string;
   lead: string;
@@ -59,7 +75,16 @@ export interface ChatAnswer {
   meters: ChatMeters[];
   chart: ChatChart | null;
   tables: ChatTable[];
+  /** A structured question with clickable chip choices, shown below the response. */
+  question: ChatQuestion | null;
+  /**
+   * Every question the reply asks, as cards the user answers together: question
+   * first, then the entries of questions. At most MAX_QUESTIONS.
+   */
+  questions: ChatQuestion[];
 }
+
+const MAX_QUESTIONS = 4;
 
 const CLOSED_FENCE = /```answer\s*([\s\S]*?)```/i;
 const OPEN_FENCE = /```answer\s*([\s\S]*)$/i;
@@ -276,6 +301,38 @@ export function nestTable(table: ChatTable): NestedTable | null {
   return { groupIndex, valueIndex, groups };
 }
 
+function questionOf(value: unknown): ChatQuestion | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const prompt = text((value as any).prompt, 300);
+  if (!prompt) return null;
+  const raw = (value as any).choices;
+  if (!Array.isArray(raw)) {
+    // Free-text question: prompt only, no chips.
+    return { prompt };
+  }
+  const multiple = (value as any).multiple === true || (value as any).multiSelect === true;
+  // A pick-any list may run a little longer than a pick-one list.
+  const limit = multiple ? 8 : 6;
+  const labels = raw.map((item: unknown) => text(item, 80)).filter((item): item is string => item.length > 0);
+  const choices = [...new Set(labels)].slice(0, limit);
+  // Need at least 2 choices to show chips; fewer falls back to free-text prompt.
+  if (choices.length < 2) return { prompt };
+  return { prompt, choices, ...(multiple ? { multiple: true } : {}) };
+}
+
+/** question and questions together, in order, each prompt once. */
+function questionsOf(parsed: any): ChatQuestion[] {
+  const raw = [parsed.question, ...(Array.isArray(parsed.questions) ? parsed.questions : [])];
+  const out: ChatQuestion[] = [];
+  for (const item of raw) {
+    const question = questionOf(item);
+    if (!question || out.some((seen) => seen.prompt === question.prompt)) continue;
+    out.push(question);
+    if (out.length === MAX_QUESTIONS) break;
+  }
+  return out;
+}
+
 function tablesOf(parsed: any): ChatTable[] {
   const many = Array.isArray(parsed.tables) ? parsed.tables.map(oneTable).filter((item: ChatTable | null): item is ChatTable => !!item) : [];
   const single = oneTable(parsed.table);
@@ -318,7 +375,7 @@ function markdownTable(headers: string[], rows: unknown[][]): string {
  */
 export function presentAnswer(source: string): string {
   const answer = parseChatAnswer(source);
-  if (!answer || (!answer.kpis.length && !answer.meters.length && !answer.tables.length && !answer.chart)) return source;
+  if (!answer || (!answer.kpis.length && !answer.meters.length && !answer.tables.length && !answer.chart && !answer.questions.length)) return source;
   const lines: string[] = [];
   if (answer.lead) lines.push(answer.lead, '');
   if (answer.kpis.length) {
@@ -356,6 +413,12 @@ export function presentAnswer(source: string): string {
   if (answer.chart) {
     const labels = answer.chart.labels.map((label, index) => `${label}: ${answer.chart!.series[0]?.values[index] ?? ''}`);
     lines.push(answer.chart.title || 'Chart', '', labels.join('\n'), '');
+  }
+  for (const question of answer.questions) {
+    lines.push('', question.multiple && question.choices?.length ? `${question.prompt} (pick any)` : question.prompt);
+    if (question.choices?.length) {
+      lines.push('', question.choices.map((choice) => `- ${choice}`).join('\n'));
+    }
   }
   if (answer.prose) lines.push(answer.prose);
   return lines.join('\n').trim();
@@ -452,12 +515,14 @@ export function parseChatAnswer(source: string): ChatAnswer | null {
   if (!match) return null;
   const parsed = parseJsonValue(match[1]);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const lead = text((parsed as any).lead, 1200);
+  const lead = text((parsed as any).lead, 2400);
   const parsedKpis = kpis((parsed as any).kpis);
   const parsedMeters = meterGroups((parsed as any).meters);
   const parsedChart = chart((parsed as any).chart);
   const parsedTables = tablesOf(parsed);
-  if (!lead && !parsedKpis.length && !parsedMeters.length && !parsedChart && !parsedTables.length) return null;
+  const parsedQuestions = questionsOf(parsed);
+  const parsedQuestion = parsedQuestions[0] ?? null;
+  if (!lead && !parsedKpis.length && !parsedMeters.length && !parsedChart && !parsedTables.length && !parsedQuestion) return null;
   const fence = source.match(CLOSED_FENCE) ? CLOSED_FENCE : OPEN_FENCE;
   return {
     prose: source.replace(fence, '').trim(),
@@ -466,12 +531,18 @@ export function parseChatAnswer(source: string): ChatAnswer | null {
     meters: parsedMeters,
     chart: parsedChart,
     tables: parsedTables,
+    question: parsedQuestion,
+    questions: parsedQuestions,
   };
 }
 
 export const CHAT_ANSWER_GUIDE = `
 ## How to present the answer
 The answer block is the entire reply. Do not write a heading, paragraph, or bullet list after it. A single number is one or two sentences and does not need a block. kpis are the headline cards, already formatted. "By A and B" is one metric crossed by both dimensions, not a total for A plus a count for B. Exposure by fund and industry is one table with groupBy "Fund": each fund is a total, and the rows under it are that fund's industry exposures. Share of fund is the industry exposure divided by the fund total. A blank industry is Unclassified and still has an exposure. Do not add a second table that only counts positions by industry. meters, when used, rank the fund totals. A chart is a trend across time, or at most eight slices. When the question asks what each allocation or exposure is, every row carries that row's amount. Names and codes alone do not answer it. Show the booked amount and the proposed amount as separate columns or groups when both were returned.
+
+Questions. When you need the user to choose one option before you can continue — a severity level, a scope, a yes/no decision — set "question" in the answer block instead of embedding a list of options in prose. The screen renders the question as a labelled group of clickable chips; clicking one sends that option as a user message. question.prompt is the question (one sentence). question.choices is 2–6 short labels (one to four words each). When more than one answer can be true at once, such as several readers, roles, funds or fields, set question.multiple to true: the screen shows checkboxes and a Send button, allows up to 8 choices, and the user's picks come back as one message with the labels joined by commas. Leave multiple out when only one answer can hold, such as a severity or a yes or no. Do not ask a question in the lead or in prose when you can express it as a "question" block.
+
+Several questions. When you need more than one answer before you can continue, such as what the team decides and when they decide it, set "questions" to a list of up to 4 questions, each shaped like question. The screen shows each as a card the user answers, and one Send button returns every answer in one message, one line per question: "<prompt> <answer>". A question with choices shows chips (or checkboxes when multiple is true) and a box to type another answer; a question without choices shows a box to type in. Never write a question, or a list of options, in the lead: every question you ask goes in question or questions.
 
 Visuals. Color the direction of a move. On a Change, variance, or growth column, write the signed figure ("+3.0%", "-$6.5M"). The screen paints an increase green and a decrease red. When a lower number is the good outcome, such as debt, leverage, or a cost, set the cell to { "text": "-4.4%", "tone": "up" } or "down" so the color follows the story rather than the sign. tone is "up", "down", or "flat".
 
@@ -506,6 +577,40 @@ A plot is a chart, not a second copy of the same points. When the user asks to p
     "chartType": "line",
     "labels": ["Q1", "Q2", "Q3", "Q4"],
     "series": [{ "name": "Revenue", "values": [40.7, 43.1, 46.4, 51.5] }]
+  }
+}
+\`\`\`
+
+When asking a question with fixed choices (the reply format for a slot question):
+\`\`\`answer
+{
+  "lead": "I have set the failing condition to SPREAD_BPS > 2000, which matches 0 of the 487 sampled securities.",
+  "question": {
+    "prompt": "How serious is a failure?",
+    "choices": ["Critical", "High", "Medium", "Low"]
+  }
+}
+\`\`\`
+
+When you need two answers before you can go on:
+\`\`\`answer
+{
+  "lead": "The team uses this to watch credit trends and to feed the risk rating review.",
+  "questions": [
+    { "prompt": "What decision does this support?", "choices": ["Review a company's risk rating", "Add it to the watch list", "Raise it with the deal team"], "multiple": true },
+    { "prompt": "When do they make it?", "choices": ["Each quarter when statements arrive", "Before each risk rating review", "Monthly"] }
+  ]
+}
+\`\`\`
+
+When more than one answer can be true:
+\`\`\`answer
+{
+  "lead": "The main reader scans for companies that are getting worse.",
+  "question": {
+    "prompt": "Who opens this, and in what role?",
+    "choices": ["Portfolio manager", "Credit analyst", "Portfolio monitoring team", "Investment committee"],
+    "multiple": true
   }
 }
 \`\`\`

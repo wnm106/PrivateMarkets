@@ -8,7 +8,8 @@ import { OPS_CSS } from './styles';
 import { loadBook, scoreFacilities, type OperationsBook } from './lib/data';
 import { buildTabs } from './lib/publish';
 import { DUE_TAB, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
-import { buildTree, Ctx, dueToday, facilityView, parseScope, scopeKey } from './lib/view';
+import { buildTree, Ctx, dueToday, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
+import { loadCashRec, type CashRec } from './lib/cash-rec';
 import { fmtDay, fmtUsd, label } from './lib/format';
 import { ScopeTree } from './components/Tree';
 import { CashRecTab, CashTab, FinancingTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
@@ -83,7 +84,24 @@ function Operations() {
     domainCode: scope.kind === 'fund' ? 'FUND' : scope.kind === 'account' ? 'BANK_ACCOUNT' : 'CREDIT_FACILITY',
     summary: `Selected in the Operations hub's tree.`,
   } : null);
-  const published = useMemo(() => buildTabs({ book, scope }), [book, scope]);
+  // The fund whose cash reconciliation the selection works on, read once it is chosen so the tab and the assistant both have it.
+  const hubScope = useMemo<Scope>(() => (scope.kind === 'facility' && ctx ? { kind: 'fund', id: ctx.facility.get(scope.id)?.fundId ?? '' } : scope), [ctx, scope]);
+  const recFund = ctx ? recFundOf(ctx, hubScope) : null;
+  const [cashRec, setCashRec] = useState<CashRec | null>(null);
+  const [recError, setRecError] = useState<string | null>(null);
+  const recRun = useRef(0);
+  const loadRec = useCallback(async () => {
+    const ticket = ++recRun.current;
+    if (!recFund) { setCashRec(null); setRecError(null); return; }
+    const r = await loadCashRec(host, recFund);
+    if (ticket !== recRun.current) return;
+    setRecError(r.error);
+    if (r.rec) setCashRec(r.rec);
+  }, [host, recFund]);
+  useEffect(() => { setCashRec(null); void loadRec(); }, [recFund, host.asOfDate, host.knowledgeDate]);
+  const recSaved = useCallback(async () => { await loadRec(); void load(); }, [loadRec, load]);
+
+  const published = useMemo(() => buildTabs({ book, scope, cashRec }), [book, scope, cashRec]);
   host.usePublishTabs(published);
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
@@ -135,7 +153,7 @@ function Operations() {
             {tab === 'investors' && <InvestorsTab ctx={ctx} scope={scope} />}
             {tab === 'financing' && <FinancingTab ctx={ctx} scope={scope} onOpen={(id) => { setItem(`facility:${id}`); setTabParam(null); }} />}
             {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
-            {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} />}
+            {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} recFund={recFund} rec={cashRec} recError={recError} editable={editable} onSelectFund={(id) => setItem(`fund:${id}`)} onSaved={recSaved} onRetry={() => void loadRec()} />}
             {facility && tab === 'borrowingBase' && <BorrowingBaseTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'eligibility' && <EligibilityTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'concentration' && <ConcentrationTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}

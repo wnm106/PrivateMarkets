@@ -167,6 +167,8 @@ function totalCell(key: ColumnKey, title: string, figures: Figures, funds: reado
   return <Derived name={`${title} ${FIGURE_INFO[key].label}`} className={key === 'breaches' && figures.breaches ? 'x-dn' : undefined} how={() => acrossHow(title, key, figures, funds)}>{shown}</Derived>;
 }
 
+const parentOf = (f: FundRow) => f.parentFundId;
+
 const plural = (n: number) => `${fmtCount(n)} fund${n === 1 ? '' : 's'}`;
 /** "13 funds", or "2 of 13 funds" when a search or filter hides some. */
 const countLabel = (shown: number, of: number) => (shown === of ? plural(of) : `${fmtCount(shown)} of ${plural(of)}`);
@@ -200,21 +202,22 @@ function FundIndex() {
 
   host.useCrumbs([{ label: 'Fund surface' }]);
   host.usePublishFocus(null);
+  const nameOf = useMemo(() => new Map((book?.funds ?? []).map((f) => [f.fundId, f.fundName])), [book]);
   const published = useMemo(() => ({
     funds: {
       label: 'Funds',
-      purpose: 'Every fund with the same headline figures for every fund type, grouped by fund type, with group and firm totals.',
-      howToRead: `Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record. When the user has searched or filtered, shownOnScreen lists the funds they can see, and the group and firm rows on screen total only those.`,
+      purpose: 'Every fund with the same headline figures for every fund type, grouped by fund type, with group and firm totals. A child fund (a sleeve, feeder or financing vehicle) is nested under its parent.',
+      howToRead: `A fund with a parent names it in "parent" and is listed under it, in the group of the fund at the top of its family, whatever its own structure. Each fund row shows that fund's own figures; group and firm totals add every fund in them, parents and children alike. Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record. When the user has searched or filtered, shownOnScreen lists the funds they can see, and the group and firm rows on screen total only those.`,
       data: !book ? null : {
         asOf: book.asOfDate,
         breachesLastScored: book.resultsAsOf,
         totals: book.totals,
         groups: book.groups.map((g) => ({ group: g.label, funds: g.funds, nav: g.nav, marketValue: g.marketValue, positions: g.positions, cash: g.cash, commitments: g.commitments, calledPct: g.calledPct, dryPowder: g.dryPowder, breaches: g.breaches })),
-        funds: book.funds.map((f) => ({ fund: f.fundName, group: f.groupLabel, nav: f.nav, marketValue: Math.round(f.marketValue), positions: f.positions, cash: f.cash, commitments: f.commitments, calledPct: f.calledPct == null ? null : Math.round(f.calledPct * 10) / 10, dryPowder: Math.round(f.dryPowder), breaches: f.breaches })),
+        funds: book.funds.map((f) => ({ fund: f.fundName, parent: f.parentFundId ? nameOf.get(f.parentFundId) ?? null : null, group: f.groupLabel, nav: f.nav, marketValue: Math.round(f.marketValue), positions: f.positions, cash: f.cash, commitments: f.commitments, calledPct: f.calledPct == null ? null : Math.round(f.calledPct * 10) / 10, dryPowder: Math.round(f.dryPowder), breaches: f.breaches })),
         shownOnScreen: shown?.active ? { search: shown.search || null, funds: shown.funds.map((f) => f.fundName), totals: totalOf(shown.funds) } : null,
       },
     },
-  }), [book, shown]);
+  }), [book, shown, nameOf]);
   host.usePublishTabs(published);
 
   const groupInfo = useMemo(() => new Map((book?.groups ?? []).map((g) => [g.key, g])), [book]);
@@ -294,6 +297,7 @@ function FundIndex() {
           rowId={(f) => f.fundId}
           totals={totalOf}
           groupBy={groupBy}
+          parentId={parentOf}
           totalLabel={totalLabel}
           search={{ placeholder: 'Search funds, descriptions and fund types', noun: ['fund', 'funds'] }}
           sort={sort}

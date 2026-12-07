@@ -10,6 +10,7 @@ import { sanitizeHtmlLinks, type NarrativeBlock } from '@/lib/reporting';
 import { sparkPath, trendColor, NEUTRAL } from '@/lib/narrative-visual';
 import { NarrativeChart } from './NarrativeChart';
 import { StoryTable } from './StoryTable';
+import { Figure } from './figure-how';
 
 const SEVERITY: Record<string, { bg: string; fg: string; label: string }> = {
   info: { bg: '#eef4fb', fg: '#1e3a5f', label: 'Info' },
@@ -64,7 +65,7 @@ function Block({ block }: { block: NarrativeBlock }) {
       {block.title && block.type !== 'hero' && (
         <div style={headline
           ? { fontSize: '14px', fontWeight: 600, color: 'var(--ink)', marginBottom: '10px', lineHeight: 1.35 }
-          : { fontSize: '11px', fontWeight: 600, color: 'var(--ink-3)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          : { fontSize: '12px', fontWeight: 600, color: 'var(--ink-3)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
           {block.title}
         </div>
       )}
@@ -110,11 +111,13 @@ function BlockBody({ block }: { block: NarrativeBlock }) {
             {block.title ?? block.label}
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '14px', flexWrap: 'wrap', marginTop: '2px' }}>
-            <span style={{ fontSize: '48px', fontWeight: 600, lineHeight: 1.1, color: 'var(--ink)' }}>{block.value}</span>
+            <span style={{ fontSize: '48px', fontWeight: 600, lineHeight: 1.1, color: 'var(--ink)' }}>
+              <Figure value={block.value} label={block.title ?? block.label ?? 'Figure'} blockKey={block.key}>{block.value}</Figure>
+            </span>
             {block.delta && (
               <span style={{ fontSize: '14px', fontWeight: 600, color: trendColor(block.trend, block.good) }}>
-                {block.trend && <span style={{ fontSize: '11px', marginRight: 4 }}>{ARROW[block.trend]}</span>}
-                {block.delta}
+                {block.trend && <span style={{ fontSize: '12px', marginRight: 4 }}>{ARROW[block.trend]}</span>}
+                <Figure value={block.delta} label={`${block.title ?? block.label ?? 'Figure'}, change`} blockKey={block.key}>{block.delta}</Figure>
               </span>
             )}
           </div>
@@ -133,18 +136,18 @@ function BlockBody({ block }: { block: NarrativeBlock }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '10px' }}>
           {block.items.map((item, i) => (
             <div key={i} style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '12px 14px', background: 'white' }}>
-              <div style={{ fontSize: '11px', color: 'var(--ink-3)', fontWeight: 500 }}>{item.label}</div>
+              <div style={{ fontSize: '12px', color: 'var(--ink-3)', fontWeight: 500 }}>{item.label}</div>
               <div
                 style={/^data not available/i.test(item.value)
                   ? { fontSize: '13px', fontWeight: 500, margin: '6px 0', color: 'var(--ink-3)' }
                   : { fontSize: '24px', fontWeight: 600, margin: '2px 0', color: 'var(--ink)' }}
               >
-                {item.value}
+                <Figure value={item.value} label={item.label} blockKey={block.key}>{item.value}</Figure>
                 {item.trend && (
-                  <span style={{ fontSize: '11px', marginLeft: '6px', color: trendColor(item.trend, item.good) }}>{ARROW[item.trend]}</span>
+                  <span style={{ fontSize: '12px', marginLeft: '6px', color: trendColor(item.trend, item.good) }}>{ARROW[item.trend]}</span>
                 )}
               </div>
-              {item.detail && <div style={{ fontSize: '11px', color: 'var(--ink-3)', lineHeight: 1.4 }}>{item.detail}</div>}
+              {item.detail && <div style={{ fontSize: '12px', color: 'var(--ink-3)', lineHeight: 1.4 }}>{item.detail}</div>}
               {item.spark && <Spark values={item.spark} />}
             </div>
           ))}
@@ -157,7 +160,7 @@ function BlockBody({ block }: { block: NarrativeBlock }) {
             const s = SEVERITY[item.severity] || SEVERITY.info;
             return (
               <div key={i} style={{ borderLeft: `3px solid ${s.fg}`, background: s.bg, padding: '10px 14px', borderRadius: '0 6px 6px 0' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: s.fg }}>{s.label}</div>
+                <div style={{ fontSize: '12px', fontWeight: 600, color: s.fg }}>{s.label}</div>
                 <div style={{ fontWeight: 600, fontSize: '14px', margin: '2px 0 6px', color: 'var(--ink)' }}>{item.title}</div>
                 {item.fields.map((field, j) => (
                   <div key={j} style={{ fontSize: '13px', color: 'var(--ink-2)', margin: '3px 0', lineHeight: 1.5 }}>
@@ -188,7 +191,7 @@ function BlockBody({ block }: { block: NarrativeBlock }) {
             const s = SEVERITY[it.severity] || SEVERITY.info;
             return (
               <div key={i} style={{ borderLeft: `3px solid ${s.fg}`, background: s.bg, padding: '10px 14px', borderRadius: '0 6px 6px 0' }}>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: s.fg }}>{s.label}</div>
+                <div style={{ fontSize: '12px', fontWeight: 600, color: s.fg }}>{s.label}</div>
                 <div style={{ fontWeight: 600, fontSize: '13px', margin: '2px 0', color: 'var(--ink)' }}>{it.title}</div>
                 <div style={{ fontSize: '13px', color: 'var(--ink-2)', lineHeight: 1.5 }}>{it.detail}</div>
               </div>

@@ -45,6 +45,14 @@ test('a failing record is bound to its attribute on the end date, and the rest a
   assert.deepEqual(how.rows?.[0].bind, { entityId: 'id-0', entityName: 'Record 0', domainCode: 'FUND', code: 'NAV', name: 'NAV', asOfDate: '2026-11-26' });
 });
 
+test('a renamed entity type reads the client name in a panel', () => {
+  const named = dqFigures({
+    dashboard, stale, fromDate: '2026-11-25', toDate: '2026-11-26', readAvailability: async () => detail,
+    typeNames: { FUND: 'Portfolio' },
+  });
+  assert.equal(named.missing().rows?.[0].sub, 'Portfolio');
+});
+
 test('a panel writes a value as its attribute does, and a blank as the formatter says', () => {
   const written = dqFigures({ dashboard, stale, fromDate: '2026-11-25', toDate: '2026-11-26', readAvailability: async () => detail, valueText: (code, value) => `${code}=${value}` });
   assert.equal(written.ruleFailing(dashboard.quality[0])().rows?.[0].value, 'NAV=0');

@@ -34,6 +34,7 @@ Otherwise run it like this:
    a. run_narrative_section_data(runId, sectionKey). It returns the evidence (rows at every comparison date, derived measures, computed screens and scenarios, and a list under mustDisclose of what is missing).
    b. If the section has research and the narrative allows external search, search the web yourself for the queries given and keep the source, publisher, and publication date of each item. If external search is not allowed, do not search and say sentiment was not researched.
    c. If the section is agentic, fill gaps with tools: get_model_map to find the fields, query_data for counts and groupings, analyze_rows for measures, screens and scenarios, compare_asof for the same figure at several dates, get_data_coverage to find out whether a field is not defined or just not loaded.
+   c2. If the section reads the record's surface, the evidence carries each tab's story under surface, built the way the record's page builds it. Quote its figures as the page states them; for another record (a peer, a related deal) call read_surface yourself.
    d. Compose the section as blocks (format below). Lead with the key insight, then the data.
    e. save_narrative_section(runId, sectionKey, blocks, sources). Read the verification it returns. If it lists figures it could not trace, fix those figures (use the evidence value, or say data not available) and save again.
    f. Sections with a batch (for example borrower-by-borrower) return one batch at a time: call run_narrative_section_data with batchIndex 0, 1, 2 and save each.

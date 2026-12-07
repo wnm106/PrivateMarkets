@@ -11,6 +11,11 @@ export interface GraphEdge {
   relationshipType: string;
   isPrimary?: boolean;
   metadata?: Record<string, unknown> | null;
+  /** Valid and recorded dates, set when the edges are read over a window of dates (loadEdges with a window). */
+  validFrom?: string;
+  validTo?: string;
+  knownFrom?: string;
+  knownTo?: string;
 }
 
 export interface WalkedNode {

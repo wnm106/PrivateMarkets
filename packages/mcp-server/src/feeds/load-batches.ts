@@ -14,6 +14,23 @@ import {
 import type { ColumnAssignment } from './suggest';
 import type { EntityResolution, EntityResolutionDecision, FeedLoadResult } from './types';
 import { coerceAttributeValue } from './values';
+import {
+  BatchQualityError,
+  checkBatchQuality,
+  promoteBlockers,
+  type BatchQuality,
+  type BatchStatus,
+} from '@tapestrai/graphql/src/lib/batch-quality';
+
+// The data quality gate is shared with bundle drafts (packages/graphql/src/lib/batch-quality.ts).
+export {
+  QUALITY_PAUSES_MS,
+  mergeQuality,
+  promoteBlockers,
+  type BatchQuality,
+  type BatchStatus,
+  type QualityFailure,
+} from '@tapestrai/graphql/src/lib/batch-quality';
 
 /**
  * Staging a load.
@@ -26,8 +43,6 @@ import { coerceAttributeValue } from './values';
  */
 
 export const NOT_SET_UP = 'Staging is not set up on this database yet. Apply supabase/migrations/20261119100000_load_batches.sql.';
-
-export type BatchStatus = 'STAGED' | 'PROMOTING' | 'PROMOTED' | 'REVERTED' | 'DISCARDED' | 'FAILED';
 
 export interface BatchSummary {
   id: string;
@@ -58,45 +73,6 @@ export interface RevertResult {
   linksRemoved: number;
   recordsDeactivated: number;
   recordsLeft: number;
-}
-
-export interface QualityFailure {
-  recordId: string;
-  entityId: string | null;
-  domainCode: string;
-  fileCode: string;
-  entityName: string;
-  recordAction: 'CREATE' | 'MATCH';
-  ruleCode: string;
-  ruleName: string;
-  severity: string;
-  attributeCode: string | null;
-  attributeName: string | null;
-  message: string | null;
-  actualValue: string | null;
-  /** NEW: the batch brings this failure. EXISTING: the record fails it today. */
-  state: 'NEW' | 'EXISTING';
-  valueId: string | null;
-  editable: boolean;
-  stagedValue: string | null;
-  /** Where the value sits in the file: the row and column it was read from. Absent when it came from no one cell. */
-  originRow?: number | null;
-  originColumn?: string | null;
-}
-
-export interface BatchQuality {
-  batchId: string;
-  asOf: string;
-  /** The records checked: those the batch adds, or changes a value of. */
-  recordCount: number;
-  /** Matched records whose staged values are all unchanged. They stand as they are, so they are not checked again. */
-  unchangedRecords?: number;
-  ruleCount: number;
-  summary: { newFailures: number; existingFailures: number; cleared: number; missingRequired: number; blocking: number; outranked: number };
-  failures: QualityFailure[];
-  cleared: { recordId: string; domainCode: string; fileCode: string; entityName: string; ruleCode: string; ruleName: string; attributeCode: string | null }[];
-  missing: { recordId: string; domainCode: string; fileCode: string; entityName: string; recordAction: string; attributeCode: string; attributeName: string; state: 'NEW' | 'EXISTING' }[];
-  outranked: { valueId: string; recordId: string; fileCode: string; entityName: string; attributeCode: string; attributeName: string; proposed: string | null; winning: string | null }[];
 }
 
 export interface StagedValue {
@@ -179,70 +155,6 @@ async function countValues(db: SupabaseClient, batchId: string, filter: (query: 
   return counted.count || 0;
 }
 
-/** Why a staged batch may not be promoted yet. A reason given by a person lifts the quality block. */
-export function promoteBlockers(status: BatchStatus, quality: BatchQuality | null, overrideReason?: string | null): string[] {
-  const reasons: string[] = [];
-  if (status !== 'STAGED') reasons.push(`This batch is ${status.toLowerCase()}. Only a staged batch can be promoted.`);
-  const blocking = quality?.summary.blocking || 0;
-  if (blocking > 0 && !overrideReason?.trim()) {
-    reasons.push(`${blocking} critical ${blocking === 1 ? 'check fails' : 'checks fail'} because of this batch. Correct the values, or give a reason to promote anyway.`);
-  }
-  return reasons;
-}
-
-/**
- * Records per call to load_batch_quality. Each call must finish inside the API's 8 second
- * statement limit. The hosted database's speed swings several times over, so a call that is
- * cut off is tried again with half as many records, down to QUALITY_CHUNK_LEAST.
- */
-const QUALITY_CHUNK = 200;
-const QUALITY_CHUNK_LEAST = 25;
-const STATEMENT_TIMEOUT = '57014';
-/**
- * Right after a large batch is staged the hosted database is busy writing and vacuuming, and for a
- * few minutes any query can pass the limit, however small. Measured on a 30,000-row first load:
- * every call failed for about two minutes, then the same calls took 0.1 to 0.8 s. So once even the
- * smallest chunk is cut off, the same chunk is tried again after these pauses, then the check fails.
- */
-export const QUALITY_PAUSES_MS = [5000, 10000, 20000, 40000, 60000];
-const SEVERITY_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
-
-type QualityPart = BatchQuality & { lastRecordId: string | null };
-
-/** The chunks of one check, as one answer: counts added up, lists in the order and to the length one call gives. */
-export function mergeQuality(parts: QualityPart[]): BatchQuality {
-  const [first] = parts;
-  const sum = (pick: (part: QualityPart) => number) => parts.reduce((total, part) => total + (pick(part) || 0), 0);
-  const severity = (value: string) => {
-    const at = SEVERITY_ORDER.indexOf(value);
-    return at < 0 ? SEVERITY_ORDER.length : at;
-  };
-  const failures = parts.flatMap((part) => part.failures).sort((a, b) =>
-    Number(b.state === 'NEW') - Number(a.state === 'NEW')
-    || severity(a.severity) - severity(b.severity)
-    || a.entityName.localeCompare(b.entityName)
-    || a.ruleCode.localeCompare(b.ruleCode));
-  return {
-    batchId: first.batchId,
-    asOf: first.asOf,
-    recordCount: sum((part) => part.recordCount),
-    unchangedRecords: sum((part) => part.unchangedRecords || 0),
-    ruleCount: Math.max(...parts.map((part) => part.ruleCount)),
-    summary: {
-      newFailures: sum((part) => part.summary.newFailures),
-      existingFailures: sum((part) => part.summary.existingFailures),
-      cleared: sum((part) => part.summary.cleared),
-      missingRequired: sum((part) => part.summary.missingRequired),
-      blocking: sum((part) => part.summary.blocking),
-      outranked: sum((part) => part.summary.outranked),
-    },
-    failures: failures.slice(0, 500),
-    cleared: parts.flatMap((part) => part.cleared).sort((a, b) => a.entityName.localeCompare(b.entityName) || a.ruleCode.localeCompare(b.ruleCode)).slice(0, 200),
-    missing: parts.flatMap((part) => part.missing).sort((a, b) => a.entityName.localeCompare(b.entityName) || a.attributeCode.localeCompare(b.attributeCode)).slice(0, 500),
-    outranked: parts.flatMap((part) => part.outranked).sort((a, b) => a.entityName.localeCompare(b.entityName) || a.attributeCode.localeCompare(b.attributeCode)).slice(0, 200),
-  };
-}
-
 /** Run the data quality checks on the records a staged batch changes, a chunk at a time. */
 /**
  * The matched records a batch leaves as they are, as staging counted them (saved on its plan).
@@ -261,32 +173,13 @@ export async function batchQuality(
   pause: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
 ): Promise<BatchQuality> {
   const db = useClient(client);
-  const parts: QualityPart[] = [];
-  let after: string | null = null;
-  let limit = QUALITY_CHUNK;
-  let pauses = 0;
-  for (;;) {
-    const checked = await db.rpc('load_batch_quality', {
-      p_batch_id: id, p_client_id: clientId, p_after: after, p_limit: limit,
-      p_count_unchanged: known.unchangedRecords === undefined,
-    });
-    if (checked.error?.code === STATEMENT_TIMEOUT && limit > QUALITY_CHUNK_LEAST) {
-      limit = Math.max(QUALITY_CHUNK_LEAST, Math.floor(limit / 2));
-      continue;
-    }
-    if (checked.error?.code === STATEMENT_TIMEOUT && pauses < QUALITY_PAUSES_MS.length) {
-      await pause(QUALITY_PAUSES_MS[pauses++]);
-      continue;
-    }
-    if (checked.error) fail(checked.error, 'The data quality checks could not be run');
-    const part = checked.data as QualityPart;
-    parts.push(part);
-    pauses = 0;
-    if (part.recordCount < limit || !part.lastRecordId) break;
-    after = part.lastRecordId;
+  let quality: BatchQuality;
+  try {
+    quality = await checkBatchQuality(db, id, clientId, known, pause);
+  } catch (error) {
+    if (error instanceof BatchQualityError) fail(error.cause, 'The data quality checks could not be run');
+    throw error;
   }
-  const quality = mergeQuality(parts);
-  if (known.unchangedRecords !== undefined) quality.unchangedRecords = known.unchangedRecords;
   // Each failing value is tied back to its cell in the file, so the screen can show where it was read.
   const ids = [...new Set(quality.failures.map((item) => item.valueId).filter((value): value is string => Boolean(value)))];
   if (ids.length > 0) {
@@ -389,7 +282,8 @@ export async function getBatch(id: string, clientId: string, client?: SupabaseCl
 export async function listBatches(clientId: string, importInstanceId?: string | null, client?: SupabaseClient): Promise<BatchSummary[]> {
   const db = useClient(client);
   // The summary's columns only: a staged batch also keeps its checks, which a list does not need.
-  let query = db.schema('entity_instances').from('load_batches').select(SUMMARY_COLUMNS).eq('client_id', clientId).neq('status', 'DISCARDED');
+  // A bundle draft is a person's, not a load (docs/RECORD_BUNDLES.md), so it is not listed here.
+  let query = db.schema('entity_instances').from('load_batches').select(SUMMARY_COLUMNS).eq('client_id', clientId).neq('status', 'DISCARDED').neq('origin', 'BUNDLE');
   if (importInstanceId) query = query.eq('import_instance_id', importInstanceId);
   const rows = await query.order('staged_at', { ascending: false }).limit(50);
   if (rows.error) {

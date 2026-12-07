@@ -9,6 +9,7 @@ const ROUTE: Record<string, string> = {
   CREDIT_FACILITY: 'credit-facilities', PAYMENT: 'payments', FUND_TRANSFER: 'fund-transfers', FUND_AFFILIATION: 'fund-affiliations',
   FACILITY_DRAW: 'facility-draws', BB_CERTIFICATE: 'borrowing-base-reports',
   DEAL_FUNDING_PLAN: 'funding-plans', EXPECTED_DRAW: 'expected-draws',
+  CASH_FLOW: 'cash_flows', CASH_ADJUSTMENT: 'cash-adjustments', CASH_MATCH: 'cash-matches', CASH_MATCH_RULE: 'cash-match-rules',
 };
 
 export function recordHref(domainCode: string, id: string): string {

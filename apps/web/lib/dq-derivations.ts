@@ -96,9 +96,11 @@ export interface DqFigureInput {
   readAvailability: (attributeCode: string, domainCode: string | null) => Promise<AvailabilityDetailData>;
   /** Writes a stored value by its attribute's format, as the tabs do. */
   valueText?: (attributeCode: string, value: string | null) => string;
+  /** The client's name for each entity type, so a renamed type reads its name here too. */
+  typeNames?: Record<string, string>;
 }
 
-export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability, valueText }: DqFigureInput) {
+export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability, valueText, typeNames }: DqFigureInput) {
   const written = (attributeCode: string, value: string | null) => (valueText ? valueText(attributeCode, value) : displayValue(value));
   const summary = dashboard?.summary;
   const from = formatDay(fromDate);
@@ -151,7 +153,7 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
   /* ---- availability ---- */
 
   const attributeLine = (row: AvailabilityRow, count: number, word: string, how: () => Derivation): DerivationRow => ({
-    label: row.attributeName, sub: row.domainCode ? domainLabel(row.domainCode) : undefined, value: `${n(count)} ${word}`, how,
+    label: row.attributeName, sub: row.domainCode ? domainLabel(row.domainCode, typeNames) : undefined, value: `${n(count)} ${word}`, how,
   });
 
   const attributeMissing = (row: AvailabilityRow) => (): Derivation => ({
@@ -302,7 +304,7 @@ export function dqFigures({ dashboard, stale, fromDate, toDate, readAvailability
   };
 
   const trajectoryList = (title: string, value: string, formula: string) => (): Derivation =>
-    listed(title, value, formula, trajectory, (row) => ({ label: row.attributeName, sub: row.domainCode ? domainLabel(row.domainCode) : undefined, value: `${n(row.changeCount)} changed`, how: attributeChanged(row) }));
+    listed(title, value, formula, trajectory, (row) => ({ label: row.attributeName, sub: row.domainCode ? domainLabel(row.domainCode, typeNames) : undefined, value: `${n(row.changeCount)} changed`, how: attributeChanged(row) }));
 
   const valuesChanged = trajectoryList('Attribute values changed', n(summary?.attributeChangeCount ?? 0), `One for each record and attribute whose value on ${to} differs from ${from}.`);
   const attributesChanged = trajectoryList('Attributes changed', n(summary?.changedAttributeCount ?? 0), `Attributes with at least one record changed between ${from} and ${to}.`);

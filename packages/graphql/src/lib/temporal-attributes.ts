@@ -11,15 +11,28 @@ export function calendarDay(value: unknown): string {
   return match ? match[0] : new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * The knowledge instant that reads the latest records: after every row the database has written, and
+ * before the open end it stamps on current rows (system_to 9999-12-31 23:59:59), so current rows are in
+ * force and closed ones are not. Database readers treat any instant at or after their own now() as live.
+ */
+export const LATEST_KNOWN = '9999-12-31T00:00:00.000Z';
+
+/**
+ * The instant to read at for a Knowledge input. None, a day of today or later, or an instant not yet
+ * past reads the latest records (LATEST_KNOWN), not this server's clock: the database stamps a write
+ * with its own clock, so a server clock even a second behind would hide a write it has just made.
+ * An earlier day reads as known at its end; an earlier instant as known then.
+ */
 export function knowledgeInstant(value: unknown): string {
   const text = String(value ?? '').trim();
-  const today = new Date().toISOString().slice(0, 10);
-  if (!text) return new Date().toISOString();
+  if (!text) return LATEST_KNOWN;
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return text >= today ? new Date().toISOString() : `${text}T23:59:59.999Z`;
+    return text >= new Date().toISOString().slice(0, 10) ? LATEST_KNOWN : `${text}T23:59:59.999Z`;
   }
   const parsed = new Date(text.length === 16 ? `${text}:00` : text);
-  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() >= Date.now()) return LATEST_KNOWN;
+  return parsed.toISOString();
 }
 
 /** Lists skip the temporal read when the caller is asking for now. */

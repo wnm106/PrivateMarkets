@@ -7,6 +7,7 @@ import { usePublishViewContext } from '@/lib/view-context';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import {
   CREATE_DQ_RULE_MUTATION,
+  DOMAIN_TYPES_QUERY,
   DQ_RULES_QUERY,
   DQ_RULE_WRITE_ACCESS_QUERY,
   FORK_DQ_RULE_MUTATION,
@@ -15,6 +16,7 @@ import {
   graphqlMutation,
   graphqlQuery,
 } from '@/lib/graphql';
+import { domainLabel } from '@/lib/dq-model';
 import { DqRuleForm, type DqRuleFormData } from '@/components/forms/DqRuleForm';
 
 interface DQRule {
@@ -67,6 +69,20 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
   const [scope, setScope] = useState<'CLIENT' | 'SHARED'>('CLIENT');
   const [switchReason, setSwitchReason] = useState('');
   const [switching, setSwitching] = useState(false);
+  /** The client's name for each entity type, so a renamed type reads its name here too. */
+  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void graphqlQuery<{ domainTypes: Array<{ domainCode: string; domainName: string }> }>(DOMAIN_TYPES_QUERY, {})
+      .then((result) => {
+        if (!cancelled && result.data?.domainTypes) {
+          setTypeNames(Object.fromEntries(result.data.domainTypes.map((type) => [type.domainCode, type.domainName])));
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     graphqlQuery<{ dqRuleWriteAccess: WriteAccess }>(DQ_RULE_WRITE_ACCESS_QUERY, undefined, 'network-only')
@@ -224,7 +240,7 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
             <dt>Fails when</dt>
             <dd><code>{rule.ruleExpression}</code></dd>
             <dt>Checks</dt>
-            <dd>{rule.domainCode || 'Every type of record'}{rule.attributeCode ? ` · ${rule.attributeCode}` : ''}</dd>
+            <dd>{rule.domainCode ? domainLabel(rule.domainCode, typeNames) : 'Every type of record'}{rule.attributeCode ? ` · ${rule.attributeCode}` : ''}</dd>
             {rule.ruleDescription && (<><dt>About</dt><dd>{rule.ruleDescription}</dd></>)}
           </dl>
           <p className="dqx-note">

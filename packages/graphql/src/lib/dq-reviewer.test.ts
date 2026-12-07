@@ -22,6 +22,7 @@ describe('the data quality reviewer', () => {
   it('maps a suggestion beside the rule as it is today', () => {
     const s = mapSuggestion({ id: 's', kind: 'CHANGE_RULE', ruleCode: 'NAV_POSITIVE', severity: 'HIGH', rationale: 'NAV feeds the leverage test', evidence: ['x', 2], observed: { sampled: 25, wouldFail: 3 }, status: 'OPEN', updatedAt: 't', current: { severity: 'LOW', active: true }, canDecide: true });
     expect(s).toMatchObject({ kind: 'CHANGE_RULE', severity: 'HIGH', evidence: ['x', '2'], sampled: 25, wouldFail: 3, current: { severity: 'LOW', active: true }, canDecide: true });
+    expect(mapSuggestion({ id: 's', kind: 'CHANGE_RULE', ruleCode: 'NAV_POSITIVE', rationale: 'r', status: 'OPEN', updatedAt: 't', current: { ruleName: 'NAV Is Positive', severity: 'LOW', active: true } }).ruleName).toBe('NAV Is Positive');
     expect(mapSuggestion({ id: 's', kind: 'odd', rationale: 'r' }).kind).toBe('NEW_RULE');
   });
 
@@ -53,6 +54,16 @@ describe('the data quality reviewer', () => {
     expect(run.items[0]).toMatchObject({ kind: 'FIX', confidence: 'HIGH', entityId: 'e7', attributeCode: 'NAV', value: '412.6' });
     expect(run.items[1]).toMatchObject({ kind: 'RULE', entityId: null, value: null });
     expect(run.remediations).toBe(1);
+  });
+
+  it('names a rule change by the rule name, not its code', () => {
+    const run = reviewerRun({
+      id: 'r', status: 'WAITING', input: {}, reviews: [],
+      steps: [{ node_id: 'review_data', output: { proposal: { items: [
+        { tool: 'suggest_dq_rule_change', summary: 'Loosen cost', target: { label: 'POSITION_COST_NONNEGATIVE (Cost Basis Not Negative)' }, args: { kind: 'CHANGE_RULE', ruleCode: 'POSITION_COST_NONNEGATIVE' } },
+      ] } } }],
+    }, new Map([['POSITION_COST_NONNEGATIVE', 'Cost Basis Not Negative']]));
+    expect(run.items[0].target).toBe('Cost Basis Not Negative');
   });
 
   it('finds an open review that already covers the records, and ignores finished ones', () => {
@@ -101,5 +112,14 @@ describe('open reviewer suggestions', () => {
     ]);
     expect(reviews[0]).toMatchObject({ canReview: false, blocker: SHARED_ID_PROBLEM, total: 2, approved: 2 });
     expect(items.map((item) => [item.itemId, item.entityId, item.choice])).toEqual([['c1', 'p1', 'APPROVE'], ['c1#2', 'p2', 'APPROVE']]);
+  });
+
+  it('names a rule change by the rule name, never its code', () => {
+    const { items } = openSuggestions([
+      { id: 'run1', reviews: [{ id: 'rev1', status: 'OPEN', proposal: { items: [
+        { id: 'c1', tool: 'suggest_dq_rule_change', args: { kind: 'CHANGE_RULE', ruleCode: 'POSITION_COST_NONNEGATIVE' } },
+      ] } }] },
+    ], new Map([['POSITION_COST_NONNEGATIVE', 'Cost Basis Not Negative']]));
+    expect(items[0]).toMatchObject({ ruleCode: 'POSITION_COST_NONNEGATIVE', ruleName: 'Cost Basis Not Negative' });
   });
 });

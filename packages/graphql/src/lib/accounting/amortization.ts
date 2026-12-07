@@ -154,10 +154,16 @@ export class Amortizer {
   constructor(private options: AmortizerOptions) {}
 
   /** Start a lot's schedule when it opens. It amortizes from its trade day, or the books' first day if later. */
-  open(lot: Lot): void {
-    const method = this.options.methodOf(lot.positionId, lot.tradeDate);
+  /**
+   * Start a lot's schedule. A lot carried in from another book or tranche keeps its own trade date (for
+   * its holding period) but amortizes only from the day it arrived, `startsOn`, from the amortization it
+   * brought with it.
+   */
+  open(lot: Lot, startsOn?: string): void {
+    const opened = startsOn && startsOn > lot.tradeDate ? startsOn : lot.tradeDate;
+    const method = this.options.methodOf(lot.positionId, opened);
     const maturity = this.options.maturityOf(lot.positionId);
-    const from = lot.tradeDate > this.options.from ? lot.tradeDate : this.options.from;
+    const from = opened > this.options.from ? opened : this.options.from;
     lot.amortized = lot.amortized || 0;
     this.schedules.set(lot.id, { method, maturity, from, lastYield: null });
     const redemption = money(lot.face * (1 + (this.options.exitFeeOf?.(lot.positionId) || 0)));

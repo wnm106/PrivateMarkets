@@ -4,7 +4,12 @@ import { ChatGlyph, ChatIcon } from './ChatIcon';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
-import { followInternalLink, markdownToHtml } from '@/lib/markdown';
+import { applyProgress, type ChatProgressStep } from '@/lib/chat-progress';
+import { ChatWorked, ChatWorking } from '@/components/layout/ChatWorking';
+import { followInternalLink, markdownToHtml, parseChatMessageQuestions } from '@/lib/markdown';
+import { ChatQuestionChoices } from '@/components/layout/ChatQuestionChoices';
+import { ChatDraftPreview } from '@/components/layout/ChatDraftPreview';
+import { extractProposals, mergedProposal, withoutProposals } from '@/lib/chat-proposals';
 import { changeSummary } from '@/lib/change-summary';
 import { readChatWide, useTemporalStore } from '@/lib/store';
 import {
@@ -26,7 +31,6 @@ import {
 import {
   applyProposalToDesigner,
   getDesignerState,
-  isDesignerProposal,
   subscribeDesigner,
   type DesignerBridgeState,
 } from '@/lib/designer-bridge';
@@ -70,6 +74,9 @@ interface PanelMessage extends ChatMessage {
   proposals?: Array<{ raw: string; value: Record<string, any> }>;
   /** Outside changes the assistant asked for. Each runs only if the person presses Confirm. */
   heldActions?: HeldActionView[];
+  /** What the assistant did while it worked on this reply, and how long it took. */
+  progress?: ChatProgressStep[];
+  workedMs?: number;
 }
 
 type HeldState = { status: 'running' | 'done' | 'declined' | 'failed'; text?: string };
@@ -87,21 +94,6 @@ interface ChatPanelProps {
   onInternalLink?: (href: string) => void;
 }
 
-/** Pulls fenced json blocks that look like designer proposals out of assistant text. */
-function extractProposals(text: string): Array<{ raw: string; value: Record<string, any> }> {
-  const re = /```json\s*([\s\S]*?)```/g;
-  const out: Array<{ raw: string; value: Record<string, any> }> = [];
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text))) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      if (isDesignerProposal(parsed)) out.push({ raw: match[1].trim(), value: parsed });
-    } catch {
-      // Not valid JSON: leave it in the prose.
-    }
-  }
-  return out;
-}
 
 /**
  * The app's single assistant surface: a popout docked to the right edge.
@@ -130,6 +122,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const [messages, setMessages] = useState<PanelMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  /** The steps of the reply being worked on, shown live while it loads. */
+  const [working, setWorking] = useState<{ steps: ChatProgressStep[]; startedAt: number } | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [showHistory, setShowHistory] = useState(false);
@@ -198,6 +192,10 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   }, [isOpen, inspect.close]);
 
   const activeDesigner = designer.active;
+  // The design as it stands after each reply: every proposal so far, later fields over earlier.
+  const designAt = (index: number) =>
+    mergedProposal(messages.slice(0, index + 1).flatMap((m) => (m.role === 'model' ? m.proposals ?? [] : [])));
+  const lastProposalIndex = messages.reduce((last, m, i) => (m.role === 'model' && m.proposals?.length ? i : last), -1);
   // An explicit profile wins; otherwise a designer on the page promotes the
   // default chat into report-designer mode.
   const effectiveToolContext = toolContext
@@ -497,6 +495,9 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     // Hand ownership of the previews to the message list; don't revoke them.
     setStaged([]);
     setIsLoading(true);
+    const startedAt = Date.now();
+    let steps: ChatProgressStep[] = [];
+    setWorking({ steps, startedAt });
 
     try {
       const response = await sendGeminiMessage([...messages, userMessage], {
@@ -508,6 +509,9 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         designerDraft,
         skill: designerSkill,
         skillState: skillStateRef.current,
+      }, (event) => {
+        steps = applyProgress(steps, event);
+        setWorking({ steps, startedAt });
       });
 
       skillStateRef.current = response.skillState ?? null;
@@ -522,6 +526,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           proposals: extractProposals(response.text),
           usage: response.usage,
           heldActions: response.heldActions,
+          progress: steps,
+          workedMs: Date.now() - startedAt,
         },
       ]);
 
@@ -536,10 +542,13 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           role: 'model',
           text: `Sorry, I encountered an error: ${error instanceof Error ? error.message : 'Unknown error'}`,
           timestamp: Date.now(),
+          progress: steps,
+          workedMs: Date.now() - startedAt,
         },
       ]);
     } finally {
       setIsLoading(false);
+      setWorking(null);
     }
   };
 
@@ -1015,6 +1024,9 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
                   ))}
                 </div>
               )}
+              {msg.role === 'model' && msg.progress && msg.progress.length > 0 && (
+                <ChatWorked steps={msg.progress} ms={msg.workedMs ?? 0} />
+              )}
               {(msg.text || !msg.attachments?.length) && (
                 <div className="chat-bubble">
                   {msg.text.trim() && (
@@ -1044,11 +1056,28 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
                   ) : (
                     <div
                       className="markdown-content"
-                      dangerouslySetInnerHTML={{ __html: markdownToHtml(msg.text) }}
+                      dangerouslySetInnerHTML={{ __html: markdownToHtml(withoutProposals(msg.text)) }}
                     />
                   )}
                 </div>
               )}
+              {msg.role === 'model' && (() => {
+                const questions = parseChatMessageQuestions(msg.text);
+                if (questions.length === 0) return null;
+                const isLatest = idx === messages.length - 1;
+                return (
+                  <ChatQuestionChoices
+                    key={`${conversationId ?? 'new'}-${idx}`}
+                    questions={questions}
+                    disabled={!isLatest || isLoading}
+                    onAnswer={(answer) => {
+                      if (isLoading) return;
+                      setInput(answer);
+                      sendDraftRef.current = true;
+                    }}
+                  />
+                );
+              })()}
               {msg.role === 'model' && msg.usage && msg.usage.calls > 0 && (
                 <div style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>
                   {msg.usage.totalTokens.toLocaleString('en-US')} tokens
@@ -1070,10 +1099,21 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               {msg.proposals?.map((p, pi) => (
                 <div key={pi} className="chat-proposal">
                   <div className="chat-proposal-head">
-                    Proposed changes: {Object.keys(p.value).join(', ')}
+                    {p.value.dashboardName || p.value.narrativeName || p.value.experienceName
+                      ? `Draft: ${p.value.dashboardName || p.value.narrativeName || p.value.experienceName}`
+                      : `Proposed changes: ${Object.keys(p.value).join(', ')}`}
                   </div>
+                  {pi === msg.proposals!.length - 1 && (
+                    <ChatDraftPreview
+                      key={`${conversationId ?? 'new'}-${idx}`}
+                      design={designAt(idx)}
+                      sampleEntity={skillStateRef.current?.slots?.sample?.value ?? null}
+                      asOfDate={asOfDate}
+                      startOpen={idx === lastProposalIndex}
+                    />
+                  )}
                   <details>
-                    <summary>View</summary>
+                    <summary>View definition</summary>
                     <pre>{p.raw}</pre>
                   </details>
                   <button
@@ -1158,11 +1198,15 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           <div className="chat-row model">
             <span className="chat-row-avatar"><ChatIcon size={16} /></span>
             <div className="chat-row-body">
-              <div className="chat-typing">
-                <span />
-                <span />
-                <span />
-              </div>
+              {working ? (
+                <ChatWorking steps={working.steps} startedAt={working.startedAt} />
+              ) : (
+                <div className="chat-typing">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
             </div>
           </div>
         )}

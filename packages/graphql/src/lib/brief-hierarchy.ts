@@ -1,4 +1,4 @@
-import { flattenStory, type StoryMove } from './brief-focus';
+import { alignStories, type StoryMove } from './brief-focus';
 
 /**
  * A brief reads top down: each followed fund (or CLO, or deal) is one card, and
@@ -104,8 +104,7 @@ export function judgeRows(
 ): { kept: StoryMove[]; rolledUp: RolledUp } {
   const rolledUp: RolledUp = { count: 0, net: 0 };
   if (!basis) return { kept: moves, rolledUp };
-  const a = flattenStory(before);
-  const b = flattenStory(after);
+  const { a, b } = alignStories(before, after);
   const floor = (basis * minNavBps) / 10_000;
   const verdict = new Map<string, { keep: boolean; delta: number }>();
   const judge = (row: string, kind: StoryMove['kind']) => {

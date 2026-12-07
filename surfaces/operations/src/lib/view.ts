@@ -493,12 +493,18 @@ export function eligibilityView(ctx: Ctx, facility: OpsFacility): EligibilityVie
 export interface LimitRow { test: OpsTest; label: string; sharePct: number | null; limitPct: number | null; watchPct: number | null; excess: number; status: string }
 export interface ConcentrationView { buckets: LimitRow[]; obligors: LimitRow[]; industries: LimitRow[]; excess: number; breaches: number; watches: number }
 
-export function concentrationView(ctx: Ctx, facility: OpsFacility, industryName: (code: string | null) => string = (c) => c ?? '—'): ConcentrationView {
+/** An industry by its registered name on the Moody's list; a value not on the list is shown as stored. */
+export function industryName(book: OperationsBook, code: string | null): string {
+  if (!code) return '—';
+  return book.industryLabels?.[code] ?? code;
+}
+
+export function concentrationView(ctx: Ctx, facility: OpsFacility): ConcentrationView {
   const tests = ctx.book.tests.filter((t) => t.facilityId === facility.id);
   const row = (t: OpsTest, text: string): LimitRow => ({ test: t, label: text, sharePct: t.computed, limitPct: t.hard, watchPct: t.soft, excess: groupedExcessOf(t), status: t.status });
   const buckets = byTest(tests, 'CONCENTRATION').map((t) => row(t, t.ruleName));
   const obligors = byTest(tests, 'OBLIGOR').map((t) => row(t, t.group ?? '—'));
-  const industries = byTest(tests, 'INDUSTRY').map((t) => row(t, industryName(t.group)));
+  const industries = byTest(tests, 'INDUSTRY').map((t) => row(t, industryName(ctx.book, t.group)));
   const all = [...buckets, ...obligors, ...industries];
   return {
     buckets, obligors, industries,
@@ -873,6 +879,16 @@ export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
     untied: rows.filter((r) => !r.rec.tied).length,
     proposed: sum(rows, (r) => r.rec.proposed),
   };
+}
+
+/**
+ * The fund whose cash reconciliation the tab works on for a selection: the fund chosen in the
+ * tree, or the fund of the bank account chosen. Null at the firm, or for a fund with no bank
+ * account (its vehicles' reconciliations are listed instead).
+ */
+export function recFundOf(ctx: Ctx, scope: Scope): string | null {
+  const id = scope.kind === 'fund' ? scope.id : scope.kind === 'account' ? ctx.account.get(scope.id)?.fundId ?? null : null;
+  return id && ctx.book.cashRec.some((r) => r.fundId === id && !r.error) ? id : null;
 }
 
 // ---------- Cash ladder ----------
@@ -1437,6 +1453,12 @@ export function dueToday(ctx: Ctx, scope: Scope): DueItem[] {
     if (v.breaches) items.push({ tab: 'covenants', item: `facility:${f.id}`, text: `${f.name}: ${v.breaches} test${v.breaches === 1 ? '' : 's'} in breach`, tone: 'breach', when: asOf });
     if (v.unscored) items.push({ tab: 'borrowingBase', item: `facility:${f.id}`, text: `${f.name}: not scored at ${asOf}`, tone: 'watch', when: asOf });
     if (v.bb && v.bb.headroom < 0) items.push({ tab: 'borrowingBase', item: `facility:${f.id}`, text: `${f.name}: borrowing base deficiency, cure within ${f.cureDays ?? 2} business days`, tone: 'breach', when: asOf });
+  }
+  for (const r of cashRecView(ctx, scope).rows) {
+    if (r.rec.error || r.rec.tied) continue;
+    const open = r.rec.openFlows + r.rec.openTxns;
+    const parts = [r.rec.proposed ? `${r.rec.proposed} proposed pair${r.rec.proposed === 1 ? '' : 's'} to review` : '', open ? `${open} open item${open === 1 ? '' : 's'}` : ''].filter(Boolean);
+    items.push({ tab: 'cashRec', item: `fund:${r.rec.fundId}`, text: `${r.fund}: cash does not tie to the bank${parts.length ? ` (${parts.join(', ')})` : ''}`, tone: 'watch', when: r.rec.periodEnd || asOf });
   }
   const cash = cashView(ctx, scope);
   for (const r of cash.rows) if (r.stale) items.push({ tab: 'cash', item: key, text: `${r.account.name}: ${r.account.balanceDate ? `balance from ${r.account.balanceDate}` : 'no balance'}`, tone: 'watch', when: r.account.balanceDate ?? asOf });

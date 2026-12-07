@@ -18,6 +18,7 @@ import { defsFor } from './performance-store';
 import { loadCashRec } from './cash-rec-store';
 import { loadSecurityTermRecords } from './cashflow-engine-store';
 import { projectOperations, type OperationsProjection } from './operations-projection';
+import { industryLabels } from './industry';
 
 const REL = {
   fundParent: 'FUND_PARENT',
@@ -157,6 +158,8 @@ export interface OperationsBook {
   unscoredFacilityIds: string[];
   /** Twelve months of interest, fees, principal and costs the records imply (operations-projection.ts). */
   projection: OperationsProjection;
+  /** The Moody's industry list, code to registered name: an industry is shown by its name, never its code. */
+  industryLabels: Record<string, string>;
 }
 
 type Pair = { from: string; to: string };
@@ -430,9 +433,10 @@ export async function loadOperationsBook(
     }
   }));
 
-  const [{ facilityRules, tests, unscoredFacilityIds }, terms] = await Promise.all([
+  const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries] = await Promise.all([
     loadFacilityTests(supabase, facilities, asOf, knowledge),
     loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf }),
+    industryLabels(supabase),
   ]);
   const projection = projectOperations({
     asOf, horizonEnd: twelveMonthsFrom(asOf), funds, positions, facilities,
@@ -442,6 +446,7 @@ export async function loadOperationsBook(
   return {
     asOfDate: asOf, knowledgeDate: knowledge, funds, accounts, facilities, positions, activities, forecast, fundings, draws,
     facilityMoves, certificates, affiliations, transfers, payments, cashRec, facilityRules, tests, unscoredFacilityIds, projection,
+    industryLabels: Object.fromEntries([...industries].map(([code, entry]) => [code, entry.label])),
   };
 }
 

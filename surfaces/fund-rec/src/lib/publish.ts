@@ -9,7 +9,7 @@ import type { RecInsight } from './data';
 import { HEALTH_LABEL } from './format';
 import type { FundRecBoardView, FundRecClose, RecItem } from './types';
 
-export type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'cash' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
+export type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
 /** The tabs in the order the page shows them. */
 export const TABS: Array<[TabKey, string]> = [
@@ -19,7 +19,6 @@ export const TABS: Array<[TabKey, string]> = [
   ['stmt', 'NAV statement'],
   ['positions', 'Positions vs administrator'],
   ['roll', 'Position roll-forward'],
-  ['cash', 'Cash reconciliation'],
   ['integrity', 'Statement integrity'],
   ['fees', 'Fees'],
   ['val', 'Marks and accruals'],
@@ -49,7 +48,7 @@ export const REC_TAB_INFO = {
   close: {
     label: 'Close status',
     purpose: 'Where this period\'s NAV close stands: the steps to certify, who owns them, what blocks certification and which review items are still undecided.',
-    howToRead: 'health and certifyBlock say whether the NAV can be certified now. stages are the six stages the page walks in order (inputs, NAV, positions, roll-forward, cash, sign-off): state is done, open (something to settle), blocked (an item is with the administrator), waiting (not on file yet) or ready (sign-off only); open counts what is left in the stage; current is the stage the page opens on. steps are the close steps in order. items are the review items from the fees, positions, marks and drift tabs; decision is null while undecided.',
+    howToRead: 'health and certifyBlock say whether the NAV can be certified now. stages are the five stages the page walks in order (inputs, NAV, positions, roll-forward, sign-off): state is done, open (something to settle), blocked (an item is with the administrator), waiting (not on file yet) or ready (sign-off only); open counts what is left in the stage; current is the stage the page opens on. steps are the close steps in order. items are the review items from the fees, positions, marks and drift tabs; decision is null while undecided. Closing cash against the bank statement is a NAV check; matching bank transactions to cash flows is not part of the close (it is the Operations hub\'s Cash reconciliation tab).',
   },
   pack: {
     label: 'NAV pack',
@@ -75,11 +74,6 @@ export const REC_TAB_INFO = {
     label: 'Position roll-forward',
     purpose: 'Whether the position roll-forward from the prior period ties to the NAV statement.',
     howToRead: 'rows are positions and columns are the movements. ties compares each rolled-forward line with the statement: Ties, Break or Missing.',
-  },
-  cash: {
-    label: 'Cash reconciliation',
-    purpose: 'Whether the fund\'s cash flows agree with the bank: matched, proposed and open items and what is left unexplained.',
-    howToRead: 'positionTotal is cash per our records and bankTotal is per the bank. residual is the unexplained difference. flows and transactions that are open have no match yet.',
   },
   integrity: {
     label: 'Statement integrity',
@@ -126,7 +120,7 @@ export function recTabs(input: {
   reopened?: SurfaceCertification | null;
 }): Record<string, SurfaceTabPayload> {
   const { close, insights, certification = null, view = 'current', reopened = null } = input;
-  const { rec, cash, breaks, stages } = close;
+  const { rec, breaks, stages } = close;
   const undecided = rec.items.filter((item) => item.decision == null);
   const item = (row: RecItem) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, next: row.next ?? null, decision: row.decision, note: row.note });
   return withoutSources({
@@ -208,16 +202,6 @@ export function recTabs(input: {
       ...REC_TAB_INFO.roll,
       data: { present: rec.roll.present, tied: rec.roll.tied, columns: rec.roll.columns, rows: head(rec.roll.rows, 120), total: rec.roll.total, statement: rec.roll.statement, ties: rec.roll.ties },
     },
-    cash: {
-      ...REC_TAB_INFO.cash,
-      data: cash ? {
-        summary: cash.summary,
-        matches: head(cash.matches, 60),
-        openFlows: head(cash.flows.filter((flow) => flow.status === 'OPEN'), 60),
-        openTransactions: head(cash.transactions.filter((txn) => txn.status === 'OPEN'), 60),
-        adjustments: cash.adjustments,
-      } : null,
-    },
     integrity: {
       ...REC_TAB_INFO.integrity,
       data: { breaks: rec.breaks, missing: rec.missing, checks: rec.checks },
@@ -256,8 +240,8 @@ export function recTabs(input: {
 
 export const BOARD_TAB_INFO = {
   label: 'Current closes',
-  purpose: 'Where every fund stands in its monthly or quarterly close: its status, the six stages, breaks, items open and what is missing.',
-  howToRead: 'One row per fund, for the period now closing, sorted at risk and blocked first. health is Certified, Blocked, Awaiting pack or In review. stages are the six stages in order with their state (done, open, blocked with the administrator, waiting for the pack, ready to certify). breaks counts statement checks that do not tie; itemsOpen counts review items still undecided; queries are items with the administrator. navProposed is the NAV with proposed adjustments, in dollars. gaps lists the inputs not on file.',
+  purpose: 'Where every fund stands in its monthly or quarterly close: its status, the five stages, breaks, items open and what is missing.',
+  howToRead: 'One row per fund, for the period now closing, sorted at risk and blocked first. health is Certified, Blocked, Awaiting pack or In review. stages are the five stages in order with their state (done, open, blocked with the administrator, waiting for the pack, ready to certify). breaks counts statement checks that do not tie; itemsOpen counts review items still undecided; queries are items with the administrator. navProposed is the NAV with proposed adjustments, in dollars. gaps lists the inputs not on file.',
 } as const;
 
 /** The board's story: every fund's close, flags first. */

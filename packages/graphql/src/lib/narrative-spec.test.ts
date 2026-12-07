@@ -119,6 +119,18 @@ describe('sections', () => {
     expect(errors.join('\n')).toMatch(/screen s/);
   });
 
+  it('accepts surface evidence for any record type and rejects a malformed request', () => {
+    const one = (surface: unknown) => validateNarrativeSpec({
+      sections: [{ key: 'one', title: 'One', instructions: 'x', blocks: [{ type: 'markdown', key: 'a' }], surface: surface as any }],
+    });
+    expect(one({})).toEqual([]);
+    expect(one({ tabs: ['financials', 'Compliance'] })).toEqual([]);
+    expect(one({ surface: 'performance' })).toEqual([]);
+    expect(one({ tabs: 'financials' }).join(' | ')).toMatch(/surface.tabs/);
+    expect(one({ tabs: [''] }).join(' | ')).toMatch(/surface.tabs/);
+    expect(one([]).join(' | ')).toMatch(/surface must be an object/);
+  });
+
   it('keeps a monthly series of 13 dates and rejects more instead of dropping them', () => {
     const months = (n: number) => Array.from({ length: n }, (_, i) => (i === 0 ? { label: 'Current' } : { label: `${i} months ago`, offset: { months: i } }));
     const dates = resolveAsOfSet(months(13), '2026-11-21');

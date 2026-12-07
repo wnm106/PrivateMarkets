@@ -108,11 +108,12 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 }
 
 /** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
-async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasPositionFigures' | 'hasAccountingWatch'>> {
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
       to_regclass('accounting.measures') IS NOT NULL AND to_regprocedure('accounting.write_position_figures(uuid,text)') IS NOT NULL AS figures,
-      to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch`);
+      to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch,
+      to_regclass('compliance.dirty_scopes') IS NOT NULL AND to_regprocedure('public.job_run_compliance_watch()') IS NOT NULL AS cwatch`);
   const has = rows[0] || {};
   // Seeded rows: without them the functions have nothing to do, which is not worth measuring.
   const seeded = async (table: string) => Boolean((await db.query(`SELECT EXISTS (SELECT 1 FROM ${table}) AS ok`)).rows[0]?.ok);
@@ -120,6 +121,7 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
     hasAccountingTransactions: Boolean(has.transactions),
     hasPositionFigures: Boolean(has.figures) && (await seeded('accounting.measures')),
     hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),
+    hasComplianceWatch: Boolean(has.cwatch),
   };
 }
 

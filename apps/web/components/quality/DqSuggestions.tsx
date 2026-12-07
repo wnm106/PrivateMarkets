@@ -5,6 +5,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue } from '@/components/detail/InspectValue';
 import { StoredValueText } from '@/components/detail/StoredValueText';
+import { ruleDisplayName } from '@tapestrai/graphql/src/lib/rule-names';
 import { valueBind } from '@/lib/dq-derivations';
 import {
   EMPTY_INDEX,
@@ -64,7 +65,7 @@ function markHow(title: string, items: readonly Suggestion[]): () => Derivation 
     value: markLabel(items),
     formula: 'Changes the data quality reviewer proposed in a review still waiting for a person, for this row. "Need you" counts the ones it flagged for a closer look.',
     rows: items.slice(0, 20).map((item) => ({
-      label: item.kind === 'RULE' ? item.ruleName || item.summary : item.entityName || item.summary,
+      label: item.kind === 'RULE' ? ruleDisplayName(item.ruleCode, item.ruleName) : item.entityName || item.summary,
       sub: item.summary,
       value: item.choice === 'APPROVE' ? 'Approved' : item.choice === 'REJECT' ? 'Rejected' : item.needsReview ? 'Needs you' : confidenceWord(item.confidence),
     })),
@@ -169,9 +170,9 @@ export function RuleSuggestionsStrip({ filed }: { filed: number }) {
           <div className={`dqs-rule ${item.choice ? `is-${item.choice.toLowerCase()}` : ''}`} key={itemKey(item)}>
             <div className="dqs-text">
               <span className="dqs-tag">{RULE_KIND_WORD[item.ruleKind || ''] || 'Rule change'}</span>{' '}
-              <strong>{item.ruleName || item.summary}</strong>
+              <strong>{item.ruleCode ? ruleDisplayName(item.ruleCode, item.ruleName) : item.summary}</strong>
               {' · '}
-              <Derived name="Preview" how={() => ({ title: item.ruleName || 'Rule preview', value: preview, formula: `The reviewer tried the rule${item.ruleExpression ? ` (${item.ruleExpression})` : ''} on the records it checks. ${item.rationale || ''}`.trim(), rows: item.evidence.map((line, i) => ({ label: `Evidence ${i + 1}`, value: line })) })}>
+              <Derived name="Preview" how={() => ({ title: ruleDisplayName(item.ruleCode, item.ruleName), value: preview, formula: `The reviewer tried the rule${item.ruleExpression ? ` (${item.ruleExpression})` : ''} on the records it checks. ${item.rationale || ''}`.trim(), rows: item.evidence.map((line, i) => ({ label: `Evidence ${i + 1}`, value: line })) })}>
                 {preview}
               </Derived>
               {item.rationale && <span className="dqs-why">{item.rationale}</span>}

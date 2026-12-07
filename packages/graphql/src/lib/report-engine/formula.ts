@@ -92,7 +92,7 @@ export class Evaluator {
   /** A formula and its display, bound: a record's field binds to it; anything else is a worked-out figure. */
   field(text: string, format: string | undefined, scope: Scope, label: string, blank?: string): { value: Value; display: string; bind: string } {
     const r = this.evaluate(text, scope);
-    const display = formatValue(r.value, format, blank);
+    const display = formatValue(r.value, format, blank, this.data.listLabels);
     if (r.direct && this.binder.all[r.direct]?.kind === 'attr') {
       // Re-bind with this display, so right-click shows the figure as printed.
       const row = this.directRow(text, scope);
@@ -135,9 +135,10 @@ export class Evaluator {
       return v === null || v === '';
     }
     if (fn === 'WORDS') {
-      // A CODE_LIKE_THIS as words, for a label: SERVICES_BUSINESS reads "Services business".
+      // A CODE_LIKE_THIS as words, for a label: SERVICES_BUSINESS reads "Services: Business", its
+      // name on the reference list it comes from, or "Services business" when it is on none.
       const v = this.node(args[0], scope, out);
-      return v === null ? null : formatValue(v, 'words');
+      return v === null ? null : formatValue(v, 'words', undefined, this.data.listLabels);
     }
     if (COMPARE.has(fn)) {
       const [a, b] = args.map((x) => this.node(x, scope, out));

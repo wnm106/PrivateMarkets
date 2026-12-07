@@ -8,6 +8,7 @@ import { documentProcessHandler } from './documents';
 import { emailScreenHandler, scannerFromEnv } from './email';
 import { connectionCheckHandler, feedCheckHandler, feedPollHandler } from './feeds';
 import { loadPromoteHandler, loadStageHandler } from './loads';
+import { narrativeRunHandler } from './narratives';
 import { JobError, type JobHandler, type JobRun } from './worker';
 import { workflowTools } from './workflow/tools';
 import { briefWriterDeps, engineDeps, toolEnv, workflowAdvanceHandler, workflowStartHandler, workflowTriggersHandler } from './workflow/handlers';
@@ -66,9 +67,39 @@ interface RuleOutcome {
 }
 
 /**
+ * The entity types a run is aimed at and the records of each. A type with no ids
+ * means every record of it; no entry at all means the run is not narrowed.
+ */
+function readComplianceTargets(raw: unknown): Map<string, string[] | null> {
+  const targets = new Map<string, string[] | null>();
+  if (!Array.isArray(raw)) return targets;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const domainCode = String((entry as { domainCode?: unknown }).domainCode ?? '').trim().toUpperCase();
+    if (!domainCode) continue;
+    const rawIds = (entry as { entityIds?: unknown }).entityIds;
+    const ids = Array.isArray(rawIds)
+      ? [...new Set(rawIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map((id) => id.trim()))]
+      : [];
+    const previous = targets.get(domainCode);
+    if (ids.length === 0 || previous === null) {
+      // No ids means every record; "every record" wins over any ids given for the type.
+      targets.set(domainCode, null);
+    } else if (previous === undefined) {
+      targets.set(domainCode, ids);
+    } else {
+      targets.set(domainCode, [...new Set([...previous, ...ids])]);
+    }
+  }
+  return targets;
+}
+
+/**
  * Scores compliance rules. payload.ruleCodes picks rules; without it every
  * active rule the run's client can use is scored (shared rules, plus the
- * client's own). payload.asOfDate defaults to today.
+ * client's own). payload.asOfDate defaults to today. payload.targets narrows the
+ * run to some entity types, and to some records of them: a target with no
+ * entityIds scores every record of that type, one with ids scores only those.
  */
 export function complianceEvaluateHandler(supabase: SupabaseClient, now: () => Date = () => new Date()): JobHandler {
   return async (run: JobRun) => {
@@ -77,18 +108,29 @@ export function complianceEvaluateHandler(supabase: SupabaseClient, now: () => D
     if (run.payload.asOfDate !== undefined && run.payload.asOfDate !== null && !isoDate(run.payload.asOfDate)) {
       throw new JobError('asOfDate must be a date written as YYYY-MM-DD.');
     }
+    const knowledgeDate = typeof run.payload.knowledgeDate === 'string' && run.payload.knowledgeDate.trim()
+      ? run.payload.knowledgeDate.trim()
+      : null;
     const requested = Array.isArray(run.payload.ruleCodes)
       ? run.payload.ruleCodes.filter((code): code is string => typeof code === 'string' && code.trim() !== '').map((code) => code.trim())
       : [];
+    const targetMap = readComplianceTargets(run.payload.targets);
+    const narrowed = targetMap.size > 0;
 
-    const { data: ruleRows, error: ruleError } = await compliance.from('rules').select('rule_code, client_id').eq('is_active', true);
+    const { data: ruleRows, error: ruleError } = await compliance.from('rules').select('rule_code, client_id, anchor_domain_code').eq('is_active', true);
     if (ruleError) throw new Error(ruleError.message);
-    const usable = (ruleRows || []).filter((rule) => !rule.client_id || !run.clientId || rule.client_id === run.clientId);
+    // A shared rule runs for a client; a narrowing target keeps only the entity types it names.
+    const usable = (ruleRows || []).filter((rule) =>
+      (!rule.client_id || !run.clientId || rule.client_id === run.clientId)
+      && (!narrowed || targetMap.has(String(rule.anchor_domain_code || '').toUpperCase())),
+    );
     const usableCodes = new Set(usable.map((rule) => String(rule.rule_code)));
 
     const unknown = requested.filter((code) => !usableCodes.has(code));
     if (unknown.length > 0) {
-      throw new JobError(`These rules are not active or not available to this client: ${unknown.join(', ')}.`);
+      throw new JobError(narrowed
+        ? `These rules are not active for this client under the run's entity types: ${unknown.join(', ')}.`
+        : `These rules are not active or not available to this client: ${unknown.join(', ')}.`);
     }
     const codes = requested.length > 0 ? requested : [...usableCodes].sort();
     if (codes.length === 0) return { asOfDate, evaluated: 0, breaches: 0, rules: [] };
@@ -97,15 +139,26 @@ export function complianceEvaluateHandler(supabase: SupabaseClient, now: () => D
     // run in its own client, so two clients' rules with one code are both scored.
     const targets = usable
       .filter((rule) => codes.includes(String(rule.rule_code)))
-      .map((rule) => ({ ruleCode: String(rule.rule_code), clientId: (rule.client_id as string | null) ?? null }))
+      .map((rule) => ({
+        ruleCode: String(rule.rule_code),
+        clientId: (rule.client_id as string | null) ?? null,
+        anchorDomain: String(rule.anchor_domain_code || '').toUpperCase(),
+      }))
       .sort((left, right) => left.ruleCode.localeCompare(right.ruleCode) || String(left.clientId).localeCompare(String(right.clientId)));
 
     const outcomes: RuleOutcome[] = [];
     const errors: string[] = [];
-    for (const { ruleCode, clientId } of targets) {
-      const { data: runId, error } = clientId
-        ? await compliance.rpc('evaluate_rule_for_client', { p_client_id: clientId, p_rule_code: ruleCode, p_as_of_date: asOfDate })
-        : await compliance.rpc('evaluate_rule', { p_rule_code: ruleCode, p_as_of_date: asOfDate });
+    for (const { ruleCode, clientId, anchorDomain } of targets) {
+      // null (a type named without ids) scores every anchor of the type; an array
+      // scores only those records. When the run is not narrowed, score every anchor.
+      const anchorIds = narrowed ? (targetMap.get(anchorDomain) ?? null) : null;
+      const { data: runId, error } = await compliance.rpc('evaluate_rule_scoped', {
+        p_rule_code: ruleCode,
+        p_as_of_date: asOfDate,
+        ...(knowledgeDate ? { p_knowledge_date: knowledgeDate } : {}),
+        p_client_id: clientId,
+        p_anchor_ids: anchorIds,
+      });
       if (error || !runId) {
         errors.push(`${ruleCode}: ${error?.message || 'no run was recorded'}`);
         continue;
@@ -265,6 +318,18 @@ export function accountingWatchHandler(supabase: SupabaseClient): JobHandler {
 }
 
 /**
+ * Reads what changed on the attributes and links compliance rules read, marks the results it
+ * touches stale, and queues a scoped compliance.evaluate for them. See docs/COMPLIANCE_WATCH.md.
+ */
+export function complianceWatchHandler(supabase: SupabaseClient): JobHandler {
+  return async () => {
+    const { data, error } = await supabase.rpc('job_run_compliance_watch');
+    if (error) throw new Error(error.message);
+    return data as Record<string, unknown>;
+  };
+}
+
+/**
  * Connectors refuse private and loopback addresses. FEED_ALLOW_PRIVATE_HOSTS=true
  * lifts that, for testing against a server on this machine. Never set it where
  * the worker can reach an internal network.
@@ -307,6 +372,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'accounting.watch': accountingWatchHandler(supabase),
     'calc.process': calcProcessHandler(supabase),
     'compliance.evaluate': complianceEvaluateHandler(supabase),
+    'compliance.watch': complianceWatchHandler(supabase),
     'loader.run': loaderRunHandler(supabase),
     'feed.poll': feedPollHandler({ supabase, loadFile: mapFileLoader(supabase), http: connectorOptions() }),
     'feed.check': feedCheckHandler({ supabase }),
@@ -323,6 +389,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'workflow.triggers': workflowTriggersHandler(supabase),
     'load.stage': loadStageHandler(supabase),
     'load.promote': loadPromoteHandler(supabase),
+    'narrative.run': narrativeRunHandler({ supabase, clientFor: (clientId) => tools.clientFor(clientId) }),
   };
   return Object.fromEntries(Object.entries(handlers).map(([code, handler]) => [code, scoped(supabase, handler)]));
 }

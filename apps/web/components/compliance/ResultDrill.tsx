@@ -3,11 +3,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { graphqlQuery, COMPLIANCE_RESULT_EXPLANATION_QUERY, COMPLIANCE_RESULT_LINE_RECORDS_QUERY } from '@/lib/graphql';
 import { attrBind } from '@/components/detail/InspectValue';
-import { Bound, Derived, DerivationLayer, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { usePublishPageData } from '@/lib/view-context';
 import {
   amount, denominatorWords, DRILL_HOW_TO_READ, drillStory, hasDenominator, headroom, KIND_WORD, limitSourceText, limitText,
-  lineHasRecords, lineKey, lineWords, measure, measureGap, pct, reconciles, resultWords, sideLines, sideTitle, signed,
+  lineHasRecords, lineKey, lineWords, measure, measureGap, pct, reconciles, resultPart, resultWords, sideLines, sideTitle, signed,
   STATUS_LABEL, statusTone, words,
   type DrillExplanation, type DrillLine, type DrillRecord, type DrillRecords,
 } from '@/lib/result-drill';
@@ -18,8 +18,10 @@ const FIRST_ROWS = 25;
  * Drill into one stored compliance result. A simple rule opens as a summary:
  * the formula and the records behind it. A rule built from amounts opens as a
  * report: a statement of every amount, each opening onto its records.
+ * As a dialog it opens over the page; inline it opens in place, under the row
+ * that was selected, and its button collapses it.
  */
-export function ResultDrill({ resultId, onClose }: { resultId: string; onClose: () => void }) {
+export function ResultDrill({ resultId, onClose, inline = false }: { resultId: string; onClose: () => void; inline?: boolean }) {
   const [x, setX] = useState<DrillExplanation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, DrillRecords | undefined>>({});
@@ -42,10 +44,12 @@ export function ResultDrill({ resultId, onClose }: { resultId: string; onClose: 
   }, [resultId]);
 
   useEffect(() => {
+    // Inline, Escape belongs to the page (a grid uses it to cancel an edit).
+    if (inline) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, inline]);
 
   const loadRecords = useCallback(async (side: string, order: number, key: string) => {
     if (records[key]) return;
@@ -83,36 +87,44 @@ export function ResultDrill({ resultId, onClose }: { resultId: string; onClose: 
     if (opening && lineHasRecords(line)) void loadRecords(line.side, line.order ?? 1, key);
   };
 
+  const closeLabel = inline ? 'Collapse' : 'Close';
+  const body = (
+    <>
+      {error && <div className="rd-error">{error}</div>}
+      {!x && !error && <div className="rd-note">Loading the result…</div>}
+      {x && (
+        <DrillBody
+          x={x}
+          records={records}
+          recordErrors={recordErrors}
+          open={open}
+          onToggle={toggle}
+          onClose={onClose}
+          closeLabel={closeLabel}
+        />
+      )}
+      {!x && <div className="rd-foot"><button type="button" className="btn rd-btn" onClick={onClose}>{closeLabel}</button></div>}
+    </>
+  );
+
+  if (inline) return <div className="rd-panel rd-inline" role="region" aria-label="How this result is made up">{body}</div>;
   return (
     <div className="rd-backdrop" role="presentation" onClick={onClose}>
       <div className="rd-panel" role="dialog" aria-modal="true" aria-label="How this result is made up" onClick={(event) => event.stopPropagation()}>
-        <DerivationLayer>
-          {error && <div className="rd-error">{error}</div>}
-          {!x && !error && <div className="rd-note">Loading the result…</div>}
-          {x && (
-            <DrillBody
-              x={x}
-              records={records}
-              recordErrors={recordErrors}
-              open={open}
-              onToggle={toggle}
-              onClose={onClose}
-            />
-          )}
-          {!x && <div className="rd-foot"><button type="button" className="btn rd-btn" onClick={onClose}>Close</button></div>}
-        </DerivationLayer>
+        {body}
       </div>
     </div>
   );
 }
 
-function DrillBody({ x, records, recordErrors, open, onToggle, onClose }: {
+function DrillBody({ x, records, recordErrors, open, onToggle, onClose, closeLabel }: {
   x: DrillExplanation;
   records: Record<string, DrillRecords | undefined>;
   recordErrors: Record<string, string>;
   open: Set<string>;
   onToggle: (line: DrillLine) => void;
   onClose: () => void;
+  closeLabel: string;
 }) {
   const anchorName = x.anchor.entity_name || x.anchor.entity_code || 'this record';
   const room = headroom(x);
@@ -170,7 +182,7 @@ function DrillBody({ x, records, recordErrors, open, onToggle, onClose }: {
             {x.scenario_code ? ` · pro forma ${x.scenario_code}` : ''}
           </p>
         </div>
-        <button type="button" className="btn rd-btn" onClick={onClose}>Close</button>
+        <button type="button" className="btn rd-btn" onClick={onClose}>{closeLabel}</button>
       </div>
       {x.rule.description && <p className="rd-desc">{x.rule.description}</p>}
 
@@ -456,6 +468,10 @@ function LineRecords({ x, line, rows, error, open, onToggle, framed, title }: {
   const hasSubject = Boolean(rows?.rows.some((row) => row.subjectId));
   const counts = rows?.rows.some((row) => row.contribution != null) ?? false;
   const adds = reconciles(line, rows);
+  // On the numerator each record shows its part of the result, so the parts add up to the result;
+  // elsewhere (a denominator, a limit) its share of the line.
+  const partOf = (row: DrillRecord) => resultPart(x, line, row.contribution ?? row.value);
+  const parts = Boolean(rows?.rows.some((row) => partOf(row) != null));
   const shown = rows ? (all ? rows.rows : rows.rows.slice(0, FIRST_ROWS)) : [];
 
   const valueBind = (row: DrillRecord) => {
@@ -468,6 +484,16 @@ function LineRecords({ x, line, rows, error, open, onToggle, framed, title }: {
   const contributionHow = (row: DrillRecord): Derivation => (line.kind === 'WAVG'
     ? { title: `${row.entityName || row.entityCode}: part of the average`, value: amount(row.contribution), formula: 'Its weight times its value, over the weight of every record in the average.', rows: [{ label: 'Weight', value: amount(row.weight), bind: weightBind(row) }, { label: 'Value', value: amount(row.value), bind: valueBind(row) }] }
     : { title: `${row.entityName || row.entityCode}: contribution`, value: signed(Math.abs(row.contribution ?? 0), row.contribution != null && row.contribution < 0 ? -1 : 1, line.kind), formula: line.kind === 'COUNT' ? 'Each record with a value counts once.' : line.sign < 0 ? 'Its value, taken away.' : 'Its value, added.', rows: [{ label: line.attribute_name || 'Value', value: amount(row.value), bind: valueBind(row) }] });
+  const partHow = (row: DrillRecord): Derivation => ({
+    title: `${row.entityName || row.entityCode}: part of the result`,
+    value: measure(x, partOf(row)),
+    formula: 'Its contribution over the numerator, times the result. The parts of every record of the numerator add up to the result.',
+    rows: [
+      { label: counts ? 'Contribution' : 'Value', value: amount(row.contribution ?? row.value, line.kind) },
+      { label: 'Numerator', value: amount(x.numerator) },
+      { label: 'Result', value: measure(x, x.computed) },
+    ],
+  });
   const shareHow = (row: DrillRecord): Derivation => ({
     title: `${row.entityName || row.entityCode}: share`,
     value: pct(row.sharePercent, 1),
@@ -491,7 +517,7 @@ function LineRecords({ x, line, rows, error, open, onToggle, framed, title }: {
                   {weighted && <th className="num">{line.weight_attribute_name || 'Weight'}</th>}
                   <th className="num">{line.attribute_name || 'Value'}</th>
                   {counts && <th className="num">{line.kind === 'WAVG' ? 'Part of the average' : 'Contribution'}</th>}
-                  <th className="num">Share</th>
+                  <th className="num">{parts ? 'Of result' : 'Share'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -506,7 +532,11 @@ function LineRecords({ x, line, rows, error, open, onToggle, framed, title }: {
                         : <Derived name={line.label} how={() => ({ title: `${row.entityName || row.entityCode}: ${line.label}`, value: amount(row.value), formula: 'Worked out on this record by the formula the line is built from.' })}>{amount(row.value)}</Derived>}
                     </td>
                     {counts && <td className="num">{row.contribution == null ? '—' : <Derived name="Contribution" how={() => contributionHow(row)}>{line.kind === 'WAVG' ? amount(row.contribution) : signed(Math.abs(row.contribution), row.contribution < 0 ? -1 : 1, line.kind)}</Derived>}</td>}
-                    <td className="num">{row.sharePercent == null ? '—' : <Derived name="Share" how={() => shareHow(row)}>{pct(row.sharePercent, 1)}</Derived>}</td>
+                    <td className="num">
+                      {parts
+                        ? (partOf(row) == null ? '—' : <Derived name="Of result" how={() => partHow(row)}>{measure(x, partOf(row))}</Derived>)
+                        : (row.sharePercent == null ? '—' : <Derived name="Share" how={() => shareHow(row)}>{pct(row.sharePercent, 1)}</Derived>)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -516,6 +546,7 @@ function LineRecords({ x, line, rows, error, open, onToggle, framed, title }: {
             <span>
               {rows.total.toLocaleString('en-US')} record{rows.total === 1 ? '' : 's'}
               {adds === true && ' · they add up to the scored amount'}
+              {parts && adds === true && x.numerator != null && Math.abs((line.contribution ?? 0) - x.numerator) < Math.max(1, Math.abs(x.numerator) * 1e-6) && `, and their parts to the ${measure(x, x.computed)} result`}
               {adds === false && ` · they add up to ${amount(rows.contributionTotal, line.kind)}, not the ${amount(line.kind === 'WAVG' ? line.value : line.contribution, line.kind)} scored: the records have changed at these dates since the test was scored. Score it again to see it now.`}
             </span>
             {rows.total > FIRST_ROWS && (

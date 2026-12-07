@@ -11,7 +11,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadCashRec } from './cash-rec-store';
-import type { AdjustmentSide, CashRec, CashRuleKind } from './cash-rec';
+import type { AdjustmentSide, CashRec, CashRule, CashRuleKind } from './cash-rec';
 import { checkItemId, type CheckDecision, type Decision } from './fund-rec';
 import { loadFundRec } from './fund-rec-store';
 import { NOTES_LIMIT_BYTES } from './nav-breaks';
@@ -70,6 +70,8 @@ interface NewRecord {
   attributes: Record<string, string>;
   /** Records this one points at. This record is the parent of each link, as the pages write them. */
   links: Array<{ childId: string; type: string; code: string }>;
+  /** Records that point at this one: each is the parent, this record the child. */
+  parents?: Array<{ parentId: string; type: string; code: string }>;
   validFrom: string;
 }
 
@@ -113,6 +115,17 @@ async function createRecord(supabase: SupabaseClient, input: NewRecord): Promise
     const { error } = await supabase.from('entity_relationships').insert({
       parent_entity_id: id,
       child_entity_id: link.childId,
+      relationship_type: link.type,
+      relationship_code: link.code,
+      is_primary: true,
+      valid_from: input.validFrom,
+    });
+    if (error) fail(error, 'The record could not be linked.');
+  }
+  for (const link of input.parents ?? []) {
+    const { error } = await supabase.from('entity_relationships').insert({
+      parent_entity_id: link.parentId,
+      child_entity_id: id,
       relationship_type: link.type,
       relationship_code: link.code,
       is_primary: true,
@@ -468,6 +481,79 @@ export async function postCashAdjustment(supabase: SupabaseClient, input: CashAd
     validFrom: asOf,
   });
   return { fund: rec.fundName, periodEnd: rec.periodEnd, adjustmentId, amount, side: input.side, residualBefore: rec.summary.residual };
+}
+
+export interface CashUnmatchInput extends PeriodRef {
+  /** The approved pair to undo. */
+  matchId: string;
+}
+
+/**
+ * Undo an approved pair. Its status is Rejected from the As Of date, so the bank transaction and
+ * its cash flows are open again from then on (and the rules may propose them again), while the
+ * pair still reads as approved at earlier dates.
+ */
+export async function unmatchCash(supabase: SupabaseClient, input: CashUnmatchInput, asOf: string = today()) {
+  const rec = await loadCashRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  const match = rec.matches.find((row) => row.id === input.matchId && row.status === 'APPROVED');
+  if (!match) throw new Error('That pair is not approved in this period of the cash reconciliation.');
+  await setAttributes(supabase, match.id, { MATCH_STATUS: 'REJECTED' }, asOf);
+  return { fund: rec.fundName, periodEnd: rec.periodEnd, matchId: match.id, bankTxnId: match.bankTxnId, cashFlows: match.flowIds.length };
+}
+
+export interface CashRulesInput extends PeriodRef {
+  /** Every rule in the order it runs, with whether it is on. Priority is taken from the order. */
+  rules: Array<Pick<CashRule, 'id' | 'enabled'>>;
+}
+
+/**
+ * Save the fund's match rules: their order and which are on. A fund still on the default rules
+ * gets its own copy of them the first time they change; after that each rule is updated in place.
+ */
+export async function saveCashRules(supabase: SupabaseClient, input: CashRulesInput, asOf: string = today()) {
+  const rec = await loadCashRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  const byId = new Map(rec.rules.map((rule) => [rule.id, rule]));
+  const order = (input.rules || []).filter((rule) => byId.has(rule.id));
+  if (order.length !== rec.rules.length || new Set(order.map((rule) => rule.id)).size !== rec.rules.length) {
+    throw new Error('Send every match rule of the fund once, in the order they should run.');
+  }
+  const next = order.map((rule, place) => ({ ...byId.get(rule.id)!, enabled: Boolean(rule.enabled), priority: (place + 1) * 10 }));
+  if (rec.rules.some((rule) => !rule.persisted)) {
+    if (!rec.clientId) throw new Error('This fund has no client, so the rules cannot be saved.');
+    for (const rule of next) {
+      await createRecord(supabase, {
+        code: `${rec.fundCode}-RULE-${rule.kind}`,
+        name: rule.name,
+        domainCode: 'CASH_MATCH_RULE',
+        templateCode: 'CASH_MATCH_RULE_STANDARD',
+        description: rule.name,
+        clientId: rec.clientId,
+        attributes: {
+          RULE_KIND: rule.kind,
+          RULE_PRIORITY: String(rule.priority),
+          RULE_ENABLED: rule.enabled ? 'true' : 'false',
+          RULE_DATE_DAYS: String(rule.dateDays),
+          RULE_AMOUNT_TOLERANCE: String(rule.amountTolerance),
+          RULE_MAX_ITEMS: String(rule.maxItems),
+        },
+        links: [],
+        parents: [{ parentId: rec.fundId, type: 'Match rule of fund', code: 'FUND_CASH_RULE' }],
+        validFrom: asOf,
+      });
+    }
+    return { fund: rec.fundName, created: next.length, changed: 0 };
+  }
+  let changed = 0;
+  for (const rule of next) {
+    const prev = byId.get(rule.id)!;
+    const attributes: Record<string, string> = {};
+    if (prev.enabled !== rule.enabled) attributes.RULE_ENABLED = rule.enabled ? 'true' : 'false';
+    if (prev.priority !== rule.priority) attributes.RULE_PRIORITY = String(rule.priority);
+    if (!Object.keys(attributes).length) continue;
+    await setAttributes(supabase, rule.id, attributes, asOf);
+    changed += 1;
+  }
+  return { fund: rec.fundName, created: 0, changed };
 }
 
 export interface NotesInput extends PeriodRef {

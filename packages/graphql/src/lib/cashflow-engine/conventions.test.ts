@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addOpenDays, easter, isOpen } from './calendars';
-import { indexConvention } from './indexes';
+import { indexConvention, indexLabel } from './indexes';
 import { dayOnOrAfter, interestPeriods, principalDates } from './periods';
 import { buildRate, findCurve, observeDaily } from './rates';
 import type { Curve, RateLeg, RateTerm } from './types';
@@ -162,5 +162,14 @@ describe('interest periods per contract', () => {
     const dates = principalDates({ ...base, rateTerms: [], principalFrequency: 'QUARTERLY', principalPaymentDay: 20 }, { calendarEnds: true });
     expect(dates.map((item) => item.due)).toEqual(['2026-04-20', '2026-07-20', '2026-10-20']);
     expect(principalDates({ ...base, rateTerms: [] }, { calendarEnds: true }).map((item) => item.due)).toEqual(['2026-03-31', '2026-06-30', '2026-09-30']);
+  });
+});
+
+describe('index labels', () => {
+  it('names an index as the list does, and an unlisted code with spaces', () => {
+    expect(indexLabel('SOFR_COMPOUNDED')).toBe('Compounded SOFR');
+    expect(indexLabel('term_sofr_3m')).toBe('Term SOFR 3 month');
+    expect(indexLabel('MY_RATE')).toBe('MY RATE');
+    expect(indexLabel(null)).toBe('');
   });
 });

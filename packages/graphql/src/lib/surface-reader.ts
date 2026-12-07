@@ -7,6 +7,12 @@ import { FACILITY_TAB_INFO, POSITION_TAB_INFO } from './accounting/position-tabs
 import { coversBook, coversFacility, coversPosition, readAccountingFacilityTabs, readAccountingPositionTabs, readAccountingSetupTabs, readAccountingTabs } from './accounting/read';
 import { SETUP_TAB_INFO } from './accounting/setup-tabs';
 import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
+import { readAccountingWorkflowTabs } from './accounting/workflow-store';
+import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
+import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
+import { countEdges } from '../resolvers/entity-resolution';
+import { loadEntityTypeGraph, loadKnowledgeGraph } from './knowledge-graph';
+import { KNOWLEDGE_GRAPH_TAB_INFO, RECORD_GRAPH_TAB_INFO, knowledgeGraphTabs, recordGraphTab } from './knowledge-graph-model';
 
 /**
  * A surface's tabs for a record the user may not have open.
@@ -88,15 +94,88 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase) => readAccountingSetupTabs(supabase) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
+  // The same page with the Workflows branch: global paydown, contract roll, cross transfer, restructuring and the
+  // bookings, each item's tabs from its one builder. Read with a book's id; the choices are the client's.
+  ACCOUNTING_WORKFLOWS: {
+    name: 'Accounting: workflows',
+    tabs: ALL_WORKFLOW_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate }) => readAccountingWorkflowTabs(supabase, asOfDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The Compliance page (/compliance): Results and Rules. Standalone: it shows a record with a target of its own on a rule.
+  COMPLIANCE: {
+    name: 'Compliance',
+    tabs: COMPLIANCE_TAB_INFO,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate, run }) => readComplianceTabs(supabase, entityId, run, asOfDate, knowledgeDate),
+    covers: (supabase, entityId) => coversCompliance(supabase, entityId),
+  },
+  // The Knowledge graph page under Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
+  // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
+  KNOWLEDGE_GRAPH: {
+    name: 'Knowledge graph',
+    tabs: { recordGraph: RECORD_GRAPH_TAB_INFO, ...KNOWLEDGE_GRAPH_TAB_INFO },
+    // The record's own graph (its Knowledge graph tab), then the client's entity types and tables (the Knowledge graph page).
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+      const [record, types] = await Promise.all([
+        loadKnowledgeGraph(supabase, { asOfDate, knowledgeDate, focusEntityId: entityId }),
+        loadEntityTypeGraph(supabase, { asOfDate, knowledgeDate }),
+      ]);
+      return { recordGraph: recordGraphTab(record, record.asOfDate), ...knowledgeGraphTabs(types, types.asOfDate) };
+    },
+    covers: async (supabase, entityId) => (await countEdges(supabase, entityId).catch(() => 0)) > 0,
+  },
 };
 
 export function registerReadableSurface(code: string, surface: ReadableSurface): void {
   READABLE[code] = surface;
 }
 
+/** A tab a module outside this package adds to a surface, built by that tab's own builder. */
+export interface AddedSurfaceTab {
+  info: Omit<SurfaceTab, 'data'>;
+  read: (supabase: SupabaseClient, entityId: string, request: SurfaceReadRequest) => Promise<SurfaceTab>;
+}
+
+const ADDED: Record<string, Record<string, AddedSurfaceTab>> = {};
+
+/**
+ * Adds a tab to a surface whose other tabs are built elsewhere: the Narrative tab, say, which the
+ * web app builds for any record type. The tab is read when the surface rules open it for the
+ * record, and only when every tab or this one is asked for; otherwise it is listed unread.
+ */
+export function registerSurfaceTab(code: string, key: string, tab: AddedSurfaceTab): void {
+  ADDED[code] = { ...ADDED[code], [key]: tab };
+}
+
+/** A surface with the tabs added to it. */
+export function withAddedTabs(code: string, surface: ReadableSurface): ReadableSurface {
+  const added = ADDED[code];
+  if (!added) return surface;
+  return {
+    ...surface,
+    tabs: { ...surface.tabs, ...Object.fromEntries(Object.entries(added).map(([key, tab]) => [key, tab.info])) },
+    read: async (supabase, entityId, request) => {
+      const extra = Object.entries(added).filter(([key]) => request.open.has(key));
+      const [base, ...more] = await Promise.all([
+        surface.read(supabase, entityId, request),
+        ...extra.map(async ([key, tab]): Promise<[string, SurfaceTab]> => [
+          key,
+          !request.requested || request.requested.has(key) ? await tab.read(supabase, entityId, request) : { ...tab.info, data: null },
+        ]),
+      ]);
+      return { ...base, ...Object.fromEntries(more) };
+    },
+  };
+}
+
+/** Every readable surface, with the tabs added to it, by code. */
+function readableSurfaces(): Record<string, ReadableSurface> {
+  return Object.fromEntries(Object.entries(READABLE).map(([code, surface]) => [code, withAddedTabs(code, surface)]));
+}
+
 /** One line per readable surface and its tabs, for the tool description. */
 export function readableSurfaceIndex(): string {
-  return Object.values(READABLE)
+  return Object.values(readableSurfaces())
     .map((surface) => `${surface.name}: ${Object.entries(surface.tabs).map(([key, tab]) => `${key} (${tab.label}): ${tab.purpose}`).join(' ')}`)
     .join('\n');
 }
@@ -186,12 +265,12 @@ export function fitHeadlines(tabs: Record<string, SurfaceTab>, budget = RESULT_B
 /** The readable surface a `surface` argument names, by code or by name. */
 function surfaceNamed(name: string): [string, ReadableSurface] | null {
   const wantedName = name.trim().toLowerCase();
-  return Object.entries(READABLE).find(([code, surface]) => code.toLowerCase() === wantedName || surface.name.toLowerCase() === wantedName) ?? null;
+  return Object.entries(readableSurfaces()).find(([code, surface]) => code.toLowerCase() === wantedName || surface.name.toLowerCase() === wantedName) ?? null;
 }
 
 /** The standalone surfaces that show this record, other than `except`. */
 async function surfacesCovering(supabase: SupabaseClient, entityId: string, run: RunQuery, except: string | null) {
-  const hits = await Promise.all(Object.entries(READABLE)
+  const hits = await Promise.all(Object.entries(readableSurfaces())
     .filter(([code, surface]) => surface.covers && code !== except)
     .map(async ([code, surface]) => ((await surface.covers!(supabase, entityId, run).catch(() => false)) ? { surface: code, name: surface.name } : null)));
   return hits.filter((hit): hit is { surface: string; name: string } => hit != null);
@@ -224,8 +303,9 @@ export async function readEntitySurface(
 
   // The surface read: the one asked for; else a mounted surface the rules hand the record to,
   // when that one can be read here; else the surface the rules were read for.
-  const mounted = !picked && resolution?.mountSurfaceCode ? READABLE[resolution.mountSurfaceCode] : undefined;
-  const readable = picked?.[1] ?? mounted ?? READABLE[resolution!.surfaceCode];
+  const surfaces = readableSurfaces();
+  const mounted = !picked && resolution?.mountSurfaceCode ? surfaces[resolution.mountSurfaceCode] : undefined;
+  const readable = picked?.[1] ?? mounted ?? surfaces[resolution!.surfaceCode];
   const readCode = picked?.[0] ?? (mounted ? resolution!.mountSurfaceCode : resolution!.surfaceCode);
   const surfaceName = picked?.[1].name ?? mounted?.name ?? resolution!.surfaceName;
   if (!readable) {

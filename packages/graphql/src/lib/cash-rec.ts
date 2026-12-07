@@ -151,6 +151,8 @@ export interface CashRec extends CashRecInput {
   transactions: BankTxnRow[];
   matches: CashMatchRow[];
   summary: CashRecSummary;
+  /** The adjustment that would tie the period (clearingAdjustment of the residual), for the page to offer. */
+  clearing: { amount: number; side: AdjustmentSide } | null;
 }
 
 const CENT = 0.01;
@@ -499,5 +501,5 @@ export function buildCashRec(input: CashRecInput): CashRec {
     ...tie,
   };
 
-  return { ...input, accounts, rules, flows, transactions, matches, summary };
+  return { ...input, accounts, rules, flows, transactions, matches, summary, clearing: clearingAdjustment(summary.residual) };
 }
