@@ -85,15 +85,18 @@ export function SuggestionMark({ items, title }: { items: readonly Suggestion[];
 }
 
 /** The suggestions for one record and attribute, beside the record, with Approve and Reject. */
-export function SuggestionLines({ items, why }: {
+export function SuggestionLines({ items, why, underHeading = false }: {
   items: readonly Suggestion[];
   /** The reason the heading above already gives, so a line under it does not repeat it. */
   why?: string | null;
+  /** Under a heading that already names the value, confidence and reason: the line keeps only what is the record's own and its choice. */
+  underHeading?: boolean;
 }) {
   if (items.length === 0) return null;
+  const inline = underHeading && onlyChoices(items, why);
   return (
-    <div className="dqs-lines">
-      {items.map((item) => <SuggestionLine key={itemKey(item)} item={item} groupWhy={why ?? null} />)}
+    <div className={`dqs-lines ${inline ? 'is-inline' : ''}`}>
+      {items.map((item) => <SuggestionLine key={itemKey(item)} item={item} groupWhy={why ?? null} underHeading={underHeading} />)}
     </div>
   );
 }
@@ -107,6 +110,11 @@ function reasonHow(item: Suggestion): () => Derivation {
   });
 }
 
+/** Under a heading, whether these lines say nothing of their own, so only their choice sits beside the record. */
+export function onlyChoices(items: readonly Suggestion[], why: string | null | undefined): boolean {
+  return items.length > 0 && !items.some((item) => ownWords(item, why ?? null));
+}
+
 /** Whether a line's own rationale adds to the reason its heading gives: only when the reviewer gave a short reason and said more. */
 function ownWords(item: Suggestion, groupWhy: string | null): string | null {
   if (!item.rationale) return null;
@@ -114,7 +122,7 @@ function ownWords(item: Suggestion, groupWhy: string | null): string | null {
   return item.reason && item.rationale.trim() !== item.reason.trim() ? item.rationale : null;
 }
 
-function SuggestionLine({ item, groupWhy }: { item: Suggestion; groupWhy: string | null }) {
+function SuggestionLine({ item, groupWhy, underHeading }: { item: Suggestion; groupWhy: string | null; underHeading: boolean }) {
   const { reviews, choose, saving, asOf } = useSuggestions();
   const review = reviews.get(item.reviewId);
   const blocker = review && !review.canReview ? review.blocker || 'You cannot decide this review.' : null;
@@ -123,7 +131,14 @@ function SuggestionLine({ item, groupWhy }: { item: Suggestion; groupWhy: string
     ? valueBind({ id: item.entityId, entityName: item.entityName || '', domainCode: item.domainCode || '' }, item.attributeCode, item.attributeCode, asOf)
     : null;
   return (
-    <div className={`dqs-line ${item.choice ? `is-${item.choice.toLowerCase()}` : ''}`}>
+    <div className={`dqs-line ${item.choice ? `is-${item.choice.toLowerCase()}` : ''} ${underHeading ? 'is-under-heading' : ''}`}>
+      {underHeading ? (
+        ownWords(item, groupWhy) && (
+          <div className="dqs-text">
+            <Derived name="Why" how={reasonHow(item)}><span className="dqs-why">{ownWords(item, groupWhy)}</span></Derived>
+          </div>
+        )
+      ) : (
       <div className="dqs-text">
         <span className="dqs-tag">✦ Reviewer suggests</span>{' '}
         {item.value !== null && bind
@@ -135,6 +150,7 @@ function SuggestionLine({ item, groupWhy }: { item: Suggestion; groupWhy: string
         </Derived>
         {ownWords(item, groupWhy) && <span className="dqs-why">{ownWords(item, groupWhy)}</span>}
       </div>
+      )}
       <div className="dqs-actions">
         {item.choice ? (
           <>

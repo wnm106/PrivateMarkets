@@ -16,7 +16,7 @@ import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-re
 import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
 import { DqReviewerPanel } from './DqReviewerPanel';
-import { GroupDecisions, RuleSuggestionsStrip, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
+import { GroupDecisions, RuleSuggestionsStrip, onlyChoices, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
 import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
@@ -3488,8 +3488,8 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
     onDone();
   };
 
-  const renderRow = (entity: EntityRef, items: readonly Suggestion[], why?: string | null) => (
-    <div className="dq-fix-row" key={entity.id}>
+  const renderRow = (entity: EntityRef, items: readonly Suggestion[], why?: string | null, underHeading = false) => (
+    <div className={`dq-fix-row ${underHeading && onlyChoices(items, why) ? 'has-choice' : ''}`} key={entity.id}>
       <input type="checkbox" checked={selected.has(entity.id)} onChange={() => toggleOne(entity.id)} aria-label={`Select ${entity.entityName}`} />
       <span className="dq-fix-name">
         <Link href={entityHref(entity.domainCode, entity.id)}>{entity.entityName}</Link>
@@ -3503,7 +3503,7 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
         asOf={asOf}
         onDone={onDone}
       />
-      <SuggestionLines items={items} why={why} />
+      <SuggestionLines items={items} why={why} underHeading={underHeading} />
     </div>
   );
 
@@ -3550,7 +3550,7 @@ function EntityTable({ figures, rows, limit, attributeCode, attributeName, asOf,
       {sections.map(({ type, records, rowsShown }) => rowsShown.length > 0 && (
         <div className="dqs-type" key={type.key}>
           <SuggestionTypeHead type={type} selected={selected} onSelect={selectMany} />
-          {rowsShown.map((entity) => renderRow(entity, type.items.filter((item) => item.entityId === entity.id), type.why))}
+          {rowsShown.map((entity) => renderRow(entity, type.items.filter((item) => item.entityId === entity.id), type.why, true))}
           {records.length > rowsShown.length && <div className="dq-sub dqs-type-more">{(records.length - rowsShown.length).toLocaleString()} more under this suggestion; Select all covers them too.</div>}
         </div>
       ))}
