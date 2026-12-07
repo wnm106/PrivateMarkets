@@ -1477,6 +1477,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Book a new loan, including one made in the past',
+        steps: [
+          'Choose Workflows in the tree, then the New loan tab.',
+          'Under The loan choose the Fund and give the Borrower (one on file of that name is used, else a new issuer is made), the Facility name (blank names it after the borrower), the day it was Funded on, the Face, the Price (%) (98 for 200 bps of OID), Matures and the Lien.',
+          'Under Pricing periods choose the Base rate (Fixed rate for a fixed coupon), Floor (%), Day count and Pays. Each row is one period: From, Paid in (Cash, or PIK to add the interest to principal at the period end) and the Spread (bps) or Fixed rate (%). For a PIK toggle choose Add a period for each election: a PIK period from the day it starts, then a Cash period from the day it flips back.',
+          'Under Fees and since funding choose Add a fee for an origination, closing or arrangement fee, and Add a paydown for principal repaid off schedule since funding. Leave Book past interest and PIK ticked to book each period already paid at what the books accrue: cash interest received on its pay date, PIK added to principal at its end.',
+          'Choose Check. What it books lists the purchase, fees, interest, PIK and paydowns in date order, Interest contracts the contracts it writes, and the rail What this will book: Funded, OID, Fees received, Interest received, PIK capitalized, Paid down and Face today.',
+          'Choose Book (or Request approval with maker-checker on). The fund\'s books run from the funding day. The loan appears under the fund, and under Facilities in the tree.',
+        ],
+      },
+      {
         title: 'Book a global paydown',
         steps: [
           'Choose Workflows in the tree, then the Global paydown tab.',

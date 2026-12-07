@@ -119,10 +119,10 @@ describe('checks and history', () => {
     expect(lockedOver(books, { bookIds: ['B1'], effectiveDate: '2026-12-05' })).toEqual([]);
   });
 
-  it('works out the median time to rollback and publishes all six tabs', () => {
+  it('works out the median time to rollback and publishes all seven tabs', () => {
     expect(historyOf(view()).tiles.medianMinutesToRollback).toEqual({ minutes: 1, min: 1, max: 1 });
     const tabs = workflowTabs(view(), plan);
-    expect(Object.keys(tabs)).toEqual(['inbox', 'globalPaydown', 'contractRoll', 'crossTransfer', 'restructuring', 'history']);
+    expect(Object.keys(tabs)).toEqual(['inbox', 'newLoan', 'globalPaydown', 'contractRoll', 'crossTransfer', 'restructuring', 'history']);
     expect((tabs.globalPaydown.data as { check: { checks: unknown[] } }).check.checks.length).toBeGreaterThan(0);
     expect(Object.values(workflowTabs(null)).every((tab) => tab.data === null)).toBe(true);
   });

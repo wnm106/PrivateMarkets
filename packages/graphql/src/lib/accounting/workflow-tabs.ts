@@ -10,9 +10,10 @@ import type { WorkflowApproval, WorkflowApprover, WorkflowBatch } from './workfl
 import { WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
 
 export type WorkflowItem = 'INBOX' | WorkflowKind | 'BATCHES';
-export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'BATCHES'];
+export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'BATCHES'];
 export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
   INBOX: 'Inbox',
+  NEW_LOAN: WORKFLOW_LABELS.NEW_LOAN,
   GLOBAL_PAYDOWN: WORKFLOW_LABELS.GLOBAL_PAYDOWN,
   CONTRACT_ROLL: WORKFLOW_LABELS.CONTRACT_ROLL,
   CROSS_TRANSFER: WORKFLOW_LABELS.CROSS_TRANSFER,
@@ -22,6 +23,7 @@ export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
 /** What each tab says under the Workflows title. */
 export const WORKFLOW_ITEM_SUBTITLES: Record<WorkflowItem, string> = {
   INBOX: 'Book the events that touch every holder of a facility at once, check them before they post, and roll them back if needed.',
+  NEW_LOAN: 'Book a loan into a fund in one go: its facility and borrower, pricing periods (cash or PIK), price, fees and what has happened since.',
   GLOBAL_PAYDOWN: 'Repay principal across every book that holds a facility.',
   CONTRACT_ROLL: 'Reset floating contracts as their periods end, across every book that holds them.',
   CROSS_TRANSFER: 'Move face between funds with its carrying value, accrued interest and lot history handled together.',
@@ -30,7 +32,7 @@ export const WORKFLOW_ITEM_SUBTITLES: Record<WorkflowItem, string> = {
 };
 /** The tab's key in the URL (?workflow=). Booked batches was the History tab's old key. */
 export const WORKFLOW_SLUGS: Record<WorkflowItem, string> = {
-  INBOX: 'inbox', GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', BATCHES: 'history',
+  INBOX: 'inbox', NEW_LOAN: 'loan', GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', BATCHES: 'history',
 };
 export const workflowOfSlug = (slug: string | null): WorkflowItem | null => (slug === 'batches' ? 'BATCHES' : WORKFLOW_ITEMS.find((item) => WORKFLOW_SLUGS[item] === slug) || null);
 
@@ -68,6 +70,10 @@ export interface WorkflowsView {
 export const approvalOn = (view: Pick<WorkflowsView, 'approval'> | null) => Boolean(view?.approval?.some((row) => row.approvalRequired));
 
 const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
+  NEW_LOAN: {
+    purpose: 'A loan funded by one fund, booked in one go: the facility and its borrower, one interest contract per pricing period, the fund\'s position, the purchase at its price and the up-front fees, and, dated back, the paydowns since and each interest period already paid.',
+    howToRead: "Price is in percent of face: under 100 the difference is OID. Each pricing period runs from its From day to the next period's, paid in cash (Cash) or added to principal at the period's end (PIK, a toggle election); the last runs to maturity. Book past interest and PIK works each period paid by today out with the ledger's own accrual on these contracts (the base rate read from the curve on file at each reset): cash interest received on the pay date, PIK capitalized at the period's end, so the books find each one settled. On a basis that amortizes (GAAP) the OID and fees go into the lot's cost and accrete to face over the life; on Cash the fees are income when received and the discount is realized as principal is repaid. A borrower already on file of the name given is used; otherwise a new issuer is made.",
+  },
   GLOBAL_PAYDOWN: {
     purpose: 'A principal repayment on a whole facility, split over every fund that holds it by its share of the global outstanding.',
     howToRead: "Each holder's share is its face over the facility's global outstanding (entered, else the facility's Current Outstanding Amount, else what the platform holds), so the platform takes only its part of a paydown made to all lenders. Cents go to the largest holders. Each holder gets a Principal repayment cash flow at par; each basis relieves face from its lots by its paydown relief policy and realizes the difference from what that face carries.",
@@ -261,6 +267,13 @@ export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck
   if (plan.kind === 'RESTRUCTURING' && !plan.blocking.length) {
     out.push({ level: 'ok', text: `Interest cut-off: the note accrues through ${dayBefore(day)}, the tranches from ${day}; no day is counted twice.` });
   }
+  if (plan.kind === 'NEW_LOAN' && !plan.blocking.length) {
+    const periods = plan.contracts.map((contract) => contract.attributes);
+    const pik = periods.filter((row) => row.CONTRACT_PIK_ELECTION === 'FULL').length;
+    out.push({ level: 'ok', text: `${periods.length} pricing ${periods.length === 1 ? 'period' : 'periods'}${pik ? `, ${pik} paid in kind` : ''}: each contract ends the day the next starts, so no day accrues twice.` });
+    const interest = plan.flows.filter((flow) => flow.type === 'INTEREST' || flow.type === 'PIK');
+    if (interest.length) out.push({ level: 'ok', text: `${interest.length} past ${interest.length === 1 ? 'payment is' : 'payments are'} booked at what the ledger accrues for ${interest.length === 1 ? 'it' : 'them'}, so each settles with no break.` });
+  }
   if (plan.kind === 'GLOBAL_PAYDOWN' && !plan.blocking.length) {
     const amount = Number((plan.params as { amount?: number }).amount) || 0;
     const held = plan.legs.reduce((sum, leg) => sum + (leg.face ?? 0), 0);
@@ -275,17 +288,30 @@ export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
   const bases = [...new Set(plan.effects.map((effect) => effect.basis))];
   const sumOn = (basis: string, pick: (effect: WorkflowPlan['effects'][number]) => number) => money(plan.effects.filter((effect) => effect.basis === basis).reduce((total, effect) => total + pick(effect), 0));
   const cashIn = money(plan.flows.filter((flow) => flow.type === 'PAYDOWN').reduce((total, flow) => total + flow.amount, 0));
+  const funded = plan.kind === 'NEW_LOAN' ? plan.flows.find((flow) => flow.type === 'PURCHASE') || null : null;
+  const loanIn = (types: string[]) => money(plan.flows.filter((flow) => types.includes(flow.type)).reduce((total, flow) => total + flow.amount, 0));
   const firstLock = view.locks.filter((row) => plan.bookIds.includes(row.bookId)).map((row) => row.lockedThrough).filter(Boolean).sort().pop() || null;
   return {
     effectiveDate: plan.effectiveDate,
     booksTouched: plan.bookIds.length,
     cashIn: plan.kind === 'GLOBAL_PAYDOWN' ? cashIn : null,
+    loan: funded ? {
+      face: funded.face ?? 0,
+      paid: funded.amount,
+      oid: money((funded.face ?? 0) - funded.amount),
+      fees: loanIn(['ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE']),
+      interestReceived: loanIn(['INTEREST']),
+      pikCapitalized: loanIn(['PIK']),
+      paidDown: loanIn(['PREPAYMENT', 'PAYDOWN']),
+      faceNow: money((funded.face ?? 0) + loanIn(['PIK']) - loanIn(['PREPAYMENT', 'PAYDOWN'])),
+    } : null,
     contractsRolled: plan.kind === 'CONTRACT_ROLL' ? plan.contracts.length : null,
     cashFlows: plan.flows.length,
     newRecords: plan.positions.length + plan.securities.length,
     contracts: plan.contracts.length,
     valuesChanged: plan.changes.length,
-    gainByBasis: bases.map((basis) => ({ basis, gain: sumOn(basis, (effect) => effect.gain) })),
+    // A new loan's paydown gain is the run's to work out (it depends on the amortization to its day): none is shown.
+    gainByBasis: plan.kind === 'NEW_LOAN' ? [] : bases.map((basis) => ({ basis, gain: sumOn(basis, (effect) => effect.gain) })),
     accruedCarried: plan.kind === 'CROSS_TRANSFER' || plan.kind === 'RESTRUCTURING' ? sumOn(bases[0] || '', (effect) => Math.max(0, effect.accruedInterest)) : null,
     approver: approvalOn(view) ? 'A second person: ask for approval' : 'Not needed: maker-checker is off',
     rollback: firstLock && firstLock >= plan.effectiveDate ? `Closed: ${plan.effectiveDate} is locked` : `Open until ${plan.effectiveDate} locks`,
@@ -355,6 +381,8 @@ export function historyOf(view: WorkflowsView) {
 
 function setupData(view: WorkflowsView, kind: WorkflowKind): TabData {
   switch (kind) {
+    case 'NEW_LOAN':
+      return { date: view.date, funds: view.books.map((book) => ({ fund: book.bookName, bases: book.bases, lockedThrough: book.lockedThrough })) };
     case 'GLOBAL_PAYDOWN':
     case 'RESTRUCTURING':
       return { date: view.date, facilities: view.facilities };

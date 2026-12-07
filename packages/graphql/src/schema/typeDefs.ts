@@ -4954,7 +4954,7 @@ type Query {
   accountingSetup: JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
-  """Works out what a workflow would write, writing nothing: kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
+  """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
   accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
@@ -5601,7 +5601,7 @@ type Mutation {
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
-  """Books a workflow (kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
+  """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
   """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
   saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!

@@ -16,7 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TERM_ATTRIBUTES } from '../cashflow-engine';
 import { loadSecurityTermRecords } from '../cashflow-engine-store';
-import { links, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
+import { links, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { money } from './money';
 import { loadAccountingBooks, loadAccountingFacilities, type AccountingFacilitySummary } from './read';
@@ -29,6 +29,7 @@ import {
   type TransferInput, type WorkflowInput, type WorkflowKind, type WorkflowPlan,
 } from './workflows';
 import { allWorkflowTabs, type WorkflowsView } from './workflow-tabs';
+import { planNewLoan, type NewLoanInput } from './new-loan';
 
 const LATEST = '9999-12-30T00:00:00.000Z';
 const FLOW_LINK = 'POSITION_CASHFLOW';
@@ -39,7 +40,7 @@ const ISSUER_LINKS = [{ code: 'SECURITY_ISSUER', side: 'parent' as const }, { co
 const NUMERIC_TYPES = new Set(['NUMBER', 'DECIMAL', 'CURRENCY', 'INTEGER', 'PERCENTAGE', 'PERCENT', 'FLOAT']);
 const CANCELLED = 'CANCELLED';
 /** Flows that bring value in: written as received, the rest as paid. */
-const RECEIVED_TYPES = new Set(['PAYDOWN', 'EXCHANGE_SALE']);
+const RECEIVED_TYPES = new Set(['PAYDOWN', 'PREPAYMENT', 'EXCHANGE_SALE', 'INTEREST', 'PIK', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE']);
 
 export interface CreatedRecord { id: string; domain: string; code: string; name: string; valuesFrom: string | null; reused?: boolean }
 export interface ChangedValue { entityId: string; entityName?: string; attributeCode: string; before: string | null; after: string | null; validFrom: string }
@@ -243,9 +244,32 @@ async function outstandingOnFile(supabase: SupabaseClient, securityId: string, d
 // ---------------------------------------------------------------------------------------------------
 // Planning
 
+/** Issuers on file the caller sees, named exactly this (case aside): a new loan to a borrower on file joins it. */
+async function issuersNamed(supabase: SupabaseClient, name: string): Promise<Array<{ id: string; name: string }>> {
+  const wanted = name.trim().toLowerCase();
+  const rows = await loadEntitiesOfDomain(supabase, 'ISSUER');
+  return rows.filter((row) => (row.entity_name || '').trim().toLowerCase() === wanted).map((row) => ({ id: row.id, name: row.entity_name || name }));
+}
+
 /** Work out what a workflow will write, from what is on file on its day. Writes nothing. */
 export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<WorkflowPlan> {
   switch (workflow.kind) {
+    case 'NEW_LOAN': {
+      const input = workflow.input as NewLoanInput;
+      const borrower = String(input.borrower || '').trim();
+      const [books, terms, issuers] = await Promise.all([
+        loadAccountingBooks(supabase),
+        loadSecurityTermRecords(supabase, { securityIds: [], asOf: today }),
+        borrower ? issuersNamed(supabase, borrower) : Promise.resolve([]),
+      ]);
+      const book = books.find((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY');
+      const bases = [...new Set(books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.basis))];
+      return planNewLoan(input, {
+        book: book ? { bookId: book.bookId, bookName: book.bookName, bookCode: book.bookCode, bases, startsOn: books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.startsOn).sort()[0] || book.startsOn } : null,
+        issuer: issuers[0] || null,
+        market: { curves: terms.curves, flat: null },
+      }, today);
+    }
     case 'GLOBAL_PAYDOWN': {
       const input = workflow.input as PaydownInput;
       const [holdings, onFile, [security]] = await Promise.all([
@@ -462,13 +486,14 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
   const short = batchId.replace(/-/g, '').slice(0, 8).toUpperCase();
   const [names, templates, sourceId, types] = await Promise.all([
     relationshipNames(supabase, [FLOW_LINK, BOOK_LINK, SECURITY_LINK, CONTRACT_LINK, CARRY_LINK, ...ISSUER_LINKS.map((row) => row.code)]),
-    templateIds(supabase, ['POSITION_STANDARD', 'STANDARD_CASHFLOW', 'INTEREST_CONTRACT_STANDARD', 'SECURITY_STANDARD']),
+    templateIds(supabase, ['POSITION_STANDARD', 'STANDARD_CASHFLOW', 'INTEREST_CONTRACT_STANDARD', 'SECURITY_STANDARD', 'ISSUER_STANDARD']),
     manualSource(supabase),
     attributeTypes(supabase, [
       'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE',
       'TRADE_DATE', 'POSITION_CURRENCY',
       ...plan.contracts.flatMap((contract) => Object.keys(contract.attributes)),
       ...plan.securities.flatMap((security) => Object.keys(security.attributes)),
+      ...plan.positions.flatMap((position) => Object.keys(position.attributes || {})),
       ...plan.changes.map((change) => change.attributeCode),
     ]),
   ]);
@@ -524,7 +549,18 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
     const from = plan.effectiveDate;
     const id = await create({ code: security.code, name: security.name, domain: 'SECURITY', templateId: templates.get('SECURITY_STANDARD') || null, description: why }, earlier(from, options.today));
     ids.set(security.key, id);
-    for (const { code, side } of ISSUER_LINKS) {
+    // A new loan's borrower: one on file, or a new issuer.
+    if (security.issuer) {
+      const issuerRef = security.issuer;
+      let issuerId = 'id' in issuerRef ? issuerRef.id : ids.get(issuerRef.key) || null;
+      if (!issuerId && 'key' in issuerRef) {
+        const issuerName = (security.issuerName || security.name).trim();
+        issuerId = await create({ code: `ISS-${short}-${issuerName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`, name: issuerName, domain: 'ISSUER', templateId: templates.get('ISSUER_STANDARD') || null, description: why }, earlier(from, options.today));
+        ids.set(issuerRef.key, issuerId);
+      }
+      if (issuerId) await link(ISSUER_LINKS[0].code, id, issuerId, from);
+    }
+    for (const { code, side } of security.copyFrom ? ISSUER_LINKS : []) {
       const rows = await links(supabase, code, side === 'parent' ? 'parent_entity_id' : 'child_entity_id', [security.copyFrom], from, LATEST);
       for (const row of rows) {
         if (side === 'parent') await link(code, id, row.child_entity_id, from);
@@ -553,6 +589,7 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
     await link(BOOK_LINK, id, position.bookId, plan.effectiveDate);
     await link(SECURITY_LINK, id, securityId, plan.effectiveDate);
     write(id, 'TRADE_DATE', plan.effectiveDate, from);
+    for (const [code, value] of Object.entries(position.attributes || {})) write(id, code, value, from);
   }
   // The cash flows the ledger reads, and the carry links between them.
   let flowNumber = 0;

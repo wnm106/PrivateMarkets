@@ -40,6 +40,7 @@ import {
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
 import type { RestructureTranche, WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import { LOAN_FEE_TYPES } from '@tapestrai/graphql/src/lib/accounting/new-loan';
 import type { WorkflowBatch } from '@tapestrai/graphql/src/lib/accounting/workflow-store';
 import { indexLabel } from '@tapestrai/graphql/src/lib/cashflow-engine/indexes';
 import { Fig, LIST_OPTIONS, Pct, Section, Tabs, Text } from './PositionViews';
@@ -285,6 +286,7 @@ function WorkflowTab(props: PanelProps & { kind: WorkflowKind }) {
           {/* The form stays mounted through Check, so Back to set up keeps what was filled in. An opened draft
               fills it with its inputs. */}
           <div className={`acct-tab acct-tab-flat${shown === 'setup' ? '' : ' is-hidden'}`}>
+            {kind === 'NEW_LOAN' && <NewLoanForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
             {kind === 'GLOBAL_PAYDOWN' && <PaydownForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
             {kind === 'CONTRACT_ROLL' && <RollForm key={seedKey} view={view} onPreview={props.onPreview} onWindow={props.onWindow} pick={props.rollContract} initial={seed} />}
             {kind === 'CROSS_TRANSFER' && <TransferForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
@@ -370,6 +372,175 @@ function PaydownForm({ view, onPreview, initial }: { view: WorkflowsView; onPrev
         <PreviewButton busy={preview.busy} disabled={!securityId || !date || !num(amount)} message={preview.message} />
       </form>
     </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// New loan
+
+type LoanPeriodRow = { key: string; from: string; pays: 'CASH' | 'PIK'; rate: string };
+type LoanAmountRow = { key: string; type: string; date: string; amount: string };
+let loanSeq = 0;
+const loanKey = () => `l${(loanSeq += 1)}`;
+const LIEN_OPTIONS: Array<[string, string]> = [['FIRST_LIEN', 'First lien'], ['SECOND_LIEN', 'Second lien'], ['UNITRANCHE', 'Unitranche'], ['UNSECURED', 'Unsecured']];
+
+/** A loan funded by one fund: facility, pricing periods (cash or PIK), price, fees and what has happened since. */
+function NewLoanForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
+  const funds = view.books;
+  const [bookId, setBookId] = useState(str(initial?.bookId, funds.length === 1 ? funds[0].bookId : ''));
+  const [borrower, setBorrower] = useState(str(initial?.borrower));
+  const [name, setName] = useState(str(initial?.name));
+  const [date, setDate] = useState(str(initial?.date, view.date));
+  const [face, setFace] = useState(str(initial?.face));
+  const [price, setPrice] = useState(str(initial?.price, '100'));
+  const [maturityDate, setMaturity] = useState(str(initial?.maturityDate));
+  const [lien, setLien] = useState(str(initial?.lien));
+  const [baseRate, setBaseRate] = useState(initial ? str(initial.baseRate) : 'TERM_SOFR_3M');
+  const [floor, setFloor] = useState(str(initial?.floor));
+  const [dayCount, setDayCount] = useState(str(initial?.dayCount, 'ACT_360'));
+  const [frequency, setFrequency] = useState(str(initial?.frequency, 'QUARTERLY'));
+  const [periods, setPeriods] = useState<LoanPeriodRow[]>(() => {
+    const seeded = Array.isArray(initial?.pricing) ? (initial.pricing as Array<Record<string, unknown>>) : [];
+    return seeded.length
+      ? seeded.map((row) => ({ key: loanKey(), from: str(row.from), pays: row.pays === 'PIK' ? 'PIK' : 'CASH', rate: str(row.spreadBps ?? row.fixedRate) }))
+      : [{ key: loanKey(), from: '', pays: 'CASH', rate: '' }];
+  });
+  const [fees, setFees] = useState<LoanAmountRow[]>(() => (Array.isArray(initial?.fees) ? (initial.fees as Array<Record<string, unknown>>).map((row) => ({ key: loanKey(), type: str(row.type, 'ORIGINATION_FEE'), date: '', amount: str(row.amount) })) : []));
+  const [paydowns, setPaydowns] = useState<LoanAmountRow[]>(() => (Array.isArray(initial?.paydowns) ? (initial.paydowns as Array<Record<string, unknown>>).map((row) => ({ key: loanKey(), type: 'PREPAYMENT', date: str(row.date), amount: str(row.amount) })) : []));
+  const [past, setPast] = useState(initial ? initial.pastPayments !== false : true);
+  const preview = usePreview(onPreview);
+  const floating = Boolean(baseRate);
+  const rateLabel = floating ? 'Spread (bps)' : 'Fixed rate (%)';
+  const oid = num(face) && num(price) ? Math.round((num(face)! * (100 - num(price)!)) ) / 100 : null;
+  // The first period starts on the funding day: a blank From takes it.
+  const pricing: Array<{ from: string; pays: 'CASH' | 'PIK'; spreadBps?: number | null; fixedRate?: number | null }> = periods.map((row, index) => ({ from: row.from || (index === 0 ? date : ''), pays: row.pays, ...(floating ? { spreadBps: num(row.rate) } : { fixedRate: num(row.rate) }) }));
+  const ready = bookId && borrower.trim() && date && num(face) && maturityDate && pricing.every((row) => row.from && (floating ? row.spreadBps != null : row.fixedRate != null));
+  const setPeriod = (key: string, patch: Partial<LoanPeriodRow>) => setPeriods(periods.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const setRow = (rows: LoanAmountRow[], set: (rows: LoanAmountRow[]) => void, key: string, patch: Partial<LoanAmountRow>) => set(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const submit = () => preview.run('NEW_LOAN', {
+    bookId, borrower: borrower.trim(), name: name.trim() || null, date, face: num(face), price: num(price), maturityDate, lien: lien || null,
+    baseRate: baseRate || null, floor: num(floor), dayCount, frequency, pricing,
+    fees: fees.map((row) => ({ type: row.type, amount: num(row.amount) || 0 })),
+    paydowns: paydowns.map((row) => ({ date: row.date, amount: num(row.amount) || 0 })),
+    pastPayments: past,
+  });
+  const how = (title: string, value: string, formula: string) => () => ({ title, value: value || 'Not given', formula });
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <Section title="The loan">
+        <div className="acct-form">
+          <label className="sup-field acct-grow">
+            <span>Fund</span>
+            <select className="text-input" value={bookId} onChange={(event) => setBookId(event.target.value)}>
+              <option value="">Choose a fund</option>
+              {funds.map((book) => <option key={book.bookId} value={book.bookId}>{book.bookName} ({book.bases.join(', ')})</option>)}
+            </select>
+          </label>
+          <label className="sup-field acct-grow"><span>Borrower</span><Derived name="Borrower" how={how('Borrower', borrower, 'The issuer the loan is made to. One on file of this name is used; otherwise a new issuer is made.')}><input className="text-input" type="text" value={borrower} placeholder="Osprey Cold Chain Holdings" onChange={(event) => setBorrower(event.target.value)} /></Derived></label>
+          <label className="sup-field acct-grow"><span>Facility name</span><Derived name="Facility name" how={how('Facility name', name, "The security the loan is booked as. Blank names it after the borrower: '<borrower> term loan'.")}><input className="text-input" type="text" value={name} placeholder="Named after the borrower" onChange={(event) => setName(event.target.value)} /></Derived></label>
+          <label className="sup-field"><span>Funded on</span><Derived name="Funded on" how={how('Funded on', date, 'The trade date: the purchase and fees are dated it, and interest accrues from it. It can be in the past; the books restate from it.')}><input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Derived></label>
+          <label className="sup-field"><span>Face</span><Derived name="Face" how={how('Face', face, 'Principal funded, as the credit agreement states it.')}><input className="text-input acct-input-sm" type="number" step="0.01" min="0" value={face} onChange={(event) => setFace(event.target.value)} /></Derived></label>
+          <label className="sup-field"><span>Price (%)</span><Derived name="Price" how={how('Price', price, `Percent of face paid. Under 100 the difference is OID${oid ? `: ${formatMoney(oid)} here` : ''}.`)}><input className="text-input acct-input-sm" type="number" step="0.0001" min="0" value={price} onChange={(event) => setPrice(event.target.value)} /></Derived></label>
+          <label className="sup-field"><span>Matures</span><Derived name="Matures" how={how('Matures', maturityDate, 'The maturity date: the discount and fees accrete to it, and the last pricing period runs to it.')}><input className="text-input" type="date" value={maturityDate} onChange={(event) => setMaturity(event.target.value)} /></Derived></label>
+          <label className="sup-field">
+            <span>Lien</span>
+            <select className="text-input" value={lien} onChange={(event) => setLien(event.target.value)}>
+              <option value="">Not given</option>
+              {LIEN_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      </Section>
+      <Section title="Pricing periods">
+        <div className="acct-form">
+          <label className="sup-field">
+            <span>Base rate</span>
+            <select className="text-input" value={baseRate} onChange={(event) => setBaseRate(event.target.value)}>
+              <option value="">Fixed rate (no index)</option>
+              {(LIST_OPTIONS.CONTRACT_BASE_RATE || []).filter(([code]) => code !== 'FIXED').map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          {floating && <label className="sup-field"><span>Floor (%)</span><Derived name="Floor" how={how('Floor', floor, 'The lowest the base rate is taken at. Blank for none.')}><input className="text-input acct-input-sm" type="number" step="0.0001" value={floor} placeholder="None" onChange={(event) => setFloor(event.target.value)} /></Derived></label>}
+          <label className="sup-field">
+            <span>Day count</span>
+            <select className="text-input" value={dayCount} onChange={(event) => setDayCount(event.target.value)}>
+              {(LIST_OPTIONS.CONTRACT_DAY_COUNT || []).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <label className="sup-field">
+            <span>Pays</span>
+            <select className="text-input" value={frequency} onChange={(event) => setFrequency(event.target.value)}>
+              {(LIST_OPTIONS.CONTRACT_PAYMENT_FREQUENCY || []).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>From</th><th>Paid in</th><th>{rateLabel}</th><th>Runs to</th><th></th></tr></thead>
+            <tbody>
+              {periods.map((row, index) => {
+                const from = pricing[index].from;
+                const to = pricing[index + 1]?.from || maturityDate || 'maturity';
+                return (
+                  <tr key={row.key}>
+                    <td><input className="text-input acct-input-md" type="date" aria-label={`Period ${index + 1} from`} value={row.from || (index === 0 ? date : '')} onChange={(event) => setPeriod(row.key, { from: event.target.value })} /></td>
+                    <td>
+                      <select className="text-input acct-input-md" aria-label={`Period ${index + 1} paid in`} value={row.pays} onChange={(event) => setPeriod(row.key, { pays: event.target.value === 'PIK' ? 'PIK' : 'CASH' })}>
+                        <option value="CASH">Cash</option>
+                        <option value="PIK">PIK (added to principal)</option>
+                      </select>
+                    </td>
+                    <td><Derived name={`Period ${index + 1} ${rateLabel}`} how={how(`Period ${index + 1} ${rateLabel}`, row.rate, floating ? `Basis points over ${baseRate} for the period: 850 for 8.50%. A PIK period usually prices higher.` : 'The fixed rate for the period, in percent.')}><input className="text-input acct-input-sm" type="number" step="0.0001" aria-label={`Period ${index + 1} ${rateLabel}`} value={row.rate} onChange={(event) => setPeriod(row.key, { rate: event.target.value })} /></Derived></td>
+                    <td><Text name={`Period ${index + 1} runs to`} value={from ? to : null} formula="The day the next period starts (excluded), or maturity for the last: each period is one interest contract." /></td>
+                    <td>{periods.length > 1 && <button type="button" className="btn btn-sm" onClick={() => setPeriods(periods.filter((item) => item.key !== row.key))}>Remove</button>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="acct-actions">
+          <button type="button" className="btn btn-sm" onClick={() => setPeriods([...periods, { key: loanKey(), from: '', pays: periods[periods.length - 1]?.pays === 'PIK' ? 'CASH' : 'PIK', rate: '' }])}>Add a period</button>
+        </div>
+        <p className="resp-note">A PIK toggle is a period paid in kind: its interest is added to principal at the period's end. Flip back with a Cash period from the day the election ends.</p>
+      </Section>
+      <Section title="Fees and since funding">
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>What</th><th>Date</th><th>Amount</th><th></th></tr></thead>
+            <tbody>
+              {fees.length === 0 && paydowns.length === 0 && <tr><td colSpan={4} className="resp-note">No fees or paydowns. Add them below.</td></tr>}
+              {fees.map((row, index) => (
+                <tr key={row.key}>
+                  <td>
+                    <select className="text-input acct-input-md" aria-label={`Fee ${index + 1} type`} value={row.type} onChange={(event) => setRow(fees, setFees, row.key, { type: event.target.value })}>
+                      {LOAN_FEE_TYPES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                    </select>
+                  </td>
+                  <td><Text name={`Fee ${index + 1} date`} value={date || null} formula="An up-front fee is received on the funding day." /></td>
+                  <td><Derived name={`Fee ${index + 1} amount`} how={how(`Fee ${index + 1} amount`, row.amount, 'The fee received, in the loan currency. On GAAP it goes into the lot cost and accretes over the life; on Cash it is income when received.')}><input className="text-input acct-input-sm" type="number" step="0.01" min="0" aria-label={`Fee ${index + 1} amount`} value={row.amount} onChange={(event) => setRow(fees, setFees, row.key, { amount: event.target.value })} /></Derived></td>
+                  <td><button type="button" className="btn btn-sm" onClick={() => setFees(fees.filter((item) => item.key !== row.key))}>Remove</button></td>
+                </tr>
+              ))}
+              {paydowns.map((row, index) => (
+                <tr key={row.key}>
+                  <td>Paydown off schedule</td>
+                  <td><input className="text-input acct-input-md" type="date" aria-label={`Paydown ${index + 1} date`} value={row.date} onChange={(event) => setRow(paydowns, setPaydowns, row.key, { date: event.target.value })} /></td>
+                  <td><Derived name={`Paydown ${index + 1} amount`} how={how(`Paydown ${index + 1} amount`, row.amount, 'Principal repaid at par on the day. It relieves the lot pro rata; the run works out the gain from the amortization to that day.')}><input className="text-input acct-input-sm" type="number" step="0.01" min="0" aria-label={`Paydown ${index + 1} amount`} value={row.amount} onChange={(event) => setRow(paydowns, setPaydowns, row.key, { amount: event.target.value })} /></Derived></td>
+                  <td><button type="button" className="btn btn-sm" onClick={() => setPaydowns(paydowns.filter((item) => item.key !== row.key))}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="acct-actions">
+          <button type="button" className="btn btn-sm" onClick={() => setFees([...fees, { key: loanKey(), type: 'ORIGINATION_FEE', date: '', amount: '' }])}>Add a fee</button>
+          <button type="button" className="btn btn-sm" onClick={() => setPaydowns([...paydowns, { key: loanKey(), type: 'PREPAYMENT', date: '', amount: '' }])}>Add a paydown</button>
+        </div>
+        <label className="sup-field acct-check"><input type="checkbox" checked={past} onChange={(event) => setPast(event.target.checked)} /><span>Book past interest and PIK: each period paid by today, at what the books accrue</span></label>
+        <PreviewButton busy={preview.busy} disabled={!ready} message={preview.message} />
+      </Section>
+    </form>
   );
 }
 
@@ -743,6 +914,9 @@ const EFFECT_FORMULA: Record<string, string> = {
 function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: PlannedWorkflow; onEdit: () => void }) {
   const params = planned.plan.params as Record<string, unknown>;
   const facts: Array<[string, string]> = [['Takes effect', planned.plan.effectiveDate]];
+  if (kind === 'NEW_LOAN') {
+    facts.push(['Face', formatMoney(Number(params.face) || 0)], ['Price', `${Number(params.price) || 100}%`], ['Matures', String(params.maturityDate || '')], ['Pricing periods', String(((params.pricing as unknown[]) || []).length)]);
+  }
   if (kind === 'GLOBAL_PAYDOWN') {
     facts.push(['Paydown amount', formatMoney(Number(params.amount) || 0)]);
     facts.push(['Global outstanding', params.globalFrom === 'PLATFORM' ? 'Not on file: the platform\'s holdings' : formatMoney(Number(params.globalOutstanding) || 0)]);
@@ -771,7 +945,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
   return (
     <>
       <SetupRecap kind={kind} planned={planned} onEdit={onEdit} />
-      <Section title={kind === 'GLOBAL_PAYDOWN' ? 'Allocation by book' : kind === 'CONTRACT_ROLL' ? 'Contracts and holders' : 'Legs'} aside={bases.length > 1 && kind !== 'CONTRACT_ROLL' ? (
+      <Section title={kind === 'GLOBAL_PAYDOWN' ? 'Allocation by book' : kind === 'CONTRACT_ROLL' ? 'Contracts and holders' : kind === 'NEW_LOAN' ? 'What it books, in date order' : 'Legs'} aside={bases.length > 1 && kind !== 'CONTRACT_ROLL' ? (
         <select className="text-input acct-input-sm" aria-label="Basis shown" value={chosen} onChange={(event) => setBasis(event.target.value)}>
           {bases.map((code) => <option key={code} value={code}>{code}</option>)}
         </select>
@@ -820,8 +994,8 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
           </div>
         </Section>
       )}
-      {kind === 'CONTRACT_ROLL' && shown.contracts.length > 0 && (
-        <Section title="New contract versions">
+      {(kind === 'CONTRACT_ROLL' || kind === 'NEW_LOAN') && shown.contracts.length > 0 && (
+        <Section title={kind === 'NEW_LOAN' ? 'Interest contracts' : 'New contract versions'}>
           <div className="acct-tablewrap">
             <table className="acct-table">
               <thead><tr><th>Contract</th><th>Starts</th><th>Ends</th><th>Base rate</th><th className="num">Fixing (%)</th><th className="num">Spread (bps)</th><th className="num">Floor (%)</th><th>Day count</th></tr></thead>
@@ -924,6 +1098,16 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
     ['Effective', <Text key="e" name="Effective" value={summary.effectiveDate} formula="The day the cash flows are dated, or the first new contract starts." />],
   ];
   if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" value={summary.cashIn} formula="Every holder's paydown cash flow added up: the platform's part of the paydown." />]);
+  if (summary.loan) {
+    const loan = summary.loan;
+    rows.push(['Funded', <Fig key="lf" name="Funded" value={loan.paid} formula="Face times price: the cash paid for the loan on the funding day." />]);
+    if (loan.oid) rows.push(['OID', <Fig key="lo" name="OID" value={loan.oid} formula="Face less what was paid: the original issue discount, accreted to face over the life on GAAP." />]);
+    if (loan.fees) rows.push(['Fees received', <Fig key="lfe" name="Fees received" value={loan.fees} formula="Every up-front fee added up: into the lot cost on GAAP, income on Cash." />]);
+    if (loan.interestReceived) rows.push(['Interest received', <Fig key="li" name="Interest received" value={loan.interestReceived} formula="Cash interest of every period paid by today, at what the books accrue for it." />]);
+    if (loan.pikCapitalized) rows.push(['PIK capitalized', <Fig key="lp" name="PIK capitalized" value={loan.pikCapitalized} formula="PIK of every period paid in kind by today, added to principal at the period end." />]);
+    if (loan.paidDown) rows.push(['Paid down', <Fig key="ld" name="Paid down" value={loan.paidDown} formula="Every paydown given added up." />]);
+    rows.push(['Face today', <Fig key="ln" name="Face today" value={loan.faceNow} formula="Face funded plus PIK capitalized less paid down." />]);
+  }
   if (summary.contractsRolled != null) rows.push(['Contracts rolled', <Text key="r" name="Contracts rolled" value={summary.contractsRolled} formula="New contract versions the roll adds; each old contract is marked Rolled from the new start." />]);
   rows.push(['Books touched', <Text key="b" name="Books touched" value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and whoever books or approves it must manage all of them." />]);
   rows.push(['Cash flows', <Text key="f" name="Cash flows" value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);

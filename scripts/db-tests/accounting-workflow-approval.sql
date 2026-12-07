@@ -74,6 +74,10 @@ BEGIN
 
     -- The maker saves it again, and may not name themselves as approver.
     PERFORM pg_temp.act_as(v_maker);
+    -- A new loan is kept as a draft like any workflow (20261231110000).
+    v_json := public.accounting_workflow_save_draft(NULL, 'NEW_LOAN', 'New loan draft', DATE '2026-12-01', ARRAY[v_book], '{"kind": "NEW_LOAN", "input": {"pricing": []}}'::JSONB);
+    IF v_json ->> 'kind' <> 'NEW_LOAN' OR v_json ->> 'status' <> 'DRAFT' THEN RAISE EXCEPTION 'new loan draft: %', v_json; END IF;
+    PERFORM public.accounting_workflow_discard((v_json ->> 'id')::UUID);
     v_json := public.accounting_workflow_save_draft(v_id, 'GLOBAL_PAYDOWN', 'Paydown draft 2', DATE '2026-12-02', ARRAY[v_book], v_input);
     IF v_json ->> 'title' <> 'Paydown draft 2' OR v_json ->> 'effectiveDate' <> '2026-12-02' THEN RAISE EXCEPTION 'saved again: %', v_json; END IF;
     v_failed := FALSE;
