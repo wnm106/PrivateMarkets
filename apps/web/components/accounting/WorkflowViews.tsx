@@ -41,6 +41,10 @@ import {
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
 import type { RestructureTranche, WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
 import { LOAN_FEE_TYPES } from '@tapestrai/graphql/src/lib/accounting/new-loan';
+import { FLOWS } from '@tapestrai/graphql/src/lib/onboarding/flows';
+import { RecordFields, RelatedRecord } from '@/components/onboarding/RecordForm';
+import { loadOnboardingCatalog, type OnboardingCatalog } from '@/lib/onboarding';
+import { blankRecord, type FormRecord } from '@/lib/onboarding-form';
 import type { WorkflowBatch } from '@tapestrai/graphql/src/lib/accounting/workflow-store';
 import { indexLabel } from '@tapestrai/graphql/src/lib/cashflow-engine/indexes';
 import { Fig, LIST_OPTIONS, Pct, Section, Tabs, Text } from './PositionViews';
@@ -384,11 +388,28 @@ let loanSeq = 0;
 const loanKey = () => `l${(loanSeq += 1)}`;
 const LIEN_OPTIONS: Array<[string, string]> = [['FIRST_LIEN', 'First lien'], ['SECOND_LIEN', 'Second lien'], ['UNITRANCHE', 'Unitranche'], ['UNSECURED', 'Unsecured']];
 
+/** The borrower, as New security asks for its issuer. */
+const LOAN_ISSUER = { ...FLOWS.SECURITY.root.children!.find((child) => child.domain === 'ISSUER')!, label: 'Borrower', help: 'The issuer the loan is made to. Pick one on file, or set up a new one.' };
+/** Facility fields the loan sets from its own terms, left out of More fields. */
+const LOAN_OWN_FIELDS = ['CURRENCY', 'MATURITY_DATE', 'INTEREST_PAYMENT_FREQUENCY', 'DAY_COUNT_CONVENTION', 'IS_FIXED_RATE', 'ORIGINAL_PRINCIPAL_AMOUNT', 'SPREAD_BPS', 'COUPON_RATE', 'LIEN_PRIORITY'];
+
 /** A loan funded by one fund: facility, pricing periods (cash or PIK), price, fees and what has happened since. */
 function NewLoanForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
   const funds = view.books;
   const [bookId, setBookId] = useState(str(initial?.bookId, funds.length === 1 ? funds[0].bookId : ''));
-  const [borrower, setBorrower] = useState(str(initial?.borrower));
+  // The borrower and the facility's More fields are the New security pieces (docs/ONBOARDING.md): one on file or a new issuer.
+  const [catalog, setCatalog] = useState<OnboardingCatalog | null>(null);
+  useEffect(() => { void loadOnboardingCatalog('SECURITY').then((result) => setCatalog(result.catalog)); }, []);
+  const [issuer, setIssuer] = useState<FormRecord>(() => ({
+    ...blankRecord(LOAN_ISSUER),
+    mode: initial?.borrowerId ? 'PICK' : initial?.borrower ? 'NEW' : 'PICK',
+    existingId: str(initial?.borrowerId),
+    name: initial?.borrowerId ? '' : str(initial?.borrower),
+    code: str(initial?.borrowerCode),
+    attributes: (initial?.borrowerAttributes as Record<string, string>) || {},
+  }));
+  const [facility, setFacility] = useState<FormRecord>(() => ({ ...blankRecord(FLOWS.SECURITY.root), attributes: (initial?.securityAttributes as Record<string, string>) || {} }));
+  const borrower = issuer.mode === 'PICK' ? '' : issuer.name;
   const [name, setName] = useState(str(initial?.name));
   const [date, setDate] = useState(str(initial?.date, view.date));
   const [face, setFace] = useState(str(initial?.face));
@@ -414,11 +435,13 @@ function NewLoanForm({ view, onPreview, initial }: { view: WorkflowsView; onPrev
   const oid = num(face) && num(price) ? Math.round((num(face)! * (100 - num(price)!)) ) / 100 : null;
   // The first period starts on the funding day: a blank From takes it.
   const pricing: Array<{ from: string; pays: 'CASH' | 'PIK'; spreadBps?: number | null; fixedRate?: number | null }> = periods.map((row, index) => ({ from: row.from || (index === 0 ? date : ''), pays: row.pays, ...(floating ? { spreadBps: num(row.rate) } : { fixedRate: num(row.rate) }) }));
-  const ready = bookId && borrower.trim() && date && num(face) && maturityDate && pricing.every((row) => row.from && (floating ? row.spreadBps != null : row.fixedRate != null));
+  const ready = bookId && (issuer.mode === 'PICK' ? issuer.existingId : borrower.trim()) && date && num(face) && maturityDate && pricing.every((row) => row.from && (floating ? row.spreadBps != null : row.fixedRate != null));
   const setPeriod = (key: string, patch: Partial<LoanPeriodRow>) => setPeriods(periods.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const setRow = (rows: LoanAmountRow[], set: (rows: LoanAmountRow[]) => void, key: string, patch: Partial<LoanAmountRow>) => set(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const submit = () => preview.run('NEW_LOAN', {
-    bookId, borrower: borrower.trim(), name: name.trim() || null, date, face: num(face), price: num(price), maturityDate, lien: lien || null,
+    bookId, borrower: borrower.trim(), borrowerId: issuer.mode === 'PICK' ? issuer.existingId || null : null,
+    borrowerCode: issuer.mode === 'NEW' ? issuer.code.trim() || null : null, borrowerAttributes: issuer.mode === 'NEW' ? issuer.attributes : null,
+    securityAttributes: facility.attributes, name: name.trim() || null, date, face: num(face), price: num(price), maturityDate, lien: lien || null,
     baseRate: baseRate || null, floor: num(floor), dayCount, frequency, pricing,
     fees: fees.map((row) => ({ type: row.type, amount: num(row.amount) || 0 })),
     paydowns: paydowns.map((row) => ({ date: row.date, amount: num(row.amount) || 0 })),
@@ -436,7 +459,6 @@ function NewLoanForm({ view, onPreview, initial }: { view: WorkflowsView; onPrev
               {funds.map((book) => <option key={book.bookId} value={book.bookId}>{book.bookName} ({book.bases.join(', ')})</option>)}
             </select>
           </label>
-          <label className="sup-field acct-grow"><span>Borrower</span><Derived name="Borrower" how={how('Borrower', borrower, 'The issuer the loan is made to. One on file of this name is used; otherwise a new issuer is made.')}><input className="text-input" type="text" value={borrower} placeholder="Osprey Cold Chain Holdings" onChange={(event) => setBorrower(event.target.value)} /></Derived></label>
           <label className="sup-field acct-grow"><span>Facility name</span><Derived name="Facility name" how={how('Facility name', name, "The security the loan is booked as. Blank names it after the borrower: '<borrower> term loan'.")}><input className="text-input" type="text" value={name} placeholder="Named after the borrower" onChange={(event) => setName(event.target.value)} /></Derived></label>
           <label className="sup-field"><span>Funded on</span><Derived name="Funded on" how={how('Funded on', date, 'The trade date: the purchase and fees are dated it, and interest accrues from it. It can be in the past; the books restate from it.')}><input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Derived></label>
           <label className="sup-field"><span>Face</span><Derived name="Face" how={how('Face', face, 'Principal funded, as the credit agreement states it.')}><input className="text-input acct-input-sm" type="number" step="0.01" min="0" value={face} onChange={(event) => setFace(event.target.value)} /></Derived></label>
@@ -450,6 +472,8 @@ function NewLoanForm({ view, onPreview, initial }: { view: WorkflowsView; onPrev
             </select>
           </label>
         </div>
+        <RelatedRecord node={LOAN_ISSUER} catalog={catalog} record={issuer} onChange={setIssuer} valuesFrom={date || view.date} />
+        <RecordFields node={FLOWS.SECURITY.root} catalog={catalog} record={facility} onChange={setFacility} valuesFrom={date || view.date} hideName upFrontHidden exclude={LOAN_OWN_FIELDS} />
       </Section>
       <Section title="Pricing periods">
         <div className="acct-form">

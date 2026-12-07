@@ -393,6 +393,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The New records page (/onboarding): how a new deal is set up for a company on file, and what it must give.
+    name: 'onboarding new deal',
+    question: 'How do I set up a new deal for Osprey Cold Chain Holdings with a first lien tranche, and which fields are required?',
+    recordName: 'Osprey Cold Chain Holdings',
+    expectSurface: true,
+    surfaceName: 'New records',
+  },
+  {
     // Compliance, Results tab: the tests and limits of one entity for each rule of its type (here a credit facility), its tests first.
     name: 'compliance results',
     question: 'In Compliance, what obligor and industry concentration limits does the Funding I senior secured revolver apply, and is either rule breached?',

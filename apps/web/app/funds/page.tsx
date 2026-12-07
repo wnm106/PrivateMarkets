@@ -30,7 +30,8 @@ export default function FundsPage() {
         <div className="page-actions">
           <button className="btn">Export</button>
           <button className="btn">Bulk Edit</button>
-          <Link href="/funds/new" className="btn btn-primary">+ New Record</Link>
+          <Link href="/funds/new" className="btn">Blank form</Link>
+          <Link href="/onboarding?tab=fund" className="btn btn-primary">+ New fund</Link>
         </div>
       </div>
 
