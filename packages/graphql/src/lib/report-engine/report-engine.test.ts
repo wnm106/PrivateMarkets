@@ -660,10 +660,13 @@ describe('the company tear sheet', () => {
     expect(out.checks.map((c) => [c.key, c.ties])).toEqual([['hold_within_facility', true], ['ltm_quarters', true]]);
   });
 
-  it('writes gross profit, EBITDA, cushions and totals as live Excel formulas', async () => {
+  it('reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
     const fin = wb.sheets[1];
     const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
     expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
+    // Revenue is read from the record live through the add-in; gross profit is worked out over that cell.
+    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",DATE(2026,11,30))`);
+    expect(wb.tapped).toBeGreaterThan(100);
     const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
     expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
     expect(ebitda.v).toBeCloseTo(quarters[7].STATEMENT_REVENUE * 0.7 - 12_000_000, 2);
