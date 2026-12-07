@@ -57,8 +57,9 @@ Knowledge date for the Sources panel.
 
 - GraphQL: `pinGoldenSource`, `unpinGoldenSource`, `FieldLineage.pinnedSource`,
   `EvaluateGoldenSourceResult.pin`.
-- Sources panel, Data Source Sequence tab: Pin on a source row (asks for the
-  reason), a PINNED badge, and a note above the rows with who, when, why and
+- Sources panel, Data Source Sequence tab: a pin icon to the left of each
+  source that can be pinned (asks for the reason), filled on the pinned source
+  (choose it to unpin), and a note above the rows with who, when, why and
   Unpin.
 - The guide: "Always take one source for a value" in Getting around.
 

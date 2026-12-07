@@ -176,7 +176,7 @@ export const FUND_TAB_INFO = {
   exposure: {
     label: 'Exposure',
     purpose: 'How concentrated the investments are by strategy, sector and issuer, against their limits, and the active positions behind them.',
-    howToRead: 'sharePct is the share of investments at fair value. limitPct is the hard limit from the compliance rule for that strategy, sector, or issuer (ruleCode). status is OVER above the hard limit and NEAR above the warning.',
+    howToRead: 'sharePct is the share of investments at fair value. limitPct is the hard limit from the compliance rule for that strategy, sector, or issuer (ruleCode). status is OVER above the hard limit and NEAR above the warning. A fund with sleeves (child funds) counts their positions too, as the compliance engine does.',
   },
   accounts: {
     label: 'Capital accounts',

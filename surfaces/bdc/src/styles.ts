@@ -43,7 +43,7 @@ export const BDC_CSS = `
 .bdc .x-sechead h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
 .bdc .x-secnote { margin: 10px 14px 0; font-size: 13px; color: var(--ink-3); line-height: 1.45; }
 .bdc .x-section > .x-body { padding: 10px 14px 14px; }
-.bdc .x-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.bdc .x-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .bdc .x-cols > * { min-width: 0; }
 .bdc .x-cols.x-wide-left { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 
@@ -140,6 +140,17 @@ export const BDC_CSS = `
 .bdc .x-scale .x-band.above { background: #e1f2e8; }
 .bdc .x-scale .x-mark { position: absolute; top: 4px; width: 3px; height: 24px; background: var(--ink); border-radius: 2px; }
 .bdc .x-scalekeys { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--ink-2); }
+
+/* ---- concentration bars ---- */
+.bdc .x-seg { display: inline-flex; gap: 4px; }
+.bdc .x-seg button[aria-pressed=true] { background: var(--accent-2, #0b5d73); color: #fff; border-color: var(--accent-2, #0b5d73); }
+.bdc .x-bars { display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(0, 2fr) auto auto auto auto; gap: 6px 12px; align-items: center; font-size: 13px; }
+.bdc .x-barrow { display: contents; }
+.bdc .x-bars .x-label { overflow-wrap: anywhere; }
+.bdc .x-bars .x-track { position: relative; height: 14px; background: var(--bg-alt); border-radius: 3px; }
+.bdc .x-bars .x-track i { position: absolute; left: 0; top: 0; bottom: 0; background: #3f8fa6; border-radius: 3px; }
+.bdc .x-bars .x-track b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #b3261e; }
+.bdc .x-bars .x-amt { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 @media (max-width: 1100px) { .bdc .x-cols, .bdc .x-cols.x-wide-left { grid-template-columns: minmax(0, 1fr); } }
 `;

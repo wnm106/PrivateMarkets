@@ -17,6 +17,7 @@
 --
 -- What it writes, in each fund's own client:
 --   * the fund's BDC terms (BDC_*: ticker, adviser, fee terms, asset coverage minimum, leverage range)
+--     and its unfunded commitments to portfolio companies (FUND_UNFUNDED_BORROWER_COMMITMENTS)
 --   * nine BDC_QUARTER records per fund, 2024 Q3 to 2026 Q3 (BDCQ-<tag>-<yyyy>Q<n>), each with
 --     the figures of its 10-Q or 10-K. Each quarter is known from its filing date (system_from),
 --     so a Knowledge date before the filing does not see it. Each quarter's NAV rolls from the
@@ -1081,6 +1082,7 @@ BEGIN
         ('HALY-FUND-HSI', 'BDC_MIN_ASSET_COVERAGE_PCT', '150'),
         ('HALY-FUND-HSI', 'BDC_TARGET_DE_LOW', '0.90'),
         ('HALY-FUND-HSI', 'BDC_TARGET_DE_HIGH', '1.25'),
+        ('HALY-FUND-HSI', 'FUND_UNFUNDED_BORROWER_COMMITMENTS', '312000000'),
         ('PIPE-FUND-I', 'BDC_TICKER', 'MCDF'),
         ('PIPE-FUND-I', 'BDC_EXCHANGE', 'Nasdaq'),
         ('PIPE-FUND-I', 'BDC_ADVISER', 'Meridian Credit Advisors LLC'),
@@ -1095,7 +1097,8 @@ BEGIN
         ('PIPE-FUND-I', 'BDC_INCENTIVE_CG_PCT', '20'),
         ('PIPE-FUND-I', 'BDC_MIN_ASSET_COVERAGE_PCT', '150'),
         ('PIPE-FUND-I', 'BDC_TARGET_DE_LOW', '1.00'),
-        ('PIPE-FUND-I', 'BDC_TARGET_DE_HIGH', '1.25');
+        ('PIPE-FUND-I', 'BDC_TARGET_DE_HIGH', '1.25'),
+        ('PIPE-FUND-I', 'FUND_UNFUNDED_BORROWER_COMMITMENTS', '58000000');
 
     -- ------------------------------------------------------------------
     -- Instruments: notes, SBA debentures, securitizations, preferred (BDC_FINANCING), and the

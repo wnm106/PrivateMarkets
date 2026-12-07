@@ -266,3 +266,13 @@ describe('events from cash flows', () => {
     expect(result.reliefs[0]).toMatchObject({ cost: 485, gain: 15 });
   });
 });
+
+describe('figurePositions', () => {
+  it('lists each position the books hold lines or face for, once', async () => {
+    const { figurePositions } = await import('./run');
+    expect(figurePositions({
+      entries: [{ lines: [{ positionId: 'B' }, { positionId: null }, { positionId: 'A' }] }, { lines: [{ positionId: 'B' }] }],
+      faceMoves: [{ positionId: 'C' }],
+    } as never)).toEqual(['A', 'B', 'C']);
+  });
+});

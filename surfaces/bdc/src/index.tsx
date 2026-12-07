@@ -5,7 +5,7 @@ import { defineSurface } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { BDC_CSS } from './styles';
-import { loadBook, type Book } from './lib/data';
+import { loadBook, loadPortfolio, type Book, type Portfolio } from './lib/data';
 import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { onFund, recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
@@ -16,6 +16,9 @@ import { EarningsTab } from './components/EarningsTab';
 import { DividendsTab } from './components/DividendsTab';
 import { TaxTab } from './components/TaxTab';
 import { CapitalTab } from './components/CapitalTab';
+import { ReturnsTab } from './components/ReturnsTab';
+import { ExposureTab } from './components/ExposureTab';
+import { LiquidityTab } from './components/LiquidityTab';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -52,6 +55,25 @@ function BdcSurface() {
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, fundId]);
 
+  // The fund's positions, limits and cash forecast, read the way the fund page reads them. Loaded
+  // with the book, so the Returns, Exposure and Liquidity tabs publish whether or not they are open.
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [pfLoading, setPfLoading] = useState(false);
+  const [pfError, setPfError] = useState<string | null>(null);
+  const pfRun = useRef(0);
+  const loadPf = useCallback(async () => {
+    if (!fundId) return;
+    const ticket = ++pfRun.current;
+    setPfError(null);
+    setPfLoading(true);
+    const r = await loadPortfolio(host, fundId);
+    if (ticket !== pfRun.current) return;
+    setPfLoading(false);
+    if (r.error || !r.portfolio) { setPfError(r.error || 'Nothing came back.'); return; }
+    setPortfolio(r.portfolio);
+  }, [host, fundId]);
+  useEffect(() => { void loadPf(); }, [host.asOfDate, host.knowledgeDate, fundId]);
+
   const fund = book?.fund ?? null;
   const q = book?.latest ?? null;
   const ready = Boolean(fund?.isBdc && q);
@@ -68,7 +90,7 @@ function BdcSurface() {
       dividendYieldOnNavPct: q.yields.dividendOnNav, debtToEquity: book?.capital?.debtToEquity ?? null, assetCoveragePct: book?.capital?.assetCoverage ?? null,
     },
   } : null);
-  const tabs = useMemo(() => buildTabs({ book }), [book]);
+  const tabs = useMemo(() => buildTabs({ book, portfolio }), [book, portfolio]);
   host.usePublishTabs(tabs);
 
   const counts: Partial<Record<TabKey, string>> = {};
@@ -111,6 +133,9 @@ function BdcSurface() {
         {tab === 'quarter' && <QuarterTab book={book} onTab={(t) => setTabParam(t === TABS[0] ? null : t)} />}
         {tab === 'earnings' && <EarningsTab book={book} />}
         {tab === 'dividends' && <DividendsTab book={book} />}
+        {tab === 'returns' && <ReturnsTab book={book} portfolio={portfolio} loading={pfLoading} error={pfError} onRetry={() => void loadPf()} />}
+        {tab === 'exposure' && <ExposureTab book={book} portfolio={portfolio} loading={pfLoading} error={pfError} onRetry={() => void loadPf()} />}
+        {tab === 'liquidity' && <LiquidityTab book={book} portfolio={portfolio} />}
         {tab === 'tax' && <TaxTab book={book} />}
         {tab === 'capital' && <CapitalTab book={book} />}
       </>
