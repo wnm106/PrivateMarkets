@@ -33,7 +33,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   exposure: {
     label: 'Exposure',
     purpose: 'Where the portfolio is invested: concentration by sector, issuer and strategy against the compliance limits, the active positions, and the portfolio mix the BDC reports (first lien, floating rate, non-accruals).',
-    howToRead: 'sharePct is the share of investments at fair value; limitPct is the hard limit of the compliance rule for that name (ruleCode); status is OVER above the hard limit and NEAR above the warning. Positions and limits are the fund\'s own records, as on the fund page; firstLienPct, reportedFloatingRatePct and non-accruals are as the BDC filed them for the latest quarter.',
+    howToRead: 'sharePct is the share of investments at fair value; limitPct is the hard limit of the compliance rule for that name (ruleCode); status is OVER above the hard limit and NEAR above the warning. Positions are the fund\'s own and its sleeves\' (child funds), added up as the compliance engine does; limits are the fund\'s own; firstLienPct, reportedFloatingRatePct and non-accruals are as the BDC filed them for the latest quarter.',
   },
   liquidity: {
     label: 'Liquidity',

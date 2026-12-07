@@ -22,7 +22,7 @@ export function ExposureTab({ book, portfolio, loading, error, onRetry }: { book
   const active = pf ? pf.positions.filter((p) => p.active) : [];
   return (
     <>
-      <Section title="Portfolio at a glance" note={`Positions are the fund's own records, as on the fund page. First lien, floating rate and non-accruals are as the BDC reported them for ${q.label}.`}>
+      <Section title="Portfolio at a glance" note={`Positions are the fund's own and its sleeves' records, as on the fund page. First lien, floating rate and non-accruals are as the BDC reported them for ${q.label}.`}>
         <div className="x-body">
           <dl className="x-facts">
             {pf && <>
