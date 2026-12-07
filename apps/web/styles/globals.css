@@ -15582,6 +15582,8 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table tr.acct-link:hover td { background: var(--bg-alt); }
 .acct-linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
 .acct-sub { display: block; color: var(--ink-2); font-size: 12px; }
+/* The terms of the security a position holds, under its name in the tree. */
+.acct-held { flex-basis: 100%; margin-top: -6px; color: var(--ink-2); font-size: 12px; }
 .acct-neg { color: #8f1d1d; }
 .acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
