@@ -62,10 +62,10 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Always take one source for a value',
       steps: [
         'Right-click the value and open Data Source Sequence in its Sources.',
-        'Choose Pin on the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
+        'Choose the pin icon to the left of the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
         'The pinned source now wins for this field on this record whatever the source order says, and each new value it sends is used as it arrives. An open manual value still wins over it.',
         'The note above the sources says who pinned it, when and why. If the pinned source has no current value, the note says the order decides until it sends one.',
-        'Choose Unpin on the note to let the source order decide again. Earlier Known dates still show the winner known then.',
+        'The pinned source\'s icon is filled. Choose it, or Unpin on the note, to let the source order decide again. Earlier Known dates still show the winner known then.',
       ],
     },
     {

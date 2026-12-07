@@ -27,6 +27,10 @@ export interface SourcePin {
   inForce: boolean | null;
 }
 
+function missingFunction(error: { code?: string; message?: string }): boolean {
+  return error.code === 'PGRST202' || error.code === '42883' || /could not find the function|record_source_pins/i.test(error.message || '');
+}
+
 /** Display names for the people who pinned, from tenancy.profiles. */
 async function personNames(context: Context, ids: Array<string | null | undefined>): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
@@ -59,7 +63,12 @@ export async function loadRecordPins(context: Context, entityId: string, knownAt
   const { data, error } = await context.supabase
     .schema('golden_master')
     .rpc('record_source_pins', { p_entity_id: entityId, p_knowledge: knownAt });
-  if (error) throw error;
+  if (error) {
+    // Before 20261221100000_pinned_golden_source.sql is applied the function does not exist:
+    // the record shows no pins rather than failing its Sources panel.
+    if (missingFunction(error)) return new Map();
+    throw error;
+  }
   const rows = (data || []) as RecordPinRow[];
   const names = await personNames(context, rows.map((row) => row.pinned_by));
   const pins = new Map<string, SourcePin>();
