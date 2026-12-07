@@ -30,7 +30,7 @@ import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/Typeah
 import { entityTypeName, groupRecordsByType } from '@/lib/entity-groups';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishViewContext } from '@/lib/view-context';
-import { contextText, nameInContext, useRecordContexts } from '@/lib/record-context';
+import { contextSearchText, nameInContext, useRecordContexts } from '@/lib/record-context';
 
 type Choice = { kind: 'source'; source: string } | { kind: 'custom' };
 
@@ -101,7 +101,7 @@ export function ConflictResolution() {
         selectedLabel: `${nameInContext(entity.entityName, contexts.get(entity.id))} · ${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
         group: group.name,
         hint: `${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
-        search: `${entity.entityCode} ${contextText(contexts.get(entity.id))}`,
+        search: `${entity.entityCode} ${contextSearchText(contexts.get(entity.id))}`,
       }))),
     [entities, typeNames, contexts],
   );

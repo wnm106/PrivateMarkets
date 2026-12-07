@@ -23,13 +23,26 @@ export interface RecordContext {
   /** Outermost first. */
   path: RecordContextStep[];
   otherParents: number;
+  /** The fields of the type's identifier that have a value, such as a due date. */
+  key: RecordKeyPart[];
 }
+
+export interface RecordKeyPart {
+  attributeCode: string;
+  attributeName: string;
+  value: string;
+}
+
+/** Writes a key value as its attribute shows it. Without one, the stored value. */
+export type KeyText = (attributeCode: string, value: string) => string;
+const rawText: KeyText = (_code, value) => value;
 
 export const RECORD_CONTEXTS_QUERY = `
   query RecordContexts($entityIds: [ID!]!, $asOfDate: Date, $knowledgeDate: DateTime) {
     recordContexts(entityIds: $entityIds, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       entityId domainCode parentDomainCode otherParents
       path { id entityCode entityName domainCode }
+      key { attributeCode attributeName value }
     }
   }
 `;
@@ -39,21 +52,37 @@ export function contextText(context: RecordContext | null | undefined): string {
   return (context?.path ?? []).map((step) => step.entityName).join(' › ');
 }
 
+/** The record's key as one line: "2026-12-20 · Monthly". Empty when its type has none. */
+export function keyText(context: RecordContext | null | undefined, text: KeyText = rawText): string {
+  return (context?.key ?? []).map((part) => text(part.attributeCode, part.value)).join(' · ');
+}
+
+/** What search matches beside a name: the chain and the key. */
+export function contextSearchText(context: RecordContext | null | undefined): string {
+  return `${contextText(context)} ${keyText(context)}`.trim();
+}
+
 /**
  * What the record list shows and publishes beside a name: its chain, or that a child
  * type's record has no parent linked. Null for a top-level type, which needs nothing.
  */
-export function contextLine(context: RecordContext | null | undefined, typeNames?: Record<string, string>): string | null {
+export function contextLine(context: RecordContext | null | undefined, typeNames?: Record<string, string>, text: KeyText = rawText): string | null {
   if (!context) return null;
-  const text = contextText(context);
-  if (text) return context.otherParents > 0 ? `${text} (+${context.otherParents} more)` : text;
-  return context.parentDomainCode ? `No ${domainLabel(context.parentDomainCode, typeNames).toLowerCase()} linked` : null;
+  const chain = contextText(context);
+  const parent = chain
+    ? (context.otherParents > 0 ? `${chain} (+${context.otherParents} more)` : chain)
+    : context.parentDomainCode ? `No ${domainLabel(context.parentDomainCode, typeNames).toLowerCase()} linked` : '';
+  const key = keyText(context, text);
+  const line = [parent, key].filter(Boolean).join(' · ');
+  return line || null;
 }
 
 /** A name with its chain, for a label that has room for one line: "Project Linden › Maximum net leverage". */
-export function nameInContext(name: string, context: RecordContext | null | undefined): string {
-  const text = contextText(context);
-  return text ? `${text} › ${name}` : name;
+export function nameInContext(name: string, context: RecordContext | null | undefined, text: KeyText = rawText): string {
+  const chain = contextText(context);
+  const key = keyText(context, text);
+  const named = key ? `${name} (${key})` : name;
+  return chain ? `${chain} › ${named}` : named;
 }
 
 /**
@@ -64,7 +93,7 @@ export function sharedLabels<T>(rows: readonly T[], idOf: (row: T) => string, na
   const byLabel = new Map<string, Set<string>>();
   for (const row of rows) {
     const id = idOf(row);
-    const label = `${nameOf(row)}\u0000${contextText(contexts.get(id))}`;
+    const label = `${nameOf(row)}\u0000${contextText(contexts.get(id))}\u0000${keyText(contexts.get(id))}`;
     const ids = byLabel.get(label) ?? new Set<string>();
     ids.add(id);
     byLabel.set(label, ids);

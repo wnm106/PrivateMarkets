@@ -813,6 +813,15 @@ type RecordContext {
   path: [RecordContextStep!]!
   "Other records of the parent type this record is also linked to."
   otherParents: Int!
+  "The fields of the type's identifier that tell apart records sharing a name and parent (a due date), with their values."
+  key: [RecordKeyPart!]!
+}
+
+"One field of a record's identifier and its value."
+type RecordKeyPart {
+  attributeCode: String!
+  attributeName: String!
+  value: String!
 }
 
 "An active source value that disagrees with the golden source for the same attribute."

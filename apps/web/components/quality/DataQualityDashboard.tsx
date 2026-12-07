@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
-import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { StoredValueText } from '@/components/detail/StoredValueText';
 import { readAttributeText, useAttributeText, type AttributeText } from '@/components/detail/useAttributeText';
@@ -15,7 +15,7 @@ import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/vi
 import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-reviewer';
 import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
-import { contextLine, contextText, sharedLabels, useRecordContexts, type RecordContext } from '@/lib/record-context';
+import { contextLine, contextSearchText, sharedLabels, useRecordContexts, type RecordContext } from '@/lib/record-context';
 import { DqReviewerPanel } from './DqReviewerPanel';
 import { DqGatedPanel } from './DqGatedPanel';
 import { DQ_GATE_SUMMARY_QUERY, GATE_READING, gateFigures, gateLine, gateTabData, type GateSummary } from '@/lib/dq-gate';
@@ -239,7 +239,7 @@ const top = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
  * all of them, so the assistant sees every pillar and not only the open one.
  */
 /** How to read `within` on a listed record: its parent chain, which tells apart records whose names repeat. */
-const WITHIN_READING = 'A listed record may carry within: the records above it, outermost first (a covenant\'s deal, a period\'s issuer), followed from the parent type the catalog sets for its type. Records whose names repeat (the same covenant on many deals) are told apart by it. "No deal linked" (or another type) means a record of a child type has no parent linked.';
+const WITHIN_READING = 'A listed record may carry within: the records above it, outermost first (a covenant\'s deal, a period\'s issuer), followed from the parent type the catalog sets for its type. Records whose names repeat (the same covenant on many deals) are told apart by it. "No deal linked" (or another type) means a record of a child type has no parent linked. After " · " come the fields of the type\'s identifier (a reporting obligation\'s due date, a principal movement\'s date and type), which tell apart records with the same name under the same parent.';
 const SCORE_READING = 'The score averages availability, quality, freshness, and consensus. A dimension with no checks is left out. The firm score and each entity-type score add up the checks underneath; they are not the average of the record scores. Quality weights a critical check as 8, high as 4, medium as 2, and low as 1, and leaves out a failure a person has accepted. Freshness passes when a sourced value was received within 30 days of the end date; derived and calculated values are left out. Consensus passes when every other active source value agrees with the golden source. An attribute with no second active value is left out. A conflict is one active value that disagrees with the golden source. The availability and quality percentages in each panel count each check once.';
 
 function publishedScore(weights: ScoreWeights | null | undefined) {
@@ -343,30 +343,47 @@ function shownRecordIds(dashboard: Dashboard | null, stale: StaleReport | null):
   return [...out];
 }
 
-const RecordContextsCtx = createContext<{ contexts: ReadonlyMap<string, RecordContext>; typeNames: Record<string, string> }>({ contexts: new Map(), typeNames: {} });
+const RecordContextsCtx = createContext<{ contexts: ReadonlyMap<string, RecordContext>; typeNames: Record<string, string>; asOf?: string }>({ contexts: new Map(), typeNames: {} });
 
 /**
  * A record's parent chain under its name ("Project Linden" under "Maximum net leverage"),
- * so records whose names repeat can be told apart. A link opens each parent. With
- * `code`, the record code follows, for the rare rows whose name and chain both repeat.
+ * then its key where its type has one ("20 Dec 2026" for a reporting obligation), so
+ * records whose names repeat can be told apart. Each parent is a link; each key value
+ * opens its sources on right-click. With `code`, the record code follows, for the rare
+ * rows whose name, chain and key all repeat.
  */
-function RecordWithin({ id, code, inline = false }: { id: string; code?: string | null; /** In a grid cell of one line: beside the name, not under it. */ inline?: boolean }) {
-  const { contexts, typeNames } = useContext(RecordContextsCtx);
+function RecordWithin({ id, name, code, inline = false }: {
+  id: string;
+  /** The record's name, for the key's sources panel. */
+  name?: string;
+  code?: string | null;
+  /** In a grid cell of one line: beside the name, not under it. */
+  inline?: boolean;
+}) {
+  const { contexts, typeNames, asOf } = useContext(RecordContextsCtx);
   const context = contexts.get(id);
-  const line = contextLine(context, typeNames);
-  if (!line && !code) return null;
   const path = context?.path ?? [];
+  const key = context?.key ?? [];
+  const missing = context && path.length === 0 && context.parentDomainCode ? `No ${domainLabel(context.parentDomainCode, typeNames).toLowerCase()} linked` : null;
+  if (!path.length && !missing && !key.length && !code) return null;
   return (
     <span className={`dq-within${inline ? ' inline' : ''}`} onClick={(event) => event.stopPropagation()}>
-      {path.length > 0
-        ? path.map((step, index) => (
-            <Fragment key={step.id}>
-              {index > 0 && <span className="dq-within-sep" aria-hidden="true">›</span>}
-              <Link href={entityHref(step.domainCode, step.id)} title={`${domainLabel(step.domainCode, typeNames)}: ${step.entityName}`}>{step.entityName}</Link>
-            </Fragment>
-          ))
-        : line && <span className="dq-within-none">{line}</span>}
+      {path.map((step, index) => (
+        <Fragment key={step.id}>
+          {index > 0 && <span className="dq-within-sep" aria-hidden="true">›</span>}
+          <Link href={entityHref(step.domainCode, step.id)} title={`${domainLabel(step.domainCode, typeNames)}: ${step.entityName}`}>{step.entityName}</Link>
+        </Fragment>
+      ))}
+      {missing && <span className="dq-within-none">{missing}</span>}
       {context && context.otherParents > 0 && <span className="dq-within-none"> +{context.otherParents} more</span>}
+      {key.map((part, index) => (
+        <Fragment key={part.attributeCode}>
+          {(index > 0 || path.length > 0 || missing) && <span className="dq-within-sep" aria-hidden="true">·</span>}
+          <Bound bind={valueBind({ id, entityName: name || '', domainCode: context?.domainCode || '' }, part.attributeCode, part.attributeName, asOf)} value={part.value}>
+            <span className="dq-within-key" title={part.attributeName}><StoredValueText attributeCode={part.attributeCode} value={part.value} /></span>
+          </Bound>
+        </Fragment>
+      ))}
       {code && <span className="dq-within-code">{code}</span>}
     </span>
   );
@@ -391,7 +408,7 @@ function qualityTabs(
   const told = (attributeCode: string | null, value: string | null) => (attributeCode && value ? valueText(attributeCode, value) : value);
   // `within` is the record's parent chain ("Project Linden"), which tells apart records whose names repeat.
   const ref = (row: { id?: string; entityId?: string; entityCode: string; entityName: string; domainCode: string }) => {
-    const within = contextLine(contexts.get(row.id || row.entityId || ''), typeNames);
+    const within = contextLine(contexts.get(row.id || row.entityId || ''), typeNames, (code, value) => valueText(code, value));
     return { code: row.entityCode, name: row.entityName, domain: row.domainCode, ...(within ? { within } : {}) };
   };
   const base = qualityTabInfo(where);
@@ -945,7 +962,7 @@ export function DataQualityDashboard({
   const written = useAttributeText(shownValues);
   const contextIds = useMemo(() => shownRecordIds(dashboard, staleReport), [dashboard, staleReport]);
   const contexts = useRecordContexts(contextIds, toDate, knownAt);
-  const recordContexts = useMemo(() => ({ contexts, typeNames: domainNames }), [contexts, domainNames]);
+  const recordContexts = useMemo(() => ({ contexts, typeNames: domainNames, asOf: toDate }), [contexts, domainNames, toDate]);
   usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames, gate, contexts));
 
   // Gating is read on its own, beside the dashboard: it is a small log, not a scan of the records.
@@ -979,7 +996,7 @@ export function DataQualityDashboard({
       entity.entityName.toLowerCase().includes(query) ||
       entity.entityCode.toLowerCase().includes(query) ||
       entity.domainCode.toLowerCase().includes(query) ||
-      contextText(contexts.get(entity.id)).toLowerCase().includes(query)
+      contextSearchText(contexts.get(entity.id)).toLowerCase().includes(query)
     );
   }, [dashboard, entityQuery, handoffScope, section, contexts]);
 
@@ -1051,7 +1068,7 @@ export function DataQualityDashboard({
   const consensusRows = dashboard?.consensusConflicts ?? [];
   const consensusGroups = useMemo(() => {
     const query = measureQuery.trim().toLowerCase();
-    const rows = consensusRows.filter((row) => !query || row.attributeName.toLowerCase().includes(query) || row.entityName.toLowerCase().includes(query) || contextText(contexts.get(row.id)).toLowerCase().includes(query));
+    const rows = consensusRows.filter((row) => !query || row.attributeName.toLowerCase().includes(query) || row.entityName.toLowerCase().includes(query) || contextSearchText(contexts.get(row.id)).toLowerCase().includes(query));
     return groupByEntityType(rows, (row) => row.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupConflictsByAttribute(group.items),
@@ -1064,7 +1081,7 @@ export function DataQualityDashboard({
       entity.entityName.toLowerCase().includes(query) ||
       entity.entityCode.toLowerCase().includes(query) ||
       entity.domainCode.toLowerCase().includes(query) ||
-      contextText(contexts.get(entity.entityId)).toLowerCase().includes(query)
+      contextSearchText(contexts.get(entity.entityId)).toLowerCase().includes(query)
     );
   }, [consensusRows, entityQuery, contexts]);
   const consensusEntityGroups = useMemo(
@@ -1620,7 +1637,7 @@ export function DataQualityDashboard({
                           <div className="ex-grid ex-row" key={entity.id}>
                             <div>
                               <Link href={entityHref(entity.domainCode, entity.id)} className="ex-rule">{entity.entityName}</Link>
-                              <RecordWithin id={entity.id} />
+                              <RecordWithin id={entity.id} name={entity.entityName} />
                               <Disposition record={entity.entityName} rule={rule.ruleName} status={entity.status} notes={entity.notes} />
                             </div>
                             <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={entity.notes} />
@@ -1925,7 +1942,7 @@ export function DataQualityDashboard({
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name dq-name-stack">
                     {entity.entityName}
-                    <RecordWithin id={entity.entityId} />
+                    <RecordWithin id={entity.entityId} name={entity.entityName} />
                   </span>
                   <Derived name="Stale" className="dq-num" how={figures.staleList(`${entity.entityName}: stale`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                   <Derived name="Oldest" className="dq-num" how={figures.oldest(`${entity.entityName}: oldest`, entity.rows)}>{oldestAge(entity.rows)}d</Derived>
@@ -2057,7 +2074,7 @@ export function DataQualityDashboard({
                     <div className="dq-line" key={key}>
                       <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(open && openKey ? openKey : key)}>
                         <span>{open ? '▾' : '▸'}</span>
-                        <span className="dq-name dq-name-stack">{entity.entityName}<RecordWithin id={entity.entityId} code={repeated.has(entity.entityId) ? entity.entityCode : null} /></span>
+                        <span className="dq-name dq-name-stack">{entity.entityName}<RecordWithin id={entity.entityId} name={entity.entityName} code={repeated.has(entity.entityId) ? entity.entityCode : null} /></span>
                         <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${entity.entityName}: conflicts`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                       </button>
                       {open && (
@@ -2146,7 +2163,7 @@ export function DataQualityDashboard({
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name">
                     {entity.entityName}
-                    <RecordWithin id={entity.id} />
+                    <RecordWithin id={entity.id} name={entity.entityName} />
                     <RecordScoreLine entity={entity} figures={figures} />
                     <SuggestionMark items={suggestionIndex.byEntity.get(entity.id) ?? []} title={`${entity.entityName}: reviewer suggestions`} />
                   </span>
@@ -2466,7 +2483,7 @@ function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, kn
               <span>{open ? '▾' : '▸'}</span>
               <span className="dq-name">
                 {first === 'entity'
-                  ? <span className="dq-name-stack"><Link href={entityHref(row.domainCode, row.id)} onClick={(event) => event.stopPropagation()}>{row.entityName}</Link><RecordWithin id={row.id} code={repeated.has(row.id) ? row.entityCode : null} /></span>
+                  ? <span className="dq-name-stack"><Link href={entityHref(row.domainCode, row.id)} onClick={(event) => event.stopPropagation()}>{row.entityName}</Link><RecordWithin id={row.id} name={row.entityName} code={repeated.has(row.id) ? row.entityCode : null} /></span>
                   : row.attributeName}
                 <SuggestionMark items={fixesFor(suggestions.index, row.id, row.attributeCode)} title={`${row.entityName}, ${row.attributeName}: reviewer suggestions`} />
               </span>
@@ -2703,7 +2720,7 @@ function StaleTable({
         valueGetter: (params) => params.data?.entityName || '',
         cellRenderer: (params: any) => (
           <div>
-            <><Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link><RecordWithin id={params.data.entityId} inline /></>
+            <><Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link><RecordWithin id={params.data.entityId} name={params.data.entityName} inline /></>
           </div>
         ),
       });
@@ -2914,7 +2931,7 @@ function ShiftTables({
             cellRenderer: (params: any) => (
               <div>
                 <Link href={entityHref(params.data.domainCode, params.data.id)}>{params.data.entityName}</Link>
-                <RecordWithin id={params.data.id} inline />
+                <RecordWithin id={params.data.id} name={params.data.entityName} inline />
               </div>
             ),
           },
@@ -3023,7 +3040,7 @@ function HandoffMatch({
         {showStatus && <Derived name="Status" className={handoffStatusClass(match)} how={statusHow}>{handoffStatusLabel(match)}</Derived>}
         <span className="dq-name">
           <Link href={entityHref(match.domainCode, match.id)} onClick={(event) => event.stopPropagation()}>{match.entityName}</Link>
-          <RecordWithin id={match.id} />
+          <RecordWithin id={match.id} name={match.entityName} />
         </span>
         <span className="dq-name">
           {match.attributeName}
@@ -3853,7 +3870,7 @@ function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { 
       cellRenderer: (params: any) => (
         <div>
           <Link href={entityHref(params.data.domainCode, params.data.id)}>{params.data.entityName}</Link>
-          <RecordWithin id={params.data.id} inline />
+          <RecordWithin id={params.data.id} name={params.data.entityName} inline />
         </div>
       ),
     },

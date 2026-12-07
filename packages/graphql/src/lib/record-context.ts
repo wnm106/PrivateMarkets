@@ -8,12 +8,19 @@
  * (domain_types.parent_domain_code) and which relationship types join two types
  * (relationship_types), so the chain is worked out from data and never names a type.
  *
- * Links are read through the shared `links` and `loadEntities` helpers, so no new
- * direct read of the entity tables is added.
+ * Where records still repeat a name under the same parent (a deal's "Monthly
+ * financials", one per due date), the type's identifier says what tells them
+ * apart: entity_identifier_definitions.attribute_codes, the same composite key the
+ * feed matcher uses. Its fields are read as of the dates asked for and returned as
+ * the record's key ("2026-12-20").
+ *
+ * Links are read through the shared `links` and `loadEntities` helpers and values
+ * through golden_master.winning_attribute_values, so no new direct read of the
+ * entity tables is added.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { links, loadEntities, type EntityRow, type Rel } from './fund-surface';
+import { links, loadEntities, type EntityRow, type Rel, type ValueRow } from './fund-surface';
 import { knowledgeInstant } from './temporal-attributes';
 
 /** How many records up the chain is followed. Deeper chains stop at the third. */
@@ -37,6 +44,40 @@ export interface RecordContext {
   path: ContextStep[];
   /** Other records of the parent type this record is also linked to. */
   otherParents: number;
+  /** The fields of the type's identifier, in its order, that have a value. */
+  key: KeyPart[];
+}
+
+export interface KeyPart {
+  attributeCode: string;
+  attributeName: string;
+  value: string;
+}
+
+export interface IdentifierRow {
+  domain_code: string;
+  attribute_codes: string[] | null;
+  is_primary?: boolean | null;
+  is_required?: boolean | null;
+  is_active?: boolean | null;
+}
+
+export interface AttributeRow {
+  id: string;
+  attribute_code: string;
+  attribute_name: string | null;
+}
+
+/**
+ * The fields that tell a type's records apart: its primary identifier's, else a
+ * required one's, else the first with fields. Parent parts are left to the chain.
+ */
+export function keyFields(definitions: readonly IdentifierRow[], domainCode: string): string[] {
+  const own = definitions
+    .filter((row) => row.is_active !== false && String(row.domain_code).toUpperCase() === domainCode && (row.attribute_codes ?? []).length > 0);
+  const rank = (row: IdentifierRow) => (row.is_primary ? 0 : row.is_required ? 1 : 2);
+  const chosen = [...own].sort((a, b) => rank(a) - rank(b))[0];
+  return chosen ? [...(chosen.attribute_codes ?? [])] : [];
 }
 
 export interface RelationshipTypeRow {
@@ -102,6 +143,35 @@ export interface ContextReader {
   relationshipTypes(): Promise<RelationshipTypeRow[]>;
   entities(ids: string[]): Promise<EntityRow[]>;
   links(read: LinkRead, ids: string[]): Promise<Rel[]>;
+  identifiers(domainCodes: string[]): Promise<IdentifierRow[]>;
+  attributes(codes: string[]): Promise<AttributeRow[]>;
+  /** The winning value of each attribute on each record. */
+  values(entityIds: string[], attributeIds: string[]): Promise<ValueRow[]>;
+}
+
+/** Each record's key: the values of its type's identifier fields. */
+async function readKeys(reader: ContextReader, contexts: Map<string, RecordContext>): Promise<void> {
+  const domains = [...new Set([...contexts.values()].map((context) => context.domainCode))];
+  if (!domains.length) return;
+  const definitions = await reader.identifiers(domains);
+  const fieldsByDomain = new Map(domains.map((domain) => [domain, keyFields(definitions, domain)]));
+  const codes = [...new Set([...fieldsByDomain.values()].flat())];
+  if (!codes.length) return;
+  const attributes = await reader.attributes(codes);
+  const byCode = new Map<string, AttributeRow[]>();
+  for (const row of attributes) byCode.set(row.attribute_code, [...(byCode.get(row.attribute_code) ?? []), row]);
+  const ids = [...contexts.values()].filter((context) => (fieldsByDomain.get(context.domainCode) ?? []).length > 0).map((context) => context.entityId);
+  if (!ids.length) return;
+  const rows = await reader.values(ids, attributes.map((row) => row.id));
+  const value = new Map(rows.map((row) => [`${row.entity_id}|${row.attribute_id}`, row.golden_value]));
+  for (const id of ids) {
+    const context = contexts.get(id)!;
+    for (const code of fieldsByDomain.get(context.domainCode) ?? []) {
+      // A client may hold its own attribute under a shared code: the first with a value counts.
+      const found = (byCode.get(code) ?? []).map((attribute) => ({ attribute, text: value.get(`${id}|${attribute.id}`) })).find((item) => item.text != null && item.text !== '');
+      if (found) context.key.push({ attributeCode: code, attributeName: found.attribute.attribute_name || code, value: String(found.text) });
+    }
+  }
 }
 
 /** The parent chain of each record, worked out level by level. */
@@ -119,7 +189,7 @@ export async function workOutContexts(reader: ContextReader, entityIds: readonly
     const row = rows.get(id);
     if (!row) continue;
     const domain = String(row.domain_code || '').toUpperCase();
-    out.set(id, { entityId: id, domainCode: domain, parentDomainCode: parents.get(domain) ?? null, path: [], otherParents: 0 });
+    out.set(id, { entityId: id, domainCode: domain, parentDomainCode: parents.get(domain) ?? null, path: [], otherParents: 0, key: [] });
     if (parents.get(domain)) frontier.set(id, row);
   }
 
@@ -173,6 +243,7 @@ export async function workOutContexts(reader: ContextReader, entityIds: readonly
     }
     frontier = next;
   }
+  await readKeys(reader, out);
   return wanted.map((id) => out.get(id)).filter((context): context is RecordContext => Boolean(context));
 }
 
@@ -195,6 +266,37 @@ export function supabaseContextReader(supabase: SupabaseClient, asOf: string, kn
       return (data || []) as RelationshipTypeRow[];
     },
     entities: (ids) => loadEntities(supabase, ids),
+    async identifiers(domainCodes) {
+      const { data, error } = await supabase
+        .from('entity_identifier_definitions')
+        .select('domain_code, attribute_codes, is_primary, is_required, is_active')
+        .in('domain_code', domainCodes);
+      if (error) throw new Error(error.message);
+      return (data || []) as IdentifierRow[];
+    },
+    async attributes(codes) {
+      const { data, error } = await supabase.from('attribute_register').select('id, attribute_code, attribute_name').in('attribute_code', codes);
+      if (error) throw new Error(error.message);
+      return (data || []) as AttributeRow[];
+    },
+    async values(entityIds, attributeIds) {
+      const out: ValueRow[] = [];
+      if (!entityIds.length || !attributeIds.length) return out;
+      // PostgREST returns at most 1,000 rows: a batch holds as many records as fit with every field.
+      const size = Math.max(1, Math.floor(900 / attributeIds.length));
+      for (let index = 0; index < entityIds.length; index += size) {
+        const { data, error } = await supabase.schema('golden_master').rpc('winning_attribute_values', {
+          p_entity_ids: entityIds.slice(index, index + size),
+          p_attribute_ids: attributeIds,
+          p_as_of: asOf,
+          p_knowledge: known,
+          p_require_text: false,
+        });
+        if (error) throw new Error(error.message);
+        out.push(...((data || []) as ValueRow[]));
+      }
+      return out;
+    },
     links: (read, ids) => links(supabase, read.code, read.column, ids, asOf, known),
   };
 }

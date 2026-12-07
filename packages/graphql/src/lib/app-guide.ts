@@ -517,7 +517,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Resolve a source conflict',
         steps: [
           'Open Consensus, then open an attribute. Choose Entity under View to work record by record.',
-          'A record of a child type, such as a covenant or an open item, shows the records above it under its name (its deal, or an issuer and period), each a link. Search entities matches those names too.',
+          'A record of a child type, such as a covenant or an open item, shows the records above it under its name (its deal, or an issuer and period), each a link, then the fields that tell apart records with the same name under it, such as a due date. Search entities matches those too.',
           'Choose Resolve on a row to see the value each source holds.',
           'Under Keep, pick a source or Custom value, set Reason and Resolution note, then choose Keep this value.',
           'Keeping the golden value accepts the variance. Any other value is saved as a manual override.',

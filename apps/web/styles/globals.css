@@ -7108,6 +7108,7 @@ button.pillar.active {
 .dq-within-sep { margin: 0 5px; color: var(--ink-3); }
 .dq-within-none { font-style: italic; }
 .dq-within-code { margin-left: 8px; font-family: var(--font-ibm-plex-mono), monospace; }
+.dq-within-key { color: var(--ink-2); }
 
 .dq-sub {
   display: block;
