@@ -120,8 +120,11 @@ export interface AccountingBookView {
   lines: LedgerLine[];
   lots: Lot[];
   reliefs: LotRelief[];
-  /** Names of the positions the book's lines and lots name, by id. */
-  positions: Record<string, { code: string; name: string }>;
+  /**
+   * The positions the book's lines and lots name, by id: named by the security each holds (held.ts),
+   * with the holding record's own name and a line of the security's terms.
+   */
+  positions: Record<string, { code: string; name: string; holding?: string | null; detail?: string }>;
   /** Each position's opening, movements and closing for the period (accounting_rollforward). */
   rollforward?: RollforwardData | null;
   /** The period's transactions, accruals by month and reliefs (accounting_transactions). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bdcFlags, capitalStructure, deriveQuarter, deriveQuarters, expectedIncentiveFee, quarterLabel, regulatoryTests, taxYearOf, taxYears,
+  bdcFlags, capitalStructure, deriveQuarter, deriveQuarters, expectedIncentiveFee, liquidityOf, quarterLabel, regulatoryTests, returnPeriods, taxYearOf, taxYears,
   type BdcTerms, type InstrumentInput, type QuarterInput,
 } from './bdc-book';
 
@@ -144,5 +144,43 @@ describe('flags', () => {
     const flags = bdcFlags(qs, cap, taxYears(qs, terms), regulatoryTests(qs[1], cap));
     expect(flags[0].severity).toBe('HIGH');
     expect(flags.map((f) => f.key)).toEqual(expect.arrayContaining(['coverage', 'maturity', 'nonAccrual', 'fee-incentive fee']));
+  });
+});
+
+describe('returns', () => {
+  // NAV per share 20 -> 20.10, price 20.5 -> 21, dividends 0.50 each quarter.
+  const qs = deriveQuarters([
+    quarter('2025-06-30'), quarter('2025-09-30', { netAssets: 2010 * M, sharePrice: 21 }),
+    quarter('2025-12-31', { netAssets: 2010 * M, sharePrice: 21 }), quarter('2026-03-31', { netAssets: 2010 * M, sharePrice: 21 }),
+    quarter('2026-06-30', { netAssets: 2010 * M, sharePrice: 21 }), quarter('2026-09-30', { netAssets: 2010 * M, sharePrice: 21 }),
+  ], terms);
+  it('adds the dividend to the change in NAV per share and in price', () => {
+    expect(qs[0].totalReturn.nav).toBeNull();
+    expect(qs[1].totalReturn.nav).toBeCloseTo((20.1 - 20 + 0.5) / 20 * 100, 9);
+    expect(qs[1].totalReturn.market).toBeCloseTo((21 - 20.5 + 0.5) / 20.5 * 100, 9);
+  });
+  it('compounds the latest quarter, the last four and the whole window', () => {
+    const periods = returnPeriods(qs);
+    expect(periods.map((p) => p.key)).toEqual(['quarter', 'year', 'window']);
+    const q = 0.5 / 20.1;
+    expect(periods[1].nav).toBeCloseTo((Math.pow(1 + q, 4) - 1) * 100, 9);
+    expect(periods[1].navAnnualized).toBeNull();
+    expect(periods[2].quarters).toBe(5);
+    expect(periods[2].navAnnualized).toBeCloseTo((Math.pow((1 + 0.6 / 20) * Math.pow(1 + q, 4), 4 / 5) - 1) * 100, 9);
+  });
+});
+
+describe('liquidity', () => {
+  const latest = deriveQuarters([quarter('2026-09-30', { cash: 20 * M, sharesOutstanding: 100 * M })], terms)[0];
+  const cap = capitalStructure([
+    { id: 'r', name: 'Revolver', domain: 'CREDIT_FACILITY', type: 'ASSET_BASED', secured: true, inAssetCoverage: true, holder: null, commitment: 500 * M, outstanding: 340 * M, borrowingBase: 450 * M, rateType: 'FLOATING', couponPct: null, benchmark: 'SOFR', spreadBps: 225, issued: null, maturity: '2028-12-31', rating: null },
+    { id: 'n', name: '2027 notes', domain: 'BDC_FINANCING', type: 'UNSECURED_NOTE', secured: false, inAssetCoverage: true, holder: null, commitment: null, outstanding: 175 * M, borrowingBase: null, rateType: 'FIXED', couponPct: 5.95, benchmark: null, spreadBps: null, issued: null, maturity: '2027-03-15', rating: null },
+  ], latest, terms, '2026-09-30');
+  it('sets cash and undrawn facilities against commitments, maturities and the next dividend', () => {
+    const l = liquidityOf(cap, latest, 60 * M);
+    expect(l.sources).toBe(180 * M);
+    expect(l.uses).toBe(60 * M + 175 * M + 50 * M);
+    expect(l.coverage).toBeCloseTo(180 / 285, 9);
+    expect(l.facilities[0].utilizationPct).toBeCloseTo(68, 9);
   });
 });

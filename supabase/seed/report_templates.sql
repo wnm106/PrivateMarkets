@@ -4,12 +4,13 @@
 
 -- COMPANY_TEAR_SHEET: Company tear sheet
 INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
-SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
+SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are =TAP formulas the Tapestry add-in refreshes, and worked-out columns and totals are live Excel formulas over them.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
   "code": "COMPANY_TEAR_SHEET",
   "name": "Company tear sheet",
-  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Worked-out columns and totals are live Excel formulas.",
+  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are =TAP formulas the Tapestry add-in refreshes, and worked-out columns and totals are live Excel formulas over them.",
   "domainCode": "ISSUER",
   "canvas": "workbook",
+  "tap": true,
   "theme": {
     "family": "Carlito"
   },
@@ -626,13 +627,6 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
               "align": "right",
               "value": "STATEMENT_INTEREST",
               "format": "usd_m"
-            },
-            {
-              "header": "Net debt",
-              "width": 80,
-              "align": "right",
-              "value": "STATEMENT_DEBT - STATEMENT_CASH",
-              "format": "usd_m"
             }
           ],
           "empty": "No reported financials are on file for this company."
@@ -640,6 +634,47 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
         {
           "kind": "check",
           "key": "ltm_quarters"
+        },
+        {
+          "kind": "table",
+          "caption": "Debt and cash by quarter",
+          "from": "financials",
+          "sort": [
+            {
+              "by": "STATEMENT_END",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Quarter",
+              "width": 70,
+              "value": "STATEMENT_END",
+              "format": "quarter"
+            },
+            {
+              "header": "Term debt",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_DEBT",
+              "format": "usd_m"
+            },
+            {
+              "header": "Cash",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_CASH",
+              "format": "usd_m"
+            },
+            {
+              "header": "Net debt",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_DEBT - STATEMENT_CASH",
+              "format": "usd_m"
+            }
+          ],
+          "empty": "No balance sheet figures are on file for this company."
         },
         {
           "kind": "table",

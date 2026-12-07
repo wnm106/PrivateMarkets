@@ -50,6 +50,7 @@ export function onInstrument(i: Pick<Instrument, 'id' | 'name' | 'domain'>, fiel
 export const recordPath = {
   // A BDC's fund page opens on this surface; view=fund opens the fund page itself.
   fund: (id: string) => `/funds/${id}/overview?view=fund`,
-  instrument: (i: Pick<Instrument, 'id' | 'domain'>) => (i.domain === 'CREDIT_FACILITY' ? `/credit_facilitys/${i.id}` : `/bdc_financings/${i.id}`),
+  instrument: (i: Pick<Instrument, 'id' | 'domain'>) => (i.domain === 'CREDIT_FACILITY' ? `/credit-facilities/${i.id}` : `/bdc_financings/${i.id}`),
   quarter: (id: string) => `/bdc_quarters/${id}`,
+  position: (id: string) => `/positions/${id}`,
 };

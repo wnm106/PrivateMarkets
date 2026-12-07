@@ -669,6 +669,27 @@ export function capitalToDate(
   return { called, distributed };
 }
 
+/**
+ * Every fund below this one (FUND_PARENT, followed down), as the compliance engine consolidates a
+ * parent fund's positions by default. A parent's book is its own positions and its sleeves'.
+ */
+export async function descendantFunds(
+  supabase: SupabaseClient,
+  fundId: string,
+  asOf: string,
+  knowledge: string,
+): Promise<string[]> {
+  const seen = new Set<string>([fundId]);
+  let frontier = [fundId];
+  while (frontier.length) {
+    const rels = await links(supabase, 'FUND_PARENT', 'parent_entity_id', frontier, asOf, knowledge);
+    frontier = rels.map((row) => row.child_entity_id).filter((id) => !seen.has(id));
+    for (const id of frontier) seen.add(id);
+  }
+  seen.delete(fundId);
+  return [...seen];
+}
+
 export async function loadFundSurface(
   supabase: SupabaseClient,
   fundId: string,
@@ -695,7 +716,8 @@ export async function loadFundSurface(
     links(supabase, 'PLAN_FUND', 'child_entity_id', [fund.id], ...tie),
     links(supabase, 'FACILITY_FUND', 'child_entity_id', [fund.id], ...tie),
     links(supabase, 'FORECAST_FUND', 'child_entity_id', [fund.id], ...tie),
-    links(supabase, 'POSITION_FUND', 'child_entity_id', [fund.id], ...tie),
+    descendantFunds(supabase, fund.id, asOf, knowledge)
+      .then((sleeves) => links(supabase, 'POSITION_FUND', 'child_entity_id', [fund.id, ...sleeves], ...tie)),
   ]);
 
   const commitmentIds = commitmentRels.map((row) => row.parent_entity_id);

@@ -6,14 +6,14 @@ import '../../../../apps/web/lib/narrative-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
-import { loadEntities, loadEntitiesOfDomain } from '@tapestrai/graphql/src/lib/fund-surface';
+import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
 import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } from '../../../../surfaces/performance/src/lib/publish';
 import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
 import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
 import { manifest as performanceManifest } from '../../../../surfaces/performance/src/manifest';
 import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
-import type { Book as BdcBook } from '../../../../surfaces/bdc/src/lib/data';
+import type { Book as BdcBook, Portfolio as BdcPortfolio } from '../../../../surfaces/bdc/src/lib/data';
 import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
@@ -86,16 +86,20 @@ registerReadableSurface(cloManifest.code, {
 /**
  * The BDC surface, read on the server. It is the surface a business development company's fund
  * page opens on (the fund surface rules hand the fund to it). Every tab is built by the surface's
- * own builder from the one load its bdcBook query makes, so the assistant reads the same figures
- * the page draws, at the same As Of and Knowledge dates.
+ * own builder from the same two loads the page makes (bdcBook, and the fund's positions through
+ * fundSurface), so the assistant reads the same figures the page draws, at the same dates.
  */
 registerReadableSurface(bdcManifest.code, {
   name: bdcManifest.title,
   tabs: BDC_TAB_INFO,
   read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
-    const book = await loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
-    // The book is the JSON the surface's bdcBook query returns.
-    return buildBdcTabs({ book: book as unknown as BdcBook });
+    const [book, portfolio] = await Promise.all([
+      loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
+      // The fund's positions, limits and cash forecast, as the surface reads them through fundSurface.
+      loadFundSurface(supabase, fundId, asOfDate ?? null, knowledgeDate ?? null).catch(() => null),
+    ]);
+    // The book is the JSON the surface's bdcBook query returns; the portfolio is the fundSurface subset it asks for.
+    return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
   },
 });
 

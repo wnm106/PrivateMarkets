@@ -130,7 +130,8 @@ export interface AccountingPositionView {
   from: string;
   to: string;
   canManage: boolean;
-  position: { id: string; code: string; name: string };
+  /** Named by the security it holds (held.ts); holding is the position record's own name. */
+  position: { id: string; code: string; name: string; holding?: string | null; detail?: string };
   security: { id: string; name: string } | null;
   setup: Pick<Setup, 'accounts' | 'accountMap'> & Partial<Pick<Setup, 'policies' | 'bases'>>;
   rollforward: RollforwardData;

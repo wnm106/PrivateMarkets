@@ -16,6 +16,8 @@ export interface Suggestion {
   needsReview: boolean;
   summary: string;
   rationale: string | null;
+  /** The reviewer's short reason, worded the same for every change on the same grounds. Null for older runs. */
+  reason?: string | null;
   evidence: string[];
   entityId: string | null;
   entityName: string | null;
@@ -49,7 +51,7 @@ export interface OpenReview {
 
 export const OPEN_REVIEW_FIELDS = 'openReviews { id runId createdAt canReview blocker total approved rejected }';
 export const SUGGESTION_FIELDS =
-  'openItems { reviewId runId itemId tool kind confidence needsReview summary rationale evidence entityId entityName domainCode attributeCode value ruleCode ruleName ruleKind ruleExpression sampled wouldFail choice groupKey groupLabel groupSize }';
+  'openItems { reviewId runId itemId tool kind confidence needsReview summary rationale reason evidence entityId entityName domainCode attributeCode value ruleCode ruleName ruleKind ruleExpression sampled wouldFail choice groupKey groupLabel groupSize }';
 
 export function fieldKey(entityId: string, attributeCode: string | null | undefined): string {
   return `${entityId}:${String(attributeCode || '').toUpperCase()}`;
@@ -243,13 +245,15 @@ export function suggestionsSummary(items: readonly Suggestion[]) {
     rejected: items.filter((item) => item.choice === 'REJECT').length,
     fixesByType: suggestionTypes(items).slice(0, 20).map((type) => ({
       change: type.label || (type.value !== null ? `Set ${type.attributeCode} to ${type.value}` : `${type.attributeCode}: no value found`),
+      why: type.why,
+      whyFrom: type.whyFrom,
       confidence: type.confidence,
       needsReview: type.needsReview,
       records: type.items.length,
       open: undecided(type.items).length,
       approved: type.items.filter((item) => item.choice === 'APPROVE').length,
     })),
-    fixes: items.filter((item) => item.kind === 'FIX').slice(0, 40).map((item) => ({ record: item.entityName, attribute: item.attributeCode, value: item.value, confidence: item.confidence, needsReview: item.needsReview, choice: item.choice, why: item.rationale })),
+    fixes: items.filter((item) => item.kind === 'FIX').slice(0, 40).map((item) => ({ record: item.entityName, attribute: item.attributeCode, value: item.value, confidence: item.confidence, needsReview: item.needsReview, choice: item.choice, reason: item.reason ?? null, why: item.rationale })),
     ruleChanges: items.filter((item) => item.kind === 'RULE').slice(0, 20).map((item) => ({ rule: ruleDisplayName(item.ruleCode, item.ruleName), kind: item.ruleKind, wouldFail: item.wouldFail, of: item.sampled, choice: item.choice, why: item.rationale })),
   };
 }
@@ -264,27 +268,168 @@ export interface SuggestionType {
   value: string | null;
   confidence: string;
   needsReview: boolean;
+  /** Why, shown once for the whole kind: the reviewer's reason, or the wording most of its records share. */
+  why: string | null;
+  /**
+   * Where the grouping by reason came from: REASON when the reviewer gave a short
+   * reason, WORDING when its records' rationales were matched on their words
+   * (runs from before reasons), NONE when it gave no reason at all.
+   */
+  whyFrom: 'REASON' | 'WORDING' | 'NONE';
+  /** How many differently worded rationales the records carry. */
+  wordings: number;
   items: Suggestion[];
+}
+
+/** Words too common to tell one reason from another. */
+const STOP_WORDS = new Set(('a an and are as at be because by for from has have in into is it its of on or so that the their there this to was were which with every each line lines record records value values').split(' '));
+
+/** The words that carry a rationale's meaning: lower case, no numbers, no common words. */
+export function reasonWords(text: string): Set<string> {
+  return new Set(text.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 1 && !STOP_WORDS.has(word)));
+}
+
+/** A reason as a key: case, spacing and closing stops do not tell two reasons apart. */
+export function reasonKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').replace(/[.;:,\s]+$/, '').trim();
+}
+
+/** How many words two rationales share, over the words of the shorter one. */
+function overlap(a: Set<string>, b: Set<string>): number {
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  if (small.size === 0) return 0;
+  let shared = 0;
+  for (const word of small) if (large.has(word)) shared += 1;
+  return shared / small.size;
+}
+
+/** Rationales that share this much of the shorter one's words say the same thing in other words. */
+export const SAME_REASON = 0.8;
+/** Below this many meaning words, two rationales match only when they read the same. */
+const FEW_WORDS = 4;
+
+/** Past this many differently worded rationales, only those that read the same are put together. */
+const MAX_COMPARED = 400;
+
+/**
+ * Sorts one value's changes by why. A group decision's changes stay together. A
+ * change with the reviewer's short reason goes with the others that give the
+ * same reason. Changes from an older run, with only a rationale, go together
+ * when their rationales say the same in other words: at least SAME_REASON of
+ * the shorter one's meaning words appear in the longer (or, with fewer than
+ * FEW_WORDS, the two read the same), directly or through another rationale
+ * that matches both.
+ */
+export function byReason(items: readonly Suggestion[]): Array<{ key: string; from: SuggestionType['whyFrom']; items: Suggestion[] }> {
+  const out: Array<{ key: string; from: SuggestionType['whyFrom']; items: Suggestion[] }> = [];
+  const add = (key: string, from: SuggestionType['whyFrom'], item: Suggestion) => {
+    const found = out.find((cluster) => cluster.key === key);
+    if (found) found.items.push(item);
+    else out.push({ key, from, items: [item] });
+  };
+  // Distinct wordings of rationale-only changes, in the order first seen.
+  const wordings = new Map<string, Set<string>>();
+  const wordingOf = new Map<Suggestion, string>();
+  for (const item of items) {
+    if (item.groupKey) continue;
+    if (item.reason?.trim()) continue;
+    const text = item.rationale?.trim();
+    if (!text) continue;
+    const key = reasonKey(text);
+    wordingOf.set(item, key);
+    if (!wordings.has(key)) wordings.set(key, reasonWords(text));
+  }
+  // Join wordings that say the same thing; each joined set is named by its first wording.
+  const keys = [...wordings.keys()];
+  const parent = new Map(keys.map((key) => [key, key]));
+  const root = (key: string): string => {
+    let at = key;
+    while (parent.get(at) !== at) at = parent.get(at) as string;
+    return at;
+  };
+  if (keys.length <= MAX_COMPARED) {
+    for (let i = 0; i < keys.length; i += 1) {
+      const a = wordings.get(keys[i]) as Set<string>;
+      for (let j = 0; j < i; j += 1) {
+        const b = wordings.get(keys[j]) as Set<string>;
+        if (Math.min(a.size, b.size) < FEW_WORDS || overlap(a, b) < SAME_REASON) continue;
+        const [ri, rj] = [root(keys[i]), root(keys[j])];
+        if (ri === rj) continue;
+        // The earlier wording names the set, so the order on screen does not depend on which pair matched first.
+        if (keys.indexOf(ri) < keys.indexOf(rj)) parent.set(rj, ri);
+        else parent.set(ri, rj);
+      }
+    }
+  }
+  for (const item of items) {
+    if (item.groupKey) add(`G|${item.groupKey}`, 'REASON', item);
+    else if (item.reason?.trim()) add(`R|${reasonKey(item.reason)}`, 'REASON', item);
+    else if (wordingOf.has(item)) add(`W|${root(wordingOf.get(item) as string)}`, 'WORDING', item);
+    else add('N|', 'NONE', item);
+  }
+  return out;
+}
+
+/** The wording most of these changes give, the shorter on a tie. */
+function commonWording(items: readonly Suggestion[], from: SuggestionType['whyFrom']): { why: string | null; wordings: number } {
+  const counts = new Map<string, { text: string; count: number }>();
+  for (const item of items) {
+    const text = item.rationale?.trim();
+    if (!text) continue;
+    const key = reasonKey(text);
+    const entry = counts.get(key);
+    if (entry) entry.count += 1;
+    else counts.set(key, { text, count: 1 });
+  }
+  const top = [...counts.values()].sort((a, b) => b.count - a.count || a.text.length - b.text.length)[0];
+  const first = items[0];
+  const reason = first?.groupKey
+    ? items.find((item) => item.groupLabel?.trim())?.groupLabel?.trim() || first.reason?.trim() || null
+    : first?.reason?.trim() || null;
+  return { why: from === 'REASON' ? reason : top?.text ?? null, wordings: counts.size };
 }
 
 /**
  * Fixes sorted into the kinds of change they make, so a person can approve a
  * kind at once: the reviewer's group decision when it made one, otherwise the
- * same value set on the same attribute with the same confidence. Largest first.
+ * same value set on the same attribute, with the same confidence, for the same
+ * reason. The reason is what a person approves on, so
+ * two reasons for one value are two kinds. Largest first.
  */
 export function suggestionTypes(items: readonly Suggestion[]): SuggestionType[] {
-  const types = new Map<string, SuggestionType>();
+  const byValue = new Map<string, Suggestion[]>();
   for (const item of items) {
     if (item.kind !== 'FIX') continue;
-    const attribute = String(item.attributeCode || '').toUpperCase() || null;
+    const attribute = String(item.attributeCode || '').toUpperCase();
+    // A group decision is already one value for one reason, decided once.
     const key = item.groupKey
       ? `GROUP|${item.reviewId}|${item.groupKey}`
-      : `${item.tool}|${attribute ?? ''}|${item.value ?? ''}|${item.confidence}|${item.needsReview ? 'CHECK' : ''}`;
-    const type = types.get(key);
-    if (type) type.items.push(item);
-    else types.set(key, { key, label: item.groupKey ? item.groupLabel || item.summary : null, tool: item.tool, attributeCode: attribute, value: item.value, confidence: item.confidence, needsReview: item.needsReview, items: [item] });
+      : `${item.tool}|${attribute}|${item.value ?? ''}|${item.confidence}|${item.needsReview ? 'CHECK' : ''}`;
+    const list = byValue.get(key);
+    if (list) list.push(item);
+    else byValue.set(key, [item]);
   }
-  return [...types.values()].sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
+  const types: SuggestionType[] = [];
+  for (const [valueKey, list] of byValue) {
+    for (const cluster of byReason(list)) {
+      const first = cluster.items[0];
+      const { why, wordings } = commonWording(cluster.items, cluster.from);
+      types.push({
+        key: `${valueKey}|${cluster.key}`,
+        label: first.groupKey && cluster.items.every((item) => item.groupKey === first.groupKey) ? first.groupLabel || first.summary : null,
+        tool: first.tool,
+        attributeCode: String(first.attributeCode || '').toUpperCase() || null,
+        value: first.value,
+        confidence: first.confidence,
+        needsReview: first.needsReview,
+        why,
+        whyFrom: cluster.from,
+        wordings,
+        items: cluster.items,
+      });
+    }
+  }
+  return types.sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
 }
 
 /** The decisions behind grouped changes: one per group, with the changes it made, largest first. */

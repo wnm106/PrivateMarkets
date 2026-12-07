@@ -8,6 +8,7 @@ import { domainHref } from '@/lib/domain-routes';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishPageData } from '@/lib/view-context';
 import { viewTypes } from '@/lib/views-page';
+import { useClientDomainCodes } from '@/lib/client-entity-types';
 
 interface DomainType { domainCode: string; domainName: string; isActive: boolean }
 
@@ -25,7 +26,13 @@ export function ViewsByType() {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
 
-  const [types, setTypes] = useState<DomainType[] | null>(null);
+  const [allTypes, setTypes] = useState<DomainType[] | null>(null);
+  // Only the entity types the client uses (lib/client-entity-types.ts).
+  const codes = useClientDomainCodes();
+  const types = useMemo(
+    () => (allTypes && codes !== undefined ? allTypes.filter((t) => !codes || codes.has(t.domainCode)) : null),
+    [allTypes, codes],
+  );
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 

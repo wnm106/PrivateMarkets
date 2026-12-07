@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { usePublishTab, usePublishViewContext } from '@/lib/view-context';
-import { DOMAIN_TYPES_QUERY, DQ_RULES_QUERY, graphqlQuery } from '@/lib/graphql';
-import { domainLabel } from '@/lib/dq-model';
+import { DQ_RULES_QUERY, graphqlQuery } from '@/lib/graphql';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { domainLabel } from '@/lib/dq-model';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import {
   dqRuleCounts,
@@ -57,20 +57,6 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
   const rules = ownLoad ? loaded : given;
   const error = ownLoad ? loadError : givenError ?? null;
   const loading = rules === null;
-  /** The client's name for each entity type, so a renamed type reads its name here too. */
-  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    let cancelled = false;
-    void graphqlQuery<{ domainTypes: Array<{ domainCode: string; domainName: string }> }>(DOMAIN_TYPES_QUERY, {})
-      .then((result) => {
-        if (!cancelled && result.data?.domainTypes) {
-          setTypeNames(Object.fromEntries(result.data.domainTypes.map((type) => [type.domainCode, type.domainName])));
-        }
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => {
     if (!ownLoad) return undefined;
@@ -106,74 +92,64 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
 
   const openRule = (rule: DQRule) => router.push(`${basePath}/${encodeURIComponent(rule.ruleCode)}`);
 
-  // Rules are grouped under the entity type they check (as the compliance rules are grouped).
+  // Rules are grouped by the entity type they check; the group column is the rule's name.
   const columns = useMemo<ColDef<DQRule>[]>(() => [
     {
-      colId: 'entity',
-      headerName: 'Entity',
-      rowGroup: true,
+      colId: 'entityType',
+      headerName: 'Entity type',
       hide: true,
-      sort: 'asc',
-      valueGetter: (params) => (params.data ? (params.data.domainCode ? domainLabel(params.data.domainCode, typeNames) : 'All entities') : ''),
+      rowGroup: true,
+      valueGetter: (params) => (params.data ? entityTypeLabel(params.data) : null),
+    },
+    {
+      colId: 'description',
+      headerName: 'Description',
+      minWidth: 220,
+      flex: 1.6,
+      autoHeight: true,
+      wrapText: true,
+      valueGetter: (params) => params.data?.ruleDescription || '',
+      cellRenderer: (params: ICellRendererParams<DQRule>) => (
+        params.data ? <div style={{ lineHeight: 1.4, padding: '4px 0' }}>{params.data.ruleDescription || <span style={{ color: 'var(--ink-3)' }}>No description</span>}</div> : null
+      ),
     },
     {
       field: 'ruleCode',
       headerName: 'Code',
-      minWidth: 170,
+      minWidth: 150,
       flex: 1,
       cellClass: 'mono',
       wrapText: true,
       autoHeight: true,
-      cellRenderer: (params: ICellRendererParams<DQRule>) => <Code value={String(params.value || '')} />,
-    },
-    {
-      colId: 'rule',
-      headerName: 'Rule',
-      minWidth: 240,
-      flex: 1.6,
-      autoHeight: true,
-      wrapText: true,
-      valueGetter: (params) => params.data ? `${params.data.ruleName} ${params.data.ruleDescription || params.data.ruleExpression || ''}` : '',
-      cellRenderer: (params: ICellRendererParams<DQRule>) => {
-        const rule = params.data;
-        if (!rule) return params.value || '';
-        return (
-          <div>
-            <div style={{ fontWeight: 500, marginBottom: 2 }}>{rule.ruleName}</div>
-            <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{rule.ruleDescription || rule.ruleExpression}</div>
-          </div>
-        );
-      },
+      cellRenderer: (params: ICellRendererParams<DQRule>) => (params.data ? <Code value={String(params.value || '')} /> : null),
     },
     {
       field: 'ruleType',
       headerName: 'Type',
-      minWidth: 136,
+      minWidth: 150,
+      width: 150,
       cellRenderer: (params: ICellRendererParams<DQRule>) => params.value ? <span style={typeChip(String(params.value))}>{params.value}</span> : null,
     },
     {
-      colId: 'applies',
-      headerName: 'Applies to',
-      minWidth: 160,
-      flex: 1,
+      colId: 'attribute',
+      headerName: 'Attribute',
+      minWidth: 140,
+      flex: 0.9,
+      cellClass: 'mono',
       autoHeight: true,
       wrapText: true,
-      valueGetter: (params) => params.data ? `${params.data.domainCode || 'All domains'} ${params.data.attributeCode || 'Any attribute'}` : '',
+      valueGetter: (params) => (params.data ? params.data.attributeCode || 'Any attribute' : ''),
       cellRenderer: (params: ICellRendererParams<DQRule>) => {
         const rule = params.data;
-        if (!rule) return params.value || '';
-        return (
-          <div>
-            <div>{rule.domainCode ? domainLabel(rule.domainCode, typeNames) : 'All domains'}</div>
-            <div className="mono" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{rule.attributeCode ? <Code value={rule.attributeCode} /> : 'Any attribute'}</div>
-          </div>
-        );
+        if (!rule) return null;
+        return rule.attributeCode ? <Code value={rule.attributeCode} /> : <span style={{ color: 'var(--ink-3)' }}>Any attribute</span>;
       },
     },
     {
       field: 'severity',
       headerName: 'Severity',
-      minWidth: 112,
+      minWidth: 104,
+      width: 112,
       cellRenderer: (params: ICellRendererParams<DQRule>) => params.value ? (
         <span>
           <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: severityColor(String(params.value)), marginRight: 6 }} />
@@ -184,7 +160,7 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
     {
       colId: 'owner',
       headerName: 'Owner',
-      minWidth: 180,
+      minWidth: 160,
       flex: 1,
       autoHeight: true,
       wrapText: true,
@@ -213,7 +189,8 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
     {
       colId: 'status',
       headerName: 'Status',
-      minWidth: 104,
+      minWidth: 96,
+      width: 104,
       valueGetter: (params) => params.data ? (params.data.isActive ? 'Active' : 'Inactive') : '',
       cellRenderer: (params: ICellRendererParams<DQRule>) => {
         if (!params.value) return null;
@@ -221,7 +198,31 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
         return <span style={active ? activeChip : inactiveChip}>{params.value}</span>;
       },
     },
-  ], [typeNames]);
+  ], []);
+
+  const groupColumn = useMemo<ColDef<DQRule>>(() => ({
+    headerName: 'Name',
+    field: 'ruleName',
+    minWidth: 230,
+    flex: 1.4,
+    pinned: 'left',
+    wrapText: true,
+    autoHeight: true,
+    cellRenderer: 'agGroupCellRenderer',
+    cellRendererParams: {
+      suppressCount: true,
+      innerRenderer: (params: ICellRendererParams<DQRule>) => {
+        if (!params.node.group) return <span style={{ fontWeight: 500, lineHeight: 1.4, display: 'inline-block' }}>{params.data?.ruleName}</span>;
+        const inGroup = (params.node.allLeafChildren ?? []).map((child) => child.data).filter((rule): rule is DQRule => Boolean(rule));
+        return (
+          <span>
+            <strong>{params.value}</strong>{' '}
+            <Derived name={`Rules: ${params.value}`} how={countHow(`Rules: ${params.value}`, 'The rules shown that check this entity type, after the filters above.', inGroup)}>({inGroup.length})</Derived>
+          </span>
+        );
+      },
+    },
+  }), []);
 
   const summary = loading ? 'Loading…' : (
     <>
@@ -277,6 +278,9 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
 
       <div className={embedded ? 'dq-rules-grid' : 'data-table'}>
         <AppGrid
+          rowGroupPanelShow="never"
+          autoGroupColumnDef={groupColumn}
+          groupDefaultExpanded={-1}
           rows={filteredRules}
           columns={columns}
           getRowId={(rule) => rule.id}
@@ -284,10 +288,7 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
           height="100%"
           loading={loading}
           emptyMessage="No data quality rules match this selection."
-          onRowClicked={(rule) => { if (rule) openRule(rule); }}
-          groupDefaultExpanded={-1}
-          groupDisplayType="groupRows"
-          rowGroupPanelShow="never"
+          onRowClicked={openRule}
           getRowClass={(params) => (params.data && !inForce(params.data) ? 'is-inactive' : '')}
         />
       </div>
@@ -329,6 +330,11 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
       {body}
     </div>
   );
+}
+
+/** The group a rule sits under: the entity type it checks, or every type. */
+function entityTypeLabel(rule: DQRule) {
+  return rule.domainCode ? domainLabel(rule.domainCode) : 'Every type of record';
 }
 
 /** A code that wraps at its underscores, not mid-word. */

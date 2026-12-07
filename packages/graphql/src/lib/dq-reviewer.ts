@@ -237,6 +237,8 @@ export interface DqSuggestion {
   needsReview: boolean;
   summary: string;
   rationale: string | null;
+  /** Why, in the reviewer's short, reused words; the group decision's label for a group change. Null for runs before reasons. */
+  reason: string | null;
   evidence: string[];
   entityId: string | null;
   entityName: string | null;
@@ -322,6 +324,7 @@ export function openSuggestions(runRows: Row[], ruleNames?: ReadonlyMap<string, 
           needsReview: item.needsReview === true,
           summary: String(item.summary || ''),
           rationale: text(item.rationale) ?? text(args.rationale),
+          reason: text(item.reason) ?? text(item.group?.label),
           evidence: evidence.map(String).filter(Boolean).slice(0, 8),
           entityId: rule ? null : text(args.entityId) ?? text(item.target?.entityId),
           entityName: rule ? null : text(item.target?.label),

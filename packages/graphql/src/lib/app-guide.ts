@@ -62,10 +62,10 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Always take one source for a value',
       steps: [
         'Right-click the value and open Data Source Sequence in its Sources.',
-        'Choose Pin on the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
+        'Choose the pin icon to the left of the source to take, give the reason, and choose Pin and the source\'s name. It needs a current value from that source.',
         'The pinned source now wins for this field on this record whatever the source order says, and each new value it sends is used as it arrives. An open manual value still wins over it.',
         'The note above the sources says who pinned it, when and why. If the pinned source has no current value, the note says the order decides until it sends one.',
-        'Choose Unpin on the note to let the source order decide again. Earlier Known dates still show the winner known then.',
+        'The pinned source\'s icon is filled. Choose it, or Unpin on the note, to let the source order decide again. Earlier Known dates still show the winner known then.',
       ],
     },
     {
@@ -528,7 +528,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
           'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
-          'Open the row. On Availability the records are listed under each kind of suggestion, such as Set to US Dollar, with how many records it covers. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
+          'Open the row. On Availability the records are listed under each kind of suggestion: one value for one reason, such as Set to US Dollar with Why: SOFR-priced line, so USD. The heading shows the reason once and how many records it covers; the same value for another reason is a separate heading. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
           'Each suggestion also sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
           'Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
@@ -552,7 +552,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See or change the rules',
         steps: [
-          'Choose the Rules tab. It lists the shared rules and this client\'s own, with an Owner column, and counts how many are in force.',
+          'Choose the Rules tab. It lists the shared rules and this client\'s own, grouped by the entity type each checks, with Name first, then Description, Code, Type, Attribute, Severity, Owner and Status. The top of the page counts how many are in force.',
           'Narrow it with the search box and the Type, Severity, Owner and Status lists. Owner can show only Shared, off here, or This client\'s copies whose Shared rule changed.',
           'Select a rule to open it. Choose + New Rule to add one.',
         ],
@@ -782,7 +782,8 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
           "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
-          'Under Workbook and theme, tick Write figures read from records as =TAP formulas for a workbook the Tapestry add-in keeps up to date.',
+          'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestry add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
+          'A live workbook has a Live settings sheet. Change As of there and refresh in the add-in to read every figure at another date. Rows and text stay as the report ran; a new quarter or position needs a new run.',
         ],
       },
       {
@@ -956,7 +957,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'views',
     title: 'Views',
     paths: ['/views'],
-    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which at the top.',
+    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which beside the Views heading. Only the entity types your client uses are offered.',
     tasks: [
       {
         title: 'Make a view',
@@ -1016,7 +1017,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Show a team only its own book, such as direct lending deals',
         steps: [
           'Make a population for each entity type the team works in: under Population filters choose + New filter (or on a view use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
-          'Choose Scope filters at the top, then + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
+          'Choose Scope filters at the top. If you work in more than one client, choose the Client above the list. Then choose + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
           'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
         ],
       },
@@ -1505,7 +1506,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree and choose the Positions tab.',
           'Each row is a position: par, amortized cost, interest receivable and fair value at the As Of date, its P&L by cause and its share of the book\'s P&L. Ties says whether its roll-forward ties.',
           'Positions tie to the books compares the positions added up with the trial balance, account by account.',
-          'Choose a position, in the table or under the book in the tree, to open it.',
+          'Choose a position, in the table or under the book in the tree, to open it. Each position is named by the security it holds, and the tree shows the security\'s lien, coupon and maturity under its name.',
         ],
       },
       {

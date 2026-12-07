@@ -12,8 +12,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, knowledgeInstant, loadEntities, numeric, read, text, type ValueRow } from './fund-surface';
 import { defsFor, neighbours, values } from './performance-store';
 import {
-  bdcFlags, capitalStructure, deriveQuarters, regulatoryTests, taxYears,
-  type BdcTerms, type CapitalStructure, type Flag, type InstrumentInput, type Quarter, type QuarterInput, type RegulatoryTest, type TaxYear,
+  bdcFlags, capitalStructure, deriveQuarters, liquidityOf, regulatoryTests, returnPeriods, taxYears,
+  type BdcTerms, type CapitalStructure, type Flag, type InstrumentInput, type Liquidity, type Quarter, type QuarterInput, type RegulatoryTest, type ReturnPeriod, type TaxYear,
 } from './bdc-book';
 
 /** How many quarters the book shows. The one before them is read for their opening balances. */
@@ -31,6 +31,7 @@ export const BDC_ATTR = {
     dividendFrequency: 'BDC_DIVIDEND_FREQUENCY', baseFeePct: 'BDC_BASE_FEE_PCT', baseFeeBasis: 'BDC_BASE_FEE_BASIS',
     hurdleQtrPct: 'BDC_HURDLE_QTR_PCT', incentiveIncomePct: 'BDC_INCENTIVE_INCOME_PCT', incentiveCgPct: 'BDC_INCENTIVE_CG_PCT',
     minAssetCoveragePct: 'BDC_MIN_ASSET_COVERAGE_PCT', targetDeLow: 'BDC_TARGET_DE_LOW', targetDeHigh: 'BDC_TARGET_DE_HIGH',
+    unfundedCommitments: 'FUND_UNFUNDED_BORROWER_COMMITMENTS',
   },
   quarter: {
     periodEnd: 'BDCQ_PERIOD_END', filed: 'BDCQ_FILED_DATE', form: 'BDCQ_FORM',
@@ -77,6 +78,8 @@ export interface BdcBook {
   latest: Quarter | null;
   capital: CapitalStructure | null;
   taxYears: TaxYear[];
+  returns: ReturnPeriod[];
+  liquidity: Liquidity | null;
   tests: RegulatoryTest[];
   flags: Flag[];
   errors: string[];
@@ -93,7 +96,7 @@ export async function loadBdcBook(
   const asOf = asOfDate(args.asOfDate);
   const knowledge = knowledgeInstant(args.knowledgeDate);
   const tie = [asOf, knowledge] as const;
-  const empty: BdcBook = { asOfDate: asOf, knowledgeDate: knowledge, fund: null, quarters: [], latest: null, capital: null, taxYears: [], tests: [], flags: [], errors: [] };
+  const empty: BdcBook = { asOfDate: asOf, knowledgeDate: knowledge, fund: null, quarters: [], latest: null, capital: null, taxYears: [], returns: [], liquidity: null, tests: [], flags: [], errors: [] };
 
   const [row] = await loadEntities(supabase, [args.fundId]);
   if (!row || (row.domain_code && row.domain_code !== 'FUND')) return { ...empty, errors: ['No fund with that id that you can read.'] };
@@ -203,5 +206,6 @@ export async function loadBdcBook(
   const tests = regulatoryTests(latest, capital);
   const flags = bdcFlags(quarters, capital, years, tests);
   if (!quarters.length) errors.push('No quarter is on file for this BDC at the As Of date.');
-  return { asOfDate: asOf, knowledgeDate: knowledge, fund, quarters, latest, capital, taxYears: years, tests, flags, errors };
+  const liquidity = liquidityOf(capital, latest, numeric(f(A.unfundedCommitments)));
+  return { asOfDate: asOf, knowledgeDate: knowledge, fund, quarters, latest, capital, taxYears: years, returns: returnPeriods(quarters), liquidity, tests, flags, errors };
 }

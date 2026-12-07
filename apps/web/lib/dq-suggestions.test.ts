@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionTypes, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
+import { byReason, finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionTypes, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
 
 function suggestion(over: Partial<Suggestion>): Suggestion {
   return {
@@ -114,5 +114,40 @@ describe('reviewer suggestions on the data quality screen', () => {
     const grouped = suggestionTypes([{ ...fixA, groupKey: 'g', groupLabel: 'SOFR loans are USD' }, { ...low, groupKey: 'g' }]);
     assert.equal(grouped.length, 1);
     assert.equal(grouped[0].label, 'SOFR loans are USD');
+    assert.equal(grouped[0].why, 'SOFR loans are USD');
+    assert.equal(grouped[0].whyFrom, 'REASON');
+  });
+
+  it('splits one value by the reviewer\'s reason, and shows the reason once', () => {
+    const sofr = { reason: 'SOFR-priced line, so USD' };
+    const types = suggestionTypes([
+      suggestion({ itemId: 'a', entityId: 'p1', ...sofr, rationale: 'The loan pays S + 4.50%, a SOFR benchmark.' }),
+      suggestion({ itemId: 'b', entityId: 'p2', reason: 'SOFR-priced line, so USD.', rationale: 'SOFR-priced line.' }),
+      suggestion({ itemId: 'c', entityId: 'p3', reason: 'Issuer reports in US dollars', rationale: 'The issuer files in USD.' }),
+    ]);
+    assert.deepEqual(types.map((type) => type.items.map((item) => item.itemId)), [['a', 'b'], ['c']]);
+    assert.equal(types[0].why, 'SOFR-priced line, so USD');
+    assert.equal(types[0].whyFrom, 'REASON');
+    assert.equal(types[0].value, 'USD');
+  });
+
+  it('puts together rationales from older runs that say the same thing in other words', () => {
+    const wordy = [
+      'The loan pays S + 4.50%, a SOFR (US dollar) benchmark. In this fund every line with a currency follows its benchmark (C+ is CAD, E+ is EUR, SN+ is GBP), so a SOFR line is USD.',
+      'SOFR-priced line; in this fund every line with a currency follows its benchmark, so a SOFR line is USD. Currency does not change over time.',
+      'SOFR-priced line; in this fund every line with a currency follows its benchmark, so a SOFR line is USD.',
+      'SOFR-priced line; in this fund every line with a currency follows its benchmark, so a SOFR line is USD.',
+      'The issuer is incorporated in Delaware and reports its accounts in dollars.',
+    ];
+    const items = wordy.map((rationale, i) => suggestion({ itemId: `w${i}`, entityId: `p${i}`, rationale }));
+    const clusters = byReason(items);
+    assert.deepEqual(clusters.map((cluster) => cluster.items.map((item) => item.itemId)), [['w0', 'w1', 'w2', 'w3'], ['w4']]);
+    const types = suggestionTypes(items);
+    assert.equal(types[0].whyFrom, 'WORDING');
+    assert.equal(types[0].why, wordy[2]);
+    assert.equal(types[0].wordings, 3);
+    // Short rationales match only when they read the same.
+    const short = byReason([suggestion({ itemId: 's1', rationale: 'SOFR, so USD' }), suggestion({ itemId: 's2', rationale: 'sofr, so usd.' }), suggestion({ itemId: 's3', rationale: 'Issuer in USD' })]);
+    assert.deepEqual(short.map((cluster) => cluster.items.length), [2, 1]);
   });
 });

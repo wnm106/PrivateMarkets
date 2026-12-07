@@ -29,6 +29,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'BDC',
   },
   {
+    // The BDC surface's Returns and Liquidity tabs: total return for shareholders and sources against uses.
+    name: 'bdc returns liquidity',
+    question: 'What total return did Meridian Credit Fund I give shareholders over the last four quarters, and can it cover its unfunded commitments?',
+    recordName: 'Meridian Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
     name: 'deal',
     question: 'How is syndication going on Project Halyard? How much is still to place?',
     recordName: 'Project Halyard',

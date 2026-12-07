@@ -147,6 +147,8 @@ export interface Quarter extends QuarterInput {
     costOfDebt: number | null;
   };
   priceToNav: number | null;
+  /** Total return for the quarter, in percent: on NAV per share, and on the share price, each with the dividends declared. */
+  totalReturn: { nav: number | null; market: number | null };
   leverage: {
     debtToEquity: number | null;
     netDebtToEquity: number | null;
@@ -412,6 +414,10 @@ export function deriveQuarter(q: QuarterInput, prev: QuarterInput | null, terms:
       costOfDebt: ann(pct(q.interestExpense, avgDebt)),
     },
     priceToNav: div(q.sharePrice, nav),
+    totalReturn: {
+      nav: priorNav ? ((nav ?? 0) - priorNav + dividendTotal) / priorNav * 100 : null,
+      market: prev?.sharePrice && q.sharePrice != null ? (q.sharePrice - prev.sharePrice + dividendTotal) / prev.sharePrice * 100 : null,
+    },
     leverage: {
       debtToEquity: div(q.debt, q.netAssets),
       netDebtToEquity: q.debt == null ? null : div(q.debt - (q.cash ?? 0), q.netAssets),
@@ -685,4 +691,80 @@ export function bdcFlags(quarters: Quarter[], capital: CapitalStructure, years: 
   }
   const order = { HIGH: 0, MEDIUM: 1, INFO: 2 };
   return flags.sort((a, b) => order[a.severity] - order[b.severity]);
+}
+
+// ---------- returns and liquidity ----------
+
+export interface ReturnPeriod {
+  key: 'quarter' | 'year' | 'window';
+  label: string;
+  quarters: number;
+  /** Compounded total return over the period, in percent. */
+  nav: number | null;
+  market: number | null;
+  /** The same, a year at a time. Null for a period of a year or less. */
+  navAnnualized: number | null;
+  marketAnnualized: number | null;
+}
+
+/** Chains quarterly returns. Null when any quarter in the period has none. */
+function compound(list: Array<number | null>): number | null {
+  if (!list.length || list.some((r) => r == null)) return null;
+  return (list.reduce((acc: number, r) => acc * (1 + (r as number) / 100), 1) - 1) * 100;
+}
+
+/**
+ * NAV total return and market total return over the latest quarter, the last four, and every
+ * quarter on the page (the first has no quarter before it, so the window starts after it).
+ * NAV total return is what the street calls economic return.
+ */
+export function returnPeriods(quarters: Quarter[]): ReturnPeriod[] {
+  const withReturn = quarters.filter((q) => q.totalReturn.nav != null || q.totalReturn.market != null);
+  const make = (key: ReturnPeriod['key'], label: string, list: Quarter[]): ReturnPeriod => {
+    const nav = compound(list.map((q) => q.totalReturn.nav));
+    const market = compound(list.map((q) => q.totalReturn.market));
+    const years = list.length / 4;
+    const annual = (r: number | null) => (r == null || years <= 1 ? null : (Math.pow(1 + r / 100, 1 / years) - 1) * 100);
+    return { key, label, quarters: list.length, nav, market, navAnnualized: annual(nav), marketAnnualized: annual(market) };
+  };
+  const out: ReturnPeriod[] = [];
+  if (withReturn.length) out.push(make('quarter', withReturn[withReturn.length - 1].label, withReturn.slice(-1)));
+  if (withReturn.length >= 4) out.push(make('year', 'Last four quarters', withReturn.slice(-4)));
+  if (withReturn.length > 4) out.push(make('window', `${withReturn[0].label} to ${withReturn[withReturn.length - 1].label}`, withReturn));
+  return out;
+}
+
+export interface Liquidity {
+  cash: number | null;
+  undrawn: number;
+  sources: number | null;
+  unfundedCommitments: number | null;
+  dueWithinYear: number;
+  nextDividend: number | null;
+  uses: number;
+  /** Sources over uses. Null when there are no uses or no cash figure. */
+  coverage: number | null;
+  facilities: Array<{ id: string; name: string; commitment: number | null; drawn: number | null; borrowingBase: number | null; undrawn: number | null; utilizationPct: number | null; maturity: string | null }>;
+}
+
+/**
+ * What the BDC can draw on against what it must pay within a year: cash at the latest quarter end
+ * and undrawn facilities, against unfunded commitments to portfolio companies, borrowings that
+ * mature within a year, and one quarter's dividend at the latest rate.
+ */
+export function liquidityOf(capital: CapitalStructure | null, latest: Quarter | null, unfundedCommitments: number | null): Liquidity {
+  const cash = latest?.cash ?? null;
+  const undrawn = capital?.undrawn ?? 0;
+  const nextDividend = latest?.distributions ?? null;
+  const dueWithinYear = capital?.dueWithinYear ?? 0;
+  const uses = (unfundedCommitments ?? 0) + dueWithinYear + (nextDividend ?? 0);
+  const sources = cash == null ? null : cash + undrawn;
+  return {
+    cash, undrawn, sources, unfundedCommitments, dueWithinYear, nextDividend, uses,
+    coverage: sources == null || !uses ? null : sources / uses,
+    facilities: (capital?.instruments ?? []).filter((i) => i.domain === 'CREDIT_FACILITY').map((i) => ({
+      id: i.id, name: i.name, commitment: i.commitment, drawn: i.outstanding, borrowingBase: i.borrowingBase, undrawn: i.undrawn,
+      utilizationPct: i.commitment ? ((i.outstanding ?? 0) / i.commitment) * 100 : null, maturity: i.maturity,
+    })),
+  };
 }

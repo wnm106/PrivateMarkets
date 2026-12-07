@@ -11,6 +11,7 @@ import { defsFor } from '../performance-store';
 import { knowledgeInstant } from '../temporal-attributes';
 import { bondCouponsOf } from './bond-trades';
 import { withElections } from './elections';
+import { HELD_ATTRIBUTES, heldName, type HeldAttributes } from './held';
 import { facilityTabs, positionTabs, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type OnFileValue } from './position-tabs';
 import type { RollforwardData } from './rollforward';
 import type { Setup } from './run';
@@ -97,7 +98,14 @@ export async function loadAccountingBook(
   const flags = Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags : [];
   for (const flag of flags) if (flag.positionId) ids.add(flag.positionId);
   const positions: AccountingBookView['positions'] = {};
-  for (const row of await loadEntityStates(supabase, [...ids])) positions[row.id] = { code: row.entity_code, name: row.entity_name };
+  const asOf = to || new Date().toISOString().slice(0, 10);
+  const states = await loadEntityStates(supabase, [...ids]);
+  const held = await heldNames(supabase, states.filter((row) => row.domain_code === 'POSITION').map((row) => row.id), asOf, view.asKnown?.knowledgeAt || new Date().toISOString());
+  for (const row of states) {
+    const named = held.get(row.id);
+    const own = row.entity_name || row.entity_code;
+    positions[row.id] = named ? { code: row.entity_code, ...heldName({ positionName: own, securityName: named.name, attributes: named.attributes }) } : { code: row.entity_code, name: own };
+  }
   // The book's own elections, as known at the books' knowledge, in front of the client's policies.
   const setup = view.setup && {
     ...view.setup,
@@ -183,6 +191,36 @@ async function onFileFor(supabase: SupabaseClient, positionIds: string[], asOf: 
 }
 
 /** Each position's security, read both ways round. */
+/** Each position's security, its name and the values its label reads (held.ts). */
+async function heldNames(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<Map<string, { name: string; attributes: HeldAttributes }>> {
+  const out = new Map<string, { name: string; attributes: HeldAttributes }>();
+  if (!positionIds.length) return out;
+  const securityOf = await securitiesOf(supabase, positionIds, asOf, knowledge);
+  const securityIds = [...new Set(securityOf.values())];
+  if (!securityIds.length) return out;
+  const [rows, terms] = await Promise.all([loadEntityStates(supabase, securityIds), heldTerms(supabase, securityIds, asOf, knowledge)]);
+  const names = new Map(rows.map((row) => [row.id, row.entity_name || row.entity_code]));
+  for (const [positionId, securityId] of securityOf) out.set(positionId, { name: names.get(securityId) || '', attributes: terms.get(securityId) || {} });
+  return out;
+}
+
+/** The security values a held name reads, by security. */
+async function heldTerms(supabase: SupabaseClient, securityIds: string[], asOf: string, knowledge: string): Promise<Map<string, HeldAttributes>> {
+  const out = new Map<string, HeldAttributes>();
+  if (!securityIds.length) return out;
+  const defs = await defsFor(supabase, [...HELD_ATTRIBUTES]);
+  const values = await valuesFor(supabase, securityIds, defs, asOf, knowledge);
+  for (const securityId of securityIds) {
+    const attributes: HeldAttributes = {};
+    for (const code of HELD_ATTRIBUTES) {
+      const value = text(read(values, securityId, defs.get(code)));
+      if (value) attributes[code] = value;
+    }
+    out.set(securityId, attributes);
+  }
+  return out;
+}
+
 async function securitiesOf(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<Map<string, string>> {
   const [down, up] = await Promise.all([
     links(supabase, 'POSITION_SECURITY', 'parent_entity_id', positionIds, asOf, knowledge),
@@ -248,6 +286,7 @@ export async function loadAccountingPosition(
   const rollforward = roll.data as RollforwardData;
   const securityId = security.get(input.positionId) || null;
   const securityRow = securityId ? (await loadEntityStates(supabase, [securityId]))[0] : null;
+  const securityTerms = securityId ? (await heldTerms(supabase, [securityId], input.to, knowledge)).get(securityId) : undefined;
   const position = states.find((row) => row.id === input.positionId);
   const book = rollforward.books.find((row) => row.bookId === input.bookId);
   return {
@@ -257,7 +296,7 @@ export async function loadAccountingPosition(
     from: input.from,
     to: input.to,
     canManage: Boolean(book?.canManage),
-    position: { id: input.positionId, code: position?.entity_code || '', name: position?.entity_name || position?.entity_code || input.positionId },
+    position: { id: input.positionId, code: position?.entity_code || '', ...heldName({ positionName: position?.entity_name || position?.entity_code || input.positionId, securityName: securityRow?.entity_name, attributes: securityTerms }) },
     security: securityRow ? { id: securityRow.id, name: securityRow.entity_name || securityRow.entity_code } : null,
     setup: {
       ...(rollforward.setup || { accounts: [], accountMap: [] }),

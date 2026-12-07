@@ -223,6 +223,8 @@ export interface RunSummary {
   entries?: number;
   adjustments?: number;
   flags?: number;
+  /** Position figures written back after the books (accounting_write_position_figures). */
+  figures?: number;
 }
 
 async function rpc<T>(supabase: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
@@ -372,6 +374,33 @@ function runPayload(run: ComputedRun, notTaken: unknown[]) {
   };
 }
 
+/** Positions a call writes the figures of: each writes up to a year of daily values for each figure. */
+export const FIGURE_BATCH = 4;
+
+/** The positions the run's books hold lines or face for: the ones whose figures it writes. */
+export function figurePositions(run: Pick<ComputedRun, 'entries' | 'faceMoves'>): string[] {
+  const ids = new Set<string>();
+  for (const entry of run.entries) for (const line of entry.lines) if (line.positionId) ids.add(line.positionId);
+  for (const move of run.faceMoves) if (move.positionId) ids.add(move.positionId);
+  return [...ids].sort();
+}
+
+/**
+ * Each position's figures, written back after the books (accounting_write_position_figures), a few
+ * positions a call so no one call holds a whole book's: when a run moves a year of a figure, each
+ * position is a few hundred values. A failed call leaves the books written; the next run writes the
+ * figures again from the first day that differs.
+ */
+async function writeFigures(supabase: SupabaseClient, bookId: string, basis: string, positionIds: string[]): Promise<number> {
+  let written = 0;
+  for (let index = 0; index < positionIds.length; index += FIGURE_BATCH) {
+    written += await rpc<number>(supabase, 'accounting_write_position_figures', {
+      p_book_id: bookId, p_basis_code: basis, p_position_ids: positionIds.slice(index, index + FIGURE_BATCH),
+    }) || 0;
+  }
+  return written;
+}
+
 /**
  * Run one book on one basis. Uses the service-role client: the functions it calls are the worker's.
  *
@@ -408,9 +437,11 @@ export async function runBook(
     p_locked_through: inputs.lockedThrough,
     p_job_run_id: options.jobRunId ?? null,
     p_run: runPayload(run, [...facts.notTaken, ...skipped]),
+    p_write_figures: false,
   });
   await followCarries(supabase, bookId, basis, facts, inputs.setup.eventTypes, today);
-  return { bookId, basis, runId, recorded, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length };
+  const figures = await writeFigures(supabase, bookId, basis, figurePositions(run));
+  return { bookId, basis, runId, recorded, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length, figures };
 }
 
 /** The books as known at an instant: see runBook. */

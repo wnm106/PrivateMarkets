@@ -10,6 +10,7 @@ import { valueBind } from '@/lib/dq-derivations';
 import {
   EMPTY_INDEX,
   RULE_KIND_WORD,
+  SAME_REASON,
   confidenceWord,
   groupDecisions,
   markLabel,
@@ -85,11 +86,18 @@ export function SuggestionMark({ items, title }: { items: readonly Suggestion[];
 }
 
 /** The suggestions for one record and attribute, beside the record, with Approve and Reject. */
-export function SuggestionLines({ items }: { items: readonly Suggestion[] }) {
+export function SuggestionLines({ items, why, underHeading = false }: {
+  items: readonly Suggestion[];
+  /** The reason the heading above already gives, so a line under it does not repeat it. */
+  why?: string | null;
+  /** Under a heading that already names the value, confidence and reason: the line keeps only what is the record's own and its choice. */
+  underHeading?: boolean;
+}) {
   if (items.length === 0) return null;
+  const inline = underHeading && onlyChoices(items, why);
   return (
-    <div className="dqs-lines">
-      {items.map((item) => <SuggestionLine key={itemKey(item)} item={item} />)}
+    <div className={`dqs-lines ${inline ? 'is-inline' : ''}`}>
+      {items.map((item) => <SuggestionLine key={itemKey(item)} item={item} groupWhy={why ?? null} underHeading={underHeading} />)}
     </div>
   );
 }
@@ -98,12 +106,24 @@ function reasonHow(item: Suggestion): () => Derivation {
   return () => ({
     title: item.summary || 'Reviewer suggestion',
     value: confidenceWord(item.confidence),
-    formula: item.rationale || 'The reviewer gave no reason.',
+    formula: [item.reason ? `Reason: ${item.reason}.` : '', item.rationale || (item.reason ? '' : 'The reviewer gave no reason.')].filter(Boolean).join(' '),
     rows: item.evidence.map((line, index) => ({ label: `Evidence ${index + 1}`, value: line })),
   });
 }
 
-function SuggestionLine({ item }: { item: Suggestion }) {
+/** Under a heading, whether these lines say nothing of their own, so only their choice sits beside the record. */
+export function onlyChoices(items: readonly Suggestion[], why: string | null | undefined): boolean {
+  return items.length > 0 && !items.some((item) => ownWords(item, why ?? null));
+}
+
+/** Whether a line's own rationale adds to the reason its heading gives: only when the reviewer gave a short reason and said more. */
+function ownWords(item: Suggestion, groupWhy: string | null): string | null {
+  if (!item.rationale) return null;
+  if (!groupWhy) return item.rationale;
+  return item.reason && item.rationale.trim() !== item.reason.trim() ? item.rationale : null;
+}
+
+function SuggestionLine({ item, groupWhy, underHeading }: { item: Suggestion; groupWhy: string | null; underHeading: boolean }) {
   const { reviews, choose, saving, asOf } = useSuggestions();
   const review = reviews.get(item.reviewId);
   const blocker = review && !review.canReview ? review.blocker || 'You cannot decide this review.' : null;
@@ -112,7 +132,14 @@ function SuggestionLine({ item }: { item: Suggestion }) {
     ? valueBind({ id: item.entityId, entityName: item.entityName || '', domainCode: item.domainCode || '' }, item.attributeCode, item.attributeCode, asOf)
     : null;
   return (
-    <div className={`dqs-line ${item.choice ? `is-${item.choice.toLowerCase()}` : ''}`}>
+    <div className={`dqs-line ${item.choice ? `is-${item.choice.toLowerCase()}` : ''} ${underHeading ? 'is-under-heading' : ''}`}>
+      {underHeading ? (
+        ownWords(item, groupWhy) && (
+          <div className="dqs-text">
+            <Derived name="Why" how={reasonHow(item)}><span className="dqs-why">{ownWords(item, groupWhy)}</span></Derived>
+          </div>
+        )
+      ) : (
       <div className="dqs-text">
         <span className="dqs-tag">✦ Reviewer suggests</span>{' '}
         {item.value !== null && bind
@@ -122,8 +149,9 @@ function SuggestionLine({ item }: { item: Suggestion }) {
         <Derived name="Why" how={reasonHow(item)}>
           {confidenceWord(item.confidence)}{item.needsReview ? ' · flagged for a closer look' : ''}
         </Derived>
-        {item.rationale && <span className="dqs-why">{item.rationale}</span>}
+        {ownWords(item, groupWhy) && <span className="dqs-why">{ownWords(item, groupWhy)}</span>}
       </div>
+      )}
       <div className="dqs-actions">
         {item.choice ? (
           <>
@@ -254,6 +282,22 @@ export function GroupDecisions({ items }: { items: readonly Suggestion[] }) {
   );
 }
 
+/** The reason a kind of change gives, and each record's own words behind it, for right-click. */
+function whyHow(type: SuggestionType): () => Derivation {
+  const formula = type.whyFrom === 'REASON'
+    ? 'The reviewer gave this reason, word for word, for every change under this heading. Each record\'s own words follow.'
+    : type.whyFrom === 'WORDING'
+      ? `This run gave no short reason, so these were put together because their rationales say the same thing: at least ${Math.round(SAME_REASON * 100)}% of the meaning words of the shorter one appear in the other. The reason shown is the wording most of them give. Each record's own words follow.`
+      : 'The reviewer gave no reason for these changes.';
+  return () => ({
+    title: type.why || 'No reason given',
+    value: `${type.items.length} records`,
+    formula,
+    rows: type.items.slice(0, 20).map((item) => ({ label: item.entityName || item.summary, sub: item.rationale || undefined, value: confidenceWord(item.confidence), how: reasonHow(item) })),
+    more: Math.max(0, type.items.length - 20),
+  });
+}
+
 /** Whether the person may decide this change; the review's rule says why not. */
 function decidable(reviews: Map<string, OpenReview>, item: Suggestion): boolean {
   return reviews.get(item.reviewId)?.canReview !== false;
@@ -303,13 +347,20 @@ export function SuggestionTypeHead({ type, selected, onSelect }: {
           how={() => ({
             title: type.label || (type.value !== null ? `Set to ${type.value}` : 'No value found'),
             value: `${type.items.length} records`,
-            formula: `Changes the reviewer proposed that set the same value on this attribute with the same confidence (${confidenceWord(type.confidence)}). ${open} still to choose, ${approved} approved.`,
-            rows: type.items.slice(0, 20).map((item) => ({ label: item.entityName || item.summary, sub: item.rationale || item.summary, value: item.choice === 'APPROVE' ? 'Approved' : item.choice === 'REJECT' ? 'Rejected' : 'To choose' })),
+            formula: `Changes the reviewer proposed that set the same value on this attribute, with the same confidence (${confidenceWord(type.confidence)}), for the same reason. ${open} still to choose, ${approved} approved.`,
+            rows: type.items.slice(0, 20).map((item) => ({ label: item.entityName || item.summary, sub: item.summary, value: item.choice === 'APPROVE' ? 'Approved' : item.choice === 'REJECT' ? 'Rejected' : 'To choose' })),
             more: Math.max(0, type.items.length - 20),
           })}
         >
           {type.items.length.toLocaleString()} record{type.items.length === 1 ? '' : 's'} · {confidenceWord(type.confidence)}{type.needsReview ? ' · flagged for a closer look' : ''} · {open === 0 ? `all chosen (${approved} approved)` : `${open.toLocaleString()} to choose`}
         </Derived>
+        <span className="dqs-type-why">
+          <span className="dqs-type-why-tag">Why</span>{' '}
+          <Derived name="Reviewer's reason" how={whyHow(type)}>
+            {type.why || 'The reviewer gave no reason for these.'}
+          </Derived>
+          {type.whyFrom === 'WORDING' && type.wordings > 1 && <span className="dqs-type-why-note"> (the reviewer worded this {type.wordings} ways; right-click for each)</span>}
+        </span>
       </div>
       <div className="dqs-actions">
         <button type="button" className="btn btn-sm btn-primary dq-cta" title={blocker} disabled={busy || toChoose.length === 0} onClick={() => decide(toChoose, 'APPROVE')}>

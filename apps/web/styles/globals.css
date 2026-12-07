@@ -2513,10 +2513,43 @@
     color: var(--badge-info-fg);
   }
 
-  .sa-status-badge.pinned {
-    margin-left: 4px;
-    background: var(--badge-info-bg);
+  /* The pin to the left of a source: outlined to offer a pin, filled on the pinned source. */
+  .sa-drill-source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sa-pin-toggle,
+  .sa-pin-toggle-space {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+  }
+  .sa-pin-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: var(--ink-4);
+    cursor: pointer;
+  }
+  .sa-pin-toggle:hover,
+  .sa-pin-toggle:focus-visible,
+  .sa-pin-toggle.asking {
     color: var(--badge-info-fg);
+    border-color: var(--line-strong);
+  }
+  .sa-pin-toggle.active {
+    --pin-fill: currentColor;
+    color: var(--badge-info-fg);
+    background: var(--badge-info-bg);
+  }
+  .sa-pin-toggle:disabled {
+    cursor: wait;
   }
 
   /* The pin on a field: who pinned which source and why, above its sources. */
@@ -15546,6 +15579,19 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 }
 .dqs-type-head .dqs-text { flex: 1 1 280px; }
 .dqs-type-head.is-plain { background: var(--bg-alt); border-left-color: var(--ink-4); }
+.dqs-type-why { display: block; margin-top: 4px; color: var(--ink-2); line-height: 1.4; }
+.dqs-type-why-tag { font-weight: 600; color: var(--ink); }
+.dqs-line.is-under-heading { padding-top: 5px; padding-bottom: 5px; }
+.dqs-line.is-under-heading .dqs-why { margin-top: 0; }
+/* Under a heading with nothing of its own to say, a record's choice sits on its row, beside the correction. */
+.dq-fix-row.has-choice { grid-template-columns: 20px minmax(180px, 320px) minmax(0, 1fr) auto; }
+.dq-fix-row.has-choice .dqs-lines { grid-column: auto; }
+.dqs-lines.is-inline .dqs-line { padding: 0; border: 0; background: transparent; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .dq-fix-row.has-choice { grid-template-columns: 20px minmax(0, 1fr); }
+  .dq-fix-row.has-choice .dqs-lines { grid-column: 2; }
+}
+.dqs-type-why-note { color: var(--ink-3); font-size: 12px; }
 .dqs-type-more { padding: 6px 0 0 32px; }
 
 /* Reports (docs/REPORT_BUILDER.md). The page is drawn in the files the server measured it with. */
@@ -15841,8 +15887,6 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 /* Tools, Views, Population filters (components/views/PopulationFilters.tsx): the
    scope filters' tree and panel (vs-), the kit's tabs (da-tabs), and these few of its own. */
 .fl-page { padding: 4px 0 24px; --da-muted: var(--ink-3); --da-line: var(--line); }
-.fl-page__head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
-.fl-page__head p { margin: 0 0 14px; font-size: 13px; color: var(--text-secondary); max-width: 80ch; }
 .fl-layout { grid-template-columns: 280px minmax(0, 1fr); }
 .fl-search { width: 100%; font-size: 13px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
 .fl-tree__type { font-weight: 600; }
@@ -15866,12 +15910,16 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .fl-list { margin: 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.8; }
 /* Tools, Views (components/views/ViewsWorkspace.tsx): the kind switch in the header
    over the three trees above. */
-.vw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.vw-kinds { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px; overflow: hidden; background: var(--surface); margin-top: 4px; }
+.vw-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 6px; }
+.vw-head h1 { margin: 0; font-size: 20px; font-weight: 600; }
+.vw-purpose { margin: 0 0 14px; font-size: 13px; color: var(--text-secondary); max-width: 80ch; }
+.vw-kinds { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px; overflow: hidden; background: var(--surface); }
 .vw-kinds button { border: 0; border-right: 1px solid var(--line-strong, #cbd5e1); background: none; padding: 0 14px; height: 32px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .vw-kinds button:last-child { border-right: 0; }
 .vw-kinds button:hover { background: var(--bg-alt); }
 .vw-kinds button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.vs-client { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.vs-client select { font-size: 13px; font-weight: 400; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
 .vw-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid #f0c2bc; border-radius: 6px; background: #fdf2f1; color: #b3261e; font-size: 13px; }
 
 /* Workflows page (app/workflows/page.tsx): inbox, runs, workflows and templates tabs. */
@@ -15972,6 +16020,8 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table tr.acct-link:hover td { background: var(--bg-alt); }
 .acct-linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
 .acct-sub { display: block; color: var(--ink-2); font-size: 12px; }
+/* The terms of the security a position holds, under its name in the tree. */
+.acct-held { flex-basis: 100%; margin-top: -6px; color: var(--ink-2); font-size: 12px; }
 .acct-neg { color: #8f1d1d; }
 .acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }

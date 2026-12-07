@@ -47,7 +47,7 @@ A client's rule is visible to that client's members only, through the `dq_rules`
 
 ## Where they are managed
 
-- **Data quality → Rules tab** (`/quality?tab=rules`; `/quality/rules` redirects there) for every member, as Compliance shows its rule book beside its dashboard. It lists the shared rules and the client's own, with an Owner column (copies name their shared rule; a shared rule names the client's copy), counts the rules in force, and filters by type, severity, owner and status. A shared rule the caller cannot change opens read-only (`/quality/rules/<code>`), with **Make our own copy** and **Switch off for this client** for someone with `dq.manage`. New rules default to the client; a tenant admin can choose a shared rule. The tab is published to the assistant as `dq-rules` (`apps/web/lib/dq-rules-tab.ts`).
+- **Data quality → Rules tab** (`/quality?tab=rules`; `/quality/rules` redirects there) for every member, as Compliance shows its rule book beside its dashboard. It lists the shared rules and the client's own, grouped by entity type, with an Owner column (copies name their shared rule; a shared rule names the client's copy), counts the rules in force, and filters by type, severity, owner and status. A shared rule the caller cannot change opens read-only (`/quality/rules/<code>`), with **Make our own copy** and **Switch off for this client** for someone with `dq.manage`. New rules default to the client; a tenant admin can choose a shared rule. The tab is published to the assistant as `dq-rules` (`apps/web/lib/dq-rules-tab.ts`).
 - **Admin → DQ Rules** (`/admin/dq-rules`) is the same list and editor for tenant admins.
 - From the assistant and workflows:
 

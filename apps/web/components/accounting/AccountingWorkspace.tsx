@@ -388,8 +388,9 @@ export function AccountingWorkspace() {
   const positionName = positionView?.view.position.name || (positionId && view?.positions[positionId]?.name) || null;
   const bookPositions = useMemo(() => {
     const rows = tabs?.positions?.data?.positions || [];
-    return rows.filter((row) => row.positionId).map((row) => ({ id: row.positionId!, name: row.position || row.positionId! })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [tabs]);
+    // Each is named by the security it holds, with a line of its terms (lien, coupon, maturity).
+    return rows.filter((row) => row.positionId).map((row) => ({ id: row.positionId!, name: row.position || row.positionId!, detail: view?.positions[row.positionId!]?.detail || '' })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [tabs, view]);
   const positionLots = useMemo(() => (positionView ? positionView.view.activity.lots.filter((lot) => lot.positionId === positionView.view.position.id) : []), [positionView]);
   const chosenLot = lotId ? positionLots.find((lot) => lot.id === lotId) || null : null;
   const lotView = useMemo(() => (lotId && positionView ? lotTabs(positionView.view, lotId) : lotTabs(null, null)), [lotId, positionView]);
@@ -564,6 +565,7 @@ export function AccountingWorkspace() {
                                   <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 }}>
                                     <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => choosePosition(row.bookId, position.id)}>
                                       <span className="resp-node-name">{position.name}</span>
+                                      {position.detail && <span className="acct-held">{position.detail}</span>}
                                     </button>
                                   </div>
                                   {open && positionLots.length > 0 && (
@@ -686,7 +688,7 @@ export function AccountingWorkspace() {
             </>
           ) : positionId && summary ? (
             <>
-              <h2 className="resp-detail-title">{positionName || 'Loading…'}<small className="acct-sub">{summary.bookName} · {chosenBasis}</small></h2>
+              <h2 className="resp-detail-title">{positionName || 'Loading…'}<small className="acct-sub">{[positionView?.view.position.detail, summary.bookName, chosenBasis].filter(Boolean).join(' · ')}</small></h2>
               <div className="acct-controls">
                 <PeriodControls from={from} to={to} onChange={setPeriod} />
               </div>

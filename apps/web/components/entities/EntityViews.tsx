@@ -21,6 +21,7 @@ import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
 import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
 import { usePublishTab } from '@/lib/view-context';
+import { relationshipInScope, useClientDomainCodes } from '@/lib/client-entity-types';
 import type { ComplianceCondition } from '@/components/forms/ComplianceRuleForm';
 import {
   CERTIFY_POPULATION_FILTER_MUTATION,
@@ -215,6 +216,8 @@ export function EntityViews({
   const [sources, setSources] = useState<Source[]>([]);
   const [relTypes, setRelTypes] = useState<ViewRelationshipType[]>([]);
   const [domainNames, setDomainNames] = useState<Record<string, string>>({});
+  // Related records are reached only through the entity types the client uses (lib/client-entity-types.ts).
+  const scope = useClientDomainCodes();
   const [attrsByDomain, setAttrsByDomain] = useState<Record<string, Attr[]>>({});
 
   /** Views opened from summary rows, the latest last. Empty is the chosen view itself. */
@@ -795,10 +798,10 @@ export function EntityViews({
   const childrenOf = useCallback((path: string[]): RelatedEntity[] => {
     const here = path.length ? path[path.length - 1] : domainCode;
     const back = path.length > 1 ? path[path.length - 2] : (path.length === 1 ? domainCode : null);
-    return relatedEntities(here, relTypes, domainNames)
+    return relatedEntities(here, relTypes.filter((rel) => relationshipInScope(rel, scope ?? null)), domainNames)
       .filter((entity) => entity.domainCode !== back)
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [domainCode, relTypes, domainNames]);
+  }, [domainCode, relTypes, domainNames, scope]);
 
   /** The lookup alias that reaches the end of a chain, or null if the view does not reach it yet. */
   const aliasFor = useCallback((view: EntityViewDraft, path: string[]): string | null => {
