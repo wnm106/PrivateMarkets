@@ -450,7 +450,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See or change the rules',
         steps: [
-          'Choose the Rules tab. It lists the shared rules and this client\'s own, with an Owner column, and counts how many are in force.',
+          'Choose the Rules tab. It lists the shared rules and this client\'s own, grouped by the entity type each checks, with Name first, then Description, Code, Type, Attribute, Severity, Owner and Status. The top of the page counts how many are in force.',
           'Narrow it with the search box and the Type, Severity, Owner and Status lists. Owner can show only Shared, off here, or This client\'s copies whose Shared rule changed.',
           'Select a rule to open it. Choose + New Rule to add one.',
         ],
