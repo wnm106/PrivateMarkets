@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { sources, type SourceKey } from '@/lib/data';
 import { domainHref } from '@/lib/domain-routes';
 import { recordViewHref } from '@/lib/record-surfaces';
@@ -30,6 +30,7 @@ import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/Typeah
 import { entityTypeName, groupRecordsByType } from '@/lib/entity-groups';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishViewContext } from '@/lib/view-context';
+import { contextText, nameInContext, useRecordContexts } from '@/lib/record-context';
 
 type Choice = { kind: 'source'; source: string } | { kind: 'custom' };
 
@@ -82,6 +83,9 @@ export function ConflictResolution() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const entities = useMemo(() => entitiesFromConflicts(conflicts), [conflicts]);
+  // Each record's parent chain, so "Maximum net leverage" reads with its deal.
+  const contextIds = useMemo(() => entities.map((entity) => entity.id), [entities]);
+  const contexts = useRecordContexts(contextIds, asOfDate, knownAt);
   const [typeNames, setTypeNames] = useState<Record<string, string>>({});
   useEffect(() => {
     void graphqlQuery<{ domainTypes: Array<{ domainCode: string; domainName: string }> }>(DOMAIN_TYPES_QUERY, {})
@@ -93,13 +97,13 @@ export function ConflictResolution() {
     () => groupRecordsByType(entities, (entity) => entityTypeName(entity.domainCode, typeNames[entity.domainCode])).flatMap((group) =>
       group.records.map((entity) => ({
         value: entity.id,
-        label: entity.entityName,
-        selectedLabel: `${entity.entityName} · ${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
+        label: nameInContext(entity.entityName, contexts.get(entity.id)),
+        selectedLabel: `${nameInContext(entity.entityName, contexts.get(entity.id))} · ${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
         group: group.name,
         hint: `${entity.conflictCount} ${entity.conflictCount === 1 ? 'conflict' : 'conflicts'}`,
-        search: entity.entityCode,
+        search: `${entity.entityCode} ${contextText(contexts.get(entity.id))}`,
       }))),
-    [entities, typeNames],
+    [entities, typeNames, contexts],
   );
   const selected = entities.find((entity) => entity.id === entityId)
     ?? (entityId ? { id: entityId, entityCode: 'Record', entityName: 'This record', domainCode: '', conflictCount: 0 } : null);
@@ -112,7 +116,7 @@ export function ConflictResolution() {
   usePublishViewContext(selected ? {
     activity: 'editing',
     kind: 'conflict-resolution',
-    label: selected.entityName,
+    label: nameInContext(selected.entityName, contexts.get(selected.id)),
     id: selected.id,
     entityId: selected.id,
     entityCode: selected.entityCode,
@@ -295,6 +299,12 @@ export function ConflictResolution() {
           <>
             <Link href={domainHref(selected.domainCode)} className="crumb-link">{entityTypeName(selected.domainCode, typeNames[selected.domainCode])}</Link>
             <span className="sep">›</span>
+            {(contexts.get(selected.id)?.path ?? []).map((step) => (
+              <Fragment key={step.id}>
+                <Link href={recordViewHref(step.domainCode, step.id)} className="crumb-link">{step.entityName}</Link>
+                <span className="sep">›</span>
+              </Fragment>
+            ))}
             <Link href={recordHref} className="crumb-link">{selected.entityName}</Link>
             <span className="sep">›</span>
           </>
@@ -305,7 +315,7 @@ export function ConflictResolution() {
       <div className="resolve-header">
         <div className="resolve-eyebrow">Conflict resolution</div>
         <div className="resolve-title">
-          {selected ? `${selected.entityName} · ${fields.length} ${fields.length === 1 ? 'conflict' : 'conflicts'}` : 'Resolve conflicts'}
+          {selected ? `${nameInContext(selected.entityName, contexts.get(selected.id))} · ${fields.length} ${fields.length === 1 ? 'conflict' : 'conflicts'}` : 'Resolve conflicts'}
         </div>
         <div className="resolve-sub">
           Choose the value that should win for each field. Keeping the golden value accepts the variance as of {asOfDate} and writes nothing. Keeping another value writes it as a manual override, so a later sync does not replace it, and accepts the variance. An accepted field passes consensus until a source sends a different value or the golden value changes, and then it comes back here.
@@ -394,7 +404,7 @@ export function ConflictResolution() {
           </button>
           {nextEntity && (
             <button type="button" className="summary-secondary" onClick={() => chooseEntity(nextEntity.id)}>
-              Next record · {nextEntity.entityName}
+              Next record · {nameInContext(nextEntity.entityName, contexts.get(nextEntity.id))}
             </button>
           )}
           <Link href={recordHref} className="summary-secondary" style={{ display: 'block', marginTop: 8, textAlign: 'center', textDecoration: 'none' }}>

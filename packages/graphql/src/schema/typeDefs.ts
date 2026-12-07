@@ -792,6 +792,29 @@ type EntityTypeQualityScore {
   waivedChecks: Int!
 }
 
+"One record above another in its chain of parents."
+type RecordContextStep {
+  id: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+}
+
+"""
+Where a record sits: the records above it, outermost first, followed by the
+catalog's parent type for each type (a covenant's deal, a tranche's capital
+structure, period and issuer). Tells apart records whose names repeat.
+"""
+type RecordContext {
+  entityId: ID!
+  domainCode: String!
+  "The type this record's type sits under. Null for a top-level type."
+  parentDomainCode: String
+  path: [RecordContextStep!]!
+  "Other records of the parent type this record is also linked to."
+  otherParents: Int!
+}
+
 "An active source value that disagrees with the golden source for the same attribute."
 type ConsensusConflict {
   id: ID!
@@ -5063,6 +5086,8 @@ type Query {
   dqGateHolds(ruleId: ID!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean, limit: Int, offset: Int): DQGateHoldPage!
   dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!
   staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!
+  "The parent chain of each record, so lists can tell apart records whose names repeat. At most 2,000 records."
+  recordContexts(entityIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): [RecordContext!]!
   
   # Source queries
   dataSources(type: String, isActive: Boolean): [DataSource!]!

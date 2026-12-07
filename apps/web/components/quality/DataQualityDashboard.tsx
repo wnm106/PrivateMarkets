@@ -15,6 +15,7 @@ import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/vi
 import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-reviewer';
 import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
+import { contextLine, contextText, sharedLabels, useRecordContexts, type RecordContext } from '@/lib/record-context';
 import { DqReviewerPanel } from './DqReviewerPanel';
 import { DqGatedPanel } from './DqGatedPanel';
 import { DQ_GATE_SUMMARY_QUERY, GATE_READING, gateFigures, gateLine, gateTabData, type GateSummary } from '@/lib/dq-gate';
@@ -237,6 +238,8 @@ const top = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
  * What each pillar of the dashboard tells the assistant, from the one load that feeds
  * all of them, so the assistant sees every pillar and not only the open one.
  */
+/** How to read `within` on a listed record: its parent chain, which tells apart records whose names repeat. */
+const WITHIN_READING = 'A listed record may carry within: the records above it, outermost first (a covenant\'s deal, a period\'s issuer), followed from the parent type the catalog sets for its type. Records whose names repeat (the same covenant on many deals) are told apart by it. "No deal linked" (or another type) means a record of a child type has no parent linked.';
 const SCORE_READING = 'The score averages availability, quality, freshness, and consensus. A dimension with no checks is left out. The firm score and each entity-type score add up the checks underneath; they are not the average of the record scores. Quality weights a critical check as 8, high as 4, medium as 2, and low as 1, and leaves out a failure a person has accepted. Freshness passes when a sourced value was received within 30 days of the end date; derived and calculated values are left out. Consensus passes when every other active source value agrees with the golden source. An attribute with no second active value is left out. A conflict is one active value that disagrees with the golden source. The availability and quality percentages in each panel count each check once.';
 
 function publishedScore(weights: ScoreWeights | null | undefined) {
@@ -277,32 +280,32 @@ function qualityTabInfo(where: string) {
     'dq-availability': {
       label: 'Data quality: Availability',
       purpose: `Whether the required attributes have values for ${where}, by attribute.`,
-      howToRead: `Required attributes come from the entity template. missing is a required value with no value. resolved means a gap at the start of the period now has a value. introduced means a value at the start is now missing. ${SUGGESTION_READING} ${SCORE_READING}`,
+      howToRead: `Required attributes come from the entity template. missing is a required value with no value. resolved means a gap at the start of the period now has a value. introduced means a value at the start is now missing. ${SUGGESTION_READING} ${SCORE_READING} ${WITHIN_READING}`,
     },
     'dq-quality': {
       label: 'Data quality: Quality',
       purpose: `Whether ${where} pass the data quality rules, by rule, and which source values gating rules held out of the golden record.`,
-      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. gate covers gating rules: ${GATE_READING} ${SUGGESTION_READING} ${SCORE_READING}`,
+      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. gate covers gating rules: ${GATE_READING} ${SUGGESTION_READING} ${SCORE_READING} ${WITHIN_READING}`,
     },
     'dq-trajectory': {
       label: 'Data quality: Trajectory',
       purpose: `Which attribute values changed over the period for ${where}.`,
-      howToRead: `changeCount counts values that differ between the start and the end of the period. Each example shows the previous and current value. ${SCORE_READING}`,
+      howToRead: `changeCount counts values that differ between the start and the end of the period. Each example shows the previous and current value. ${SCORE_READING} ${WITHIN_READING}`,
     },
     'dq-handoff': {
       label: 'Data quality: Handoff',
       purpose: `Manual overrides on ${where} that can be released because a priority source now matches the manual value.`,
-      howToRead: `ready means the priority source's value matches the override as of the end of the period, so the manual value can be cleared. ${SCORE_READING}`,
+      howToRead: `ready means the priority source's value matches the override as of the end of the period, so the manual value can be cleared. ${SCORE_READING} ${WITHIN_READING}`,
     },
     'dq-freshness': {
       label: 'Data quality: Freshness',
       purpose: `Which prevailing values for ${where} have not been received recently.`,
-      howToRead: `A value is stale when its source has not sent it in olderThanDays days as of the date shown. ageDays is days since it was received. The freshness used in the score is fixed at 30 days and does not follow this panel's older-than control. ${SCORE_READING}`,
+      howToRead: `A value is stale when its source has not sent it in olderThanDays days as of the date shown. ageDays is days since it was received. The freshness used in the score is fixed at 30 days and does not follow this panel's older-than control. ${SCORE_READING} ${WITHIN_READING}`,
     },
     'dq-consensus': {
       label: 'Data quality: Consensus',
       purpose: `Where the golden source for ${where} disagrees with another active value of the same attribute.`,
-      howToRead: `A conflict is one active source value that does not match the golden source. Resolve on a conflict row opens its source values; Keep this value accepts the golden value, or saves another as a manual override. The consensus score counts an attribute as passing only when every other active value agrees, and leaves out an attribute that has no second active value. ${SCORE_READING}`,
+      howToRead: `A conflict is one active source value that does not match the golden source. Resolve on a conflict row opens its source values; Keep this value accepts the golden value, or saves another as a manual override. The consensus score counts an attribute as passing only when every other active value agrees, and leaves out an attribute that has no second active value. ${SCORE_READING} ${WITHIN_READING}`,
     },
   } satisfies Record<string, Omit<TabPayload, 'data'>>;
 }
@@ -321,6 +324,54 @@ export function unopenedQualityTabs(scope: { domainCode: string; entityId?: stri
   };
 }
 
+/** Every record the dashboard lists: any object that carries a record's name and id. Conflicts first, as the most-read list. */
+function shownRecordIds(dashboard: Dashboard | null, stale: StaleReport | null): string[] {
+  const out = new Set<string>();
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+    if (!value || typeof value !== 'object') return;
+    const row = value as Record<string, unknown>;
+    if (typeof row.entityName === 'string') {
+      const id = typeof row.entityId === 'string' ? row.entityId : typeof row.id === 'string' ? row.id : '';
+      if (id) out.add(id);
+    }
+    for (const child of Object.values(row)) if (child && typeof child === 'object') walk(child);
+  };
+  walk(dashboard?.consensusConflicts);
+  walk(dashboard);
+  walk(stale?.attributes);
+  return [...out];
+}
+
+const RecordContextsCtx = createContext<{ contexts: ReadonlyMap<string, RecordContext>; typeNames: Record<string, string> }>({ contexts: new Map(), typeNames: {} });
+
+/**
+ * A record's parent chain under its name ("Project Linden" under "Maximum net leverage"),
+ * so records whose names repeat can be told apart. A link opens each parent. With
+ * `code`, the record code follows, for the rare rows whose name and chain both repeat.
+ */
+function RecordWithin({ id, code, inline = false }: { id: string; code?: string | null; /** In a grid cell of one line: beside the name, not under it. */ inline?: boolean }) {
+  const { contexts, typeNames } = useContext(RecordContextsCtx);
+  const context = contexts.get(id);
+  const line = contextLine(context, typeNames);
+  if (!line && !code) return null;
+  const path = context?.path ?? [];
+  return (
+    <span className={`dq-within${inline ? ' inline' : ''}`} onClick={(event) => event.stopPropagation()}>
+      {path.length > 0
+        ? path.map((step, index) => (
+            <Fragment key={step.id}>
+              {index > 0 && <span className="dq-within-sep" aria-hidden="true">›</span>}
+              <Link href={entityHref(step.domainCode, step.id)} title={`${domainLabel(step.domainCode, typeNames)}: ${step.entityName}`}>{step.entityName}</Link>
+            </Fragment>
+          ))
+        : line && <span className="dq-within-none">{line}</span>}
+      {context && context.otherParents > 0 && <span className="dq-within-none"> +{context.otherParents} more</span>}
+      {code && <span className="dq-within-code">{code}</span>}
+    </span>
+  );
+}
+
 function qualityTabs(
   dashboard: Dashboard | null,
   stale: StaleReport | null,
@@ -332,11 +383,17 @@ function qualityTabs(
   typeNames?: Record<string, string>,
   /** What gating rules hold, read beside the dashboard. */
   gate: GateSummary | null = null,
+  /** Each record's parent chain, so a covenant reads with its deal. */
+  contexts: ReadonlyMap<string, RecordContext> = new Map(),
 ): Record<string, TabPayload> {
   const where = qualityScope(scope, typeNames);
   // A blank stays blank, and a value no single attribute holds is told as it is.
   const told = (attributeCode: string | null, value: string | null) => (attributeCode && value ? valueText(attributeCode, value) : value);
-  const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
+  // `within` is the record's parent chain ("Project Linden"), which tells apart records whose names repeat.
+  const ref = (row: { id?: string; entityId?: string; entityCode: string; entityName: string; domainCode: string }) => {
+    const within = contextLine(contexts.get(row.id || row.entityId || ''), typeNames);
+    return { code: row.entityCode, name: row.entityName, domain: row.domainCode, ...(within ? { within } : {}) };
+  };
   const base = qualityTabInfo(where);
   const info = !scope.mine
     ? base
@@ -436,7 +493,7 @@ function qualityTabs(
         ...common,
         conflictCount: (dashboard.consensusConflicts ?? []).length,
         conflicts: top(dashboard.consensusConflicts ?? [], 80).map((row) => ({
-          ...ref({ entityCode: row.entityCode, entityName: row.entityName, domainCode: row.domainCode }),
+          ...ref({ id: row.id, entityCode: row.entityCode, entityName: row.entityName, domainCode: row.domainCode }),
           attribute: row.attributeName,
           goldenSource: row.goldenSourceName,
           goldenValue: told(row.attributeCode, row.goldenValue),
@@ -886,7 +943,10 @@ export function DataQualityDashboard({
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
   const shownValues = useMemo(() => dashboardValues(dashboard, staleReport), [dashboard, staleReport]);
   const written = useAttributeText(shownValues);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames, gate));
+  const contextIds = useMemo(() => shownRecordIds(dashboard, staleReport), [dashboard, staleReport]);
+  const contexts = useRecordContexts(contextIds, toDate, knownAt);
+  const recordContexts = useMemo(() => ({ contexts, typeNames: domainNames }), [contexts, domainNames]);
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames, gate, contexts));
 
   // Gating is read on its own, beside the dashboard: it is a small log, not a scan of the records.
   useEffect(() => {
@@ -918,9 +978,10 @@ export function DataQualityDashboard({
     return rows.filter((entity) =>
       entity.entityName.toLowerCase().includes(query) ||
       entity.entityCode.toLowerCase().includes(query) ||
-      entity.domainCode.toLowerCase().includes(query)
+      entity.domainCode.toLowerCase().includes(query) ||
+      contextText(contexts.get(entity.id)).toLowerCase().includes(query)
     );
-  }, [dashboard, entityQuery, handoffScope, section]);
+  }, [dashboard, entityQuery, handoffScope, section, contexts]);
 
   const entityGroups = useMemo(
     () => groupByEntityType(filteredEntities, (entity) => entity.domainCode, typeName),
@@ -990,21 +1051,22 @@ export function DataQualityDashboard({
   const consensusRows = dashboard?.consensusConflicts ?? [];
   const consensusGroups = useMemo(() => {
     const query = measureQuery.trim().toLowerCase();
-    const rows = consensusRows.filter((row) => !query || row.attributeName.toLowerCase().includes(query) || row.entityName.toLowerCase().includes(query));
+    const rows = consensusRows.filter((row) => !query || row.attributeName.toLowerCase().includes(query) || row.entityName.toLowerCase().includes(query) || contextText(contexts.get(row.id)).toLowerCase().includes(query));
     return groupByEntityType(rows, (row) => row.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupConflictsByAttribute(group.items),
     }));
-  }, [consensusRows, measureQuery, typeName]);
+  }, [consensusRows, measureQuery, typeName, contexts]);
   const consensusEntities = useMemo(() => {
     const query = entityQuery.trim().toLowerCase();
     return groupConflictsByEntity(consensusRows).filter((entity) =>
       !query ||
       entity.entityName.toLowerCase().includes(query) ||
       entity.entityCode.toLowerCase().includes(query) ||
-      entity.domainCode.toLowerCase().includes(query)
+      entity.domainCode.toLowerCase().includes(query) ||
+      contextText(contexts.get(entity.entityId)).toLowerCase().includes(query)
     );
-  }, [consensusRows, entityQuery]);
+  }, [consensusRows, entityQuery, contexts]);
   const consensusEntityGroups = useMemo(
     () => groupByEntityType(consensusEntities, (entity) => entity.domainCode, typeName),
     [consensusEntities, typeName],
@@ -1078,6 +1140,7 @@ export function DataQualityDashboard({
   return (
     <SuggestionsProvider value={suggestionsApi}>
     <ChangedContext.Provider value={refresh}>
+    <RecordContextsCtx.Provider value={recordContexts}>
     <div className="view-fade da dq-dash">
       <div className="da-sechead">
         <p>{comparing ? `Comparing ${formatDay(fromDate)} to ${formatDay(toDate)}` : `As of ${formatDay(toDate)}`}</p>
@@ -1557,6 +1620,7 @@ export function DataQualityDashboard({
                           <div className="ex-grid ex-row" key={entity.id}>
                             <div>
                               <Link href={entityHref(entity.domainCode, entity.id)} className="ex-rule">{entity.entityName}</Link>
+                              <RecordWithin id={entity.id} />
                               <Disposition record={entity.entityName} rule={rule.ruleName} status={entity.status} notes={entity.notes} />
                             </div>
                             <DispositionNote record={entity.entityName} rule={rule.ruleName} notes={entity.notes} />
@@ -1859,8 +1923,9 @@ export function DataQualityDashboard({
               <div className="dq-line" key={key}>
                 <button type="button" className="dq-open dq-fresh" aria-expanded={open} onClick={() => toggle(key)}>
                   <span>{open ? '▾' : '▸'}</span>
-                  <span className="dq-name">
+                  <span className="dq-name dq-name-stack">
                     {entity.entityName}
+                    <RecordWithin id={entity.entityId} />
                   </span>
                   <Derived name="Stale" className="dq-num" how={figures.staleList(`${entity.entityName}: stale`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                   <Derived name="Oldest" className="dq-num" how={figures.oldest(`${entity.entityName}: oldest`, entity.rows)}>{oldestAge(entity.rows)}d</Derived>
@@ -1976,6 +2041,7 @@ export function DataQualityDashboard({
           )}
           {consensusEntityGroups.map((group) => {
             const slice = slicePage(group.items, pageFor(group.code));
+            const repeated = sharedLabels(group.items, (entity) => entity.entityId, (entity) => entity.entityName, contexts);
             return (
               <div className="dq-type" key={group.code || 'all'}>
                 <TypeHead name={typeName(group.code)} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a disagreement.', (entity) => ({ label: entity.entityName, value: entity.rows.length.toLocaleString(), how: figures.conflictList(entity.entityName, entity.rows) }))} />
@@ -1991,7 +2057,7 @@ export function DataQualityDashboard({
                     <div className="dq-line" key={key}>
                       <button type="button" className="dq-open dq-hand-attr" aria-expanded={open} onClick={() => toggle(open && openKey ? openKey : key)}>
                         <span>{open ? '▾' : '▸'}</span>
-                        <span className="dq-name">{entity.entityName}</span>
+                        <span className="dq-name dq-name-stack">{entity.entityName}<RecordWithin id={entity.entityId} code={repeated.has(entity.entityId) ? entity.entityCode : null} /></span>
                         <Derived name="Conflicts" className="dq-num" how={figures.conflictList(`${entity.entityName}: conflicts`, entity.rows)}>{entity.rows.length.toLocaleString()}</Derived>
                       </button>
                       {open && (
@@ -2080,6 +2146,7 @@ export function DataQualityDashboard({
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name">
                     {entity.entityName}
+                    <RecordWithin id={entity.id} />
                     <RecordScoreLine entity={entity} figures={figures} />
                     <SuggestionMark items={suggestionIndex.byEntity.get(entity.id) ?? []} title={`${entity.entityName}: reviewer suggestions`} />
                   </span>
@@ -2195,6 +2262,7 @@ export function DataQualityDashboard({
         </>
       )}
     </div>
+    </RecordContextsCtx.Provider>
     </ChangedContext.Provider>
     </SuggestionsProvider>
   );
@@ -2354,6 +2422,9 @@ function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, kn
 }) {
   const suggestions = useSuggestions();
   const fields = groupConflictsByField(rows);
+  const { contexts } = useContext(RecordContextsCtx);
+  // Records under one attribute whose name and chain both repeat also show their code.
+  const repeated = first === 'entity' ? sharedLabels(fields.map(({ conflicts }) => conflicts[0]), (row) => row.id, (row) => row.entityName, contexts) : new Set<string>();
   return (
     <div className="dq-detail">
       <div className="dq-grid dq-hand dq-cons">
@@ -2395,7 +2466,7 @@ function ConflictList({ rows, limit, first, parentKey, openKey, onOpen, asOf, kn
               <span>{open ? '▾' : '▸'}</span>
               <span className="dq-name">
                 {first === 'entity'
-                  ? <Link href={entityHref(row.domainCode, row.id)} onClick={(event) => event.stopPropagation()}>{row.entityName}</Link>
+                  ? <span className="dq-name-stack"><Link href={entityHref(row.domainCode, row.id)} onClick={(event) => event.stopPropagation()}>{row.entityName}</Link><RecordWithin id={row.id} code={repeated.has(row.id) ? row.entityCode : null} /></span>
                   : row.attributeName}
                 <SuggestionMark items={fixesFor(suggestions.index, row.id, row.attributeCode)} title={`${row.entityName}, ${row.attributeName}: reviewer suggestions`} />
               </span>
@@ -2632,7 +2703,7 @@ function StaleTable({
         valueGetter: (params) => params.data?.entityName || '',
         cellRenderer: (params: any) => (
           <div>
-            <Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link>
+            <><Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link><RecordWithin id={params.data.entityId} inline /></>
           </div>
         ),
       });
@@ -2843,6 +2914,7 @@ function ShiftTables({
             cellRenderer: (params: any) => (
               <div>
                 <Link href={entityHref(params.data.domainCode, params.data.id)}>{params.data.entityName}</Link>
+                <RecordWithin id={params.data.id} inline />
               </div>
             ),
           },
@@ -2951,6 +3023,7 @@ function HandoffMatch({
         {showStatus && <Derived name="Status" className={handoffStatusClass(match)} how={statusHow}>{handoffStatusLabel(match)}</Derived>}
         <span className="dq-name">
           <Link href={entityHref(match.domainCode, match.id)} onClick={(event) => event.stopPropagation()}>{match.entityName}</Link>
+          <RecordWithin id={match.id} />
         </span>
         <span className="dq-name">
           {match.attributeName}
@@ -3780,6 +3853,7 @@ function trajectoryChangeColumns(fromDate: string, toDate: string, attribute: { 
       cellRenderer: (params: any) => (
         <div>
           <Link href={entityHref(params.data.domainCode, params.data.id)}>{params.data.entityName}</Link>
+          <RecordWithin id={params.data.id} inline />
         </div>
       ),
     },
