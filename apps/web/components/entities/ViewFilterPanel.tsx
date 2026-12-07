@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ConditionGroup, type Domain, type RelationshipTypeOpt, type ComplianceCondition } from '@/components/forms/ComplianceRuleForm';
 import { DOMAIN_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlQuery } from '@/lib/graphql';
+import { relationshipInScope, useClientDomainCodes } from '@/lib/client-entity-types';
 import { domainLabel } from '@/lib/parent-entities';
 import {
   conditionsFromInput,
@@ -58,8 +59,12 @@ export function ViewFilterPanel({
   const [certifying, setCertifying] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [domains, setDomains] = useState<Domain[]>([]);
-  const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeOpt[]>([]);
+  const [allDomains, setDomains] = useState<Domain[]>([]);
+  const [allRelationshipTypes, setRelationshipTypes] = useState<RelationshipTypeOpt[]>([]);
+  // A condition reaches only through the entity types the client uses (lib/client-entity-types.ts).
+  const scope = useClientDomainCodes();
+  const domains = useMemo(() => allDomains.filter((d) => !scope || scope.has(d.domainCode)), [allDomains, scope]);
+  const relationshipTypes = useMemo(() => allRelationshipTypes.filter((r) => relationshipInScope(r, scope ?? null)), [allRelationshipTypes, scope]);
 
   useEffect(() => {
     let cancelled = false;

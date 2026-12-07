@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { graphqlClient, DOMAIN_TYPES_QUERY, ROLES_QUERY } from '@/lib/graphql';
+import { graphqlClient, DOMAIN_TYPES_QUERY, ME_QUERY, ROLES_QUERY } from '@/lib/graphql';
+import { switchableClients, type ClientRef } from '@/lib/working-client';
 import { POPULATION_FILTERS_QUERY, type PopulationFilter } from '@/lib/population-filters';
 import {
   DELETE_VIEW_SCOPE_MUTATION,
@@ -12,6 +13,7 @@ import {
   VIEW_SCOPE_ROLE_DEFAULTS_QUERY,
   type ViewScope,
 } from '@/lib/view-scopes';
+import { useClientDomainCodes } from '@/lib/client-entity-types';
 
 /**
  * Tools, Views, Scope filters (view scopes). A scope is a named set of certified
@@ -57,11 +59,20 @@ function initialItem(): string {
 
 export function ViewScopes({ onError }: { onError: (message: string | null) => void }) {
   const [clientId, setClientId] = useState<string | null>(null);
+  // Someone working in several clients at once picks whose scopes to build (?client=).
+  const [clientChoices, setClientChoices] = useState<ClientRef[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [scopes, setScopes] = useState<ViewScope[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [defaults, setDefaults] = useState<Record<string, string | null>>({});
-  const [domains, setDomains] = useState<DomainType[]>([]);
+  const [allDomains, setDomains] = useState<DomainType[]>([]);
+  // A scope names only entity types the client uses (lib/client-entity-types.ts).
+  const typeCodes = useClientDomainCodes(clientId);
+  // A type a saved scope already names stays listed, so the scope still reads as saved.
+  const domains = useMemo(() => {
+    const named = new Set(scopes.flatMap((sc) => sc.populations.map((p) => p.domainCode)));
+    return allDomains.filter((d) => !typeCodes || typeCodes.has(d.domainCode) || named.has(d.domainCode));
+  }, [allDomains, typeCodes, scopes]);
   const [item, setItemState] = useState<string>(initialItem);
 
   const setItem = (next: string) => {
@@ -71,9 +82,16 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
     window.history.replaceState(null, '', url.toString());
   };
 
-  const load = async () => {
+  const load = async (chosen?: string | null) => {
     const mine = await graphqlClient.query(MY_VIEW_SCOPE_QUERY, {}, { requestPolicy: 'network-only' }).toPromise();
-    const client = mine.data?.myViewScope?.clientId ?? null;
+    let client: string | null = mine.data?.myViewScope?.clientId ?? null;
+    if (!client) {
+      const me = await graphqlClient.query(ME_QUERY, {}, { requestPolicy: 'network-only' }).toPromise();
+      const choices = me.data?.me?.impersonating ? [] : switchableClients(me.data?.me?.clients ?? []);
+      setClientChoices(choices);
+      const asked = chosen ?? new URLSearchParams(window.location.search).get('client');
+      client = choices.find((c) => c.id === asked)?.id ?? choices[0]?.id ?? null;
+    }
     setClientId(client);
     if (!client) { setLoaded(true); return; }
     const [scopesResult, rolesResult, defaultsResult, domainsResult] = await Promise.all([
@@ -93,11 +111,21 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
 
   useEffect(() => { load(); }, []);
 
+  const chooseClient = (next: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('client', next);
+    url.searchParams.delete('scope');
+    window.history.replaceState(null, '', url.toString());
+    setItemState(ROLE_DEFAULTS);
+    setLoaded(false);
+    void load(next);
+  };
+
   if (!loaded) return <div className="text-center py-12 text-gray-500">Loading…</div>;
   if (!clientId) {
     return (
       <div className="vs-empty">
-        Scopes belong to the client you work in. Open support mode for a client, or sign in to one client, to manage its scopes.
+        Scopes belong to a client, and you are not working in one. Open support mode for a client to manage its scopes.
       </div>
     );
   }
@@ -107,6 +135,14 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
   return (
     <div className="vs-layout">
       <nav className="vs-list" role="tree" aria-label="View scopes">
+        {clientChoices.length > 1 && (
+          <label className="vs-client">
+            <span>Client</span>
+            <select value={clientId ?? ''} onChange={(event) => chooseClient(event.target.value)} aria-label="Client whose scopes these are">
+              {clientChoices.map((c) => <option key={c.id} value={c.id}>{c.clientName}</option>)}
+            </select>
+          </label>
+        )}
         <button role="treeitem" aria-selected={item === ROLE_DEFAULTS} className={`vs-list__item${item === ROLE_DEFAULTS ? ' is-selected' : ''}`} onClick={() => setItem(ROLE_DEFAULTS)}>
           Role defaults
         </button>

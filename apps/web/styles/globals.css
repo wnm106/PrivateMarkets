@@ -15487,8 +15487,6 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 /* Tools, Views, Population filters (components/views/PopulationFilters.tsx): the
    scope filters' tree and panel (vs-), the kit's tabs (da-tabs), and these few of its own. */
 .fl-page { padding: 4px 0 24px; --da-muted: var(--ink-3); --da-line: var(--line); }
-.fl-page__head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
-.fl-page__head p { margin: 0 0 14px; font-size: 13px; color: var(--text-secondary); max-width: 80ch; }
 .fl-layout { grid-template-columns: 280px minmax(0, 1fr); }
 .fl-search { width: 100%; font-size: 13px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
 .fl-tree__type { font-weight: 600; }
@@ -15512,12 +15510,16 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .fl-list { margin: 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.8; }
 /* Tools, Views (components/views/ViewsWorkspace.tsx): the kind switch in the header
    over the three trees above. */
-.vw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.vw-kinds { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px; overflow: hidden; background: var(--surface); margin-top: 4px; }
+.vw-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 6px; }
+.vw-head h1 { margin: 0; font-size: 20px; font-weight: 600; }
+.vw-purpose { margin: 0 0 14px; font-size: 13px; color: var(--text-secondary); max-width: 80ch; }
+.vw-kinds { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line-strong, #cbd5e1); border-radius: 6px; overflow: hidden; background: var(--surface); }
 .vw-kinds button { border: 0; border-right: 1px solid var(--line-strong, #cbd5e1); background: none; padding: 0 14px; height: 32px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .vw-kinds button:last-child { border-right: 0; }
 .vw-kinds button:hover { background: var(--bg-alt); }
 .vw-kinds button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.vs-client { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.vs-client select { font-size: 13px; font-weight: 400; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
 .vw-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid #f0c2bc; border-radius: 6px; background: #fdf2f1; color: #b3261e; font-size: 13px; }
 
 /* Workflows page (app/workflows/page.tsx): inbox, runs, workflows and templates tabs. */

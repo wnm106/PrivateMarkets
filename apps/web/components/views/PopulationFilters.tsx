@@ -11,6 +11,7 @@ import { InspectValue, attrBind } from '@/components/detail/InspectValue';
 import { DOMAIN_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
 import { scopeHref, viewHref } from '@/lib/views-page';
+import { relationshipInScope, useClientDomainCodes } from '@/lib/client-entity-types';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishPageData, usePublishTabs, type TabPayload } from '@/lib/view-context';
 import {
@@ -87,10 +88,23 @@ export function PopulationFilters() {
   const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'definition';
   const newType = params.get('type') || '';
 
-  const [filters, setFilters] = useState<PopulationFilter[] | null>(null);
-  const [domains, setDomains] = useState<DomainType[]>([]);
-  const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeOpt[]>([]);
-  const [builderDomains, setBuilderDomains] = useState<Domain[]>([]);
+  const [allFilters, setFilters] = useState<PopulationFilter[] | null>(null);
+  const [allDomains, setDomains] = useState<DomainType[]>([]);
+  const [allRelationshipTypes, setRelationshipTypes] = useState<RelationshipTypeOpt[]>([]);
+  const [allBuilderDomains, setBuilderDomains] = useState<Domain[]>([]);
+  // Only the entity types the client uses, and their filters and links (lib/client-entity-types.ts).
+  const scope = useClientDomainCodes();
+  const inScope = useCallback((code: string) => !scope || scope.has(code), [scope]);
+  const filters = useMemo(
+    () => (allFilters && scope !== undefined ? allFilters.filter((f) => inScope(f.domainCode)) : null),
+    [allFilters, scope, inScope],
+  );
+  const domains = useMemo(() => allDomains.filter((d) => inScope(d.domainCode)), [allDomains, inScope]);
+  const builderDomains = useMemo(() => allBuilderDomains.filter((d) => inScope(d.domainCode)), [allBuilderDomains, inScope]);
+  const relationshipTypes = useMemo(
+    () => allRelationshipTypes.filter((r) => relationshipInScope(r, scope ?? null)),
+    [allRelationshipTypes, scope],
+  );
   const [names, setNames] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
