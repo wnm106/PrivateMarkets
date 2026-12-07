@@ -262,7 +262,7 @@ function HoldRow({ hold, asOf, heldHow, onDone }: { hold: GateHold; asOf: string
           ) : 'No source passed, so the field is blank'}
         </div>
       </div>
-      <div className="ex-edit">
+      <div className={`ex-edit${prompt ? '' : ' dq-hold-actions'}`}>
         {!hold.open ? (
           <span className="dq-sub">{STATUS_TEXT[hold.status] || hold.status}{hold.closedAt ? ` · ${formatDay(hold.closedAt.slice(0, 10))}` : ''}{hold.note ? ` · ${hold.note}` : ''}</span>
         ) : prompt ? (

@@ -306,10 +306,11 @@ const INSPECT_QUERY = `
         confidenceScore
         receivedAt
         document { instanceId fileName tableId row column page x y w h precision }
+        heldBy { ruleCode ruleName message status heldAt }
       }
       resolutionRule
       lastUpdated
-      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce }
+      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce heldBy }
     }
     attributeRegister(domainCode: $domainCode) {
       attributeCode

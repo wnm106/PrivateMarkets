@@ -62,12 +62,16 @@ Knowledge date for the Sources panel.
   Unpin.
 - The guide: "Always take one source for a value" in Getting around.
 
+## Gating
+
+A pinned source whose value fails a gating data quality rule is held, not
+taken: the pin shows not in force with the rule it fails, the sequence decides,
+and the held value is listed on Data quality, Quality, Gated for review
+(docs/DATA_QUALITY_RULES.md, "Gating the golden source").
+
 ## Not built yet
 
 - Pins on many records at once (a population or a template); a template or
   attribute sequence already covers "this source first for all of them".
 - An expiry or review date on a pin.
-- Gating by data quality rules ("Golden Source Gating by Data Quality Rules",
-  Dec 1 design). When it lands, a pinned source whose value fails a gating
-  rule should be held for review rather than skipped silently.
 - An assistant tool to pin, unpin or explain a pin.

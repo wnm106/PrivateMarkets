@@ -100,7 +100,12 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
       cellClass: 'mono',
       wrapText: true,
       autoHeight: true,
-      cellRenderer: (params: ICellRendererParams<DQRule>) => <Code value={String(params.value || '')} />,
+      cellRenderer: (params: ICellRendererParams<DQRule>) => (
+        <div>
+          <Code value={String(params.value || '')} />
+          {params.data?.gatesGolden && <div style={noteText} title="A source value that fails this rule is held back from the golden record and the next source wins">Gates golden values</div>}
+        </div>
+      ),
     },
     {
       colId: 'rule',
@@ -174,7 +179,6 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
               <span style={ownChip}>This client</span>
               {rule.forkedFromCode && <div style={noteText}>Copy of <span className="mono">{rule.forkedFromCode}</span></div>}
               {rule.sharedChangedSinceFork && <div style={{ ...noteText, color: 'var(--amber)', fontWeight: 600 }}>Shared rule changed since</div>}
-              {rule.gatesGolden && <div style={noteText}>Gates golden values</div>}
             </div>
           );
         }
