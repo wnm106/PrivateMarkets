@@ -349,6 +349,14 @@ export const runNarrativeSection = (args: {
 /** Asks a second reader to check a finished run for contradictions and unsupported claims. */
 export const reviewNarrativeRun = (runId: string): Promise<{ review: RunReview; saved: boolean }> => postRun({ action: 'review', runId });
 
+/**
+ * One review-and-correct round on a reviewed run: flagged words are corrected, the report is reviewed
+ * again, and what was not corrected stays flagged. `again` says another round is worth taking.
+ * `manual` is a person asking for a round from the page, whatever the narrative's settings say.
+ */
+export const fixNarrativeRun = (runId: string, manual = false): Promise<{ review: RunReview | null; corrected: number; again: boolean }> =>
+  postRun({ action: 'fix', runId, manual });
+
 export const finishNarrativeRun = (runId: string): Promise<{ run: NarrativeRunRecord }> => postRun({ action: 'finish', runId });
 
 /** A narrative the worker is writing (or wrote in the last hour) for one record: an ops.job_runs row. */

@@ -78,3 +78,21 @@ export function foundHow(check: CheckedFigure): Derivation {
     ],
   };
 }
+
+interface Correction { round: number; kind: string; problem: string; flagged: string; before: string; after: string; checked?: string }
+
+/** A change made to the report after its review, before it was finished: what it said, what it says, and why. */
+export function correctionHow(c: Correction, section: string): Derivation {
+  return {
+    title: 'Corrected before the report was finished',
+    value: c.after || '(taken out)',
+    formula: `The reviewer flagged "${c.flagged}" in the "${section}" section (${c.kind.replace(/-/g, ' ')}): ${c.problem} The editor changed the words, a second review read the corrected report, and the change was kept because it uses only figures in the report or in the data the reviewer checked.`,
+    rows: [
+      { label: 'Section', value: section },
+      { label: 'Was', value: c.before },
+      { label: 'Now', value: c.after || '(taken out)' },
+      ...(c.checked ? [{ label: 'The data shows', value: c.checked }] : []),
+      { label: 'Round', value: String(c.round) },
+    ],
+  };
+}

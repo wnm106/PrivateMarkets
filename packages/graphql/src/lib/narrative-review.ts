@@ -6,9 +6,15 @@
  * nobody recorded, an action described as underway, a summary that contradicts an earlier section, or
  * a value read from a different record that happens to share a name. A reviewer model looks for those.
  *
- * Pure and dependency-free. The app runner and the MCP server both use it, so a review means the same
+ * After a review, the report can be corrected before it is finished (fixSystemPrompt, applyEdits): an
+ * editor proposes exact replacements for the flagged words, and only edits that keep to the evidence are
+ * applied. What was changed is kept with the review; what was not stays flagged.
+ *
+ * Pure and dependency-free (one type import). The app runner and the MCP server both use it, so a review means the same
  * thing wherever it was made.
  */
+
+import type { NarrativeBlock } from './narrative-spec';
 
 export type ReviewSeverity = 'high' | 'medium' | 'low';
 export type ReviewKind =
@@ -38,6 +44,8 @@ export interface FigureCheck {
   /** The tool and arguments that showed it, in a few words. */
   via: string;
   verdict: 'confirmed' | 'differs' | 'could-not-check';
+  /** A figure that differed and was corrected in the report before it was finished. */
+  corrected?: boolean;
 }
 
 export interface RunReview {
@@ -52,6 +60,31 @@ export interface RunReview {
   checks?: FigureCheck[];
   /** Whether the writing was judged against the narrative's voice. */
   language?: boolean;
+  /** What was corrected in the report, round by round, before it was finished. The issues above are what is still flagged. */
+  corrections?: ReviewCorrection[];
+  /** Review-and-correct rounds run on this report. */
+  fixRounds?: number;
+  /** Issues the first review found, before anything was corrected. */
+  foundAtFirst?: number;
+  /** Issues the editor looked at and left for a person, with why. */
+  leftForPerson?: Array<{ quote: string; reason: string }>;
+}
+
+/** One change made to the report to answer a review issue. */
+export interface ReviewCorrection {
+  round: number;
+  section: string;
+  kind: ReviewKind;
+  severity: ReviewSeverity;
+  problem: string;
+  /** The words the reviewer flagged. */
+  flagged: string;
+  /** The words as the report had them. */
+  before: string;
+  /** The words as the report has them now. Empty when the words were taken out. */
+  after: string;
+  /** For a figure: what the data shows, and how the reviewer knew. */
+  checked?: string;
 }
 
 /** The narrative's own voice, so the reviewer judges the writing against what it was asked to be. */
@@ -111,7 +144,9 @@ function voiceBrief(voice?: ReviewVoice): string {
   ].filter(Boolean).join('\n');
 }
 
-function checksBrief(checks?: FigureCheck[]): string {
+function checksBrief(all?: FigureCheck[]): string {
+  // A figure already corrected in the report is no longer a claim to judge.
+  const checks = all?.filter((c) => !c.corrected);
   if (!checks?.length) return '';
   return [
     '## Figures already checked against the data',
@@ -258,4 +293,248 @@ export function reviewNotesFor(sectionKey: string, issues: ReviewIssue[]): strin
     .filter((i) => i.sections.includes(sectionKey))
     .map((i) => `- ${i.problem} (you wrote: "${i.quote}")${i.checked ? ` The data shows: ${i.checked}` : ''}${i.suggestion ? ` Do this instead: ${i.suggestion}` : ''}`)
     .join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Correcting the report before it is finished
+// ---------------------------------------------------------------------------
+
+/** Review-and-correct rounds a run takes by default, and at most. */
+export const DEFAULT_FIX_ROUNDS = 2;
+export const MAX_FIX_ROUNDS = 3;
+/** Most issues one correcting round takes on. */
+export const MAX_FIXES_PER_ROUND = 20;
+
+/** How many review-and-correct rounds a narrative's review settings ask for. Off (0) only when autoFix is false. */
+export function fixRoundsFor(settings?: { autoFix?: boolean; fixRounds?: number } | null): number {
+  if (settings?.autoFix === false) return 0;
+  const n = Number(settings?.fixRounds);
+  if (!Number.isFinite(n)) return DEFAULT_FIX_ROUNDS;
+  return Math.max(0, Math.min(MAX_FIX_ROUNDS, Math.floor(n)));
+}
+
+/** One replacement an editor proposes for a flagged issue. */
+export interface ReviewEdit {
+  /** Index of the issue in the list the editor was given. */
+  issue: number;
+  section: string;
+  find: string;
+  replace: string;
+}
+
+export function fixSystemPrompt(voice?: ReviewVoice): string {
+  return [
+    'You are the editor of a finished, multi-section report built from a data platform. An independent reviewer has flagged problems in it. Correct each one with the smallest change that makes the report right, before the report goes to its reader.',
+    'For each issue, propose exact replacements: "find" is words copied verbatim from ONE paragraph, table cell, card value or list item of the named section (keep any ** bold markers inside the words as they are; never span a table\'s | cell borders; at most 300 characters); "replace" is what those words should say. Keep the rest of the sentence as it is.',
+    'Rules:',
+    '- inaccurate: use the figure in "The data shows" exactly as given there, formatted the way the report formats figures. Change every place in the section that repeats the wrong figure, each as its own edit.',
+    '- contradiction or gap-vs-figure: make the sections agree on the side the evidence supports ("The data shows", a section\'s figure checked against the data, or the section with the data). Change the side that is wrong, wherever it appears.',
+    '- unsupported or stated-as-fact: take the claim out, or say plainly that the data does not show it. Never invent a reason, status or plan.',
+    '- language: rewrite the words in the report\'s voice with exactly the same figures.',
+    '- internal or process language ("data not available in the platform", field codes, tool names): say it as a reader would, or take it out.',
+    '- Never introduce a figure that is not in the report, in "The data shows", or in the issue\'s suggestion. Never change a figure the issue does not name.',
+    '- If an issue cannot be fixed with what you are given (a record mix-up you cannot resolve, a figure you do not have, a chart\'s plotted values), make no edit for it and list it under "skipped" with a one-sentence reason a person can act on.',
+    voiceBrief(voice),
+    'Respond with ONLY JSON: { "edits": [ { "issue": <issue number>, "section": "section_key", "find": "<exact words>", "replace": "<new words>" } ], "skipped": [ { "issue": <issue number>, "reason": "<one sentence>" } ] }',
+  ].filter(Boolean).join('\n\n');
+}
+
+export function fixUserPrompt(sections: ReviewSectionInput[], issues: ReviewIssue[]): string {
+  const list = issues.map((i, n) => [
+    `### Issue ${n}: ${i.severity} ${i.kind} in ${i.sections.join(', ')}`,
+    `Flagged words: "${i.quote}"`,
+    `Problem: ${i.problem}`,
+    i.checked ? `The data shows: ${i.checked}` : '',
+    i.suggestion ? `Suggestion: ${i.suggestion}` : '',
+  ].filter(Boolean).join('\n')).join('\n\n');
+  return `# Issues to correct\n\n${list}\n\n# The report\n\n${reviewUserPrompt(sections)}`;
+}
+
+/** Reads the editor's JSON. Edits naming an issue that was not given, or with nothing to find, are dropped. */
+export function normalizeEdits(raw: unknown, issueCount: number): { edits: ReviewEdit[]; skipped: Array<{ issue: number; reason: string }> } {
+  const edits: ReviewEdit[] = [];
+  const list: any[] = Array.isArray((raw as any)?.edits) ? (raw as any).edits : [];
+  for (const e of list.slice(0, 80)) {
+    const issue = Number(e?.issue);
+    if (!Number.isInteger(issue) || issue < 0 || issue >= issueCount) continue;
+    const find = text(e.find, 400);
+    if (!find.trim()) continue;
+    edits.push({ issue, section: text(e.section, 120).trim(), find, replace: text(e.replace, 600) });
+  }
+  const skipped = (Array.isArray((raw as any)?.skipped) ? (raw as any).skipped : []).flatMap((s: any) => {
+    const issue = Number(s?.issue);
+    const reason = text(s?.reason, 300).trim();
+    return Number.isInteger(issue) && issue >= 0 && issue < issueCount && reason ? [{ issue, reason }] : [];
+  });
+  return { edits, skipped };
+}
+
+/** The figures written in a piece of text, as plain numbers ("$1,234.50M" gives "1234.5"). */
+export function numbersIn(value: string): string[] {
+  const cleaned = value.replace(/\d{4}-\d{2}-\d{2}/g, ' ');
+  return (cleaned.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, ''))));
+}
+
+const sameNumbers = (a: string, b: string): boolean => numbersIn(a).sort().join('|') === numbersIn(b).sort().join('|');
+
+/** Rewrites every text field of a block a reader sees. `fn` returns the field unchanged when it does not apply. */
+function mapBlockText(block: NarrativeBlock, fn: (value: string, field: string) => string): NarrativeBlock {
+  const f = (v: string | undefined, field: string) => (typeof v === 'string' ? fn(v, field) : v);
+  const b: any = { ...block };
+  if (b.note !== undefined) b.note = f(b.note, 'note');
+  switch (block.type) {
+    case 'markdown': b.text = f(block.text, 'text'); break;
+    case 'hero':
+      b.value = f(block.value, 'value'); b.label = f(block.label, 'label');
+      if (block.text !== undefined) b.text = f(block.text, 'text');
+      if (block.delta !== undefined) b.delta = f(block.delta, 'delta');
+      break;
+    case 'table': case 'scorecard':
+      b.rows = block.rows.map((row) => row.map((cell) => (typeof cell === 'string' ? fn(cell, 'cell') : cell)));
+      if (block.highlights) b.highlights = block.highlights.map((h) => (h.note ? { ...h, note: fn(h.note, 'note') } : h));
+      break;
+    case 'kpis':
+      b.items = block.items.map((i) => ({ ...i, value: fn(i.value, 'value'), ...(i.detail !== undefined ? { detail: fn(i.detail, 'detail') } : {}) }));
+      break;
+    case 'insights':
+      b.items = block.items.map((i) => ({ ...i, title: fn(i.title, 'title'), detail: fn(i.detail, 'detail') }));
+      break;
+    case 'callouts':
+      b.items = block.items.map((i) => ({ ...i, title: fn(i.title, 'title'), fields: i.fields.map((x) => ({ ...x, value: fn(x.value, 'value') })) }));
+      break;
+    case 'chart':
+      if (block.annotations) b.annotations = block.annotations.map((a) => ({ ...a, text: fn(a.text, 'annotation') }));
+      break;
+    default: break;
+  }
+  return b as NarrativeBlock;
+}
+
+/** Fields that may be emptied by an edit: running text. A card's value or a cell may not be blanked. */
+const PROSE_FIELDS = new Set(['text', 'note', 'detail', 'annotation']);
+
+export interface AppliedEdits {
+  /** The sections with every accepted edit applied. Sections no edit touched are returned as they were. */
+  sections: Array<{ key: string; blocks: NarrativeBlock[] }>;
+  /** Section keys that changed. */
+  changed: string[];
+  corrections: ReviewCorrection[];
+  /** Edits not applied, and why. */
+  rejected: Array<{ issue: number; find: string; reason: string }>;
+}
+
+/**
+ * Applies an editor's replacements to the report's blocks, keeping only those that stay with the evidence:
+ * the words must be found in the named section; a language edit must keep exactly the same figures; any
+ * other edit may only use figures already in the report or in the issue (what the data shows, the
+ * suggestion). A card value or table cell is never blanked. Each edit replaces the first place its words
+ * appear in the section.
+ */
+export function applyEdits(args: {
+  sections: Array<{ key: string; blocks: NarrativeBlock[] }>;
+  issues: ReviewIssue[];
+  edits: ReviewEdit[];
+  round: number;
+}): AppliedEdits {
+  const blocksBy = new Map(args.sections.map((s) => [s.key, s.blocks]));
+  const reportNumbers = new Set<string>();
+  for (const s of args.sections) for (const b of s.blocks) mapBlockText(b, (v) => { numbersIn(v).forEach((n) => reportNumbers.add(n)); return v; });
+  const changed = new Set<string>();
+  const corrections: ReviewCorrection[] = [];
+  const rejected: AppliedEdits['rejected'] = [];
+
+  for (const edit of args.edits) {
+    const issue = args.issues[edit.issue];
+    const reject = (reason: string) => rejected.push({ issue: edit.issue, find: edit.find, reason });
+    if (edit.find === edit.replace) { reject('no change'); continue; }
+    // The section the edit names, or else the issue's own sections in order.
+    const candidates = blocksBy.has(edit.section) ? [edit.section] : issue.sections.filter((k) => blocksBy.has(k));
+    if (issue.kind === 'language' && !sameNumbers(edit.find, edit.replace)) { reject('a wording change may not change a figure'); continue; }
+    const allowed = new Set([...reportNumbers, ...numbersIn(issue.checked ?? ''), ...numbersIn(issue.suggestion ?? '')]);
+    const foreign = numbersIn(edit.replace).filter((n) => !allowed.has(n) && !numbersIn(edit.find).includes(n));
+    if (foreign.length) { reject(`introduces a figure the report and the data do not show (${foreign.join(', ')})`); continue; }
+
+    let done = false;
+    let blanked = false;
+    for (const key of candidates) {
+      const blocks = blocksBy.get(key)!;
+      const next = blocks.map((b) => {
+        if (done) return b;
+        return mapBlockText(b, (value, field) => {
+          if (done || blanked || !value.includes(edit.find)) return value;
+          const result = value.replace(edit.find, () => edit.replace);
+          if (!result.trim() && !PROSE_FIELDS.has(field)) { blanked = true; return value; }
+          done = true;
+          return result.replace(/ {2,}/g, ' ');
+        });
+      });
+      if (blanked) break;
+      if (done) {
+        blocksBy.set(key, next);
+        changed.add(key);
+        corrections.push({
+          round: args.round, section: key, kind: issue.kind, severity: issue.severity, problem: issue.problem,
+          flagged: issue.quote, before: edit.find, after: edit.replace.trim(),
+          ...(issue.checked ? { checked: issue.checked } : {}),
+        });
+        break;
+      }
+    }
+    if (!done) reject(blanked ? 'would leave a figure or cell empty' : 'the words were not found in the section');
+  }
+  return {
+    sections: args.sections.map((s) => ({ key: s.key, blocks: blocksBy.get(s.key) ?? s.blocks })),
+    changed: [...changed],
+    corrections,
+    rejected,
+  };
+}
+
+/** Issues one correcting round should take on: those that name a section, most serious first. */
+export function fixableIssues(issues: ReviewIssue[]): ReviewIssue[] {
+  return issues.filter((i) => i.sections.length > 0 && i.quote.trim()).slice(0, MAX_FIXES_PER_ROUND);
+}
+
+/**
+ * Marks figure checks that differed and whose figure the corrections took out of the report. A check
+ * is corrected when a correction in its section removed one of its claim's figures and put another in.
+ */
+export function markCorrectedChecks(checks: FigureCheck[] | undefined, corrections: ReviewCorrection[]): FigureCheck[] | undefined {
+  if (!checks) return checks;
+  return checks.map((c) => {
+    if (c.verdict !== 'differs' || c.corrected) return c;
+    const claimed = numbersIn(c.claim);
+    const hit = corrections.some((x) => (!c.section || x.section === c.section)
+      && claimed.some((n) => numbersIn(x.before).includes(n) && !numbersIn(x.after).includes(n)));
+    return hit ? { ...c, corrected: true } : c;
+  });
+}
+
+/**
+ * The issues still flagged after a round: what the confirming review found, plus any earlier issue that
+ * was not corrected and whose words are still in the report (a reviewer that does not raise it again has
+ * not shown it is fixed). Most serious first.
+ */
+export function stillFlagged(args: {
+  confirmed: ReviewIssue[];
+  earlier: ReviewIssue[];
+  correctedQuotes: string[];
+  sections: Array<{ key: string; markdown: string }>;
+}): ReviewIssue[] {
+  const texts = new Map(args.sections.map((s) => [s.key, plain(s.markdown)]));
+  const seen = new Set(args.confirmed.map((i) => plain(i.quote)));
+  const corrected = new Set(args.correctedQuotes.map(plain));
+  const carried = args.earlier.filter((i) => {
+    const q = plain(i.quote);
+    if (seen.has(q) || corrected.has(q)) return false;
+    const needle = q.slice(0, 80);
+    return i.sections.some((k) => (texts.get(k) ?? '').includes(needle));
+  });
+  return [...args.confirmed, ...carried].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]).slice(0, 30);
+}
+
+/** One line for the banner: "3 corrected before it was finished". */
+export function correctionSummary(review: Pick<RunReview, 'corrections'> | null | undefined): string {
+  const n = review?.corrections?.length ?? 0;
+  return n ? `${n} correction${n === 1 ? '' : 's'} made before it was finished` : '';
 }
