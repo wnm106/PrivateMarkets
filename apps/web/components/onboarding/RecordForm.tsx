@@ -35,7 +35,16 @@ function FieldInput({ field, record, label, valuesFrom, value, onChange }: { fie
     <label className="sup-field onb-field">
       <span>{field.name}{field.mustFill && <b className="onb-req" aria-label="required"> *</b>}</span>
       <Typed name={`${label}: ${field.name}`} how={how}>
-        <AttributeValueInput attributeCode={field.code} dataType={field.dataType} value={value} onChange={onChange} ariaLabel={`${label} ${field.name}`} className="text-input" />
+        {field.dataType.toUpperCase() === 'BOOLEAN' ? (
+          // A yes/no field is picked, not typed; left blank, a required one is saved as No.
+          <select className="text-input" value={value} aria-label={`${label} ${field.name}`} onChange={(event) => onChange(event.target.value)}>
+            <option value="">{field.mustFill ? 'No (blank)' : 'Select...'}</option>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        ) : (
+          <AttributeValueInput attributeCode={field.code} dataType={field.dataType} value={value} onChange={onChange} ariaLabel={`${label} ${field.name}`} className="text-input" />
+        )}
       </Typed>
     </label>
   );

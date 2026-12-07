@@ -71,7 +71,7 @@ export function OnboardingWorkspace() {
         ))}
       </div>
       {FLOW_KEYS.map((key) => (
-        <div key={key} hidden={flow !== key}>
+        <div key={key} role="tabpanel" aria-label={FLOWS[key].label} hidden={flow !== key}>
           <FlowPanel flow={key} catalog={catalogs[key] || null} onPlan={(plan) => setPlans((prev) => ({ ...prev, [key]: plan }))} />
         </div>
       ))}
