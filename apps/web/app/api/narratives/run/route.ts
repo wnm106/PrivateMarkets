@@ -8,6 +8,7 @@ import {
   finishRun,
   NarrativeRunError,
   reviewAndSave,
+  fixAndSave,
   runRecord,
   sectionBrief,
   sectionRecord,
@@ -142,6 +143,14 @@ export async function POST(request: NextRequest) {
     if (action === 'review') {
       if (!body.runId) return fail('runId required');
       return NextResponse.json(await reviewAndSave(supabase, body.runId, audit));
+    }
+
+    // ------------------------------------------------------------------
+    // fix: one review-and-correct round, so the report is corrected before its reader sees it
+    // ------------------------------------------------------------------
+    if (action === 'fix') {
+      if (!body.runId) return fail('runId required');
+      return NextResponse.json(await fixAndSave(supabase, body.runId, audit, { manual: body.manual === true }));
     }
 
     // ------------------------------------------------------------------

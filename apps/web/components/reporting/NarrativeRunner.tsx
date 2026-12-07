@@ -15,6 +15,7 @@ import {
   narrativeRequests,
   requestNarrativeRun,
   reviewNarrativeRun,
+  fixNarrativeRun,
   runNarrative,
   runNarrativeSection,
   startNarrativeRun,
@@ -27,7 +28,7 @@ import {
   type ReportParameter,
   type RunReview,
 } from '@/lib/reporting';
-import { reviewNotesFor, reviewSummary } from '@tapestrai/graphql/src/lib/narrative-review';
+import { correctionSummary, MAX_FIX_ROUNDS, reviewNotesFor, reviewSummary } from '@tapestrai/graphql/src/lib/narrative-review';
 import {
   blocksToMarkdown,
   mergeBatchBlocks,
@@ -38,7 +39,7 @@ import {
 import { NarrativeBlocks } from './NarrativeBlocks';
 import { FigureHowContext, sectionFigureHow } from './figure-how';
 import { Derived } from '@/components/detail/DerivedValue';
-import { claimHow, foundHow } from '@/lib/narrative-figures';
+import { claimHow, correctionHow, foundHow } from '@/lib/narrative-figures';
 import { ParameterBar } from './ParameterBar';
 
 interface NarrativeRunnerProps {
@@ -61,6 +62,9 @@ interface NarrativeRunnerProps {
 
 /** The review's checked-figures table: its header stays in view when the list is long. */
 const CHECK_HEAD = { padding: '4px 6px', position: 'sticky', top: 0, background: 'white' } as const;
+
+/** Text as a reader sees it: without markdown's bold and italic markers. */
+const unmark = (text: string): string => text.replace(/\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w)/g, '').trim();
 
 const CHIP: Record<string, { bg: string; fg: string; label: string }> = {
   PENDING: { bg: '#eef0f2', fg: '#667085', label: 'Waiting' },
@@ -262,7 +266,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       setRun(finished.run);
       setSections(finished.run.sections ?? []);
       setProgress({ key: 'review', title: 'Reviewing the report: checking figures and writing', index: started.order.length, total: started.order.length });
-      await runReview(finished.run.id as string);
+      if (await runReview(finished.run.id as string)) await correctRun(finished.run.id as string, started.order.length);
       await reload(finished.run.id ?? undefined);
       onChanged?.();
     } catch (e: any) {
@@ -351,19 +355,55 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
     }
   }, [run, sections, composeSection, reload, onChanged]);
 
-  /** Runs the consistency review on the open run and shows what it found. */
-  async function runReview(runId: string): Promise<void> {
+  /** Runs the consistency review on the open run and shows what it found. True when it was stored with the run. */
+  async function runReview(runId: string): Promise<boolean> {
     setReviewing(true);
     try {
       const { review, saved } = await reviewNarrativeRun(runId);
       setLocalReview(saved ? null : review);
+      return saved;
     } catch (e: any) {
       // A failed review must not hide a finished report.
       setError(`The consistency review could not run: ${e.message || 'unknown error'}`);
+      return false;
     } finally {
       setReviewing(false);
     }
   }
+
+  /**
+   * Corrects what the review found before the report is left for its reader: each round changes the
+   * flagged words and reviews again, as many rounds as the narrative's settings allow (the server stops it).
+   */
+  async function correctRun(runId: string, total: number, manual = false): Promise<void> {
+    setReviewing(true);
+    try {
+      for (let round = 0; round < MAX_FIX_ROUNDS; round += 1) {
+        setProgress({ key: 'fix', title: 'Correcting what the review found, then reviewing again', index: total, total });
+        const fixed = await fixNarrativeRun(runId, manual);
+        if (!fixed.again) break;
+      }
+    } catch (e: any) {
+      // A failed correction leaves the reviewed report, with its issues still flagged.
+      setError(`The review's issues could not be corrected: ${e.message || 'unknown error'}`);
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  const correctNow = async () => {
+    if (!run?.id) return;
+    setError(null);
+    setRunning(true);
+    try {
+      await correctRun(run.id, sections.length, true);
+      await reload(run.id);
+      onChanged?.();
+    } finally {
+      setRunning(false);
+      setProgress(null);
+    }
+  };
 
   const reviewNow = async () => {
     if (!run?.id) return;
@@ -595,14 +635,61 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
           >
             {review.checks || review.language ? 'Review of figures and writing' : 'Consistency review'}: {reviewSummary(review)}
             <span style={{ fontWeight: 400, color: 'var(--ink-3)' }}>
+              {review.corrections?.length ? ` · ${correctionSummary(review)}` : ''}
               {' '}· {review.sectionsReviewed} sections
               {review.checks ? ` · ${review.checks.length} figure${review.checks.length === 1 ? '' : 's'} checked against the data` : ''}
               {' '}{ageOf(review.reviewedAt).text}
             </span>
           </summary>
           <div style={{ padding: '0 12px 10px' }}>
+            {review.corrections && review.corrections.length > 0 && (
+              <details style={{ margin: '8px 0', fontSize: '12px' }}>
+                <summary style={{ cursor: 'pointer', color: '#047857', fontWeight: 600 }}>
+                  Corrected before it was finished: {review.corrections.length} change{review.corrections.length === 1 ? '' : 's'}
+                  {review.foundAtFirst !== undefined ? ` for the ${review.foundAtFirst} issue${review.foundAtFirst === 1 ? '' : 's'} the first review found` : ''}
+                  {review.fixRounds ? ` · ${review.fixRounds} round${review.fixRounds === 1 ? '' : 's'}` : ''}
+                </summary>
+                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '6px' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', color: 'var(--ink-3)' }}>
+                      <th style={CHECK_HEAD}>Section</th>
+                      <th style={CHECK_HEAD}>Was</th>
+                      <th style={CHECK_HEAD}>Now</th>
+                      <th style={CHECK_HEAD}>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {review.corrections.map((c, i) => {
+                      const how = () => correctionHow(c, titleOf(c.section));
+                      return (
+                        <tr key={i} style={{ borderTop: '1px solid var(--line)', verticalAlign: 'top' }}>
+                          <td style={{ padding: '4px 6px' }}><Derived name="Section" how={how}>{titleOf(c.section)}</Derived></td>
+                          <td style={{ padding: '4px 6px', color: 'var(--ink-3)', textDecoration: 'line-through' }}><Derived name="Was" how={how}>{unmark(c.before)}</Derived></td>
+                          <td style={{ padding: '4px 6px' }}><Derived name="Now" how={how}>{unmark(c.after) || '(taken out)'}</Derived></td>
+                          <td style={{ padding: '4px 6px', color: 'var(--ink-2)' }}><Derived name="Why" how={how}>{c.problem}</Derived></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </details>
+            )}
             {review.issues.length === 0 && (
-              <div style={{ fontSize: '12px', color: 'var(--ink-3)' }}>The reviewer found nothing that contradicts the evidence or another section.</div>
+              <div style={{ fontSize: '12px', color: 'var(--ink-3)' }}>
+                {review.corrections?.length
+                  ? 'Nothing is still flagged: the second review found nothing that contradicts the evidence or another section.'
+                  : 'The reviewer found nothing that contradicts the evidence or another section.'}
+              </div>
+            )}
+            {review.issues.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', fontSize: '12px', fontWeight: 600, color: 'var(--ink-2)' }}>
+                <span>
+                  {review.corrections?.length || review.fixRounds ? 'Still flagged for you to check' : 'Flagged'}: {review.issues.length}
+                </span>
+                {run?.id && !busy && (
+                  <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={correctNow} disabled={reviewing}>Correct flagged issues</button>
+                )}
+              </div>
             )}
             {review.issues.map((issue, i) => {
               const tone = issue.severity === 'high' ? { bg: '#fdecec', fg: '#b91c1c' } : issue.severity === 'medium' ? { bg: '#fdf3d7', fg: '#a16207' } : { bg: '#e8eef2', fg: '#1b3a4b' };
@@ -615,6 +702,10 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                   <div>{issue.problem}</div>
                   {issue.checked && <div style={{ marginTop: '2px' }}>The data shows: {issue.checked}</div>}
                   {issue.suggestion && <div style={{ color: 'var(--ink-3)', marginTop: '2px' }}>Suggested: {issue.suggestion}</div>}
+                  {(() => {
+                    const left = review.leftForPerson?.find((l) => l.quote === issue.quote);
+                    return left ? <div style={{ color: 'var(--ink-2)', marginTop: '2px' }}>Not corrected automatically: {left.reason}</div> : null;
+                  })()}
                   {run?.id && !busy && (
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
                       {issue.sections.filter((k) => sections.some((s) => s.sectionKey === k)).map((k) => (
@@ -631,7 +722,8 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
               <details style={{ margin: '8px 0', fontSize: '12px' }}>
                 <summary style={{ cursor: 'pointer', color: 'var(--ink-2)' }}>
                   Figures checked against the data: {review.checks.filter((c) => c.verdict === 'confirmed').length} confirmed,{' '}
-                  {review.checks.filter((c) => c.verdict === 'differs').length} differ,{' '}
+                  {review.checks.filter((c) => c.verdict === 'differs' && !c.corrected).length} differ,{' '}
+                  {review.checks.some((c) => c.corrected) ? `${review.checks.filter((c) => c.corrected).length} corrected, ` : ''}
                   {review.checks.filter((c) => c.verdict === 'could-not-check').length} could not be checked
                 </summary>
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '6px' }}>
@@ -654,8 +746,8 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                           <Derived name="The data shows" how={() => foundHow(c)}>{c.found}</Derived>
                           <div style={{ color: 'var(--ink-3)' }}>{c.via}</div>
                         </td>
-                        <td style={{ padding: '4px 6px', fontWeight: 600, color: c.verdict === 'differs' ? '#b91c1c' : c.verdict === 'confirmed' ? '#047857' : 'var(--ink-3)' }}>
-                          {c.verdict === 'differs' ? 'Differs' : c.verdict === 'confirmed' ? 'Confirmed' : 'Not checked'}
+                        <td style={{ padding: '4px 6px', fontWeight: 600, color: c.verdict === 'differs' ? (c.corrected ? '#047857' : '#b91c1c') : c.verdict === 'confirmed' ? '#047857' : 'var(--ink-3)' }}>
+                          {c.verdict === 'differs' ? (c.corrected ? 'Differed, corrected' : 'Differs') : c.verdict === 'confirmed' ? 'Confirmed' : 'Not checked'}
                         </td>
                       </tr>
                     ))}

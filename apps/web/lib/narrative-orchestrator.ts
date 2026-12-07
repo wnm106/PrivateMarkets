@@ -1,5 +1,6 @@
 /**
- * Runs a stored narrative: start a run, compose each section (a batch at a time), finish it, review it.
+ * Runs a stored narrative: start a run, compose each section (a batch at a time), finish it, review it,
+ * and correct what the review found before the report is left for its reader.
  *
  * One module for every caller. The app's route (app/api/narratives/run) calls one step per request, so
  * the browser shows progress. The worker's narrative.run job (packages/worker/src/narratives.ts) calls
@@ -9,7 +10,16 @@
  * read and write is made as that caller, under row security.
  */
 import type { ClientUsage } from '@tapestrai/mcp-server/src/agent/harness';
-import type { ReviewSectionInput, RunReview } from '@tapestrai/graphql/src/lib/narrative-review';
+import {
+  applyEdits,
+  fixableIssues,
+  fixRoundsFor,
+  MAX_FIX_ROUNDS,
+  markCorrectedChecks,
+  stillFlagged,
+  type ReviewSectionInput,
+  type RunReview,
+} from '@tapestrai/graphql/src/lib/narrative-review';
 import { assembleRun, narrativePlan, narrativeSpecFromRow, validateNarrative } from '@tapestrai/graphql/src/lib/narrative-engine';
 import {
   blocksToMarkdown,
@@ -18,8 +28,9 @@ import {
   narrativeSections,
   type NarrativeBlock,
   type NarrativeSection,
+  verifyBlocks,
 } from '@tapestrai/graphql/src/lib/narrative-spec';
-import { DEFAULT_NARRATIVE_MODEL, executeSection, reviewRun } from './narrative-runner';
+import { DEFAULT_NARRATIVE_MODEL, executeSection, fixRun, reviewRun } from './narrative-runner';
 
 export type Row = Record<string, any>;
 
@@ -310,6 +321,21 @@ export async function finishRun(supabase: any, runId: string) {
   return { run: updated as Row, rows: (rows ?? []) as Row[] };
 }
 
+/** What a reviewer, or the editor, is given for each finished section. */
+function reviewInputs(done: Row[]): ReviewSectionInput[] {
+  return done.map((r: Row) => {
+    const evidence = r.evidence ?? {};
+    return {
+      key: r.section_key,
+      title: r.title ?? r.section_key,
+      markdown: blocksToMarkdown((r.blocks ?? []) as NarrativeBlock[]),
+      notes: (r.notes ?? []) as string[],
+      findings: String(evidence.toolFindings ?? evidence.batches?.['0']?.toolFindings ?? ''),
+      untraced: ((r.verification?.unmatched ?? []) as Array<{ figure: string }>).map((u) => u.figure),
+    };
+  });
+}
+
 /**
  * A second reader checks the finished report against its evidence. Stored with the run so every
  * reader sees it; only the run's creator may change the run, so a review by someone else is returned
@@ -329,17 +355,7 @@ export async function reviewAndSave(
   if (!done.length) throw new NarrativeRunError('There is nothing to review yet: no section has finished.', 409);
   const template = await loadTemplate(supabase, run.narrative_id);
 
-  const inputs: ReviewSectionInput[] = done.map((r: Row) => {
-    const evidence = r.evidence ?? {};
-    return {
-      key: r.section_key,
-      title: r.title ?? r.section_key,
-      markdown: blocksToMarkdown((r.blocks ?? []) as NarrativeBlock[]),
-      notes: (r.notes ?? []) as string[],
-      findings: String(evidence.toolFindings ?? evidence.batches?.['0']?.toolFindings ?? ''),
-      untraced: ((r.verification?.unmatched ?? []) as Array<{ figure: string }>).map((u) => u.figure),
-    };
-  });
+  const inputs = reviewInputs(done);
   const reviewed = await audit({
     activity: 'narrative.review',
     agent: 'reviewer',
@@ -363,6 +379,161 @@ export async function reviewAndSave(
   return { review, saved: (saved ?? []).length > 0, usage: reviewed.usage };
 }
 
+export interface FixOutcome {
+  review: RunReview | null;
+  /** Corrections made in this round. */
+  corrected: number;
+  /** Whether another round would be worth taking: something was corrected, issues remain, and rounds are left. */
+  again: boolean;
+  usage?: ClientUsage;
+}
+
+/**
+ * One review-and-correct round on a reviewed run, before the report is finished for its reader:
+ *  1. an editor proposes exact replacements for the issues the review flagged (one model call, no tools);
+ *  2. only edits that keep to the evidence are applied (applyEdits), to the saved sections;
+ *  3. the run is assembled again, and a confirming review reads the corrected report, reusing the
+ *     figure checks the first review made against the data;
+ *  4. the review is saved with every correction made so far. Anything not corrected stays flagged.
+ *
+ * Bounded by the narrative's review settings (fixRoundsFor): a run takes at most that many rounds, and
+ * stops early when a round corrects nothing. `manual` is a person asking for one more round from the page,
+ * which runs whatever the settings say. Only the run's creator can change it; for anyone else nothing is
+ * changed.
+ */
+export async function fixAndSave(
+  supabase: any,
+  runId: string,
+  audit: Audit = noAudit,
+  options: { manual?: boolean; models?: { fix: typeof fixRun; review: typeof reviewRun } } = {},
+): Promise<FixOutcome> {
+  const models = options.models ?? { fix: fixRun, review: reviewRun };
+  const { data: run, error } = await supabase.from('narrative_runs').select('*').eq('id', runId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!run) throw new NarrativeRunError('Run not found', 404);
+  const review = (run.verification?.review ?? null) as RunReview | null;
+  if (!review) throw new NarrativeRunError('Review the report before correcting it.', 409);
+  const template = await loadTemplate(supabase, run.narrative_id);
+  const spec = template ? narrativeSpecFromRow(template) : undefined;
+  const limit = options.manual ? (review.fixRounds ?? 0) + 1 : fixRoundsFor(spec?.review);
+  const round = (review.fixRounds ?? 0) + 1;
+  // An issue the editor already said it cannot correct is left for a person, not tried again.
+  const leftAlready = new Set((review.leftForPerson ?? []).map((l) => l.quote));
+  const issues = fixableIssues(review.issues.filter((i) => !leftAlready.has(i.quote)));
+  if (round > limit || !issues.length) return { review, corrected: 0, again: false };
+
+  const { data: rows, error: se } = await supabase.from('narrative_run_sections').select('*').eq('run_id', run.id).order('ord', { ascending: true });
+  if (se) throw new Error(se.message);
+  const done = (rows ?? []).filter((r: Row) => r.status === 'COMPLETED') as Row[];
+  const subject = { type: 'narrative-run', id: run.id, label: spec?.narrativeName ?? null };
+
+  // 1. The editor proposes replacements.
+  const proposed = await audit({ activity: 'narrative.fix', agent: 'editor', subject, metadata: { runId: run.id, round } },
+    () => models.fix({ model: template?.model, sections: reviewInputs(done), issues, spec }));
+  let usage = proposed.usage;
+
+  // 2. Apply the ones that keep to the evidence.
+  const applied = applyEdits({
+    sections: done.map((r) => ({ key: r.section_key, blocks: (r.blocks ?? []) as NarrativeBlock[] })),
+    issues,
+    edits: proposed.result.edits,
+    round,
+  });
+  const leftForPerson = [
+    ...(review.leftForPerson ?? []),
+    ...proposed.result.skipped.map((s) => ({ quote: issues[s.issue].quote, reason: s.reason })),
+  ].slice(-30);
+
+  if (!applied.corrections.length) {
+    const kept = { ...review, fixRounds: round, leftForPerson };
+    await supabase.from('narrative_runs')
+      .update({ verification: { ...(run.verification ?? {}), review: kept }, updated_at: new Date().toISOString() })
+      .eq('id', run.id);
+    return { review: kept, corrected: 0, again: false, usage };
+  }
+
+  // Save each changed section. Its figure trace keeps what still applies, and traces the new words
+  // against the section's evidence and what the review found in the data.
+  const found = [...(review.checks ?? []).map((c) => c.found), ...issues.map((i) => i.checked ?? '')];
+  for (const key of applied.changed) {
+    const row = done.find((r) => r.section_key === key)!;
+    const blocks = applied.sections.find((s) => s.key === key)!.blocks;
+    const markdown = blocksToMarkdown(blocks);
+    const before = row.verification ?? {};
+    const added = verifyBlocks(
+      applied.corrections.filter((c) => c.section === key && c.after).map((c, i) => ({ type: 'markdown', key: `fix-${i}`, text: c.after }) as NarrativeBlock),
+      // As a section's own check does with earlier sections: a figure another section gives is traced.
+      [row.evidence ?? {}, ...found, ...done.filter((r) => r.section_key !== key).map((r) => blocksToMarkdown((r.blocks ?? []) as NarrativeBlock[]))],
+    );
+    const verification = {
+      ...before,
+      checked: (before.checked ?? 0) + added.checked,
+      matched: (before.matched ?? 0) + added.matched,
+      unmatched: [
+        ...((before.unmatched ?? []) as Array<{ block: string; figure: string }>).filter((u) => markdown.includes(u.figure)),
+        ...added.unmatched,
+      ].slice(0, 80),
+    };
+    const { data: savedRows, error: ue } = await supabase.from('narrative_run_sections')
+      .update({ blocks, verification, updated_at: new Date().toISOString() })
+      .eq('run_id', run.id).eq('section_key', key)
+      .select('id');
+    if (ue) throw new Error(ue.message);
+    // Someone else's run: row security lets them read it, not change it.
+    if (!(savedRows ?? []).length) return { review, corrected: 0, again: false, usage };
+  }
+
+  // 3. Assemble again (this clears the old review) and confirm on the corrected text.
+  const finished = await finishRun(supabase, run.id);
+  const corrections = [...(review.corrections ?? []), ...applied.corrections];
+  const checks = markCorrectedChecks(review.checks, corrections);
+  const now = (finished.rows as Row[]).filter((r) => r.status === 'COMPLETED');
+  const inputs = reviewInputs(now);
+  let confirmed: RunReview;
+  try {
+    const ran = await audit({ activity: 'narrative.review', agent: 'reviewer', subject, metadata: { runId: run.id, round, confirming: true } },
+      () => models.review({ model: template?.model, sections: inputs, spec, reuseChecks: checks ?? [] }));
+    confirmed = ran.result;
+    usage = addUsage(usage, ran.usage);
+  } catch (e: any) {
+    // A confirming review that fails leaves every earlier issue not corrected still flagged.
+    console.warn(`[narrative] confirming review failed: ${e?.message || e}`);
+    confirmed = { ...review, issues: [], discarded: 0 };
+  }
+
+  // 4. Keep the record: what was corrected, and everything still flagged.
+  const next: RunReview = {
+    ...confirmed,
+    issues: stillFlagged({ confirmed: confirmed.issues, earlier: review.issues, correctedQuotes: corrections.map((c) => c.flagged), sections: inputs }),
+    ...(checks ? { checks } : {}),
+    corrections,
+    fixRounds: round,
+    foundAtFirst: review.foundAtFirst ?? review.issues.length,
+    leftForPerson,
+  };
+  const { error: ve } = await supabase.from('narrative_runs')
+    .update({ verification: { ...(finished.run.verification ?? {}), review: next }, updated_at: new Date().toISOString() })
+    .eq('id', run.id);
+  if (ve) throw new Error(ve.message);
+  const left = new Set(leftForPerson.map((l) => l.quote));
+  const again = round < limit && !options.manual && fixableIssues(next.issues.filter((i) => !left.has(i.quote))).length > 0;
+  return { review: next, corrected: applied.corrections.length, again, usage };
+}
+
+function addUsage(a?: ClientUsage, b?: ClientUsage): ClientUsage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    calls: a.calls + b.calls,
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    thinkingTokens: a.thinkingTokens + b.thinkingTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+    costUsd: a.costUsd + b.costUsd,
+    audits: [...a.audits, ...b.audits],
+  };
+}
+
 /** At most this many batches per section in one unattended run, so a runaway list cannot loop for ever. */
 const MAX_BATCHES = 50;
 
@@ -373,11 +544,14 @@ export interface WholeRun {
   failed: string[];
   reviewed: boolean;
   reviewError?: string;
+  /** Corrections made to the report after its review, before it was finished. */
+  corrected?: number;
+  fixError?: string;
 }
 
 /**
- * Every step of a run in one call: start, each section in plan order (every batch), finish, then the
- * review. A failed section does not stop the others; the run finishes PARTIAL. Used where no browser
+ * Every step of a run in one call: start, each section in plan order (every batch), finish, the
+ * review, then the review-and-correct rounds. A failed section does not stop the others; the run finishes PARTIAL. Used where no browser
  * drives the loop (a schedule).
  */
 export async function runNarrativeToEnd(
@@ -418,6 +592,8 @@ export async function runNarrativeToEnd(
   const finished = await finishRun(supabase, runId);
   let reviewed = false;
   let reviewError: string | undefined;
+  let corrected = 0;
+  let fixError: string | undefined;
   if (finished.rows.some((r) => r.status === 'COMPLETED')) {
     try {
       await reviewAndSave(supabase, runId, audit);
@@ -427,7 +603,20 @@ export async function runNarrativeToEnd(
       reviewError = e?.message || String(e);
     }
   }
-  return { runId, status: String(finished.run.status), sections: started.order.length, failed, reviewed, ...(reviewError ? { reviewError } : {}) };
+  if (reviewed) {
+    // Correct what the review found before the report is left for its reader (bounded by the settings).
+    try {
+      for (let round = 0; round < MAX_FIX_ROUNDS; round += 1) {
+        const fixed = await fixAndSave(supabase, runId, audit);
+        corrected += fixed.corrected;
+        if (!fixed.again) break;
+      }
+    } catch (e: any) {
+      // A failed correction leaves the reviewed report, with its issues flagged.
+      fixError = e?.message || String(e);
+    }
+  }
+  return { runId, status: String(finished.run.status), sections: started.order.length, failed, reviewed, corrected, ...(reviewError ? { reviewError } : {}), ...(fixError ? { fixError } : {}) };
 }
 
 export { scheduledAsOf } from './narrative-schedule';

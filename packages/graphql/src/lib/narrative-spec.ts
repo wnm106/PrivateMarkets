@@ -124,6 +124,13 @@ export interface NarrativeReviewSettings {
   maxRounds?: number;
   /** The reviewer also judges the writing against the narrative's voice: answer first, plain, every figure with its "so what". */
   language?: boolean;
+  /**
+   * Correct what the review finds before the report is finished (default on): an editor changes the flagged
+   * words, a confirming review reads the result, and what could not be corrected stays flagged.
+   */
+  autoFix?: boolean;
+  /** Review-and-correct rounds a run takes, 0 to 3 (default 2). */
+  fixRounds?: number;
 }
 
 export interface NarrativeSpec {
