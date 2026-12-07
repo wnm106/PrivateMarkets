@@ -39,6 +39,7 @@ export function storedRuleLabel(code: string | null | undefined): string | null 
   if (code === 'TEMPLATE_SEQUENCE') return 'Template sequence';
   if (code === 'ATTRIBUTE_SEQUENCE') return 'Global attribute sequence';
   if (code === 'DATA_SOURCE_SEQUENCE') return 'Data source sequence';
+  if (code === 'HELD_AT_GATE') return 'Every source held by a quality rule';
   return null;
 }
 
@@ -46,11 +47,13 @@ export function hasStoredValue(value: unknown): boolean {
   return value !== null && value !== undefined && String(value) !== '';
 }
 
-export function pickPersistedWinner<T extends { golden_source_id?: string | null; source_id?: string | null; golden_value?: unknown }>(values: T[]): T | undefined {
+export function pickPersistedWinner<T extends { golden_source_id?: string | null; source_id?: string | null; golden_value?: unknown; resolution_rule_applied?: string | null }>(values: T[]): T | undefined {
   const persisted = values.find((row) =>
     Boolean(row.golden_source_id) && row.source_id === row.golden_source_id && hasStoredValue(row.golden_value)
   );
   if (persisted) return persisted;
+  // Every source was held by a gating quality rule: the field is blank, not the first held value.
+  if (values.some((row) => row.resolution_rule_applied === 'HELD_AT_GATE')) return undefined;
   return values.find((row) => hasStoredValue(row.golden_value)) || values[0];
 }
 

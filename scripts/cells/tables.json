@@ -30,6 +30,7 @@
     "data_quality.client_rule_settings": "client",
     "data_quality.dq_rule_suggestions": "client",
     "data_quality.dq_rules": "client",
+    "data_quality.golden_gate_holds": "client",
     "data_quality.reconciliation_runs": "client",
     "docs.chunks": "client",
     "docs.document_types": "client",

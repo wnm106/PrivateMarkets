@@ -121,7 +121,12 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
       cellClass: 'mono',
       wrapText: true,
       autoHeight: true,
-      cellRenderer: (params: ICellRendererParams<DQRule>) => (params.data ? <Code value={String(params.value || '')} /> : null),
+      cellRenderer: (params: ICellRendererParams<DQRule>) => (params.data ? (
+        <div>
+          <Code value={String(params.value || '')} />
+          {params.data.gatesGolden && <div style={noteText} title="A source value that fails this rule is held back from the golden record and the next source wins">Gates golden values</div>}
+        </div>
+      ) : null),
     },
     {
       field: 'ruleType',

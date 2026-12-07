@@ -44,6 +44,16 @@ export interface CompetingValue {
   receivedAt?: string | null;
   /** The file and place on the page this value was read from, when it came from an upload. */
   document?: SourceDocument | null;
+  /** The gating quality rule holding this value out of the golden record, when it is held. */
+  heldBy?: HeldBy | null;
+}
+
+/** A source value held at the gate: it fails a gating data quality rule, so the next source won. */
+export interface HeldBy {
+  ruleCode: string;
+  ruleName: string;
+  message?: string | null;
+  status?: string | null;
 }
 
 export interface FieldData {
@@ -82,6 +92,8 @@ export interface PinnedSource {
   pinnedAt?: string | null;
   /** False while the pinned source has no value and the sequence decides. */
   inForce?: boolean | null;
+  /** The gating rule holding the pinned source's value, when it is held. */
+  heldBy?: string | null;
 }
 
 export interface LineageField {
@@ -100,6 +112,7 @@ export interface LineageField {
     confidenceScore: number | null;
     receivedAt?: string | null;
     document?: SourceDocument | null;
+    heldBy?: HeldBy | null;
   }>;
 }
 
@@ -128,11 +141,12 @@ export function fieldFromLineage(
     confidenceScore: cv.confidenceScore,
     receivedAt: cv.receivedAt,
     document: cv.document ?? null,
+    heldBy: cv.heldBy ?? null,
   }));
   const current = lineage?.currentValue;
   const winner = (current != null && current !== ''
-    ? values.find((cv) => cv.value === String(current))
-    : undefined) || values.find((cv) => cv.value && cv.value !== '—') || values[0];
+    ? values.find((cv) => cv.value === String(current) && !cv.heldBy)
+    : undefined) || values.find((cv) => cv.value && cv.value !== '—' && !cv.heldBy) || values[0];
   const resolved = current != null && current !== '' ? String(current) : '—';
   return {
     label: meta.label,
