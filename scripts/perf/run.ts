@@ -111,7 +111,7 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasPositionFigures' | 'hasAccountingWatch'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
-      to_regclass('accounting.measures') IS NOT NULL AND to_regprocedure('accounting.write_position_figures(uuid,text)') IS NOT NULL AS figures,
+      to_regclass('accounting.measures') IS NOT NULL AND COALESCE(to_regprocedure('accounting.write_position_figures(uuid,text,uuid[])'), to_regprocedure('accounting.write_position_figures(uuid,text)')) IS NOT NULL AS figures,
       to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch`);
   const has = rows[0] || {};
   // Seeded rows: without them the functions have nothing to do, which is not worth measuring.
