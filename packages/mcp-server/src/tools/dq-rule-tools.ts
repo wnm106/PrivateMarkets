@@ -45,13 +45,14 @@ function mapRule(row: Row) {
     canChange: row.can_change === true,
     ...(row.own_copy_code ? { ownCopy: row.own_copy_code } : {}),
     ...(row.forked_from_code ? { copiedFrom: row.forked_from_code, sharedRuleChangedSinceCopy: row.shared_changed_since_fork === true } : {}),
+    ...(row.gates_golden ? { gatesGolden: true } : {}),
   };
 }
 
 const listDQRules: ToolDefinition = {
   name: 'list_dq_rules',
   description:
-    'The data quality rules in force for the caller\'s client, so a new one does not duplicate them. domainCode limits it to one entity type from list_domain_types. Each rule has its code, name, type, severity, the expression that marks a failing record, whether it is active, its scope (SHARED: checks every client\'s records and only a tenant admin changes it; CLIENT: this client\'s own), whether this client switched a shared rule off (switchedOffForClient), and whether the caller may change it. A shared rule the client has copied names its copy (ownCopy); a client\'s copy names the shared rule it came from (copiedFrom) and whether that rule has changed since (sharedRuleChangedSinceCopy), which the copy does not follow.',
+    'The data quality rules in force for the caller\'s client, so a new one does not duplicate them. domainCode limits it to one entity type from list_domain_types. Each rule has its code, name, type, severity, the expression that marks a failing record, whether it is active, its scope (SHARED: checks every client\'s records and only a tenant admin changes it; CLIENT: this client\'s own), whether this client switched a shared rule off (switchedOffForClient), and whether the caller may change it. A shared rule the client has copied names its copy (ownCopy); a client\'s copy names the shared rule it came from (copiedFrom) and whether that rule has changed since (sharedRuleChangedSinceCopy), which the copy does not follow. gatesGolden marks a rule that also gates the golden source: a source value of its attribute that fails it is held and the next source wins (list_gate_holds lists what it holds).',
   category: 'dq',
   inputSchema: {
     type: 'object',

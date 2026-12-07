@@ -17,6 +17,7 @@ import {
   graphqlQuery,
 } from '@/lib/graphql';
 import { domainLabel } from '@/lib/dq-model';
+import { SET_DQ_RULE_GATING_MUTATION } from '@/lib/dq-gate';
 import { DqRuleForm, type DqRuleFormData } from '@/components/forms/DqRuleForm';
 
 interface DQRule {
@@ -40,6 +41,8 @@ interface DQRule {
   forkedFromCode: string | null;
   forkedFromName: string | null;
   sharedChangedSinceFork: boolean;
+  /** A failing source value of the rule's attribute is held, and the next source wins. */
+  gatesGolden: boolean;
 }
 
 interface WriteAccess {
@@ -83,6 +86,26 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+  const [gating, setGating] = useState(false);
+
+  // Gate golden values: saved at once, and every record the rule checks is decided again.
+  const setGate = async (gates: boolean) => {
+    if (!rule) return;
+    setGating(true);
+    setError(null);
+    const result = await graphqlMutation<{ setDQRuleGating: { rule: { id: string; gatesGolden: boolean } | null; errors: Array<{ message: string }> } }, any>(
+      SET_DQ_RULE_GATING_MUTATION,
+      { ruleId: rule.id, gates },
+    );
+    setGating(false);
+    const payload = result.data?.setDQRuleGating;
+    const message = result.error?.message || payload?.errors?.[0]?.message;
+    if (message || !payload?.rule) {
+      setError(message || 'Gating was not changed.');
+      return;
+    }
+    setRule({ ...rule, gatesGolden: payload.rule.gatesGolden });
+  };
 
   useEffect(() => {
     graphqlQuery<{ dqRuleWriteAccess: WriteAccess }>(DQ_RULE_WRITE_ACCESS_QUERY, undefined, 'network-only')
@@ -241,6 +264,8 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
             <dd><code>{rule.ruleExpression}</code></dd>
             <dt>Checks</dt>
             <dd>{rule.domainCode ? domainLabel(rule.domainCode, typeNames) : 'Every type of record'}{rule.attributeCode ? ` · ${rule.attributeCode}` : ''}</dd>
+            <dt>Gate golden values</dt>
+            <dd>{rule.gatesGolden ? 'On: a source value that fails is held, and the next source wins.' : 'Off: the rule checks the golden value only.'}</dd>
             {rule.ruleDescription && (<><dt>About</dt><dd>{rule.ruleDescription}</dd></>)}
           </dl>
           <p className="dqx-note">
@@ -354,6 +379,28 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
           </div>
         )}
       />
+      {rule && (
+        <section className="dqx-switch">
+          <h4>Gate golden values</h4>
+          <label className="dqx-field">
+            <span>
+              <input
+                type="checkbox"
+                checked={rule.gatesGolden}
+                disabled={gating || !rule.attributeCode}
+                onChange={(event) => void setGate(event.target.checked)}
+              />
+              {' '}Hold a source value that fails this rule, and take the next source instead
+            </span>
+          </label>
+          <p className="dqx-note">
+            {rule.attributeCode
+              ? `Each source value of ${rule.attributeCode} is checked as the golden-source order reaches it. A value that fails does not become golden; the next source wins, and the held value is listed under Data quality, Quality, Gated for review. A manual value is never held. Changing this decides every record the rule checks again.`
+              : 'Choose the attribute this rule checks, and save, to let it gate golden values.'}
+          </p>
+          {gating && <p className="dqx-note">Deciding the records again…</p>}
+        </section>
+      )}
     </div>
   );
 }

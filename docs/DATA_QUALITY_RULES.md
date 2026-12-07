@@ -59,6 +59,7 @@ A client's rule is visible to that client's members only, through the `dq_rules`
 | `create_dq_rule` | Creates a rule, the client's by default | write |
 | `save_dq_rule` | Creates or changes one of the client's own rules | write |
 | `set_dq_rule_for_client` | Switches a shared rule off or on for the client | write |
+| `list_gate_holds` | Gating rules and the source values they hold out of golden records, by rule and source, with the value that won instead | read |
 | `fork_dq_rule` | Makes the client's own copy of a shared rule and switches the shared one off there | write |
 | `suggest_dq_rule_change` | Asks a tenant admin to change a shared rule | stage |
 
@@ -68,7 +69,22 @@ A client's rule is visible to that client's members only, through the `dq_rules`
 | `dq_rule_set_for_client` | `dq.manage` in the client; switching off needs a reason |
 | `dq_rule_fork` | `dq.manage` in the client; needs a reason |
 | `dq_rules_for_client` | Any member |
+| `dq_rule_set_gating` | Turn Gate golden values on or off: as `dq_rule_save` |
+| `dq_gate_summary`, `dq_gate_holds` | Any member; holds on records the caller cannot read are left out, restricted values masked |
+| `dq_gate_hold_decide` | Keep golden (needs a reason) or Raise with source: write access to the record |
 | `dq_rule_write_access` | What the caller may create |
+
+## Gating the golden source
+
+A rule with **Gate golden values** on (`dq_rules.gates_golden`, migration `20261227100000_dq_golden_gating.sql`) is also checked inside the golden-source waterfall (`golden_master.preference_decision`), on each source value of the rule's attribute as the waterfall reaches it.
+
+- A value that fails is **held**: it is skipped, the next source in order is tried, and the hold is logged in `data_quality.golden_gate_holds` (record, attribute, source, value, rule, message, the value that won instead, when it opened and closed).
+- A manual value is never gated. A pinned source whose value fails is held and the pin shows not in force, so the sequence decides. A calculated value is not gated.
+- When every source is held, the field has no golden value and the decision's tier is `HELD_AT_GATE`.
+- Holds close by themselves when the source sends a value that passes, the rule changes or stops gating, or the client switches the rule off (CLEARED), or when a manual value equal to the held one is saved (ACCEPTED). Keep golden closes a hold as KEPT with a reason, and the same value is not held again; a different value is. Raise with source marks it RAISED and it stays open.
+- Turning gating on, changing the rule, or switching it off or on for a client re-decides the records it checks (`data_quality.regate_rule`). A client's copy of a gating shared rule gates too.
+- Held values do not lower the quality score: the rule's own check of the golden value is what counts.
+- Where it shows: the Quality card on Data quality ("N values held at the gate · N sources", and the card reads Attention while any are held); the **Gated** filter beside Exceptions, Suggested and All, grouped by entity type with Held, Source, Won instead and Change, and each rule opening to its held values with **Accept held value**, **Keep golden** and **Raise with source**; a HELD badge and "Held: fails RULE" in the Sources panel; "Gates golden values" on the Rules tab and the rule's page.
 
 ## Deriving and testing a rule
 

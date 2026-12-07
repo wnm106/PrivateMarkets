@@ -76,6 +76,24 @@ export const CASES: PerfCase[] = [
     params: (f) => [f.clientId],
   },
   {
+    name: 'preference_decision_page',
+    why: 'The golden-source waterfall every value write runs, for a page of records and attributes. 20261227100000 adds the data quality gate: an attribute no gating rule checks must cost what it did before',
+    signedIn: false,
+    sql: `SELECT count(d.winner)
+            FROM unnest($1::uuid[]) AS e(id)
+            CROSS JOIN unnest($2::uuid[]) AS a(id)
+            CROSS JOIN LATERAL golden_master.preference_decision(e.id, a.id, NULL, NULL, NULL, NULL) d`,
+    params: (f) => [f.pageIds, f.pageAttributeIds],
+    needs: (f) => f.pageIds.length > 0 && f.pageAttributeIds.length > 0,
+  },
+  {
+    name: 'dq_gate_summary',
+    why: 'The Quality card and the Gated view of the Data quality page: values held at the gate by each gating rule, by source (20261227100000)',
+    signedIn: true,
+    sql: `SELECT public.dq_gate_summary(NULL, NULL, NULL, NULL, NULL, false)`,
+    params: () => [],
+  },
+  {
     name: 'entity_master_page',
     why: 'Record list page, the costliest app call (5.2s before 20261127210000)',
     signedIn: true,

@@ -139,6 +139,18 @@ type SourceValue {
   receivedAt: DateTime
   # Where in an uploaded document this value was read from. Null when it was not read from a file.
   document: SourceDocument
+  # The gating data quality rule that keeps this value out of the golden record. Null when it is not held.
+  heldBy: GateHoldNote
+}
+
+# A source value a gating data quality rule holds out of the golden record (docs/DATA_QUALITY_RULES.md).
+type GateHoldNote {
+  ruleCode: String!
+  ruleName: String!
+  message: String
+  # OPEN, or RAISED once someone took it up with the source.
+  status: String!
+  heldAt: DateTime
 }
 
 # A value's place in the file it was loaded from: the upload, the cell read, and its box on the page.
@@ -496,6 +508,100 @@ type DQRule {
   forkedAt: DateTime
   """For a client's copy: the shared rule has been changed since the copy was made. The copy does not follow it."""
   sharedChangedSinceFork: Boolean!
+  """Gates the golden source: a source value of the rule's attribute that fails it is held, and the next source wins (setDQRuleGating)."""
+  gatesGolden: Boolean!
+}
+
+"""What gating rules held out of the golden record: open holds at the Knowledge date, and holds opened or cleared in the period."""
+type DQGateSummary {
+  """Source values held at the gate now."""
+  held: Int!
+  records: Int!
+  sources: Int!
+  """Held values someone has raised with their source."""
+  raised: Int!
+  """Holds opened in the period."""
+  opened: Int!
+  """Holds closed in the period: the source sent a passing value, a person kept the golden value or accepted the held one."""
+  cleared: Int!
+  gatingRules: Int!
+  rules: [DQGateRule!]!
+}
+
+type DQGateRule {
+  ruleId: ID!
+  ruleCode: String!
+  ruleName: String!
+  ruleDescription: String
+  severity: String!
+  domainCode: String
+  attributeCode: String
+  attributeName: String
+  shared: Boolean!
+  held: Int!
+  raised: Int!
+  records: Int!
+  opened: Int!
+  cleared: Int!
+  """The sources whose values are held, most held first."""
+  sources: [DQGateSource!]!
+  """The sources that won instead, with how many records each. A null source means the field was left blank."""
+  wonInstead: [DQGateWinner!]!
+}
+
+type DQGateSource {
+  sourceCode: String!
+  sourceName: String!
+  """The source's registry rank."""
+  priority: Int
+  held: Int!
+}
+
+type DQGateWinner {
+  sourceCode: String
+  sourceName: String!
+  records: Int!
+}
+
+type DQGateHoldPage {
+  total: Int!
+  holds: [DQGateHold!]!
+}
+
+"""One value held at the gate on one record, beside the value that won instead."""
+type DQGateHold {
+  id: ID!
+  entityId: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+  attributeCode: String!
+  attributeName: String!
+  sourceCode: String!
+  sourceName: String!
+  priority: Int
+  """The held source is pinned for this record."""
+  pinned: Boolean!
+  heldValue: String
+  message: String
+  wonSourceCode: String
+  wonSourceName: String
+  wonValue: String
+  """OPEN or RAISED while held; CLEARED, ACCEPTED or KEPT once closed."""
+  status: String!
+  open: Boolean!
+  openedAt: DateTime!
+  closedAt: DateTime
+  raisedAt: DateTime
+  note: String
+  openedInPeriod: Boolean!
+  closedInPeriod: Boolean!
+}
+
+type DecideGateHoldResult {
+  success: Boolean!
+  status: String
+  errors: [MutationError!]!
 }
 
 """What rules the caller may create."""
@@ -4951,6 +5057,10 @@ type Query {
   dqExceptions(filter: DQExceptionFilter, pagination: PaginationInput): DQExceptionConnection!
   """With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them."""
   dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!
+  """What gating data quality rules hold out of the golden record, by rule, at the Knowledge date and over the period."""
+  dqGateSummary(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DQGateSummary!
+  """One gating rule's held values, record by record, open ones first."""
+  dqGateHolds(ruleId: ID!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean, limit: Int, offset: Int): DQGateHoldPage!
   dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!
   staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!
   
@@ -5213,6 +5323,10 @@ type Mutation {
   setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!
   """Makes the caller's client's own copy of a shared data quality rule (code <CODE>_OWN) and switches the shared rule off for that client, with the reason. Needs dq.manage."""
   forkDQRule(ruleId: ID!, reason: String!, clientId: ID): CreateDQRuleResult!
+  """Makes a rule gate the golden source, or stops it: a failing source value is held and the next source wins. Re-decides every record the rule checks. Needs an attribute on the rule, and the rights to change it."""
+  setDQRuleGating(ruleId: ID!, gates: Boolean!): CreateDQRuleResult!
+  """Keep golden (KEEP, needs a note) or Raise with source (RAISE) on a held value. To accept the held value, save it as a manual value."""
+  decideGateHold(holdId: ID!, action: String!, note: String): DecideGateHoldResult!
   createDQRule(input: CreateDQRuleInput!): CreateDQRuleResult!
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
@@ -6149,6 +6263,8 @@ type EvaluateGoldenSourceResult {
   allCandidates: JSON
   # The source pinned for this record and attribute, whether or not it decided the winner.
   pin: SourcePin
+  # The values a gating data quality rule held, in the order the waterfall reached them: source, value, ruleCode, message, pinned.
+  held: JSON
 }
 
 # A source pinned for one record's attribute. It wins after an open manual value
@@ -6159,6 +6275,8 @@ type SourcePin {
   pinnedBy: String
   pinnedAt: DateTime
   inForce: Boolean
+  # The gating rule holding the pinned source's value, when it is held.
+  heldBy: String
 }
 
 type SourcePinResult {

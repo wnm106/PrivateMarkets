@@ -554,10 +554,11 @@ export const FIELD_LINEAGE_QUERY = `
         confidenceScore
         receivedAt
         document { instanceId fileName tableId row column page x y w h precision }
+        heldBy { ruleCode ruleName message status heldAt }
       }
       resolutionRule
       lastUpdated
-      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce }
+      pinnedSource { sourceCode reason pinnedBy pinnedAt inForce heldBy }
     }
   }
 `;
@@ -2046,6 +2047,7 @@ export const DQ_RULES_QUERY = `
       forkedFromName
       forkedAt
       sharedChangedSinceFork
+      gatesGolden
     }
   }
 `;
@@ -2231,6 +2233,7 @@ export const INTERSECTION_QUERY = `
 
 const DQ_RULE_FIELDS = `
   id
+  gatesGolden
   ruleCode
   ruleName
   domainCode

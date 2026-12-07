@@ -12,6 +12,7 @@ const DECISION_TIER_NAMES: Record<string, string> = {
   TEMPLATE_SEQUENCE: "Template source order",
   ATTRIBUTE_SEQUENCE: "Attribute source order",
   DATA_SOURCE_SEQUENCE: "Source registry rank",
+  HELD_AT_GATE: "Every source held by a quality rule",
 };
 
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
@@ -113,19 +114,20 @@ export const goldenSourceResolvers = {
         .schema("golden_master")
         .rpc("explain_golden_source", { p_entity_id: args.entityId, p_attribute_code: args.attributeCode });
       if (error) throw new Error(error.message);
-      const explained = (data || {}) as { winningSource?: string | null; winningSourceId?: string | null; tier?: string | null; chainVersion?: number; candidates?: unknown[]; pin?: ExplainedPin | null };
+      const explained = (data || {}) as { winningSource?: string | null; winningSourceId?: string | null; tier?: string | null; chainVersion?: number; candidates?: unknown[]; pin?: ExplainedPin | null; held?: unknown[] };
       const tier = explained.tier || null;
       return {
         winningSource: explained.winningSource || "NONE",
         winningSourceId: explained.winningSourceId || null,
         tier,
-        tierUsed: tier ? DECISION_TIERS.indexOf(tier) + 1 : 0,
+        tierUsed: tier && DECISION_TIERS.includes(tier) ? DECISION_TIERS.indexOf(tier) + 1 : 0,
         isDefault: tier === "ATTRIBUTE_SEQUENCE" || tier === "DATA_SOURCE_SEQUENCE",
         resolutionVersion: explained.chainVersion ?? 0,
         appliedRuleCode: tier,
         appliedRuleName: tier ? DECISION_TIER_NAMES[tier] || tier : null,
         allCandidates: explained.candidates || [],
         pin: await pinFromExplanation(context, explained.pin),
+        held: explained.held || [],
       };
     },
   },

@@ -32,6 +32,7 @@ db data_quality.evaluate_dq_rule master_entities
 db data_quality.failure_predicate_matches master_entities
 db data_quality.pivot_sql entity_attribute_values
 db data_quality.pivot_sql master_entities
+db data_quality.readable_gate_holds master_entities
 db docs.document_json master_entities
 db docs.set_entities master_entities
 db entity_instances.enforce_attribute_value_client master_entities

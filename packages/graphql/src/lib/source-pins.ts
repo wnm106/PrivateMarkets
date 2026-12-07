@@ -8,6 +8,8 @@ export interface ExplainedPin {
   pinnedBy: string | null;
   pinnedAt: string | null;
   inForce?: boolean | null;
+  /** The gating rule holding the pinned source's value, when it is held. */
+  heldBy?: string | null;
 }
 
 /** A pin as golden_master.record_source_pins returns it. */
@@ -25,6 +27,8 @@ export interface SourcePin {
   pinnedBy: string | null;
   pinnedAt: string | null;
   inForce: boolean | null;
+  /** The gating rule holding the pinned source's value, when it is held. */
+  heldBy?: string | null;
 }
 
 function missingFunction(error: { code?: string; message?: string }): boolean {
@@ -52,6 +56,7 @@ export async function pinFromExplanation(context: Context, pin: ExplainedPin | n
     pinnedBy: (pin.pinnedBy && names.get(pin.pinnedBy)) || (pin.pinnedBy ? 'Unknown user' : 'System'),
     pinnedAt: pin.pinnedAt,
     inForce: pin.inForce ?? null,
+    heldBy: pin.heldBy ?? null,
   };
 }
 

@@ -534,6 +534,16 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
         ],
       },
+      {
+        title: 'Review values held at the gate',
+        steps: [
+          'A rule with Gate golden values on checks each source value before it can become golden. A value that fails is held, and the next source in order wins instead. The Quality card says how many values are held and from how many sources, and reads Attention while any are held.',
+          'Open Quality and choose Gated beside Exceptions, Suggested and All. Each gating rule is listed under its entity type with Held, Source, Won instead and Change.',
+          'Open a rule to see each held value beside the golden value that won instead.',
+          'Choose Accept held value to save it as a manual value, with a reason; Keep golden to close the hold, with a reason; or Raise with source to mark it as taken up with the sender.',
+          "A record's Sources panel marks a held value HELD and names the rule it fails.",
+        ],
+      },
       { title: 'Release an override', steps: ['Open Handoff, open an attribute and choose Clear override on a ready row, then Confirm clear.'] },
       { title: 'See what changed in a period', steps: ['Open Changes and set From. Comparing the prior date shows each value that moved.'] },
       {
@@ -561,6 +571,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     terms: [
       { term: 'Consensus', meaning: 'How much the sources agree about a value. Low consensus means sources disagree.' },
       { term: 'Stale', meaning: 'No source has sent a value newer than the rule allows.' },
+      { term: 'Held at the gate', meaning: 'A source value a gating rule kept out of the golden record because it fails the rule. The next source won instead; when every source is held, the field is blank.' },
     ],
     related: ['resolve'],
   },
@@ -1062,11 +1073,21 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The copy does not follow later changes to the shared rule. When the shared rule changes, the copy says so, and Owner on the Rules tab shows Shared rule changed since. Open the shared rule to compare.',
         ],
       },
+      {
+        title: 'Stop a bad source value becoming golden',
+        steps: [
+          'Open a rule that names the attribute it checks.',
+          'Under Gate golden values, tick Hold a source value that fails this rule, and take the next source instead. It saves at once and decides every record the rule checks again.',
+          'Held values are listed on Data quality, Quality, under Gated. A manual value is never held.',
+          'Untick it to stop gating: the held values become eligible again and their holds clear.',
+        ],
+      },
     ],
     terms: [
       { term: 'Shared', meaning: "A rule that checks every client's records. Only a tenant admin changes it." },
       { term: 'Shared, off here', meaning: 'A shared rule this client has switched off for its own records, with a reason.' },
       { term: 'Copy', meaning: "A client's own rule made from a shared rule with Make our own copy. It replaces the shared rule for this client and does not follow its later changes." },
+      { term: 'Gate golden values', meaning: 'A rule that also checks each source value before it becomes golden. A value that fails is held, and the next source in order wins.' },
     ],
     related: ['data-quality'],
   },

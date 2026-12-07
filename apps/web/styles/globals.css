@@ -7297,6 +7297,13 @@ a.ex-rule:hover { text-decoration: underline; }
 .ex-edit input,
 .ex-edit select { min-width: 0; width: 100%; }
 
+/* Held values on the Gated view: three buttons, no input, wrapping when narrow. */
+.ex-edit.dq-hold-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .ex-edit .btn {
   text-transform: none;
   letter-spacing: 0;

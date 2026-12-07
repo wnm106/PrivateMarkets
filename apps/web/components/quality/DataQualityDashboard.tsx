@@ -16,6 +16,8 @@ import { DQ_REVIEWER_QUERY, REVIEWER_TAB_INFO, type Reviewer } from '@/lib/dq-re
 import { reviewerFigures } from '@/lib/dq-reviewer-derivations';
 import { resolveEntityRefs } from '@/lib/entity-reference';
 import { DqReviewerPanel } from './DqReviewerPanel';
+import { DqGatedPanel } from './DqGatedPanel';
+import { DQ_GATE_SUMMARY_QUERY, GATE_READING, gateFigures, gateLine, gateTabData, type GateSummary } from '@/lib/dq-gate';
 import { GroupDecisions, RuleSuggestionsStrip, onlyChoices, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
 import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
@@ -36,8 +38,8 @@ import { displayValue, domainLabel, formatDay, formatPercent, parseIso, type Ava
 /** What the panel below the cards shows: one card's results, or the reviewer (opened from the page header). */
 type Section = 'availability' | 'quality' | 'trajectory' | 'handoff' | 'freshness' | 'consensus' | 'reviewer';
 type Period = 'day' | 'week' | 'month' | 'quarter' | 'custom';
-/** Which rows a list shows: failing ones, ones with a reviewer suggestion, or all. */
-type RowScope = 'exceptions' | 'suggested' | 'all';
+/** Which rows a list shows: failing ones, ones with a reviewer suggestion, all, or (Quality only) the gating rules and what they hold. */
+type RowScope = 'exceptions' | 'suggested' | 'all' | 'gated';
 
 const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
@@ -279,8 +281,8 @@ function qualityTabInfo(where: string) {
     },
     'dq-quality': {
       label: 'Data quality: Quality',
-      purpose: `Whether ${where} pass the data quality rules, by rule.`,
-      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. ${SUGGESTION_READING} ${SCORE_READING}`,
+      purpose: `Whether ${where} pass the data quality rules, by rule, and which source values gating rules held out of the golden record.`,
+      howToRead: `A rule expression describes the exception: a record fails when it meets every condition of any group. A blank value meets no condition about its value, so blanks are counted under availability, not here. failing counts records failing the rule, accepted are failures someone has accepted. resolved and introduced compare with the start of the period. gate covers gating rules: ${GATE_READING} ${SUGGESTION_READING} ${SCORE_READING}`,
     },
     'dq-trajectory': {
       label: 'Data quality: Trajectory',
@@ -328,6 +330,8 @@ function qualityTabs(
   valueText: (attributeCode: string, value: string | null) => string = (_code, value) => displayValue(value),
   /** The client's name for each entity type, so a renamed type reads its name in the tabs too. */
   typeNames?: Record<string, string>,
+  /** What gating rules hold, read beside the dashboard. */
+  gate: GateSummary | null = null,
 ): Record<string, TabPayload> {
   const where = qualityScope(scope, typeNames);
   // A blank stays blank, and a value no single attribute holds is told as it is.
@@ -396,6 +400,7 @@ function qualityTabs(
       data: {
         ...common, qualityPercent: summary.qualityPercent, rulesEvaluated: summary.rulesEvaluated, passingChecks: summary.passingChecks, failingChecks: summary.failingChecks,
         entitiesFailingRules: summary.entitiesFailingRules, nowPassing: summary.qualityResolvedCount, nowFailing: summary.qualityIntroducedCount,
+        gate: gateTabData(gate),
         reviewerSuggestions: suggestionsSummary(suggestions),
         rules: top(dashboard.quality.filter((rule) => rule.failingCount > 0 || rule.resolvedCount > 0 || rule.introducedCount > 0), 60).map((rule) => ({
           rule: rule.ruleName, code: rule.ruleCode, severity: rule.severity, domain: rule.domainCode, attribute: rule.attributeName, evaluated: rule.evaluated,
@@ -486,6 +491,8 @@ export function DataQualityDashboard({
   const [handoffScope, setHandoffScope] = useState<'ready' | 'all'>('ready');
   const [measureQuery, setMeasureQuery] = useState('');
   const [rowScope, setRowScope] = useState<RowScope>('exceptions');
+  /** What gating rules hold, read beside the dashboard with the same filters. */
+  const [gate, setGate] = useState<GateSummary | null>(null);
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
   const [reviewerError, setReviewerError] = useState('');
   const waitingReviews = useMemo(() => reviewer?.runs.filter((run) => run.waitingForReview) ?? [], [reviewer]);
@@ -879,7 +886,26 @@ export function DataQualityDashboard({
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
   const shownValues = useMemo(() => dashboardValues(dashboard, staleReport), [dashboard, staleReport]);
   const written = useAttributeText(shownValues);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames));
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames, gate));
+
+  // Gating is read on its own, beside the dashboard: it is a small log, not a scan of the records.
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    void graphqlQuery<{ dqGateSummary: GateSummary }>(DQ_GATE_SUMMARY_QUERY, {
+      domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null, mine: mine || null,
+    }, 'network-only').then(({ data }) => {
+      if (live) setGate(data?.dqGateSummary ?? null);
+    });
+    return () => { live = false; };
+  }, [active, domainCode, fromDate, toDate, knownAt, entityId, mine, refreshToken]);
+  const gateScope = useMemo(() => ({ domainCode, entityId, mine, fromDate, toDate, knownAt }), [domainCode, entityId, mine, fromDate, toDate, knownAt]);
+  const gateHow = useMemo(() => (gate ? gateFigures(gate, gateScope) : null), [gate, gateScope]);
+  const gatingRuleIds = useMemo(() => new Set((gate?.rules ?? []).map((rule) => rule.ruleId)), [gate]);
+  // Gated is a Quality list; another card shows its exceptions.
+  useEffect(() => {
+    if (section !== 'quality' && rowScope === 'gated') setRowScope('exceptions');
+  }, [section, rowScope]);
   const filteredEntities = useMemo(() => {
     const rows = (dashboard?.entities ?? []).filter((entity) => {
       if (section === 'availability') return entity.missingCount > 0 || entity.availabilityResolvedCount > 0 || entity.availabilityIntroducedCount > 0;
@@ -918,8 +944,12 @@ export function DataQualityDashboard({
       ),
       (rule) => rule.domainCode,
       typeName,
-    ),
-    [dashboard, rowScope, measureQuery, suggestionIndex, typeName],
+    ).map((group) => ({
+      ...group,
+      // Gating rules lead their entity type.
+      items: [...group.items].sort((a, b) => Number(gatingRuleIds.has(b.ruleId)) - Number(gatingRuleIds.has(a.ruleId))),
+    })),
+    [dashboard, rowScope, measureQuery, suggestionIndex, typeName, gatingRuleIds],
   );
   const trajectoryGroups = useMemo(
     () => groupByEntityType(
@@ -1217,7 +1247,7 @@ export function DataQualityDashboard({
           aria-pressed={section === 'quality'}
           onClick={() => setSection('quality')}
         >
-          <PillarHead label="Quality" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.qualityPercent ?? 0) >= QUALITY_TARGET ? 'success' : 'attention'} rule={`Success when quality is at least ${QUALITY_TARGET}%. It is ${formatPercent(summary?.qualityPercent)}.`} />
+          <PillarHead label="Quality" refreshing={loading} tone={!summary || noneMine ? 'quiet' : (summary.qualityPercent ?? 0) >= QUALITY_TARGET && !gate?.held ? 'success' : 'attention'} rule={`Success when quality is at least ${QUALITY_TARGET}% and no source value is held at the gate. It is ${formatPercent(summary?.qualityPercent)}${gate?.held ? `, with ${gate.held.toLocaleString()} held` : ''}.`} />
           <div className="pillar-val">
             <Figure name="Quality" how={summary && figures.qualityPercent}>{loading && !summary ? '…' : formatPercent(summary?.qualityPercent)}</Figure>
             {summary && (
@@ -1240,6 +1270,12 @@ export function DataQualityDashboard({
               </>
             ) : 'Loading rules'}
           </div>
+          {gate && gateHow && gate.gatingRules > 0 && (
+            <div className="pillar-det">
+              <Derived name="Values held at the gate" how={gateHow.held}>{gateLine(gate).split(' · ')[0]}</Derived>
+              {' · '}<Derived name="Sources held" how={gateHow.sources}>{gateLine(gate).split(' · ')[1]}</Derived>
+            </div>
+          )}
           <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
         </button>
         <button
@@ -1437,19 +1473,22 @@ export function DataQualityDashboard({
             </div>
             <div className="dq-head-tools">
               <input className="text-input" placeholder="Search rules" value={measureQuery} onChange={(event) => setMeasureQuery(event.target.value)} aria-label="Search rules" />
-              <ExceptionScopeRadios name="dq-scope-quality" value={rowScope} onChange={setRowScope} />
+              <ExceptionScopeRadios name="dq-scope-quality" value={rowScope} onChange={setRowScope} gated />
             </div>
           </div>
-          <RuleSuggestionsStrip filed={filedRuleSuggestions} />
-          {loading && !dashboard && <div className="dq-empty">Loading rules…</div>}
-          {dashboard && qualityGroups.length === 0 && (
+          {rowScope === 'gated' && (
+            <DqGatedPanel summary={gate} scope={gateScope} query={measureQuery} onChanged={() => setRefreshToken((token) => token + 1)} />
+          )}
+          {rowScope !== 'gated' && <RuleSuggestionsStrip filed={filedRuleSuggestions} />}
+          {rowScope !== 'gated' && loading && !dashboard && <div className="dq-empty">Loading rules…</div>}
+          {rowScope !== 'gated' && dashboard && qualityGroups.length === 0 && (
             <div className="dq-empty">
               {rowScope === 'exceptions' && (dashboard.quality?.length ?? 0) > 0
                 ? 'Every active rule is passing.'
                 : 'No active data quality rules match this selection.'}
             </div>
           )}
-          {qualityGroups.map((group) => (
+          {rowScope !== 'gated' && qualityGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
               <TypeHead name={typeName(group.code)} count={group.items.length} singular="rule" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Rules listed', group.items, 'The rules listed for this type, with the records failing each.', (rule) => ({ label: rule.ruleName, value: `${rule.failingCount.toLocaleString()} failing`, how: figures.ruleFailing(rule) }))} />
               <div className="dq-grid dq-qual">
@@ -1469,6 +1508,7 @@ export function DataQualityDashboard({
                   <span>{open ? '▾' : '▸'}</span>
                   <span className="dq-name">
                     {rule.ruleName}
+                    {gatingRuleIds.has(rule.ruleId) && <span className="dq-sub">Gates golden values · see Gated</span>}
                     {comparing && <span className="dq-sub">Comparing the prior date</span>}
                     <SuggestionMark items={forRule(suggestionIndex, rule)} title={`${rule.ruleName}: reviewer suggestions`} />
                   </span>
@@ -2841,16 +2881,20 @@ function ExceptionScopeRadios({
   name,
   value,
   onChange,
+  gated,
 }: {
   name: string;
   value: RowScope;
   onChange: (next: RowScope) => void;
+  /** Offer Gated: the gating rules and the source values they hold. Quality only. */
+  gated?: boolean;
 }) {
   return (
     <div className="dq-seg" role="radiogroup" aria-label="Rows shown" data-name={name}>
       <button type="button" role="radio" aria-checked={value === 'exceptions'} className={value === 'exceptions' ? 'active' : ''} onClick={() => onChange('exceptions')}>Exceptions</button>
       <button type="button" role="radio" aria-checked={value === 'suggested'} className={value === 'suggested' ? 'active' : ''} onClick={() => onChange('suggested')} title="Only rows with a reviewer suggestion waiting for a person">Suggested</button>
       <button type="button" role="radio" aria-checked={value === 'all'} className={value === 'all' ? 'active' : ''} onClick={() => onChange('all')}>All</button>
+      {gated && <button type="button" role="radio" aria-checked={value === 'gated'} className={value === 'gated' ? 'active' : ''} onClick={() => onChange('gated')} title="Gating rules and the source values they held out of the golden record">Gated</button>}
     </div>
   );
 }

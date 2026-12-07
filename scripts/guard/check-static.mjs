@@ -317,7 +317,12 @@ if (existsSync(DIRECT_READS)) {
   // The accounting readers name each book (its entity_name), and followed_entity_ids
   // needs each followed record's domain; no shared reader gives either yet. Approved to
   // be listed on 2026-12-04, until entity_instances.records exists.
+  // The gate's hold list names each held record (code, name and entity type) and
+  // narrows to the caller's clients, as dq_availability_detail does; no shared
+  // reader gives those yet. Added with golden-source gating (2026-12-07), to be
+  // confirmed in its pull request; it leaves when entity_instances.records exists.
   const SANCTIONED_READS = new Set([
+    'db data_quality.readable_gate_holds master_entities',
     'db entity_instances.record_client_id master_entities',
     'db compliance.evaluate_rules_for_funds master_entities',
     'db compliance.hop_each entity_relationships',
