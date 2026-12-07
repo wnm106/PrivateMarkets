@@ -322,6 +322,17 @@ if (existsSync(DIRECT_READS)) {
   // reader gives those yet. Added with golden-source gating (2026-12-07), to be
   // confirmed in its pull request; it leaves when entity_instances.records exists.
   const SANCTIONED_READS = new Set([
+    // Sanctioned by Bill 2026-12-07 (PR 85): change detection and covenant lookups read raw rows by design.
+    'db compliance.detect_changes entity_attribute_values',
+    'db compliance.detect_changes entity_relationships',
+    'db compliance.detect_changes master_entities',
+    'db compliance.mark_rule_dirty master_entities',
+    'db compliance.reach_anchors entity_relationships',
+    'db compliance.reach_anchors master_entities',
+    'db compliance.rule_stale_watermarks entity_attribute_values',
+    'db compliance.write_targets_from_record master_entities',
+    'db public.narrative_schedule_save master_entities',
+    'db public.recalculate_covenant master_entities',
     'db data_quality.readable_gate_holds master_entities',
     'db entity_instances.record_client_id master_entities',
     'db compliance.evaluate_rules_for_funds master_entities',

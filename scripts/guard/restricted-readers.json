@@ -1,5 +1,6 @@
 [
   { "function": "compliance.cleanup_proforma", "reason": "Deletes a hypothetical trade's legs and returns nothing. Not granted to signed-in users." },
+  { "function": "compliance.detect_changes", "reason": "Watches value and link writes to mark compliance results dirty. Returns only counts (rulesChanged, changes, dirty), never an attribute value." },
   { "function": "compliance.rule_stale_watermarks", "reason": "Returns only the latest write timestamp (max created_at) of a rule's referenced attributes for a client, never an attribute value." },
   { "function": "compliance.write_proforma_value", "reason": "Writes one pro forma leg value and returns whether it did. Not granted to signed-in users." },
   { "function": "entity_instances.guard_entity_delete", "reason": "Trigger: tests whether a record has values before it is deleted. Returns no value." },
