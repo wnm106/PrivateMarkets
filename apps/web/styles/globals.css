@@ -15159,6 +15159,9 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 }
 .dqs-type-head .dqs-text { flex: 1 1 280px; }
 .dqs-type-head.is-plain { background: var(--bg-alt); border-left-color: var(--ink-4); }
+.dqs-type-why { display: block; margin-top: 4px; color: var(--ink-2); line-height: 1.4; }
+.dqs-type-why-tag { font-weight: 600; color: var(--ink); }
+.dqs-type-why-note { color: var(--ink-3); font-size: 12px; }
 .dqs-type-more { padding: 6px 0 0 32px; }
 
 /* Reports (docs/REPORT_BUILDER.md). The page is drawn in the files the server measured it with. */
