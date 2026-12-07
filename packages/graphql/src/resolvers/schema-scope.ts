@@ -151,3 +151,43 @@ export async function withClientNames<T extends { clientId?: string | null }>(
     clientName: row.clientId ? names.get(row.clientId) ?? null : null,
   }));
 }
+
+/**
+ * Why a write to a schema row (an attribute, type or template) changed nothing.
+ * Mirrors tenancy.can_write_schema_row: a shared row is written only by a tenant
+ * admin outside support mode; a client's row only by someone working in that
+ * client with edit rights. Row-level security drops the row silently, so the
+ * editor would otherwise see PostgREST's "Cannot coerce the result to a single
+ * JSON object".
+ */
+export function schemaRowWriteRefusal(
+  caller: Pick<CallerClients, 'isTenantAdmin' | 'impersonatingId'> | null,
+  row: { name: string; clientId: string | null; clientName?: string | null } | null,
+  workingInName?: string | null,
+): string {
+  if (!row) return 'That field no longer exists, or you cannot see it. Reload the page and try again.';
+  if (!row.clientId) {
+    if (caller?.isTenantAdmin && caller.impersonatingId) {
+      const where = workingInName ? ` while you are in support mode for ${workingInName}` : ' while you are in support mode';
+      return `${row.name} is a shared field used by every client, so it cannot be changed${where}. Choose Leave support mode in your user menu, then save again.`;
+    }
+    return `${row.name} is a shared field used by every client. Only a tapestr.ai tenant admin can change it.`;
+  }
+  const owner = row.clientName || 'its client';
+  return `${row.name} belongs to ${owner}. You need edit rights while working in ${owner} to change it.`;
+}
+
+/** Reads the row and the caller, then says why a schema write changed nothing. */
+export async function explainSchemaRowRefusal(
+  context: Context,
+  row: { name: string; clientId: string | null } | null,
+): Promise<string> {
+  const caller = await readCallerClients(context).catch(() => null);
+  const ids = [row?.clientId, caller?.impersonatingId];
+  const names = await clientNameMap(context, ids);
+  return schemaRowWriteRefusal(
+    caller,
+    row ? { ...row, clientName: row.clientId ? names.get(row.clientId) ?? null : null } : null,
+    caller?.impersonatingId ? names.get(caller.impersonatingId) ?? null : null,
+  );
+}
