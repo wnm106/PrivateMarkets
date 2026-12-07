@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { formatMoney, type AccountingTabs } from '@/lib/accounting';
+import { formatMoney, type AccountingParts } from '@/lib/accounting';
 import { Fig, FlowDate, flowRows, fromFlow, MethodsInForce, Pct, Section, Text } from './PositionViews';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 
@@ -19,7 +19,7 @@ const indent = (level: number) => ({ paddingLeft: `${8 + level * 16}px` });
  * one component draws it wherever it is shown.
  */
 type TabsWith<K extends 'pnl' | 'trialBalance' | 'journal' | 'rollforward' | 'transactions' | 'lots'> = {
-  [P in K]: { howToRead: string; data: AccountingTabs[P]['data'] | null };
+  [P in K]: { howToRead: string; data: AccountingParts[P]['data'] | null };
 };
 
 export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'trialBalance'>; account: string | null; onAccount: (code: string | null) => void }) {
@@ -393,7 +393,7 @@ export function TaxLotsTab({ tabs, onLot }: { tabs: TabsWith<'lots'>; onLot: (po
 const pctOf = (rate: number | null | undefined) => (rate == null ? null : Number(rate) * 100);
 
 /** What the book owes on the credit facilities it borrows on: balances, rate, interest and fees, the tie and each stretch. */
-export function BorrowingsTab({ tabs }: { tabs: AccountingTabs }) {
+export function BorrowingsTab({ tabs }: { tabs: AccountingParts }) {
   const data = tabs.borrowings.data;
   if (!data) return <p className="resp-note">Borrowings are not available for this book yet. Run the books.</p>;
   if (data.facilities.length === 0) {
@@ -403,7 +403,9 @@ export function BorrowingsTab({ tabs }: { tabs: AccountingTabs }) {
   const period = `${data.period.from} to ${data.period.to}`;
   return (
     <div className="acct-tab">
-      <Section title={`What is owed, ${period}`}>
+      <Section title={`What is owed and the tie to the trial balance, ${period}`}>
+        <div className="acct-col">
+          <div className="acct-col-title">Each facility</div>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead>
@@ -442,6 +444,24 @@ export function BorrowingsTab({ tabs }: { tabs: AccountingTabs }) {
               </tr>
             </tfoot>
           </table>
+        </div>
+        </div>
+        <div className="acct-col">
+          <div className="acct-col-title">Tied to the trial balance<span className="acct-aside">{data.tie.every((row) => Math.round(row.difference * 100) === 0) && data.facilitiesThatDoNotTie.length === 0 ? 'Ties' : 'Does not tie'}</span></div>
+        <table className="acct-table acct-narrow">
+          <thead><tr><th>Balance</th><th>Account</th><th className="num">Facilities</th><th className="num">Trial balance</th><th className="num">Difference</th></tr></thead>
+          <tbody>
+            {data.tie.map((row) => (
+              <tr key={row.account}>
+                <td>{row.balance}</td><td><Text name={`${row.balance}, account`} value={row.account} formula="The account the balance is kept in, from the account map for this book and basis." /></td>
+                <td className="num"><Fig name={`${row.balance}, facilities`} value={row.facilities} formula="Every facility's closing balance added up." /></td>
+                <td className="num"><Fig name={`${row.balance}, trial balance`} value={row.trialBalance} formula={`Account ${row.account}'s closing balance, shown as owed.`} /></td>
+                <td className="num"><Fig strong name={`${row.balance}, difference`} value={row.difference} formula="Trial balance less the facilities. A manual journal to the account makes up any difference." /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {data.facilitiesThatDoNotTie.length > 0 && <p className="resp-note resp-error">These facilities do not tie on their own: {data.facilitiesThatDoNotTie.join(', ')}.</p>}
         </div>
       </Section>
       <Section title="Interest, fees and the sweep">
@@ -487,22 +507,6 @@ export function BorrowingsTab({ tabs }: { tabs: AccountingTabs }) {
             </tfoot>
           </table>
         </div>
-      </Section>
-      <Section title="Tied to the trial balance" aside={data.tie.every((row) => Math.round(row.difference * 100) === 0) && data.facilitiesThatDoNotTie.length === 0 ? 'Ties' : 'Does not tie'}>
-        <table className="acct-table acct-narrow">
-          <thead><tr><th>Balance</th><th>Account</th><th className="num">Facilities</th><th className="num">Trial balance</th><th className="num">Difference</th></tr></thead>
-          <tbody>
-            {data.tie.map((row) => (
-              <tr key={row.account}>
-                <td>{row.balance}</td><td><Text name={`${row.balance}, account`} value={row.account} formula="The account the balance is kept in, from the account map for this book and basis." /></td>
-                <td className="num"><Fig name={`${row.balance}, facilities`} value={row.facilities} formula="Every facility's closing balance added up." /></td>
-                <td className="num"><Fig name={`${row.balance}, trial balance`} value={row.trialBalance} formula={`Account ${row.account}'s closing balance, shown as owed.`} /></td>
-                <td className="num"><Fig strong name={`${row.balance}, difference`} value={row.difference} formula="Trial balance less the facilities. A manual journal to the account makes up any difference." /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {data.facilitiesThatDoNotTie.length > 0 && <p className="resp-note resp-error">These facilities do not tie on their own: {data.facilitiesThatDoNotTie.join(', ')}.</p>}
       </Section>
       <Section title="Stretches">
         <div className="acct-tablewrap">

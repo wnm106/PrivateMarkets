@@ -1389,22 +1389,37 @@ export const PAGE_GUIDES: PageGuide[] = [
       'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
       {
-        title: 'Read a fund\'s GAV story and drill into a position',
+        title: 'Read a fund\'s story',
         steps: [
-          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar.',
-          'GAV story shows the GAV the book opened and closed at, the P&L and return, and the bridge between them: Invested, Sold and repaid, Income earned, Income collected and Revalued.',
-          'P&L and accrual splits the P&L by cause beside what accrued, what was collected and what is still receivable.',
-          'Each position\'s contribution ranks the positions by P&L with their GAV, share of GAV and contribution in basis points. Choose a position, in the chart or the table, to open it.',
-          'A position opens on its own Overview: Value and P&L, Accruing at (the rate in force, per day and the interest due), and Key activity and trial balance side by side. Each section links to the tab that shows it in full.',
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
+          'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
+          'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
+          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind, and Coverage.',
+          'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
+          'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
       {
-        title: 'Read a facility\'s economics and key activity',
+        title: 'Read a position\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab.',
-          'Facility economics shows the global facility (the Amount on the contract in force) and our share, our par and commitment, GAV, the rate in force, the Next roll and the P&L, then each holder with its book, par, share and rate. Choose a holder to open its position.',
-          'Key activity lists each draw, paydown, contract roll and rate set, PIK and interest payment in the period, added up across the holders, newest first. Transactions lists every entry.',
-          'P&L and accrual shows the facility\'s P&L by cause with its interest accrued, received and receivable.',
+          'Choose the position under its book in the tree. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',
+          'Overview lists what changes the numbers (ours against what is on file, accruing nothing, entries not posted), then Value and P&L, Accruing at, and Key activity and trial balance. Each section links to the tab that shows it in full.',
+          'Accruals shows the terms in force, every term over the period and the commitment with what is undrawn. Balances is the roll-forward of each balance with the P&L by cause and the check against what is on file.',
+          'Ledger has Trial balance, Journal and Tax lots, kept to the position\'s own lines. Choose a lot to open it.',
+        ],
+      },
+      {
+        title: 'Read a facility\'s story',
+        steps: [
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
+          'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
+          'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
+          'Accruals shows each contract on a timeline and as a card (choose one for its terms), what is accruing and the coupon worked out, the interest receivable roll-forward with the Next coupon, each holder, and every day\'s accrual.',
+          'Positions rolls par, amortized cost, unrealized, fair value, the receivables, GAV and P&L from opening to closing, ties each to what is on file, and shows how par got here.',
+          'Activity lists every event in the period; choose a type (Cash, Accruals, PIK, Terms, Marks, Lots) to see only those. P&L shows the P&L by cause, each day and each month, and carry against the mark.',
+          'Ledger has Journal, Trial balance, Tax lots and Policies. Entries are computed until their day is locked: choose Review and lock in a holder\'s book to open its Close tab and lock them. On Policies, choose Confirm for this facility to set each default policy for this facility explicitly; every holder\'s book is queued to run.',
         ],
       },
       {
@@ -1413,33 +1428,33 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Set up a book, then choose the Fund.',
           'Choose the Basis, the Coverage (Shadow to keep books beside your own, Book of record when these are the books) and the day Accounting starts.',
           'Choose Save coverage. Positions held the day before accounting starts come in at their par and cost as opening balances.',
-          'Open the book in the tree and choose Run the books on the Today tab.',
+          'Open the book in the tree and choose Run the books on the Close tab.',
         ],
       },
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree, then the Today tab. It says where the book stands and the Next step; the Overview repeats the Next step at its top.',
+          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Where the year stands draws the year with the day locked through and a suggested lock.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
-          'When the open days are right, enter a day in Lock through and choose Lock days. Locked days are posted and never change.',
+          'Read Before you lock: each check says whether it passes. When the open days are right, enter a day in Lock through (the suggested lock is filled in when nothing blocks) and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',
-          'After a run, Restated by under Where the book stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+          'After a run, the note under Where the year stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
         ],
       },
       {
         title: 'Read the trial balance and an account\'s ledger',
         steps: [
           'Choose the book in the tree, then the Basis and the From day above the tabs. The period runs through the As Of date in the top bar, shown beside Through.',
-          'Choose the Trial balance tab. Every account is listed under its heading with Opening, Debits, Credits and Closing; headings add up the accounts under them, and the totals show whether the ledger balances.',
+          'Choose the Ledger tab, then Trial balance. Every account is listed under its heading with Opening, Debits, Credits and Closing; headings add up the accounts under them, and the totals show whether the ledger balances.',
           'Choose an account to open its ledger below: the balance brought forward, every line posted in the period and the running balance. Choose Close the ledger, or the account again, to close it.',
-          'Daily P&L shows each day by cause, with prior-day adjustments apart from the day\'s own P&L. Journal lists every entry with its lines.',
+          'Day by day on the P&L tab shows each day by cause, with prior-day adjustments apart from the day\'s own P&L. Journal on the Ledger tab lists every entry with its lines.',
         ],
       },
       {
         title: 'Roll the investments forward and list the transactions',
         steps: [
-          'Choose the book in the tree and choose the Roll-forward tab: each position from opening to closing fair value through purchases and PIK, proceeds, realized gain, amortized and change in unrealized, with its income. The book\'s roll adds them up, and Check is zero when the roll holds.',
-          'Choose the Transactions tab for every trade, paydown, payment, PIK, mark and manual journal in the period with its cash, cost, amortization and gain. Choose a Type to list one kind.',
+          'Choose the book in the tree, then Positions and Roll-forward: each position from opening to closing fair value through purchases and PIK, proceeds, realized gain, amortized and change in unrealized, with its income. The book\'s roll adds them up, and Check is zero when the roll holds.',
+          'Choose the Activity tab for every trade, paydown, payment, PIK, mark and manual journal in the period with its cash, cost, amortization and gain. Choose a Type to list one kind.',
           'Accrual and amortization by month adds up each position\'s daily interest, PIK and discount accreted. Lots relieved lists each lot a sale or paydown took from.',
         ],
       },
@@ -1520,7 +1535,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'For a workflow booking, open the History tab under Workflows and choose the booking, or open the workflow\'s Booked step and choose Roll back on its row.',
           'A booking can be rolled back until its effective day is locked in a book it touches; after that the row says Locked.',
-          'For one cash flow, open the book\'s Transactions tab and choose Roll back on its row.',
+          'For one cash flow, open the book\'s Activity tab and choose Roll back on its row.',
           'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed as Rolled back. Choose Export on History for the bookings as a file.',
           'To book it again with changes, choose the rolled back booking on History and choose Reopen as a draft. It opens on Check with its inputs.',
         ],
@@ -1536,7 +1551,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Look at tax lots and how they are relieved',
         steps: [
-          'Choose the Tax lots tab on a book, or on a position. Relief and amortization in force names the methods each sale and paydown use.',
+          'Choose Ledger, then Tax lots, on a book or on a position. Relief and amortization in force names the methods each sale and paydown use.',
           'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
           'Choose a lot, in the table or under its position in the tree, to open it. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
         ],
@@ -1562,10 +1577,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Drill into a position',
         steps: [
-          'Choose the position under its book in the tree, or from the Positions tab.',
-          'P&L build shows each balance from opening to closing with its movements, the P&L by cause, and the check that ties them. Against what is on file compares ours with the values loaded for the position.',
-          'Accrual terms shows the rate in force and every term over the period, with where it came from. Choose Manage on the facility to change the terms.',
-          'Commitment shows the commitment, what is drawn and what is undrawn at the end day against the unfunded commitment on file, and the unfunded fee accrued on the undrawn. Choose Set the unfunded rate on the facility to change the fee.',
+          'Choose the position under its book in the tree, or from the book\'s Positions or Overview tab.',
+          'Balances shows each balance from opening to closing with its movements, the P&L by cause, and the check that ties them. Against what is on file compares ours with the values loaded for the position.',
+          'Accruals shows the rate in force and every term over the period, with where it came from. Choose Manage on the facility to change the terms.',
+          'Below the terms, Accruals shows the commitment, what is drawn and what is undrawn at the end day against the unfunded commitment on file, and the unfunded fee accrued on the undrawn. Choose Set the unfunded rate on the facility to change the fee.',
           'Activity lists each accrual stretch, each amortization stretch and each trade, payment and mark in date order, with the interest receivable after each. Tax lots shows each lot with its amortized cost, holding period and reliefs.',
           'Interest due and received, on Activity, sets each payment\'s accrued interest against what was received for it: Settled, Owed back when a backdated paydown means more was received than the principal now earns, Short or Unpaid when less came in, Not yet due before the pay date, No rate on file when the position has no rate for it. A receipt above its own payment pays earlier ones still short first.',
         ],
@@ -1573,8 +1588,8 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read the books for one position or one facility',
         steps: [
-          'Choose the position under its book in the tree. Daily P&L, Trial balance and Journal are the book\'s tabs kept to the position\'s own lines: its P&L each day by cause, only the accounts it posts to with the balance brought forward, and every entry with a line on it. Choose an account on Trial balance for the position\'s lines in it.',
-          'Choose the facility under Facilities in the tree. Roll-forward, Transactions, Daily P&L, Trial balance, Journal and Tax lots are the book\'s tabs across every holder of the facility, added up over their books. Choose a holder on Roll-forward or Transactions, or a lot on Tax lots, to open it in its own book.',
+          'Choose the position under its book in the tree. P&L, and Trial balance and Journal on Ledger, are the book\'s views kept to the position\'s own lines: its P&L each day by cause, only the accounts it posts to with the balance brought forward, and every entry with a line on it. Choose an account on Trial balance for the position\'s lines in it.',
+          'Choose the facility under Facilities in the tree. Positions, Activity, P&L and Ledger (Journal, Trial balance and Tax lots) are the book\'s figures across every holder of the facility, added up over their books. Choose a holder on Overview, or a lot on Tax lots, to open it in its own book.',
           'With more than five holders, each day\'s accrual in a book is one line per account added up across the holders, so a single holder\'s share of it is on its own position.',
         ],
       },
@@ -1583,16 +1598,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose the facility under Facilities in the tree.',
           'Accruals shows the facility\'s total accrual and receivable, by holder and by contract.',
-          'On Accrual terms, choose Add a contract, or Change on a contract, fill in the Label, Kind, dates, Currency, Rate type, Base rate and Fixing (%), Spread (bps), Floor (%), PIK rate (%), PIK election, Unfunded rate (%), Exit fee (%), Day count, Resets, Frequency, Roll day, Interest day, Pays on, Principal every, Principal day, Rate set, Lookback (days) and Lookback counts, and choose Add the contract or Save the change. Every holder\'s book is queued to run.',
+          'On Accruals, under Terms in play and interest contracts, choose Add a contract, or choose a contract and Change terms, fill in the Label, Kind, dates, Currency, Rate type, Base rate and Fixing (%), Spread (bps), Floor (%), PIK rate (%), PIK election, Unfunded rate (%), Exit fee (%), Day count, Resets, Frequency, Roll day, Interest day, Pays on, Principal every, Principal day, Rate set, Lookback (days) and Lookback counts, and choose Add the contract or Save the change. Every holder\'s book is queued to run.',
           'For a loan that resets monthly and pays quarterly, set Resets to Monthly and Frequency to Quarterly: each month is an interest period at its own rate, and the three are paid together. Interest day 15 pays on the 15th after the quarter ends; Principal every Monthly with Principal day 25 makes scheduled principal due on the 25th of each month, apart from interest.',
           'For a PIK toggle, add one contract per interest period at the rate the agreement sets for the election made: Fixed rate (%) 13 with PIK election Cash for a cash-pay period, Fixed rate (%) 16 with PIK election Full PIK for a PIK-pay period. Leave Ends blank on the current one.',
           'For a fee on what the borrower has not drawn, add a contract with Kind Unfunded (or Delayed draw), the Effective date, Unfunded rate (%) a year (0.5 for 50 basis points) and its Day count. It accrues no interest itself.',
           'For an exit (back-end) fee, enter the Exit fee (%) on the contract (2 for 2 percent of the principal repaid). On GAAP each lot accretes to face plus the fee over its life, and a repayment takes the fee into its proceeds. With no Exit fee (%) on file, the fee is income when it is received.',
           'For a multicurrency facility, give each contract its Currency (an ISO code such as EUR). Contracts in different currencies run side by side, and each lot accrues on the contracts in its own currency.',
           'For default interest, a covenant step-up or a pricing grid step, add a contract with Kind Rate adjustment, its Effective date and Ends, Rate added (bps), Adjustment for, Adjustment on (All principal, or Overdue amounts for default interest on interest past its pay date) and Adjustment paid (With the period or On demand); PIK election Full PIK pays it in kind. It adds to the rate for its days without starting a new interest period, so the fixing and pay dates stay.',
-          'To set how scheduled principal is worked out, choose Change on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
+          'To set how scheduled principal is worked out, choose Change terms on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
           'To amortize this facility\'s discount and premium differently from the book, under Adjustments, principal and discount choose the Basis, Discount and premium and When cash flows change (Prospective, or Retrospective to catch up to the re-solved yield), and choose Set for this facility. Every holder\'s book is queued to run.',
-          'Assets and liabilities shows each holder\'s par, interest receivable and fair value against what is on file, and the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
+          'Positions shows the facility\'s par, interest receivable and fair value against what is on file, and under Liabilities and items to clear the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
         ],
       },
       {
@@ -1601,7 +1616,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'On the security, enter First-Out Share (60 for 60 percent) and First-Out Spread in basis points, or First-Out Fixed Rate for a fixed-rate loan, under Agreement Among Lenders. Enter Waterfall Trigger Date when a payment or bankruptcy default takes effect.',
           'On each position that holds a piece, set Unitranche Piece to First out or Last out. A deal tranche takes the same Unitranche Piece for its projected flows.',
           'Choose Run the books. The first-out accrues at its own spread or fixed rate with no PIK; the last-out accrues the rest of the borrower\'s interest on its share and all the PIK.',
-          'Choose the facility under Facilities in the tree. Accrual terms shows Split under the agreement among lenders and, under What each holder accrues on, the Piece each holder holds.',
+          'Choose the facility under Facilities in the tree. Accruals shows Split under the agreement among lenders beside the chosen contract, and By holder the Piece each holder holds.',
         ],
       },
       {
@@ -1611,7 +1626,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'With any of Dated Date, First Coupon Date or Penultimate Coupon Date on file, every holder accrues on the coupon periods, worked back from maturity, instead of calendar period ends. An odd period on Actual/Actual ICMA is measured against the regular periods it would have had.',
           'On a purchase or sale cash flow, enter Settle Date when it is not the trade\'s date (else the security\'s Settlement Cycle Days after it), Face Amount when it is not the amount paid, and Accrued Interest as the trade confirm states it. Accrued interest paid or received as its own cash flow takes the type Accrued interest bought or Accrued interest sold.',
           'Choose Run the books. A purchase between coupons adds the interest bought to interest receivable and the holder accrues from the settle date, so the coupon clears both; a sale takes the interest sold off it. With no accrued interest on file, the engine works it out from the coupon schedule and flags it; a stated amount that differs is flagged too.',
-          'Choose the facility under Facilities in the tree. Accrual terms shows Coupon schedule: the dates on file, the Settlement cycle, the Coupon period the end day is in and the Coming coupons. Activity on the position shows Accrued interest bought or sold with the trade.',
+          'Choose the facility under Facilities in the tree. Accruals shows Coupon schedule beside the chosen contract: the dates on file, the Settlement cycle, the Coupon period the end day is in and the Coming coupons. Activity on the position shows Accrued interest bought or sold with the trade.',
         ],
       },
       {
@@ -1619,7 +1634,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Link the credit facility to the fund (Facility of fund). Its draws, repayments and interest and fees paid are its Facility movements; only Settled ones are booked. Its rate is its own contract (Facility contracts) when it has one, else its pricing on file.',
           'Choose Run the books. What was drawn when the books start comes in as opening borrowings, and interest and the unused fee accrue each day on GAAP.',
-          'Choose the book in the tree and choose the Borrowings tab. What is owed rolls each facility from opening to closing with what was drawn and repaid, the Commitment, Undrawn, what interest is Charged on and the Rate.',
+          'Choose the book in the tree and choose the Financing tab. What is owed rolls each facility from opening to closing with what was drawn and repaid, the Commitment, Undrawn, what interest is Charged on and the Rate.',
           'Interest, fees and the sweep shows the interest and unused fee accrued and paid, what is Payable and the Expense; past the facility\'s reinvestment end, Sweep due is principal collected on the loans pledged to it less what was repaid. Tied to the trial balance compares the facilities with accounts 2200 and 2210.',
         ],
       },
@@ -1627,17 +1642,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Book up-front fees and positions in other currencies',
         steps: [
           'Load an up-front fee (OID, origination, closing or arrangement fee) as a cash flow of that type on the position, and choose Run the books. On GAAP it goes into the lot\'s cost and accretes to face over the life; on the Cash basis it is fee income when received.',
-          'A fee received before the loan funds waits in deferred fee income and goes into the first lot bought. The P&L build shows it under Deferred fee income until then.',
+          'A fee received before the loan funds waits in deferred fee income and goes into the first lot bought. A position\'s Balances tab shows it under Deferred fee income until then.',
           'A position in another currency is accounted for in the book\'s currency at each day\'s exchange rate on file (FX rates). Load the spot rates for each day the position moves and for each month end, then choose Run the books.',
-          'FX gain (loss) on the P&L build and the Positions tab is the exchange gain realized when amounts settle or lots are relieved, and the month-end revaluation of what is still held. Activity shows each entry\'s Local cash and FX; Tax lots shows each lot\'s currency and the FX realized on its reliefs.',
+          'FX gain (loss) on a position\'s Balances tab and the book\'s Positions tab is the exchange gain realized when amounts settle or lots are relieved, and the month-end revaluation of what is still held. Activity shows each entry\'s Local cash and FX; Tax lots shows each lot\'s currency and the FX realized on its reliefs.',
           'A day with no exchange rate on file leaves the position out of the run and blocks Lock days until a rate is loaded. A rate more than a week old is used and flagged.',
         ],
       },
       {
         title: 'Change what is accounted for',
         steps: [
-          'Open the book and choose the Coverage tab.',
-          'Under Change coverage, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
+          'Open the book and choose the Close tab. Coverage is the last section.',
+          'Under the coverage table, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
           'Once a day is locked the start day cannot move; the coverage can still change.',
         ],
       },

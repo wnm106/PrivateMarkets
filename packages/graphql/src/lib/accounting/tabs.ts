@@ -17,6 +17,7 @@ import type { CoverageRow, Setup } from './run';
 import { lotRow, reliefRow, type ReliefRecord } from './tax-lots';
 import { BLOCKING_FLAG_KINDS, type CoverageMode, type LedgerFlag, type Lot, type LotRelief } from './types';
 import { BOOK_OVERVIEW_INFO, bookOverviewData } from './overview';
+import { bookStories } from './book-stories';
 
 export const COVERAGE_LABELS: Record<CoverageMode, string> = {
   REPORTING_ONLY: 'Reported only',
@@ -24,7 +25,11 @@ export const COVERAGE_LABELS: Record<CoverageMode, string> = {
   BOOK_OF_RECORD: 'Book of record',
 };
 
-export const ACCOUNTING_TAB_INFO = {
+/**
+ * The parts a book's tabs are built from: each is one figure set, published inside the tab that tells
+ * its story (ACCOUNTING_TAB_INFO), and drawn by the part's own view.
+ */
+export const ACCOUNTING_PART_INFO = {
   overview: BOOK_OVERVIEW_INFO,
   today: {
     label: 'Today',
@@ -87,8 +92,82 @@ export const ACCOUNTING_TAB_INFO = {
   },
 } as const;
 
+export type AccountingPartKey = keyof typeof ACCOUNTING_PART_INFO;
+export const ACCOUNTING_PART_KEYS = Object.keys(ACCOUNTING_PART_INFO) as AccountingPartKey[];
+
+/** A book's seven tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"), told by book-stories.ts. */
+export const ACCOUNTING_TAB_INFO = {
+  overview: {
+    label: 'Overview',
+    purpose:
+      "The fund at a glance: the things that change its numbers first (borrowings with no rate, days not locked, flags, entries not posted, a chart with no expense accounts), then NAV, GAV, cash, borrowings, income and P&L; the NAV bridge from opening to closing NAV by income, gains, expenses and capital; the balance sheet; the GAV story with each position's contribution; and the portfolio with each position's par, cost, fair value, share, par less cost, lots, what moved it and its flags.",
+    howToRead:
+      "NAV is total assets less liabilities from the trial balance. GAV is fair value plus interest, PIK and fee receivable (investments only; cash and borrowings are not in it). The NAV bridge reads the income and expense accounts over the period; Capital calls and distributions is what moved NAV that no income or expense account explains. Par less cost is discount not yet accreted, or PIK face with no cost on the Cash basis. A position's flags are the kinds the last run raised on it. "
+      + BOOK_OVERVIEW_INFO.howToRead,
+  },
+  close: {
+    label: 'Close',
+    purpose:
+      "Run, check and lock the books: the day they are locked through, the days open and those with new entries, the last run and what changed since; the year as a timeline with a suggested lock; the checklist before locking (blocking flags, run current, trial balance, positions and borrowings tie, warnings, borrowing terms); the flags from the last run grouped by kind; and which bases the engine keeps (coverage).",
+    howToRead:
+      ACCOUNTING_PART_INFO.today.howToRead
+      + ' The suggested lock is the last month end before the end day, offered when nothing blocks and the run is current. ' + ACCOUNTING_PART_INFO.coverage.howToRead,
+  },
+  positions: {
+    label: 'Positions',
+    purpose:
+      "Balances, roll-forward, lots and income by position, tied to the books: each position's par, amortized cost, receivables, fair value and P&L (Balances); its fair value from opening to closing (Roll-forward); the tax lots and how many turn long-term soon (Lots); and its interest, fees and gains with its contribution (Income).",
+    howToRead: ACCOUNTING_PART_INFO.positions.howToRead + ' ' + ACCOUNTING_PART_INFO.rollforward.howToRead,
+  },
+  activity: {
+    label: 'Activity',
+    purpose:
+      "Every trade, repayment and receipt with the cash it moved: cash in and out, the cash bridge from opening to closing cash by interest and fees received, repayments and sales, purchases and draws, borrowing cost and expenses, tied to the cash account; loans at cost from opening by purchases and repayments; each event; and each lot relieved.",
+    howToRead:
+      ACCOUNTING_PART_INFO.transactions.howToRead
+      + ' The cash bridge classes each entry by what it moved: cost added is a purchase or draw, cost relieved a repayment or sale, cash on a credit facility is borrowing or its cost, and the rest is income received or an expense. Check is the cash account less that sum.',
+  },
+  pnl: {
+    label: 'P&L',
+    purpose:
+      "What the fund earned, by type, by month and by position: income, expenses and gains, the return on opening NAV and the income yield on loans, the P&L by cause, each month, each position's interest, fees, gains and contribution, and each day's P&L with prior-day adjustments.",
+    howToRead:
+      ACCOUNTING_PART_INFO.pnl.howToRead
+      + ' Income yield on loans is the period income over the average amortized cost, a year at the same pace. Contribution is the position\'s P&L in basis points of opening GAV.',
+  },
+  financing: {
+    label: 'Financing',
+    purpose:
+      "What the fund owes, what it costs and how levered it is: drawn, commitment, rate, interest expense, debt to NAV and net debt; what missing borrowing terms are worth; leverage ratios; each facility's balance, draws and repayments, interest, fees and sweep; and the tie to the trial balance.",
+    howToRead:
+      ACCOUNTING_PART_INFO.borrowings.howToRead
+      + ' What missing terms are worth is an illustration only: what is drawn at the end day at each all-in rate shown, for every day of the period, Act/360, with no unused fee.',
+  },
+  ledger: {
+    label: 'Ledger',
+    purpose:
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, and the tax lots.",
+    howToRead:
+      ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead,
+  },
+} as const;
+
 export type AccountingTabKey = keyof typeof ACCOUNTING_TAB_INFO;
 export const ACCOUNTING_TAB_KEYS = Object.keys(ACCOUNTING_TAB_INFO) as AccountingTabKey[];
+
+/** Where each old tab key now lives: its tab and, for Positions and Ledger, its part. Old links keep working. */
+export const ACCOUNTING_TAB_MOVED: Record<string, { tab: AccountingTabKey; part?: string }> = {
+  today: { tab: 'close' },
+  coverage: { tab: 'close' },
+  rollforward: { tab: 'positions', part: 'rollforward' },
+  transactions: { tab: 'activity' },
+  borrowings: { tab: 'financing' },
+  trialBalance: { tab: 'ledger', part: 'trialBalance' },
+  journal: { tab: 'ledger', part: 'journal' },
+  lots: { tab: 'ledger', part: 'lots' },
+};
+export const BOOK_POSITION_PARTS = { balances: 'Balances', rollforward: 'Roll-forward', lots: 'Lots', income: 'Income' } as const;
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots' } as const;
 
 export interface AccountingRunView {
   id: string;
@@ -709,10 +788,10 @@ export interface AccountingTabOptions {
   unavailable?: { at: string; reason: string } | null;
 }
 
-/** Every tab's published entry for one book, or every tab with data null while it loads. */
-export function accountingTabs(view: AccountingBookView | null, options: AccountingTabOptions = {}) {
+/** Each part's figures for one book, or every part with data null while it loads. */
+function accountingParts(view: AccountingBookView | null, options: AccountingTabOptions = {}) {
   if (!view) {
-    const tabs = Object.fromEntries(ACCOUNTING_TAB_KEYS.map((key) => [key, { ...ACCOUNTING_TAB_INFO[key], data: null }])) as Record<AccountingTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+    const tabs = Object.fromEntries(ACCOUNTING_PART_KEYS.map((key) => [key, { ...ACCOUNTING_PART_INFO[key], data: null }])) as Record<AccountingPartKey, { label: string; purpose: string; howToRead: string; data: null }>;
     // Books as known at an earlier time are being worked out: Today says so, and when to ask again.
     if (options.pending) {
       (tabs.today as { data: unknown }).data = { asKnownAt: options.pending, status: `The books as known at ${options.pending} are being worked out from what was on record then. Ask again in a few seconds.` };
@@ -785,20 +864,114 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
     bases: view.setup.bases.map((basis) => ({ basis: basis.code, label: basis.label, kept: basis.engineReady ? 'The engine keeps this ledger' : 'Not kept by the engine yet' })),
   };
 
+  const positions = positionsData(view, figures);
+  const rollforward = rollforwardData(view);
+  const transactions = transactionsData(view);
+  const parts = {
+    overview: { ...ACCOUNTING_PART_INFO.overview, data: overview },
+    today: { ...ACCOUNTING_PART_INFO.today, data: today },
+    positions: { ...ACCOUNTING_PART_INFO.positions, data: positions },
+    rollforward: { ...ACCOUNTING_PART_INFO.rollforward, data: rollforward },
+    transactions: { ...ACCOUNTING_PART_INFO.transactions, data: transactions },
+    pnl: { ...ACCOUNTING_PART_INFO.pnl, data: pnl },
+    trialBalance: { ...ACCOUNTING_PART_INFO.trialBalance, data: trialBalanceData },
+    journal: { ...ACCOUNTING_PART_INFO.journal, data: journal },
+    borrowings: { ...ACCOUNTING_PART_INFO.borrowings, data: borrowings },
+    lots: { ...ACCOUNTING_PART_INFO.lots, data: lots },
+    coverage: { ...ACCOUNTING_PART_INFO.coverage, data: coverage },
+  };
+  // The stories read the roll-forward when it is read; without it, the ledger's parts of them still tell.
+  const facilityIds = facilityIdsOf(view);
+  const rolls = view.rollforward ? positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap).filter((roll) => !roll.positionId || !facilityIds.has(roll.positionId)) : [];
+  const resolver = new AccountResolver(view.setup.accountMap, view.setup.accounts);
+  const stories = bookStories({
+    book: view.bookName,
+    basis: view.basis,
+    basisKind: basisRow.kind,
+    from: view.from,
+    to: view.to,
+    accountingStarts: figures.book?.startsOn || null,
+    lockedThrough: view.lockedThrough,
+    rolls: rolls.map((roll) => ({ positionId: roll.positionId, name: roll.positionId ? named(roll.positionId) || roll.positionId : 'Not on a position', roll })),
+    total: totalRoll(rolls),
+    trial: trialBalanceData.accounts,
+    pnlDays: pnl.days,
+    accounts: balanceAccounts(view.setup, view.basis, view.bookId),
+    cashAccount: resolver.account('CASH', view.basis, view.bookId)?.code || null,
+    borrowings,
+    transactions,
+    lots,
+    flags: figures.lastFlags,
+    entries: { count: journal.entryCount, posted: journal.posted, computed: journal.computed },
+    openDays: figures.openDays,
+    lastRun: view.lastRun ? { finishedAt: view.lastRun.finishedAt, events: view.lastRun.events, entries: view.lastRun.entries } : null,
+    eventsSinceRun: view.eventsSinceRun,
+    positionTie: positions?.tie || [],
+    pnlTie: positions?.pnlTie || { difference: 0 },
+    rollHolds: rollforward?.holds ?? true,
+    policies: lots.methods.map((item) => ({ policy: item.policy, choice: item.choice, setFor: item.setFor })),
+    nameOf: (id) => named(id) || null,
+  });
+  return { parts, stories };
+}
+
+/** Every tab's published entry for one book (its story and the parts it draws), or every tab with data null while it loads. */
+export function accountingTabs(view: AccountingBookView | null, options: AccountingTabOptions = {}) {
+  const built = accountingParts(view, options);
+  const isParts = (value: unknown): value is { parts: Record<AccountingPartKey, { data: unknown }>; stories: ReturnType<typeof bookStories> | null } => !!value && typeof value === 'object' && 'parts' in value;
+  if (!isParts(built)) {
+    // Loading, or an as-known run being worked out: Close carries the status Today did.
+    const empty = Object.fromEntries(ACCOUNTING_TAB_KEYS.map((key) => [key, { ...ACCOUNTING_TAB_INFO[key], data: null }])) as Record<AccountingTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+    const status = (built as Record<string, { data: unknown }>).today?.data;
+    if (status) (empty.close as { data: unknown }).data = status;
+    return empty as unknown as BookTabs;
+  }
+  return bookTabsOf(built.parts as BookParts, built.stories);
+}
+
+type BookParts = Extract<ReturnType<typeof accountingParts>, { parts: unknown }>['parts'];
+type BookStories = ReturnType<typeof bookStories>;
+
+const NO_CLOSE_STORY: Pick<BookStories['close'], 'checklist' | 'flagGroups'> & { measures: null; timeline: null } = { measures: null, timeline: null, checklist: [], flagGroups: [] };
+
+function bookTabsOf(parts: BookParts, stories: BookStories | null) {
+  const data = <T>(value: T | null | undefined) => (value == null ? null : value);
+  const s = stories;
   return {
-    overview: { ...ACCOUNTING_TAB_INFO.overview, data: overview },
-    today: { ...ACCOUNTING_TAB_INFO.today, data: today },
-    positions: { ...ACCOUNTING_TAB_INFO.positions, data: positionsData(view, figures) },
-    rollforward: { ...ACCOUNTING_TAB_INFO.rollforward, data: rollforwardData(view) },
-    transactions: { ...ACCOUNTING_TAB_INFO.transactions, data: transactionsData(view) },
-    pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: pnl },
-    trialBalance: { ...ACCOUNTING_TAB_INFO.trialBalance, data: trialBalanceData },
-    journal: { ...ACCOUNTING_TAB_INFO.journal, data: journal },
-    borrowings: { ...ACCOUNTING_TAB_INFO.borrowings, data: borrowings },
-    lots: { ...ACCOUNTING_TAB_INFO.lots, data: lots },
-    coverage: { ...ACCOUNTING_TAB_INFO.coverage, data: coverage },
+    overview: { ...ACCOUNTING_TAB_INFO.overview, data: parts.overview.data && s ? { ...parts.overview.data, ...s.overview } : null },
+    close: { ...ACCOUNTING_TAB_INFO.close, data: parts.today.data ? { ...parts.today.data, ...(s ? s.close : NO_CLOSE_STORY), coverageByBasis: parts.coverage.data } : null },
+    positions: { ...ACCOUNTING_TAB_INFO.positions, data: s && parts.positions.data ? { ...s.positions, balances: parts.positions.data, rollforward: data(parts.rollforward.data), lots: { openLots: parts.lots.data.openLots, longTerm: parts.lots.data.longTerm, positions: parts.lots.data.positions, totals: parts.lots.data.totals } } : null },
+    activity: { ...ACCOUNTING_TAB_INFO.activity, data: parts.transactions.data && s ? { ...parts.transactions.data, ...s.activity } : null },
+    pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: s ? { ...parts.pnl.data, ...s.pnl } : null },
+    financing: { ...ACCOUNTING_TAB_INFO.financing, data: s ? { ...(parts.borrowings.data || { facilities: [], totals: null, tie: [], segments: [], segmentsLeftOut: 0, facilitiesThatDoNotTie: [] }), ...s.financing, kept: !!parts.borrowings.data } : null },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data } : null },
   };
 }
+
+export type BookTabs = ReturnType<typeof bookTabsOf>;
+
+/**
+ * The parts back out of a book's published tabs, in the shape each part's view draws (label, purpose,
+ * howToRead and data). The page receives the tabs; this hands each part view its own figures.
+ */
+export function bookParts(tabs: BookTabs | null) {
+  const info = <K extends AccountingPartKey>(key: K) => ({ label: ACCOUNTING_PART_INFO[key].label, purpose: ACCOUNTING_PART_INFO[key].purpose, howToRead: ACCOUNTING_PART_INFO[key].howToRead });
+  const t = tabs;
+  return {
+    overview: { ...info('overview'), data: t?.overview.data ?? null },
+    today: { ...info('today'), data: t?.close.data ?? null },
+    positions: { ...info('positions'), data: t?.positions.data?.balances ?? null },
+    rollforward: { ...info('rollforward'), data: t?.positions.data?.rollforward ?? null },
+    transactions: { ...info('transactions'), data: (t?.activity.data ?? null) as BookParts['transactions']['data'] | null },
+    pnl: { ...info('pnl'), data: (t?.pnl.data ?? null) as BookParts['pnl']['data'] | null },
+    trialBalance: { ...info('trialBalance'), data: t?.ledger.data?.trialBalance ?? null },
+    journal: { ...info('journal'), data: t?.ledger.data?.journal ?? null },
+    borrowings: { ...info('borrowings'), data: t?.financing.data?.kept ? (t.financing.data as unknown as NonNullable<BookParts['borrowings']['data']>) : null },
+    lots: { ...info('lots'), data: t?.ledger.data?.lots ?? null },
+    coverage: { ...info('coverage'), data: t?.close.data && 'coverageByBasis' in t.close.data ? t.close.data.coverageByBasis : null },
+  };
+}
+export type AccountingParts = ReturnType<typeof bookParts>;
 
 /** The Overview tab: the book's GAV story and each position's contribution, from the same roll-forward as Positions. */
 function bookOverview(
