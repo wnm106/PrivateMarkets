@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, SHORT_NAME_FORMULA, splitArguments } from './formula';
+import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTapFormula, SHORT_NAME_FORMULA, splitArguments, tapCellsToReenter } from './formula';
 
 describe('buildTapFormula', () => {
   it('writes =TAP when the workbook has the name, and the full name when it does not', () => {
@@ -67,5 +67,34 @@ describe('helpers', () => {
 
   it('keeps the as-of optional in the TAP name', () => {
     expect(SHORT_NAME_FORMULA).toBe('=LAMBDA(attribute, entity, [as_of], TAPESTRY.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))');
+  });
+});
+
+describe('TAP cells Excel read before the add-in loaded', () => {
+  const asOf = "'Live settings'!$B$4";
+  it('reads the forms Excel shows for them', () => {
+    for (const formula of [
+      `=@TAPESTRY.TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+      `=_xldudf_TAPESTRY_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+      `='FUNCRES.XLAM'!_xldudf_TAPESTRY_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+    ]) {
+      expect(reenteredTapFormula(formula, true)).toBe(`=TAP("STATEMENT_INTEREST", "Halyard Systems Mar 2026", ${asOf})`);
+      expect(reenteredTapFormula(formula, false)).toBe(`=TAPESTRY.TAP("STATEMENT_INTEREST", "Halyard Systems Mar 2026", ${asOf})`);
+    }
+  });
+
+  it('writes again only the cells showing #NAME? or a stored form', () => {
+    const formulas = [
+      ['=TAPESTRY.TAP("A","X")', '=@TAPESTRY.TAP("B","X")', '=SUM(A1:B1)', 'text'],
+      ['=TAP("C","X")', '=TAP("D","X")', 42, ''],
+    ];
+    const values = [
+      [1, 2, 3, 'text'],
+      ['#NAME?', 5, 42, ''],
+    ];
+    expect(tapCellsToReenter(formulas, values, true)).toEqual([
+      { row: 0, column: 1, formula: '=TAP("B", "X")' },
+      { row: 1, column: 0, formula: '=TAP("C", "X")' },
+    ]);
   });
 });

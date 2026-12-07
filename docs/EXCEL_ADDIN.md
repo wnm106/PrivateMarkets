@@ -47,6 +47,8 @@ Excel custom functions always carry a namespace, so the function is `TAPESTRY.TA
 
 The name is added when the person signs in, opens the pane while signed in, or inserts a formula. It is never added silently on open, so opening a workbook does not mark it changed. A `TAP` name the workbook already uses for something else is left alone, and the builder then writes `=TAPESTRY.TAP(...)`. `LAMBDA` names need Excel for Microsoft 365. Both forms work wherever the add-in is installed. A workbook opened without the add-in shows `#NAME?`.
 
+Excel can read a TAP cell before the add-in has loaded: a file written outside Excel (the report builder's workbooks), or one opened before the add-in started. Such a cell shows `#NAME?`, or `=@TAPESTRY.TAP(...)` or `_xldudf_TAPESTRY_TAP` in the formula bar, and recalculating does not fix it; typing into it again does. So opening the pane while signed in, and **Refresh TAP formulas**, write each such cell again with the same arguments, as `=TAP(...)` when the workbook has the name (`reenterTapCells` in `office/workbook.ts`). Cells that already work are left alone. Files the report builder writes store the call as `_xldudf_TAPESTRY_TAP(...)`, the name Excel itself saves an add-in function under.
+
 ### Arguments
 
 | Argument | Accepts | Matched against |

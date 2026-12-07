@@ -557,9 +557,9 @@ describe('workbooks', () => {
   it('writes =TAP for record figures when the template asks', () => {
     const tapped = renderDocument({ ...book, tap: true }, data, ts, HOUSE_THEME).workbook!;
     const nav = tapped.sheets[0].cells.find((x) => x.style === 'kpiValue' && typeof x.v === 'number')!;
-    expect(nav.f).toBe('TAPESTRY.TAP("NAV_BS_NET_ASSETS","Q3 statement",AsOf)');
+    expect(nav.f).toBe(`TAPESTRY.TAP("NAV_BS_NET_ASSETS","Q3 statement",'Live settings'!$B$4)`);
     // Every =TAP reads its date from one cell, kept on a settings sheet the PDF leaves out.
-    expect(tapped.names).toEqual([{ name: 'AsOf', ref: "'Live settings'!$B$4" }]);
+    expect(tapped.names).toEqual([]);
     const settings = tapped.sheets[tapped.sheets.length - 1];
     expect(settings.settings).toBe(true);
     expect(settings.cells.find((c) => c.r === 4 && c.c === 2)!.v).toEqual(new Date(Date.UTC(2026, 8, 30)));
@@ -670,7 +670,7 @@ describe('the company tear sheet', () => {
     const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
     expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
     // Revenue is read from the record live through the add-in; gross profit is worked out over that cell.
-    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",AsOf)`);
+    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",'Live settings'!$B$4)`);
     expect(wb.tapped).toBeGreaterThan(100);
     const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
     expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
@@ -683,6 +683,10 @@ describe('the company tear sheet', () => {
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions', 'Live settings']);
+    // In the file, =TAPESTRY.TAP is stored under the name Excel saves it as, reading the As of cell directly.
+    const sheet2 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet2.xml')!.async('string');
+    expect(sheet2).toContain(`<f>_xldudf_TAPESTRY_TAP(&quot;STATEMENT_REVENUE&quot;,&quot;Q0&quot;,&apos;Live settings&apos;!$B$4)</f>`);
+    expect(sheet2).not.toContain('TAPESTRY.TAP');
   });
 
   it('keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {

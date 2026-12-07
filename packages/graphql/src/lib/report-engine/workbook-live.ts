@@ -40,7 +40,6 @@ export class LiveCells {
     private readonly def: ReportDefinition,
     private readonly sheets: WbSheet[],
     private readonly bindings: Record<string, Binding>,
-    private readonly asOfName: string | null,
   ) {
     this.named = new Map((def.names ?? []).map((n) => [n.name, n.formula]));
     this.queries = new Set(def.queries.map((q) => q.key));

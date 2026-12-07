@@ -89,13 +89,13 @@ export interface Workbook {
   /** How many cells Excel works out itself, and how many read Tapestry live. */
   formulas: number;
   tapped: number;
-  /** Workbook names: AsOf, the cell every =TAP reads its date from. */
+  /** Workbook names to define. None today: =TAP points straight at the As of cell, so a reader can follow it. */
   names: Array<{ name: string; ref: string }>;
 }
 
-/** The sheet and name a live workbook keeps its As Of date in. */
+/** The sheet a live workbook keeps its As Of date in, and the cell every =TAP reads it from. */
 export const SETTINGS_SHEET = 'Live settings';
-export const AS_OF_NAME = 'AsOf';
+export const AS_OF_REF = `'${SETTINGS_SHEET}'!$B$4`;
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
 const CHAR_PT = 5.5;
@@ -133,7 +133,7 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     // A field printed as words or a quarter stays as printed: =TAP would bring back its raw code or date.
     if (def.tap && excelKeepsValue(format) && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
       const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},${AS_OF_NAME})`;
+      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},${AS_OF_REF})`;
       tapped++;
     }
     return out;
@@ -361,20 +361,19 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
         { r: 3, c: 2, v: def.name, display: def.name, style: 'cell' },
         { r: 4, c: 1, v: 'As of', display: 'As of', style: 'label' },
         { r: 4, c: 2, v: asOf, display: dates.asOfDate, numFmt: 'd mmm yyyy', style: 'cell' },
-        note(6, 'Figures read from Tapestry are =TAP formulas that take their date from As of (the name AsOf). Change As of and refresh in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run.'),
-        note(7, 'Without the Tapestry add-in the =TAP cells show #NAME? once Excel recalculates.'),
+        note(6, 'Figures read from Tapestry are =TAP formulas whose last argument is this As of cell (\'Live settings\'!$B$4). Change As of and click Refresh TAP formulas in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run.'),
+        note(7, 'Open the Tapestry add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
       ],
-      heights: { 6: 48, 7: 16 },
+      heights: { 6: 48, 7: 32 },
       merges: [[6, 1, 6, 3], [7, 1, 7, 3]],
       charts: [],
       rows: 7,
       settings: true,
     });
-    names.push({ name: AS_OF_NAME, ref: `'${SETTINGS_SHEET}'!$B$4` });
   }
 
   // Worked-out figures become formulas over the cells they came from, wherever in the workbook those are.
-  const live = new LiveCells(def, built, bindings, def.tap ? AS_OF_NAME : null);
+  const live = new LiveCells(def, built, bindings);
   formulas += live.liven();
   for (const sheet of built) for (const chart of sheet.charts) live.linkChart(chart);
   return { code: def.code, sheets: built, formulas, tapped, names };

@@ -1,4 +1,4 @@
-import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, QUALIFIED_FUNCTION, parseTapFormula } from '../lib/formula';
+import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, QUALIFIED_FUNCTION, parseTapFormula, tapCellsToReenter } from '../lib/formula';
 import { cellAddressAt, referenceKey, referencesIn, type SelectedCell } from '../lib/overrides';
 
 /** Workbook actions the pane takes. Each is one Excel.run. */
@@ -64,8 +64,44 @@ export async function activeCellFormula(): Promise<{ address: string; formula: s
   }
 }
 
-/** Recalculate every formula, so each TAP cell asks again. */
+/** Most cells one sheet is scanned over for TAP cells to write again. */
+const MAX_SCAN = 200_000;
+
+/**
+ * Write again every TAP cell Excel read before the add-in loaded (it shows #NAME?,
+ * or =@TAPESTRY.TAP / _xldudf_ in the formula bar), as =TAP(...) when the workbook
+ * has the TAP name. That is what typing into each cell did by hand. Returns how many.
+ */
+export async function reenterTapCells(): Promise<number> {
+  const useShortName = await hasShortName();
+  return Excel.run(async (context) => {
+    const sheets = context.workbook.worksheets;
+    sheets.load('items/name');
+    await context.sync();
+    const used = sheets.items.map((sheet) => {
+      const range = sheet.getUsedRangeOrNullObject();
+      range.load(['rowCount', 'columnCount']);
+      return range;
+    });
+    await context.sync();
+    const scanned = used.filter((range) => !range.isNullObject && range.rowCount * range.columnCount <= MAX_SCAN);
+    for (const range of scanned) range.load(['formulas', 'values']);
+    await context.sync();
+    let count = 0;
+    for (const range of scanned) {
+      for (const cell of tapCellsToReenter(range.formulas, range.values, useShortName)) {
+        range.getCell(cell.row, cell.column).formulas = [[cell.formula]];
+        count += 1;
+      }
+    }
+    if (count) await context.sync();
+    return count;
+  });
+}
+
+/** Write again any TAP cell Excel could not read, then recalculate every formula, so each TAP cell asks again. */
 export async function recalculateAll(): Promise<void> {
+  await reenterTapCells().catch((error) => console.error('TAP cells could not be written again:', error));
   await Excel.run(async (context) => {
     context.workbook.application.calculate(Excel.CalculationType.full);
     await context.sync();
