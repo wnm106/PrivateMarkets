@@ -2513,10 +2513,43 @@
     color: var(--badge-info-fg);
   }
 
-  .sa-status-badge.pinned {
-    margin-left: 4px;
-    background: var(--badge-info-bg);
+  /* The pin to the left of a source: outlined to offer a pin, filled on the pinned source. */
+  .sa-drill-source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sa-pin-toggle,
+  .sa-pin-toggle-space {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+  }
+  .sa-pin-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: var(--ink-4);
+    cursor: pointer;
+  }
+  .sa-pin-toggle:hover,
+  .sa-pin-toggle:focus-visible,
+  .sa-pin-toggle.asking {
     color: var(--badge-info-fg);
+    border-color: var(--line-strong);
+  }
+  .sa-pin-toggle.active {
+    --pin-fill: currentColor;
+    color: var(--badge-info-fg);
+    background: var(--badge-info-bg);
+  }
+  .sa-pin-toggle:disabled {
+    cursor: wait;
   }
 
   /* The pin on a field: who pinned which source and why, above its sources. */

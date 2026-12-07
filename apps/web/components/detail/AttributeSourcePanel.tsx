@@ -357,7 +357,35 @@ export function AttributeSourcePanel({
               return (
                 <div key={i} className={`sa-drill-trow ${c.status}`} style={{ '--row-color': cSrc.hex } as React.CSSProperties}>
                   <div className="sa-drill-td sa-drill-row-num">{i + 1}</div>
-                  <div className="sa-drill-td">
+                  <div className="sa-drill-td sa-drill-source">
+                    {canPin && (
+                      pinnedRow || pinnable ? (
+                        <button
+                          type="button"
+                          className={`sa-pin-toggle${pinnedRow ? ' active' : ''}${askingPin ? ' asking' : ''}`}
+                          aria-pressed={pinnedRow}
+                          aria-label={pinnedRow ? `Unpin ${cSrc.name}` : `Pin ${cSrc.name}`}
+                          title={pinnedRow
+                            ? `Pinned: ${pin?.reason || ''} Choose to unpin.`
+                            : `Pin ${cSrc.name}: always take its value for this field on this record, whatever the source order says`}
+                          disabled={pinBusy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (pinnedRow) {
+                              void changePin(null);
+                              return;
+                            }
+                            setPinError(null);
+                            setPinReason('');
+                            setPendingPin(askingPin ? null : normalizedSrc);
+                          }}
+                        >
+                          <PinIcon />
+                        </button>
+                      ) : (
+                        <span className="sa-pin-toggle-space" aria-hidden="true" />
+                      )
+                    )}
                     <span
                       className="src-pill-sm"
                       style={{
@@ -402,21 +430,6 @@ export function AttributeSourcePanel({
                     {c.status === 'no-data' && <span className="sa-status-badge no-data">NO DATA</span>}
                     {c.status === 'skipped' && <span className="sa-status-badge skipped">SKIPPED</span>}
                     {c.status === 'applied' && <span className="sa-status-badge applied">APPLIED</span>}
-                    {pinnedRow && <span className="sa-status-badge pinned" title={pin?.reason}>PINNED</span>}
-                    {pinnable && !askingPin && (
-                      <button
-                        className="btn btn-sm"
-                        title={`Always take ${cSrc.name}'s value for this field on this record, whatever the source order says`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPinError(null);
-                          setPinReason('');
-                          setPendingPin(normalizedSrc);
-                        }}
-                      >
-                        Pin
-                      </button>
-                    )}
                     {deletable && !confirming && (
                       <button
                         className="btn btn-sm"
@@ -550,6 +563,21 @@ export function AttributeSourcePanel({
         />
       )}
     </div>
+  );
+}
+
+/** A pin, drawn at 14px. Outlined until its source is pinned, then filled by .sa-pin-toggle.active. */
+function PinIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M9 3h6l-1 6 3 3v2h-4v6l-1 1-1-1v-6H7v-2l3-3-1-6z"
+        fill="var(--pin-fill, none)"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
