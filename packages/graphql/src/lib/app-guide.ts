@@ -1296,7 +1296,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree and choose the Positions tab.',
           'Each row is a position: par, amortized cost, interest receivable and fair value at the As Of date, its P&L by cause and its share of the book\'s P&L. Ties says whether its roll-forward ties.',
           'Positions tie to the books compares the positions added up with the trial balance, account by account.',
-          'Choose a position, in the table or under the book in the tree, to open it.',
+          'Choose a position, in the table or under the book in the tree, to open it. Each position is named by the security it holds, and the tree shows the security\'s lien, coupon and maturity under its name.',
         ],
       },
       {
