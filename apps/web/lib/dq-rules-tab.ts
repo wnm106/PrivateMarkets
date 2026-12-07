@@ -29,6 +29,8 @@ export interface DqRuleRow {
   forkedFromName?: string | null;
   forkedAt?: string | null;
   sharedChangedSinceFork?: boolean;
+  /** Holds a failing source value of its attribute out of the golden record. */
+  gatesGolden?: boolean;
 }
 
 export interface DqRuleFilters {
@@ -45,7 +47,7 @@ export const DQ_RULES_TAB_INFO = {
   label: 'Rules',
   purpose: "The rules that check this client's records: the shared rules every client uses and the client's own, who owns each, and which shared rules this client has switched off or copied.",
   howToRead:
-    "A rule's expression is TRUE for a failing record. Shared rules check every client's records and only a tenant admin changes them. A client can switch a shared rule off for its own records, with a reason, or make its own copy (code ending _OWN), which switches the shared rule off for the client and does not follow later changes to it: sharedChangedSinceCopy says the shared rule has changed since the copy was made. inForce counts active rules that check this client's records: active own rules and active shared rules not switched off here.",
+    "A rule's expression is TRUE for a failing record. Shared rules check every client's records and only a tenant admin changes them. A client can switch a shared rule off for its own records, with a reason, or make its own copy (code ending _OWN), which switches the shared rule off for the client and does not follow later changes to it: sharedChangedSinceCopy says the shared rule has changed since the copy was made. inForce counts active rules that check this client's records: active own rules and active shared rules not switched off here. gatesGoldenValues marks a rule that also gates the golden source: a source value of its attribute that fails it is held and the next source wins; the held values are on Data quality, Quality, Gated.",
 } as const;
 
 /** Whether a rule checks this client's records now. */
@@ -120,6 +122,7 @@ export function dqRulesTab(rules: readonly DqRuleRow[] | null, filters: DqRuleFi
         active: rule.isActive,
         inForce: inForce(rule),
         ...(rule.sharedChangedSinceFork ? { sharedChangedSinceCopy: true } : {}),
+        ...(rule.gatesGolden ? { gatesGoldenValues: true } : {}),
       })),
     },
   };

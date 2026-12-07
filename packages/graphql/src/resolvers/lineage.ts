@@ -10,6 +10,7 @@ import { buildTimelineVersions, candidateChangeDays, type TimelineCell, type Ver
 import { knowledgeInstant, loadWinningValues } from '../lib/temporal-attributes';
 import { ok } from '../lib/db-result';
 import { loadRecordPins } from '../lib/source-pins';
+import { loadRecordHolds } from '../lib/gate-holds';
 import { attachValueSources } from '../lib/value-sources';
 import { loadValueDocuments } from '../lib/value-documents';
 import { afterDealValueWrite, bookingSummary } from '../lib/deal-bookings';
@@ -102,6 +103,7 @@ export const lineageResolvers = {
       const documents = await loadValueDocuments(context.supabase as any, rows);
       const dirty = await dirtyAttributeCodes(context, args.entityId);
       const pins = await loadRecordPins(context, args.entityId, knownAt);
+      const holds = await loadRecordHolds(context, args.entityId, knownAt);
 
       const built = Array.from(byAttribute.entries()).map(([code, values]) => {
         const sequence = sequences.get(code) ?? { chain: [], tier: 'source' as const };
@@ -118,7 +120,7 @@ export const lineageResolvers = {
         
         return {
           attributeCode: code,
-          attributeName: winningRecord?.attribute_name,
+          attributeName: winningRecord?.attribute_name ?? values[0]?.attribute_name,
           currentValue: winningRecord?.golden_value ?? null,
           competingValues: ordered.map((v: any) => {
             const sequenceIndex = sequence.chain.indexOf(v.source_code);
@@ -132,6 +134,8 @@ export const lineageResolvers = {
               confidenceScore: v.confidence_score,
               receivedAt: v.received_at || v.last_received_at || v.system_from,
               document: documents.get(v) ?? null,
+              // A value held at the gate is never the winner, so the winner's row carries none.
+              heldBy: v === winningRecord ? null : holds.get(code)?.get(v.source_code) ?? null,
             };
           }),
           resolutionRule: storedRuleLabel(winningRecord?.resolution_rule_applied) || sequenceLabel(sequence),
@@ -139,7 +143,11 @@ export const lineageResolvers = {
           calcDirty: dirty.has(code),
           // In force when the stored decision says the pin chose the winner.
           pinnedSource: pins.has(code)
-            ? { ...pins.get(code)!, inForce: winningRecord?.resolution_rule_applied === 'PINNED_SOURCE' }
+            ? {
+                ...pins.get(code)!,
+                inForce: winningRecord?.resolution_rule_applied === 'PINNED_SOURCE',
+                heldBy: holds.get(code)?.get(pins.get(code)!.sourceCode)?.ruleCode ?? null,
+              }
             : null,
         };
       });

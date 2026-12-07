@@ -179,7 +179,8 @@ export function AttributeSourcePanel({
         rule: field.resolutionRule || 'Domain default precedence rule applies',
         candidates: field.competingValues.map((cv) => {
           const normalizedCvSource = (cv.source || '').toLowerCase();
-          const isWinner = normalizedCvSource === normalizedFieldSource && cv.value === field.value;
+          // A value held at the gate never wins, whatever it equals.
+          const isWinner = !cv.heldBy && normalizedCvSource === normalizedFieldSource && cv.value === field.value;
           const hasData = Boolean(cv.value && cv.value !== '—' && cv.value !== '');
           return {
             src: cv.source as SourceKey,
@@ -188,7 +189,7 @@ export function AttributeSourcePanel({
             synced: '—',
             receivedAt: cv.receivedAt,
             reliability: cv.confidenceScore,
-            status: isWinner ? 'winner' as const : hasData ? 'eligible' as const : 'no-data' as const,
+            status: isWinner ? 'winner' as const : cv.heldBy && hasData ? 'skipped' as const : hasData ? 'eligible' as const : 'no-data' as const,
             divergent: !isWinner && hasData && cv.value !== field.value ? true : undefined,
             muted: !hasData ? true : undefined,
           };
@@ -317,7 +318,9 @@ export function AttributeSourcePanel({
                 <strong>Pinned to {sourceName(pin.sourceCode)}</strong>
                 {pin.pinnedBy ? ` by ${pin.pinnedBy}` : ''}
                 {pin.pinnedAt ? ` on ${formatReceipt(pin.pinnedAt)}` : ''}: {/[.!?]$/.test(pin.reason.trim()) ? pin.reason.trim() : `${pin.reason.trim()}.`}
-                {pin.inForce === false && ` ${sourceName(pin.sourceCode)} has no current value, so the source order decides until it sends one.`}
+                {pin.inForce === false && (pin.heldBy
+                  ? ` ${sourceName(pin.sourceCode)}'s value is held: it fails ${pin.heldBy}, so the source order decides until it sends a value that passes.`
+                  : ` ${sourceName(pin.sourceCode)} has no current value, so the source order decides until it sends one.`)}
               </span>
               {canPin && (
                 <button type="button" className="btn btn-sm" disabled={pinBusy} onClick={() => void changePin(null)}>
@@ -353,6 +356,7 @@ export function AttributeSourcePanel({
               const askingPin = pinnable && pendingPin === normalizedSrc;
               // The candidates are the field's source values in the same order, so the same index names its file.
               const document = field.competingValues?.[i]?.document || null;
+              const held = field.competingValues?.[i]?.heldBy || null;
 
               return (
                 <div key={i} className={`sa-drill-trow ${c.status}`} style={{ '--row-color': cSrc.hex } as React.CSSProperties}>
@@ -400,7 +404,11 @@ export function AttributeSourcePanel({
                     {c.status === 'winner' && <span className="sa-status-badge winner">WINNER</span>}
                     {c.status === 'eligible' && <span className="sa-status-badge eligible">ELIGIBLE</span>}
                     {c.status === 'no-data' && <span className="sa-status-badge no-data">NO DATA</span>}
-                    {c.status === 'skipped' && <span className="sa-status-badge skipped">SKIPPED</span>}
+                    {c.status === 'skipped' && (
+                      <span className="sa-status-badge skipped" title={held ? `Held: fails ${held.ruleCode}${held.message ? ` (${held.message})` : ''}` : undefined}>
+                        {held ? 'HELD' : 'SKIPPED'}
+                      </span>
+                    )}
                     {c.status === 'applied' && <span className="sa-status-badge applied">APPLIED</span>}
                     {pinnedRow && <span className="sa-status-badge pinned" title={pin?.reason}>PINNED</span>}
                     {pinnable && !askingPin && (
@@ -429,6 +437,12 @@ export function AttributeSourcePanel({
                       </button>
                     )}
                   </div>
+                  {held && (
+                    <div className="sa-drill-document" onClick={(event) => event.stopPropagation()}>
+                      Held: fails <span className="mono">{held.ruleCode}</span>{held.message ? ` (${held.message})` : ''}. It is not golden; the next source in order won.
+                      {held.status === 'RAISED' ? ' Raised with the source.' : ''}
+                    </div>
+                  )}
                   {document && (
                     <DocumentLine document={document} label={`${field.label}, ${cSrc.name}`} onOpen={(opened, target) => setViewing({ document: opened, target })} />
                   )}

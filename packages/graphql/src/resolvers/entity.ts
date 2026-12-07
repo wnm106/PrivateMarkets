@@ -788,7 +788,7 @@ export const entityResolvers = {
         ];
         return {
           attributeCode: code,
-          attributeName: winningRecord?.attribute_name,
+          attributeName: winningRecord?.attribute_name ?? values[0]?.attribute_name,
           currentValue: winningRecord?.golden_value ?? null,
           competingValues: ordered.map((v: any) => {
             const sequenceIndex = sequence.chain.indexOf(v.source_code);

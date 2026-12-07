@@ -747,6 +747,26 @@ CREATE TRIGGER zz_client_rule_settings_regate
     AFTER INSERT OR UPDATE OR DELETE ON data_quality.client_rule_settings
     FOR EACH ROW EXECUTE FUNCTION data_quality.regate_on_client_setting();
 
+-- A client's copy of a gating shared rule gates too: the copy replaces the
+-- shared rule for that client, so it keeps the shared rule's gate.
+CREATE OR REPLACE FUNCTION data_quality.fork_keeps_gating()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path TO 'data_quality', 'pg_temp'
+AS $$
+BEGIN
+    IF NEW.forked_from_rule_id IS NOT NULL AND NOT NEW.gates_golden AND NEW.attribute_id IS NOT NULL THEN
+        NEW.gates_golden := COALESCE((SELECT s.gates_golden FROM data_quality.dq_rules s WHERE s.id = NEW.forked_from_rule_id), FALSE);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS dq_rules_fork_keeps_gating ON data_quality.dq_rules;
+CREATE TRIGGER dq_rules_fork_keeps_gating
+    BEFORE INSERT ON data_quality.dq_rules
+    FOR EACH ROW EXECUTE FUNCTION data_quality.fork_keeps_gating();
+
 -- ============================================================
 -- Turning gating on or off for a rule
 -- ============================================================

@@ -174,6 +174,7 @@ export function DqRulesList({ basePath, embedded = false, rules: given, error: g
               <span style={ownChip}>This client</span>
               {rule.forkedFromCode && <div style={noteText}>Copy of <span className="mono">{rule.forkedFromCode}</span></div>}
               {rule.sharedChangedSinceFork && <div style={{ ...noteText, color: 'var(--amber)', fontWeight: 600 }}>Shared rule changed since</div>}
+              {rule.gatesGolden && <div style={noteText}>Gates golden values</div>}
             </div>
           );
         }

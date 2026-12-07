@@ -1,5 +1,6 @@
 import { GraphQLResolveInfo, Kind, SelectionSetNode } from 'graphql';
 import { Context } from '../context';
+import { gateHolds, gateSummary, type GateScopeArgs } from '../lib/gate-holds';
 
 function dq(context: Context) {
   return context.supabase.schema('data_quality');
@@ -60,6 +61,10 @@ export const dataQualityResolvers = {
       }
       return rows.sort((a, b) => a.ruleCode.localeCompare(b.ruleCode));
     },
+
+    // What gating rules held out of the golden record: the Quality card's line and the Gated list.
+    dqGateSummary: async (_: any, args: GateScopeArgs, context: Context) => gateSummary(context, args),
+    dqGateHolds: async (_: any, args: GateScopeArgs & { ruleId: string; limit?: number | null; offset?: number | null }, context: Context) => gateHolds(context, args),
 
     dqRule: async (_: any, args: { id: string }, context: Context) => {
       const { data, error } = await dq(context).from('dq_rules').select('*').eq('id', args.id).maybeSingle();
@@ -261,6 +266,20 @@ export const dataQualityResolvers = {
       return { rule: mapDQRuleRow(data, (data as any)?.attribute_code || null), errors: [] };
     },
 
+    // Gating is switched on its own call, which re-decides every record the rule checks.
+    setDQRuleGating: async (_: any, args: { ruleId: string; gates: boolean }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('dq_rule_set_gating', { p_rule_id: args.ruleId, p_gates: args.gates === true });
+      if (error) return { rule: null, errors: [{ field: '', message: error.message, code: error.code === '42501' ? 'FORBIDDEN' : 'SAVE_FAILED' }] };
+      return { rule: mapDQRuleRow(data, (data as any)?.attribute_code || null), errors: [] };
+    },
+
+    // Keep golden (KEEP) or Raise with source (RAISE) on a held value. Accepting it is a manual value.
+    decideGateHold: async (_: any, args: { holdId: string; action: string; note?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('dq_gate_hold_decide', { p_hold_id: args.holdId, p_action: args.action, p_note: args.note ?? null });
+      if (error) return { success: false, status: null, errors: [{ field: '', message: error.message, code: error.code === '42501' ? 'FORBIDDEN' : 'SAVE_FAILED' }] };
+      return { success: true, status: (data as any)?.status ?? null, errors: [] };
+    },
+
     forkDQRule: async (_: any, args: { ruleId: string; reason: string; clientId?: string | null }, context: Context) => {
       const { data, error } = await context.supabase.rpc('dq_rule_fork', {
         p_rule_id: args.ruleId, p_reason: args.reason || null, p_client_id: args.clientId || null,
@@ -448,6 +467,7 @@ function mapDQRuleRow(row: any, attributeCode: string | null = null): any {
     ruleExpression: row.rule_expression, ruleDescription: row.rule_description,
     thresholdValue: row.threshold_value, isActive: row.is_active,
     autoRemediate: row.auto_remediate, metadata: row.metadata,
+    gatesGolden: row.gates_golden === true,
     createdAt: row.created_at, updatedAt: row.updated_at,
     scope: row.client_id ? 'CLIENT' : 'SHARED',
     clientId: row.client_id || null,
