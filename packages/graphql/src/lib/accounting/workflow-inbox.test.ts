@@ -59,7 +59,7 @@ describe('workflow inbox', () => {
     expect(inbox.attention[1].why).toContain('(118,800.00)');
     expect(inbox.attention[1].next.target).toEqual({ kind: 'position', bookId: 'B1', positionId: 'P1', tab: 'accruals' });
     expect(inbox.attention[2].subject).toBe('Halyard SCF II · 39');
-    expect(inbox.tiles).toMatchObject({ dueIn30Days: { count: 1 }, needsReview: { count: 2 }, drafts: { count: null }, standing: { count: 0 }, rolledBack: { count: 1 } });
+    expect(inbox.tiles).toMatchObject({ dueIn30Days: { count: 1 }, needsReview: { count: 2 }, drafts: { count: 0 }, standing: { count: 0 }, rolledBack: { count: 1 } });
   });
 
   it('counts each book\'s facilities once, and a book holding none as nil', () => {
@@ -92,7 +92,8 @@ describe('checks and history', () => {
     ] }));
     return {
       date: '2026-12-07', books: [], facilities: [], rolls: [], window: { from: '2026-10-23', to: '2027-01-21' },
-      batches: [...input().batches], inbox, locks: [{ bookId: 'B1', bookName: 'Halyard SCF II', basis: 'GAAP', lockedThrough: null, lastRunOn: '2026-12-07' }], ...extra,
+      batches: [...input().batches], inbox, locks: [{ bookId: 'B1', bookName: 'Halyard SCF II', basis: 'GAAP', lockedThrough: null, lastRunOn: '2026-12-07' }],
+      approval: [], approvers: [], ...extra,
     };
   };
   const plan = planPaydown({ securityId: 'S1', date: '2026-12-07', amount: 1_000_000 }, [holding('P2', 25_300_000)], { name: 'Bluewater Marine', outstandingOnFile: null });
@@ -126,3 +127,47 @@ describe('checks and history', () => {
     expect(Object.values(workflowTabs(null)).every((tab) => tab.data === null)).toBe(true);
   });
 });
+
+describe('drafts and maker-checker', () => {
+  const batches = [
+    batch('D1', { status: 'DRAFT', isMine: true, input: { kind: 'GLOBAL_PAYDOWN', input: {} } }),
+    batch('D2', { status: 'DRAFT', isMine: true, requestedAt: '2026-12-06T10:00:00Z', decisionNote: 'Wrong amount', decidedByName: 'Dana' }),
+    batch('A1', { status: 'AWAITING_APPROVAL', createdByName: 'Sam', canApprove: true, approverName: 'Bill', requestedAt: '2026-12-07T09:00:00Z' }),
+    batch('A2', { status: 'AWAITING_APPROVAL', isMine: true, canApprove: false }),
+    batch('B1', { createdBy: 'u1', approvedBy: 'u2', approvedByName: 'Dana' }),
+    batch('B2', { createdBy: 'u1' }),
+    batch('R1', { status: 'ROLLED_BACK', rolledBackAt: '2026-12-04T17:30:00Z', input: { kind: 'GLOBAL_PAYDOWN', input: {} } }),
+  ];
+
+  it('counts your drafts and every booking awaiting approval, and lists what is yours to approve or was sent back', () => {
+    const inbox = workflowInbox(input({ batches, approvalRequired: true }));
+    expect(inbox.tiles.drafts.count).toBe(2);
+    expect(inbox.tiles.awaitingApproval).toMatchObject({ count: 2, yours: 1, on: true });
+    expect(inbox.attention.slice(0, 2).map((row) => [row.signal, row.subject])).toEqual([['AWAITING_APPROVAL', 'Paydown A1'], ['SENT_BACK', 'Paydown D2']]);
+    expect(inbox.attention[0].next.target).toEqual({ kind: 'workflow', workflow: 'GLOBAL_PAYDOWN', batchId: 'A1' });
+    // Drafts and bookings awaiting approval are not bookings: not standing, not recent.
+    expect(inbox.tiles.standing.count).toBe(2);
+    expect(inbox.recent.map((row) => row.id)).not.toContain('D1');
+  });
+
+  it('counts bookings a second person approved, offers to reopen a rolled back booking with inputs, and keeps open ones out of the tiles', () => {
+    const inbox = workflowInbox(input({ batches }));
+    const shown: WorkflowsView = {
+      date: '2026-12-07', books: [], facilities: [], rolls: [], window: { from: '2026-10-23', to: '2027-01-21' }, batches, inbox, locks: [],
+      approval: [{ clientId: 'C', approvalRequired: true, canChange: true, updatedAt: null, updatedByName: null }], approvers: [{ userId: 'u2', name: 'Dana', clientId: 'C' }],
+    };
+    const history = historyOf(shown);
+    expect(history.tiles.bookings.count).toBe(3);
+    expect(history.tiles.approvedBySecondPerson).toMatchObject({ count: 1, of: 3, on: true });
+    expect(history.bookings.find((row) => row.id === 'R1')?.reopenable).toBe(true);
+    expect(history.bookings.find((row) => row.id === 'A1')).toMatchObject({ open: true, status: 'Awaiting approval', canApprove: true });
+    expect(summaryOf(plan(), shown).approver).toBe('A second person: ask for approval');
+    const approve = (workflowTabs(shown).globalPaydown.data as { approve: { makerChecker: boolean; awaitingApproval: unknown[]; yourDrafts: unknown[] } }).approve;
+    expect(approve).toMatchObject({ makerChecker: true });
+    expect([approve.awaitingApproval.length, approve.yourDrafts.length]).toEqual([2, 2]);
+  });
+});
+
+function plan() {
+  return planPaydown({ securityId: 'S1', date: '2026-12-07', amount: 1_000_000 }, [holding('P2', 25_300_000)], { name: 'Bluewater Marine', outstandingOnFile: null });
+}

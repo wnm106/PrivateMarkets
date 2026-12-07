@@ -39,6 +39,7 @@ import {
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
 import type { WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import type { WorkflowBatch } from '@tapestrai/graphql/src/lib/accounting/workflow-store';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
 import { FacilityPanel, Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
@@ -145,6 +146,9 @@ export function AccountingWorkspace() {
   const [workflowsView, setWorkflowsView] = useState<WorkflowsView | null>(null);
   const [rollWindow, setRollWindow] = useState<{ from: string; to: string } | null>(null);
   const [planned, setPlanned] = useState<PlannedWorkflow | null>(null);
+  // The draft, or booking awaiting approval, open in its workflow (?draft=): its inputs fill Set up.
+  const [openedBatch, setOpenedBatch] = useState<WorkflowBatch | null>(null);
+  const [draftAsked, setDraftAsked] = useState<string | null>(searchParams.get('draft'));
   const [rollingBack, setRollingBack] = useState<FlowSource | null>(null);
 
   const writeUrl = useCallback((next: Record<string, string | null>) => {
@@ -157,6 +161,7 @@ export function AccountingWorkspace() {
     if ('workflow' in next && !next.workflow) {
       params.delete('step');
       params.delete('contract');
+      params.delete('draft');
     }
     const text = params.toString();
     window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
@@ -333,6 +338,7 @@ export function AccountingWorkspace() {
   const chooseWorkflow = (item: WorkflowItem, contractId: string | null = null) => {
     const keepStep = item === workflow;
     setWorkflow(item);
+    setOpenedBatch(null);
     if (!keepStep) setWorkflowStepState('setup');
     setRollContract(contractId);
     setBookId(null);
@@ -341,15 +347,45 @@ export function AccountingWorkspace() {
     setSetupOpen(false);
     setLotId(null);
     setAccount(null);
-    writeUrl({ workflow: WORKFLOW_SLUGS[item], book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, step: keepStep && workflowStep !== 'setup' ? workflowStep : null, contract: contractId });
+    writeUrl({ workflow: WORKFLOW_SLUGS[item], book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, step: keepStep && workflowStep !== 'setup' ? workflowStep : null, contract: contractId, draft: null });
   };
+  // Open a draft or a booking awaiting approval in its workflow: Set up takes its inputs, and Check works it
+  // out again from what is on file now. One awaiting approval opens on Check, where it is approved.
+  const openBatch = async (batch: WorkflowBatch) => {
+    const kind = batch.kind as WorkflowKind;
+    chooseWorkflow(kind);
+    setOpenedBatch(batch);
+    writeUrl({ draft: batch.id });
+    const input = batch.input?.input;
+    if (!input) return setWorkflowStep('setup');
+    const result = await previewAccountingWorkflow(kind, input, to);
+    if (!result.plan) return setWorkflowStep('setup');
+    setPlanned({ kind, input, plan: result.plan, batchId: batch.id });
+    setWorkflowStep('check');
+  };
+  const keepOpened = (batch: WorkflowBatch | null) => {
+    setOpenedBatch(batch);
+    writeUrl({ draft: batch?.id || null });
+  };
+  // ?draft= opens once the bookings have loaded.
+  useEffect(() => {
+    if (!draftAsked || !workflowsView) return;
+    const found = workflowsView.batches.find((batch) => batch.id === draftAsked);
+    setDraftAsked(null);
+    if (found) void openBatch(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftAsked, workflowsView]);
   const setWorkflowStep = (next: WorkflowStep) => {
     setWorkflowStepState(next);
     writeUrl({ step: next === 'setup' ? null : next });
   };
   // An Inbox next step: a workflow, a position's accruals, a facility's terms or a book's close.
   const goFromInbox = (target: InboxTarget) => {
-    if (target.kind === 'workflow') return chooseWorkflow(target.workflow, target.contractId || null);
+    if (target.kind === 'workflow') {
+      const batch = target.batchId ? workflowsView?.batches.find((row) => row.id === target.batchId) : null;
+      if (batch) return void openBatch(batch);
+      return chooseWorkflow(target.workflow, target.contractId || null);
+    }
     setWorkflow(null);
     setRollContract(null);
     if (target.kind === 'facility') {
@@ -386,7 +422,7 @@ export function AccountingWorkspace() {
   const previewWorkflow = async (kind: WorkflowKind, input: unknown): Promise<string> => {
     const result = await previewAccountingWorkflow(kind, input, to);
     if (result.error || !result.plan) return result.error || 'The workflow could not be worked out.';
-    setPlanned({ kind, input, plan: result.plan });
+    setPlanned({ kind, input, plan: result.plan, batchId: openedBatch && openedBatch.kind === kind ? openedBatch.id : null });
     setWorkflowStep('check');
     return '';
   };
@@ -668,7 +704,8 @@ export function AccountingWorkspace() {
                 <div className="resp-note">Loading…</div>
               ) : (
                 <WorkflowsPanel item={workflow} view={workflowsView} step={workflowStep} onItem={(item) => chooseWorkflow(item)} onStep={setWorkflowStep} planned={planned}
-                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} onGo={goFromInbox} rollContract={rollContract} />
+                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} onGo={goFromInbox} rollContract={rollContract}
+                  opened={openedBatch} onOpen={(batch) => void openBatch(batch)} onOpened={keepOpened} />
               )}
             </>
           ) : setupOpen ? (

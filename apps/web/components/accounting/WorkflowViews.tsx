@@ -1,20 +1,28 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChartFrame } from '@tapestrai/ui';
 import { Bound, Derived } from '@/components/detail/DerivedValue';
 import { attrBind } from '@/components/detail/InspectValue';
 import {
+  approveAccountingWorkflow,
   bookAccountingWorkflow,
+  discardAccountingWorkflowDraft,
   formatMoney,
   loadWorkflowHoldings,
+  reopenAccountingWorkflow,
+  requestAccountingWorkflowApproval,
   rollBackAccountingTransaction,
   rollBackAccountingWorkflow,
+  saveAccountingWorkflowDraft,
+  sendBackAccountingWorkflow,
+  setAccountingWorkflowApproval,
   type WorkflowHolding,
   type WorkflowPlan,
   type WorkflowsView,
 } from '@/lib/accounting';
 import {
+  approvalOn,
   batchRow,
   checksOf,
   historyOf,
@@ -32,6 +40,7 @@ import {
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
 import type { RestructureTranche, WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import type { WorkflowBatch } from '@tapestrai/graphql/src/lib/accounting/workflow-store';
 import { indexLabel } from '@tapestrai/graphql/src/lib/cashflow-engine/indexes';
 import { Fig, LIST_OPTIONS, Pct, Section, Tabs, Text } from './PositionViews';
 
@@ -42,7 +51,8 @@ import { Fig, LIST_OPTIONS, Pct, Section, Tabs, Text } from './PositionViews';
  * packages/graphql/src/lib/accounting/workflow-tabs.ts and workflow-inbox.ts.
  */
 
-export interface PlannedWorkflow { kind: WorkflowKind; input: unknown; plan: WorkflowPlan }
+/** A checked plan, and the draft or booking awaiting approval it was opened from, if any. */
+export interface PlannedWorkflow { kind: WorkflowKind; input: unknown; plan: WorkflowPlan; batchId?: string | null }
 
 interface PanelProps {
   item: WorkflowItem;
@@ -58,6 +68,12 @@ interface PanelProps {
   onGo: (target: InboxTarget) => void;
   /** A contract the Inbox asked to roll: ticked when Contract roll opens. */
   rollContract: string | null;
+  /** The draft, or booking awaiting approval, open in its workflow: its inputs fill Set up. */
+  opened: WorkflowBatch | null;
+  /** Open a draft or a booking awaiting approval in its workflow, checked again from its inputs. */
+  onOpen: (batch: WorkflowBatch) => void;
+  /** Keep a just-saved draft open (so the next save updates it), or close it once booked or discarded. */
+  onOpened: (batch: WorkflowBatch | null) => void;
 }
 
 const ITEM_TABS = Object.fromEntries(WORKFLOW_ITEMS.map((item) => [item, { label: WORKFLOW_ITEM_LABELS[item] }])) as Record<WorkflowItem, { label: string }>;
@@ -72,7 +88,7 @@ export function WorkflowsPanel(props: PanelProps) {
       </div>
       <Tabs keys={WORKFLOW_ITEMS} labels={ITEM_TABS} tab={item} onTab={onItem} />
       {item === 'INBOX' ? <InboxTab {...props} />
-        : item === 'BATCHES' ? <HistoryTab view={view} onBooked={props.onBooked} />
+        : item === 'BATCHES' ? <HistoryTab view={view} onBooked={props.onBooked} onOpen={props.onOpen} />
           : <WorkflowTab {...props} kind={item} />}
     </>
   );
@@ -81,7 +97,7 @@ export function WorkflowsPanel(props: PanelProps) {
 // ---------------------------------------------------------------------------------------------
 // Inbox
 
-const SIGNAL_TONES: Record<string, string> = { ROLL_DUE: 'is-info', ROLL_OVERDUE: 'is-stop', NEGATIVE_ACCRUAL: 'is-warn', OVERLAPPING_TERMS: 'is-warn', FLAGS: 'is-warn' };
+const SIGNAL_TONES: Record<string, string> = { AWAITING_APPROVAL: 'is-stop', SENT_BACK: 'is-warn', ROLL_DUE: 'is-info', ROLL_OVERDUE: 'is-stop', NEGATIVE_ACCRUAL: 'is-warn', OVERLAPPING_TERMS: 'is-warn', FLAGS: 'is-warn' };
 
 /** A headline figure of the Inbox and History. */
 function Tile({ label, children, sub, tone }: { label: string; children: ReactNode; sub?: ReactNode; tone?: 'warn' }) {
@@ -107,10 +123,10 @@ function InboxTab({ view, onItem, onGo }: PanelProps) {
         <Tile label="Needs review first" tone={tiles.needsReview.count ? 'warn' : undefined} sub="Before any workflow touches them">
           <Text name="Needs review first" value={tiles.needsReview.count} formula="Negative accruals, facilities with overlapping terms and books with flags, each a row under Needs attention." />
         </Tile>
-        <Tile label="Drafts" sub="Not kept yet">
+        <Tile label="Drafts" sub="Yours, not booked">
           <Text name="Drafts" value={tiles.drafts.count} formula={tiles.drafts.note} />
         </Tile>
-        <Tile label="Awaiting approval" sub="Maker-checker not on">
+        <Tile label="Awaiting approval" tone={tiles.awaitingApproval.yours ? 'warn' : undefined} sub={tiles.awaitingApproval.yours ? `${tiles.awaitingApproval.yours} for you to approve` : tiles.awaitingApproval.on ? 'Maker-checker on' : 'Maker-checker off'}>
           <Text name="Awaiting approval" value={tiles.awaitingApproval.count} formula={tiles.awaitingApproval.note} />
         </Tile>
         <Tile label="Booked and standing" sub="Rollback open until the day locks">
@@ -210,7 +226,7 @@ function Stepper({ step, checked, onStep }: { step: WorkflowStep; checked: boole
     <ol className="acct-steps" aria-label="Steps">
       {WORKFLOW_STEPS.map((key, index) => {
         const done = index < at;
-        const reachable = key === 'setup' || key === 'booked' || (key === 'check' && checked);
+        const reachable = key !== 'check' || checked;
         return (
           <li key={key} className={`${index <= at ? 'is-reached' : ''}${index === at ? ' is-current' : ''}`}>
             <button type="button" disabled={!reachable} aria-current={index === at ? 'step' : undefined} onClick={() => onStep(key)}>
@@ -256,31 +272,32 @@ function WorkflowTab(props: PanelProps & { kind: WorkflowKind }) {
   const canManage = view.books.some((book) => book.canManage);
   const checked = planned && planned.kind === kind ? planned : null;
   const shown: WorkflowStep = step === 'check' && !checked ? 'setup' : step;
+  const opened = props.opened && props.opened.kind === kind ? props.opened : null;
+  const seed = (opened?.input?.input as Seed) || null;
+  const seedKey = opened?.id || 'new';
   return (
     <div className="acct-tab">
       <Stepper step={shown} checked={Boolean(checked)} onStep={onStep} />
-      <div className="acct-wf-grid">
+      <div className={`acct-wf-grid${shown === 'setup' || shown === 'check' ? '' : ' is-wide'}`}>
         <div className="acct-wf-main">
           {!canManage && shown === 'setup' && <p className="resp-note">View only: booking needs accounting.manage.</p>}
-          {/* The form stays mounted through Check, so Back to set up keeps what was filled in. */}
+          {opened && shown !== 'approve' && <OpenedNote batch={opened} />}
+          {/* The form stays mounted through Check, so Back to set up keeps what was filled in. An opened draft
+              fills it with its inputs. */}
           <div className={`acct-tab acct-tab-flat${shown === 'setup' ? '' : ' is-hidden'}`}>
-            {kind === 'GLOBAL_PAYDOWN' && <PaydownForm view={view} onPreview={props.onPreview} />}
-            {kind === 'CONTRACT_ROLL' && <RollForm view={view} onPreview={props.onPreview} onWindow={props.onWindow} pick={props.rollContract} />}
-            {kind === 'CROSS_TRANSFER' && <TransferForm view={view} onPreview={props.onPreview} />}
-            {kind === 'RESTRUCTURING' && <RestructureForm view={view} onPreview={props.onPreview} />}
+            {kind === 'GLOBAL_PAYDOWN' && <PaydownForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
+            {kind === 'CONTRACT_ROLL' && <RollForm key={seedKey} view={view} onPreview={props.onPreview} onWindow={props.onWindow} pick={props.rollContract} initial={seed} />}
+            {kind === 'CROSS_TRANSFER' && <TransferForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
+            {kind === 'RESTRUCTURING' && <RestructureForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
           </div>
           {shown === 'check' && checked && <CheckMain kind={kind} planned={checked} onEdit={() => onStep('setup')} />}
-          {shown === 'approve' && (
-            <Section title="Approval">
-              <p className="resp-note">Maker-checker is not on yet: whoever manages every book the booking touches books it from Check, so this step is passed straight through. When it is on, Check will ask for an approver and the booking will wait here.</p>
-            </Section>
-          )}
-          {shown === 'booked' && <BatchesSection title={`${WORKFLOW_ITEM_LABELS[kind]} bookings`} rows={view.batches.filter((batch) => batch.kind === kind)} canManage={canManage} onChanged={props.onBooked} view={view} />}
+          {shown === 'approve' && <ApproveStep kind={kind} view={view} onChanged={props.onBooked} onOpen={props.onOpen} onBooked={async () => { await props.onBooked(); onStep('booked'); }} />}
+          {shown === 'booked' && <BatchesSection title={`${WORKFLOW_ITEM_LABELS[kind]} bookings`} rows={view.batches.filter((batch) => batch.kind === kind && batch.status !== 'DRAFT' && batch.status !== 'AWAITING_APPROVAL')} canManage={canManage} onChanged={props.onBooked} view={view} />}
         </div>
         {(shown === 'setup' || shown === 'check') && (
           <aside className="acct-wf-rail">
             {shown === 'check' && checked
-              ? <CheckRail view={view} planned={checked} canManage={canManage} onBack={() => onStep('setup')} onBooked={async () => { await props.onBooked(); onStep('booked'); }} />
+              ? <CheckRail view={view} planned={checked} opened={opened} canManage={canManage} onBack={() => onStep('setup')} onKept={async (next, batch) => { props.onOpened(batch); await props.onBooked(); onStep(next); }} />
               : (
                 <>
                   <section className="acct-rail-box is-primary">
@@ -327,11 +344,15 @@ function usePreview(onPreview: PanelProps['onPreview']) {
 
 const num = (value: string) => (value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 
-function PaydownForm({ view, onPreview }: { view: WorkflowsView; onPreview: PanelProps['onPreview'] }) {
-  const [securityId, setSecurityId] = useState('');
-  const [date, setDate] = useState(view.date);
-  const [amount, setAmount] = useState('');
-  const [globalOutstanding, setGlobal] = useState('');
+/** A draft's inputs, read back into a form. */
+type Seed = Record<string, unknown> | null;
+const str = (value: unknown, fallback = '') => (value == null ? fallback : String(value));
+
+function PaydownForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
+  const [securityId, setSecurityId] = useState(str(initial?.securityId));
+  const [date, setDate] = useState(str(initial?.date, view.date));
+  const [amount, setAmount] = useState(str(initial?.amount));
+  const [globalOutstanding, setGlobal] = useState(str(initial?.globalOutstanding));
   const preview = usePreview(onPreview);
   return (
     <Section title="Paydown across the facility">
@@ -360,13 +381,16 @@ const ROLL_EDITS = [
   { code: 'CONTRACT_BASE_RATE', label: 'Base rate' },
 ] as const;
 
-function RollForm({ view, onPreview, onWindow, pick }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; onWindow: PanelProps['onWindow']; pick: string | null }) {
-  const [picked, setPicked] = useState<Record<string, boolean>>(() => (pick ? { [pick]: true } : {}));
+type SeedRoll = { contractId: string; fixing?: number | null; endDate?: string | null; changes?: Record<string, string> };
+
+function RollForm({ view, onPreview, onWindow, pick, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; onWindow: PanelProps['onWindow']; pick: string | null; initial: Seed }) {
+  const seeded = (Array.isArray(initial?.rolls) ? initial.rolls : []) as SeedRoll[];
+  const [picked, setPicked] = useState<Record<string, boolean>>(() => ({ ...Object.fromEntries(seeded.map((row) => [row.contractId, true])), ...(pick ? { [pick]: true } : {}) }));
   const [bookId, setBookId] = useState('');
   useEffect(() => { if (pick) setPicked((was) => ({ ...was, [pick]: true })); }, [pick]);
-  const [fixings, setFixings] = useState<Record<string, string>>({});
-  const [ends, setEnds] = useState<Record<string, string>>({});
-  const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
+  const [fixings, setFixings] = useState<Record<string, string>>(() => Object.fromEntries(seeded.filter((row) => row.fixing != null).map((row) => [row.contractId, String(row.fixing)])));
+  const [ends, setEnds] = useState<Record<string, string>>(() => Object.fromEntries(seeded.filter((row) => row.endDate).map((row) => [row.contractId, String(row.endDate)])));
+  const [edits, setEdits] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(seeded.filter((row) => row.changes && Object.keys(row.changes).length).map((row) => [row.contractId, { ...row.changes }])));
   const [editing, setEditing] = useState<string | null>(null);
   const [from, setFrom] = useState(view.window.from);
   const [to, setTo] = useState(view.window.to);
@@ -520,23 +544,32 @@ function RollRow({ row, on, onPick, fixing, onFixing, end, onEnd, editing, onEdi
   );
 }
 
-function TransferForm({ view, onPreview }: { view: WorkflowsView; onPreview: PanelProps['onPreview'] }) {
+type SeedItem = { positionId: string; face?: number | null };
+
+function TransferForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
   // What the Inbox says of a position: a negative accrual stops its transfer at Check.
   const signalOf = (positionId: string) => view.inbox.attention.find((row) => row.next.target.kind === 'position' && row.next.target.positionId === positionId) || null;
-  const [fromBookId, setFrom] = useState('');
-  const [toBookId, setTo] = useState('');
-  const [date, setDate] = useState(view.date);
+  const [fromBookId, setFrom] = useState(str(initial?.fromBookId));
+  const [toBookId, setTo] = useState(str(initial?.toBookId));
+  const [date, setDate] = useState(str(initial?.date, view.date));
   const [holdings, setHoldings] = useState<WorkflowHolding[] | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [faces, setFaces] = useState<Record<string, string>>({});
+  // A draft's positions are ticked once the fund's holdings first load; a fund chosen after clears them.
+  const [seed, setSeed] = useState<SeedItem[] | null>(() => (Array.isArray(initial?.items) ? (initial.items as SeedItem[]) : null));
+  const [picked, setPicked] = useState<Record<string, boolean>>(() => Object.fromEntries((seed || []).map((row) => [row.positionId, true])));
+  const [faces, setFaces] = useState<Record<string, string>>(() => Object.fromEntries((seed || []).filter((row) => row.face != null).map((row) => [row.positionId, String(row.face)])));
   const preview = usePreview(onPreview);
   useEffect(() => {
     setHoldings(null);
-    setPicked({});
-    setFaces({});
+    if (seed) setSeed(null);
+    else {
+      setPicked({});
+      setFaces({});
+    }
     if (!fromBookId) return;
     void loadWorkflowHoldings({ bookId: fromBookId }, date).then((result) => { setHoldings(result.holdings.filter((row) => row.face > 0)); setLoadError(result.error); });
+    // The draft's seed is read once, on the first load; it is not a reason to load again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromBookId, date]);
   const chosen = (holdings || []).filter((row) => picked[row.positionId]);
   return (
@@ -605,12 +638,12 @@ function splitEvenly(tranches: RestructureTranche[], held: number): RestructureT
   return tranches.map((row, index) => ({ ...row, face: index === 0 ? Math.round((part + rest) * 100) / 100 : part }));
 }
 
-function RestructureForm({ view, onPreview }: { view: WorkflowsView; onPreview: PanelProps['onPreview'] }) {
-  const [securityId, setSecurityId] = useState('');
-  const [date, setDate] = useState(view.date);
-  const [method, setMethod] = useState<'CARRYOVER' | 'FAIR_VALUE'>('CARRYOVER');
-  const [carryAccrued, setCarryAccrued] = useState(true);
-  const [tranches, setTranches] = useState<RestructureTranche[]>(() => [newTranche()]);
+function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
+  const [securityId, setSecurityId] = useState(str(initial?.securityId));
+  const [date, setDate] = useState(str(initial?.date, view.date));
+  const [method, setMethod] = useState<'CARRYOVER' | 'FAIR_VALUE'>(initial?.method === 'FAIR_VALUE' ? 'FAIR_VALUE' : 'CARRYOVER');
+  const [carryAccrued, setCarryAccrued] = useState(initial?.carryAccrued !== false);
+  const [tranches, setTranches] = useState<RestructureTranche[]>(() => (Array.isArray(initial?.tranches) && initial.tranches.length ? (initial.tranches as RestructureTranche[]).map((row) => ({ ...newTranche(), ...row })) : [newTranche()]));
   const [holders, setHolders] = useState<WorkflowHolding[] | null>(null);
   const preview = usePreview(onPreview);
   useEffect(() => {
@@ -715,7 +748,7 @@ function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pl
     facts.push(['Global outstanding', params.globalFrom === 'PLATFORM' ? 'Not on file: the platform\'s holdings' : formatMoney(Number(params.globalOutstanding) || 0)]);
   }
   if (kind === 'CONTRACT_ROLL') facts.push(['Contracts', String(((params.rolls as unknown[]) || []).length)]);
-  if (kind === 'CROSS_TRANSFER') facts.push(['Positions', String(((params.items as unknown[]) || []).length)]);
+  if (kind === 'CROSS_TRANSFER') facts.push(['Positions', String(((params.positionIds as unknown[]) || []).length)]);
   if (kind === 'RESTRUCTURING') facts.push(['Method', params.method === 'FAIR_VALUE' ? 'Fair value (realize)' : 'Carry over (no gain)'], ['Tranches', String(((params.tranches as unknown[]) || []).length)]);
   return (
     <Section title={planned.plan.title} aside={<button type="button" className="acct-linkbtn" onClick={onEdit}>Edit</button>}>
@@ -853,32 +886,51 @@ function CutOff({ date, note, tranches }: { date: string; note: string; tranches
   );
 }
 
-function CheckRail({ view, planned, canManage, onBack, onBooked }: { view: WorkflowsView; planned: PlannedWorkflow; canManage: boolean; onBack: () => void; onBooked: () => Promise<void> }) {
+function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
+  view: WorkflowsView; planned: PlannedWorkflow; opened: WorkflowBatch | null; canManage: boolean; onBack: () => void;
+  onKept: (next: WorkflowStep, batch: WorkflowBatch | null) => Promise<void>;
+}) {
   const summary = useMemo(() => summaryOf(planned.plan, view), [planned, view]);
   const checks = useMemo(() => checksOf(planned.plan, view), [planned, view]);
   const stops = checks.filter((row) => row.level === 'stop').length;
-  const [busy, setBusy] = useState(false);
+  const on = approvalOn(view);
+  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
-  const book = async () => {
-    setBusy(true);
+  const [asking, setAsking] = useState(on);
+  const [approverId, setApproverId] = useState('');
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  // The open draft of the caller's this plan saves over, if any; a booking awaiting approval is decided here instead.
+  const draftId = opened && opened.status === 'DRAFT' && opened.isMine ? opened.id : null;
+  const waiting = opened && opened.status === 'AWAITING_APPROVAL' ? opened : null;
+  const act = async (what: string, run: () => Promise<{ error: string; data: unknown }>, done: string, after: (data: unknown) => Promise<void>) => {
+    setBusy(what);
     setMessage('');
-    const result = await bookAccountingWorkflow(planned.kind, planned.input);
-    setBusy(false);
+    const result = await run();
+    setBusy('');
     if (result.error) return setMessage(result.error);
-    setMessage('Booked. The books it touches are queued to run.');
-    await onBooked();
+    setMessage(done);
+    await after(result.data);
   };
+  const batchOf = (data: unknown) => ((data as { batch?: WorkflowBatch } | null)?.batch || null);
+  const book = () => act('book', () => bookAccountingWorkflow(planned.kind, planned.input), 'Booked. The books it touches are queued to run.', async () => { await onKept('booked', null); });
+  const save = () => act('save', () => saveAccountingWorkflowDraft(planned.kind, planned.input, draftId), 'Saved as a draft. Only you see it until you ask for approval.', async (data) => { await onKept('check', batchOf(data)); });
+  const ask = () => act('ask', () => requestAccountingWorkflowApproval(planned.kind, planned.input, { batchId: draftId, approverId: approverId || null, note }), 'Sent for approval.', async (data) => { await onKept('approve', batchOf(data)); });
+  const discard = () => act('discard', () => discardAccountingWorkflowDraft(draftId as string), 'Draft discarded.', async () => { await onKept('setup', null); });
+  const approve = () => act('approve', () => approveAccountingWorkflow((waiting as WorkflowBatch).id), 'Approved and booked. The books it touches are queued to run.', async () => { await onKept('booked', null); });
+  const sendBack = () => act('sendBack', () => sendBackAccountingWorkflow((waiting as WorkflowBatch).id, reason.trim() || null), waiting?.isMine ? 'Taken back: it is your draft again.' : 'Sent back to its maker.', async (data) => { await onKept(waiting?.isMine ? 'check' : 'approve', waiting?.isMine ? batchOf(data) : null); });
+
   const rows: Array<[string, ReactNode]> = [
     ['Effective', <Text key="e" name="Effective" value={summary.effectiveDate} formula="The day the cash flows are dated, or the first new contract starts." />],
   ];
   if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" value={summary.cashIn} formula="Every holder's paydown cash flow added up: the platform's part of the paydown." />]);
   if (summary.contractsRolled != null) rows.push(['Contracts rolled', <Text key="r" name="Contracts rolled" value={summary.contractsRolled} formula="New contract versions the roll adds; each old contract is marked Rolled from the new start." />]);
-  rows.push(['Books touched', <Text key="b" name="Books touched" value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and the caller must manage all of them." />]);
+  rows.push(['Books touched', <Text key="b" name="Books touched" value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and whoever books or approves it must manage all of them." />]);
   rows.push(['Cash flows', <Text key="f" name="Cash flows" value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);
   if (summary.newRecords) rows.push(['New records', <Text key="n" name="New records" value={summary.newRecords} formula="Positions and tranches the booking creates." />]);
   if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
   for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
-  rows.push(['Approver', <Text key="ap" name="Approver" value={summary.approver} formula="Maker-checker is not on yet; whoever manages every book touched books it." />]);
+  rows.push(['Approver', <Text key="ap" name="Approver" value={waiting ? (waiting.approverName || 'Anyone who can approve') : summary.approver} formula={on ? 'Maker-checker is on: a second person who manages every book touched approves, and it books then. The maker cannot approve their own.' : 'Maker-checker is off: whoever manages every book touched books it, or can ask a second person to approve.'} />]);
   rows.push(['Rollback', <Text key="rb" name="Rollback" value={summary.rollback} formula="A booking can be rolled back until its effective day is locked in a book it touches." />]);
   return (
     <>
@@ -887,16 +939,162 @@ function CheckRail({ view, planned, canManage, onBack, onBooked }: { view: Workf
         <dl className="acct-rail-facts">
           {rows.map(([label, value]) => <span key={label} className="acct-fact"><dt>{label}</dt><dd>{value}</dd></span>)}
         </dl>
-        <button type="button" className="btn btn-primary" disabled={busy || !canManage || stops > 0} onClick={() => void book()}>{busy ? 'Booking…' : 'Book'}</button>
+        {waiting ? (
+          <>
+            {waiting.canApprove && <button type="button" className="btn btn-primary" disabled={Boolean(busy) || stops > 0} onClick={() => void approve()}>{busy === 'approve' ? 'Booking…' : 'Approve and book'}</button>}
+            {(waiting.canApprove || waiting.isMine) && (
+              <label className="sup-field">
+                <span>{waiting.isMine ? 'Note (optional)' : 'Reason to send back'}</span>
+                <input className="text-input" type="text" value={reason} placeholder={waiting.isMine ? 'Changing the amount' : 'Wrong amount: …'} onChange={(event) => setReason(event.target.value)} />
+              </label>
+            )}
+            {(waiting.canApprove || waiting.isMine) && <button type="button" className="btn" disabled={Boolean(busy) || (!waiting.isMine && reason.trim().length < 3)} onClick={() => void sendBack()}>{waiting.isMine ? 'Take back to draft' : 'Send back'}</button>}
+            {!waiting.canApprove && !waiting.isMine && <p className="resp-note">Waiting for {waiting.approverName || 'an approver'}. You cannot approve it: it was asked of someone else, or you do not manage every book it touches.</p>}
+            {waiting.isMine && <p className="resp-note">You made this booking, so a second person approves it.</p>}
+          </>
+        ) : (
+          <>
+            {asking && (
+              <>
+                <label className="sup-field">
+                  <span>Approver</span>
+                  <select className="text-input" value={approverId} onChange={(event) => setApproverId(event.target.value)}>
+                    <option value="">Anyone who can approve · {view.approvers.length}</option>
+                    {view.approvers.map((row) => <option key={`${row.clientId}|${row.userId}`} value={row.userId}>{row.name}</option>)}
+                  </select>
+                </label>
+                <label className="sup-field">
+                  <span>Note to the approver</span>
+                  <input className="text-input" type="text" value={note} placeholder="Agent notice attached" onChange={(event) => setNote(event.target.value)} />
+                </label>
+                <button type="button" className={`btn${on ? ' btn-primary' : ''}`} disabled={Boolean(busy) || !canManage || stops > 0 || !view.approvers.length} onClick={() => void ask()}>{busy === 'ask' ? 'Sending…' : 'Request approval'}</button>
+                {!view.approvers.length && <p className="resp-note">No one else holds accounting.manage in this client, so no one can approve.</p>}
+              </>
+            )}
+            {!on && <button type="button" className="btn btn-primary" disabled={Boolean(busy) || !canManage || stops > 0} onClick={() => void book()}>{busy === 'book' ? 'Booking…' : 'Book'}</button>}
+            {!on && !asking && <button type="button" className="btn" onClick={() => setAsking(true)}>Ask a second person</button>}
+            <button type="button" className="btn" disabled={Boolean(busy) || !canManage} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : draftId ? 'Save draft' : 'Save as draft'}</button>
+            {draftId && <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void discard()}>Discard draft</button>}
+          </>
+        )}
         <button type="button" className="btn" onClick={onBack}>Back to set up</button>
         {!canManage && <p className="resp-note">View only: booking needs accounting.manage on every book touched.</p>}
-        {stops > 0 && <p className="resp-note">Clear the checks marked × to book.</p>}
+        {stops > 0 && <p className="resp-note">Clear the checks marked × to {waiting ? 'approve' : on ? 'ask for approval' : 'book'}. A draft can still be saved.</p>}
         {message && <p className="resp-note" role="status">{message}</p>}
       </section>
       <section className="acct-rail-box">
         <h4>Checks</h4>
         <ChecksList rows={checks} />
       </section>
+    </>
+  );
+}
+
+/** Above Set up and Check: the draft or booking awaiting approval that is open, and what was said on it. */
+function OpenedNote({ batch }: { batch: WorkflowBatch }) {
+  const row = batchRow(batch);
+  const what = batch.status === 'DRAFT'
+    ? `Your draft, saved ${String(batch.updatedAt || batch.createdAt).slice(0, 10)}${batch.reopenedFrom ? ', reopened from a rolled back booking' : ''}`
+    : `Awaiting approval: ${batch.createdByName || 'someone'} asked ${batch.approverName || 'anyone who can approve'}${batch.requestedAt ? ` on ${batch.requestedAt.slice(0, 10)}` : ''}`;
+  return (
+    <p className="acct-callout">
+      <Text name={`Open: ${row.title}`} value={what} formula="The draft or booking awaiting approval opened here (accounting.workflow_batches). Its inputs fill Set up, and Check worked it out again from what is on file now." />
+      {row.decisionNote ? <> · <Text name={`Note on ${row.title}`} value={`${row.decidedBy || row.bookedBy || 'Note'}: ${row.decisionNote}`} formula="The approver's reason when sending it back, or the maker's note when asking." /></> : null}
+    </p>
+  );
+}
+
+/** Approve: what is waiting for a second person, the caller's drafts, and the maker-checker switch. */
+function ApproveStep({ kind, view, onChanged, onOpen, onBooked }: { kind: WorkflowKind; view: WorkflowsView; onChanged: () => Promise<void>; onOpen: (batch: WorkflowBatch) => void; onBooked: () => Promise<void> }) {
+  const waiting = view.batches.filter((batch) => batch.kind === kind && batch.status === 'AWAITING_APPROVAL');
+  const drafts = view.batches.filter((batch) => batch.kind === kind && batch.status === 'DRAFT' && batch.isMine);
+  const on = approvalOn(view);
+  const setting = view.approval.find((row) => row.canChange) || view.approval[0] || null;
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const act = async (key: string, run: () => Promise<{ error: string }>, after: () => Promise<void>) => {
+    setBusy(key);
+    setMessage('');
+    const result = await run();
+    setBusy('');
+    if (result.error) return setMessage(result.error);
+    await after();
+  };
+  return (
+    <>
+      <Section title={`Awaiting approval · ${waiting.length}`}>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Booking</th><th>Takes effect</th><th className="num">Books</th><th>Maker</th><th>Asked of</th><th>Asked on</th><th>Note</th><th></th></tr></thead>
+            <tbody>
+              {waiting.length === 0 && <tr><td colSpan={8} className="resp-note">Nothing is waiting for approval.</td></tr>}
+              {waiting.map((batch) => (
+                <Fragment key={batch.id}>
+                  <tr>
+                    <td><button type="button" className="acct-linkbtn" onClick={() => onOpen(batch)}>{batch.title}</button></td>
+                    <td className="acct-nowrap"><Text name={`Takes effect, ${batch.title}`} value={batch.effectiveDate} formula="The day the booking's cash flows are dated, or its first new contract starts." /></td>
+                    <td className="num"><Text name={`Books, ${batch.title}`} value={batch.bookIds.length} formula="Books the booking writes to, as last checked. The approver must manage every one." /></td>
+                    <td><Text name={`Maker, ${batch.title}`} value={batch.isMine ? 'You' : batch.createdByName} formula="Who set it up and asked for approval." /></td>
+                    <td><Text name={`Asked of, ${batch.title}`} value={batch.approverName || 'Anyone who can approve'} formula="The approver the maker picked; anyone with accounting.manage on every book touched, other than the maker, when none was picked." /></td>
+                    <td className="acct-nowrap"><Text name={`Asked on, ${batch.title}`} value={batch.requestedAt ? new Date(batch.requestedAt).toLocaleString() : null} formula="When it was sent for approval." /></td>
+                    <td><Text name={`Note, ${batch.title}`} value={batch.decisionNote} formula="The maker's note to the approver." /></td>
+                    <td className="acct-nowrap">
+                      {batch.canApprove && <button type="button" className="btn btn-sm btn-primary" disabled={Boolean(busy)} onClick={() => void act(`a${batch.id}`, () => approveAccountingWorkflow(batch.id), onBooked)}>{busy === `a${batch.id}` ? 'Booking…' : 'Approve'}</button>}
+                      {batch.canApprove && <button type="button" className="btn btn-sm" onClick={() => setSending(sending === batch.id ? null : batch.id)}>{sending === batch.id ? 'Keep it' : 'Send back'}</button>}
+                      {batch.isMine && <button type="button" className="btn btn-sm" disabled={Boolean(busy)} onClick={() => void act(`t${batch.id}`, () => sendBackAccountingWorkflow(batch.id, null), onChanged)}>Take back</button>}
+                      {!batch.canApprove && !batch.isMine && <span className="acct-muted">Asked of someone else</span>}
+                    </td>
+                  </tr>
+                  {sending === batch.id && (
+                    <tr><td colSpan={8}>
+                      <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void act(`s${batch.id}`, () => sendBackAccountingWorkflow(batch.id, reason.trim()), async () => { setSending(null); setReason(''); await onChanged(); }); }}>
+                        <label className="sup-field acct-grow"><span>Why is it going back?</span><input className="text-input" type="text" value={reason} required minLength={3} placeholder="Wrong amount: …" onChange={(event) => setReason(event.target.value)} /></label>
+                        <div className="acct-actions"><button type="submit" className="btn btn-primary" disabled={Boolean(busy) || reason.trim().length < 3}>Send back</button></div>
+                      </form>
+                    </td></tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {message && <p className="resp-note" role="status">{message}</p>}
+      </Section>
+      <Section title={`Your drafts · ${drafts.length}`}>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Draft</th><th>Takes effect</th><th className="num">Books</th><th>Saved</th><th>Sent back</th><th></th></tr></thead>
+            <tbody>
+              {drafts.length === 0 && <tr><td colSpan={6} className="resp-note">No drafts. Save one from Check.</td></tr>}
+              {drafts.map((batch) => (
+                <tr key={batch.id}>
+                  <td><button type="button" className="acct-linkbtn" onClick={() => onOpen(batch)}>{batch.title}</button></td>
+                  <td className="acct-nowrap"><Text name={`Takes effect, ${batch.title}`} value={batch.effectiveDate} formula="The day the draft's cash flows would be dated, as last checked." /></td>
+                  <td className="num"><Text name={`Books, ${batch.title}`} value={batch.bookIds.length} formula="Books the draft would write to, as last checked." /></td>
+                  <td className="acct-nowrap"><Text name={`Saved, ${batch.title}`} value={new Date(batch.updatedAt || batch.createdAt).toLocaleString()} formula="When the draft was last saved." /></td>
+                  <td><Text name={`Sent back, ${batch.title}`} value={batch.decisionNote && batch.requestedAt ? `${batch.decidedByName || 'The approver'}: ${batch.decisionNote}` : null} formula="The approver's reason, when an approver sent it back." /></td>
+                  <td className="acct-nowrap">
+                    <button type="button" className="btn btn-sm" onClick={() => onOpen(batch)}>Open</button>
+                    <button type="button" className="btn btn-sm" disabled={Boolean(busy)} onClick={() => void act(`d${batch.id}`, () => discardAccountingWorkflowDraft(batch.id), onChanged)}>Discard</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title="Maker-checker" aside={<span className={`acct-pill ${on ? 'is-info' : 'is-warn'}`}>{on ? 'On' : 'Off'}</span>}>
+        <p className="resp-note">
+          <Text name="Maker-checker" value={on ? 'On: a workflow books only once a second person approves it.' : 'Off: whoever manages every book touched books from Check, or asks a second person.'} formula="accounting.workflow_settings for the client. With it on, Book becomes Request approval, and the maker can never approve their own booking." />
+          {setting?.updatedAt ? <> Last changed by <Text name="Maker-checker changed by" value={`${setting.updatedByName || 'someone'}, ${new Date(setting.updatedAt).toLocaleString()}`} formula="Who last turned maker-checker on or off, and when." /></> : null}
+        </p>
+        <p className="resp-note">Can approve: <Text name="Can approve" value={view.approvers.length ? view.approvers.map((row) => row.name).join(', ') : 'No one else'} formula="People with accounting.manage in the client, other than you. An approver also needs write access to every book the booking touches." /></p>
+        {setting?.canChange && (
+          <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => void act('switch', () => setAccountingWorkflowApproval(setting.clientId, !on), onChanged)}>{on ? 'Turn maker-checker off' : 'Turn maker-checker on'}</button>
+        )}
+      </Section>
     </>
   );
 }
@@ -975,6 +1173,8 @@ function WrittenTable({ row }: { row: ReturnType<typeof batchRow> }) {
 
 const HISTORY_FILTERS = [
   { key: 'all', label: 'All' },
+  { key: 'draft', label: 'Drafts' },
+  { key: 'awaiting', label: 'Awaiting approval' },
   { key: 'standing', label: 'Booked' },
   { key: 'rolledBack', label: 'Rolled back' },
 ] as const;
@@ -985,20 +1185,39 @@ const csvCell = (value: unknown) => {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-function HistoryTab({ view, onBooked }: { view: WorkflowsView; onBooked: () => Promise<void> }) {
+function HistoryTab({ view, onBooked, onOpen }: { view: WorkflowsView; onBooked: () => Promise<void>; onOpen: (batch: WorkflowBatch) => void }) {
   const history = useMemo(() => historyOf(view), [view]);
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [selected, setSelected] = useState<string | null>(null);
   const canManage = view.books.some((book) => book.canManage);
-  const isRolled = (row: (typeof history.bookings)[number]) => row.status === 'Rolled back' || row.kind === 'Transaction rollback';
-  const rows = history.bookings.filter((row) => filter === 'all' || (filter === 'rolledBack' ? isRolled(row) : !isRolled(row)));
-  const counts: Record<HistoryFilter, number> = { all: history.bookings.length, standing: history.bookings.filter((row) => !isRolled(row)).length, rolledBack: history.bookings.filter(isRolled).length };
+  type Row = (typeof history.bookings)[number];
+  const isRolled = (row: Row) => row.status === 'Rolled back' || row.kind === 'Transaction rollback';
+  const matches: Record<HistoryFilter, (row: Row) => boolean> = {
+    all: () => true,
+    draft: (row) => row.rawStatus === 'DRAFT',
+    awaiting: (row) => row.rawStatus === 'AWAITING_APPROVAL',
+    standing: (row) => !row.open && !isRolled(row),
+    rolledBack: isRolled,
+  };
+  const rows = history.bookings.filter(matches[filter]);
+  const counts = Object.fromEntries(HISTORY_FILTERS.map((option) => [option.key, history.bookings.filter(matches[option.key]).length])) as Record<HistoryFilter, number>;
+  const [reopening, setReopening] = useState('');
+  const reopen = async (id: string) => {
+    setReopening('busy');
+    const result = await reopenAccountingWorkflow(id);
+    const draft = (result.data as { batch?: WorkflowBatch } | null)?.batch || null;
+    setReopening(result.error);
+    if (!result.error && draft) {
+      await onBooked();
+      onOpen(draft);
+    }
+  };
   const picked = history.bookings.find((row) => row.id === selected) || rows[0] || null;
   const batch = picked ? view.batches.find((row) => row.id === picked.id) || null : null;
   const tiles = history.tiles;
   const exportCsv = () => {
-    const head = ['Booking', 'Workflow', 'Effective', 'Booked by', 'Booked at', 'Status', 'Cash flows', 'Contracts', 'New records', 'Rolled back by', 'Rolled back at', 'Reason'];
-    const body = rows.map((row) => [row.title, row.kind, row.effectiveDate, row.bookedBy, row.bookedAt, row.status, row.cashFlows, row.contracts, row.positions + row.tranches, row.rolledBackBy, row.rolledBackAt, row.reason].map(csvCell).join(','));
+    const head = ['Booking', 'Workflow', 'Effective', 'Booked by', 'Booked at', 'Approved by', 'Approved at', 'Status', 'Cash flows', 'Contracts', 'New records', 'Rolled back by', 'Rolled back at', 'Reason'];
+    const body = rows.map((row) => [row.title, row.kind, row.effectiveDate, row.bookedBy, row.bookedAt, row.approvedBy, row.approvedAt, row.status, row.cashFlows, row.contracts, row.positions + row.tranches, row.rolledBackBy, row.rolledBackAt, row.reason].map(csvCell).join(','));
     const url = URL.createObjectURL(new Blob([[head.join(','), ...body].join('\n')], { type: 'text/csv' }));
     const link = document.createElement('a');
     link.href = url;
@@ -1022,8 +1241,8 @@ function HistoryTab({ view, onBooked }: { view: WorkflowsView; onBooked: () => P
         <Tile label="Median time to rollback" sub={median.min != null ? `Range ${median.min} to ${median.max} min` : 'None rolled back'}>
           <Text name="Median time to rollback" value={median.minutes == null ? null : `${median.minutes} min`} formula="Minutes from booking to rollback, over the bookings rolled back: the middle one." />
         </Tile>
-        <Tile label="Approved by a second person" tone="warn" sub="Maker-checker not on yet">
-          <Text name="Approved by a second person" value={`— of ${tiles.approvedBySecondPerson.of}`} formula={tiles.approvedBySecondPerson.note} />
+        <Tile label="Approved by a second person" tone={tiles.approvedBySecondPerson.on ? undefined : 'warn'} sub={tiles.approvedBySecondPerson.on ? 'Maker-checker on' : 'Maker-checker off'}>
+          <Text name="Approved by a second person" value={`${tiles.approvedBySecondPerson.count} of ${tiles.approvedBySecondPerson.of}`} formula={tiles.approvedBySecondPerson.note} />
         </Tile>
         <Tile label="Locked days touched" sub={tiles.lockedDaysTouched.count ? 'Can no longer be rolled back' : 'Nothing locked yet'}>
           <Text name="Locked days touched" value={tiles.lockedDaysTouched.count} formula="Bookings whose effective day is now locked in a book they touch." />
@@ -1040,15 +1259,16 @@ function HistoryTab({ view, onBooked }: { view: WorkflowsView; onBooked: () => P
         </div>
         <div className="acct-tablewrap">
           <table className="acct-table">
-            <thead><tr><th>Booking</th><th>Workflow</th><th>Effective</th><th>Booked by</th><th className="num">Cash flows</th><th className="num">Contracts</th><th className="num">New records</th><th>Status</th><th>Rolled back</th></tr></thead>
+            <thead><tr><th>Booking</th><th>Workflow</th><th>Effective</th><th>Booked by</th><th>Approved by</th><th className="num">Cash flows</th><th className="num">Contracts</th><th className="num">New records</th><th>Status</th><th>Rolled back</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={9} className="resp-note">None.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={10} className="resp-note">None.</td></tr>}
               {rows.map((row) => (
                 <tr key={row.id} className={`acct-link${picked?.id === row.id ? ' is-chosen' : ''}`} onClick={() => setSelected(row.id)}>
                   <td><button type="button" className="acct-linkbtn" onClick={() => setSelected(row.id)}>{row.title}</button></td>
                   <td>{row.kind}</td>
                   <td className="acct-nowrap"><Text name={`Effective, ${row.title}`} value={row.effectiveDate} formula="The day the booking's cash flows are dated, or its first new contract starts." /></td>
-                  <td><Text name={`Booked by, ${row.title}`} value={`${row.bookedBy || 'Someone'} · ${new Date(row.bookedAt).toLocaleString()}`} formula="Who booked it and when." /></td>
+                  <td><Text name={`Booked by, ${row.title}`} value={`${row.bookedBy || 'Someone'} · ${new Date(row.bookedAt).toLocaleString()}`} formula="Who set it up and when it was booked (for a draft or one awaiting approval, when it was made)." /></td>
+                  <td><Text name={`Approved by, ${row.title}`} value={row.approvedBy ? `${row.approvedBy}${row.secondPerson ? '' : ' (own)'}` : row.open ? (row.approverName ? `Asked of ${row.approverName}` : null) : null} formula="The second person who approved it, when maker-checker was used; for one awaiting approval, who it was asked of." /></td>
                   <td className="num"><Text name={`Cash flows, ${row.title}`} value={row.cashFlows} formula="Cash flows the booking created." /></td>
                   <td className="num"><Text name={`Contracts, ${row.title}`} value={row.contracts} formula="Contracts the booking added." /></td>
                   <td className="num"><Text name={`New records, ${row.title}`} value={row.positions + row.tranches} formula="Positions and tranches the booking created." /></td>
@@ -1069,10 +1289,14 @@ function HistoryTab({ view, onBooked }: { view: WorkflowsView; onBooked: () => P
                 <span className="acct-fact"><dt>Workflow</dt><dd>{picked.kind}</dd></span>
                 <span className="acct-fact"><dt>Books</dt><dd><Text name="Books touched" value={batch.bookIds.map((id) => view.inbox.books.find((row) => row.bookId === id)?.book || id).join(', ')} formula="The books the booking wrote to." /></dd></span>
                 <span className="acct-fact"><dt>Effective</dt><dd><Text name="Effective" value={picked.effectiveDate} formula="The day its cash flows are dated." /></dd></span>
-                <span className="acct-fact"><dt>Booked</dt><dd><Text name="Booked" value={`${picked.bookedBy || 'Someone'} · ${new Date(picked.bookedAt).toLocaleString()}`} formula="Who booked it and when." /></dd></span>
+                <span className="acct-fact"><dt>{picked.open ? 'Made' : 'Booked'}</dt><dd><Text name="Booked" value={`${picked.bookedBy || 'Someone'} · ${new Date(picked.bookedAt).toLocaleString()}`} formula="Who set it up, and when it was booked." /></dd></span>
+                <span className="acct-fact"><dt>Approved</dt><dd><Text name="Approved" value={picked.approvedBy ? `${picked.approvedBy} · ${new Date(picked.approvedAt as string).toLocaleString()}` : picked.open && picked.rawStatus === 'AWAITING_APPROVAL' ? `Waiting for ${picked.approverName || 'anyone who can approve'}` : null} formula="Who approved it and when; booked with no approver shows a dash." /></dd></span>
                 <span className="acct-fact"><dt>Rolled back</dt><dd><Text name="Rolled back" value={picked.rolledBackAt ? `${picked.rolledBackBy || 'Someone'} · ${new Date(picked.rolledBackAt).toLocaleString()}` : null} formula="Who rolled it back and when." /></dd></span>
               </dl>
               {picked.reason && <p className="acct-callout"><strong>Reason: {picked.reason}.</strong></p>}
+              {picked.decisionNote && picked.open && <p className="acct-callout"><Text name="Note" value={`${picked.decidedBy || 'Note'}: ${picked.decisionNote}`} formula="The approver's reason when sending it back, or the maker's note when asking." /></p>}
+              {picked.open && <div className="acct-actions"><button type="button" className="btn btn-primary" onClick={() => onOpen(batch)}>{picked.rawStatus === 'DRAFT' ? 'Open draft' : picked.canApprove ? 'Review and approve' : 'Open'}</button></div>}
+              {picked.reopenable && canManage && <div className="acct-actions"><button type="button" className="btn" disabled={reopening === 'busy'} onClick={() => void reopen(picked.id)}>Reopen as a draft</button>{reopening && reopening !== 'busy' && <span className="resp-note" role="alert">{reopening}</span>}</div>}
               <WrittenTable row={picked} />
               {picked.rollable && canManage && !picked.lockedOver && <RollBackForm what={picked.title} onSubmit={(reason) => rollBackAccountingWorkflow(picked.id, reason)} onDone={onBooked} />}
               {picked.rollable && picked.lockedOver && <p className="resp-note">Its effective day is locked, so it can no longer be rolled back.</p>}

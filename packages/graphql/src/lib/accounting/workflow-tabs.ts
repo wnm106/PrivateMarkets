@@ -5,8 +5,8 @@
  * (docs/SURFACE_TABS.md).
  */
 import { money } from './money';
-import type { InboxSignal, WorkflowInbox } from './workflow-inbox';
-import type { WorkflowBatch } from './workflow-store';
+import { isOpenBatch, type InboxSignal, type WorkflowInbox } from './workflow-inbox';
+import type { WorkflowApproval, WorkflowApprover, WorkflowBatch } from './workflow-store';
 import { WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
 
 export type WorkflowItem = 'INBOX' | WorkflowKind | 'BATCHES';
@@ -58,7 +58,14 @@ export interface WorkflowsView {
   inbox: WorkflowInbox;
   /** Each engine basis of each book: the day it is locked through and when it last ran. */
   locks: Array<{ bookId: string; bookName: string; basis: string; lockedThrough: string | null; lastRunOn: string | null }>;
+  /** Maker-checker in each client the caller sees. */
+  approval: WorkflowApproval[];
+  /** Who can approve a booking: people with accounting.manage in the client, other than the caller. */
+  approvers: WorkflowApprover[];
 }
+
+/** Maker-checker is on: a workflow books only once a second person approves it. */
+export const approvalOn = (view: Pick<WorkflowsView, 'approval'> | null) => Boolean(view?.approval?.some((row) => row.approvalRequired));
 
 const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
   GLOBAL_PAYDOWN: {
@@ -90,8 +97,8 @@ export const WORKFLOW_STEP_INFO: Record<WorkflowStep, { purpose: string; howToRe
     howToRead: 'Out legs show negative face and carrying value; in legs positive. Gain is realized gain on the basis (a loss is negative). A check marked stop blocks Book; a warning does not. Booking works the plan out again from what is on file, so a stale check cannot be booked.',
   },
   approve: {
-    purpose: 'Approve: who approves the booking before it posts.',
-    howToRead: 'Maker-checker is not on yet: whoever manages every book the booking touches books it from Check, and the step is passed straight through.',
+    purpose: 'Approve: the bookings of this workflow waiting for a second person, the caller\'s own drafts, and whether maker-checker is on.',
+    howToRead: 'With maker-checker on, Check asks for approval instead of booking: the maker picks an approver (or anyone who can approve), and the booking waits here. A second person who manages every book touched approves it, and it is planned again from what is on file and booked under them; the maker can never approve their own. An approver can send it back with a reason, and the maker can take it back: either way it is a draft again. With maker-checker off, Check books straight away, and a maker can still ask for approval. A draft is a workflow saved with what was filled in, seen only by its maker.',
   },
   booked: {
     purpose: 'Booked: the bookings of this workflow, when, by whom, what they wrote, and any rollback with its reason.',
@@ -101,14 +108,16 @@ export const WORKFLOW_STEP_INFO: Record<WorkflowStep, { purpose: string; howToRe
 
 const INBOX_INFO = {
   purpose: 'What needs doing before a workflow is booked, and what has been booked: rolls due in 30 days, positions and facilities to review first, the books in scope, the workflows to start and the latest bookings.',
-  howToRead: 'Roll due: a floating contract ends within 30 days with no contract after it (Roll overdue: it has ended). Negative accrual: a position\'s interest receivable is below nil at the end of the As Of day on a basis, so a payment landed before its accrual. Overlapping terms: two live contracts in one currency on a facility cover the same days; the engine reads the later from its start. Flags: items the books\' last run flagged, by book. Drafts and Awaiting approval are not kept yet (no maker-checker); they show a dash, not nil. Booked and standing counts bookings not rolled back.',
+  howToRead: 'Awaiting your approval: a booking someone sent for approval that you can approve. Sent back: your draft an approver returned with a reason. Roll due: a floating contract ends within 30 days with no contract after it (Roll overdue: it has ended). Negative accrual: a position\'s interest receivable is below nil at the end of the As Of day on a basis, so a payment landed before its accrual. Overlapping terms: two live contracts in one currency on a facility cover the same days; the engine reads the later from its start. Flags: items the books\' last run flagged, by book. Drafts counts your own drafts; Awaiting approval counts every booking waiting for a second person. Booked and standing counts bookings not rolled back.',
 };
 const HISTORY_INFO = {
   purpose: 'Every booking from every workflow, and every transaction rolled back on its own: who booked it, its status, and what a rollback reversed, with the rollback rules.',
-  howToRead: 'Standing: booked and not rolled back. Median time to rollback is from booking to rollback, over the bookings rolled back. Locked days touched counts bookings whose effective day is now locked in a book they touch: those can no longer be rolled back. Nothing is deleted by a rollback: each cash flow\'s Payment Status becomes Rolled back, each contract it added Cancelled, and each value it changed goes back, as current knowledge.',
+  howToRead: 'Drafts and Awaiting approval are kept but not booked; the tiles count only bookings. Approved by a second person counts bookings someone other than their maker approved. Standing: booked and not rolled back. Median time to rollback is from booking to rollback, over the bookings rolled back. Locked days touched counts bookings whose effective day is now locked in a book they touch: those can no longer be rolled back. Nothing is deleted by a rollback: each cash flow\'s Payment Status becomes Rolled back, each contract it added Cancelled, and each value it changed goes back, as current knowledge.',
 };
 
-const STATUS_LABELS: Record<WorkflowBatch['status'], string> = { BOOKING: 'Booking', BOOKED: 'Booked', FAILED: 'Failed part way', ROLLED_BACK: 'Rolled back' };
+const STATUS_LABELS: Record<WorkflowBatch['status'], string> = {
+  DRAFT: 'Draft', AWAITING_APPROVAL: 'Awaiting approval', DISCARDED: 'Discarded', BOOKING: 'Booking', BOOKED: 'Booked', FAILED: 'Failed part way', ROLLED_BACK: 'Rolled back',
+};
 
 /** One booking as the tabs show it. */
 export function batchRow(batch: WorkflowBatch) {
@@ -133,6 +142,19 @@ export function batchRow(batch: WorkflowBatch) {
     rolledBackBy: batch.rolledBackByName,
     rolledBackAt: batch.rolledBackAt,
     reason: batch.rollbackReason || (batch.kind === 'TRANSACTION_ROLLBACK' ? String(batch.params?.reason || '') || null : null),
+    open: isOpenBatch(batch),
+    rawStatus: batch.status,
+    approverName: batch.approverName || null,
+    requestedAt: batch.requestedAt || null,
+    approvedBy: batch.approvedByName || null,
+    approvedAt: batch.approvedAt || null,
+    secondPerson: Boolean(batch.approvedBy && batch.approvedBy !== batch.createdBy),
+    decisionNote: batch.decisionNote || null,
+    decidedBy: batch.decidedByName || null,
+    isMine: Boolean(batch.isMine),
+    canApprove: Boolean(batch.canApprove),
+    reopenable: batch.status === 'ROLLED_BACK' && batch.kind !== 'TRANSACTION_ROLLBACK' && Boolean(batch.input),
+    reopenedFrom: batch.reopenedFrom || null,
     records: created.map((row) => ({ id: row.id, domain: row.domain, code: row.code, name: row.name, reused: Boolean(row.reused) })),
     changes: (batch.records?.changed || []).map((row) => ({ record: row.entityName || row.entityId, attribute: row.attributeCode, before: row.before, after: row.after, from: row.validFrom })),
   };
@@ -172,7 +194,7 @@ export function previewOf(plan: WorkflowPlan) {
   };
 }
 
-const ofKind = (batches: readonly WorkflowBatch[], kind: BatchKind) => batches.filter((batch) => batch.kind === kind).map(batchRow);
+const ofKind = (batches: readonly WorkflowBatch[], kind: BatchKind) => batches.filter((batch) => batch.kind === kind && !isOpenBatch(batch)).map(batchRow);
 
 type TabData = Record<string, unknown> | null;
 export interface WorkflowTab { label: string; purpose: string; howToRead: string; data: TabData }
@@ -265,7 +287,7 @@ export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
     valuesChanged: plan.changes.length,
     gainByBasis: bases.map((basis) => ({ basis, gain: sumOn(basis, (effect) => effect.gain) })),
     accruedCarried: plan.kind === 'CROSS_TRANSFER' || plan.kind === 'RESTRUCTURING' ? sumOn(bases[0] || '', (effect) => Math.max(0, effect.accruedInterest)) : null,
-    approver: 'Not needed: maker-checker is not on',
+    approver: approvalOn(view) ? 'A second person: ask for approval' : 'Not needed: maker-checker is off',
     rollback: firstLock && firstLock >= plan.effectiveDate ? `Closed: ${plan.effectiveDate} is locked` : `Open until ${plan.effectiveDate} locks`,
   };
 }
@@ -299,27 +321,34 @@ const median = (values: number[]) => {
 export const ROLLBACK_RULES: Array<{ level: CheckLevel; text: string }> = [
   { level: 'ok', text: 'Every booking can be rolled back until its effective day is locked in a book it touches.' },
   { level: 'ok', text: 'A rollback needs a reason; it is kept with who rolled it back and when.' },
-  { level: 'warn', text: 'Proposed: rolling back a booking someone else approved needs a second approver too. Not on: there is no maker-checker yet.' },
-  { level: 'warn', text: 'Proposed: a rolled back booking can be reopened as a draft with its inputs. Not built: drafts are not kept yet.' },
+  { level: 'warn', text: 'Proposed: rolling back a booking someone else approved needs a second approver too. Not built: a rollback is still one person\'s, with a reason.' },
+  { level: 'ok', text: 'A rolled back booking can be reopened as a draft with its inputs (bookings made before inputs were kept cannot).' },
 ];
 
 /** History: every booking, its tiles, and what each rollback reversed. */
 export function historyOf(view: WorkflowsView) {
-  const rows = view.batches.map(batchRow);
-  const rolled = view.batches.filter((batch) => batch.status === 'ROLLED_BACK' && batch.rolledBackAt);
+  const booked = view.batches.filter((batch) => !isOpenBatch(batch));
+  const rows = booked.map(batchRow);
+  const rolled = booked.filter((batch) => batch.status === 'ROLLED_BACK' && batch.rolledBackAt);
   const times = rolled.map((batch) => minutesBetween(batch.bookedAt || batch.createdAt, batch.rolledBackAt as string));
-  const lockedOver = view.batches.filter((batch) => view.locks.some((row) => batch.bookIds.includes(row.bookId) && row.lockedThrough && row.lockedThrough >= batch.effectiveDate));
-  const days = [...new Set(view.batches.map((batch) => (batch.bookedAt || batch.createdAt).slice(0, 10)))].sort();
+  const lockedOver = booked.filter((batch) => view.locks.some((row) => batch.bookIds.includes(row.bookId) && row.lockedThrough && row.lockedThrough >= batch.effectiveDate));
+  const days = [...new Set(booked.map((batch) => (batch.bookedAt || batch.createdAt).slice(0, 10)))].sort();
+  const workflowBookings = booked.filter((batch) => batch.kind !== 'TRANSACTION_ROLLBACK');
   return {
     tiles: {
-      bookings: { count: view.batches.length, firstDay: days[0] || null, lastDay: days[days.length - 1] || null },
+      bookings: { count: booked.length, firstDay: days[0] || null, lastDay: days[days.length - 1] || null },
       standing: { count: rows.filter((row) => row.status !== 'Rolled back' && row.kind !== WORKFLOW_LABELS.TRANSACTION_ROLLBACK).length },
       rolledBack: { count: rows.filter((row) => row.status === 'Rolled back' || row.kind === WORKFLOW_LABELS.TRANSACTION_ROLLBACK).length },
       medianMinutesToRollback: { minutes: median(times), min: times.length ? Math.min(...times) : null, max: times.length ? Math.max(...times) : null },
-      approvedBySecondPerson: { count: null as number | null, of: view.batches.length, note: 'Maker-checker is not on yet.' },
+      approvedBySecondPerson: {
+        count: workflowBookings.filter((batch) => batch.approvedBy && batch.approvedBy !== batch.createdBy).length,
+        of: workflowBookings.length,
+        on: approvalOn(view),
+        note: 'Workflow bookings approved by someone other than their maker, of every workflow booking. A transaction rolled back on its own is not counted.',
+      },
       lockedDaysTouched: { count: lockedOver.length },
     },
-    bookings: rows.map((row) => ({ ...row, lockedOver: lockedOver.some((batch) => batch.id === row.id) })),
+    bookings: view.batches.map(batchRow).map((row) => ({ ...row, lockedOver: lockedOver.some((batch) => batch.id === row.id) })),
     rules: ROLLBACK_RULES,
   };
 }
@@ -346,7 +375,12 @@ function workflowData(view: WorkflowsView, kind: WorkflowKind, plan: WorkflowPla
     check: checked
       ? { ...previewOf(checked), impactByBasis: impactOf(checked), whatThisWillBook: summaryOf(checked, view), checks: checksOf(checked, view) }
       : { planned: false, note: 'Nothing is checked yet: fill in Set up and choose Check.' },
-    approve: { makerChecker: false, note: WORKFLOW_STEP_INFO.approve.howToRead },
+    approve: {
+      makerChecker: approvalOn(view),
+      approvers: view.approvers.map((row) => row.name),
+      awaitingApproval: view.batches.filter((batch) => batch.kind === kind && batch.status === 'AWAITING_APPROVAL').map(batchRow),
+      yourDrafts: view.batches.filter((batch) => batch.kind === kind && batch.status === 'DRAFT' && batch.isMine).map(batchRow),
+    },
     booked: { bookings: ofKind(view.batches, kind) },
   };
 }

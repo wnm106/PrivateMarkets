@@ -1456,7 +1456,8 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See what needs doing before a workflow',
         steps: [
           'Choose Workflows in the tree. It opens on the Inbox tab.',
-          'Needs attention lists each Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Start contract roll, Review accruals, Fix terms or Close.',
+          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Review accruals, Fix terms or Close.',
+          'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
           'Start a workflow has a card for Global paydown, Contract roll, Cross transfer and Restructuring. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
@@ -1466,7 +1467,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Workflows in the tree, then the Global paydown tab.',
           'Under Set up choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
           'Choose Check. Allocation by book lists each fund\'s share and amount, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
-          'Choose Book. A check marked with a cross stops it until cleared. Choose Back to set up, or Edit, to change what you filled in. The booking is listed on the Booked step.',
+          'Choose Book. With maker-checker on, choose the Approver (or leave Anyone who can approve), add a Note to the approver and choose Request approval instead. A check marked with a cross stops it until cleared. Choose Back to set up, or Edit, to change what you filled in. The booking is listed on the Booked step.',
         ],
       },
       {
@@ -1497,12 +1498,31 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Save a workflow as a draft',
+        steps: [
+          'Fill in Set up on any workflow and choose Check.',
+          'Choose Save as draft in the rail. Only you see your drafts; they are kept even while a check stops them.',
+          'Open a draft from the Approve step under Your drafts, from Drafts on History, or from Sent back in the Inbox. Set up is filled in with what you saved and Check is worked out again from what is on file now.',
+          'Choose Save draft to keep changes, or Discard draft to let it go.',
+        ],
+      },
+      {
+        title: 'Ask a second person to approve a booking (maker-checker)',
+        steps: [
+          'To turn maker-checker on or off, open a workflow\'s Approve step and choose Turn maker-checker on (it needs accounting.manage). While it is on, nobody books a workflow straight from Check.',
+          'On Check, choose the Approver, add a Note to the approver and choose Request approval. With maker-checker off, choose Ask a second person to do the same.',
+          'The approver sees it in the Inbox as Awaiting your approval and on the Approve step under Awaiting approval. They choose Review to open it on Check, then Approve and book, or give a Reason to send back and choose Send back.',
+          'You cannot approve your own booking. Choose Take back to draft (or Take back on the Approve step) to change it before it is approved.',
+        ],
+      },
+      {
         title: 'Roll back a booking or a transaction',
         steps: [
           'For a workflow booking, open the History tab under Workflows and choose the booking, or open the workflow\'s Booked step and choose Roll back on its row.',
           'A booking can be rolled back until its effective day is locked in a book it touches; after that the row says Locked.',
           'For one cash flow, open the book\'s Transactions tab and choose Roll back on its row.',
           'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed as Rolled back. Choose Export on History for the bookings as a file.',
+          'To book it again with changes, choose the rolled back booking on History and choose Reopen as a draft. It opens on Check with its inputs.',
         ],
       },
       {

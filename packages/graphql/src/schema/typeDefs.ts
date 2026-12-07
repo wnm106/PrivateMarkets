@@ -5603,6 +5603,20 @@ type Mutation {
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
+  """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
+  saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!
+  """Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch."""
+  requestAccountingWorkflowApproval(kind: String!, input: JSON!, batchId: ID, approverId: ID, note: String): AccountingResult!
+  """Approves a booking awaiting approval: works it out again from its inputs and what is on file, and books it under the approver. The maker cannot approve their own. data: the batch and the plan."""
+  approveAccountingWorkflow(batchId: ID!): AccountingResult!
+  """Sends a booking awaiting approval back to a draft: its approver gives a reason; its maker can take it back with none."""
+  sendBackAccountingWorkflow(batchId: ID!, note: String): AccountingResult!
+  """Lets one of the caller's drafts go."""
+  discardAccountingWorkflowDraft(batchId: ID!): AccountingResult!
+  """Reopens a rolled back workflow booking as a new draft of the caller's, with its inputs. data: the new draft."""
+  reopenAccountingWorkflow(batchId: ID!): AccountingResult!
+  """Turns maker-checker on or off for a client's workflow bookings. Needs accounting.manage in the client."""
+  setAccountingWorkflowApproval(clientId: ID!, required: Boolean!): AccountingResult!
   """Rolls a booked workflow back, with the reason: its cash flows are marked Rolled back, its contracts cancelled and what it changed put back, as current knowledge. Needs accounting.manage on every book it touched."""
   rollBackAccountingWorkflow(batchId: ID!, reason: String!): AccountingResult!
   """Rolls back one cash flow on a position, with the reason. One a workflow wrote is not rolled back alone: data.bookedBy names its booking to roll back instead."""

@@ -16114,6 +16114,7 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-step-dot::before { content: attr(data-mark); }
 .acct-steps li.is-reached .acct-step-dot { background: var(--accent); border-color: var(--accent); color: #fff; }
 .acct-wf-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); gap: 14px; align-items: start; }
+.acct-wf-grid.is-wide { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .acct-wf-grid { grid-template-columns: minmax(0, 1fr); } }
 .acct-wf-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .acct-tab.acct-tab-flat { padding-top: 0; }

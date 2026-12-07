@@ -41,23 +41,30 @@ export interface InboxInput {
   rolls: readonly RollCandidate[];
   receivables: readonly Receivable[];
   batches: readonly WorkflowBatch[];
+  /** Maker-checker is on in the client: a workflow books only once a second person approves it. */
+  approvalRequired?: boolean;
 }
 
 /** Where a next step goes. The page turns it into a link; read_surface names it. */
 export type InboxTarget =
-  | { kind: 'workflow'; workflow: WorkflowKind; contractId?: string }
+  | { kind: 'workflow'; workflow: WorkflowKind; contractId?: string; batchId?: string }
   | { kind: 'position'; bookId: string; positionId: string; tab: 'accruals' }
   | { kind: 'facility'; securityId: string; tab: 'terms' }
   | { kind: 'book'; bookId: string; tab: 'close' };
 
-export type SignalKind = 'ROLL_DUE' | 'ROLL_OVERDUE' | 'NEGATIVE_ACCRUAL' | 'OVERLAPPING_TERMS' | 'FLAGS';
+export type SignalKind = 'ROLL_DUE' | 'ROLL_OVERDUE' | 'NEGATIVE_ACCRUAL' | 'OVERLAPPING_TERMS' | 'FLAGS' | 'AWAITING_APPROVAL' | 'SENT_BACK';
 export const SIGNAL_LABELS: Record<SignalKind, string> = {
   ROLL_DUE: 'Roll due',
   ROLL_OVERDUE: 'Roll overdue',
   NEGATIVE_ACCRUAL: 'Negative accrual',
   OVERLAPPING_TERMS: 'Overlapping terms',
   FLAGS: 'Flags',
+  AWAITING_APPROVAL: 'Awaiting your approval',
+  SENT_BACK: 'Sent back',
 };
+
+/** A draft or a booking awaiting approval: kept, not booked. */
+export const isOpenBatch = (batch: Pick<WorkflowBatch, 'status'>) => batch.status === 'DRAFT' || batch.status === 'AWAITING_APPROVAL';
 
 export interface InboxSignal {
   key: string;
@@ -124,7 +131,9 @@ export const WORKFLOW_CARDS: Record<WorkflowKind, { label: string; purpose: stri
 };
 const KINDS = Object.keys(WORKFLOW_CARDS) as WorkflowKind[];
 
-const STATUS_WORDS: Record<WorkflowBatch['status'], string> = { BOOKING: 'booking', BOOKED: 'booked', FAILED: 'failed part way', ROLLED_BACK: 'rolled back' };
+const STATUS_WORDS: Record<WorkflowBatch['status'], string> = {
+  DRAFT: 'draft', AWAITING_APPROVAL: 'awaiting approval', DISCARDED: 'discarded', BOOKING: 'booking', BOOKED: 'booked', FAILED: 'failed part way', ROLLED_BACK: 'rolled back',
+};
 
 /** The Inbox, worked out from what is on file on the date. */
 export function workflowInbox(input: InboxInput) {
@@ -218,9 +227,38 @@ export function workflowInbox(input: InboxInput) {
     amount: null,
   }] : [];
 
-  const attention = [...rollSignals, ...accrualSignals, ...overlapSignals, ...flagSignals];
-  const standing = input.batches.filter((batch) => (batch.status === 'BOOKED' || batch.status === 'FAILED') && batch.kind !== 'TRANSACTION_ROLLBACK');
-  const rolledBack = input.batches.filter((batch) => batch.status === 'ROLLED_BACK' || batch.kind === 'TRANSACTION_ROLLBACK');
+  // Drafts and bookings awaiting approval: a booking asked of the caller (or of anyone, the caller being able
+  // to approve it), and the caller's own drafts an approver sent back.
+  const open = input.batches.filter(isOpenBatch);
+  const booked = input.batches.filter((batch) => !isOpenBatch(batch) && batch.status !== 'DISCARDED');
+  const approvalSignals: InboxSignal[] = open.filter((batch) => batch.canApprove).map((batch) => ({
+    key: `approve|${batch.id}`,
+    signal: 'AWAITING_APPROVAL',
+    label: SIGNAL_LABELS.AWAITING_APPROVAL,
+    subject: batch.title,
+    why: `${batch.createdByName || 'Someone'} asked ${batch.approverName ? 'you' : 'anyone who can approve'}${batch.requestedAt ? ` on ${batch.requestedAt.slice(0, 10)}` : ''}${batch.decisionNote ? `: ${batch.decisionNote}` : '.'}`,
+    due: `Takes effect ${batch.effectiveDate}`,
+    dueDate: null,
+    daysLeft: null,
+    next: { label: 'Review', target: { kind: 'workflow', workflow: batch.kind as WorkflowKind, batchId: batch.id } },
+    amount: null,
+  }));
+  const sentBackSignals: InboxSignal[] = open.filter((batch) => batch.status === 'DRAFT' && batch.isMine && batch.decisionNote && batch.requestedAt).map((batch) => ({
+    key: `sentBack|${batch.id}`,
+    signal: 'SENT_BACK',
+    label: SIGNAL_LABELS.SENT_BACK,
+    subject: batch.title,
+    why: `${batch.decidedByName || 'The approver'} sent it back: ${batch.decisionNote}`,
+    due: 'Before it can be asked again',
+    dueDate: null,
+    daysLeft: null,
+    next: { label: 'Open draft', target: { kind: 'workflow', workflow: batch.kind as WorkflowKind, batchId: batch.id } },
+    amount: null,
+  }));
+
+  const attention = [...approvalSignals, ...sentBackSignals, ...rollSignals, ...accrualSignals, ...overlapSignals, ...flagSignals];
+  const standing = booked.filter((batch) => (batch.status === 'BOOKED' || batch.status === 'FAILED') && batch.kind !== 'TRANSACTION_ROLLBACK');
+  const rolledBack = booked.filter((batch) => batch.status === 'ROLLED_BACK' || batch.kind === 'TRANSACTION_ROLLBACK');
   const rolledBackDays = [...new Set(rolledBack.map((batch) => (batch.rolledBackAt || batch.createdAt).slice(0, 10)))].sort();
   const firstDue = rolls[0] || null;
 
@@ -239,8 +277,8 @@ export function workflowInbox(input: InboxInput) {
     bookRows.set(book.bookId, row);
   }
 
-  const last = (kind: WorkflowKind) => input.batches.filter((batch) => batch.kind === kind).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null;
-  const recent = [...input.batches].sort((a, b) => (b.rolledBackAt || b.bookedAt || b.createdAt).localeCompare(a.rolledBackAt || a.bookedAt || a.createdAt)).slice(0, 6);
+  const last = (kind: WorkflowKind) => booked.filter((batch) => batch.kind === kind).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null;
+  const recent = [...booked].sort((a, b) => (b.rolledBackAt || b.bookedAt || b.createdAt).localeCompare(a.rolledBackAt || a.bookedAt || a.createdAt)).slice(0, 6);
 
   return {
     date,
@@ -248,8 +286,15 @@ export function workflowInbox(input: InboxInput) {
     tiles: {
       dueIn30Days: { count: rolls.length, first: firstDue ? { facility: firstDue.securityName, contract: firstDue.label || firstDue.contractName, endDate: firstDue.endDate } : null },
       needsReview: { count: accrualSignals.length + overlapSignals.length + flagSignals.length },
-      drafts: { count: null as number | null, note: 'Drafts are not kept yet: a workflow is filled in and booked in one sitting.' },
-      awaitingApproval: { count: null as number | null, note: 'There is no maker-checker step yet: whoever manages every book touched books it.' },
+      drafts: { count: open.filter((batch) => batch.status === 'DRAFT' && batch.isMine).length, note: 'Your drafts: workflows saved with what was filled in, not booked. Only you see your drafts.' },
+      awaitingApproval: {
+        count: open.filter((batch) => batch.status === 'AWAITING_APPROVAL').length,
+        yours: approvalSignals.length,
+        on: Boolean(input.approvalRequired),
+        note: input.approvalRequired
+          ? 'Maker-checker is on: bookings sent for approval and not yet approved or sent back. A second person who manages every book touched approves, and it books then.'
+          : 'Maker-checker is off: a workflow books from Check, though a maker can still ask a second person to approve one.',
+      },
       standing: { count: standing.length },
       rolledBack: { count: rolledBack.length, days: rolledBackDays },
     },

@@ -351,9 +351,10 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
   },
   {
     // The Workflows item, read with a book's id: the Inbox (rolls due, negative accruals, overlaps, flags), each
-    // workflow's steps and History with what each rollback reversed.
+    // workflow's steps (Approve lists bookings awaiting approval and the maker's drafts) and History with what
+    // each rollback reversed and who approved each booking.
     name: 'accounting workflows',
-    question: 'In Accounting workflows for Halyard Senior Credit Fund II, what does the Inbox say needs attention before a workflow, which contracts are due to roll, and which bookings were rolled back and why?',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, what does the Inbox say needs attention before a workflow, which contracts are due to roll, which bookings are awaiting approval, and which were rolled back and why?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: workflows',

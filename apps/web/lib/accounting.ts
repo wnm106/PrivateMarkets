@@ -186,6 +186,21 @@ export async function previewAccountingWorkflow(kind: string, input: unknown, as
 }
 
 export const bookAccountingWorkflow = (kind: string, input: unknown) => change(BOOK_WORKFLOW, 'bookAccountingWorkflow', { kind, input });
+const SAVE_DRAFT = `mutation SaveAccountingWorkflowDraft($kind: String!, $input: JSON!, $batchId: ID) { saveAccountingWorkflowDraft(kind: $kind, input: $input, batchId: $batchId) { ${RESULT} } }`;
+const REQUEST_APPROVAL = `mutation RequestAccountingWorkflowApproval($kind: String!, $input: JSON!, $batchId: ID, $approverId: ID, $note: String) { requestAccountingWorkflowApproval(kind: $kind, input: $input, batchId: $batchId, approverId: $approverId, note: $note) { ${RESULT} } }`;
+const APPROVE_WORKFLOW = `mutation ApproveAccountingWorkflow($batchId: ID!) { approveAccountingWorkflow(batchId: $batchId) { ${RESULT} } }`;
+const SEND_BACK_WORKFLOW = `mutation SendBackAccountingWorkflow($batchId: ID!, $note: String) { sendBackAccountingWorkflow(batchId: $batchId, note: $note) { ${RESULT} } }`;
+const DISCARD_DRAFT = `mutation DiscardAccountingWorkflowDraft($batchId: ID!) { discardAccountingWorkflowDraft(batchId: $batchId) { ${RESULT} } }`;
+const REOPEN_WORKFLOW = `mutation ReopenAccountingWorkflow($batchId: ID!) { reopenAccountingWorkflow(batchId: $batchId) { ${RESULT} } }`;
+const SET_WORKFLOW_APPROVAL = `mutation SetAccountingWorkflowApproval($clientId: ID!, $required: Boolean!) { setAccountingWorkflowApproval(clientId: $clientId, required: $required) { ${RESULT} } }`;
+export const saveAccountingWorkflowDraft = (kind: string, input: unknown, batchId?: string | null) => change(SAVE_DRAFT, 'saveAccountingWorkflowDraft', { kind, input, batchId: batchId || null });
+export const requestAccountingWorkflowApproval = (kind: string, input: unknown, options: { batchId?: string | null; approverId?: string | null; note?: string | null }) =>
+  change(REQUEST_APPROVAL, 'requestAccountingWorkflowApproval', { kind, input, batchId: options.batchId || null, approverId: options.approverId || null, note: options.note || null });
+export const approveAccountingWorkflow = (batchId: string) => change(APPROVE_WORKFLOW, 'approveAccountingWorkflow', { batchId });
+export const sendBackAccountingWorkflow = (batchId: string, note?: string | null) => change(SEND_BACK_WORKFLOW, 'sendBackAccountingWorkflow', { batchId, note: note || null });
+export const discardAccountingWorkflowDraft = (batchId: string) => change(DISCARD_DRAFT, 'discardAccountingWorkflowDraft', { batchId });
+export const reopenAccountingWorkflow = (batchId: string) => change(REOPEN_WORKFLOW, 'reopenAccountingWorkflow', { batchId });
+export const setAccountingWorkflowApproval = (clientId: string, required: boolean) => change(SET_WORKFLOW_APPROVAL, 'setAccountingWorkflowApproval', { clientId, required });
 export const rollBackAccountingWorkflow = (batchId: string, reason: string) => change(ROLL_BACK_WORKFLOW, 'rollBackAccountingWorkflow', { batchId, reason });
 export const rollBackAccountingTransaction = (cashFlowId: string, reason: string) => change(ROLL_BACK_TRANSACTION, 'rollBackAccountingTransaction', { cashFlowId, reason });
 

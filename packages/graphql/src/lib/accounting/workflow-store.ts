@@ -54,7 +54,7 @@ export interface WorkflowBatch {
   legs: unknown[];
   records: BatchRecords;
   bookIds: string[];
-  status: 'BOOKING' | 'BOOKED' | 'FAILED' | 'ROLLED_BACK';
+  status: BatchStatus;
   error: string | null;
   createdBy: string | null;
   createdByName: string | null;
@@ -65,7 +65,32 @@ export interface WorkflowBatch {
   rolledBackAt: string | null;
   rollbackReason: string | null;
   rollbackRecords: ChangedValue[] | null;
+  canManage?: boolean;
+  /** What was filled in on Set up, so the booking can be planned and opened again. Null before drafts were kept. */
+  input?: { kind: WorkflowKind; input: unknown } | null;
+  approverId?: string | null;
+  approverName?: string | null;
+  requestedAt?: string | null;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  /** The approver's note when sending it back, or the maker's when asking. */
+  decisionNote?: string | null;
+  decidedByName?: string | null;
+  reopenedFrom?: string | null;
+  updatedAt?: string | null;
+  /** The caller made it. */
+  isMine?: boolean;
+  /** The caller may approve it: awaiting approval, not theirs, asked of them or of anyone, and they manage every book. */
+  canApprove?: boolean;
 }
+
+export type BatchStatus = 'DRAFT' | 'AWAITING_APPROVAL' | 'DISCARDED' | 'BOOKING' | 'BOOKED' | 'FAILED' | 'ROLLED_BACK';
+
+/** Maker-checker in a client the caller sees (accounting.workflow_settings). */
+export interface WorkflowApproval { clientId: string; approvalRequired: boolean; canChange: boolean; updatedAt: string | null; updatedByName: string | null }
+/** Someone who can approve a booking in a client: they hold accounting.manage there. */
+export interface WorkflowApprover { userId: string; name: string; clientId: string }
 
 const fail = (error: { message: string; code?: string }) => Object.assign(new Error(error.message), { code: error.code });
 const dayOf = (value: unknown) => String(value ?? '').slice(0, 10);
@@ -320,14 +345,24 @@ function batchOf(data: unknown): WorkflowBatch {
  * it while anything blocks, then write it and ask every book it touches to run.
  */
 export async function bookWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, options: { userId: string | null; today: string }): Promise<{ batch: WorkflowBatch; plan: WorkflowPlan }> {
-  const plan = await planWorkflow(supabase, workflow, options.today);
-  if (plan.blocking.length) throw Object.assign(new Error(plan.blocking[0]), { code: '22023' });
-  if (!plan.flows.length && !plan.contracts.length && !plan.changes.length) throw Object.assign(new Error('There is nothing to book.'), { code: '22023' });
-
+  const plan = await planToBook(supabase, workflow, options.today);
   const batchId = await rpc<string>(supabase, 'accounting_workflow_begin', {
     p_kind: plan.kind, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds,
-    p_params: plan.params, p_legs: plan.legs,
+    p_params: plan.params, p_legs: plan.legs, p_input: { kind: workflow.kind, input: workflow.input },
   });
+  return { batch: await writeAndFinish(supabase, plan, batchId, options), plan };
+}
+
+/** Plan a workflow from what is on file now, and refuse it while anything blocks or there is nothing to book. */
+async function planToBook(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<WorkflowPlan> {
+  const plan = await planWorkflow(supabase, workflow, today);
+  if (plan.blocking.length) throw Object.assign(new Error(plan.blocking[0]), { code: '22023' });
+  if (!plan.flows.length && !plan.contracts.length && !plan.changes.length) throw Object.assign(new Error('There is nothing to book.'), { code: '22023' });
+  return plan;
+}
+
+/** Write a started booking, record what it wrote, and ask every book it touches to run. */
+async function writeAndFinish(supabase: SupabaseClient, plan: WorkflowPlan, batchId: string, options: { userId: string | null; today: string }): Promise<WorkflowBatch> {
   const records: BatchRecords = { created: [], changed: [] };
   let error: string | null = null;
   try {
@@ -338,7 +373,79 @@ export async function bookWorkflow(supabase: SupabaseClient, workflow: WorkflowI
   const batch = batchOf(await rpc<unknown>(supabase, 'accounting_workflow_finish', { p_batch_id: batchId, p_records: records, p_error: error }));
   if (!error) await requestRuns(supabase, plan.bookIds);
   if (error) throw Object.assign(new Error(`The booking stopped part way: ${error} What was written is listed on the booking; roll it back before booking again.`), { code: 'WORKFLOW_FAILED', batch });
-  return { batch, plan };
+  return batch;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Drafts and maker-checker approval
+
+/**
+ * Keep a workflow as a draft, new or saved again, with what was filled in. A draft is planned so the
+ * list can show its title, date and books, but is kept even while something blocks it.
+ */
+export async function saveWorkflowDraft(supabase: SupabaseClient, workflow: WorkflowInput, options: { batchId?: string | null; today: string }): Promise<WorkflowBatch> {
+  const plan = await planWorkflow(supabase, workflow, options.today);
+  if (!plan.bookIds.length) throw Object.assign(new Error('Choose what the workflow touches before saving it: a draft is kept against its books.'), { code: '22023' });
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_save_draft', {
+    p_batch_id: options.batchId || null, p_kind: plan.kind, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds,
+    p_input: { kind: workflow.kind, input: workflow.input }, p_params: plan.params, p_legs: plan.legs,
+  }));
+}
+
+/** Send a workflow for approval: saved as a draft (refused while anything blocks), then asked of the approver. */
+export async function requestWorkflowApproval(supabase: SupabaseClient, workflow: WorkflowInput, options: { batchId?: string | null; approverId?: string | null; note?: string | null; today: string }): Promise<WorkflowBatch> {
+  await planToBook(supabase, workflow, options.today);
+  const draft = await saveWorkflowDraft(supabase, workflow, options);
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_request_approval', { p_batch_id: draft.id, p_approver_id: options.approverId || null, p_note: options.note || null }));
+}
+
+/** One booking the caller can see. */
+export async function loadWorkflowBatch(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch | null> {
+  const data = await rpc<unknown>(supabase, 'accounting_workflow_batch', { p_batch_id: batchId });
+  return data ? batchOf(data) : null;
+}
+
+/**
+ * Approve a booking: planned again from its inputs and what is on file now (so a stale check cannot be
+ * booked), then booked under the approver. The database refuses the maker and anyone not asked.
+ */
+export async function approveWorkflow(supabase: SupabaseClient, batchId: string, options: { userId: string | null; today: string }): Promise<{ batch: WorkflowBatch; plan: WorkflowPlan }> {
+  const waiting = await loadWorkflowBatch(supabase, batchId);
+  if (!waiting) throw Object.assign(new Error('There is no such booking, or you cannot see it.'), { code: 'P0002' });
+  if (!waiting.input) throw Object.assign(new Error('This booking kept no inputs, so it cannot be planned again.'), { code: '22023' });
+  const plan = await planToBook(supabase, waiting.input as WorkflowInput, options.today);
+  await rpc<string>(supabase, 'accounting_workflow_approve_begin', {
+    p_batch_id: batchId, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds, p_params: plan.params, p_legs: plan.legs,
+  });
+  return { batch: await writeAndFinish(supabase, plan, batchId, options), plan };
+}
+
+/** Take a booking back from approval (its maker), or send it back with a reason (its approver): a draft again. */
+export async function sendBackWorkflow(supabase: SupabaseClient, batchId: string, note: string | null): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_send_back', { p_batch_id: batchId, p_note: note || null }));
+}
+
+/** Let one of the caller's drafts go. */
+export async function discardWorkflowDraft(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_discard', { p_batch_id: batchId }));
+}
+
+/** Reopen a rolled back booking as a new draft of the caller's, with its inputs. */
+export async function reopenWorkflow(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_reopen', { p_batch_id: batchId }));
+}
+
+/** Turn maker-checker on or off for a client. */
+export async function setWorkflowApproval(supabase: SupabaseClient, clientId: string, required: boolean): Promise<{ clientId: string; approvalRequired: boolean }> {
+  return rpc(supabase, 'accounting_set_workflow_approval', { p_client_id: clientId, p_required: required });
+}
+
+async function loadApprovalSettings(supabase: SupabaseClient): Promise<{ approval: WorkflowApproval[]; approvers: WorkflowApprover[] }> {
+  const [approval, approvers] = await Promise.all([
+    rpc<WorkflowApproval[]>(supabase, 'accounting_workflow_settings', {}),
+    rpc<WorkflowApprover[]>(supabase, 'accounting_workflow_approvers', {}),
+  ]);
+  return { approval: Array.isArray(approval) ? approval : [], approvers: Array.isArray(approvers) ? approvers : [] };
 }
 
 async function requestRuns(supabase: SupabaseClient, bookIds: readonly string[]) {
@@ -599,17 +706,18 @@ export const defaultRollWindow = (date: string) => ({ from: shiftDays(date, -45)
 export async function loadWorkflowsView(supabase: SupabaseClient, date: string, window?: { from?: string | null; to?: string | null } | null): Promise<WorkflowsView> {
   const fallback = defaultRollWindow(date);
   const rollWindow = { from: window?.from || fallback.from, to: window?.to || fallback.to };
-  const [choices, batches] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase)]);
+  const [choices, batches, settings] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase), loadApprovalSettings(supabase)]);
   const { summaries, allFacilities, contracts, ...picked } = choices;
   const receivables = await loadReceivables(supabase, allFacilities, date);
   const inbox = workflowInbox({
     date, books: summaries, facilities: allFacilities.filter((facility) => !facility.outsideScope), contracts,
     rolls: rollCandidates(contracts, { from: fallback.from, to: addDays(date, DUE_DAYS) }), receivables, batches,
+    approvalRequired: settings.approval.some((row) => row.approvalRequired),
   });
   const locks = summaries.filter((book) => book.mode !== 'REPORTING_ONLY').map((book) => ({
     bookId: book.bookId, bookName: book.bookName, basis: book.basis, lockedThrough: book.lockedThrough, lastRunOn: book.lastRun?.finishedAt?.slice(0, 10) || null,
   }));
-  return { ...picked, date, batches, inbox, locks };
+  return { ...picked, date, batches, inbox, locks, ...settings };
 }
 
 /**
