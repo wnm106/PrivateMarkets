@@ -11,6 +11,12 @@ export const FUNCTION_NAMESPACE = 'TAPESTRY';
 export const FUNCTION_ID = 'TAP';
 export const QUALIFIED_FUNCTION = `${FUNCTION_NAMESPACE}.${FUNCTION_ID}`;
 export const SHORT_NAME = 'TAP';
+/**
+ * How Excel keeps TAPESTRY.TAP inside the .xlsx file. A file written outside Excel
+ * (the report builder's workbooks) stores the call under this name, as Excel does,
+ * so Excel can tie it to the add-in's function when the file opens.
+ */
+export const STORED_FUNCTION = `_xldudf_${FUNCTION_NAMESPACE}_${FUNCTION_ID}`;
 
 /** The workbook name that makes =TAP(...) work. ISOMITTED keeps the as-of optional. */
 export const SHORT_NAME_FORMULA =
@@ -126,7 +132,9 @@ function parseArgument(text: string): FormulaArgument | null {
 /** A cell formula that is exactly one TAP call, or null. */
 export function parseTapFormula(formula: unknown): TapFormula | null {
   if (typeof formula !== 'string') return null;
-  const match = formula.trim().match(/^=\s*(?:TAPESTRY\.TAP|TAP)\s*\(([\s\S]*)\)\s*$/i);
+  // Also the forms Excel shows when it read the call before the add-in loaded:
+  // =@TAPESTRY.TAP(...), =_xldudf_TAPESTRY_TAP(...), ='FUNCRES.XLAM'!_xldudf_TAPESTRY_TAP(...).
+  const match = formula.trim().match(/^=\s*@?\s*(?:(?:'[^']*'|[\w.]+)!)?(?:TAPESTRY\.TAP|_xldudf_TAPESTRY_TAP|TAP)\s*\(([\s\S]*)\)\s*$/i);
   if (!match) return null;
   const args = splitArguments(match[1]);
   if (!args || args.length < 2 || args.length > 3) return null;
@@ -134,4 +142,14 @@ export function parseTapFormula(formula: unknown): TapFormula | null {
   const entity = parseArgument(args[1]);
   if (!attribute || !entity) return null;
   return { attribute, entity, asOf: args[2] ? parseArgument(args[2]) : null };
+}
+
+/**
+ * The formula to write back into a TAP cell so Excel reads it afresh: the same
+ * arguments, as =TAP(...) when the workbook has the TAP name, else =TAPESTRY.TAP(...).
+ * Null when the cell is not one TAP call.
+ */
+export function reenteredTapFormula(formula: unknown, useShortName: boolean): string | null {
+  const parsed = parseTapFormula(formula);
+  return parsed ? buildTapFormula(parsed, useShortName) : null;
 }

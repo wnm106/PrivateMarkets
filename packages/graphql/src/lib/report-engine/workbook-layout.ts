@@ -57,6 +57,7 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
   };
 
   for (const sheet of book.sheets) {
+    if (sheet.settings) continue;
     const raw = sheet.widths.map((w) => w * CHAR_PT + PAD * 2);
     const total = raw.reduce((s, w) => s + w, 0) || contentW;
     // Fit all columns on the page's width, as Excel's "fit all columns on one page" prints them.
@@ -120,6 +121,12 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
       });
       const inChart = chartRows.has(r);
       const h = inChart && !row.length ? (sheet.heights[r] ?? ROW_H) : Math.max(row.length ? ROW_H : ROW_H * 0.6, sheet.heights[r] ? sheet.heights[r] * 0.75 : 0, ...laid.map((l) => l.box.h + PAD * 2));
+      // A caption keeps with the header and first row under it, as a heading does in a document.
+      const caption = row.some((x) => x.style === 'h2' || x.style === 'title');
+      if (caption && y + h + ROW_H * 2.5 > bottom && y > top) {
+        newPage();
+        events.headingsMoved++;
+      }
       const keep = keepFrom.get(r);
       if (keep !== undefined && y + h + keep > bottom && y > top) {
         newPage();

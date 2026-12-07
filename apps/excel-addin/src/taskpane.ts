@@ -3,7 +3,7 @@ import { FUNCTION_ID } from './lib/formula';
 import { GraphQLClient } from './lib/graphql';
 import { TapClient } from './lib/tap-client';
 import { TableSync } from './office/table-sync';
-import { ensureShortName, recalculateAll } from './office/workbook';
+import { ensureShortName, recalculateAll, reenterTapCells } from './office/workbook';
 import { mountPane } from './ui/pane';
 
 /**
@@ -96,8 +96,14 @@ function start(): void {
     console.error('Refresh TAP could not be registered:', error);
   }
 
-  // Opening the pane is the moment to make =TAP(...) available in this workbook.
-  if (mounted && auth.email()) void ensureShortName();
+  // Opening the pane is the moment to make =TAP(...) available in this workbook, and to
+  // write again any TAP cell Excel read before the add-in loaded (it shows #NAME? until then).
+  if (mounted && auth.email()) {
+    void ensureShortName()
+      .then(() => reenterTapCells())
+      .then((count) => (count ? recalculateAll() : undefined))
+      .catch((error) => console.error('TAP cells could not be written again:', error));
+  }
 
   // Synced tables: watch their filter cells, and catch up on any changed while the add-in was closed.
   tables.start().catch((error) => console.error('Synced tables could not start:', error));

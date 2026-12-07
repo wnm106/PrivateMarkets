@@ -557,7 +557,12 @@ describe('workbooks', () => {
   it('writes =TAP for record figures when the template asks', () => {
     const tapped = renderDocument({ ...book, tap: true }, data, ts, HOUSE_THEME).workbook!;
     const nav = tapped.sheets[0].cells.find((x) => x.style === 'kpiValue' && typeof x.v === 'number')!;
-    expect(nav.f).toBe('TAPESTRY.TAP("NAV_BS_NET_ASSETS","Q3 statement",DATE(2026,9,30))');
+    expect(nav.f).toBe(`TAPESTRY.TAP("NAV_BS_NET_ASSETS","Q3 statement",'Live settings'!$B$4)`);
+    // Every =TAP reads its date from one cell, kept on a settings sheet the PDF leaves out.
+    expect(tapped.names).toEqual([]);
+    const settings = tapped.sheets[tapped.sheets.length - 1];
+    expect(settings.settings).toBe(true);
+    expect(settings.cells.find((c) => c.r === 4 && c.c === 2)!.v).toEqual(new Date(Date.UTC(2026, 8, 30)));
     expect(tapped.tapped).toBeGreaterThan(0);
   });
 
@@ -639,7 +644,7 @@ describe('the company tear sheet', () => {
   it('is a valid workbook on the company record type, offered as a starter', () => {
     expect(validateDefinition(def)).toEqual([]);
     expect(def.domainCode).toBe('ISSUER');
-    expect(wb.sheets.map((s) => s.name)).toEqual(['Tear sheet', 'Financials', 'Positions']);
+    expect(wb.sheets.map((s) => s.name)).toEqual(['Tear sheet', 'Financials', 'Positions', 'Live settings']);
     expect(out.problems).toEqual([]);
   });
 
@@ -660,10 +665,13 @@ describe('the company tear sheet', () => {
     expect(out.checks.map((c) => [c.key, c.ties])).toEqual([['hold_within_facility', true], ['ltm_quarters', true]]);
   });
 
-  it('writes gross profit, EBITDA, cushions and totals as live Excel formulas', async () => {
+  it('reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
     const fin = wb.sheets[1];
     const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
     expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
+    // Revenue is read from the record live through the add-in; gross profit is worked out over that cell.
+    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",'Live settings'!$B$4)`);
+    expect(wb.tapped).toBeGreaterThan(100);
     const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
     expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
     expect(ebitda.v).toBeCloseTo(quarters[7].STATEMENT_REVENUE * 0.7 - 12_000_000, 2);
@@ -674,7 +682,28 @@ describe('the company tear sheet', () => {
     const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-    expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions']);
+    expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions', 'Live settings']);
+    // In the file, =TAPESTRY.TAP is stored under the name Excel saves it as, reading the As of cell directly.
+    const sheet2 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet2.xml')!.async('string');
+    expect(sheet2).toContain(`<f>_xldudf_TAPESTRY_TAP(&quot;STATEMENT_REVENUE&quot;,&quot;Q0&quot;,&apos;Live settings&apos;!$B$4)</f>`);
+    expect(sheet2).not.toContain('TAPESTRY.TAP');
+  });
+
+  it('keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {
+    for (const sheet of wb.sheets) expect(sheet.cells.filter((c) => typeof c.v === 'number' && !c.f).map((c) => `${sheet.name}!${c.r},${c.c} ${c.display}`)).toEqual([]);
+    const tear = wb.sheets[0];
+    const card = (label: string) => {
+      const head = tear.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
+      return tear.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!;
+    };
+    // LTM revenue adds the four latest quarters' cells on Financials.
+    expect(card('LTM revenue').f).toMatch(/^SUM\('Financials'!B\d+:B\d+\)$/);
+    expect(card('Our fair value').f).toMatch(/^SUM\('Positions'!D/);
+    expect(card('Net debt').f).toMatch(/^\('Financials'!B\d+-'Financials'!C\d+\)$/);
+    expect(card('Leverage cushion').f).toMatch(/^\(1-\('Financials'!B\d+\/'Financials'!C\d+\)\)$/);
+    // A share of a named total reads the row's cell over the total's cells.
+    const share = wb.sheets[2].cells.find((c) => c.c === 5 && c.style === 'cell')!;
+    expect(share.f).toMatch(new RegExp(`^\\(D${share.r}\\/\\(SUM\\(D`));
   });
 
   it('puts the quarterly chart beside Company and deal, in the PDF and as a native Excel chart', async () => {
@@ -697,11 +726,15 @@ describe('the company tear sheet', () => {
     expect(chartXml).toContain('<c:barDir val="col"/>');
     expect(chartXml).toContain('<c:v>Q3 2026</c:v>');
     expect(chartXml).toContain(`<c:v>${quarters[0].STATEMENT_REVENUE}</c:v>`);
+    // The chart reads the Financials table's cells, so it follows them when =TAP refreshes.
+    expect(ch.categoryRef).toMatch(/^'Financials'!\$A\$\d+:\$A\$\d+$/);
+    expect(ch.seriesRefs).toEqual([expect.stringMatching(/^'Financials'!\$B\$/), expect.stringMatching(/^'Financials'!\$H\$/)]);
+    expect(chartXml).toContain(`<c:f>${ch.seriesRefs![0]}</c:f>`);
     expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).toContain('<drawing r:id="rIdTapChart1"/>');
     expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('/xl/drawings/drawing1.xml');
     // exceljs still reads the file.
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-    expect(read.worksheets).toHaveLength(3);
+    expect(read.worksheets).toHaveLength(4);
   });
 });
