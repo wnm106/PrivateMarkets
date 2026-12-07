@@ -1,5 +1,5 @@
 /** Line icons for the assistant, drawn like the navigation bar's: 24px grid, 1.7 stroke, round caps, current colour. */
-type GlyphName = 'chat' | 'history' | 'plus' | 'trash' | 'close' | 'attach' | 'send' | 'user' | 'file' | 'edit' | 'check' | 'clock';
+type GlyphName = 'chat' | 'history' | 'plus' | 'trash' | 'close' | 'attach' | 'send' | 'user' | 'file' | 'edit' | 'check' | 'clock' | 'expand' | 'shrink';
 
 const PATHS: Record<GlyphName, React.ReactNode> = {
   chat: <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.55L3 20.5l1.5-4.9A8.5 8.5 0 1 1 21 11.5Z" />,
@@ -28,6 +28,9 @@ const PATHS: Record<GlyphName, React.ReactNode> = {
   ),
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  // Arrows out to the corners, and back in: widen and narrow the docked panel.
+  expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />,
+  shrink: <path d="M20 10h-6V4M4 14h6v6M14 10l6.5-6.5M10 14l-6.5 6.5" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8.5" />

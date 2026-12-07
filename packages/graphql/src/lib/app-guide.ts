@@ -89,6 +89,7 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Ask the assistant',
       steps: [
         'Open the assistant with the button at the top right.',
+        'To make the conversation the main thing on screen, choose Widen the assistant (the arrows in its header). It takes two thirds of the width and the page keeps the rest. Choose Narrow the assistant to put it back. Your choice is kept for next time.',
         'It already sees the page you are on, every tab of it, and your dates, so you can ask about what is on screen without copying anything.',
         'Ask how to do something on any page and it answers from this guide.',
         'Ask it to look something up on the web, such as news on a sponsor or a regulation. It says which parts come from the web and links each source. It does not put your firm\'s own figures in a search unless you ask it to.',

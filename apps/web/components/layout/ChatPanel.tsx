@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { followInternalLink, markdownToHtml } from '@/lib/markdown';
 import { changeSummary } from '@/lib/change-summary';
-import { useTemporalStore } from '@/lib/store';
+import { readChatWide, useTemporalStore } from '@/lib/store';
 import {
   ChatConversation,
   deleteConversation,
@@ -113,6 +113,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const dockOpen = useTemporalStore((state) => state.chatOpen);
   const isOpen = fullScreen || dockOpen;
   const setChatOpen = useTemporalStore((state) => state.setChatOpen);
+  const chatWide = useTemporalStore((state) => state.chatWide);
+  const setChatWide = useTemporalStore((state) => state.setChatWide);
   const chatDraft = useTemporalStore((state) => state.chatDraft);
   const clearChatDraft = useTemporalStore((state) => state.clearChatDraft);
   const noteChangeConfirmed = useTemporalStore((state) => state.noteChangeConfirmed);
@@ -319,6 +321,13 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
       box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
     }
   }, [messages, isLoading]);
+
+  // The width choice is saved in this browser. Read it after mount so the server
+  // render and the first client render agree.
+  useEffect(() => {
+    if (fullScreen) return;
+    if (readChatWide()) setChatWide(true);
+  }, [fullScreen, setChatWide]);
 
   useEffect(() => {
     if (!isOpen || fullScreen) return;
@@ -743,7 +752,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
 
   return (
     <aside
-      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${inspectOpen ? ' has-inspect' : ''}`}
+      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${chatWide && !fullScreen ? ' chat-wide' : ''}${inspectOpen ? ' has-inspect' : ''}`}
       aria-hidden={!isOpen}
       inert={!isOpen}
       aria-label="tapestr.ai assistant"
@@ -791,6 +800,17 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           <button className="chat-icon-btn" onClick={startNewChat} title="New chat" aria-label="New chat">
             <ChatGlyph name="plus" />
           </button>
+          {!fullScreen && (
+            <button
+              className="chat-icon-btn chat-width-btn"
+              onClick={() => setChatWide(!chatWide)}
+              title={chatWide ? 'Narrow the assistant' : 'Widen the assistant'}
+              aria-label={chatWide ? 'Narrow the assistant' : 'Widen the assistant'}
+              aria-pressed={chatWide}
+            >
+              <ChatGlyph name={chatWide ? 'shrink' : 'expand'} />
+            </button>
+          )}
           {!fullScreen && (
             <button
               className="chat-icon-btn"

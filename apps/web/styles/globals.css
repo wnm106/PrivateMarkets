@@ -4977,6 +4977,20 @@
     box-shadow: -12px 0 40px rgba(10, 22, 40, 0.08);
   }
 
+  /* Widened: the assistant takes two thirds of the space beside the sidebar and
+     the page keeps the last third, for people who work mainly in the chat. */
+  .app-shell {
+    --nav-w: 252px;
+  }
+
+  .app-shell:has(.sidebar.collapsed) {
+    --nav-w: 72px;
+  }
+
+  .chat-popout.open.chat-wide {
+    width: calc((100vw - var(--nav-w)) * 2 / 3);
+  }
+
   /* Fill the dock. A fixed minimum here used to be wider than the dock and
      overflow:hidden sliced off the right side of the voice row. */
   .chat-pane {
@@ -6287,6 +6301,15 @@
 
     .chat-popout.open .chat-pane {
       min-width: 0;
+    }
+
+    /* The panel already fills the screen here, so there is nothing to widen. */
+    .chat-popout.open.chat-wide {
+      width: 100%;
+    }
+
+    .chat-width-btn {
+      display: none;
     }
   }
 
