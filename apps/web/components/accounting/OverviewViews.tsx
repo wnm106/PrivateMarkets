@@ -2,7 +2,7 @@
 
 import { ChartFrame } from '@tapestrai/ui';
 import type { ReactNode } from 'react';
-import { formatMoney, type AccountingTabs, type FacilityTabs, type PositionTabs } from '@/lib/accounting';
+import { formatMoney, type AccountingParts, type PositionParts } from '@/lib/accounting';
 import { Fig, Pct, Section, Text } from './PositionViews';
 
 /**
@@ -12,12 +12,11 @@ import { Fig, Pct, Section, Text } from './PositionViews';
  * What each says is built in packages/graphql/src/lib/accounting/overview.ts.
  */
 
-type BookOverview = NonNullable<AccountingTabs['overview']['data']>;
-type PositionOverview = NonNullable<PositionTabs['overview']['data']>;
-type FacilityOverview = NonNullable<FacilityTabs['overview']['data']>;
-type Step = { key: string; label: string; amount: number; total: boolean };
+type BookOverview = NonNullable<AccountingParts['overview']['data']>;
+type PositionOverview = NonNullable<PositionParts['overview']['data']>;
+export type Step = { key: string; label: string; amount: number; total: boolean };
 
-const BRIDGE_FORMULAS: Record<string, string> = {
+export const BRIDGE_FORMULAS: Record<string, string> = {
   opening: 'Fair value (cost, accretion and unrealized) plus interest, PIK and fee receivable, the day before the period.',
   broughtIn: 'Opening balances taken on when accounting started, inside the period.',
   invested: 'Cost of purchases and draws, and accrued interest bought; PIK capitalized is left out, since it moves the PIK receivable into cost.',
@@ -29,10 +28,10 @@ const BRIDGE_FORMULAS: Record<string, string> = {
   closing: 'Fair value plus interest, PIK and fee receivable at the end day.',
 };
 
-const signed = (value: number) => (value > 0 ? 'acct-pos' : value < 0 ? 'acct-neg' : '');
+export const signed = (value: number) => (value > 0 ? 'acct-pos' : value < 0 ? 'acct-neg' : '');
 
 /** A headline figure. */
-function Tile({ label, children, sub }: { label: string; children: ReactNode; sub?: ReactNode }) {
+export function Tile({ label, children, sub }: { label: string; children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="acct-tile">
       <span className="acct-tile-label">{label}</span>
@@ -43,21 +42,21 @@ function Tile({ label, children, sub }: { label: string; children: ReactNode; su
 }
 
 /** A link to the tab that shows a section in full. */
-function More<K extends string>({ to, label, onTab }: { to: K; label: string; onTab: (key: K) => void }) {
+export function More<K extends string>({ to, label, onTab }: { to: K; label: string; onTab: (key: K) => void }) {
   return <button type="button" className="acct-linkbtn" onClick={() => onTab(to)}>{label}</button>;
 }
 
-interface BarRow { key: string; label: string; from: number; to: number; tone: 'total' | 'up' | 'down'; value: number; onClick?: () => void }
+export interface BarRow { key: string; label: string; from: number; to: number; tone: 'total' | 'up' | 'down'; value: number; onClick?: () => void }
 
 /** Horizontal bars, one row each, drawn at the size shown: a waterfall when rows start where the last ended. */
-function Bars({ label, rows, floor = 0 }: { label: string; rows: BarRow[]; floor?: number }) {
+export function Bars({ label, rows, floor = 0 }: { label: string; rows: BarRow[]; floor?: number }) {
   const rowHeight = 28;
   const top = 6;
   const bottom = 6;
   return (
     <ChartFrame label={label} height={rows.length * rowHeight + top + bottom}>
       {({ width }) => {
-        const left = Math.min(190, Math.max(120, Math.round(width * 0.3)));
+        const left = Math.min(220, Math.max(120, Math.round(width * 0.3)));
         const right = 112;
         const low = Math.min(floor, ...rows.map((row) => Math.min(row.from, row.to)));
         const high = Math.max(0, ...rows.map((row) => Math.max(row.from, row.to)));
@@ -93,7 +92,7 @@ function Bars({ label, rows, floor = 0 }: { label: string; rows: BarRow[]; floor
  * and the steps are small beside it, the scale starts below the lowest level, at a round figure, and
  * the totals are drawn from there; the chart says so.
  */
-function bridgeFloor(steps: Step[]): number {
+export function bridgeFloor(steps: Step[]): number {
   const levels: number[] = [];
   let level = 0;
   for (const step of steps) {
@@ -110,7 +109,7 @@ function bridgeFloor(steps: Step[]): number {
 }
 
 /** The bridge as a waterfall: each step starts where the one before ended; totals rise from the scale's start. */
-function bridgeRows(steps: Step[], floor = 0): BarRow[] {
+export function bridgeRows(steps: Step[], floor = 0): BarRow[] {
   let level = 0;
   return steps.map((step) => {
     if (step.total) {
@@ -123,7 +122,7 @@ function bridgeRows(steps: Step[], floor = 0): BarRow[] {
   });
 }
 
-function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
+export function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
   const floor = bridgeFloor(steps);
   return (
     <div>
@@ -133,7 +132,7 @@ function BridgeChart({ steps, name }: { steps: Step[]; name: string }) {
   );
 }
 
-function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; name: string }) {
+export function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; name: string }) {
   return (
     <table className="acct-table">
       <tbody>
@@ -151,7 +150,7 @@ function BridgeTable({ steps, check, name }: { steps: Step[]; check: number; nam
   );
 }
 
-function PnlByCause({ rows, total, name, period }: { rows: Array<{ key: string; label: string; amount: number }>; total: number; name: string; period: { from: string; to: string } }) {
+export function PnlByCause({ rows, total, name, period }: { rows: Array<{ key: string; label: string; amount: number }>; total: number; name: string; period: { from: string; to: string } }) {
   return (
     <table className="acct-table">
       <tbody>
@@ -178,7 +177,7 @@ function ReturnFigure({ name, period, annualized }: { name: string; period: numb
 // -------------------------------------------------------------------------------------------------
 // A book
 
-export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingTabs; onOpen: (positionId: string) => void; onTab: (key: 'today' | 'positions' | 'pnl' | 'transactions' | 'rollforward') => void }) {
+export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts; onOpen: (positionId: string) => void; onTab: (key: 'today' | 'positions' | 'pnl' | 'transactions' | 'rollforward') => void }) {
   const data = tabs.overview.data as BookOverview | null;
   if (!data) return <p className="resp-note">The book has no roll-forward yet. Run the books to build its GAV story.</p>;
   const name = data.book;
@@ -278,14 +277,14 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingTabs;
 // -------------------------------------------------------------------------------------------------
 // A position
 
-export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { tabs: PositionTabs; onTab: (key: 'build' | 'terms' | 'activity' | 'trialBalance' | 'pnl') => void; onFacility: (securityId: string) => void; securityId: string | null }) {
+export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { tabs: PositionParts; onTab: (key: 'balances' | 'accruals' | 'activity' | 'ledger' | 'pnl') => void; onFacility: (securityId: string) => void; securityId: string | null }) {
   const data = tabs.overview.data as PositionOverview | null;
   if (!data) return <p className="resp-note">Loading the position…</p>;
   const name = data.position;
   const accruing = data.accruing;
   return (
     <div className="acct-tab">
-      <Section title={`Value and P&L, ${data.period.from} to ${data.period.to}`} aside={<More to="build" label="P&L build" onTab={onTab} />}>
+      <Section title={`Value and P&L, ${data.period.from} to ${data.period.to}`} aside={<More to="balances" label="Balances" onTab={onTab} />}>
         <div className="acct-tiles">
           <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} value={data.value.openingGav} formula={BRIDGE_FORMULAS.opening} /></>}><Fig name={`GAV, ${name}`} value={data.value.gav} formula={BRIDGE_FORMULAS.closing} /></Tile>
           <Tile label="Fair value" sub={<>par <Fig name={`Par, ${name}`} value={data.value.par} formula="Face held at the end day, from the tax lots." /></>}><Fig name={`Fair value, ${name}`} value={data.value.fairValue} formula="Amortized cost plus unrealized at the end day." /></Tile>
@@ -298,10 +297,10 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
           <PnlByCause rows={data.pnl.byCause} total={data.pnl.total} name={name} period={data.period} />
         </div>
         {data.differencesOnFile.length > 0 && (
-          <p className="resp-note resp-error">Differs from what is on file: {data.differencesOnFile.map((row, index) => <span key={row.balance}>{index ? ', ' : ''}{row.balance} by <Fig name={`${row.balance} difference`} value={row.difference} formula="Ours less the value on file at the end day." /></span>)}. See the P&amp;L build.</p>
+          <p className="resp-note resp-error">Differs from what is on file: {data.differencesOnFile.map((row, index) => <span key={row.balance}>{index ? ', ' : ''}{row.balance} by <Fig name={`${row.balance} difference`} value={row.difference} formula="Ours less the value on file at the end day." /></span>)}. See Balances.</p>
         )}
       </Section>
-      <Section title="Accruing at" aside={<span className="acct-actions"><More to="terms" label="Accrual terms" onTab={onTab} />{securityId && <button type="button" className="acct-linkbtn" onClick={() => onFacility(securityId)}>The facility</button>}</span>}>
+      <Section title="Accruing at" aside={<span className="acct-actions"><More to="accruals" label="Accruals" onTab={onTab} />{securityId && <button type="button" className="acct-linkbtn" onClick={() => onFacility(securityId)}>The facility</button>}</span>}>
         <div className="acct-split-2">
           <dl className="sup-facts">
             <dt>Rate</dt><dd><strong><Text name={`Rate, ${name}`} value={accruing.rate} formula="Index fixing plus spread (floored), or the fixed rate, in force at the end day." /></strong>{!accruing.accruing && accruing.note ? <small className="acct-sub acct-neg">{accruing.note}</small> : null}</dd>
@@ -322,7 +321,7 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
           </dl>
         </div>
       </Section>
-      <Section title={`Key activity (${data.activityCount}) and trial balance`} aside={<span className="acct-actions"><More to="activity" label="Activity" onTab={onTab} /><More to="trialBalance" label={data.trialBalanceTies ? 'Trial balance' : 'Trial balance: does not balance'} onTab={onTab} /></span>}>
+      <Section title={`Key activity (${data.activityCount}) and trial balance`} aside={<span className="acct-actions"><More to="activity" label="Activity" onTab={onTab} /><More to="ledger" label={data.trialBalanceTies ? 'Trial balance' : 'Trial balance: does not balance'} onTab={onTab} /></span>}>
         <div className="acct-split-2">
           {data.keyActivity.length === 0 ? (
             <p className="resp-note">No trade, paydown, payment or mark in this period: the position only accrued.</p>
@@ -366,102 +365,3 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
 
 // -------------------------------------------------------------------------------------------------
 // A facility
-
-export function FacilityOverviewTab({ tabs, onOpen, onTab }: { tabs: FacilityTabs; onOpen: (bookId: string, positionId: string) => void; onTab: (key: 'accruals' | 'terms' | 'transactions' | 'pnl' | 'balances') => void }) {
-  const data = tabs.overview.data as FacilityOverview | null;
-  if (!data) return <p className="resp-note">Loading the facility…</p>;
-  const name = data.facility;
-  const econ = data.economics;
-  return (
-    <div className="acct-tab">
-      <Section title={`Facility economics at ${data.period.to}`} aside={<More to="terms" label="Accrual terms" onTab={onTab} />}>
-        <div className="acct-tiles">
-          <Tile label="Global facility" sub={econ.ourSharePct != null ? <>our share <Pct name={`Our share, ${name}`} value={econ.ourSharePct} formula="Our holders' par over the Amount on the contract in force." /></> : 'Amount not on the contract'}>
-            <Fig name={`Global facility, ${name}`} value={econ.globalAmount} formula="The Amount on the contract in force: the facility as a whole, across every lender." />
-          </Tile>
-          <Tile label="Our par" sub={<>commitment <Fig name={`Commitment, ${name}`} value={econ.commitment} formula="Our par plus the unfunded commitment on file for each holder." /></>}><Fig name={`Our par, ${name}`} value={econ.par} formula="Face our holders hold at the end day, every book added up." /></Tile>
-          <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} value={econ.openingGav} formula={BRIDGE_FORMULAS.opening} /></>}><Fig name={`GAV, ${name}`} value={econ.gav} formula={BRIDGE_FORMULAS.closing} /></Tile>
-          <Tile label="Rate in force" sub={<>
-            <Text name={`Contract rate, ${name}`} value={data.contract?.rate || data.holders[0]?.rate || 'No contract on file'} formula="The contract in force's base rate and fixing plus spread, or its fixed rate; with no contract, what the largest holder accrues at." />
-            {data.contract ? <> · <Text name={`Contract in force, ${name}`} value={`${data.contract.name}${data.contract.to ? `, to ${data.contract.to}` : ''}`} formula="The priced contract whose dates take in the end day." /></> : null}
-          </>}>
-            <Pct name={`All-in rate, ${name}`} value={data.allInRatePct} formula="The all-in rate our largest holder accrues at on the end day: index (at least the floor) plus spread, or the fixed rate." />
-          </Tile>
-          <Tile label="Next roll" sub={data.nextRoll ? <Text name={`Next roll, what, ${name}`} value={data.nextRoll.what} formula="The end of the contract in force, or the next contract on file to start." /> : undefined}>
-            <Text name={`Next roll, ${name}`} value={data.nextRoll?.date || 'None on file'} formula="The day the contract in force ends, or the next contract starts." />
-          </Tile>
-          <Tile label="P&L" sub={<ReturnFigure name={name} period={data.pnl.return.periodPct} annualized={data.pnl.return.annualizedPct} />}>
-            <span className={signed(data.pnl.total)}><Fig name={`P&L, ${name}`} value={data.pnl.total} formula="Every holder's income and gains on the facility for the period." /></span>
-          </Tile>
-        </div>
-        <table className="acct-table">
-          <thead><tr><th>Holder</th><th>Book</th><th className="num">Par</th><th className="num">Share</th><th>Accruing at</th><th className="num">GAV</th><th className="num">P&amp;L</th></tr></thead>
-          <tbody>
-            {data.holders.map((row) => (
-              <tr key={`${row.bookId}|${row.positionId}`} className="acct-link" onClick={() => onOpen(row.bookId, row.positionId)}>
-                <td><button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); onOpen(row.bookId, row.positionId); }}>{row.position}</button></td>
-                <td>{row.book}</td>
-                <td className="num"><Fig name={`Par, ${row.position} in ${row.book}`} value={row.par} formula="Face the holder holds at the end day." /></td>
-                <td className="num"><Pct name={`Share, ${row.position} in ${row.book}`} value={row.sharePct} formula="The holder's par over our par." /></td>
-                <td><Text name={`Rate, ${row.position} in ${row.book}`} value={row.rate} formula="The rate of the holder's latest accrual stretch." /></td>
-                <td className="num"><Fig name={`GAV, ${row.position} in ${row.book}`} value={row.gav} formula="Fair value plus receivables at the end day." /></td>
-                <td className="num"><Fig name={`P&L, ${row.position} in ${row.book}`} value={row.pnl} formula="The holder's income and gains on the facility for the period." /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-      <Section title={`Key activity, ${data.period.from} to ${data.period.to}`} aside={<More to="transactions" label="Transactions" onTab={onTab} />}>
-        {data.activityByType.length > 0 && (
-          <div className="acct-chips">
-            {data.activityByType.map((row) => (
-              <span key={row.type} className="acct-chip"><Text name={`${row.type}, count`} value={row.count} formula={`${row.type} rows in the period, across the holders.`} /> {row.type}{row.face ? <> · face <Fig name={`${row.type}, face`} value={row.face} formula="Face moved, added up." /></> : null}</span>
-            ))}
-          </div>
-        )}
-        {data.keyActivity.length === 0 ? (
-          <p className="resp-note">No draw, paydown, roll, payment or mark in this period: the facility only accrued.</p>
-        ) : (
-          <div className="acct-tablewrap">
-            <table className="acct-table">
-              <thead><tr><th>Date</th><th>Activity</th><th>Detail</th><th className="num">Face</th><th className="num">Cash</th><th className="num">P&amp;L</th><th className="num">Holders</th></tr></thead>
-              <tbody>
-                {data.keyActivity.map((row, index) => (
-                  <tr key={`${row.date}|${row.type}|${index}`} className={row.type === 'Contract roll' ? 'acct-roll-row' : undefined}>
-                    <td>{row.date}</td>
-                    <td>{row.type}</td>
-                    <td>{row.type === 'Contract roll' ? (
-                      <>
-                        <Text name={`Roll, ${row.date}`} value={row.what} formula="The contract that ended the day before and the one that started." />
-                        {row.rate ? <small className="acct-sub">Rate set <Text name={`Rate set, ${row.date}`} value={row.rate} formula="The new contract's base rate and fixing plus spread, or its fixed rate." /></small> : null}
-                        {row.globalChange != null ? <small className="acct-sub">{row.globalChange < 0 ? 'Global paydown' : 'Global upsize'} <Fig name={`Global change at the roll, ${row.date}`} value={Math.abs(row.globalChange)} formula="The new contract's Amount less the one it replaced: the facility as a whole, across every lender." /></small> : null}
-                      </>
-                    ) : row.what === row.type ? '—' : row.what}</td>
-                    <td className="num">{row.face == null ? '—' : <Fig name={`Face, ${row.type} ${row.date}`} value={row.face} formula={row.type === 'Contract roll' ? "The new contract's Amount: the global facility." : 'Face moved by the entries, across the holders.'} />}</td>
-                    <td className="num"><Fig name={`Cash, ${row.type} ${row.date}`} value={row.cash} formula="Cash the entries moved, across the holders: in positive, out negative." /></td>
-                    <td className="num"><Fig name={`P&L, ${row.type} ${row.date}`} value={row.pnl} formula="The entries' income and expense lines." /></td>
-                    <td className="num"><Text name={`Holders, ${row.type} ${row.date}`} value={row.holders} formula="How many holders the activity was booked to." /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {data.activityLeftOut > 0 && <p className="resp-note">{data.activityLeftOut} more rows are on the Transactions tab.</p>}
-      </Section>
-      <Section title="P&L and accrual" aside={<More to="pnl" label="Daily P&L" onTab={onTab} />}>
-        <div className="acct-split-2">
-          <Bars label={`P&L by cause for ${name}`} rows={data.pnl.byCause.map((row) => ({ key: row.key, label: row.label, from: 0, to: row.amount, tone: row.amount >= 0 ? 'up' as const : 'down' as const, value: row.amount }))} />
-          <dl className="sup-facts">
-            <dt>Interest accrued</dt><dd><Fig name={`Accrued, ${name}`} value={data.accrual.accrued} formula="Interest accrued over the period by every holder." /></dd>
-            <dt>PIK accrued</dt><dd><Fig name={`PIK accrued, ${name}`} value={data.accrual.pikAccrued} formula="PIK accrued over the period by every holder." /></dd>
-            <dt>Interest received</dt><dd><Fig name={`Received, ${name}`} value={data.accrual.received} formula="Interest received over the period by every holder." /></dd>
-            <dt>Receivable at the end</dt><dd><strong><Fig name={`Receivable, ${name}`} value={data.accrual.receivable} formula="Interest receivable at the end day, every holder added up." /></strong></dd>
-            <dt>Accruing per day</dt><dd><Fig name={`Accruing per day, ${name}`} value={data.accrual.perDay} formula="Interest and PIK accrued in the period over its days." /></dd>
-            <dt>Total P&amp;L</dt><dd><Fig name={`Total P&L, ${name}`} value={data.pnl.total} formula="Every holder's income and gains on the facility." /></dd>
-          </dl>
-        </div>
-      </Section>
-    </div>
-  );
-}

@@ -3,7 +3,7 @@ import { positionAccrualTerms } from './accruals';
 import { computeLedger } from './ledger';
 import { LOT_TAB_KEYS, lotTabs } from './lot-tabs';
 import { money } from './money';
-import { positionTabs, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
+import { positionParts, positionTabs, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
 import { setupTabs } from './setup-tabs';
 import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES } from './standard-setup';
 import type { AccountingEvent, PolicyRow } from './types';
@@ -78,7 +78,7 @@ describe("a tax lot's own views", () => {
 
   it("is empty for a lot the position does not hold, and the position's tax lots carry the methods", () => {
     expect(lotTabs(view(), 'nope').activity.data).toBeNull();
-    const lots = positionTabs(view()).lots.data!;
+    const lots = positionParts(positionTabs(view())).lots.data!;
     expect(lots.methods.map((row) => row.choice)).toEqual(['First in, first out', 'Pro rata', 'Effective interest', 'Prospective']);
     expect(lots.lots[0]).toMatchObject({ open: true, term: 'Short-term', amortizationMethod: 'Effective interest' });
     expect(lots.lots[0].amortizedCost).toBe(money(lots.lots[0].cost + lots.lots[0].amortized));

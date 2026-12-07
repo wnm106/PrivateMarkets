@@ -6,9 +6,9 @@
 
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
-import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
+import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionParts, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accounting/read';
-import type { AccountingBookSummary, AccountingBookView, accountingTabs } from '@tapestrai/graphql/src/lib/accounting/tabs';
+import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
@@ -16,6 +16,9 @@ import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accountin
 
 export type AccountingTabs = ReturnType<typeof accountingTabs>;
 export type PositionTabs = ReturnType<typeof positionTabs>;
+/** The figure sets a book's and a position's tabs are drawn from, taken back out of the published tabs. */
+export type AccountingParts = ReturnType<typeof bookParts>;
+export type PositionParts = ReturnType<typeof positionParts>;
 export type FacilityTabs = ReturnType<typeof facilityTabs>;
 export type LotTabs = ReturnType<typeof lotTabs>;
 export type SetupTabs = ReturnType<typeof setupTabs>;

@@ -230,6 +230,30 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The facility's stories: what to resolve, the par break against the agent and its likely cause, and how the receivable rolls.
+    name: 'accounting facility stories',
+    question: 'In Accounting, what needs resolving on the Bluewater Marine loan facility, why does our par differ from the agent, and how did its interest receivable roll this month?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The book's stories: what changes the numbers, the NAV bridge, the close checklist, and what missing borrowing terms are worth.
+    name: 'accounting fund stories',
+    question: 'In Accounting, how did NAV of Halyard Senior Credit Fund II move this year, what stops us locking it, and what would interest on its credit facility cost if it had a rate?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
+    name: 'accounting position stories',
+    question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',
+    recordName: 'Bluewater Marine',
+    expectSurface: true,
+    surfaceName: 'Accounting: position',
+  },
+  {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
     name: 'accounting trial balance and roll-forward',
     question: 'In Accounting, does the trial balance for Halyard Senior Credit Fund II balance this month, and how did its investments roll from opening to closing fair value?',
@@ -246,7 +270,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
-    // A position's FX and fee figures: the FX gain group on its P&L build, the lot's currency and redemption, deferred fee income.
+    // A position's FX and fee figures: the FX gain group on its Balances tab, the lot's currency and redemption, deferred fee income.
     name: 'accounting fx and fees',
     question: 'In Accounting, how much FX gain or loss did the Bluewater Marine position book this month, and is its up-front fee accreting into the cost of the lot?',
     recordName: 'Bluewater Marine',
@@ -254,7 +278,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
-    // The book's Borrowings tab: each facility's balance, rate, interest expense, payable and sweep, tied to 2200 and 2210.
+    // The book's Financing tab: each facility's balance, rate, interest expense, payable and sweep, tied to 2200 and 2210.
     name: 'accounting borrowings',
     question: 'In Accounting, how much does Halyard Senior Credit Fund II owe on its subscription facility this month, at what rate, and how much interest expense has it accrued?',
     recordName: 'Halyard Senior Credit Fund II',
@@ -278,7 +302,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
-    // The book's Today tab: what the last run restated against the run before, and the backdated events behind it.
+    // The book's Close tab: what the last run restated against the run before, and the backdated events behind it.
     name: 'accounting restated by',
     question: 'In Accounting, did the last run on Halyard Senior Credit Fund II restate any earlier days, by how much, and which backdated events caused it?',
     recordName: 'Halyard Senior Credit Fund II',

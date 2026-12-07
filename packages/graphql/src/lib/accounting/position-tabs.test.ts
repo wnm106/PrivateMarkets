@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { positionAccrualTerms } from './accruals';
 import { computeLedger } from './ledger';
 import { money } from './money';
-import { facilityTabs, positionTabs, rateText, segmentInside, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
+import { facilityTabs, positionParts, positionTabs, rateText, segmentInside, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type SegmentRow } from './position-tabs';
 import type { RollforwardData } from './rollforward';
 import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES } from './standard-setup';
 import type { AccountingEvent } from './types';
+
+const partsOf = (...args: Parameters<typeof positionTabs>) => positionParts(positionTabs(...args));
 
 const gaap = STANDARD_BASES.find((basis) => basis.code === 'GAAP')!;
 const market = { curves: [], flat: null };
@@ -87,7 +89,8 @@ describe('the position view', () => {
     setup: { accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP }, rollforward: roll, activity,
     onFile: { ACCRUED_CASH_INTEREST_AMOUNT: { code: 'ACCRUED_CASH_INTEREST_AMOUNT', name: 'Accrued interest', value: 1_000 } },
   };
-  const tabs = positionTabs(view);
+  const published = positionTabs(view);
+  const tabs = positionParts(published);
 
   it('publishes every tab, and every tab with no data while it loads', () => {
     expect(Object.keys(tabs)).toEqual(['overview', 'build', 'terms', 'commitment', 'activity', 'pnl', 'trialBalance', 'journal', 'lots']);
@@ -125,7 +128,7 @@ describe('the position view', () => {
       bookId: 'B1', positionId: 'P1', revolving: true, startsOn, endsOn, days, commitment: 10_000_000, funded: 10_000_000 - undrawn, undrawn,
       feeRate: 0.005, dayCount: 'ACT_360', yearFraction: days / 360, fee, contractId: 'C2', termLabel: 'Unused fee', note: null,
     });
-    const withCommitment = positionTabs({
+    const withCommitment = partsOf({
       ...view,
       onFile: { ...view.onFile, UNFUNDED_COMMITMENT_AMOUNT: { code: 'UNFUNDED_COMMITMENT_AMOUNT', name: 'Unfunded commitment', value: 5_000_000 } },
       activity: { ...activity, commitments: [row('2026-01-16', '2026-02-01', 16, 4_000_000, 888.89), row('2026-02-01', '2026-02-10', 9, 4_000_000, 500), row('2026-02-10', '2026-03-01', 19, 5_000_000, 1_319.44)] },
@@ -145,7 +148,7 @@ describe('the position view', () => {
     const receivable = build.accounts.interestReceivable!;
     const row = trial.accounts.find((item) => item.account === receivable)!;
     expect(row.closing).toBe(build.balances.find((item) => item.key === 'interestReceivable')!.closing);
-    const ledger = positionTabs(view, { account: receivable }).trialBalance.data!.ledger!;
+    const ledger = partsOf(view, { account: receivable }).trialBalance.data!.ledger!;
     expect(ledger).toMatchObject({ account: receivable, opening: row.opening, closing: row.closing });
     expect(tabs.journal.data!.entryCount).toBe(new Set(activity.lines.map((line) => line.entryId)).size);
   });
@@ -193,31 +196,33 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'terms', 'balances', 'rollforward', 'transactions', 'pnl', 'trialBalance', 'journal', 'lots']);
-    expect([tabs.pnl.data, tabs.trialBalance.data, tabs.journal.data, tabs.lots.data]).toEqual([null, null, null, null]);
+    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
+    expect([tabs.pnl.data, tabs.ledger.data]).toEqual([null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });
 
   it('the facility ledger adds up its holders across their books', () => {
-    const holder = (bookId: string) => positionTabs({
+    const holder = (bookId: string) => partsOf({
       bookId, bookName: `Fund ${bookId}`, basis: 'GAAP', from: FROM, to: TO, canManage: true,
       position: { id: 'P1', code: 'P1', name: 'Loan' }, security: { id: 'S1', name: 'Facility' },
       setup: { accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP }, rollforward: roll, activity, onFile: {},
     });
     const [one, two] = [holder('B1'), holder('B2')];
-    expect(withLedger.pnl.data!.total).toBe(money(one.pnl.data!.total + two.pnl.data!.total));
-    expect(withLedger.trialBalance.data!.balances).toBe(true);
-    expect(withLedger.trialBalance.data!.totals.debit).toBe(money(one.trialBalance.data!.totals.debit + two.trialBalance.data!.totals.debit));
-    expect(withLedger.journal.data!.entryCount).toBe(one.journal.data!.entryCount + two.journal.data!.entryCount);
-    expect(withLedger.rollforward.data!.positions).toHaveLength(2);
+    expect(withLedger.pnl.data!.dailyTotals.reported).toBe(money(one.pnl.data!.total + two.pnl.data!.total));
+    expect(withLedger.ledger.data!.trialBalance.balances).toBe(true);
+    expect(withLedger.ledger.data!.trialBalance.totals.debit).toBe(money(one.trialBalance.data!.totals.debit + two.trialBalance.data!.totals.debit));
+    expect(withLedger.ledger.data!.journal.entryCount).toBe(one.journal.data!.entryCount + two.journal.data!.entryCount);
+    expect(withLedger.positions.data!.fairValueRoll!.positions).toHaveLength(2);
   });
 
   it('the total accrual is the sum of its holders, and splits by share and by contract', () => {
     const data = tabs.accruals.data!;
     expect(data.byHolder.map((row) => row.sharePct)).toEqual([25, 75]);
-    expect(data.accrued).toBe(money(data.byHolder.reduce((sum, row) => sum + row.accrued, 0)));
-    expect(money(data.byContract.reduce((sum, row) => sum + row.accrued, 0))).toBe(data.accrued);
-    expect(data.receivable).toBe(money(data.byHolder.reduce((sum, row) => sum + row.receivable, 0)));
+    expect(data.receivableRoll.interestAccrued).toBe(money(data.byHolder.reduce((sum, row) => sum + row.accrued, 0)));
+    expect(money(data.byContract.reduce((sum, row) => sum + row.accrued, 0))).toBe(data.receivableRoll.interestAccrued);
+    expect(data.receivableRoll.closing).toBe(money(data.byHolder.reduce((sum, row) => sum + row.receivable, 0)));
+    const roll = data.receivableRoll;
+    expect(money(roll.opening + roll.interestAccrued + roll.pikAccrued - roll.cashReceived - roll.pikCapitalized + roll.other)).toBe(roll.closing);
   });
 
   it('the overview: our share of the global facility, its rolls and activity across holders', () => {
@@ -238,27 +243,27 @@ describe('the facility view', () => {
       },
       eventTypes: [],
     }).overview.data!;
-    expect(rolled.economics).toMatchObject({ par: 2_000_000, unfunded: 500_000, commitment: 2_500_000, globalAmount: 8_000_000, ourSharePct: 25, holders: 2, books: 2 });
-    expect(rolled.contract).toMatchObject({ name: 'Q1 2026', rate: 'TERM_SOFR_3M (4.3%) + 575 bps' });
+    expect(rolled.global).toMatchObject({ par: 2_000_000, unfunded: 500_000, commitment: 2_500_000, globalAmount: 8_000_000, ourSharePct: 25, holders: 2, books: 2 });
+    expect(rolled.contractInForce).toMatchObject({ name: 'Q1 2026', rate: 'TERM_SOFR_3M (4.3%) + 575 bps' });
     expect(rolled.nextRoll).toMatchObject({ date: '2026-05-14', what: 'Q1 2026 ends' });
     expect(rolled.keyActivity[0]).toMatchObject({ date: '2026-02-15', type: 'Contract roll', what: 'Q4 2025 to Q1 2026', globalChange: -2_000_000 });
     expect(rolled.allInRatePct).toBe(12);
     expect(rolled.keyActivity.find((row) => row.type === 'PAYDOWN')).toMatchObject({ date: '2026-02-10', face: 2_000_000, cash: 2_000_000, holders: 1 });
-    expect(rolled.holders.map((row) => row.sharePct)).toEqual([75, 25]);
-    expect(rolled.pnl.total).toBe(money(rolled.holders.reduce((sum, row) => sum + row.pnl, 0)));
+    expect(rolled.holders.map((row) => row.sharePct)).toEqual([25, 75]);
+    expect(rolled.measures.gav).toBe(money(rolled.holders.reduce((sum, row) => sum + row.gav, 0)));
   });
 
   it('assets and liabilities: totals tie to the holders, and open items list unfunded commitments', () => {
-    const data = tabs.balances.data!;
-    expect(data.totals.par).toBe(2_000_000);
-    expect(data.totals.fairValue).toBe(money(data.holders.reduce((sum, holder) => sum + holder.assets.fairValue, 0)));
+    const data = tabs.positions.data!;
+    expect(data.measures.par).toBe(2_000_000);
+    expect(data.measures.fairValue).toBe(money(data.holders.reduce((sum, holder) => sum + holder.assets.fairValue, 0)));
     expect(data.openItems.filter((item) => item.kind === 'Unfunded commitment')).toHaveLength(2);
-    expect(tabs.terms.data!.contracts[0]).toMatchObject({ id: 'C1', CONTRACT_FIXED_RATE: '12' });
+    expect(tabs.accruals.data!.terms.contracts[0]).toMatchObject({ id: 'C1', CONTRACT_FIXED_RATE: '12' });
   });
 
   it('accrual terms leave out a contract a rollback cancelled', () => {
     const cancelled = { id: 'C9', name: 'Rolled back', attributes: { CONTRACT_RATE_TYPE: 'FIXED', CONTRACT_FIXED_RATE: '14', CONTRACT_STATUS: 'CANCELLED' } };
-    const listed = facilityTabs({ ...view, contracts: [...view.contracts, cancelled] }).terms.data!.contracts;
+    const listed = facilityTabs({ ...view, contracts: [...view.contracts, cancelled] }).accruals.data!.terms.contracts;
     expect(listed.map((row) => row.id)).toEqual(['C1']);
   });
 });

@@ -359,6 +359,7 @@ export async function loadAccountingFacility(
     rollforward,
     segments: held.segments,
     split: aalRulesOf(terms.securities.get(input.securityId)),
+    securityTerms: securityTermsOf(terms.securities.get(input.securityId)?.attributes),
     coupons: bondCouponsOf(terms.securities.get(input.securityId), input.to),
     // The policies in force, so the facility's own discount amortization choice can be shown and set.
     policies,
@@ -375,6 +376,12 @@ export async function loadAccountingFacility(
     transactions: holderTransactions(listings, new Set(positionIds)),
     eventTypes: setup.error ? [] : (((setup.data as { setup?: { eventTypes?: Setup['eventTypes'] } } | null)?.setup?.eventTypes) || []),
   };
+}
+
+/** The security's own maturity, currency and payment frequency, as the facility's tabs read them. */
+function securityTermsOf(attributes: Record<string, unknown> | undefined): { maturity: string | null; currency: string | null; frequency: string | null } {
+  const text = (code: string) => { const value = attributes?.[code]; return value == null || String(value).trim() === '' ? null : String(value).trim(); };
+  return { maturity: text('MATURITY_DATE')?.slice(0, 10) || null, currency: text('CURRENCY'), frequency: text('INTEREST_PAYMENT_FREQUENCY')?.toUpperCase() || null };
 }
 
 /** The holders' books' transaction listings added together, kept to the holders' positions; null when none could be read. */
