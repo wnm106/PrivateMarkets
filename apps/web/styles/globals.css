@@ -15192,6 +15192,19 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 }
 .dqs-type-head .dqs-text { flex: 1 1 280px; }
 .dqs-type-head.is-plain { background: var(--bg-alt); border-left-color: var(--ink-4); }
+.dqs-type-why { display: block; margin-top: 4px; color: var(--ink-2); line-height: 1.4; }
+.dqs-type-why-tag { font-weight: 600; color: var(--ink); }
+.dqs-line.is-under-heading { padding-top: 5px; padding-bottom: 5px; }
+.dqs-line.is-under-heading .dqs-why { margin-top: 0; }
+/* Under a heading with nothing of its own to say, a record's choice sits on its row, beside the correction. */
+.dq-fix-row.has-choice { grid-template-columns: 20px minmax(180px, 320px) minmax(0, 1fr) auto; }
+.dq-fix-row.has-choice .dqs-lines { grid-column: auto; }
+.dqs-lines.is-inline .dqs-line { padding: 0; border: 0; background: transparent; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .dq-fix-row.has-choice { grid-template-columns: 20px minmax(0, 1fr); }
+  .dq-fix-row.has-choice .dqs-lines { grid-column: 2; }
+}
+.dqs-type-why-note { color: var(--ink-3); font-size: 12px; }
 .dqs-type-more { padding: 6px 0 0 32px; }
 
 /* Reports (docs/REPORT_BUILDER.md). The page is drawn in the files the server measured it with. */

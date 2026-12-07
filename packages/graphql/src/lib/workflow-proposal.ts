@@ -39,6 +39,12 @@ export interface ProposalItem {
   /** True when the agent wants a person to look closely, or something is missing. */
   needsReview: boolean;
   rationale: string;
+  /**
+   * Why, in a few plain words, worded the same for every change made on the same
+   * grounds ("SOFR-priced line, so USD"). A person approves changes that share a
+   * value and a reason together. The rationale keeps what is particular to the record.
+   */
+  reason?: string;
   evidence: string[];
   missing: MissingField[];
   /** Other changes in the same proposal that must be made first, by id. */
@@ -135,6 +141,7 @@ export function normalizeItems(raw: unknown, existing: ProposalItem[] = []): Pro
       ...(Array.isArray(row.fixes) && row.fixes.length > 0 ? { fixes: [...new Set(row.fixes.map((code) => text(code)).filter(Boolean))] } : {}),
       ...(Array.isArray(row.dependsOn) && row.dependsOn.length > 0 ? { dependsOn: row.dependsOn.map((dep) => text(dep)).filter(Boolean) } : {}),
       rationale: text(row.rationale),
+      ...(text(row.reason) ? { reason: text(row.reason).slice(0, 200) } : {}),
       evidence: (Array.isArray(row.evidence) ? row.evidence : []).map((line) => text(line)).filter(Boolean),
       missing,
       ...(record(row.group).key ? { group: { key: text(record(row.group).key), label: text(record(row.group).label) || text(record(row.group).key), size: Number(record(row.group).size) || 0 } } : {}),

@@ -7625,6 +7625,8 @@ type DqSuggestion {
   needsReview: Boolean!
   summary: String!
   rationale: String
+  """Why, in the reviewer's short words, reused word for word for every change made on the same grounds. Changes with the same value and reason are decided together. Null for runs from before reasons."""
+  reason: String
   evidence: [String!]!
   entityId: ID
   entityName: String
