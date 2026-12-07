@@ -8,6 +8,7 @@
  */
 
 import { addMonths, FREQUENCY_MONTHS, yearFraction, type DayCount, type Frequency } from '../cashflow-engine/dates';
+import { calendarEndOnOrBefore } from '../cashflow-engine/periods';
 import { dayBefore, nextDay } from './days';
 import { cents, money } from './money';
 import type { BalanceKey, MoveColumn, PositionRoll } from './rollforward';
@@ -140,16 +141,22 @@ function latestSegment(view: AccountingFacilityView, holder: Holder | undefined)
     .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0] || null;
 }
 
-/** Payment dates after `after` up to maturity, at the frequency, counted back from maturity. */
+/**
+ * Payment dates after `after` up to maturity, at the frequency. Like the engine (interestPeriods with
+ * calendarEnds), periods end on calendar month ends at the step (quarter ends for quarterly), and the
+ * last one at maturity.
+ */
 function paymentDates(after: string, maturity: string, frequency: Frequency): string[] {
   const months = FREQUENCY_MONTHS[frequency];
   if (!months) return [maturity];
   const out: string[] = [];
+  let date = calendarEndOnOrBefore(after, months);
   for (let step = 0; step < 400; step += 1) {
-    const date = addMonths(maturity, -months * step, null, true);
-    if (date <= after) break;
-    out.unshift(date);
+    date = addMonths(date, months, null, true);
+    if (date >= maturity) break;
+    if (date > after) out.push(date);
   }
+  if (maturity > after) out.push(maturity);
   return out;
 }
 
