@@ -307,7 +307,10 @@ in the stamp: a local setting ends with its transaction anyway, and
 fail on a read replica. A statement trigger on each table the answer reads
 (memberships, roles, permissions, grants, support sessions, attribute
 restrictions and the rest) clears the setting, so a write earlier in the same
-transaction is seen. A call in the same transaction with the same claims
+transaction is seen. The function is STABLE although it writes the setting:
+a VOLATILE function in the read policies stopped Postgres postponing a view's
+per-row columns past `ORDER BY … LIMIT`, and the record list page cost 28
+times as much on hosted until `20261225100000_caller_scope_stable`. A call in the same transaction with the same claims
 reads the setting. A change of claims (`ops.act_as` in a job) or a new
 transaction works it out again. The policies on values, records and links
 read `tenancy.caller_scope()` in place of the six separate functions.

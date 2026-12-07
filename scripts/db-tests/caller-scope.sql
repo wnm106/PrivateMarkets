@@ -196,6 +196,14 @@ BEGIN
         RAISE NOTICE 'ok: %', pg_temp.check_state(format('pass %s, not signed in', v_pass), v_clients);
     END LOOP;
 
+    -- STABLE, not VOLATILE: a volatile function in the read policies stops Postgres
+    -- postponing a view's per-row columns past ORDER BY ... LIMIT, so a list page
+    -- works them out for every record (20261225100000_caller_scope_stable.sql).
+    IF (SELECT provolatile FROM pg_proc WHERE oid = 'tenancy.caller_scope()'::regprocedure) <> 's' THEN
+        RAISE EXCEPTION 'tenancy.caller_scope() must be STABLE, or list pages compute every row before their LIMIT';
+    END IF;
+    RAISE NOTICE 'ok: caller_scope() is STABLE';
+
     -- Kept within the transaction: a second call does not work it out again.
     PERFORM pg_temp.sign_in(v_member);
     PERFORM tenancy.caller_scope();
