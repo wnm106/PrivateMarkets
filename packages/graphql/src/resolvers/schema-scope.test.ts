@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inheritEntityClientId, type EntityClientCaller } from './schema-scope';
+import { inheritEntityClientId, schemaRowWriteRefusal, type EntityClientCaller } from './schema-scope';
 
 const client = 'client-1';
 const other = 'client-2';
@@ -29,5 +29,28 @@ describe('entity client inheritance', () => {
 
   it('refuses to guess when the caller works in more than one client', () => {
     expect(() => inheritEntityClientId(caller({ memberIds: [client, other] }))).toThrow(/Open the client/);
+  });
+});
+
+describe('why a schema write changed nothing', () => {
+  const shared = { name: 'Price', clientId: null };
+
+  it('tells a tenant admin in support mode to leave it before changing a shared field', () => {
+    const message = schemaRowWriteRefusal({ isTenantAdmin: true, impersonatingId: other }, shared, 'Acme');
+    expect(message).toMatch(/Price is a shared field/);
+    expect(message).toMatch(/support mode for Acme/);
+    expect(message).toMatch(/Leave support mode/);
+  });
+
+  it('tells anyone else a shared field is for a tenant admin', () => {
+    expect(schemaRowWriteRefusal({ isTenantAdmin: false, impersonatingId: null }, shared)).toMatch(/Only a tapestr.ai tenant admin/);
+  });
+
+  it('names the owning client of a client field', () => {
+    expect(schemaRowWriteRefusal(null, { name: 'Strategy', clientId: client, clientName: 'Acme' })).toMatch(/belongs to Acme/);
+  });
+
+  it('says so when the field cannot be found', () => {
+    expect(schemaRowWriteRefusal(null, null)).toMatch(/no longer exists/);
   });
 });
