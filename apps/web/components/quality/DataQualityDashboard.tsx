@@ -446,9 +446,12 @@ export function DataQualityDashboard({
   domainCode: fixedDomain,
   entityId,
   active = true,
+  rulesLink = true,
 }: {
   domainCode?: string;
   entityId?: string;
+  /** False on the Data quality page, whose Rules tab replaces the link. */
+  rulesLink?: boolean;
   /** False when the dashboard is mounted on a hidden tab. It still publishes its figures but does not take over the page's focus. */
   active?: boolean;
 } = {}) {
@@ -1061,7 +1064,7 @@ export function DataQualityDashboard({
               </Derived>
             )}
           </button>
-          <Link href="/quality/rules" className="btn">Rules</Link>
+          {rulesLink && <Link href="/quality?tab=rules" className="btn">Rules</Link>}
         </div>
       </div>
 

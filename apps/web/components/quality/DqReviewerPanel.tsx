@@ -435,7 +435,7 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
             )}
             <div className="dqr-quiet">
               How often people approve its fixes, and the kinds of fix it may make on its own, are on its <Link href="/admin/agents">track record</Link>.
-              The rules it checks against, shared and this client&rsquo;s own, are under <Link href="/quality/rules">Rules</Link>.
+              The rules it checks against, shared and this client&rsquo;s own, are under <Link href="/quality?tab=rules">Rules</Link>.
             </div>
           </div>
 

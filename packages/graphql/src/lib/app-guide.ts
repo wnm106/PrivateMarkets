@@ -397,12 +397,12 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'data-quality',
     title: 'Data quality',
     paths: ['/quality'],
-    summary: 'How complete and correct the data is: which rules fail, which values are missing or stale, and what changed.',
+    summary: 'How complete and correct the data is (the Dashboard tab: which rules fail, which values are missing or stale, and what changed), and the rules that check it (the Rules tab).',
     tasks: [
       {
         title: 'Work the exceptions',
         steps: [
-          'Open Exceptions, or choose a rule under Data quality by rule.',
+          'On the Dashboard tab, open Exceptions, or choose a rule under Data quality by rule.',
           'For each failing record, correct the value, or mark it Not an issue with a reason.',
           'A corrected value is saved as an override until the source sends the right one.',
         ],
@@ -436,7 +436,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Ask the reviewer to look at what is failing',
         steps: [
-          'Choose Reviewer at the top of the page, beside Rules. It shows how many reviews are waiting, and opens the reviewer in place of the cards\' results; choose it again, or any card, to go back.',
+          'Choose Reviewer at the top of the Dashboard tab. It shows how many reviews are waiting, and opens the reviewer in place of the cards\' results; choose it again, or any card, to go back.',
           'The first time, choose Set up the reviewer.',
           'Under Review plan, tick the groups it should decide. A group is one rule failing on one type of record, or one required attribute missing on a type; the ones worth most come first and are ticked for you. The line beside Ask the reviewer says how many records that covers and roughly what it costs.',
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
@@ -446,7 +446,14 @@ export const PAGE_GUIDES: PageGuide[] = [
           'After an upgrade, choose Update the reviewer to publish its workflow again from the latest template.',
         ],
       },
-      { title: 'See or change the rules', steps: ['Choose Rules.'] },
+      {
+        title: 'See or change the rules',
+        steps: [
+          'Choose the Rules tab. It lists the shared rules and this client\'s own, with an Owner column, and counts how many are in force.',
+          'Narrow it with the search box and the Type, Severity, Owner and Status lists. Owner can show only Shared, off here, or This client\'s copies whose Shared rule changed.',
+          'Select a rule to open it. Choose + New Rule to add one.',
+        ],
+      },
     ],
     terms: [
       { term: 'Consensus', meaning: 'How much the sources agree about a value. Low consensus means sources disagree.' },
@@ -869,13 +876,13 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'quality-rules',
     title: 'Data quality rules',
-    paths: ['/quality/rules', '/quality/rules/new', '/quality/rules/:ruleCode'],
-    summary: "The checks run on this client's records: the shared rules every client uses, and the client's own.",
+    paths: ['/quality/rules/new', '/quality/rules/:ruleCode'],
+    summary: "One data quality rule: a shared rule every client uses, or the client's own. The list is the Rules tab of Data quality.",
     tasks: [
       {
         title: 'Add a rule for this client',
         steps: [
-          'Choose + New Rule.',
+          'On Data quality, choose the Rules tab, then + New Rule.',
           "Under Who this rule checks, choose This client's records only.",
           "Choose its Domain: any entity type this client has on, a shared one or the client's own. A type that is off for the client is refused; turn it on under Admin > Clients, Users & Roles > Features & Entities first.",
           'Give it a Name and a Code, say when an exception is raised under Conditions, and choose Create rule.',
@@ -885,14 +892,24 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Switch a shared rule off for this client',
         steps: [
           'Open the shared rule.',
-          'Fill in Why it does not suit this client and choose Switch off for this client. Choose Make our own rule to replace it.',
+          'Fill in Why it does not suit this client and choose Switch off for this client. It then checks none of this client\'s records, with nothing in its place.',
           'To undo it, choose Switch it back on for this client.',
+        ],
+      },
+      {
+        title: 'Make our own copy of a shared rule',
+        steps: [
+          'Open the shared rule, fill in Why it does not suit this client and choose Make our own copy.',
+          'The copy opens as this client\'s own rule, with the code ending _OWN and the same conditions. Change it and save. The shared rule is switched off for this client with your reason.',
+          'A client has one copy of each shared rule. The shared rule then names it under This client checks its records with its own copy.',
+          'The copy does not follow later changes to the shared rule. When the shared rule changes, the copy says so, and Owner on the Rules tab shows Shared rule changed since. Open the shared rule to compare.',
         ],
       },
     ],
     terms: [
       { term: 'Shared', meaning: "A rule that checks every client's records. Only a tenant admin changes it." },
       { term: 'Shared, off here', meaning: 'A shared rule this client has switched off for its own records, with a reason.' },
+      { term: 'Copy', meaning: "A client's own rule made from a shared rule with Make our own copy. It replaces the shared rule for this client and does not follow its later changes." },
     ],
     related: ['data-quality'],
   },

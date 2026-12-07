@@ -1,108 +1,111 @@
 'use client';
 
 import type { ICellRendererParams } from 'ag-grid-community';
-import { useEffect, useMemo, useState } from 'react';
-import { usePublishViewContext } from '@/lib/view-context';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import { usePublishTab, usePublishViewContext } from '@/lib/view-context';
 import { DQ_RULES_QUERY, graphqlQuery } from '@/lib/graphql';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { Derived, type Derivation } from '@/components/detail/DerivedValue';
+import {
+  dqRuleCounts,
+  dqRulesTab,
+  filterDqRules,
+  inForce,
+  NO_DQ_RULE_FILTERS,
+  ownerLabel,
+  type DqRuleFilters,
+  type DqRuleRow,
+} from '@/lib/dq-rules-tab';
 
-interface DQRule {
-  id: string;
-  ruleCode: string;
-  ruleName: string;
-  domainCode: string | null;
-  attributeCode: string | null;
-  ruleType: string;
-  severity: string;
-  ruleExpression: string;
-  ruleDescription: string | null;
-  isActive: boolean;
-  updatedAt: string;
-  scope: 'SHARED' | 'CLIENT';
-  offForClient: boolean;
-  offReason: string | null;
-  canChange: boolean;
-}
+type DQRule = DqRuleRow;
 
 const RULE_TYPES = ['COMPLETENESS', 'VALIDITY', 'CONSISTENCY', 'TIMELINESS', 'UNIQUENESS'];
 const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 
+/** How a count of rules is worked out: the rules it counts. */
+export function countHow(title: string, formula: string, rules: readonly DQRule[]): () => Derivation {
+  return () => ({
+    title,
+    value: rules.length.toLocaleString(),
+    formula,
+    rows: rules.slice(0, 40).map((rule) => ({ label: rule.ruleName, sub: rule.ruleCode, value: ownerLabel(rule) })),
+    more: Math.max(0, rules.length - 40),
+  });
+}
+
 /**
  * The data quality rules in force for the caller's client: shared rules (checking every client's
- * records; tenant admins change them) and the client's own. Used at /admin/dq-rules and /quality/rules.
+ * records; tenant admins change them) and the client's own. The Rules tab of the Data quality page
+ * (embedded, published as its `dq-rules` tab) and the list at /admin/dq-rules.
  */
-export function DqRulesList({ basePath }: { basePath: string }) {
+export function DqRulesList({ basePath, embedded = false, rules: given, error: givenError }: {
+  basePath: string;
+  /** On the Data quality page: a tab, without its own page header. */
+  embedded?: boolean;
+  /** Rules the page already loaded (null while loading). Left out, the list loads them itself. */
+  rules?: DQRule[] | null;
+  error?: string | null;
+}) {
   const router = useRouter();
-  const [filterType, setFilterType] = useState('all');
-  const [filterSeverity, setFilterSeverity] = useState('all');
-  const [filterEnabled, setFilterEnabled] = useState('all');
-  const [search, setSearch] = useState('');
-  const [rules, setRules] = useState<DQRule[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await graphqlQuery<{ dqRules: DQRule[] }, {}>(DQ_RULES_QUERY, {}, 'network-only');
-      if (result.error) setError(result.error.message);
-      setRules(result.data?.dqRules || []);
-    } catch (err: any) {
-      setError(err.message || 'Could not load data quality rules.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [filters, setFilters] = useState<DqRuleFilters>(NO_DQ_RULE_FILTERS);
+  const [loaded, setRules] = useState<DQRule[] | null>(null);
+  const [loadError, setError] = useState<string | null>(null);
+  const ownLoad = given === undefined;
+  const rules = ownLoad ? loaded : given;
+  const error = ownLoad ? loadError : givenError ?? null;
+  const loading = rules === null;
 
   useEffect(() => {
-    load();
-  }, []);
+    if (!ownLoad) return undefined;
+    let cancelled = false;
+    graphqlQuery<{ dqRules: DQRule[] }, {}>(DQ_RULES_QUERY, {}, 'network-only')
+      .then((result) => {
+        if (cancelled) return;
+        if (result.error) setError(result.error.message);
+        setRules(result.data?.dqRules || []);
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setError(err.message || 'Could not load data quality rules.');
+        setRules([]);
+      });
+    return () => { cancelled = true; };
+  }, [ownLoad]);
 
-  const filteredRules = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return rules.filter((rule) => {
-      if (filterType !== 'all' && rule.ruleType !== filterType) return false;
-      if (filterSeverity !== 'all' && rule.severity !== filterSeverity) return false;
-      if (filterEnabled === 'enabled' && !rule.isActive) return false;
-      if (filterEnabled === 'disabled' && rule.isActive) return false;
-      if (!query) return true;
-      return [rule.ruleCode, rule.ruleName, rule.ruleDescription, rule.domainCode, rule.attributeCode, rule.ruleExpression]
-        .some((value) => String(value || '').toLowerCase().includes(query));
-    });
-  }, [rules, filterType, filterSeverity, filterEnabled, search]);
+  const all = useMemo(() => rules ?? [], [rules]);
+  const filteredRules = useMemo(() => filterDqRules(all, filters), [all, filters]);
+  const counts = useMemo(() => dqRuleCounts(all), [all]);
+  const setFilter = (key: keyof DqRuleFilters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
 
-  usePublishViewContext(useMemo(() => ({
+  // On the Data quality page the list is a tab, published with the page's other tabs.
+  usePublishTab('dq-rules', embedded ? dqRulesTab(rules, filters) : null);
+  usePublishViewContext(useMemo(() => (embedded ? null : {
     activity: 'viewing' as const,
     kind: 'dq-rules',
     label: 'Data quality rules',
     summary: `${filteredRules.length} rules shown`,
-    snapshot: {
-      filters: { type: filterType, severity: filterSeverity, enabled: filterEnabled, search },
-      rules: filteredRules.slice(0, 40).map((rule) => ({
-        ruleCode: rule.ruleCode,
-        ruleName: rule.ruleName,
-        domainCode: rule.domainCode,
-        attributeCode: rule.attributeCode,
-        ruleType: rule.ruleType,
-        severity: rule.severity,
-        isActive: rule.isActive,
-        owner: rule.scope === 'CLIENT' ? 'this client' : rule.offForClient ? 'shared, switched off for this client' : 'shared',
-      })),
-    },
-  }), [filteredRules, filterType, filterSeverity, filterEnabled, search]));
+    snapshot: dqRulesTab(rules, filters).data || {},
+  }), [embedded, filteredRules.length, rules, filters]));
 
   const openRule = (rule: DQRule) => router.push(`${basePath}/${encodeURIComponent(rule.ruleCode)}`);
 
-  const activeCount = rules.filter((rule) => rule.isActive).length;
   const columns = useMemo<ColDef<DQRule>[]>(() => [
-    { field: 'ruleCode', headerName: 'Code', minWidth: 180, flex: 1, cellClass: 'mono' },
+    {
+      field: 'ruleCode',
+      headerName: 'Code',
+      minWidth: 170,
+      flex: 1,
+      cellClass: 'mono',
+      wrapText: true,
+      autoHeight: true,
+      cellRenderer: (params: ICellRendererParams<DQRule>) => <Code value={String(params.value || '')} />,
+    },
     {
       colId: 'rule',
       headerName: 'Rule',
-      minWidth: 260,
+      minWidth: 240,
       flex: 1.6,
       autoHeight: true,
       wrapText: true,
@@ -121,13 +124,13 @@ export function DqRulesList({ basePath }: { basePath: string }) {
     {
       field: 'ruleType',
       headerName: 'Type',
-      minWidth: 140,
+      minWidth: 136,
       cellRenderer: (params: ICellRendererParams<DQRule>) => params.value ? <span style={typeChip(String(params.value))}>{params.value}</span> : null,
     },
     {
       colId: 'applies',
       headerName: 'Applies to',
-      minWidth: 180,
+      minWidth: 160,
       flex: 1,
       autoHeight: true,
       wrapText: true,
@@ -138,7 +141,7 @@ export function DqRulesList({ basePath }: { basePath: string }) {
         return (
           <div>
             <div>{rule.domainCode || 'All domains'}</div>
-            <div className="mono" style={{ fontSize: 12, color: 'var(--ink-3)' }}>{rule.attributeCode || 'Any attribute'}</div>
+            <div className="mono" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{rule.attributeCode ? <Code value={rule.attributeCode} /> : 'Any attribute'}</div>
           </div>
         );
       },
@@ -146,7 +149,7 @@ export function DqRulesList({ basePath }: { basePath: string }) {
     {
       field: 'severity',
       headerName: 'Severity',
-      minWidth: 130,
+      minWidth: 112,
       cellRenderer: (params: ICellRendererParams<DQRule>) => params.value ? (
         <span>
           <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: severityColor(String(params.value)), marginRight: 6 }} />
@@ -157,18 +160,28 @@ export function DqRulesList({ basePath }: { basePath: string }) {
     {
       colId: 'owner',
       headerName: 'Owner',
-      minWidth: 170,
+      minWidth: 180,
+      flex: 1,
       autoHeight: true,
       wrapText: true,
-      valueGetter: (params) => params.data ? (params.data.scope === 'CLIENT' ? 'This client' : params.data.offForClient ? 'Shared, off here' : 'Shared') : '',
+      valueGetter: (params) => params.data ? ownerLabel(params.data) : '',
       cellRenderer: (params: ICellRendererParams<DQRule>) => {
         const rule = params.data;
         if (!rule) return null;
-        if (rule.scope === 'CLIENT') return <span style={ownChip}>This client</span>;
+        if (rule.scope === 'CLIENT') {
+          return (
+            <div>
+              <span style={ownChip}>This client</span>
+              {rule.forkedFromCode && <div style={noteText}>Copy of <span className="mono">{rule.forkedFromCode}</span></div>}
+              {rule.sharedChangedSinceFork && <div style={{ ...noteText, color: 'var(--amber)', fontWeight: 600 }}>Shared rule changed since</div>}
+            </div>
+          );
+        }
         return (
           <div>
             <span style={rule.offForClient ? inactiveChip : sharedChip}>{rule.offForClient ? 'Shared, off here' : 'Shared'}</span>
-            {rule.offForClient && rule.offReason && <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, marginTop: 2 }}>{rule.offReason}</div>}
+            {rule.ownCopyCode && <div style={noteText}>Our copy: <span className="mono">{rule.ownCopyCode}</span></div>}
+            {rule.offForClient && rule.offReason && <div style={noteText}>{rule.offReason}</div>}
           </div>
         );
       },
@@ -176,7 +189,7 @@ export function DqRulesList({ basePath }: { basePath: string }) {
     {
       colId: 'status',
       headerName: 'Status',
-      minWidth: 120,
+      minWidth: 104,
       valueGetter: (params) => params.data ? (params.data.isActive ? 'Active' : 'Inactive') : '',
       cellRenderer: (params: ICellRendererParams<DQRule>) => {
         if (!params.value) return null;
@@ -185,6 +198,89 @@ export function DqRulesList({ basePath }: { basePath: string }) {
       },
     },
   ], []);
+
+  const summary = loading ? 'Loading…' : (
+    <>
+      <Derived name="Rules" how={countHow('Rules', 'Every rule listed for this client: the shared rules and the client\u2019s own, for the entity types it has on.', counts.total)}>{counts.total.length}</Derived> rules ·{' '}
+      <Derived name="In force" how={countHow('In force', 'Active rules that check this client\u2019s records: its own active rules, and active shared rules it has not switched off.', counts.inForce)}>{counts.inForce.length}</Derived> in force ·{' '}
+      <Derived name="This client's own" how={countHow('This client\u2019s own', 'Rules this client owns, its copies of shared rules included.', counts.own)}>{counts.own.length}</Derived> this client&rsquo;s own ·{' '}
+      <Derived name="Shared, off here" how={countHow('Shared, off here', 'Shared rules this client has switched off for its own records, with a reason.', counts.offHere)}>{counts.offHere.length}</Derived> shared switched off here
+      {counts.changedSinceCopy.length > 0 && (
+        <> · <Derived name="Shared rule changed" how={countHow('Shared rule changed', 'This client\u2019s copies whose shared rule has been changed since the copy was made. A copy does not follow the shared rule.', counts.changedSinceCopy)}>{counts.changedSinceCopy.length}</Derived> {counts.changedSinceCopy.length === 1 ? 'copy' : 'copies'} behind its shared rule</>
+      )}
+    </>
+  );
+  const about = 'Shared rules check every client\u2019s records and only a tenant admin changes them. Open a shared rule to switch it off for this client or make your own copy.';
+  const newButton = <button className="btn btn-primary" onClick={() => router.push(`${basePath}/new`)}>+ New Rule</button>;
+
+  const body = (
+    <>
+      {error && <div className="dq-empty" style={{ marginBottom: 16 }}>{error}</div>}
+
+      <div className="filter-bar">
+        <div className="filter-label">Filter</div>
+        <input
+          className="text-input"
+          value={filters.search}
+          onChange={(event) => setFilter('search', event.target.value)}
+          placeholder="Search code, name, or expression"
+          style={{ minWidth: 220 }}
+        />
+        <select className="select" style={selectStyle} value={filters.type} onChange={(event) => setFilter('type', event.target.value)} aria-label="Type">
+          <option value="all">All Types</option>
+          {RULE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+        </select>
+        <select className="select" style={selectStyle} value={filters.severity} onChange={(event) => setFilter('severity', event.target.value)} aria-label="Severity">
+          <option value="all">All Severities</option>
+          {SEVERITIES.map((severity) => <option key={severity} value={severity}>{severity}</option>)}
+        </select>
+        <select className="select" style={selectStyle} value={filters.owner} onChange={(event) => setFilter('owner', event.target.value)} aria-label="Owner">
+          <option value="all">All Owners</option>
+          <option value="own">This client</option>
+          <option value="shared">Shared</option>
+          <option value="off">Shared, off here</option>
+          <option value="changed">Shared rule changed</option>
+        </select>
+        <select className="select" style={selectStyle} value={filters.status} onChange={(event) => setFilter('status', event.target.value)} aria-label="Status">
+          <option value="all">All Status</option>
+          <option value="enabled">Active</option>
+          <option value="disabled">Inactive</option>
+        </select>
+        <div className="filter-count">
+          Showing <Derived name="Rules shown" how={countHow('Rules shown', 'The rules that pass the filters above.', filteredRules)}><strong>{filteredRules.length}</strong></Derived> of {all.length}
+        </div>
+      </div>
+
+      <div className={embedded ? 'dq-rules-grid' : 'data-table'}>
+        <AppGrid
+          rows={filteredRules}
+          columns={columns}
+          getRowId={(rule) => rule.id}
+          autoHeight={false}
+          height="100%"
+          loading={loading}
+          emptyMessage="No data quality rules match this selection."
+          onRowClicked={openRule}
+          getRowClass={(params) => (params.data && !inForce(params.data) ? 'is-inactive' : '')}
+        />
+      </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section className="da-sec">
+        <div className="da-sechead">
+          <div>
+            <h2>Rules</h2>
+            <p>{about} Select a rule to open it.</p>
+          </div>
+          <div className="page-actions">{newButton}</div>
+        </div>
+        {body}
+      </section>
+    );
+  }
 
   return (
     <div className="view-fade">
@@ -199,65 +295,30 @@ export function DqRulesList({ basePath }: { basePath: string }) {
       <div className="page-header">
         <div>
           <div className="page-title">Data Quality Rules</div>
-          <div className="page-meta">
-            {loading
-              ? 'Loading...'
-              : `${rules.length} rules · ${activeCount} active · ${rules.filter((rule) => rule.scope === 'CLIENT').length} this client's own. Shared rules check every client's records and only a tenant admin changes them; a client can switch one off for itself and keep its own version.`}
-          </div>
+          <div className="page-meta">{summary}. {about}</div>
         </div>
-        <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => router.push(`${basePath}/new`)}>+ New Rule</button>
-        </div>
+        <div className="page-actions">{newButton}</div>
       </div>
-
-      {error && (
-        <div className="dq-empty" style={{ marginBottom: 16 }}>{error}</div>
-      )}
-
-      <div className="filter-bar">
-        <div className="filter-label">Filter</div>
-        <input
-          className="text-input"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search code, name, or expression"
-          style={{ minWidth: 220 }}
-        />
-        <select className="select" style={{ padding: '5px 30px 5px 11px', fontSize: '12px' }} value={filterType} onChange={(event) => setFilterType(event.target.value)}>
-          <option value="all">All Types</option>
-          {RULE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-        </select>
-        <select className="select" style={{ padding: '5px 30px 5px 11px', fontSize: '12px' }} value={filterSeverity} onChange={(event) => setFilterSeverity(event.target.value)}>
-          <option value="all">All Severities</option>
-          {SEVERITIES.map((severity) => <option key={severity} value={severity}>{severity}</option>)}
-        </select>
-        <select className="select" style={{ padding: '5px 30px 5px 11px', fontSize: '12px' }} value={filterEnabled} onChange={(event) => setFilterEnabled(event.target.value)}>
-          <option value="all">All Status</option>
-          <option value="enabled">Active</option>
-          <option value="disabled">Inactive</option>
-        </select>
-        <div className="filter-count">
-          Showing <strong>{filteredRules.length}</strong> of {rules.length}
-        </div>
-      </div>
-
-      <div className="data-table">
-        <AppGrid
-          rows={filteredRules}
-          columns={columns}
-          getRowId={(rule) => rule.id}
-          autoHeight={false}
-          height="100%"
-          loading={loading}
-          emptyMessage="No data quality rules match this selection."
-          onRowClicked={openRule}
-          getRowClass={(params) => (params.data && !params.data.isActive ? 'is-inactive' : '')}
-        />
-      </div>
-
+      {body}
     </div>
   );
 }
+
+/** A code that wraps at its underscores, not mid-word. */
+function Code({ value }: { value: string }) {
+  const parts = value.split('_');
+  return (
+    <span style={{ lineHeight: 1.4, display: 'inline-block' }}>
+      {parts.map((part, index) => (
+        <span key={index}>{part}{index < parts.length - 1 ? <>_<wbr /></> : null}</span>
+      ))}
+    </span>
+  );
+}
+
+const selectStyle: React.CSSProperties = { padding: '5px 30px 5px 11px', fontSize: '12px' };
+
+const noteText: React.CSSProperties = { fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, marginTop: 2 };
 
 const activeChip: React.CSSProperties = {
   fontSize: 12,

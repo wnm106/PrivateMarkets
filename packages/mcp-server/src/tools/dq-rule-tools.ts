@@ -43,13 +43,15 @@ function mapRule(row: Row) {
     scope: row.client_id ? 'CLIENT' : 'SHARED',
     switchedOffForClient: row.off_for_client === true,
     canChange: row.can_change === true,
+    ...(row.own_copy_code ? { ownCopy: row.own_copy_code } : {}),
+    ...(row.forked_from_code ? { copiedFrom: row.forked_from_code, sharedRuleChangedSinceCopy: row.shared_changed_since_fork === true } : {}),
   };
 }
 
 const listDQRules: ToolDefinition = {
   name: 'list_dq_rules',
   description:
-    'The data quality rules in force for the caller\'s client, so a new one does not duplicate them. domainCode limits it to one entity type from list_domain_types. Each rule has its code, name, type, severity, the expression that marks a failing record, whether it is active, its scope (SHARED: checks every client\'s records and only a tenant admin changes it; CLIENT: this client\'s own), whether this client switched a shared rule off (switchedOffForClient), and whether the caller may change it.',
+    'The data quality rules in force for the caller\'s client, so a new one does not duplicate them. domainCode limits it to one entity type from list_domain_types. Each rule has its code, name, type, severity, the expression that marks a failing record, whether it is active, its scope (SHARED: checks every client\'s records and only a tenant admin changes it; CLIENT: this client\'s own), whether this client switched a shared rule off (switchedOffForClient), and whether the caller may change it. A shared rule the client has copied names its copy (ownCopy); a client\'s copy names the shared rule it came from (copiedFrom) and whether that rule has changed since (sharedRuleChangedSinceCopy), which the copy does not follow.',
   category: 'dq',
   inputSchema: {
     type: 'object',
@@ -365,6 +367,32 @@ const setDQRuleForClient: ToolDefinition = {
   },
 };
 
+const forkDQRule: ToolDefinition = {
+  name: 'fork_dq_rule',
+  description:
+    'Make the caller\'s client\'s own copy of a shared data quality rule, in one step: the copy gets the code <CODE>_OWN (a number is added if taken), the same expression, type, severity and entity type, and the shared rule is switched off for this client with the reason. Other clients are not affected. Then change the copy with save_dq_rule. Use it when a shared rule nearly suits this client but needs a different tolerance; to drop a shared rule without a replacement use set_dq_rule_for_client. A client has at most one copy of each shared rule. Needs dq.manage.',
+  category: 'dq-admin',
+  effect: 'write',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      ruleCode: { type: 'string', description: 'Code of the shared rule to copy' },
+      reason: { type: 'string', description: 'Why the shared rule does not suit this client, shown beside it' },
+    },
+    required: ['ruleCode', 'reason'],
+  },
+  execute: async (args, supabase) => {
+    const code = String(args.ruleCode || '').trim().toUpperCase();
+    const { data, error } = await supabase.rpc('dq_rules_for_client', { p_domain_code: null, p_client_id: null });
+    if (error) throw error;
+    const found = ((data as Row[] | null) || []).find((row) => String(row.rule_code).toUpperCase() === code && !row.client_id);
+    if (!found) throw new Error(`There is no shared rule ${code}.`);
+    const result = await supabase.rpc('dq_rule_fork', { p_rule_id: found.id, p_reason: args.reason || null, p_client_id: null });
+    if (result.error) throw result.error;
+    return { rule: mapRule(result.data as Row) };
+  },
+};
+
 export function registerDQRuleTools(registry: ToolRegistry): void {
   registry.registerTool(listDQRules);
   registry.registerTool(profileAttributeTool);
@@ -372,4 +400,5 @@ export function registerDQRuleTools(registry: ToolRegistry): void {
   registry.registerTool(createDQRule);
   registry.registerTool(saveDQRule);
   registry.registerTool(setDQRuleForClient);
+  registry.registerTool(forkDQRule);
 }

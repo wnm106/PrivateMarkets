@@ -261,6 +261,14 @@ export const dataQualityResolvers = {
       return { rule: mapDQRuleRow(data, (data as any)?.attribute_code || null), errors: [] };
     },
 
+    forkDQRule: async (_: any, args: { ruleId: string; reason: string; clientId?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('dq_rule_fork', {
+        p_rule_id: args.ruleId, p_reason: args.reason || null, p_client_id: args.clientId || null,
+      });
+      if (error) return { rule: null, errors: [{ field: '', message: error.message, code: error.code === '42501' ? 'FORBIDDEN' : 'SAVE_FAILED' }] };
+      return { rule: mapDQRuleRow(data, (data as any)?.attribute_code || null), errors: [] };
+    },
+
     recordDQDisposition: async (_: any, args: { input: any }, context: Context) => {
       const { input } = args;
       const status = String(input.status || '');
@@ -447,6 +455,12 @@ function mapDQRuleRow(row: any, attributeCode: string | null = null): any {
     canChange: row.can_change === true,
     canSwitch: row.can_switch === true,
     offReason: row.off_reason || null,
+    canFork: row.can_fork === true,
+    ownCopyCode: row.own_copy_code || null,
+    forkedFromCode: row.forked_from_code || null,
+    forkedFromName: row.forked_from_name || null,
+    forkedAt: row.forked_at || null,
+    sharedChangedSinceFork: row.shared_changed_since_fork === true,
   };
 }
 

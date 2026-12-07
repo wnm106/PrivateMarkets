@@ -2040,6 +2040,12 @@ export const DQ_RULES_QUERY = `
       canChange
       canSwitch
       offReason
+      canFork
+      ownCopyCode
+      forkedFromCode
+      forkedFromName
+      forkedAt
+      sharedChangedSinceFork
     }
   }
 `;
@@ -2050,6 +2056,15 @@ export const SET_DQ_RULE_FOR_CLIENT_MUTATION = `
   mutation SetDQRuleForClient($ruleId: ID!, $active: Boolean!, $reason: String) {
     setDQRuleForClient(ruleId: $ruleId, active: $active, reason: $reason) {
       rule { id ruleCode offForClient offReason canSwitch }
+      errors { field message code }
+    }
+  }
+`;
+
+export const FORK_DQ_RULE_MUTATION = `
+  mutation ForkDQRule($ruleId: ID!, $reason: String!) {
+    forkDQRule(ruleId: $ruleId, reason: $reason) {
+      rule { id ruleCode ruleName }
       errors { field message code }
     }
   }

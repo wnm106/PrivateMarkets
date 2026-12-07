@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { usePublishViewContext } from '@/lib/view-context';
 import { useSurfaceNav } from '@/lib/surface-nav';
@@ -8,6 +9,7 @@ import {
   CREATE_DQ_RULE_MUTATION,
   DQ_RULES_QUERY,
   DQ_RULE_WRITE_ACCESS_QUERY,
+  FORK_DQ_RULE_MUTATION,
   SET_DQ_RULE_FOR_CLIENT_MUTATION,
   UPDATE_DQ_RULE_MUTATION,
   graphqlMutation,
@@ -31,6 +33,11 @@ interface DQRule {
   offReason: string | null;
   canChange: boolean;
   canSwitch: boolean;
+  canFork: boolean;
+  ownCopyCode: string | null;
+  forkedFromCode: string | null;
+  forkedFromName: string | null;
+  sharedChangedSinceFork: boolean;
 }
 
 interface WriteAccess {
@@ -46,7 +53,9 @@ type Payload = { rule: DQRule | null; errors: Array<{ message: string }> };
  * off for the caller's client by someone with dq.manage there.
  */
 export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { ruleCode?: string; basePath?: string }) {
-  const LIST_HREF = basePath;
+  // The client-facing list is the Rules tab of the Data quality page; the admin list is its own page.
+  const LIST_HREF = basePath.startsWith('/admin') ? basePath : '/quality?tab=rules';
+  const ruleHref = (code: string) => `${basePath}/${encodeURIComponent(code)}`;
   const router = useRouter();
   const creating = !ruleCode;
   const [rule, setRule] = useState<DQRule | null>(null);
@@ -88,6 +97,25 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
     setSwitchReason('');
   };
 
+  // Make our own copy: the client's rule <CODE>_OWN, with the shared rule switched off here.
+  const forkForClient = async () => {
+    if (!rule) return;
+    setSwitching(true);
+    setError(null);
+    const result = await graphqlMutation<{ forkDQRule: { rule: { ruleCode: string } | null; errors: Array<{ message: string }> } }, any>(
+      FORK_DQ_RULE_MUTATION,
+      { ruleId: rule.id, reason: switchReason.trim() },
+    );
+    setSwitching(false);
+    const payload = result.data?.forkDQRule;
+    const message = result.error?.message || payload?.errors?.[0]?.message;
+    if (message || !payload?.rule) {
+      setError(message || 'The copy was not made.');
+      return;
+    }
+    router.push(ruleHref(payload.rule.ruleCode));
+  };
+
   useEffect(() => {
     if (!ruleCode) return;
     let cancelled = false;
@@ -112,7 +140,7 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
   useSurfaceNav([
     { label: 'Home', href: '/' },
     ...(basePath.startsWith('/admin') ? [{ label: 'Admin' }] : [{ label: 'Data Quality', href: '/quality' }]),
-    { label: 'DQ Rules', href: LIST_HREF },
+    { label: basePath.startsWith('/admin') ? 'DQ Rules' : 'Rules', href: LIST_HREF },
     { label: creating ? 'New rule' : rule?.ruleName || ruleCode || 'Rule' },
   ]);
 
@@ -201,14 +229,32 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
           </dl>
           <p className="dqx-note">
             {rule.scope === 'SHARED'
-              ? 'This rule checks every client\u2019s records, so only a tenant admin changes it. If it does not suit this client, switch it off for this client and make your own version.'
+              ? 'This rule checks every client\u2019s records, so only a tenant admin changes it. If it does not suit this client, make your own copy, or switch it off for this client.'
               : 'You need permission to manage data quality in this client to change this rule.'}
           </p>
+          {rule.ownCopyCode && (
+            <p className="dqx-note">
+              This client checks its records with its own copy, <Link href={ruleHref(rule.ownCopyCode)} className="mono">{rule.ownCopyCode}</Link>.
+            </p>
+          )}
           {rule.scope === 'SHARED' && rule.canSwitch && (
             rule.offForClient ? (
               <div className="dqx-switch">
                 <div>Switched off for this client{rule.offReason ? `: ${rule.offReason}` : ''}.</div>
-                <button type="button" className="btn" disabled={switching} onClick={() => void switchForClient(true)}>Switch it back on for this client</button>
+                <div className="dqx-actions">
+                  <button type="button" className="btn" disabled={switching} onClick={() => void switchForClient(true)}>Switch it back on for this client</button>
+                </div>
+                {rule.canFork && (
+                  <form className="dqx-switch" onSubmit={(event) => { event.preventDefault(); void forkForClient(); }}>
+                    <label className="dqx-field">
+                      <span>Why it does not suit this client</span>
+                      <input className="text-input" value={switchReason} onChange={(event) => setSwitchReason(event.target.value)} />
+                    </label>
+                    <div className="dqx-actions">
+                      <button type="submit" className="btn btn-primary" disabled={switching || !switchReason.trim()}>Make our own copy</button>
+                    </div>
+                  </form>
+                )}
               </div>
             ) : (
               <form className="dqx-switch" onSubmit={(event) => { event.preventDefault(); void switchForClient(false); }}>
@@ -217,9 +263,12 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
                   <input className="text-input" value={switchReason} onChange={(event) => setSwitchReason(event.target.value)} />
                 </label>
                 <div className="dqx-actions">
+                  {rule.canFork && (
+                    <button type="button" className="btn btn-primary" disabled={switching || !switchReason.trim()} onClick={() => void forkForClient()}>Make our own copy</button>
+                  )}
                   <button type="submit" className="btn" disabled={switching || !switchReason.trim()}>Switch off for this client</button>
-                  <button type="button" className="btn" onClick={() => router.push(`${LIST_HREF}/new`)}>Make our own rule</button>
                 </div>
+                <p className="dqx-note">Make our own copy saves this rule as this client&rsquo;s own, ready to change, and switches the shared one off here. Switch off drops it with no replacement.</p>
               </form>
             )
           )}
@@ -278,6 +327,14 @@ export function DqRuleEditorPage({ ruleCode, basePath = '/admin/dq-rules' }: { r
                 ? 'Saved, then opened for review.'
                 : <><span className="mono">{rule!.ruleCode}</span> · {rule!.ruleType} · {rule!.scope === 'SHARED' ? 'Shared by every client' : 'This client'} · {rule!.isActive ? 'Active' : 'Inactive'}</>}
             </div>
+            {rule?.forkedFromCode && (
+              <div className={rule.sharedChangedSinceFork ? 'dqx-note dqx-warn' : 'page-meta'}>
+                Copied from the shared rule <Link href={ruleHref(rule.forkedFromCode)} className="mono">{rule.forkedFromCode}</Link>
+                {rule.sharedChangedSinceFork
+                  ? '. The shared rule has changed since this copy was made, and this copy does not follow it. Open the shared rule to compare.'
+                  : '. This copy does not follow later changes to it.'}
+              </div>
+            )}
           </div>
         )}
       />

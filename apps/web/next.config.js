@@ -24,6 +24,8 @@ const nextConfig = {
       { source: '/admin/compliance/:path*', destination: '/compliance/:path*', permanent: true },
       // Views, population filters and scope filters are built in one place, Tools, Views.
       { source: '/admin/filters', destination: '/views?kind=filters', permanent: true },
+      // Data quality rules are the Rules tab of the Data quality page, as Compliance's are.
+      { source: '/quality/rules', destination: '/quality?tab=rules', permanent: false },
       // Fund reconciliation is a surface (surfaces/fund-rec): it reads the client's NAV schema.
       { source: '/fund-rec', destination: '/s/fund-rec', permanent: true },
       { source: '/fund-rec/:fundId', destination: '/s/fund-rec?fund=:fundId', permanent: true },

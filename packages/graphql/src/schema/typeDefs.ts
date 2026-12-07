@@ -484,6 +484,18 @@ type DQRule {
   canSwitch: Boolean!
   """Why the client switched this shared rule off."""
   offReason: String
+  """Whether the caller may make their client's own copy of this shared rule (forkDQRule)."""
+  canFork: Boolean!
+  """For a shared rule: the code of the client's own copy of it, if it has one."""
+  ownCopyCode: String
+  """For a client's copy: the code of the shared rule it was copied from."""
+  forkedFromCode: String
+  """For a client's copy: the name of the shared rule it was copied from."""
+  forkedFromName: String
+  """For a client's copy: when it was copied."""
+  forkedAt: DateTime
+  """For a client's copy: the shared rule has been changed since the copy was made. The copy does not follow it."""
+  sharedChangedSinceFork: Boolean!
 }
 
 """What rules the caller may create."""
@@ -5041,6 +5053,8 @@ type Mutation {
   # DQ mutations
   """Switches a shared data quality rule off (or back on) for the caller's client. Switching it off needs a reason."""
   setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!
+  """Makes the caller's client's own copy of a shared data quality rule (code <CODE>_OWN) and switches the shared rule off for that client, with the reason. Needs dq.manage."""
+  forkDQRule(ruleId: ID!, reason: String!, clientId: ID): CreateDQRuleResult!
   createDQRule(input: CreateDQRuleInput!): CreateDQRuleResult!
   updateDQRule(input: UpdateDQRuleInput!): UpdateDQRuleResult!
   resolveDQException(input: ResolveDQExceptionInput!): ResolveDQExceptionResult!
