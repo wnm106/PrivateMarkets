@@ -94,8 +94,8 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase) => readAccountingSetupTabs(supabase) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
-  // The same page with the Workflows branch: global paydown, contract roll, cross transfer, restructuring and the
-  // bookings, each item's tabs from its one builder. Read with a book's id; the choices are the client's.
+  // The same page with Workflows chosen: Inbox, Global paydown, Contract roll, Cross transfer, Restructuring and
+  // History, every tab from its one builder. Read with a book's id; the choices are the client's.
   ACCOUNTING_WORKFLOWS: {
     name: 'Accounting: workflows',
     tabs: ALL_WORKFLOW_TAB_INFO,
