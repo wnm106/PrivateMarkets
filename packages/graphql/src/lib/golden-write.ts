@@ -162,7 +162,7 @@ export async function writeGoldenValues(supabase: SupabaseClient, items: GoldenL
     })),
   });
   if (error) throw new Error(message(error, 'The values could not be saved.'));
-  // Before 20261215110000, write_values answered SQL null for a call with an end in it (appending a null id
+  // Before 20261228100000, write_values answered SQL null for a call with an end in it (appending a null id
   // nulled the array). The call is one transaction and raised nothing, so every item was applied.
   if (data == null && items.some((item) => !item.value)) return items.map(() => null);
   if (!Array.isArray(data) || data.length !== items.length) throw new Error('The values were not saved.');

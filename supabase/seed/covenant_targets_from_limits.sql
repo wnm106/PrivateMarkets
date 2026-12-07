@@ -1,6 +1,6 @@
 -- The covenant rules write each statement period's target from its limit.
 --
--- Run after 20261218110000_covenant_targets_from_limits. Each covenant rule's
+-- Run after 20261228120000_covenant_targets_from_limits. Each covenant rule's
 -- version metadata gets target_from: the statement's covenant limit attribute
 -- (the version's hard_limit_attribute_code) and the warning share (its
 -- soft_limit_factor; blank for the minimums, which have no warning level).

@@ -2,7 +2,7 @@
  * Database test for covenant targets written at load: storing a statement's covenant limits writes
  * its compliance.rule_thresholds rows from the rule's target_from metadata, so the quarter is scored.
  * A restated limit updates the row, a blank limit writes none, and a queued calculation writes too.
- * See supabase/migrations/20261218110000_covenant_targets_from_limits.sql.
+ * See supabase/migrations/20261228120000_covenant_targets_from_limits.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/covenant-targets.ts
  *
