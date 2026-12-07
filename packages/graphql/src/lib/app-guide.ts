@@ -86,6 +86,20 @@ export const BASICS_GUIDE: PageGuide = {
       ],
     },
     {
+      title: 'See how entity types, links, sources and time fit together',
+      steps: [
+        'Open Domains in the sidebar and choose Knowledge graph. Its Table schema tab draws the model as tables; its Knowledge graph tab draws it as a 3D graph.',
+        'To see one record\'s own links, open the record and choose its Knowledge graph tab.',
+      ],
+    },
+    {
+      title: 'Ask support for help',
+      steps: [
+        'On the page you need help with, open the Guide (the ? in the top bar) and choose Ask support for help at the bottom.',
+        'Support sees the page, the tab and the dates you had open. Replies arrive on the Support page in the sidebar.',
+      ],
+    },
+    {
       title: 'Ask the assistant',
       steps: [
         'Open the assistant with the button at the top right.',
@@ -230,6 +244,14 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Open the Relationships tab. Parents and children are listed by type; choose one to open it.'],
       },
       {
+        title: 'See the record\'s own graph',
+        steps: [
+          'Open the Knowledge graph tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
+          'Choose Relationships, Sources or Time in the View box to lay it out by what it connects to, by the source behind each record\'s values, or by the date its links began.',
+          'Drag the slider along the bottom, or choose Play, to see it on another date. Choose a record to see its sources and links.',
+        ],
+      },
+      {
         title: 'See what changed',
         steps: ['Open the Activity tab for every change to the record, newest first, with who or what made it.', 'View Lineage shows the full history of every value.', 'Change As Of or Known at the top to see the record as it was.'],
       },
@@ -274,7 +296,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Deal allocation',
     paths: ['/deals/:id/allocation', '/deals/:id/*'],
     summary:
-      'How a deal\'s hold is split across our funds, and everything else about the deal in tabs: the IC memo, syndicate, funding, closing, servicing, financials, performance, compliance and collateral.',
+      'How a deal\'s hold is split across our funds, and everything else about the deal in tabs: the IC memo, syndicate, funding, closing, servicing, financials, performance, compliance, collateral, and the written reports on the Narrative tab.',
     tasks: [
       {
         title: 'Allocate a deal',
@@ -318,6 +340,24 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Write a narrative report on the deal',
+        steps: [
+          'Open the Narrative tab. The Narratives list on the left shows every narrative designed for deals, such as Deal credit update (IC), with the date of its latest report on this deal; pick one to open it.',
+          'The report reads like a memo: its sections in order, each under its own heading. Sections, under the list, jumps to one. The line under the title gives the As Of date, who wrote it and how long ago; right-click any of them for how it was chosen.',
+          'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes a few minutes and keeps every earlier report, which the Earlier runs list reopens. Re-run section rewrites one section.',
+          'Publish marks the report everyone sees for that date. Check consistency has a second reader check the figures and the writing; Fix rewrites the section it names.',
+        ],
+      },
+      {
+        title: 'Schedule a narrative',
+        steps: [
+          'On the Narrative tab, open the narrative and choose Schedule.',
+          'Pick how often it Runs (every day, weekday, week, month or quarter), the day and the hour (At), and the As of date each run is written for: the day it runs, the last month end or the last quarter end. Then Add schedule.',
+          'Each scheduled report is written for you, from the data you can see, and kept with the others; it shows as written by a schedule. A schedule stops if you lose access to the deal.',
+          'Pause, Resume and Remove change a schedule. Reports it has written stay.',
+        ],
+      },
+      {
         title: 'Read the operating statement of a property',
         steps: [
           'On a real estate credit deal, open the Property financials tab. The figures at the top add up every property.',
@@ -347,10 +387,27 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'fund-surface',
     title: 'Fund surface',
     paths: ['/fund-surface', '/funds/:id/overview'],
-    summary: 'One fund\'s story in tabs: what it is worth, what it holds, how it is performing and whether it is within its limits.',
+    summary: 'One fund\'s story in tabs: what it is worth, what it holds, how it is performing and whether it is within its limits. The Narrative tab holds the written reports on the fund, such as the Fund review.',
     tasks: [
       { title: 'Choose a fund', steps: ['Pick the fund in the list or tree on the left.', 'The open fund and tab are in the address, so you can share a link to them.'] },
       { title: 'Read a figure', steps: ['Right-click any figure to see its sources or how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
+      {
+        title: 'Write a fund review',
+        steps: [
+          'Open the Narrative tab. The Narratives list on the left shows every narrative designed for funds, such as Fund review, with the date of its latest report on this fund; pick one to open it.',
+          'The Fund review is the full rundown: Bottom line, NAV and returns, Portfolio and concentration, Positions to watch, Capital deployment, Liquidity and leverage, Investors, NAV review and controls, Market backdrop, and Outlook and actions. Sections, under the list, jumps to one.',
+          'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes several minutes and is written in the background: you can leave the page, and anyone who opens the record meanwhile sees it being written. Every earlier report is kept, which the Earlier runs list reopens. Re-run section rewrites one section while you wait on the page.',
+          'Right-click a figure in the report to see which section wrote it and whether the figure check found it in the data. Publish marks the report everyone sees for that date.',
+        ],
+      },
+      {
+        title: 'Schedule a fund review',
+        steps: [
+          'On the Narrative tab, open the narrative and choose Schedule.',
+          'Pick how often it Runs, the day and the hour (At), and the As of date each run is written for: the day it runs, the last month end or the last quarter end. Then Add schedule.',
+          'Each scheduled report is written for you, from the data you can see, and shows as written by a schedule. Pause, Resume and Remove change a schedule; reports it has written stay.',
+        ],
+      },
     ],
   },
   {
@@ -393,6 +450,51 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/reconcile', '/reconcile/:runId'],
     summary: 'Compare records from a source against the golden records and review where they differ.',
     tasks: [{ title: 'Review a run', steps: ['Choose a run under Recent reviews.', 'Go through each difference: Keep source takes the source\'s value, Accept golden keeps the golden one.'] }],
+  },
+  {
+    id: 'knowledge-graph',
+    title: 'Knowledge graph',
+    paths: ['/knowledge-graph'],
+    summary: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together: first as the tables a conventional design would need, then as one 3D graph. It uses your As Of and Known dates.',
+    tasks: [
+      {
+        title: 'See the model as tables',
+        steps: [
+          'Open the Table schema tab. The Entity relationship diagram draws a box for each entity type and a line for each relationship.',
+          'Drag the diagram to move it, scroll or use + and − to zoom, and choose Fit to see it all. Relationships flow left to right, from the many side to the one side.',
+          'Show opens on the busiest entity types; choose a group or all of them instead.',
+          'Choose a box to hide every unrelated entity type and see only it and the types it relates to. Choose Clear selection, or click empty space, to bring the rest back.',
+          'Choose a line to read what it says, such as "Many Position records belong to one Fund", and how a table design would store it.',
+          'Below the diagram, Tables lists every table and its columns, How each relationship is stored lists the relationships, and The same question in SQL shows the query it takes to list everything linked to one record.',
+        ],
+      },
+      {
+        title: 'Explore the 3D graph',
+        steps: [
+          'Open the Knowledge graph tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
+          'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
+          'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
+          'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
+          'Choose a line to see what the relationship says and how many links it holds over time.',
+        ],
+      },
+      {
+        title: 'See it on another date',
+        steps: [
+          'Drag the slider along the bottom, or choose Play, to step through the last eight quarters to your As Of date.',
+          'Choose What changed to mark relationship types that began (green) or ended (amber) since the stop before.',
+          'Set Known at the top to see the model as it was understood on that date.',
+        ],
+      },
+      { title: 'See how a figure is worked out', steps: ['Right-click an entity type, a relationship, or any figure on either tab.'] },
+    ],
+    terms: [
+      { term: 'Entity type', meaning: 'A kind of record, such as Fund, Position or Security. The graph draws the types, not the individual records.' },
+      { term: 'Relationship type', meaning: 'A kind of link between two entity types, such as a position held in a fund.' },
+      { term: 'Bridge table', meaning: 'A table of its own that a table design needs when a relationship can be many to many.' },
+      { term: 'Sampled', meaning: 'Which source supplies an entity type is read from a sample of its busiest records, so shares are indicative, not exact.' },
+    ],
+    related: ['record', 'data-quality'],
   },
   {
     id: 'data-quality',
@@ -516,10 +618,56 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Load. A confirmed column map is reused for the same columns next time.',
         ],
       },
+      {
+        title: 'Change a column the saved map places',
+        steps: [
+          'Use Change on the column and pick its field.',
+          'The screen lists the columns placed differently from the saved map. Choose Update the saved map and say why, or This file only to leave the map as it is.',
+          'Choose Save choice, then load. Open map shows the saved map on Import maps.',
+        ],
+      },
       { title: 'Undo a load', steps: ['Open the file under Files and choose Undo. The load is reverted.'] },
     ],
     terms: [{ term: 'Staged', meaning: 'Checked and held, not yet written to live records. Write straight to live records skips staging; the load can still be reverted.' }],
     tips: ['Keep very large files to a few thousand rows per load.'],
+  },
+  {
+    id: 'import-maps',
+    title: 'Import maps',
+    paths: ['/maps'],
+    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why.',
+    tasks: [
+      {
+        title: 'Change where a column goes',
+        steps: [
+          'Choose the map in the tree on the left. Load data has a link here, and a file that matches a saved map has Open map.',
+          'On the Columns tab, pick where the column goes under Goes to, and how it is cleaned up under Clean up.',
+          'Type why the map is changing and choose Save changes. Later loads read the new version; files already loaded are not changed.',
+        ],
+      },
+      {
+        title: 'Change how a value in a file is read',
+        steps: ['Open the Values tab. Values in the latest file that match nothing are marked and listed first.', 'Pick the list value it means under Stored as, then say why and choose Save changes.'],
+      },
+      {
+        title: 'Change a shared map',
+        steps: ['A shared map is read by every client. Choose Make a copy for this client, then change the copy. Later files of this client read the copy.'],
+      },
+      {
+        title: 'Undo a change to a map',
+        steps: ['Open the History tab. Each version says who changed it, why and which columns.', 'Choose Restore this version on the one to go back to, say why, and choose Restore. It is written back as a new version; nothing is removed.'],
+      },
+      {
+        title: 'See which files were read with an earlier version',
+        steps: ['Open the Files tab. A file read with an earlier version is marked earlier. Choose the file name to open it on Load data.'],
+      },
+    ],
+    terms: [
+      { term: 'Core column', meaning: 'A column a file must have for the map to be used.' },
+      { term: 'Version', meaning: 'Each change to where a column goes, how it is cleaned up or how its values are read. A version with no person was saved by a load on its own.' },
+      { term: 'This file only', meaning: 'A load whose column choices were kept off the saved map.' },
+    ],
+    related: ['load-data'],
   },
   {
     id: 'documents',
@@ -694,7 +842,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Assistant',
     paths: ['/assistant', '/chat'],
     summary: 'Your conversations with the assistant and what it can reach.',
-    tasks: [{ title: 'Pick up an old conversation', steps: ['Choose it in the history. It reopens with its messages.'] }, { title: 'Use the assistant on its own', steps: ['Open /chat. The assistant fills the screen, on a phone or in the iOS app. Right-click or long-press a value in an answer to open its sources.'] }],
+    tasks: [{ title: 'Pick up an old conversation', steps: ['Choose it in the history. It reopens with its messages.'] }, { title: 'Use the assistant on its own', steps: ['Open /chat. The assistant fills the screen, on a phone or in the iOS app. Right-click or long-press a value in an answer to open its sources.'] }, { title: 'See what the assistant did', steps: ['While it works, a line shows what it is doing now: what it is thinking about (in italics) or a step it is taking, such as Searching entities or Reading surface, with the time so far.', 'Choose Show all … steps to see every step so far, and Latest only to go back.', 'Once it answers, choose Worked for … above the reply to open those lines again. A step marked waiting for your confirmation is a change it held for you to confirm below the reply.'] }],
   },
   {
     id: 'workflows',
@@ -770,6 +918,13 @@ export const PAGE_GUIDES: PageGuide[] = [
     paths: ['/admin/entities', '/admin/entities/:domainCode'],
     summary: 'The kinds of record the platform holds, their fields and how they relate.',
     tasks: [
+      {
+        title: 'See how the types connect',
+        steps: [
+          'Open Entity Management. Table schema draws the types as tables and relationships; Knowledge graph shows the same types as a 3D graph.',
+          'Pick Relationships, Sources or Time to change what the 3D graph shows, and drag the time slider to read another date. The Entity types tab goes back to the list.',
+        ],
+      },
       { title: 'Add a field to a type', steps: ['Open the type.', 'Add the attribute, give it a data type and say whether it is required.'] },
       {
         title: 'Rename a type for one client',
@@ -939,12 +1094,22 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'compliance',
     title: 'Compliance',
-    paths: ['/compliance', '/compliance/:ruleCode', '/compliance/funds'],
-    summary: 'The rule book every fund is tested against, the limit each fund applies, and where each rule stands now. It is under Tools.',
+    paths: ['/compliance', '/compliance/:ruleCode'],
+    summary: 'Compliance for one entity type at a time: on Results, each entity\'s tests with their numerator, denominator, limits, result and capacity, and the limits it sets; on Rules, the rule book. Open it from Tools.',
     tasks: [
-      { title: 'See where the rules stand', steps: ['Open Compliance under Tools. Dashboard shows hard breaches and warnings by entity type.', 'Choose Rules for the rule book, then a rule name to open it.'] },
-      { title: 'Change a fund\'s limit', steps: ['Choose Thresholds by fund.', 'Pick the fund, then the rule, and set its limit in the panel. Deals and capacity read it at once.', 'Choose Recalculate this fund to score it again.'] },
-      { title: 'See why a rule is near its limit', steps: ['Open the rule\'s result and choose it to see what contributes to it.'] },
+      { title: 'Choose which kind of entity to look at', steps: ['Choose the entity type (Fund, Deal, Credit Facility and so on) beside the Compliance title. Every tab then shows that type only.'] },
+      { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for; a rule measured by group (issuer, sector, security) shows one row per group.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
+      { title: 'Change an entity\'s limit', steps: ['On Results, click the Limit (or Warning) cell of a rule with one limit, type the new level and press Enter. Click Test to choose Max or Min. Every limit is set on the entity; a rule has no limit of its own. A rule whose limits are set by group or by rank is edited under the row instead.', 'Tick or clear Applies to start or stop scoring the entity for the rule.', 'Select the row and choose Recalculate under it to score the entity against the new limit.'] },
+      { title: 'See what makes up a test', steps: ['On Results, select the row, or right-click any value on it. The working opens under the row with the formula and the records behind each amount. On the numerator, Of result is each record\'s part of the result, so they add up to it.', 'Select the row again, or Collapse, to close it. Sorting, searching or switching Active rules and All rules closes it too.'] },
+      { title: 'Score a borrower\'s new quarter', steps: ['Load the borrower\'s statements or compliance certificate with the Borrower financials workflow, or choose Recalculate on a covenant\'s Test tab. Each statement period then gets its covenant limits from the covenant level in force on its quarter end, so you do not type them. A restated certificate changes them; a quarter before the first test gets none.', 'Choose the statement period type beside the Compliance title and open Results. A quarter is scored once its quarter end has passed.'] },
+      { title: 'Limit one group, or the largest groups', steps: ['On Results, select the row of a rule whose limits are set by group or by rank for the entity.', 'Under Limits by in the working, a rule set by group asks for the group name with its limits (choose Add); a rule set by rank asks for the From and To ranks (choose Add band). Save or Remove changes one already set. A rule with one limit has no such editor; set it in the grid.'] },
+      { title: 'Open a rule\'s definition', steps: ['On Results, choose Rule ↗ beside the rule\'s name, or Open rule in the test\'s working. On Rules, choose the rule\'s name.'] },
+      { title: 'Add or change a rule', steps: ['Open the Rules tab and choose New rule, or choose a rule\'s name to open and edit it.'] },
+    ],
+    terms: [
+      { term: 'Capacity', meaning: 'How much more the numerator can grow, with the denominator unchanged, before the limit. It is 0 at or past the limit and blank for a minimum.' },
+      { term: 'Group', meaning: 'What a rule measured by issuer, sector, security or another group is scored for. The Group column names each group; a rule whose limits are set by rank also shows its rank, 1 being the largest group for a maximum and the smallest for a minimum.' },
+      { term: 'Limit', meaning: 'What one entity holds itself to for one rule: its own limit, a limit for one group, or a band of ranks, each set on the entity. It is the only limit there is: a rule has none of its own, and nothing is read from the entity or the rule in its place. An entity with no limit for a rule is not scored for it; one with a blank limit is scored with no limit.' },
     ],
     tips: ['Anyone with Compliance can read the rules and run them. Creating or changing a rule, its scope or a fund\'s limit is for a tenant admin; for anyone else those controls are not shown.'],
   },
@@ -1181,7 +1346,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Ask for help',
         steps: [
-          'Choose Get help in the top bar from the page you need help with, or Ask for help on this page.',
+          'On the page you need help with, open the Guide (the ? in the top bar) and choose Ask support for help. Or choose Ask for help on this page.',
           'Choose what it is about, give it a Title and Describe it: what you were doing, what you expected and what happened.',
           'Choose How urgent? and add Screenshots or files if they help.',
           'Choose Send request. Support sees the page, the tab and the dates you had open.',
@@ -1285,6 +1450,50 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Set Known in the top bar to an earlier time to see the books as they stood then. The page works the books out from what was on record at that time and says so above the tabs; a booking recorded later is not in them.',
           'Clear Known, or set it to now, to run, lock or change the books. The books as known at an earlier time use the chart, posting rules and policies for every book as they are today.',
           'Books run through, above the tabs, says the last day the books were run when As Of is later.',
+        ],
+      },
+      {
+        title: 'Book a global paydown',
+        steps: [
+          'Under Workflows in the tree, choose Global paydown.',
+          'On the New tab choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
+          'Choose Preview. The Preview tab lists each fund\'s share and amount and what each basis relieves and realizes.',
+          'Choose Book. The books it touches run, and the booking is listed on the Booked tab.',
+        ],
+      },
+      {
+        title: 'Roll contracts to the next period',
+        steps: [
+          'Under Workflows, choose Contract roll. The New tab lists the floating contracts ending in the window; change Ending from and Ending through and choose Show contracts to move it.',
+          'Tick the contracts to roll. Give a New fixing (%) for each, or leave it blank to read the base rate curve. Change New period ends if the period is not one reset.',
+          'To change the new version\'s terms, choose Change terms and fill in Spread (bps), Floor (%), PIK rate (%) or Base rate. Blank keeps the old contract\'s value.',
+          'Choose Preview, check the New contract versions, then choose Book. The old contracts are marked Rolled.',
+        ],
+      },
+      {
+        title: 'Transfer positions to another fund',
+        steps: [
+          'Under Workflows, choose Cross transfer.',
+          'Choose the From fund, the To fund and the Transfer date. Tick the positions to move; give Face to transfer for part of one, or leave it blank for all of it.',
+          'Choose Preview. Each basis carries its own cost, unamortized discount, premium and fees, unrealized and accrued interest, with no gain.',
+          'Choose Book.',
+        ],
+      },
+      {
+        title: 'Book a restructuring into new tranches',
+        steps: [
+          'Under Workflows, choose Restructuring, then the Facility restructured and the day it was Restructured on.',
+          'Choose the Method: Carry over (no gain) splits the carrying value over the tranches by face; Fair value (realize) sells the note at the tranches\' fair value.',
+          'For each tranche pick its Facility on file, or leave it as New tranche and give its name. Give its Face across our funds, and a Price (%) at fair value. Choose Add a tranche for more.',
+          'Choose Preview, then Book.',
+        ],
+      },
+      {
+        title: 'Roll back a booking or a transaction',
+        steps: [
+          'For a workflow booking, open its item\'s Booked tab, or Booked batches, and choose Roll back on its row.',
+          'For one cash flow, open the book\'s Transactions tab and choose Roll back on its row.',
+          'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed under Rolled back.',
         ],
       },
       {
@@ -1429,10 +1638,14 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Charged on', meaning: 'What a facility charges interest on: what is drawn, or the minimum use times the commitment once the ramp ends, whichever is more.' },
       { term: 'Sweep due', meaning: 'After a facility\'s reinvestment end, principal collected on the loans pledged to it (or the whole book when none are linked) less what was repaid on it: what the waterfall still owes the lender.' },
       { term: 'First-out and last-out', meaning: 'The two pieces of a unitranche split under an agreement among lenders. The borrower pays one rate; the first-out earns a lower rate and is repaid first after a trigger, the last-out earns the rest.' },
+      { term: 'Global outstanding', meaning: 'What the borrower owes every lender on a facility, ours and others. A global paydown is split by each fund\'s face over it, so our funds take only their part.' },
+      { term: 'Carry over', meaning: 'Moving a holding at carrying value, with no gain: each basis moves its cost, unamortized discount, premium and fees, unrealized and accrued interest, and the lots keep their trade dates. A cross transfer always carries over; a restructuring may.' },
+      { term: 'Roll back', meaning: 'Undoing a booking without deleting it: its cash flows are marked Rolled back and its contracts cancelled, as current knowledge. The books as known before still show it.' },
       { term: 'Blocking flag', meaning: 'An event the engine could not post: no account mapped, no posting rule, not in balance, or an unknown event type. It stops the next lock.' },
     ],
     tips: [
       'Changing coverage, running the books and locking days need the accounting.manage permission and write access to the fund.',
+      'Booking or rolling back a workflow needs the accounting.manage permission and write access to every fund it touches. Booking works the plan out again from what is on file, so check the Preview first.',
       'Setting a policy needs the accounting.manage permission. The page sets a policy for every book or one book.',
       'The engine keeps the Cash and GAAP ledgers. On GAAP, interest accrues daily on each lot\'s face from the facility\'s terms, discount and premium amortize to maturity, and marks post unrealized. The general ledger feed and month close come next (docs/INVESTMENT_ACCOUNTING.md).',
       'A floating rate with no fixing or curve on file accrues nothing. Set the Fixing (%) on the facility\'s contract.',

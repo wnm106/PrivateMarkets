@@ -1,6 +1,8 @@
 /**
  * The stages a fund's close goes through, in the order a reconciler works them:
- * inputs, NAV, positions, roll-forward, cash, then sign-off.
+ * inputs, NAV, positions, roll-forward, then sign-off. Matching bank transactions
+ * to cash flows is an operations task, worked on the Operations hub; the close
+ * checks only that closing cash ties to the bank statement (a NAV check).
  *
  * Read from the reconciliation the pages draw (buildReview), never worked out
  * again. The close board and the fund's close page both call this, so a stage
@@ -9,7 +11,7 @@
 
 import { openBreak, type RecItem, type RecReview } from './fund-rec';
 
-export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'cash' | 'signoff';
+export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'signoff';
 
 /**
  * done: nothing left in the stage. open: something to settle. blocked: an item is with the administrator.
@@ -38,13 +40,6 @@ export interface RecStage extends StageDef {
   detail: string;
 }
 
-/** Cash matching as the cash reconciliation read it. Left out on the close board, which reads the bank tie only. */
-export interface StageCash {
-  tied: boolean;
-  openFlowCount: number;
-  openTxnCount: number;
-}
-
 export const STAGES: StageDef[] = [
   {
     key: 'inputs', label: 'Inputs', question: 'Is everything the close needs on file?',
@@ -67,20 +62,15 @@ export const STAGES: StageDef[] = [
     tabs: ['roll', 'drift'], itemTabs: ['drift'],
   },
   {
-    key: 'cash', label: 'Cash', question: 'Does cash agree with the bank?',
-    guide: 'Match bank transactions to cash flows, approve the proposed matches, and book an adjustment for anything left with a reason.',
-    tabs: ['cash'], itemTabs: [],
-  },
-  {
     key: 'signoff', label: 'Sign-off', question: 'What is left, and can the NAV be certified?',
     guide: 'Read everything still between the period and sign-off, record the reviewer sign-off, and certify the NAV.',
     tabs: ['breaks', 'close'], itemTabs: [],
   },
 ];
 
-/** Which stage settles each statement check. Checks not named here, and every pack check, are NAV checks. */
+/** Which stage settles each statement check. Checks not named here (the cash checks among them), and every pack check, are NAV checks. */
 const CHECK_STAGE: Record<string, StageKey> = {
-  schedule: 'positions', positions: 'positions', invRoll: 'roll', cashCf: 'cash', bank: 'cash',
+  schedule: 'positions', positions: 'positions', invRoll: 'roll',
 };
 
 export function stageOfCheck(id: string): StageKey {
@@ -94,7 +84,7 @@ export function stageOfTab(tab: string): StageKey {
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export function recStages(review: RecReview, cash?: StageCash | null): RecStage[] {
+export function recStages(review: RecReview): RecStage[] {
   const hasPack = Boolean(review.statementId);
   const checkBreaks = (stage: StageKey) => review.checks.filter((check) => openBreak(check) && stageOfCheck(check.id) === stage).length;
   const unsettled = (tabs: Array<RecItem['tab']>) => review.items.filter((item) => tabs.includes(item.tab) && item.decision !== 'ACCEPT' && item.decision !== 'ADJUST');
@@ -135,15 +125,6 @@ export function recStages(review: RecReview, cash?: StageCash | null): RecStage[
         }
         const rollBreak = review.roll.present && review.steps.find((step) => step.key === 'roll')?.state === 'Blocked' ? 1 : 0;
         return { ...base, ...settle(def, checkBreaks('roll') + rollBreak) };
-      }
-      case 'cash': {
-        const bank = review.checks.find((check) => check.id === 'bank');
-        const unmatched = cash ? cash.openFlowCount + cash.openTxnCount : 0;
-        const breaks = checkBreaks('cash');
-        if (hasPack && (!bank || bank.result === 'Missing') && !unmatched && !breaks) return { ...base, state: 'waiting', open: 0, detail: 'No bank statement on file' };
-        const result = settle(def, breaks, unmatched ? [plural(unmatched, 'unmatched item')] : []);
-        if (!cash && result.state === 'done') return { ...base, ...result, detail: 'Closing cash ties to the bank; matching is read on the fund\'s close' };
-        return { ...base, ...result, open: result.open + unmatched, state: result.state === 'done' && unmatched ? 'open' : result.state };
       }
       default:
         return { ...base, state: 'done', open: 0, detail: '' };

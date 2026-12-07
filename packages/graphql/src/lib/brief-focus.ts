@@ -202,8 +202,16 @@ export function resolveFocus(defaults: FocusDefault[], saved: FocusRow[] | null 
 
 /** Field names that hold rates, shares and multiples: their change is read in points, not percent. */
 const POINT_FIELD = /pct|percent|share|rate|irr|yield|tvpi|dpi|rvpi|moic|multiple|leverage|cushion|coverage|margin|warf|was|wal|ratio|bps|spread/i;
-/** Fields that identify a row in a list, in order of preference. */
-const ROW_KEYS = ['key', 'code', 'label', 'name', 'test', 'loan', 'investor', 'issuer', 'obligor', 'fund', 'id'];
+/**
+ * Fields that identify a row in a list, in order of preference. A bucket (an
+ * industry, a rating, a measure in a series, a date) names its row, so a list
+ * that is re-sorted is not read as every row moving. Only a row with none of
+ * these is keyed by its place in the list.
+ */
+const ROW_KEYS = [
+  'key', 'code', 'label', 'name', 'test', 'loan', 'investor', 'issuer', 'obligor', 'fund', 'id',
+  'industry', 'sector', 'rating', 'bucket', 'measure', 'class', 'tranche', 'date', 'period',
+];
 const MAX_TEXT = 80;
 
 function rowKey(row: Record<string, unknown>, index: number): string {
@@ -212,6 +220,17 @@ function rowKey(row: Record<string, unknown>, index: number): string {
     if ((typeof value === 'string' && value.trim()) || typeof value === 'number') return String(value);
   }
   return `#${index + 1}`;
+}
+
+/** One row key per row: a second row with the same key gets "#2", so neither overwrites the other. */
+function rowKeys(items: unknown[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item, index) => {
+    const key = item && typeof item === 'object' && !Array.isArray(item) ? rowKey(item as Record<string, unknown>, index) : `#${index + 1}`;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count === 1 ? key : `${key}#${count}`;
+  });
 }
 
 /** Every figure and short text in a tab's data, by path. List rows are keyed by their label, so a row is compared with itself. */
@@ -230,16 +249,32 @@ export function flattenStory(value: unknown, path = '', out: Map<string, number 
     return out;
   }
   if (Array.isArray(value)) {
-    value.slice(0, 200).forEach((item, index) => {
-      const key = item && typeof item === 'object' && !Array.isArray(item) ? rowKey(item as Record<string, unknown>, index) : `#${index + 1}`;
-      flattenStory(item, `${path}[${key}]`, out, depth + 1);
-    });
+    const items = value.slice(0, 200);
+    const keys = rowKeys(items);
+    items.forEach((item, index) => flattenStory(item, `${path}[${keys[index]}]`, out, depth + 1));
     return out;
   }
   if (typeof value === 'object') {
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) flattenStory(item, path ? `${path}.${key}` : key, out, depth + 1);
   }
   return out;
+}
+
+/** A row key with case, spacing and punctuation dropped: "Hotel, Gaming & Leisure" and HOTEL_GAMING_LEISURE are one row. */
+const sameRow = (path: string) => path.replace(/\[([^\]]*)\]/g, (_match, key: string) => `[${key.toUpperCase().replace(/[^A-Z0-9#]/g, '')}]`);
+
+/**
+ * Both readings of a tab, flattened, with the earlier reading's row keys spelled
+ * as the later one spells them. A value saved again as a code instead of its
+ * label (the same industry) then lines up with itself.
+ */
+export function alignStories(before: unknown, after: unknown): { a: Map<string, number | string>; b: Map<string, number | string> } {
+  const b = flattenStory(after);
+  const spelled = new Map<string, string>();
+  for (const path of b.keys()) spelled.set(sameRow(path), path);
+  const a = new Map<string, number | string>();
+  for (const [path, value] of flattenStory(before)) a.set(b.has(path) ? path : spelled.get(sameRow(path)) ?? path, value);
+  return { a, b };
 }
 
 export interface StoryMove {
@@ -256,10 +291,45 @@ export interface StoryMove {
 /** Rows that are only labels, ids or row numbers are not news by themselves. */
 const IDENTITY_FIELD = /(^|\.)(id|key|code|href|label|name)$/i;
 
+/** A row's figures, field by field, as one string: two rows with the same figures read the same. */
+function rowFigures(flat: Map<string, number | string>, row: string): string {
+  const fields: string[] = [];
+  for (const [path, value] of flat) {
+    if (path.startsWith(`${row}.`) && typeof value === 'number') fields.push(`${path.slice(row.length + 1)}=${value}`);
+  }
+  return fields.sort().join(';');
+}
+
+/**
+ * A row that is gone and a new row with the same figures, in the same list, is
+ * one row under a new name (an industry saved as FIRE_FINANCE instead of its
+ * label), not a sale and a purchase. Each such pair is dropped.
+ */
+function dropRelabelled(moves: StoryMove[], a: Map<string, number | string>, b: Map<string, number | string>): void {
+  const list = (row: string) => row.replace(/\[[^\]]*\]$/, '');
+  const added = new Map<string, number[]>();
+  moves.forEach((move, index) => {
+    if (move.kind !== 'added') return;
+    const figures = rowFigures(b, move.path);
+    if (!figures) return;
+    const key = `${list(move.path)}|${figures}`;
+    added.set(key, [...(added.get(key) ?? []), index]);
+  });
+  const drop = new Set<number>();
+  moves.forEach((move, index) => {
+    if (move.kind !== 'removed') return;
+    const figures = rowFigures(a, move.path);
+    const match = figures ? added.get(`${list(move.path)}|${figures}`) : undefined;
+    if (!match?.length) return;
+    drop.add(index);
+    drop.add(match.shift()!);
+  });
+  for (let index = moves.length - 1; index >= 0; index -= 1) if (drop.has(index)) moves.splice(index, 1);
+}
+
 /** What moved between two readings of a tab, kept only where it clears the thresholds. Largest moves first. */
 export function materialMoves(before: unknown, after: unknown, thresholds: { minChangePct: number; minChangePoints: number }, limit = 15): StoryMove[] {
-  const a = flattenStory(before);
-  const b = flattenStory(after);
+  const { a, b } = alignStories(before, after);
   const moves: Array<StoryMove & { weight: number }> = [];
   const lastField = (path: string) => path.replace(/\[[^\]]*\]/g, '').split('.').pop() || '';
   for (const [path, next] of b) {
@@ -299,6 +369,7 @@ export function materialMoves(before: unknown, after: unknown, thresholds: { min
       moves.push({ path: row, before: String(a.get(path)), after: null, changePct: null, changePoints: null, kind: 'removed', weight: 40 });
     }
   }
+  dropRelabelled(moves, a, b);
   return moves
     .sort((x, y) => y.weight - x.weight)
     .slice(0, limit)

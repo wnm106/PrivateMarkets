@@ -107,6 +107,7 @@ export async function bindReport(supabase: any, def: ReportDefinition, subjectId
     });
   }
 
+  const listLabels = await readListLabels(supabase, Object.keys(attributeNames), problems);
   reads.ms = Date.now() - started;
   return {
     data: {
@@ -116,8 +117,44 @@ export async function bindReport(supabase: any, def: ReportDefinition, subjectId
       results,
       perRow,
       attributeNames,
+      listLabels,
     },
     problems,
     reads,
   };
+}
+
+/**
+ * The names of every value on the reference lists of the fields a report read: code to
+ * name, and each name to itself, so a value saved as its name is shown as it is. A code
+ * two lists name differently is left out, and shown as words.
+ */
+export async function readListLabels(supabase: any, attributeCodes: string[], problems: string[]): Promise<Record<string, string>> {
+  if (!attributeCodes.length) return {};
+  try {
+    const { data: attrs, error } = await supabase.from('attribute_register').select('reference_list_code').in('attribute_code', attributeCodes).not('reference_list_code', 'is', null);
+    if (error) throw new Error(error.message);
+    const listCodes = [...new Set((attrs ?? []).map((a: { reference_list_code: string }) => a.reference_list_code))];
+    if (!listCodes.length) return {};
+    const lists = await supabase.schema('metadata_register').from('reference_lists').select('id').in('list_code', listCodes);
+    if (lists.error) throw new Error(lists.error.message);
+    const ids = (lists.data ?? []).map((l: { id: string }) => l.id);
+    if (!ids.length) return {};
+    const values = await supabase.schema('metadata_register').from('reference_list_values').select('value_code, value_label').in('list_id', ids);
+    if (values.error) throw new Error(values.error.message);
+    const out: Record<string, string> = {};
+    const clash = new Set<string>();
+    for (const v of (values.data ?? []) as Array<{ value_code: string; value_label: string | null }>) {
+      if (!v.value_code || !v.value_label) continue;
+      for (const key of [v.value_code, v.value_label]) {
+        if (out[key] !== undefined && out[key] !== v.value_label) clash.add(key);
+        out[key] = v.value_label;
+      }
+    }
+    for (const key of clash) delete out[key];
+    return out;
+  } catch (e) {
+    problems.push(`Reference list names could not be read, so listed values show as words: ${(e as Error).message}`);
+    return {};
+  }
 }

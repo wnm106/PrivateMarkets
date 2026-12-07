@@ -5,6 +5,7 @@
  * Records a run names by id only are read when their pop-up opens, with the reader passed in.
  */
 import type { Derivation, DerivationRow } from '@/components/detail/DerivedValue';
+import { ruleDisplayName } from '@tapestrai/graphql/src/lib/rule-names';
 import { DERIVATION_ROWS, valueBind } from './dq-derivations';
 import { displayValue, domainLabel } from './dq-model';
 import { KIND_LABEL, type ReviewScope, type ReviewerItem, type ReviewerRun, type RuleSuggestion } from './dq-reviewer';
@@ -51,7 +52,7 @@ function proposed(title: string, formula: string, items: ReviewerItem[], total: 
   };
 }
 
-export function reviewerFigures(read: ReadRecords) {
+export function reviewerFigures(read: ReadRecords, typeNames?: Record<string, string>) {
   const fixes = (run: ReviewerRun) => (): Derivation => proposed(
     'Fixes proposed',
     'The changes this run proposed to records. Each shows the value it would set; right-click a value for its sources.',
@@ -82,7 +83,7 @@ export function reviewerFigures(read: ReadRecords) {
         const rows = ids.map((id): DerivationRow => {
           const record = records.get(id);
           const label = record?.entityName || 'A record you cannot open';
-          const value = domainLabel(record?.domainCode);
+          const value = domainLabel(record?.domainCode, typeNames);
           return { label, value, how: stated(label, value, 'One of the records this run was started on.') };
         });
         return { rows, more: beyond(total, rows) };
@@ -115,21 +116,24 @@ export function reviewerFigures(read: ReadRecords) {
     more: Math.max(0, runs.length - DERIVATION_ROWS),
   });
 
+  /** What the rule is called for a reader, so no pop-up shows its code. */
+  const named = (item: RuleSuggestion) => ruleDisplayName(item.ruleCode, item.ruleName, item.current?.ruleName);
+
   /** A shared rule as it stands today, for one figure of it. */
-  const asSaved = (item: RuleSuggestion, value: string) => stated('The rule as saved', value, `${item.ruleCode} as it is today, shared by every client.`);
+  const asSaved = (item: RuleSuggestion, value: string) => stated('The rule as saved', value, `${named(item)} as it is today, shared by every client.`);
 
   /** What the reviewer suggests, for one figure of it. */
-  const asSuggested = (item: RuleSuggestion, value: string) => stated('As suggested', value, `What the reviewer suggests for ${item.ruleCode}, with its reasoning: ${item.rationale}`);
+  const asSuggested = (item: RuleSuggestion, value: string) => stated('As suggested', value, `What the reviewer suggests for ${named(item)}, with its reasoning: ${item.rationale}`);
 
   const openSuggestions = (items: RuleSuggestion[]) => (): Derivation => ({
     title: 'Suggestions for shared rules',
     value: items.length.toLocaleString(),
     formula: 'Changes to shared rules a reviewer in this client approved filing. Shared rules check every client, so a tenant admin accepts or declines each.',
     rows: items.slice(0, DERIVATION_ROWS).map((item) => ({
-      label: `${KIND_LABEL[item.kind]}: ${item.ruleName || item.current?.ruleName || item.ruleCode}`,
+      label: `${KIND_LABEL[item.kind]}: ${named(item)}`,
       sub: item.rationale,
-      value: item.ruleCode,
-      how: asSuggested(item, item.ruleCode),
+      value: item.severity ?? (item.kind === 'RETIRE_RULE' ? 'Switch off' : ''),
+      how: asSuggested(item, item.severity ?? KIND_LABEL[item.kind]),
     })),
     more: Math.max(0, items.length - DERIVATION_ROWS),
   });

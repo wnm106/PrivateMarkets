@@ -96,6 +96,14 @@ export interface NarrativeSection {
   dependsOn?: string[];
   /** Compose in groups of `size` rows of `query` (a borrower-by-borrower review), then stitch. */
   batch?: { query: string; size: number };
+  /**
+   * Evidence from the record's own surface: each tab's story, built the way its page builds it
+   * (read_surface). Works for any record type a surface opens on, so one section design serves every
+   * entity type the narrative is exposed on. `tabs` names tab keys or labels to read with their rows;
+   * leave it out for every tab's headline figures. `surface` reads a standalone surface that also shows
+   * the record (as read_surface lists it under alsoOn).
+   */
+  surface?: { tabs?: string[]; surface?: string };
 }
 
 export interface NarrativeParameter {
@@ -675,6 +683,17 @@ export function validateNarrativeSpec(spec: NarrativeSpec, validateQueries?: (q:
       if (!(s.batch.size >= 1)) errors.push(`${w}: batch size must be at least 1`);
     }
     if (s.research && !Array.isArray(s.research.queries)) errors.push(`${w}: research.queries must be an array`);
+    if (s.surface !== undefined) {
+      if (!s.surface || typeof s.surface !== 'object' || Array.isArray(s.surface)) errors.push(`${w}: surface must be an object, such as {} or {"tabs": ["financials"]}`);
+      else {
+        if (s.surface.tabs !== undefined && (!Array.isArray(s.surface.tabs) || s.surface.tabs.some((t) => typeof t !== 'string' || !t.trim()))) {
+          errors.push(`${w}: surface.tabs must be a list of tab keys or labels`);
+        }
+        if (s.surface.surface !== undefined && (typeof s.surface.surface !== 'string' || !s.surface.surface.trim())) {
+          errors.push(`${w}: surface.surface must name a surface`);
+        }
+      }
+    }
     if (s.layout !== undefined && s.layout !== 'fixed' && s.layout !== 'free') errors.push(`${w}: layout must be "fixed" or "free"`);
     if ((s.comparisons?.length ?? 0) > MAX_COMPARISONS) {
       errors.push(`${w}: at most ${MAX_COMPARISONS} comparison dates (has ${s.comparisons!.length}); the rest would be ignored`);

@@ -164,7 +164,7 @@ function LimitTable({ rows, empty }: { rows: LimitRow[]; empty: string }) {
 }
 
 export function ConcentrationTab({ ctx, facility, scoring, onScore }: { ctx: Ctx; facility: OpsFacility; scoring: boolean; onScore: () => void }) {
-  const v = useMemo(() => concentrationView(ctx, facility, industryLabel), [ctx, facility]);
+  const v = useMemo(() => concentrationView(ctx, facility), [ctx, facility]);
   if (facilityView(ctx, facility).unscored) return <NotScored ctx={ctx} facility={facility} scoring={scoring} onScore={onScore} />;
   const all = [...v.buckets, ...v.obligors, ...v.industries];
   return (
@@ -180,8 +180,6 @@ export function ConcentrationTab({ ctx, facility, scoring, onScore }: { ctx: Ctx
     </>
   );
 }
-
-const industryLabel = (code: string | null) => (code ? code.replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : '—');
 
 // ---------- Covenants ----------
 

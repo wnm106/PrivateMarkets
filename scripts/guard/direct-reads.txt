@@ -153,6 +153,16 @@ db tenancy.is_entity_restricted master_entities
 db tenancy.readable_entity_ids master_entities
 db tenancy.set_entity_role_access master_entities
 db tenancy.validate_entity_grant_role_scope master_entities
+db compliance.detect_changes entity_attribute_values
+db compliance.detect_changes entity_relationships
+db compliance.detect_changes master_entities
+db compliance.mark_rule_dirty master_entities
+db compliance.reach_anchors entity_relationships
+db compliance.reach_anchors master_entities
+db compliance.rule_stale_watermarks entity_attribute_values
+db compliance.write_targets_from_record master_entities
+db public.narrative_schedule_save master_entities
+db public.recalculate_covenant master_entities
 ts apps/web/scripts/verify-import-queue.ts entity_attribute_values
 ts apps/web/scripts/verify-import-queue.ts master_entities
 ts apps/web/scripts/verify-reconciliation.ts master_entities

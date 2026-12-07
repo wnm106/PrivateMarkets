@@ -287,6 +287,13 @@ export interface SurfaceGridProps<T, TTotal = never> {
   totals?: (rows: readonly T[]) => TTotal;
   /** Group rows under a header row that draws each column's `total`. Groups keep `order`, whatever the sort. */
   groupBy?: { key: (row: T) => string; label: (key: string, rows: readonly T[]) => ReactNode; order?: readonly string[] };
+  /**
+   * Nest rows: the id of the row this one sits under, or null. A child is drawn indented right
+   * after its parent, in its parent's group (the group of the row at the top of its family), and
+   * stays with it whichever way the grid sorts. A child whose parent the search or filters hide
+   * is drawn at the top level. Totals still count each row once.
+   */
+  parentId?: (row: T) => string | null;
   /** A total row pinned under the grid; this is its first-column label. */
   totalLabel?: (rows: readonly T[]) => ReactNode;
   /** A search box above the grid. */

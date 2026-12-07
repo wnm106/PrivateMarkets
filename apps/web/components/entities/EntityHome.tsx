@@ -42,11 +42,13 @@ export function EntityHome({
   onTotalChange?: (total: number) => void;
 }) {
   const [tab, setTab] = useState<HomeTab>('records');
+  /** The client's name for each entity type, so the quality tabs read its names. */
+  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
   // Data Quality is not warmed: its figures are read only when the user opens that tab.
   // Until then the page publishes the tab's name and purpose with a note saying so.
   const warmed = useWarmTabs(['records', 'dashboards'], tab);
   const qualityOpened = warmed.has('quality');
-  usePublishTabs(qualityOpened ? {} : unopenedQualityTabs({ domainCode }));
+  usePublishTabs(qualityOpened ? {} : unopenedQualityTabs({ domainCode }, typeNames));
   const [selected, setSelected] = useState<SelectedEntity | null>(null);
   // The parent columns found for one entity type. Kept with the type they belong to, so a
   // change of type never shows, or loads the grid with, the previous type's columns.
@@ -92,6 +94,7 @@ export function EntityHome({
       if (cancelled) return;
       const names: Record<string, string> = {};
       for (const domain of domains.data?.domainTypes || []) names[domain.domainCode] = domain.domainName;
+      setTypeNames(names);
       const linkCounts = toParentLinkCounts((counts.data || []) as Array<Record<string, unknown>>);
       const types = relationships.data?.relationshipTypes || [];
       const definingParents = definingParentDomains(domainCode, intersections.data?.intersectionTypes || []);

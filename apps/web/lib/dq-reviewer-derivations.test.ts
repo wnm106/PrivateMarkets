@@ -72,3 +72,20 @@ test('each count in the waiting reviews opens in turn', () => {
   assertAnswers(how);
   assertAnswers(how.rows![0].how!());
 });
+
+test('a rule suggestion is named for a reader, and its code never appears', () => {
+  const suggestion = {
+    id: 's', clientName: 'Harbor Lite', kind: 'CHANGE_RULE' as const, ruleCode: 'POSITION_COST_NONNEGATIVE', ruleName: 'Cost Basis Not Negative',
+    domainCode: 'POSITION', attributeCode: 'COST_BASIS', ruleType: 'COMPARISON', severity: 'HIGH', ruleExpression: 'cost_basis >= 0', ruleDescription: null,
+    rationale: 'Three records have negative cost', evidence: ['POSITION-3 cost basis is -2'], sampled: 100, wouldFail: 3, status: 'OPEN', sourceRunId: 'r',
+    decidedByName: null, decidedAt: null, decisionNote: null, updatedAt: '2026-12-01T10:00:00Z', canDecide: true,
+    current: { ruleName: 'Cost Basis Not Negative', severity: 'LOW', ruleExpression: 'cost_basis > 0', active: true },
+  };
+  const how = figures.openSuggestions([suggestion])();
+  assert.equal(how.rows?.[0].label, 'Change: Cost Basis Not Negative');
+  assert.equal(how.rows?.[0].value, 'HIGH');
+  assert.match(how.rows![0].how!().formula || '', /Cost Basis Not Negative/);
+  assert.doesNotMatch(JSON.stringify(how), /POSITION_COST_NONNEGATIVE/);
+  assert.match(figures.asSaved(suggestion, 'LOW')().formula || '', /Cost Basis Not Negative/);
+});
+

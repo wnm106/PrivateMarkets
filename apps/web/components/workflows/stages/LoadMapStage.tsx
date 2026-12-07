@@ -5,6 +5,7 @@ import { LoadReview } from '@/components/feeds/LoadReview';
 import { NewRecordType } from '@/components/feeds/NewRecordType';
 import { fileFit, proposeRecordType } from '@/lib/feeds/record-type-fit';
 import { SourcePane, type SourceTarget } from '@/components/feeds/SourcePane';
+import type { SavedMapInfo } from '@/components/feeds/MapChoice';
 import type { ColumnAssignment, MappingTarget } from '@/lib/feeds/suggest';
 import type { EntityResolutionDecision } from '@tapestrai/mcp-server/src/feeds/types';
 import type { StageScreenProps } from './index';
@@ -23,6 +24,9 @@ interface FileDetail {
   columnMappings: ColumnAssignment[];
   /** A file with less than this share of its columns placed does not fit the record types there are. */
   poorFitShare?: number;
+  savedMap?: SavedMapInfo | null;
+  mapChoice?: 'MAP' | 'FILE' | null;
+  mapChangeReason?: string | null;
 }
 
 interface Catalog {
@@ -211,8 +215,19 @@ export function LoadMapStage({ stage, busy, onComplete, onProgress }: StageScree
           return `attribute:${added.domainCode}:${added.attributeCode}`;
         }}
         onReload={() => replaceFile(`/api/feeds/position-file/${detail.id}/refresh`)}
-        mapNote={detail.mapSaved
-          ? `This file matches the saved map${detail.mapName ? ` ${detail.mapName}` : ''}. Columns already on that map are confirmed.`
+        savedMap={detail.savedMap}
+        mapChoice={detail.mapChoice}
+        mapChangeReason={detail.mapChangeReason}
+        onMapChoice={async (choice, reason) => {
+          const saved = await json<FileDetail>(`/api/feeds/position-file/${detail.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mapChoice: choice, mapChangeReason: reason }),
+          });
+          setDetail((current) => (current ? { ...current, mapChoice: saved.mapChoice, mapChangeReason: saved.mapChangeReason } : current));
+        }}
+        mapNote={detail.mapSaved || detail.savedMap
+          ? `This file matches the saved map${detail.mapName ? ` ${detail.mapName}` : ''}. Columns already on that map are confirmed. If you change a column the map places, you choose whether the map changes too.`
           : 'This file shape is new. Suggestions come from the column names and, where those are not enough, from an AI review.'}
         onClose={() => undefined}
         guided={{

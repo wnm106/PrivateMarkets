@@ -23,6 +23,7 @@ A **section** has:
 | `research` | `{queries, maxSources}`: web research. Runs only when the narrative sets `allow_external_search` |
 | `dependsOn` | Sections written first. An executive summary depends on all the others; it is shown first and written last |
 | `batch` | `{query, size}`: compose a long list a group at a time, then stitch (borrower-by-borrower) |
+| `surface` | `{tabs?, surface?}`: evidence from the record's own page, each tab's story as the page tells it (`read_surface`). Works on any record type a surface opens on, so one design serves every type the narrative is exposed on. `tabs` names tab keys or labels to read in full; leave it out for every tab's headline figures. A Narrative tab is never read, so a report never quotes an earlier report |
 
 Expressions (`expr`, `when`) are arithmetic, comparisons, `&& || !`, and `abs min max round coalesce if isnull days`. `days(from, to)` is the whole days between two dates, so a measure can annualise over a statement's own period: `NII * 365 / coalesce(days(STATEMENT_COMPARATIVE_DATE, STATEMENT_PERIOD_END), 91.25)`. There is no `eval`. A missing input makes a measure null and a test not evaluable; the run counts those and the composer reports them as "data not available".
 
@@ -49,14 +50,36 @@ Only use supplied figures; write "data not available" for gaps; state as-of date
 ## Exposing a narrative on entity types
 `domain_code` is the primary type. `exposed_domains` adds more. The `narratives(domainCode)` query returns a template for its own type and every exposed type, so `EntityReports` shows it on each record page and runs it against the record being viewed. Queries start at that record (`start: CONTEXT`), so write them to make sense on every type you tick. Set it in the designer (Details tab) or with the MCP tool `assign_narrative_entity_types`.
 
+## The Narrative tab on a record
+`components/reporting/EntityNarratives.tsx` is a record's Narrative tab, for any record type: mount it with the record's id and domain code. The deal page mounts it as the `narrative` panel of `DEAL_PIPELINE` (seeded by `supabase/seed/deal_narrative.sql`), and the fund page as the `narrative` panel of `FUND_SURFACE` (`supabase/seed/fund_narrative.sql`). To add it to another record page: seed a `NARRATIVE` slot and component with panel key `narrative` on its surface, mount `EntityNarratives` hidden from the start so it publishes, and add the surface to `NARRATIVE_SURFACES` in `apps/web/lib/narrative-surface-reader.ts`. On the left, every narrative offered on the type (`narratives(domainCode)`), with the date of its latest report on the record, and the open report's sections to jump to; the open narrative is in the URL (`?narrative=CODE`). On the right, the report reads as a memo: kicker, record name, a byline (as of, written by, age, schedule, each answering right-click), then `NarrativeRunner` with each section under a banded heading.
+
+The tab publishes every narrative to the assistant, not only the open one, through `apps/web/lib/narrative-tab.ts` (`loadNarrativeBook` and `narrativeTab`): each narrative's report with its sections as text (the open one in full, cut to fit; the others by title), who wrote it, untraced figures, the review's verdict and the schedules. Off the page the same builder answers: the deal page's reader (`lib/deal-surface-reader.ts`) reads it with the deal's other tabs, and every other surface gets it through `registerSurfaceTab` in `packages/graphql/src/lib/surface-reader.ts`, registered by `lib/narrative-surface-reader.ts`. An added tab is read when the surface rules open it and every tab or it is asked for; a section that reads the record's surface for evidence does not read it.
+
+Each figure in a report answers right-click (`components/reporting/figure-how.tsx`, `lib/narrative-figures.ts`): which section wrote it and whether the figure check found it in that section's evidence. The review's checked figures say what the reviewer read and with what.
+
+## Schedules
+A narrative can be written for a record on a schedule. The tab's Schedule panel turns a plain choice (every day, weekday, week, month or quarter; day; hour; As Of rule) into a cron (`apps/web/lib/narrative-schedule.ts`) and saves it with `saveNarrativeSchedule`.
+
+- **Storage.** A schedule is an `ops.job_schedules` row of job type `narrative.run`, payload `{narrativeId, entityId, asOf}` (migration `20261214100000_narrative_schedules.sql`). The functions `narrative_schedules`, `narrative_schedule_save` and `narrative_schedule_delete` let anyone who can read the record schedule a narrative on it, make only this job type, and let only the schedule's maker (or someone with `job.manage`) change it.
+- **As Of.** `today`, `month_end` or `quarter_end`: the last month or quarter end that has ended on the day the job runs (`scheduledAsOf`), so a quarterly update is not written for a quarter in progress.
+- **Running.** The worker's `narrative.run` handler (`packages/worker/src/narratives.ts`) checks that the schedule's maker still belongs to the client and can read the record, then writes the run as the client's workflow service account with `origin = 'SCHEDULE'`, `schedule_id` and `requested_by`. Only a workflow service account may write those fields (trigger `narrative_run_guard_schedule`). The run is read like any other: by anyone who can read the record. A run whose every section fails is retried once.
+- **One sequence.** The app's route and the worker share the steps in `apps/web/lib/narrative-orchestrator.ts` (`startRun`, `composeRunSection`, `finishRun`, `reviewAndSave`, `runNarrativeToEnd`), so a scheduled report is written exactly as the tab writes one.
+
 ## How the app runs one
-`POST /api/narratives/run` with an `action`:
+**A stored narrative on a record runs in the worker.** Generate and Run again call `POST /api/narratives/run` with `action: 'request'`, which queues a `narrative.run` job through `narrative_run_request` (migration `20261228110000_narrative_run_requests.sql`): payload `{narrativeId, entityId, asOfDate, origin: 'APP'}`, `requested_by` the person, one attempt. The worker writes the whole run as the client's workflow service account, for that person (`origin = 'APP'`, `requested_by`, their name as the author), after the same checks a schedule gets. Leaving the page does not stop it.
+
+- **One at a time.** One run per narrative per record is in flight: a second request, by anyone, returns the job already queued or running (`dedupe_key`).
+- **Following it.** `action: 'requests'` (`narrative_run_requests`) lists the record's narrative jobs that are queued or running, and those finished in the last hour. While one is open the tab polls every 4 seconds, opens the run the job started as its sections fill in, says "Waiting to start" or "Being written in the background", and opens the finished report when the job ends. Opening the page mid-run, from any browser, picks the run up. A failed job shows its error.
+- **Needs a worker.** With no worker running, a request waits as "Waiting to start".
+
+The step actions remain for a designer's unsaved draft, a narrative with no record, and re-running one section, which the browser drives:
 
 1. `start` creates a `narrative_runs` row (status RUNNING) and one `narrative_run_sections` row per section.
 2. `section` composes one section, or one batch of it: evidence, optional web research, a bounded read-only tool loop, JSON blocks, then verification. A saved run stores each section as it completes.
 3. `finish` assembles the sections into the run (COMPLETED, or PARTIAL if some failed).
+4. `review` runs the consistency review and stores it with the run.
 
-The browser drives the loop, so each request is short, progress is visible, and one failed section leaves the rest intact. Any section can be re-run on its own.
+One failed section leaves the rest intact. Any section can be re-run on its own.
 
 **Verification.** Every figure in a section's blocks is traced to the evidence, tool results, earlier sections, or the brief. Figures that cannot be traced are listed on the section and in the run. This is advisory: derived arithmetic the model did itself will not trace, which is the point.
 
@@ -132,9 +155,17 @@ Design choices that matter: industry is the issuer's Moody's industry (`iss.MOOD
 
 Test data: the Bench Fund 4 back-fill (`bench_fund4_lp_story.sql`) was removed with the rest of the bench records on 2026-11-28. Gaps are left out of cards, tables and charts (one "Not shown" line per section at most) and listed once in the appendix. A change in NAV is never called a return unless flows, income and fees are in the evidence. Money is shown in $M and shares in percent units, because the renderer prints numbers as given.
 
+### Deal credit update (IC)
+`DEAL_CREDIT_UPDATE` (`supabase/seed/deal_narrative.sql`) is the deal analyst's update to the Portfolio Manager for an IC review, generalized from a sample written on Project Brightwater. Its sections follow the IC memo: **Bottom line** (written last, from the others), **Company performance** (the deal's Financials and Performance tabs), **Peer comparison** (agentic: borrowers in our book in the same sector, compared through `get_borrower_financials` on the same quarter), **Industry update** (web research on the borrower's sector, never its name, so the template allows external search), **Covenant details** (agentic: each covenant's limit, value, status and cushion from `get_borrower_financials`, with the EBITDA cushion and a leverage chart), and **Perspective and recommendation** (what works, what to watch, a recommendation from a fixed list, and the questions IC will ask). Every section reads the deal through `surface`, so it runs on any deal.
+
+### Fund review
+`FUND_REVIEW` (`supabase/seed/fund_narrative.sql`) is the full rundown of one fund for its Portfolio Manager and the investment committee. Ten sections, each reading the fund's own tabs through `surface`, so it runs on any fund: **Bottom line** (written last), **NAV and returns** (NAV and Returns: the roll-forward, gross to net, multiples), **Portfolio and concentration** (Exposure and NAV: profile and every exposure against its limit), **Positions to watch** (agentic: up to four positions marked lowest, largest or near a limit, with their issuers' financials), **Capital deployment** (Capital pacing and Capital activity), **Liquidity and leverage** (Liquidity: coverage against the minimum, the facility, the four-quarter forecast), **Investors** (the base by type, statements on file, past-due calls), **NAV review and controls** (NAV statement review: variances and certification), **Market backdrop** (web research on the sectors the fund holds, found by a data query from the fund through its positions and securities to their issuers; never a name), and **Outlook and actions** (what works, what to watch, actions with an owner, and the committee's questions).
+
 ## Files
 - `packages/graphql/src/lib/narrative-spec.ts`: spec types, expression evaluator, screens, scenarios, block normalization, verification, export. Pure; safe in the browser.
 - `packages/graphql/src/lib/narrative-engine.ts`: evidence gathering against the database as the caller.
 - `packages/mcp-server/src/tools/narrative-tools.ts`, `src/lib/narrative-guide.ts`: MCP tools, guide, server instructions, prompts.
-- `apps/web/lib/narrative-runner.ts`, `app/api/narratives/run/route.ts`: the app's runner.
+- `apps/web/lib/narrative-runner.ts`, `app/api/narratives/run/route.ts`: the app's runner; `apps/web/lib/narrative-orchestrator.ts`: the run's steps, shared with the worker.
+- `apps/web/lib/narrative-tab.ts`, `narrative-schedule.ts`, `components/reporting/EntityNarratives.tsx`: a record's Narrative tab, its story for the assistant, and schedules. `apps/web/lib/narrative-surface-reader.ts`: the tab off the page on surfaces other than the deal page.
+- `packages/worker/src/narratives.ts`: the `narrative.run` job.
 - `apps/web/components/reporting/NarrativeRunner.tsx`, `NarrativeBlocks.tsx`: run UI and block renderers.

@@ -5,10 +5,11 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { OperationsBook } from './data';
+import { cashRecDeskData, type CashRec } from './cash-rec';
 import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
   calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, dueToday, eligibilityView, facilityView,
-  financingView, forecastView, fundingView, investorView, ladderView, paymentsView, positionsView, type CalendarView, type CommitmentsView, type LadderView, type Scope,
+  financingView, forecastView, fundingView, investorView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
 } from './view';
 import { label } from './format';
 
@@ -236,7 +237,12 @@ export function facilityTabData(ctx: Ctx, facilityId: string, key: FacilityTab):
  * selected fund, account or the whole firm. The facility tabs describe the selected facility; with
  * none selected, every facility in view, by name.
  */
-export function buildTabs(input: { book: OperationsBook | null; scope: Scope }): Record<string, SurfaceTabPayload> {
+export function buildTabs(input: {
+  book: OperationsBook | null;
+  scope: Scope;
+  /** The cash reconciliation of the fund the selection resolves to (recFundOf), once read. Undefined or another fund's: not loaded. */
+  cashRec?: CashRec | null;
+}): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
     for (const key of [DUE_TAB, ...HUB_TABS, ...FACILITY_TABS]) out[key] = tab(key, null);
@@ -246,6 +252,12 @@ export function buildTabs(input: { book: OperationsBook | null; scope: Scope }):
   out[DUE_TAB] = tab(DUE_TAB, { asOf: ctx.asOf, ...dueTodayData(ctx, input.scope) });
   const hubScope: Scope = input.scope.kind === 'facility' ? { kind: 'fund', id: ctx.facility.get(input.scope.id)?.fundId ?? '' } : input.scope;
   for (const key of HUB_TABS) out[key] = tab(key, { asOf: ctx.asOf, ...hubTabData(ctx, hubScope, key) });
+  // A fund or account selection shows the fund's own reconciliation: published once it is read.
+  const recFund = recFundOf(ctx, hubScope);
+  if (recFund) {
+    const rec = input.cashRec && input.cashRec.fundId === recFund ? input.cashRec : null;
+    out.cashRec = tab('cashRec', rec ? { asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), ...cashRecDeskData(rec, hubScope.kind === 'account' ? hubScope.id : null) } : null);
+  }
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
   for (const key of FACILITY_TABS) {
     out[key] = tab(key, !facilities.length

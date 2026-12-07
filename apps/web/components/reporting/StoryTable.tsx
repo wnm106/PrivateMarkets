@@ -10,10 +10,13 @@ import type { ColDef } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import type { ColumnSpec, NarrativeBlock, Tone } from '@/lib/reporting';
 import { BAD, GOOD, NEUTRAL, ACCENT, deltaTone, formatValue, sparkPath } from '@/lib/narrative-visual';
+import { Figure } from './figure-how';
 
 type TableBlock = Extract<NarrativeBlock, { type: 'table' | 'scorecard' }>;
 
 const STORY_MAX_ROWS = 40;
+/** Past this many rows a table is taller than most windows, so its header stays in view as the page scrolls. */
+const STICKY_ROWS = 14;
 
 const TONE_STYLE: Record<Tone, { bg: string; bar: string }> = {
   positive: { bg: '#ecfdf3', bar: '#047857' },
@@ -69,7 +72,7 @@ function Cell({ value, spec, max }: { value: unknown; spec: ColumnSpec; max: num
       const arrow = !Number.isFinite(n) || n === 0 ? '▬' : n > 0 ? '▲' : '▼';
       return (
         <span style={{ color, fontWeight: 500, whiteSpace: 'nowrap' }}>
-          <span style={{ fontSize: 9, marginRight: 4 }}>{arrow}</span>
+          <span style={{ fontSize: 12, marginRight: 4 }}>{arrow}</span>
           {Number.isFinite(n) ? formatValue(n, spec.format, { signed: true }) : String(value)}
         </span>
       );
@@ -90,7 +93,7 @@ function Cell({ value, spec, max }: { value: unknown; spec: ColumnSpec; max: num
       return Array.isArray(value) ? <Spark values={value as number[]} /> : <span>{String(value)}</span>;
     case 'status': {
       const s = statusStyle(value);
-      return <span style={{ ...s, padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{String(value)}</span>;
+      return <span style={{ ...s, padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{String(value)}</span>;
     }
     case 'number':
       return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{typeof value === 'number' ? formatValue(value, spec.format) : String(value)}</span>;
@@ -101,22 +104,31 @@ function Cell({ value, spec, max }: { value: unknown; spec: ColumnSpec; max: num
 
 const RIGHT: ColumnSpec['kind'][] = ['number', 'delta', 'bar'];
 
+/** A cell as text, for its right-click: a spark's points joined. */
+function cellText(value: unknown): string {
+  if (Array.isArray(value)) return value.join(', ');
+  return value === null || value === undefined ? '' : String(value);
+}
+
 export function StoryTable({ block }: { block: TableBlock }) {
   const specs = columnsOf(block);
   if (block.rows.length > STORY_MAX_ROWS) return <GridTable block={block} specs={specs} />;
   const max = specs.map((s, i) => (s.kind === 'bar' ? Math.max(0, ...block.rows.map((r) => Number(r[i]) || 0)) : 0));
   const marks = new Map((block.highlights ?? []).map((h, n) => [h.row, { ...h, n: n + 1 }]));
   const notes = [...marks.values()].filter((h) => h.note);
+  // A scrolling box would hold a sticky header inside itself, so a tall table wraps its cells instead of scrolling sideways.
+  const tall = block.rows.length > STICKY_ROWS;
   return (
     <div>
-      <div style={{ overflowX: 'auto' }}>
+      <div style={tall ? undefined : { overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr>
               {specs.map((s, i) => (
                 <th key={i} style={{
                   textAlign: RIGHT.includes(s.kind) ? 'right' : s.kind === 'spark' || s.kind === 'status' ? 'center' : 'left',
-                  padding: '6px 10px', fontSize: 11, fontWeight: 600, color: '#475569', borderBottom: '1px solid #cbd5e1', whiteSpace: 'nowrap',
+                  padding: '6px 10px', fontSize: 12, fontWeight: 600, color: '#475569', borderBottom: '1px solid #cbd5e1', whiteSpace: tall ? undefined : 'nowrap',
+                  position: 'sticky', top: 0, background: 'white', zIndex: 1,
                 }}>
                   {s.label}
                 </th>
@@ -138,8 +150,10 @@ export function StoryTable({ block }: { block: TableBlock }) {
                       // The subject's name stays on one line; a narrow screen scrolls the table instead.
                       whiteSpace: ci === 0 ? 'nowrap' : undefined,
                     }}>
-                      <Cell value={row[ci]} spec={s} max={max[ci]} />
-                      {ci === 0 && mark?.note && <sup style={{ marginLeft: 4, color: tone?.bar, fontWeight: 700 }}>{mark.n}</sup>}
+                      <Figure value={cellText(row[ci])} label={`${cellText(row[0]) || `Row ${ri + 1}`}, ${s.label}`} blockKey={block.key}>
+                        <Cell value={row[ci]} spec={s} max={max[ci]} />
+                      </Figure>
+                      {ci === 0 && mark?.note && <span style={{ marginLeft: 6, fontSize: 12, color: tone?.bar, fontWeight: 700, whiteSpace: 'nowrap' }}>Note {mark.n}</span>}
                     </td>
                   ))}
                 </tr>
@@ -152,7 +166,7 @@ export function StoryTable({ block }: { block: TableBlock }) {
         <div style={{ marginTop: 8, fontSize: 12, color: '#334155', display: 'grid', gap: 3 }}>
           {notes.map((h) => (
             <div key={h.n} style={{ display: 'flex', gap: 6 }}>
-              <span style={{ color: TONE_STYLE[h.tone].bar, fontWeight: 700, minWidth: 10 }}>{h.n}</span>
+              <span style={{ color: TONE_STYLE[h.tone].bar, fontWeight: 700, whiteSpace: 'nowrap' }}>Note {h.n}</span>
               <span>{h.note}</span>
             </div>
           ))}

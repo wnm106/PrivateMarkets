@@ -3,7 +3,7 @@
 import type { ICellRendererParams, RowClassParams } from 'ag-grid-community';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
 import { AppGrid, type ColDef, type GridApi } from '@/components/grid/AppGrid';
 import { NotificationSettings } from '@/components/workflows/NotificationSettings';
@@ -102,6 +102,21 @@ export default function WorkflowsPage() {
   const [workflowSearch, setWorkflowSearch] = useState('');
   const [shownRuns, setShownRuns] = useState<number | null>(null);
   const [shownWorkflows, setShownWorkflows] = useState<number | null>(null);
+  // The runs grid takes the rest of the window below its search bar.
+  const runsGridBox = useRef<HTMLDivElement | null>(null);
+  const [runsGridHeight, setRunsGridHeight] = useState(600);
+  useEffect(() => {
+    if (tab !== 'runs') return;
+    const fit = () => {
+      const box = runsGridBox.current;
+      if (!box) return;
+      const top = box.getBoundingClientRect().top;
+      setRunsGridHeight(Math.max(360, Math.floor(window.innerHeight - top - 16)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [tab, message]);
 
   // The open tab is in the URL (?tab=runs), so a link, a reload and the back button return to it.
   useEffect(() => {
@@ -539,6 +554,7 @@ export default function WorkflowsPage() {
             {hub ? (shownRuns !== null && shownRuns !== runTotal ? `${shownRuns.toLocaleString()} of ${runTotal.toLocaleString()} runs` : `${runTotal.toLocaleString()} runs`) : ''}
           </span>
         </div>
+        <div ref={runsGridBox}>
         <AppGrid
           className="wf-grid"
           rowGroupPanelShow="never"
@@ -547,13 +563,14 @@ export default function WorkflowsPage() {
           getRowId={(row) => row.id}
           loading={!hub}
           autoHeight={false}
-          height={600}
+          height={runsGridHeight}
           quickFilterText={runSearch}
           emptyMessage={runFilter === 'all' ? 'No runs yet. Start one from the Workflows tab.' : 'No runs with this status.'}
           context={{ hub }}
           onRowClicked={(row) => router.push(`/workflows/runs/${row.id}`)}
           onModelUpdated={(api: GridApi<RunSummary>) => setShownRuns(api.getDisplayedRowCount())}
         />
+        </div>
       </div>
 
       <div hidden={tab !== 'workflows'} role="tabpanel">

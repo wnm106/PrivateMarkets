@@ -58,6 +58,9 @@ export const NARRATIVE_AGENT_TOOLS = new Set([
   'list_compliance_rules', 'get_compliance_rule', 'get_compliance_rule_version',
   'evaluate_compliance_rule', 'list_compliance_breaches',
   'get_dq_summary', 'list_dq_exceptions',
+  // Any record's surface, as its page tells it, and a borrower's statements and covenants: entity-agnostic
+  // evidence for peers and related records the section's own queries do not reach.
+  'read_surface', 'search_entities', 'get_borrower_financials',
 ]);
 
 const MAX_EVIDENCE_JSON = 900_000;
@@ -789,16 +792,78 @@ const analyzeRows: ToolDefinition = {
   },
 };
 
+export interface ComparePoint { label: string; date: string; knowledgeDate: string | null }
+
+/** compare_asof's points: each an as-of date (default today) and an optional knowledge time. A point with neither, or an unreadable one, is dropped. */
+export function comparePoints(raw: unknown): ComparePoint[] {
+  const points: ComparePoint[] = [];
+  asList(raw).slice(0, 6).forEach((d: any, i: number) => {
+    if (d === null || d === undefined || (typeof d !== 'string' && typeof d !== 'object')) return;
+    const item = typeof d === 'string' ? { label: d, date: d } : d;
+    const date = item.date === undefined || item.date === null || item.date === '' ? null : String(item.date);
+    const known = item.knowledgeDate === undefined || item.knowledgeDate === null || item.knowledgeDate === '' ? null : String(item.knowledgeDate);
+    if (date !== null && !/^\d{4}-\d{2}-\d{2}/.test(date)) return;
+    if (known !== null && Number.isNaN(Date.parse(known))) return;
+    points.push({ label: String(item.label ?? `Point ${i + 1}`), date: (date ?? todayIso()).slice(0, 10), knowledgeDate: known ? new Date(known).toISOString() : null });
+  });
+  return points;
+}
+
+/** The fields that name a record rather than describe it. */
+const RECORD_KEYS = ['entity_id', 'entity_code', 'entity_name'];
+const MAX_ROW_CHANGES = 200;
+
+/**
+ * For each later point, the records that are new, gone, or have a field whose
+ * value differs from the first point. Records are matched by id, code or name.
+ */
+export function changedRows(points: Array<{ label: string; rows?: any[] }>): Array<{ label: string; added: any[]; removed: any[]; changed: Array<{ record: string; field: string; first: unknown; then: unknown }>; truncated?: boolean }> {
+  const keyField = (rows: any[]) => RECORD_KEYS.find((field) => rows.some((row) => row?.[field] !== undefined && row?.[field] !== null));
+  const first = points[0]?.rows;
+  if (!first || points.length < 2) return [];
+  const out = [];
+  for (const point of points.slice(1)) {
+    const rows = point.rows ?? [];
+    const field = keyField([...first, ...rows]);
+    if (!field) continue;
+    const name = (row: any) => String(row?.entity_name ?? row?.[field] ?? '');
+    const before = new Map(first.map((row) => [String(row[field]), row]));
+    const after = new Map(rows.map((row) => [String(row[field]), row]));
+    const added = [...after.entries()].filter(([key]) => !before.has(key)).map(([, row]) => row);
+    const removed = [...before.entries()].filter(([key]) => !after.has(key)).map(([, row]) => row);
+    const changed: Array<{ record: string; field: string; first: unknown; then: unknown }> = [];
+    for (const [key, row] of after) {
+      const was = before.get(key);
+      if (!was) continue;
+      for (const column of new Set([...Object.keys(was), ...Object.keys(row)])) {
+        if (RECORD_KEYS.includes(column)) continue;
+        const a = was[column] ?? null;
+        const b = row[column] ?? null;
+        if (JSON.stringify(a) !== JSON.stringify(b)) changed.push({ record: name(row), field: column, first: a, then: b });
+      }
+    }
+    const size = added.length + removed.length + changed.length;
+    out.push({
+      label: point.label,
+      added: added.slice(0, MAX_ROW_CHANGES),
+      removed: removed.slice(0, MAX_ROW_CHANGES),
+      changed: changed.slice(0, MAX_ROW_CHANGES),
+      ...(size > MAX_ROW_CHANGES ? { truncated: true } : {}),
+    });
+  }
+  return out;
+}
+
 const compareAsOf: ToolDefinition = {
   name: 'compare_asof',
   description:
-    'Run one data query at several as-of dates and return the results side by side, with the change from the first date for aggregate queries. Use it for "now versus last quarter, one year ago, and inception" instead of running the query repeatedly. query is one data query as JSON (set metrics and groupBy for totals). asOfDates is a JSON array like [{"label":"Current","date":"2026-09-30"},{"label":"1 year ago","date":"2025-09-30"}] (max 6). A date the data does not reach returns empty rows; report that as data not available.',
+    'Run one data query at several points in time and return the results side by side, with what changed from the first point. Use it for "now versus last quarter, one year ago, and inception", and for "what moved and why", instead of running the query repeatedly. A point has two dates: date is the as-of date (when something was true in the world), knowledgeDate is an ISO timestamp (only what had been recorded by then). A restatement, a reclassification or a value saved again in a new form changes what was recorded, not the as-of date: compare knowledge dates for it, e.g. [{"label":"Now"},{"label":"Before the 29 Nov load","knowledgeDate":"2026-11-29T00:00:00Z"}]. query is one data query as JSON. With metrics and groupBy it returns the change in each group\'s totals; without metrics (grain "entity", rows of records) it returns rowChanges: each record added, gone, or with a field that changed, so you can name the positions that moved. asOfDates is a JSON array of {label, date?, knowledgeDate?} (max 6); date defaults to today. A point the data does not reach returns empty rows; report that as data not available.',
   category: 'domain-read',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'One data query as JSON.' },
-      asOfDates: { type: 'string', description: 'JSON array of {label, date}.' },
+      asOfDates: { type: 'string', description: 'JSON array of {label, date?, knowledgeDate?}: date is YYYY-MM-DD (default today), knowledgeDate an ISO timestamp (default now).' },
       entityCode: { type: 'string', description: 'The context record when the query starts at CONTEXT.' },
       maxRows: { type: 'number', description: 'Rows per date (default 40).' },
     },
@@ -806,10 +871,8 @@ const compareAsOf: ToolDefinition = {
   },
   execute: async (args, supabase) => {
     const spec = parseJson(args.query, 'query') as DataQuerySpec;
-    const dates = asList(parseJson(args.asOfDates, 'asOfDates')).slice(0, 6)
-      .map((d: any, i: number) => (typeof d === 'string' ? { label: d, date: d } : { label: d?.label ?? `Date ${i + 1}`, date: d?.date }))
-      .filter((d: any) => /^\d{4}-\d{2}-\d{2}/.test(String(d.date)));
-    if (!spec || !dates.length) return { error: 'Send one query and at least one {label, date} with a YYYY-MM-DD date.' };
+    const dates = comparePoints(parseJson(args.asOfDates, 'asOfDates'));
+    if (!spec || !dates.length) return { error: 'Send one query and at least one {label, date?, knowledgeDate?}: date as YYYY-MM-DD, knowledgeDate as an ISO timestamp.' };
     const key = spec.key || 'rows';
     const full: DataQuerySpec = { ...spec, key, start: spec.start ?? (args.entityCode ? 'CONTEXT' : 'DOMAIN') };
     const problems = validateDataQueries([full]);
@@ -819,15 +882,16 @@ const compareAsOf: ToolDefinition = {
 
     const cap = Math.min(Math.max(Number(args.maxRows) || 40, 1), 100);
     const catalog = new Map<string, any[]>();
-    const results: Array<{ label: string; date: string; error?: string; matched?: number; total?: number; summary?: unknown; rows?: any[] }> = [];
+    const results: Array<{ label: string; date: string; knowledgeDate?: string; error?: string; matched?: number; total?: number; summary?: unknown; rows?: any[] }> = [];
     const full_rows: Record<string, any[]> = {};
     for (const d of dates) {
+      const when = { label: d.label, date: d.date, ...(d.knowledgeDate ? { knowledgeDate: d.knowledgeDate } : {}) };
       try {
-        const f = await fetchQueryRows(supabase, full, anchorId, { asOfDate: d.date }, String(d.date).slice(0, 10), catalog);
+        const f = await fetchQueryRows(supabase, full, anchorId, { asOfDate: d.date }, d.date, catalog, d.knowledgeDate);
         full_rows[d.label] = f.rows;
-        results.push({ label: d.label, date: d.date, matched: f.matched, total: f.total, summary: f.summary ?? undefined, rows: f.rows.slice(0, cap) });
+        results.push({ ...when, matched: f.matched, total: f.total, summary: f.summary ?? undefined, rows: f.rows.slice(0, cap) });
       } catch (e: any) {
-        results.push({ label: d.label, date: d.date, error: e?.message || String(e) });
+        results.push({ ...when, error: e?.message || String(e) });
       }
     }
 
@@ -857,10 +921,12 @@ const compareAsOf: ToolDefinition = {
         }
       }
     }
+    const rowChanges = aliases.length ? [] : changedRows(dates.map((d) => ({ label: d.label, rows: full_rows[d.label] })));
     return {
-      note: 'changeFromEarlier = first date minus that date (positive means the first date is higher). null means the value was not available at one of the dates.',
+      note: 'changeFromEarlier = first date minus that date (positive means the first date is higher). null means the value was not available at one of the dates. rowChanges lists, for each later point, the records added, gone, or with a field whose value differs from the first point.',
       dates: results,
       deltas: deltas.slice(0, 200),
+      ...(aliases.length ? {} : { rowChanges }),
     };
   },
 };

@@ -11,11 +11,15 @@ import {
   chooseRun,
   defaultParams,
   finishNarrativeRun,
+  isOpenRequest,
+  narrativeRequests,
+  requestNarrativeRun,
   reviewNarrativeRun,
   runNarrative,
   runNarrativeSection,
   startNarrativeRun,
   type NarrativeBlock,
+  type NarrativeRequest,
   type NarrativeRunRecord,
   type NarrativeRunSectionRecord,
   type NarrativeRunSummary,
@@ -32,6 +36,9 @@ import {
   type NarrativeSpec,
 } from '@tapestrai/graphql/src/lib/narrative-spec';
 import { NarrativeBlocks } from './NarrativeBlocks';
+import { FigureHowContext, sectionFigureHow } from './figure-how';
+import { Derived } from '@/components/detail/DerivedValue';
+import { claimHow, foundHow } from '@/lib/narrative-figures';
 import { ParameterBar } from './ParameterBar';
 
 interface NarrativeRunnerProps {
@@ -44,7 +51,16 @@ interface NarrativeRunnerProps {
   asOfDate?: string;
   /** Run automatically when there is no stored run yet. */
   autoRunIfEmpty?: boolean;
+  /** Called after a run, a section re-run, a publish or an unpublish lands, so the page can reload around it. */
+  onChanged?: () => void;
+  /** Called with the run on screen and its sections whenever they settle, so the page publishes what it shows. */
+  onOpen?: (run: NarrativeRunRecord | null, sections: NarrativeRunSectionRecord[], sameDate: boolean) => void;
+  /** Prefix for each section's element id (`${prefix}${sectionKey}`), so a page can jump to a section. */
+  sectionIdPrefix?: string;
 }
+
+/** The review's checked-figures table: its header stays in view when the list is long. */
+const CHECK_HEAD = { padding: '4px 6px', position: 'sticky', top: 0, background: 'white' } as const;
 
 const CHIP: Record<string, { bg: string; fg: string; label: string }> = {
   PENDING: { bg: '#eef0f2', fg: '#667085', label: 'Waiting' },
@@ -77,13 +93,18 @@ function runLabel(r: NarrativeRunSummary): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOfDate, autoRunIfEmpty }: NarrativeRunnerProps) {
+export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOfDate, autoRunIfEmpty, onChanged, onOpen, sectionIdPrefix }: NarrativeRunnerProps) {
   const [values, setValues] = useState<Record<string, any>>(() => defaultParams(parameters));
   const [run, setRun] = useState<NarrativeRunRecord | null>(null);
   const [sections, setSections] = useState<NarrativeRunSectionRecord[]>([]);
   const [runs, setRuns] = useState<NarrativeRunSummary[]>([]);
   const [sameDate, setSameDate] = useState(true);
   const [running, setRunning] = useState(false);
+  /** The worker's job writing this narrative for this record, while it is queued or running. */
+  const [request, setRequest] = useState<NarrativeRequest | null>(null);
+  const queued = isOpenRequest(request);
+  /** Writing, in this browser (a draft, a section re-run) or in the worker (a whole stored run). */
+  const busy = running || queued;
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loadingLatest, setLoadingLatest] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +242,13 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       }
 
       if (!narrativeId) throw new Error('Nothing to run');
+      // A stored narrative on a record is written by the worker, so it finishes even if the reader leaves.
+      // The page follows the saved run while it is written (the effect below).
+      if (entityId) {
+        const { request: asked } = await requestNarrativeRun({ narrativeId, entityId, asOfDate: targetAsOf });
+        setRequest(asked);
+        return;
+      }
       const started = await startNarrativeRun({ narrativeId, entityId: entityId || undefined, asOfDate, params });
       setRun(started.run);
       setSections(started.run.sections ?? []);
@@ -236,13 +264,70 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       setProgress({ key: 'review', title: 'Reviewing the report: checking figures and writing', index: started.order.length, total: started.order.length });
       await runReview(finished.run.id as string);
       await reload(finished.run.id ?? undefined);
+      onChanged?.();
     } catch (e: any) {
       setError(e.message || 'Run failed');
     } finally {
       setRunning(false);
       setProgress(null);
     }
-  }, [draft, narrativeId, entityId, asOfDate, params, composeSection, run, sameDate, reload]);
+  }, [draft, narrativeId, entityId, asOfDate, targetAsOf, params, composeSection, run, sameDate, reload, onChanged]);
+
+  /** The worker's newest job for this narrative on this record, if it is writing one or wrote one in the last hour. */
+  const latestRequest = useCallback(async (): Promise<NarrativeRequest | null> => {
+    if (!narrativeId || !entityId || draft) return null;
+    const { requests } = await narrativeRequests(entityId);
+    return requests.find((r) => r.narrativeId === narrativeId) ?? null;
+  }, [narrativeId, entityId, draft]);
+
+  // On opening, pick up a run already being written here, by this reader or anyone else.
+  useEffect(() => {
+    let stale = false;
+    setRequest(null);
+    latestRequest()
+      .then((latest) => { if (!stale && isOpenRequest(latest)) setRequest(latest); })
+      .catch(() => undefined);
+    return () => { stale = true; };
+  }, [latestRequest]);
+
+  // While the worker writes, show the saved run as its sections fill in; when it ends, open the report.
+  useEffect(() => {
+    if (!queued) return;
+    let stale = false;
+    const tick = async () => {
+      try {
+        const latest = await latestRequest();
+        if (stale) return;
+        if (latest && isOpenRequest(latest)) {
+          setRequest(latest);
+          const { data } = await graphqlQuery<{ narrativeRuns: NarrativeRunSummary[] }, any>(
+            NARRATIVE_RUNS_QUERY,
+            // COMPLETED and PARTIAL too: the run is finished, and still being reviewed, before the job ends.
+            { narrativeId, entityId: entityId || null, first: 1, statuses: ['RUNNING', 'COMPLETED', 'PARTIAL'] },
+            'network-only'
+          );
+          const live = data?.narrativeRuns?.[0];
+          // Only the run this job started: an older run left RUNNING is not it.
+          if (!stale && live?.id && Date.parse(live.createdAt) >= Date.parse(latest.createdAt)) await openRun(live.id);
+          return;
+        }
+        setRequest(latest);
+        if (latest?.status === 'FAILED' || latest?.status === 'CANCELLED') {
+          setError(`The report could not be written: ${latest.errorMessage || 'the run was stopped'}`);
+        }
+        await reload(latest?.narrativeRunId ?? undefined);
+        onChanged?.();
+      } catch {
+        // A missed poll is retried on the next tick.
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => { void tick(); }, 4000);
+    return () => {
+      stale = true;
+      window.clearInterval(timer);
+    };
+  }, [queued, latestRequest, narrativeId, entityId, openRun, reload, onChanged]);
 
   const rerunSection = useCallback(async (key: string, reviewNotes?: string) => {
     if (!run?.id) return;
@@ -257,13 +342,14 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       setRun(finished.run);
       setSections(finished.run.sections ?? []);
       await reload(run.id);
+      onChanged?.();
     } catch (e: any) {
       setError(e.message || 'Run failed');
     } finally {
       setRunning(false);
       setProgress(null);
     }
-  }, [run, sections, composeSection, reload]);
+  }, [run, sections, composeSection, reload, onChanged]);
 
   /** Runs the consistency review on the open run and shows what it found. */
   async function runReview(runId: string): Promise<void> {
@@ -296,6 +382,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       setLabelOpen(false);
       setLabel('');
       await reload(run.id);
+      onChanged?.();
     } catch (e: any) {
       setError(e.message || 'Could not publish');
     } finally {
@@ -311,6 +398,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       const res = await graphqlMutation<any, any>(UNPUBLISH_NARRATIVE_RUN_MUTATION, { id: run.id });
       if (res.error) throw new Error(res.error.message);
       await reload(run.id);
+      onChanged?.();
     } catch (e: any) {
       setError(e.message || 'Could not unpublish');
     } finally {
@@ -341,6 +429,12 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrativeId, entityId, targetAsOf]);
 
+  // The page publishes what is on screen, once a run has settled (not section by section while writing).
+  useEffect(() => {
+    if (!onOpen || busy) return;
+    onOpen(run, sections, sameDate);
+  }, [onOpen, busy, run, sections, sameDate]);
+
   const hasSections = sections.length > 0;
   const completed = sections.filter((s) => s.status === 'COMPLETED');
   const checked = completed.reduce((n, s) => n + (s.verification?.checked ?? 0), 0);
@@ -348,7 +442,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
   const untraced = completed.flatMap((s) => (s.verification?.unmatched ?? []).map((u) => ({ section: s.title ?? s.sectionKey, ...u })));
   const sources = (run?.sources ?? []) as Array<{ title: string; url?: string; publisher?: string; date?: string }>;
   const age = run ? ageOf(run.createdAt) : null;
-  const viewing = !running && run?.id && (run.status === 'COMPLETED' || run.status === 'PARTIAL');
+  const viewing = !busy && run?.id && (run.status === 'COMPLETED' || run.status === 'PARTIAL');
   const published = !!run?.publishedAt;
   const review: RunReview | null = (run?.verification?.review as RunReview | undefined) ?? localReview;
   const titleOf = (key: string) => sections.find((s) => s.sectionKey === key)?.title ?? key;
@@ -371,8 +465,8 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
     <div>
       <ParameterBar parameters={parameters} values={values} onChange={(n, v) => setValues((p) => ({ ...p, [n]: v }))} />
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '10px 0 12px', flexWrap: 'wrap' }}>
-        <button className="btn btn-primary btn-sm" onClick={execute} disabled={running}>
-          {running ? 'Generating…' : run || hasSections ? 'Run again' : 'Generate'}
+        <button className="btn btn-primary btn-sm" onClick={execute} disabled={busy}>
+          {request?.status === 'QUEUED' ? 'Queued…' : busy ? 'Generating…' : run || hasSections ? 'Run again' : 'Generate'}
         </button>
         {running && (
           <button className="btn btn-sm" onClick={() => { cancelled.current = true; }}>Stop</button>
@@ -390,10 +484,10 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
             </button>
           </>
         )}
-        {runs.length > 1 && !running && (
+        {runs.length > 1 && !busy && (
           <select
             className="select"
-            style={{ fontSize: '11px', padding: '4px 26px 4px 8px', maxWidth: '360px' }}
+            style={{ fontSize: '12px', padding: '4px 26px 4px 8px', maxWidth: '360px' }}
             value={run?.id ?? ''}
             onChange={async (e) => { setSameDate(true); await reload(e.target.value); }}
             aria-label="Earlier runs"
@@ -443,12 +537,28 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
           This report is {age.days} days old. The data behind it may have changed since.
         </div>
       )}
-      {run && !viewing && !running && run.id && (
+      {run && !viewing && !busy && run.id && (
         <div style={bar('#f3f5f7', 'var(--ink-2)')}>Previewing a run that is not finished.</div>
       )}
-      {run && !run.id && !running && (
+      {run && !run.id && !busy && (
         <div style={{ ...bar('#f3f5f7', 'var(--ink-2)'), color: 'var(--ink-3)' }}>
           Preview, not saved · {new Date(run.createdAt).toLocaleString()}
+        </div>
+      )}
+
+      {queued && request && (
+        <div style={bar('#e8f1f6', '#0b5d73')}>
+          {request.status === 'QUEUED' ? 'Waiting to start' : 'Being written'} in the background
+          {request.mine ? '' : ` for ${request.requestedByLabel || 'someone else'}`}
+          {request.scheduled ? ' by a schedule' : ''}
+          {request.asOfDate ? `, as of ${request.asOfDate}` : ''}. You can leave this page: the report is saved here when it finishes.
+          {run && hasSections && Date.parse(run.createdAt) >= Date.parse(request.createdAt) && (() => {
+            const writing = sections.find((s) => s.status === 'RUNNING');
+            const done = sections.filter((s) => s.status === 'COMPLETED' || s.status === 'FAILED').length;
+            return run.status !== 'RUNNING' || done >= sections.length
+              ? ' Checking the report against its evidence.'
+              : ` ${done} of ${sections.length} sections done${writing ? `; writing ${writing.title ?? writing.sectionKey}` : ''}.`;
+          })()}
         </div>
       )}
 
@@ -505,7 +615,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                   <div>{issue.problem}</div>
                   {issue.checked && <div style={{ marginTop: '2px' }}>The data shows: {issue.checked}</div>}
                   {issue.suggestion && <div style={{ color: 'var(--ink-3)', marginTop: '2px' }}>Suggested: {issue.suggestion}</div>}
-                  {run?.id && !running && (
+                  {run?.id && !busy && (
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
                       {issue.sections.filter((k) => sections.some((s) => s.sectionKey === k)).map((k) => (
                         <button key={k} className="btn btn-sm" onClick={() => rerunSection(k, reviewNotesFor(k, review.issues))}>
@@ -527,18 +637,23 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
                 <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '6px' }}>
                   <thead>
                     <tr style={{ textAlign: 'left', color: 'var(--ink-3)' }}>
-                      <th style={{ padding: '4px 6px' }}>Section</th>
-                      <th style={{ padding: '4px 6px' }}>The report says</th>
-                      <th style={{ padding: '4px 6px' }}>The data shows</th>
-                      <th style={{ padding: '4px 6px' }}>Result</th>
+                      <th style={CHECK_HEAD}>Section</th>
+                      <th style={CHECK_HEAD}>The report says</th>
+                      <th style={CHECK_HEAD}>The data shows</th>
+                      <th style={CHECK_HEAD}>Result</th>
                     </tr>
                   </thead>
                   <tbody>
                     {review.checks.map((c, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--line)', verticalAlign: 'top' }}>
                         <td style={{ padding: '4px 6px' }}>{c.section ? titleOf(c.section) : 'Report'}</td>
-                        <td style={{ padding: '4px 6px' }}>{c.claim}</td>
-                        <td style={{ padding: '4px 6px' }}>{c.found}<div style={{ color: 'var(--ink-3)' }}>{c.via}</div></td>
+                        <td style={{ padding: '4px 6px' }}>
+                          <Derived name="The report says" how={() => claimHow(c, c.section ? titleOf(c.section) : 'Report')}>{c.claim}</Derived>
+                        </td>
+                        <td style={{ padding: '4px 6px' }}>
+                          <Derived name="The data shows" how={() => foundHow(c)}>{c.found}</Derived>
+                          <div style={{ color: 'var(--ink-3)' }}>{c.via}</div>
+                        </td>
                         <td style={{ padding: '4px 6px', fontWeight: 600, color: c.verdict === 'differs' ? '#b91c1c' : c.verdict === 'confirmed' ? '#047857' : 'var(--ink-3)' }}>
                           {c.verdict === 'differs' ? 'Differs' : c.verdict === 'confirmed' ? 'Confirmed' : 'Not checked'}
                         </td>
@@ -571,24 +686,28 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
       )}
 
       {hasSections ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {sections.map((s) => {
             const chip = CHIP[s.status] ?? CHIP.PENDING;
             return (
-              <section key={s.sectionKey}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '1px solid var(--line)', paddingBottom: '6px', marginBottom: '12px' }}>
-                  <div style={{ fontSize: '15px', fontWeight: 600 }}>{s.title ?? s.sectionKey}</div>
-                  <span style={{ fontSize: '10px', padding: '2px 8px', background: chip.bg, color: chip.fg }}>{chip.label}</span>
-                  {run?.id && !running && s.status !== 'RUNNING' && (
+              <section key={s.sectionKey} className="nar-sec" id={sectionIdPrefix ? `${sectionIdPrefix}${s.sectionKey}` : undefined}>
+                <h2>
+                  <span>{s.title ?? s.sectionKey}</span>
+                  <span className="nar-chip" style={{ background: chip.bg, color: chip.fg }}>{chip.label}</span>
+                  {run?.id && !busy && s.status !== 'RUNNING' && (
                     <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => rerunSection(s.sectionKey)}>Re-run section</button>
                   )}
-                </div>
+                </h2>
                 {s.status === 'FAILED' && (
                   <div style={{ padding: '8px 12px', background: '#fdecec', color: '#b91c1c', fontSize: '12px', marginBottom: '8px' }}>
                     {s.errorMessage || 'This section failed.'}
                   </div>
                 )}
-                {s.status === 'COMPLETED' && <NarrativeBlocks blocks={s.blocks} />}
+                {s.status === 'COMPLETED' && (
+                  <FigureHowContext.Provider value={sectionFigureHow({ title: s.title ?? s.sectionKey, verification: s.verification })}>
+                    <NarrativeBlocks blocks={s.blocks} />
+                  </FigureHowContext.Provider>
+                )}
                 {s.status === 'COMPLETED' && (s.notes?.length ?? 0) > 0 && (
                   <details style={{ marginTop: '10px', fontSize: '12px', color: 'var(--ink-3)' }}>
                     <summary style={{ cursor: 'pointer' }}>Data gaps and caveats ({s.notes!.length})</summary>
@@ -601,8 +720,8 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
             );
           })}
           {sources.length > 0 && (
-            <section>
-              <div style={{ fontSize: '15px', fontWeight: 600, borderBottom: '1px solid var(--line)', paddingBottom: '6px', marginBottom: '12px' }}>All sources</div>
+            <section className="nar-sec" id={sectionIdPrefix ? `${sectionIdPrefix}sources` : undefined}>
+              <h2><span>All sources</span></h2>
               <NarrativeBlocks blocks={[{ type: 'sources', key: 'all_sources', items: sources }]} />
             </section>
           )}
@@ -611,7 +730,7 @@ export function NarrativeRunner({ narrativeId, draft, parameters, entityId, asOf
         run && run.status !== 'FAILED' && <NarrativeBlocks blocks={run.blocks} />
       )}
 
-      {!run && !hasSections && !loadingLatest && !running && !error && (
+      {!run && !hasSections && !loadingLatest && !busy && !error && (
         <div style={{ color: 'var(--ink-3)', fontSize: '13px' }}>No report yet for this record. Click Generate to produce it; everyone who can see this record will then be able to open it.</div>
       )}
     </div>

@@ -29,7 +29,7 @@ The tables grant nothing directly.
 | Files | Storage bucket `support`, at `<client id>/<request id>/<file>`, 20 MB a file; read and added by whoever sees the request (`public.support_can_see_file`) |
 | GraphQL | `supportRequests`, `supportRequest`, `supportUnreadCount`; `createSupportRequest`, `addSupportMessage`, `updateSupportRequest`, `addSupportAttachment`, `markSupportRequestRead` (`packages/graphql/src/resolvers/support.ts`) |
 | Page | `/support` (`components/support/SupportWorkspace.tsx`): a tree of requests beside the chosen one's Conversation and Details tabs. People see their requests grouped by status; staff see a branch per client |
-| Asking | Get help in the top bar (`components/support/GetHelpButton.tsx`), and Ask for help on the page |
+| Asking | Ask support for help at the foot of the Guide panel (the ? in the top bar), and Ask for help on the Support page; both open `components/support/GetHelpDialog.tsx`, drawn on the page body above every other layer |
 | Sidebar | Support, with the number of open requests that have an unread reply (`components/support/SupportNavLink.tsx`) |
 | Assistant | `list_support_requests` and `read_support_request` (read only), which build the same tabs as the page (`packages/graphql/src/lib/support-tabs.ts`) |
 | Guide | `support` in `packages/graphql/src/lib/app-guide.ts` |

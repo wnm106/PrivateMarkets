@@ -29,7 +29,6 @@ function AccountsTab({ tabs }: { tabs: SetupTabs }) {
   return (
     <div className="acct-tab">
       <Section title={`Chart of accounts (${data.counts.accounts} accounts under ${data.counts.headings} headings)`}>
-        <p className="resp-note">{tabs.accounts.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table acct-tb">
             <thead><tr><th>Account</th><th>Type</th><th>Reports on</th><th>Kept</th><th>Roles posted here</th></tr></thead>
@@ -58,7 +57,6 @@ function RulesTab({ tabs }: { tabs: SetupTabs }) {
   return (
     <div className="acct-tab">
       <Section title={`Posting rules on the ${basis} basis`}>
-        <p className="resp-note">{tabs.rules.howToRead}</p>
         <div className="acct-controls">
           <label className="sup-field">
             <span>Basis</span>
@@ -103,7 +101,6 @@ function PoliciesTab({ tabs, onChanged }: { tabs: SetupTabs; onChanged: () => Pr
   return (
     <div className="acct-tab">
       <Section title="In force for the client">
-        <p className="resp-note">{tabs.policies.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Basis</th><th>Policy</th><th>Choice</th><th>Set for</th><th>From</th></tr></thead>

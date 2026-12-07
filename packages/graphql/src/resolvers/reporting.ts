@@ -4,6 +4,8 @@ import {
   runDataQueries, validateDataQueries, runGrid, bindFilters, resolveEntityId, GridRequest,
 } from '../lib/data-query-engine';
 import { validateNarrative } from '../lib/narrative-engine';
+import { assertSchedulable, nextCronRun } from '../lib/cron';
+import { callerClientId } from './jobs';
 import { knowledgeInstant } from '../lib/temporal-attributes';
 import { gridScopeNarrowing, viewScopeFilter } from '../lib/view-scope';
 
@@ -73,6 +75,28 @@ function mapRun(r: any) {
     publishedBy: r.published_by ?? null,
     publishedByLabel: r.published_by_label ?? null,
     publishedLabel: r.published_label ?? null,
+    scheduleId: r.schedule_id ?? null,
+    requestedBy: r.requested_by ?? null,
+  };
+}
+
+/** A narrative schedule as narrative_schedules / narrative_schedule_save return it (camelCase already). */
+function mapNarrativeSchedule(r: any) {
+  return {
+    id: r.id,
+    narrativeId: r.narrativeId,
+    entityId: r.entityId,
+    asOf: r.asOf || 'today',
+    cronExpression: r.cronExpression,
+    timezone: r.timezone || 'UTC',
+    isActive: r.isActive !== false,
+    nextRunAt: r.nextRunAt ?? null,
+    lastRunAt: r.lastRunAt ?? null,
+    lastRunStatus: r.lastRunStatus ?? null,
+    lastRunError: r.lastRunError ?? null,
+    createdByLabel: r.createdByLabel ?? null,
+    mine: r.mine === true,
+    canChange: r.canChange === true,
   };
 }
 
@@ -219,6 +243,12 @@ export const reportingResolvers = {
       return (data || []).map(mapRun);
     },
 
+    narrativeSchedules: async (_: any, args: { entityId: string }, { supabase }: Context) => {
+      const { data, error } = await supabase.rpc('narrative_schedules', { p_entity_id: args.entityId });
+      if (error) throw new Error(`Failed to fetch narrative schedules: ${error.message}`);
+      return ((data as any[] | null) || []).map(mapNarrativeSchedule);
+    },
+
     narrativeRun: async (_: any, args: { id: string }, { supabase }: Context) => {
       const { data, error } = await supabase.from('narrative_runs').select('*').eq('id', args.id).maybeSingle();
       if (error) throw new Error(`Failed to fetch narrative run: ${error.message}`);
@@ -347,6 +377,50 @@ export const reportingResolvers = {
       const { data, error } = await supabase.rpc('publish_narrative_run', { p_run_id: args.id, p_label: args.label ?? null });
       if (error) throw new Error(error.message);
       return mapRun(data);
+    },
+
+    saveNarrativeSchedule: async (_: any, args: { input: Record<string, any> }, context: Context) => {
+      const input = args.input;
+      const cron = String(input.cronExpression || '').trim();
+      const timezone = String(input.timezone || 'UTC').trim() || 'UTC';
+      try {
+        assertSchedulable(cron, timezone);
+      } catch (e) {
+        const text = e instanceof Error ? e.message : 'The schedule is not valid.';
+        return { schedule: null, errors: [err(/time zone/.test(text) ? 'timezone' : 'cronExpression', text, 'VALIDATION')] };
+      }
+      const asOf = String(input.asOf || 'today');
+      if (!['today', 'month_end', 'quarter_end'].includes(asOf)) {
+        return { schedule: null, errors: [err('asOf', 'The As Of date must be today, month_end or quarter_end.', 'VALIDATION')] };
+      }
+      try {
+        // A new schedule belongs to the client the caller works in; an existing one keeps its own.
+        const clientId = input.id ? null : await callerClientId(context);
+        if (!input.id && !clientId) return { schedule: null, errors: [err('general', 'Choose a client before adding a schedule.', 'NO_CLIENT')] };
+        const isActive = input.isActive !== false;
+        const { data, error } = await context.supabase.rpc('narrative_schedule_save', {
+          p_id: input.id || null,
+          p_client_id: clientId,
+          p_narrative_id: input.narrativeId,
+          p_entity_id: input.entityId,
+          p_cron_expression: cron,
+          p_timezone: timezone,
+          p_as_of: asOf,
+          p_is_active: isActive,
+          p_next_run_at: isActive ? nextCronRun(cron, new Date(), timezone)?.toISOString() || null : null,
+        });
+        if (error) return { schedule: null, errors: [err('general', error.message)] };
+        return { schedule: mapNarrativeSchedule(data), errors: [] };
+      } catch (e: any) {
+        return { schedule: null, errors: [err('general', e?.message || 'The schedule could not be saved.')] };
+      }
+    },
+
+    deleteNarrativeSchedule: async (_: any, args: { id: string }, { supabase }: Context) => {
+      const { data, error } = await supabase.rpc('narrative_schedule_delete', { p_id: args.id });
+      if (error) return { success: false, errors: [err('id', error.message, 'DELETE_FAILED')] };
+      if (data !== true) return { success: false, errors: [err('id', 'Schedule was not found.', 'NOT_FOUND')] };
+      return { success: true, errors: [] };
     },
 
     unpublishNarrativeRun: async (_: any, args: { id: string }, { supabase }: Context) => {

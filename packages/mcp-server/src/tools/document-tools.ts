@@ -19,6 +19,40 @@ function citation(title: string, heading: string | null, clause: string | null, 
   return [title, [heading, clause].filter(Boolean).join(' '), page ? `page ${page}` : null].filter(Boolean).join(', ');
 }
 
+type Owner = { entityId?: string; entityName: string; role?: string };
+
+/** "Project Brightwater (borrower)", or "Not linked to a record" when a document has no entity. */
+export function ownerLabel(owners: Owner[]): string {
+  return owners.length ? owners.map((owner) => (owner.role ? `${owner.entityName} (${owner.role})` : owner.entityName)).join(' / ') : 'Not linked to a record';
+}
+
+/** The citation led by whose document it is, so a quoted clause never loses its entity. */
+export function ownedCitation(owners: Owner[], plain: string): string {
+  const names = owners.map((owner) => owner.entityName).join(' / ');
+  return names ? `${names} · ${plain}` : plain;
+}
+
+/**
+ * Passages grouped under the record they are about, in the order first met. A document
+ * about two records appears under each. The group heading comes first so an answer opens
+ * on the entity and then its clauses.
+ */
+export function groupByOwner<T extends { owners: Owner[] }>(items: T[]): Array<{ about: string; entityIds: string[]; passages: T[] }> {
+  const groups = new Map<string, { about: string; entityIds: string[]; passages: T[] }>();
+  for (const item of items) {
+    const keys = item.owners.length ? item.owners : [{ entityName: '', entityId: '' } as Owner];
+    for (const owner of keys) {
+      const key = owner.entityId || owner.entityName || '_none';
+      const group = groups.get(key) || { about: owner.entityName ? ownerLabel([owner]) : ownerLabel([]), entityIds: owner.entityId ? [owner.entityId] : [], passages: [] };
+      group.passages.push(item);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()];
+}
+
+const ABOUT_RULE = 'Results are grouped by the record each document is about (aboutGroups). Open the answer with the name of that record and keep its terms together; never present clauses without saying which record they bind. Where several records match, answer for each, or say which you found and ask.';
+
 /**
  * Where a passage sits in the app: the document page opens at that passage.
  * The chat writes a citation as [citation](href) so the reader can check it.
@@ -56,14 +90,13 @@ const searchDocumentsTool: ToolDefinition = {
       { tags: list(args.tags), entityIds: list(args.entityIds), typeCodes: list(args.typeCodes), documentIds: list(args.documentIds), limit },
       embedConfigFromEnv(),
     );
-    return {
-      searchedBy: byMeaning ? 'meaning and words' : 'words only',
-      order: reranked ? 'best answer to the question first' : 'best match first',
-      note,
-      count: hits.length,
-      passages: hits.map((hit) => ({
+    const passages = hits.map((hit) => {
+      const owners: Owner[] = hit.entities.map((entity) => ({ entityId: entity.entityId, entityName: entity.entityName, role: entity.role }));
+      return {
+        owners,
+        about: ownerLabel(owners),
+        citation: ownedCitation(owners, citation(hit.documentTitle, hit.sectionHeading || hit.parentHeading, hit.clause, hit.page)),
         quote: hit.text,
-        citation: citation(hit.documentTitle, hit.sectionHeading || hit.parentHeading, hit.clause, hit.page),
         href: passageHref(hit.documentId, hit.charStart),
         ...(hit.summary ? { description: hit.summary } : {}),
         documentId: hit.documentId,
@@ -76,8 +109,19 @@ const searchDocumentsTool: ToolDefinition = {
         kind: hit.kind,
         page: hit.page,
         tags: hit.tags.filter((tag) => !tag.startsWith('type:')),
-        about: hit.entities.map((entity) => `${entity.entityName} (${entity.role})`),
         foundBy: hit.foundBy,
+      };
+    });
+    return {
+      searchedBy: byMeaning ? 'meaning and words' : 'words only',
+      order: reranked ? 'best answer to the question first' : 'best match first',
+      note,
+      count: hits.length,
+      howToAnswer: ABOUT_RULE,
+      aboutGroups: groupByOwner(passages).map((group) => ({
+        about: group.about,
+        entityIds: group.entityIds,
+        passages: group.passages.map(({ owners: _owners, ...rest }) => rest),
       })),
     };
   },
@@ -168,12 +212,15 @@ const getDocumentSectionTool: ToolDefinition = {
     if (!section) throw new Error(`That heading is not in this document: ${args.sectionId}`);
     const rows = (chunks.data as Row[] | null) || [];
     const title = String((document.data as Row).title);
+    const owners: Owner[] = ((document.data as Row).entities || []).map((entity: Row) => ({ entityId: entity.entity_id, entityName: entity.entity_name, role: entity.role }));
     return {
+      about: ownerLabel(owners),
+      howToAnswer: ABOUT_RULE,
       documentTitle: title,
       heading: section.heading,
       passages: rows.slice(0, pageSize).map((row) => ({
         quote: row.text,
-        citation: citation(title, (row.locator?.path || []).slice(-1)[0] || section.heading, row.locator?.clause || null, row.locator?.page ?? null),
+        citation: ownedCitation(owners, citation(title, (row.locator?.path || []).slice(-1)[0] || section.heading, row.locator?.clause || null, row.locator?.page ?? null)),
         href: passageHref(String(args.documentId), row.char_start ?? null),
         ...(row.summary ? { description: row.summary } : {}),
         kind: row.kind,

@@ -16,6 +16,8 @@ import { ChartFrame, labelStride } from '@tapestrai/ui';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { count, dollars, monthYear, multiple, one, paren, pct, per100, plainMillions, points, when } from './fund-format';
 import { fundHow, type How } from './fund-how';
+import { EntityNarratives } from '@/components/reporting/EntityNarratives';
+import { NARRATIVE_TAB } from '@/lib/narrative-tab';
 
 const TABS = [
   ['nav', 'NAV'],
@@ -26,6 +28,7 @@ const TABS = [
   ['liquidity', 'Liquidity'],
   ['investors', 'Investors'],
   ['exposure', 'Exposure'],
+  ['narrative', 'Narrative'],
 ] as const;
 
 const STRATEGIES = [
@@ -90,7 +93,7 @@ export interface FundSurfaceData {
   investors: Array<{ id: string; investorId: string; name: string; typeCode: string; typeLabel: string; commitment: number; sharePct: number | null; called: number; unfunded: number; distributions: number; nav: number; status: string; pastDue: number; source: string; statementDate: string | null; statementId: string | null }>;
   investorTypes: Array<{ label: string; amount: number; sharePct: number | null }>;
   exposure: { strategy: FundBar[]; sector: FundBar[]; issuer: FundBar[] };
-  pacing: { calledPct: number | null; planPct: number | null; planLabel: string; behindPts: number | null; behindAmount: number | null; requiredCall: number | null; trailingCall: number | null };
+  pacing: { calledPct: number | null; planPct: number | null; planLabel: string; behindPts: number | null; behindAmount: number | null; requiredCall: number | null; trailingCall: number | null; quartersRemaining: number; callToTarget: number | null };
   nextCall: { id: string; amount: number; notice: string; date: string } | null;
   largestInvestor: { name: string; sharePct: number | null } | null;
   pastDue: { name: string; amount: number | null } | null;
@@ -133,7 +136,7 @@ const QUERY = `
       investors { id investorId name typeCode typeLabel commitment sharePct called unfunded distributions nav status pastDue source statementDate statementId }
       investorTypes { label amount sharePct }
       exposure { strategy { key label amount sharePct limitPct status ruleId ruleCode thresholdId } sector { key label amount sharePct limitPct status ruleId ruleCode thresholdId } issuer { key label amount sharePct limitPct status ruleId ruleCode thresholdId } }
-      pacing { calledPct planPct planLabel behindPts behindAmount requiredCall trailingCall }
+      pacing { calledPct planPct planLabel behindPts behindAmount requiredCall trailingCall quartersRemaining callToTarget }
       nextCall { id amount notice date }
       largestInvestor { name sharePct }
       pastDue { name amount }
@@ -457,11 +460,16 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
       ]
     : [{ label: 'Fund surface' }]);
 
+  // The surface rules open the Narrative tab for a fund; before they are read, the fallback tab list shows it.
+  const narrativeOn = livePages.length === 0 || livePages.some((page) => mountedPanel(page, FUND_PANEL_KEYS) === 'narrative');
+
   // Built from the loaded surface only, so typing in the search box does not rebuild every tab.
   const publishedTabs = useMemo(() => {
     const openPanels = new Set(livePages.map((page) => mountedPanel(page, FUND_PANEL_KEYS)).filter((key): key is string => Boolean(key)));
-    return surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels);
-  }, [surface, livePages]);
+    const tabs = surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels);
+    // The Narrative tab loads its own reports and publishes them; until it has, it is listed as loading.
+    return narrativeOn ? { ...tabs, narrative: { ...NARRATIVE_TAB, data: null } } : tabs;
+  }, [surface, livePages, narrativeOn]);
   usePublishTabs(publishedTabs);
 
   if (loading && !surface) return <div className="xp-empty">Loading fund…</div>;
@@ -658,7 +666,7 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
           <Tiles items={[
             ['Called to date', pct(fund.pacing.calledPct), `${dollars(fund.called)} of ${dollars(fund.commitments)}`, '', how.calledPct],
             ['Plan at ' + (fund.pacing.planLabel || 'quarter'), pct(fund.pacing.planPct), behind ? `Behind plan by ${points(fund.pacing.behindPts)} (${dollars(fund.pacing.behindAmount)})` : 'On plan', behind ? 'fs-warn' : '', how.behind],
-            ['Required call per quarter', dollars(fund.pacing.requiredCall), `To reach ${pct(fund.targetCalledPct, 0)} by ${monthYear(fund.investmentPeriodEnd)}; trailing 4Q average ${dollars(fund.pacing.trailingCall)}`, (fund.pacing.requiredCall || 0) > (fund.pacing.trailingCall || 0) ? 'fs-warn' : '', how.requiredCall],
+            ['Required call per quarter', dollars(fund.pacing.requiredCall), `${dollars(fund.pacing.callToTarget)} over ${count(fund.pacing.quartersRemaining)} quarters to reach ${pct(fund.targetCalledPct, 0)} by ${monthYear(fund.investmentPeriodEnd)}; trailing 4Q average ${dollars(fund.pacing.trailingCall)}`, (fund.pacing.requiredCall || 0) > (fund.pacing.trailingCall || 0) ? 'fs-warn' : '', how.requiredCall],
             ['Investment period ends', monthYear(fund.investmentPeriodEnd), fund.monthsRemaining != null ? `${count(fund.monthsRemaining)} months remaining` : '', '', ofFund('FUND_INVESTMENT_PERIOD_END', 'Investment Period End')],
           ]} />
           <section>
@@ -1161,6 +1169,12 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             </div>
           </section>
         </>
+      )}
+      {narrativeOn && (
+        // Mounted, hidden, from the start: the tab's reports reach the assistant whether or not it is open.
+        <div hidden={tab !== 'narrative'}>
+          <EntityNarratives entityId={fund.fundId} domainCode="FUND" recordName={fund.fundName} />
+        </div>
       )}
     </div>
     </InspectContext.Provider>

@@ -44,7 +44,7 @@ export const BALANCE_LABELS: Record<BalanceKey, string> = {
 };
 
 export const MOVE_LABELS: Record<MoveColumn, string> = {
-  broughtIn: 'Brought in',
+  broughtIn: 'Brought in or carried',
   added: 'Purchases and PIK',
   relieved: 'Sales and paydowns',
   amortized: 'Amortized',
@@ -71,9 +71,16 @@ export const BALANCE_ROLES: Partial<Record<BalanceKey, string>> = {
   interestPayable: 'BORROWING_INTEREST_PAYABLE',
 };
 
+/** The role transfers and exchanges settle through between books or tranches, and the causes of a carry at carrying value. */
+export const CLEARING_ROLE = 'TRANSFER_CLEARING';
+export const CARRY_CAUSES: ReadonlySet<string> = new Set(['TRANSFER_IN', 'TRANSFER_OUT']);
+
 /** Which column a cause moves a balance in. */
 const COLUMN_OF: Record<string, MoveColumn> = {
   OPENING: 'broughtIn',
+  // A transfer or restructuring at carrying value moves balances in and out without P&L or cash.
+  TRANSFER_IN: 'broughtIn',
+  TRANSFER_OUT: 'broughtIn',
   PURCHASE: 'added',
   PIK: 'added',
   LOAN_FUNDED_INTEREST: 'added',
@@ -163,6 +170,8 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
   // Which balance each account holds, for each book (a book may map a role to its own account).
   const balanceOf = new Map<string, Map<string, BalanceKey>>();
   const cashOf = new Map<string, string | null>();
+  // Transfers and exchanges settle through clearing: a carry's side is left out (nothing was paid), an exchange's counts as cash.
+  const clearingOf = new Map<string, string | null>();
   for (const book of new Set([...data.opening, ...data.moves].map((row) => row.bookId))) {
     const byAccount = new Map<string, BalanceKey>();
     for (const [key, role] of Object.entries(BALANCE_ROLES) as Array<[BalanceKey, string]>) {
@@ -171,6 +180,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
     }
     balanceOf.set(book, byAccount);
     cashOf.set(book, resolver.account('CASH', data.basis, book)?.code || null);
+    clearingOf.set(book, resolver.account(CLEARING_ROLE, data.basis, book)?.code || null);
   }
 
   const rolls = new Map<string, PositionRoll>();
@@ -209,6 +219,10 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
       roll.netCash = money(roll.netCash + amount);
       continue;
     }
+    if (line.account === clearingOf.get(line.bookId)) {
+      if (!CARRY_CAUSES.has(line.cause)) roll.netCash = money(roll.netCash + amount);
+      continue;
+    }
     const type = types.get(line.account);
     if (type === 'INCOME' || type === 'EXPENSE') {
       const group = PNL_GROUPS.find((item) => item.causes.includes(line.cause))?.key || OTHER_PNL.key;
@@ -222,7 +236,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
   }
   for (const face of data.faceMoves) {
     const target = row(rollOf(face.bookId, face.positionId), 'par');
-    const column: MoveColumn = face.cause === 'OPENING' ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' ? 'added' : 'relieved';
+    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' ? 'added' : 'relieved';
     target.moves[column] = money(target.moves[column] + Number(face.face));
   }
 

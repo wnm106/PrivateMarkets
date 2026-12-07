@@ -586,11 +586,11 @@ export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, 
     : '';
   const softFactor = Number(formData.softLimitFactor);
   const limitFromField = limitFieldName
-    ? `The limit is read from ${limitFieldName} on each ${limitSubject}${Number.isFinite(softFactor) && softFactor > 0 && formData.softLimitFactor !== '' ? `, with a warning at ${Math.round(softFactor * 100)}% of it` : ''}. It is kept when you save.`
+    ? `Trying the rule reads a limit from ${limitFieldName} on each ${limitSubject}${Number.isFinite(softFactor) && softFactor > 0 && formData.softLimitFactor !== '' ? `, with a warning at ${Math.round(softFactor * 100)}% of it` : ''}. Scoring never does: each ${limitSubject} is scored only against the targets set on it. It is kept when you save.`
     : '';
   const anchorFilterText = anchorConditions.length ? describeScope(anchorConditions) : '';
   const limitHelp = !groupOn
-    ? `One limit applies to the whole result. Each ${limitSubject} sets that limit as a minimum or a maximum.`
+    ? `One limit applies to the whole result. Each ${limitSubject} sets that limit as a minimum or a maximum, and one with no target is not scored.`
     : formData.limitMode === 'RANK'
     ? `A different limit applies by rank, for example the largest group at 15% and the rest at 10%. Each ${limitSubject} sets those limits as a minimum or a maximum.`
     : formData.limitMode === 'NAMED'
@@ -982,7 +982,7 @@ export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, 
       </section>
 
       <section className="rb-step tone-lim" id="rb-limit">
-        <StepHead n={5} title="Limits" hint="Each fund sets a minimum or a maximum. How do those limits vary?" tone="lim" />
+        <StepHead n={5} title="Limits" hint={`Each ${limitSubject} sets its own minimum or maximum as a target; the rule has none. How do those targets vary?`} tone="lim" />
         <div className="rb-body2">
           <div className="rb-ask">Limits</div>
           <Tiles

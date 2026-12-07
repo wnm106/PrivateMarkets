@@ -351,6 +351,34 @@ export const reviewNarrativeRun = (runId: string): Promise<{ review: RunReview; 
 
 export const finishNarrativeRun = (runId: string): Promise<{ run: NarrativeRunRecord }> => postRun({ action: 'finish', runId });
 
+/** A narrative the worker is writing (or wrote in the last hour) for one record: an ops.job_runs row. */
+export interface NarrativeRequest {
+  id: string;
+  narrativeId: string;
+  entityId: string;
+  asOfDate: string | null;
+  scheduled: boolean;
+  status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  errorMessage: string | null;
+  /** The report the job wrote, once it has finished. */
+  narrativeRunId: string | null;
+  requestedByLabel: string | null;
+  mine: boolean;
+}
+
+export const isOpenRequest = (r: Pick<NarrativeRequest, 'status'> | null | undefined): boolean => r?.status === 'QUEUED' || r?.status === 'RUNNING';
+
+/** Hands the whole run to the worker, so it is written even if the reader leaves the page. */
+export const requestNarrativeRun = (args: { narrativeId: string; entityId: string; asOfDate?: string }): Promise<{ request: NarrativeRequest }> =>
+  postRun({ action: 'request', ...args });
+
+/** The record's narratives being written, and those finished in the last hour, newest first. */
+export const narrativeRequests = (entityId: string): Promise<{ requests: NarrativeRequest[] }> =>
+  postRun({ action: 'requests', entityId });
+
 /** Only allow http(s)/mailto/relative links in model-authored markdown. */
 export function sanitizeHtmlLinks(html: string): string {
   return html.replace(/href="(?!https?:|mailto:|\/|#)[^"]*"/gi, 'href="#"');

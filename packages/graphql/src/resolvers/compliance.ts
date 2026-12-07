@@ -3,7 +3,7 @@ import { ComplianceEngine } from '../lib/compliance-engine';
 import { assertAllocationInputsOnDeal, loadAllocationDraft, loadDealScoreAnchors, stageAllocationWhatIf } from '../lib/allocation-store';
 import { adjustments as allocationAdjustments, holds as allocationHolds } from './allocation';
 import { assertMayScoreDeal, runDealHypo, type DealScoreArgs } from '../lib/deal-hypo';
-import { assertWhatIfKnowledge, dealSurfaceResults, loadDealScorePlans, ruleVersionsAt, scoreDealFunds } from '../lib/deal-compliance';
+import { assertWhatIfKnowledge, dealSurfaceResults, loadDealScorePlans, ownRulesFilter, ruleVersionsAt, scoreDealFunds } from '../lib/deal-compliance';
 import { conditionValueKey, type RelationshipHopRef } from '../lib/compliance-population';
 import { parseFundBoardResultPayload, selectLatestFundResults } from '../lib/fund-board-results';
 import { knowledgeInstant } from '../lib/fund-surface';
@@ -14,6 +14,7 @@ import { fundQuoteFromLines, fundsInTreeOrder, looksLikeId, mapWithLimit, pickSe
 import { solveCapacityLines } from '../lib/allocation-store';
 import { conditionRow, populationRows, toSnakeDim } from '../lib/condition-rows';
 import { groupBy, loaderFor } from '../lib/request-loaders';
+import { callerClientId, enqueueJob } from './jobs';
 
 // `compliance` lives in a non-public Postgres schema; every call must go
 // through `.schema('compliance')` first (same convention as tenancy.ts /
@@ -127,12 +128,12 @@ export const complianceResolvers = {
       return previewPopulation(context, args.input);
     },
 
-    complianceFundBoard: async (_: any, __: any, context: Context) => {
-      return loadFundBoard(context);
+    complianceTargetBoard: async (_: any, args: { domainCode?: string | null }, context: Context) => {
+      return loadTargetBoard(context, args.domainCode || null);
     },
 
-    complianceDashboard: async (_: any, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => {
-      return loadComplianceDashboard(context, args.asOfDate || null, args.knowledgeDate || null);
+    complianceDashboard: async (_: any, args: { asOfDate?: string | null; knowledgeDate?: string | null; domainCode?: string | null }, context: Context) => {
+      return loadComplianceDashboard(context, args.asOfDate || null, args.knowledgeDate || null, args.domainCode || null);
     },
 
     evaluateComplianceProforma: async (_: any, args: {
@@ -411,32 +412,13 @@ export const complianceResolvers = {
     upsertComplianceThreshold: async (_: any, args: { input: any }, context: Context) => {
       try {
         const input = args.input;
-        // A limit belongs to one fund. There is no rule-wide limit.
+        // A target belongs to one record. There is no rule-wide limit, and a new
+        // target takes no numbers from the rule: what is typed is the limit.
         if (!input.entityId) {
           return {
             threshold: null,
-            errors: [{ field: 'entityId', message: 'A threshold must name a fund. Set the limit on each fund that uses the rule.', code: 'FUND_REQUIRED' }],
+            errors: [{ field: 'entityId', message: 'A target must name the record it is for. Set it on each record that uses the rule.', code: 'ENTITY_REQUIRED' }],
           };
-        }
-        // A fund newly enrolled with no numbers starts from the rule's default
-        // limit, unless the rule reads the limit from a fund attribute.
-        if (!input.id && input.applies !== false && !input.groupValue && input.rankFrom == null
-          && input.softLimitValue == null && input.hardLimitValue == null) {
-          const { data: version } = ok(await cx(context)
-            .from('rule_versions')
-            .select('soft_limit_value, hard_limit_value, hard_limit_attribute_code, limit_direction')
-            .eq('rule_id', input.ruleId)
-            .eq('is_active', true)
-            .order('version_number', { ascending: false })
-            .limit(1)
-            .maybeSingle());
-          if (version && !version.hard_limit_attribute_code) {
-            input.softLimitValue = version.soft_limit_value ?? null;
-            input.hardLimitValue = version.hard_limit_value ?? null;
-            if (!input.limitDirection && (version.limit_direction === 'MIN' || version.limit_direction === 'MAX')) {
-              input.limitDirection = version.limit_direction;
-            }
-          }
         }
         const row: Record<string, unknown> = {
           rule_id: input.ruleId,
@@ -528,6 +510,59 @@ export const complianceResolvers = {
       } catch (error: any) {
         console.error('Error evaluating compliance rule:', error);
         return { run: null, errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
+      }
+    },
+
+    enqueueComplianceRun: async (_: any, args: { input: { ruleCodes?: string[]; asOfDate: string; knowledgeDate?: string | null; targets?: Array<{ domainCode?: string | null; entityIds?: Array<string | null> | null }> | null } }, context: Context) => {
+      try {
+        if (!context.user) throw new Error('Not authenticated');
+        const asOfDate = args.input.asOfDate;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate)) throw new Error('The As Of date must be written as YYYY-MM-DD.');
+        const clientId = await callerClientId(context);
+        if (!clientId) throw new Error('Choose a client before running compliance.');
+        // The entity types to score, and the records of each. Omit to score everything.
+        const targets = normalizeComplianceTargets(args.input.targets);
+        const targetDomains = new Set(targets.map((target) => target.domainCode));
+        const requested = (args.input.ruleCodes ?? []).filter((code) => typeof code === 'string' && code.trim() !== '');
+        // The board lists every rule of the type, another client's included; the worker scores
+        // only this client's rules, so keep the codes it can use. With targets, keep only the
+        // rules anchored on those entity types (or, with no ruleCodes, every rule of them).
+        const { data: usable, error: usableError } = await cx(context)
+          .from('rules')
+          .select('rule_code, anchor_domain_code')
+          .eq('is_active', true)
+          .or(ownRulesFilter(clientId));
+        if (usableError) throw usableError;
+        const scoped = (usable || []).filter((row) => !targetDomains.size || targetDomains.has(String(row.anchor_domain_code)));
+        if (targetDomains.size && scoped.length === 0) {
+          throw new Error(`No active rule is anchored on ${targets.map((target) => target.domainCode).join(', ')} for this client.`);
+        }
+        const usableCodes = new Set(scoped.map((row) => row.rule_code as string));
+        // Empty ruleCodes means "every rule in scope"; that is the whole set with targets, and
+        // the worker's everything when there are none.
+        const ruleCodes = requested.length
+          ? requested.filter((code) => usableCodes.has(code))
+          : (targetDomains.size ? [...usableCodes].sort() : []);
+        // A Known day reads as the end of that day in UTC, as the dashboard read does.
+        const knowledgeDate = args.input.knowledgeDate ? dashboardKnowledgeInstant(args.input.knowledgeDate) : null;
+        const signature = ruleCodes.length || targets.length ? complianceScopeSignature(ruleCodes, targets) : null;
+        const runId = await enqueueJob(context, {
+          clientId,
+          jobType: 'compliance.evaluate',
+          payload: {
+            ruleCodes,
+            asOfDate,
+            ...(knowledgeDate ? { knowledgeDate } : {}),
+            ...(targets.length ? { targets } : {}),
+          },
+          dedupeKey: signature
+            ? `compliance.evaluate:${clientId}:${asOfDate}:${signature}`
+            : `compliance.evaluate:${clientId}:${asOfDate}`,
+        });
+        return { runId, errors: [] };
+      } catch (error: any) {
+        console.error('Error queuing compliance run:', error);
+        return { runId: null, errors: [{ field: 'general', message: error.message, code: 'ENQUEUE_FAILED' }] };
       }
     },
 
@@ -1270,69 +1305,150 @@ async function loadSecurityCapacity(context: Context, args: {
   }
 }
 
-async function loadFundBoard(context: Context) {
-  const [funds, ruleResult] = await Promise.all([
-    activeFunds(context),
-    cx(context)
-      .from('rules')
-      .select('id, rule_code, rule_name, rule_category, is_active')
-      .eq('anchor_domain_code', 'FUND')
-      .eq('is_active', true)
-      .order('rule_name'),
-  ]);
-  if (ruleResult.error) throw new Error(ruleResult.error.message);
-  const fundIds = funds.map((row) => row.id);
-  const rules = ruleResult.data || [];
-  const ruleIds = rules.map((row) => row.id);
+/** How many entities of one type the Compliance board lists. */
+const TARGET_ENTITY_CAP = 1000;
 
-  // Which funds each rule is scored for is decided once, by compliance.deal_score_plans.
+/**
+ * The Compliance board: every entity type an active rule is anchored on, and for the
+ * chosen type its entities (nested by the relationship types that link that
+ * type to itself), its active rules, the open thresholds and which entities each
+ * rule is scored for today. Nothing here names an entity type or relationship:
+ * the types come from the rules' anchors and the nesting from relationship_types.
+ * Only entity types active for the caller's client are offered, so a shared rule
+ * anchored on a type the client does not run is never shown.
+ */
+async function loadTargetBoard(context: Context, domainCode: string | null) {
+  const ruleResult = await cx(context)
+    .from('rules')
+    .select('id, rule_code, rule_name, rule_category, anchor_domain_code, is_active, metadata')
+    .eq('is_active', true)
+    .order('rule_name');
+  if (ruleResult.error) throw new Error(ruleResult.error.message);
+  const allRules = ruleResult.data || [];
+  const allRuleIds = allRules.map((row) => row.id);
+  const candidateCodes = [...new Set(allRules.map((row) => row.anchor_domain_code as string))];
+
+  const [domainResult, targetResult] = await Promise.all([
+    candidateCodes.length
+      ? context.supabase.from('domain_types').select('domain_code, domain_name').in('domain_code', candidateCodes).eq('is_active', true)
+      : Promise.resolve({ data: [] as any[], error: null }),
+    allRuleIds.length
+      ? cx(context).from('rule_thresholds').select('rule_id, entity_id').in('rule_id', allRuleIds).eq('valid_to', '9999-12-31')
+      : Promise.resolve({ data: [] as any[], error: null }),
+  ]);
+  if (domainResult.error) throw new Error(domainResult.error.message);
+  if (targetResult.error) throw new Error(targetResult.error.message);
+  const domainName = new Map((domainResult.data || []).map((row: any) => [row.domain_code as string, row.domain_name as string]));
+  // The public domain_types view applies the client's module scope, client scoping and
+  // hidden types; a rule whose anchor type it does not return is not for this client.
+  const scopedRules = allRules.filter((row) => domainName.has(row.anchor_domain_code));
+  const domainCodes = [...new Set(scopedRules.map((row) => row.anchor_domain_code as string))];
+  const domainOfRule = new Map(scopedRules.map((row) => [row.id as string, row.anchor_domain_code as string]));
+  const thresholdCount = new Map<string, number>();
+  for (const row of (targetResult.data || []) as Array<{ rule_id: string; entity_id: string | null }>) {
+    const code = domainOfRule.get(row.rule_id);
+    if (!code || !row.entity_id) continue;
+    thresholdCount.set(code, (thresholdCount.get(code) || 0) + 1);
+  }
+  const types = domainCodes
+    .map((code) => ({
+      domainCode: code,
+      domainName: domainName.get(code) || code,
+      ruleCount: scopedRules.filter((row) => row.anchor_domain_code === code).length,
+      targetedCount: thresholdCount.get(code) || 0,
+    }))
+    .sort((a, b) => (b.targetedCount - a.targetedCount) || a.domainName.localeCompare(b.domainName));
+
+  const chosen = domainCode && types.some((type) => type.domainCode === domainCode) ? domainCode : null;
+  const empty = { types, domainCode: chosen, entities: [], entityCount: 0, entitiesCapped: false, rules: [], thresholds: [], enrollments: [] };
+  if (!chosen) return empty;
+
+  const rules = scopedRules.filter((row) => row.anchor_domain_code === chosen);
+  const ruleIds = rules.map((row) => row.id);
+  const [entityResult, linkTypeResult] = await Promise.all([
+    context.supabase
+      .schema('entity_instances')
+      .from('master_entities')
+      .select('id, entity_code, entity_name, metadata')
+      .eq('domain_code', chosen)
+      .eq('is_active', true)
+      .order('entity_name')
+      .range(0, TARGET_ENTITY_CAP),
+    context.supabase.from('relationship_types').select('relationship_code').eq('parent_domain_code', chosen).eq('child_domain_code', chosen),
+  ]);
+  if (entityResult.error) throw new Error(entityResult.error.message);
+  if (linkTypeResult.error) throw new Error(linkTypeResult.error.message);
+  // Benchmark records carry metadata.bench. Decided from that flag, not the code.
+  const listed = (entityResult.data || []).filter((row: any) => (row.metadata as { bench?: unknown } | null)?.bench !== true);
+  const entitiesCapped = listed.length > TARGET_ENTITY_CAP;
+  const entities = listed.slice(0, TARGET_ENTITY_CAP);
+  const entityIds = entities.map((row: any) => row.id as string);
+  const entityById = new Map(entities.map((row: any) => [row.id as string, row]));
+  const linkCodes = (linkTypeResult.data || []).map((row: any) => row.relationship_code as string);
+
   const today = new Date().toISOString().slice(0, 10);
-  const [parentOf, versionResult, thresholdResult, latestResult, planResult] = await Promise.all([
-    fundParents(context, fundIds),
+  const now = new Date().toISOString();
+  const [linkResult, versionResult, thresholdResult, planResult] = await Promise.all([
+    linkCodes.length
+      ? context.supabase
+        .schema('entity_instances')
+        .from('entity_relationships')
+        .select('parent_entity_id, child_entity_id')
+        .in('relationship_code', linkCodes)
+        .lte('valid_from', today)
+        .gte('valid_to', today)
+        .gt('system_to', now)
+      : Promise.resolve({ data: [] as any[], error: null }),
     ruleIds.length
       ? cx(context)
         .from('rule_versions')
-        .select('rule_id, version_number, result_unit, limit_direction, group_by_attribute_code, consolidate_descendants')
+        .select('rule_id, version_number, result_unit, limit_direction, group_by_attribute_code, consolidate_descendants, metadata')
         .in('rule_id', ruleIds)
         .eq('is_active', true)
       : Promise.resolve({ data: [] as any[], error: null }),
     ruleIds.length
-      ? cx(context)
-        .from('rule_thresholds')
-        .select('*')
-        .in('rule_id', ruleIds)
-        .eq('valid_to', '9999-12-31')
+      ? cx(context).from('rule_thresholds').select('*').in('rule_id', ruleIds).eq('valid_to', '9999-12-31')
       : Promise.resolve({ data: [] as any[], error: null }),
-    ruleIds.length
-      ? cx(context).rpc('latest_fund_board_results', { p_rule_ids: ruleIds })
-      : Promise.resolve({ data: [] as unknown[], error: null }),
-    fundIds.length
-      ? cx(context).rpc('deal_score_plans', { p_fund_ids: fundIds, p_as_of_date: today })
+    // Which entities each rule is scored for is decided once, by compliance.deal_score_plans.
+    entityIds.length && ruleIds.length
+      ? cx(context).rpc('deal_score_plans', { p_fund_ids: entityIds, p_as_of_date: today })
       : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
-  if (planResult.error) throw new Error(planResult.error.message);
+  if (linkResult.error) throw new Error(linkResult.error.message);
   if (versionResult.error) throw new Error(versionResult.error.message);
   if (thresholdResult.error) throw new Error(thresholdResult.error.message);
-  if (latestResult.error) throw new Error(latestResult.error.message);
+  if (planResult.error) throw new Error(planResult.error.message);
 
+  const parentOf = new Map<string, string>();
+  for (const link of (linkResult.data || []) as Array<{ parent_entity_id: string; child_entity_id: string }>) {
+    if (link.parent_entity_id !== link.child_entity_id && entityById.has(link.parent_entity_id) && entityById.has(link.child_entity_id)) {
+      parentOf.set(link.child_entity_id, link.parent_entity_id);
+    }
+  }
   const versionByRule = new Map<string, any>();
   for (const version of versionResult.data || []) {
     const current = versionByRule.get(version.rule_id);
     if (!current || version.version_number > current.version_number) versionByRule.set(version.rule_id, version);
   }
-  const thresholdRows = thresholdResult.data;
-  const resultRows = selectLatestFundResults(parseFundBoardResultPayload(latestResult.data));
-
-  const fundById = new Map(funds.map((row) => [row.id, row]));
   const ruleById = new Map(rules.map((row) => [row.id, row]));
+  // What one group of a grouped rule is called: the rule's own label, else the attribute's name.
+  const groupCodes = [...new Set([...versionByRule.values()].map((version) => version.group_by_attribute_code).filter(Boolean))] as string[];
+  const attributeResult = groupCodes.length
+    ? await context.supabase.from('attribute_register').select('attribute_code, attribute_name').in('attribute_code', groupCodes)
+    : { data: [] as any[], error: null };
+  if (attributeResult.error) throw new Error(attributeResult.error.message);
+  const attributeName = new Map((attributeResult.data || []).map((row: any) => [row.attribute_code as string, row.attribute_name as string]));
 
   return {
-    funds: funds.map((row) => ({
+    ...empty,
+    entities: entities.map((row: any) => ({
       entityId: row.id,
       entityCode: row.entity_code,
       entityName: row.entity_name,
       parentEntityId: parentOf.get(row.id) || null,
     })),
+    entityCount: entities.length,
+    entitiesCapped,
     rules: rules.map((row) => {
       const version = versionByRule.get(row.id);
       return {
@@ -1343,17 +1459,20 @@ async function loadFundBoard(context: Context) {
         resultUnit: version?.result_unit || null,
         limitDirection: version?.limit_direction || null,
         groupByAttributeCode: version?.group_by_attribute_code || null,
+        groupLabel: version?.group_by_attribute_code
+          ? ((row.metadata as { group_label?: string } | null)?.group_label || attributeName.get(version.group_by_attribute_code) || null)
+          : null,
+        limitMode: version?.metadata?.limitMode === 'RANK' || version?.metadata?.limitMode === 'NAMED' ? version.metadata.limitMode : 'UNIFORM',
         consolidateDescendants: Boolean(version?.consolidate_descendants),
         isActive: row.is_active,
       };
     }),
-    thresholds: (thresholdRows || []).map((row) => mapThreshold(row, ruleById.get(row.rule_id), row.entity_id ? fundById.get(row.entity_id) : undefined)),
-    results: (resultRows || [])
-      .filter((row) => fundById.has(row.anchor_entity_id))
-      .map(mapResult),
+    thresholds: (thresholdResult.data || [])
+      .filter((row: any) => !row.entity_id || entityById.has(row.entity_id))
+      .map((row: any) => mapThreshold(row, ruleById.get(row.rule_id), row.entity_id ? entityById.get(row.entity_id) : undefined)),
     enrollments: ((planResult.data || []) as Array<{ rule_id: string; anchor_ids: string[] | null }>)
       .filter((row) => ruleById.has(row.rule_id))
-      .map((row) => ({ ruleId: row.rule_id, fundIds: (row.anchor_ids || []).filter((id) => fundById.has(id)) })),
+      .map((row) => ({ ruleId: row.rule_id, entityIds: (row.anchor_ids || []).filter((id) => entityById.has(id)) })),
   };
 }
 
@@ -1363,21 +1482,71 @@ function dashboardKnowledgeInstant(value: string | null): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59.999Z` : value;
 }
 
+/** True when the data changed (latestChange) after the run (evaluatedAt), compared by instant. */
+function staleAfter(latestChange: string | null, evaluatedAt: string | null): boolean {
+  if (!latestChange || !evaluatedAt) return false;
+  const change = Date.parse(latestChange);
+  const score = Date.parse(evaluatedAt);
+  return Number.isFinite(change) && Number.isFinite(score) && change > score;
+}
+
+interface ComplianceRunTarget {
+  domainCode: string;
+  /** Empty means every record of the type; non-empty means only these records. */
+  entityIds: string[];
+}
+
+/**
+ * The entity types a compliance run is aimed at, and the records of each. One row
+ * per type (ids merged). An empty or omitted entityIds list means the whole type.
+ */
+function normalizeComplianceTargets(
+  input: Array<{ domainCode?: string | null; entityIds?: Array<string | null> | null }> | null | undefined,
+): ComplianceRunTarget[] {
+  const byDomain = new Map<string, Set<string>>();
+  for (const raw of input ?? []) {
+    const domainCode = String(raw?.domainCode ?? '').trim().toUpperCase();
+    if (!domainCode) continue;
+    const ids = byDomain.get(domainCode) ?? new Set<string>();
+    for (const id of raw?.entityIds ?? []) {
+      const value = String(id ?? '').trim();
+      if (value) ids.add(value);
+    }
+    byDomain.set(domainCode, ids);
+  }
+  return [...byDomain.entries()].map(([domainCode, ids]) => ({ domainCode, entityIds: [...ids].sort() }));
+}
+
+/** A short, stable key for a run's scope, so two different scopes do not dedupe each other. */
+function complianceScopeSignature(ruleCodes: string[], targets: ComplianceRunTarget[]): string {
+  const raw = `${[...ruleCodes].sort().join(',')}|${targets
+    .map((target) => `${target.domainCode}:${[...target.entityIds].sort().join(',')}`)
+    .sort()
+    .join(';')}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash = Math.imul(hash ^ raw.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return `${hash.toString(16).padStart(8, '0')}${raw.length.toString(16)}`;
+}
+
 /**
  * Every entity type with results, every active rule, the current thresholds,
  * and the newest result per rule, entity, group and rank at the given dates.
  * Nothing here names an entity type: the types come from the rules' anchors.
  */
-async function loadComplianceDashboard(context: Context, asOfDate: string | null, knowledgeDate: string | null) {
-  const ruleResult = await cx(context)
+async function loadComplianceDashboard(context: Context, asOfDate: string | null, knowledgeDate: string | null, domainCode: string | null = null) {
+  let ruleRead = cx(context)
     .from('rules')
     .select('id, rule_code, rule_name, rule_category, anchor_domain_code, is_active')
-    .eq('is_active', true)
-    .order('rule_name');
+    .eq('is_active', true);
+  // One entity type's rules only, when the page shows one type.
+  if (domainCode) ruleRead = ruleRead.eq('anchor_domain_code', domainCode);
+  const ruleResult = await ruleRead.order('rule_name');
   if (ruleResult.error) throw new Error(ruleResult.error.message);
   const rules = ruleResult.data || [];
   const ruleIds = rules.map((row) => row.id);
-  const domainCodes = [...new Set(rules.map((row) => row.anchor_domain_code as string))];
+  const candidateCodes = [...new Set(rules.map((row) => row.anchor_domain_code as string))];
 
   const [versionResult, thresholdResult, latestResult, domainResult] = await Promise.all([
     ruleIds.length
@@ -1401,8 +1570,8 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
         p_knowledge_date: dashboardKnowledgeInstant(knowledgeDate),
       })
       : Promise.resolve({ data: [] as unknown[], error: null }),
-    domainCodes.length
-      ? context.supabase.from('domain_types').select('domain_code, domain_name').in('domain_code', domainCodes)
+    candidateCodes.length
+      ? context.supabase.from('domain_types').select('domain_code, domain_name').in('domain_code', candidateCodes).eq('is_active', true)
       : Promise.resolve({ data: [] as any[], error: null }),
   ]);
   if (versionResult.error) throw new Error(versionResult.error.message);
@@ -1415,9 +1584,55 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
     const current = versionByRule.get(version.rule_id);
     if (!current || version.version_number > current.version_number) versionByRule.set(version.rule_id, version);
   }
-  const ruleById = new Map(rules.map((row) => [row.id, row]));
   const domainName = new Map((domainResult.data || []).map((row: any) => [row.domain_code, row.domain_name]));
-  const latest = selectLatestFundResults(parseFundBoardResultPayload(latestResult.data)) as Array<any>;
+  // The public domain_types view applies the client's module scope, client scoping and
+  // hidden types; a rule whose anchor type it does not return is not for this client.
+  const scopedRules = rules.filter((row) => domainName.has(row.anchor_domain_code));
+  const domainCodes = [...new Set(scopedRules.map((row) => row.anchor_domain_code as string))];
+  const scopedRuleIds = new Set(scopedRules.map((row) => row.id));
+  const ruleById = new Map(scopedRules.map((row) => [row.id, row]));
+  const latest = (selectLatestFundResults(parseFundBoardResultPayload(latestResult.data)) as Array<any>)
+    .filter((row) => scopedRuleIds.has(row.rule_id));
+
+  // The latest write of each rule's referenced attributes, to flag a result stale when
+  // the data changed after the run that produced it. Best-effort: no client, no flag.
+  const staleSince = new Map<string, string>();
+  // The compliance watch keeps the exact set of stale results (a rule, a record, a date). When it
+  // is there, a result is stale only if it is in the set; the watermark below is the fallback.
+  const dirtyKeys = new Set<string>();
+  let dirtyKnown = false;
+  try {
+    const staleClientId = await callerClientId(context);
+    if (staleClientId && scopedRuleIds.size) {
+      const asOfDates = [...new Set(latest.map((row) => String(row.as_of_date || '').slice(0, 10)).filter(Boolean))];
+      if (asOfDates.length) {
+        const { data: dirty, error: dirtyError } = await cx(context).rpc('dirty_results', {
+          p_rule_ids: [...scopedRuleIds],
+          p_client_id: staleClientId,
+          p_as_of_dates: asOfDates,
+        });
+        if (!dirtyError && Array.isArray(dirty)) {
+          dirtyKnown = true;
+          for (const d of dirty as Array<{ rule_id: string; anchor_id: string | null; as_of_date: string }>) {
+            dirtyKeys.add(`${d.rule_id}|${d.anchor_id ?? '*'}|${String(d.as_of_date).slice(0, 10)}`);
+          }
+        }
+      }
+    }
+    if (staleClientId && scopedRuleIds.size && !dirtyKnown) {
+      const { data: watermarks, error: watermarkError } = await cx(context).rpc('rule_stale_watermarks', {
+        p_rule_ids: [...scopedRuleIds],
+        p_client_id: staleClientId,
+      });
+      if (!watermarkError && Array.isArray(watermarks)) {
+        for (const w of watermarks as Array<{ rule_id: string; latest_change: string | null }>) {
+          if (w.latest_change) staleSince.set(w.rule_id, w.latest_change);
+        }
+      }
+    }
+  } catch {
+    // A caller in more than one client cannot pick one; leave the flag off.
+  }
 
   const entityById = new Map<string, { entity_code?: string; entity_name?: string }>();
   for (const row of latest) {
@@ -1425,7 +1640,7 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
   }
 
   const domains = domainCodes.map((code) => {
-    const domainRules = rules.filter((row) => row.anchor_domain_code === code);
+    const domainRules = scopedRules.filter((row) => row.anchor_domain_code === code);
     const ids = new Set(domainRules.map((row) => row.id));
     const rows = latest.filter((row) => ids.has(row.rule_id));
     const count = (status: string) => rows.filter((row) => row.status === status).length;
@@ -1446,7 +1661,7 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
     asOfDate,
     knowledgeDate,
     domains,
-    rules: rules.map((row) => {
+    rules: scopedRules.map((row) => {
       const version = versionByRule.get(row.id);
       return {
         id: row.id,
@@ -1461,12 +1676,22 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
         hardLimitValue: version?.hard_limit_value ?? null,
       };
     }),
-    thresholds: (thresholdResult.data || []).map((row) => mapThreshold(row, ruleById.get(row.rule_id), row.entity_id ? entityById.get(row.entity_id) : undefined)),
-    results: latest.map((row) => ({
-      ...mapResult(row),
-      anchorEntityCode: row.anchor_entity_code || null,
-      anchorEntityName: row.anchor_entity_name || null,
-    })),
+    thresholds: (thresholdResult.data || [])
+      .filter((row) => scopedRuleIds.has(row.rule_id))
+      .map((row) => mapThreshold(row, ruleById.get(row.rule_id), row.entity_id ? entityById.get(row.entity_id) : undefined)),
+    results: latest.map((row) => {
+      const latestChange = staleSince.get(row.rule_id) || null;
+      const day = String(row.as_of_date || '').slice(0, 10);
+      const stale = dirtyKnown
+        ? dirtyKeys.has(`${row.rule_id}|${row.anchor_entity_id}|${day}`) || dirtyKeys.has(`${row.rule_id}|*|${day}`)
+        : staleAfter(latestChange, row.evaluated_at);
+      return {
+        ...mapResult(row),
+        anchorEntityCode: row.anchor_entity_code || null,
+        anchorEntityName: row.anchor_entity_name || null,
+        stale,
+      };
+    }),
   };
 }
 

@@ -35,6 +35,59 @@ const FAMILIES: Record<string, { calendar: CalendarCode; basis: 360 | 365; overn
   PRIME: { calendar: 'US_GOVT', basis: 360, overnight: false },
 };
 
+/** The names of the indexes, as the CONTRACT_INDEX list (20261103153000) gives them, for text a person reads. */
+const INDEX_LABELS: Record<string, string> = {
+  TERM_SOFR_1M: 'Term SOFR 1 month',
+  TERM_SOFR_3M: 'Term SOFR 3 month',
+  TERM_SOFR_6M: 'Term SOFR 6 month',
+  TERM_SOFR_12M: 'Term SOFR 12 month',
+  SOFR_COMPOUNDED: 'Compounded SOFR',
+  SOFR_AVERAGE: 'Simple average SOFR',
+  PRIME: 'Prime',
+  BASE_RATE: 'Alternate base rate',
+  FED_FUNDS: 'Fed funds effective',
+  AMERIBOR: 'AMERIBOR',
+  EURIBOR_1M: 'EURIBOR 1 month',
+  EURIBOR_3M: 'EURIBOR 3 month',
+  EURIBOR_6M: 'EURIBOR 6 month',
+  EURIBOR_12M: 'EURIBOR 12 month',
+  ESTR: 'Euro short-term rate',
+  SONIA: 'SONIA',
+  TERM_SONIA_1M: 'Term SONIA 1 month',
+  TERM_SONIA_3M: 'Term SONIA 3 month',
+  TERM_SONIA_6M: 'Term SONIA 6 month',
+  CORRA: 'CORRA',
+  TERM_CORRA_1M: 'Term CORRA 1 month',
+  TERM_CORRA_3M: 'Term CORRA 3 month',
+  CDOR: 'CDOR (legacy)',
+  BBSW_1M: 'BBSW 1 month',
+  BBSW_3M: 'BBSW 3 month',
+  BBSW_6M: 'BBSW 6 month',
+  AONIA: 'AONIA',
+  TIBOR_3M: 'TIBOR 3 month',
+  TONA: 'TONA',
+  SARON: 'SARON',
+  STIBOR_3M: 'STIBOR 3 month',
+  SWESTR: 'SWESTR',
+  NIBOR_3M: 'NIBOR 3 month',
+  NOWA: 'NOWA',
+  CIBOR_3M: 'CIBOR 3 month',
+  SORA: 'SORA',
+  HIBOR_3M: 'HIBOR 3 month',
+  HONIA: 'HONIA',
+  BKBM: 'BKBM',
+  LIBOR_USD: 'USD LIBOR (legacy)',
+  FIXED: 'Fixed (no index)',
+  NONE: 'None',
+};
+
+/** An index code as a person reads it: Compounded SOFR for SOFR_COMPOUNDED; an unlisted code with its underscores as spaces. */
+export function indexLabel(index: string | null | undefined): string {
+  const code = String(index || '').trim();
+  if (!code) return '';
+  return INDEX_LABELS[code.toUpperCase()] || code.replace(/_/g, ' ');
+}
+
 /** A tenor written the one way: 3M, 1W, 1Y, or ON for overnight. */
 export function normalTenor(raw: string | null | undefined): string | null {
   const text = String(raw || '').toUpperCase().replace(/\s+/g, '');

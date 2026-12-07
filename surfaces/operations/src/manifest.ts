@@ -6,7 +6,7 @@ export const manifest: SurfaceManifest = {
   title: 'Operations',
   description: 'Cash, positions, funding and commitments, the cash ladder of every source and use with net liquidity, a calendar of steps with their lead times, investor capital, financing, payments and cash reconciliation across every fund, with borrowing base oversight for each credit facility.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.0.0',
+  version: '1.1.0',
   domains: [
     'FUND', 'BANK_ACCOUNT', 'BANK_TRANSACTION', 'CREDIT_FACILITY', 'FACILITY_DRAW', 'BB_CERTIFICATE', 'FUND_AFFILIATION', 'FUND_TRANSFER', 'PAYMENT',
     'POSITION', 'SECURITY', 'ISSUER', 'DEAL', 'DEAL_FUNDING_PLAN', 'EXPECTED_DRAW', 'CAPITAL_ACTIVITY', 'CASH_FORECAST',
@@ -23,9 +23,12 @@ export const manifest: SurfaceManifest = {
       { title: 'See what must start, and by when', steps: ['Open Calendar. Each event shows the steps due before it, counted back by the fund’s notice terms.', 'Choose Previous or Next to change month, or choose a day to list its steps.', 'A step marked No notice term needs the fund’s Capital Call Notice (days) or Line Draw Notice (days) set.'] },
       { title: 'Check a facility’s borrowing base', steps: ['Open the fund in the tree and choose the facility under it, or choose it on the Financing tab.', 'Open Borrowing base for eligible collateral, excess, the weighted advance rate, the borrowing base, headroom and what is available to draw. Choose Score again to score its rules at the As Of date.', 'Open Eligibility for the loans the engine counted, Concentration limits for each limit and its excess, Covenants for the covenants and pool tests, Draws and repayments, and Certificates for the reports to the lender.'] },
       { title: 'Chase a payment', steps: ['Open Payments. Rows with an issue come first: failed, returned, past their value date, due today or not linked to what they pay for.'] },
-      { title: 'Clear cash reconciliation breaks', steps: ['Open Cash reconciliation and choose the fund. Its Cash reconciliation tab in fund reconciliation opens, where pairs are approved and adjustments posted.'] },
+      { title: 'Reconcile a fund’s cash to the bank', steps: ['Choose the fund (or one of its bank accounts) in the tree, or choose All funds, open Cash reconciliation and choose the fund in the list.', 'Under Review tray, choose Approve on each pair the rules propose, or Approve all.', 'Choose a bank transaction under Bank transactions, check the cash flows that settle it under Positional cash flows, then choose Pair (it names how many cash flows are checked). Choose Approve match for a proposed pair, or Unmatch to undo an approved one.', 'Use the All, Open, Proposed and Approved buttons, the Account list and Search to narrow the lists.', 'When something is left, read Tie-out: enter the Amount, choose the Side and give a Reason, then choose Post adjustment.'] },
+      { title: 'Change how cash is matched', steps: ['Open Cash reconciliation for the fund.', 'Under Match rules, use the arrows to change the order (the first rule that fits wins) and the On box to turn a rule off. A fund on the default rules gets its own copy the first time they change.'] },
     ],
     terms: [
+      { term: 'Tie-out', meaning: 'Positional cash flows plus position book adjustments against bank transactions plus bank adjustments for the period. Tied when they agree to the cent.' },
+      { term: 'Proposed pair', meaning: 'A bank transaction and the cash flows a match rule says settle it, waiting for someone to approve it.' },
       { term: 'Free cash', meaning: 'Unrestricted available bank cash less the minimum cash buffer.' },
       { term: 'Restricted', meaning: 'Cash in lender-controlled collection or reserve accounts, or escrow.' },
       { term: 'Assigned value', meaning: 'The facility agent’s value of a pledged loan, the amount the advance rate applies to.' },

@@ -10,7 +10,7 @@ import { templateSide } from '../lib/template-inheritance';
 import { dirtyAttributeCodes } from './calculation';
 import { ensureAttributeSection } from './metadata';
 import { resolveEntityClientId, resolveSchemaClientId, withClientNames } from './schema-scope';
-import { OPEN_SYSTEM_TO, writeGoldenValue } from '../lib/golden-write';
+import { OPEN_SYSTEM_TO, personValueColumns, personValueSourceCode, writeGoldenValue } from '../lib/golden-write';
 import { ok } from '../lib/db-result';
 import { groupBy, loaderFor } from '../lib/request-loaders';
 import { assertRequiredParents } from '../lib/required-parents';
@@ -998,10 +998,8 @@ export const entityResolvers = {
                 ? value as { value: unknown; sourceCode?: unknown }
                 : null;
               const raw = boxed ? boxed.value : value;
-              const requested = boxed && typeof boxed.sourceCode === 'string' ? boxed.sourceCode.trim().toUpperCase() : '';
-              const sourceCode = /^[A-Z][A-Z0-9_]{0,48}$/.test(requested) ? requested : 'MANUAL';
-              const text = typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : null;
-              if (!text) continue;
+              const sourceCode = personValueSourceCode(boxed?.sourceCode);
+              if (!personValueColumns(raw, { code: sourceCode })) continue;
 
               const { data: source, error: sourceError } = await context.supabase
                 .schema('entity_instances')
@@ -1010,11 +1008,7 @@ export const entityResolvers = {
                 .eq('source_code', sourceCode)
                 .single();
               if (sourceError || !source?.id) throw sourceError || new Error(`Source ${sourceCode} is not registered`);
-              const manual = sourceCode === 'MANUAL';
-
-              const numeric = typeof raw === 'number'
-                ? raw
-                : Number.isFinite(Number(text)) ? Number(text) : null;
+              const columns = personValueColumns(raw, { code: sourceCode, precedenceRank: source.precedence_rank })!;
 
               // The edit takes effect on the date the user is viewing, so the
               // record page shows it without waiting for the next calendar day.
@@ -1030,12 +1024,7 @@ export const entityResolvers = {
                 attributeId: attr.id,
                 sourceId: source.id,
                 validFrom: asOf,
-                value: {
-                  golden_value: text,
-                  golden_value_numeric: numeric,
-                  precedence_rank: manual ? 1 : (source.precedence_rank ?? 100),
-                  is_manual_override: manual,
-                },
+                value: columns,
               });
             }
           }
@@ -1742,8 +1731,23 @@ export const entityResolvers = {
 
         if (error) throw error;
 
+        // A type added under a parent starts out of search (the database sets it). When the
+        // person ticked Enabled for Search, that choice is applied as the change it is.
+        let created = data;
+        if (parentCode && input.enabledForSearch === true && data && (data as any).enabled_for_search === false) {
+          const { data: searchable, error: searchError } = await context.supabase
+            .schema('metadata_register')
+            .from('domain_types')
+            .update({ enabled_for_search: true })
+            .eq('domain_code', input.domainCode)
+            .select(DOMAIN_TYPE_COLUMNS)
+            .single();
+          if (searchError) throw searchError;
+          created = searchable;
+        }
+
         return {
-          domainType: await presentDomain(context, data),
+          domainType: await presentDomain(context, created),
           errors: [],
         };
       } catch (error: any) {

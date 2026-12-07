@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import { ruleDisplayName } from '@tapestrai/graphql/src/lib/rule-names';
 import { usePublishTab } from '@/lib/view-context';
 import { Derived } from '@/components/detail/DerivedValue';
 import {
@@ -23,6 +24,7 @@ import {
   type RuleSuggestion,
 } from '@/lib/dq-reviewer';
 import { plural, reviewerFigures } from '@/lib/dq-reviewer-derivations';
+import { domainLabel } from '@/lib/dq-model';
 import { resolveEntityRefs } from '@/lib/entity-reference';
 import { finishedDecision, reviewProgress, type OpenReview, type Suggestion } from '@/lib/dq-suggestions';
 import { DECIDE_REVIEW } from '@/lib/workflows';
@@ -75,14 +77,17 @@ interface Props {
   onReviewer: (reviewer: Reviewer) => void;
   /** Reads the reviewer again. */
   reload: () => Promise<void>;
+  /** The client's name for each entity type, so a renamed type reads its name here too. */
+  typeNames?: Record<string, string>;
 }
 
 /** How often the card checks a run that is still going. */
 const POLL_MS = 10_000;
 
+/** Figures for the run rows and suggestion rows, which do not name an entity type. */
 const figures = reviewerFigures(resolveEntityRefs);
 
-export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, rules, reviewer, loadError = '', onReviewer: setReviewer, reload: load }: Props) {
+export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, rules, reviewer, loadError = '', onReviewer: setReviewer, reload: load, typeNames }: Props) {
   const [mutationError, setError] = useState('');
   const error = mutationError || loadError;
   const [notice, setNotice] = useState<{ text: string; runId?: string; existing?: boolean } | null>(null);
@@ -95,6 +100,7 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
   const [planError, setPlanError] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [allGroups, setAllGroups] = useState(false);
+  const figures = useMemo(() => reviewerFigures(resolveEntityRefs, typeNames), [typeNames]);
   const ready = reviewer?.ready === true;
   // The plan is read once the reviewer is set up, for the type or record on screen.
   useEffect(() => {
@@ -361,7 +367,7 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
                           />
                           <span className="dqr-plan-name">
                             <strong>{group.label}</strong>
-                            <span className="dqr-quiet">{group.domainCode ? group.domainCode.toLowerCase().replace(/_/g, ' ') : 'every type'}{group.severity ? ` · ${group.severity}` : ''}</span>
+                            <span className="dqr-quiet">{group.domainCode ? domainLabel(group.domainCode, typeNames) : 'every type'}{group.severity ? ` · ${group.severity}` : ''}</span>
                           </span>
                           <Derived
                             name="Records in the group"
@@ -559,7 +565,7 @@ function SuggestionRow({
   onDecide: (item: RuleSuggestion, outcome: 'ACCEPTED' | 'DECLINED', note: string, forWhom: 'SHARED' | 'CLIENT') => Promise<void>;
 }) {
   const [note, setNote] = useState('');
-  const name = item.ruleName || item.current?.ruleName || item.ruleCode;
+  const name = ruleDisplayName(item.ruleCode, item.ruleName, item.current?.ruleName);
   const severityChanged = item.severity && item.current?.severity && item.severity !== item.current.severity;
   const expressionChanged = item.ruleExpression && item.ruleExpression !== item.current?.ruleExpression;
   return (
@@ -567,7 +573,6 @@ function SuggestionRow({
       <div className="dqr-run-head">
         <span className="dqr-chip">{KIND_LABEL[item.kind]}</span>
         <strong>{name}</strong>
-        <span className="dqr-quiet dqr-code">{item.ruleCode}</span>
         {item.clientName && <span className="dqr-quiet">from {item.clientName}</span>}
         {item.status !== 'OPEN' && (
           <span className={`dqr-chip ${item.status === 'ACCEPTED' ? 'is-ok' : ''}`}>

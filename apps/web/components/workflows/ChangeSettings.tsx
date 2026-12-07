@@ -6,6 +6,7 @@ import { AttributeName, AttributeValueInput, listDisplayLabel, useAttributeDispl
 import { formatAttributeDisplay } from '@/lib/attribute-display';
 import { listOf, mappingView } from '@/lib/workflow-step-detail';
 import { argRows, showValue } from '@/lib/workflows';
+import { ColumnMapSetting, isColumnMap } from '@/components/feeds/ColumnMapSetting';
 
 /**
  * What a proposed change will set, one row per setting, each shown once.
@@ -196,7 +197,34 @@ export function ChangeSettings({ item, canDecide, answers, edits, recordedArgs, 
       {rows.map((row) => {
         const field = questions.get(row.key);
         const held = field ? undefined : readArg(item.args, row.key);
-        if (isRows(held)) return <RowsSetting key={row.key} label={labelFor(row.key, field)} value={held} />;
+        // A file's column map is edited with the load screen's own controls while the review is open.
+        if (isColumnMap(held) && canDecide) {
+          const typed = edits[row.key];
+          let current: unknown = held;
+          if (typed) { try { current = JSON.parse(typed); } catch { current = held; } }
+          return (
+            <ColumnMapSetting
+              key={row.key}
+              label={labelFor(row.key, field)}
+              proposed={held}
+              value={isColumnMap(current) ? current : held}
+              onChange={(next) => onEdit(row.key, next ? JSON.stringify(next) : null)}
+            />
+          );
+        }
+        if (isRows(held)) {
+          // A decided review shows the map that was loaded, and says when the reviewer changed the agent's.
+          const loaded = !canDecide && recordedArgs ? readArg(recordedArgs, row.key) : undefined;
+          if (isRows(loaded) && JSON.stringify(loaded) !== JSON.stringify(held)) {
+            return (
+              <div key={row.key}>
+                <RowsSetting label={labelFor(row.key, field)} value={loaded} />
+                <div style={{ ...note, fontSize: 12, padding: '0 10px 6px 13px' }}>Edited by the reviewer. The agent proposed a different map.</div>
+              </div>
+            );
+          }
+          return <RowsSetting key={row.key} label={labelFor(row.key, field)} value={held} />;
+        }
         const attributeCode = attributeFor(item.args, row.key);
         const dataType = dataTypeFor(row.key, field);
         const label = labelFor(row.key, field);

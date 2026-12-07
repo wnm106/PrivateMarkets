@@ -1,5 +1,6 @@
 'use client';
 
+import type { SavedMapInfo } from '@/components/feeds/MapChoice';
 import type { ICellRendererParams } from 'ag-grid-community';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -44,6 +45,9 @@ interface InstanceDetail extends InstanceSummary {
   lastIssues?: { rejects: { kind: 'record' | 'value' | 'link'; domainCode: string; entityCode: string; attributeCode?: string; value?: string; message: string }[]; total: number } | null;
   columnMappings: ColumnAssignment[];
   loadWaves: string[][];
+  savedMap?: SavedMapInfo | null;
+  mapChoice?: 'MAP' | 'FILE' | null;
+  mapChangeReason?: string | null;
 }
 
 interface ReferenceListCatalog {
@@ -157,6 +161,11 @@ export default function PositionFilePage() {
 
   useEffect(() => {
     refreshQueue().catch((err) => setError(err.message));
+    // A link from Import maps opens one file: /imports?file=<id>.
+    const file = new URLSearchParams(window.location.search).get('file');
+    if (file) void selectInstance(file);
+    // Read once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function openDetail(instance: InstanceDetail) {
@@ -292,6 +301,18 @@ export default function PositionFilePage() {
     setDetail((current) => (current ? { ...current, sourceCode: body.sourceCode } : current));
   }
 
+  /** Whether this file's column choices change its saved map, recorded on the file so every way of loading it reads it. */
+  async function chooseMap(id: string, choice: 'MAP' | 'FILE', reason: string | null) {
+    const response = await fetch(`/api/feeds/position-file/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mapChoice: choice, mapChangeReason: reason }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'The choice could not be saved');
+    setDetail((current) => (current ? { ...current, mapChoice: body.mapChoice, mapChangeReason: body.mapChangeReason } : current));
+  }
+
   async function trackAttribute(input: { domainCode: string; attributeName: string; dataType: string; column: string }) {
     const response = await fetch('/api/feeds/position-file/attributes', {
       method: 'POST',
@@ -376,8 +397,12 @@ export default function PositionFilePage() {
           resolutions={detail.resolutions}
           onResolve={(decisions) => processInstance(detail.id, detail.columnMappings, decisions)}
           onReload={() => reloadFile(detail.id)}
-          mapNote={detail.mapSaved
-            ? `This file matches the saved map${detail.mapName ? ` ${detail.mapName}` : ''}. Columns already on that map are confirmed. Anything new still needs a decision, and loading updates the map.`
+          savedMap={detail.savedMap}
+          mapChoice={detail.mapChoice}
+          mapChangeReason={detail.mapChangeReason}
+          onMapChoice={(choice, reason) => chooseMap(detail.id, choice, reason)}
+          mapNote={detail.mapSaved || detail.savedMap
+            ? `This file matches the saved map${detail.mapName ? ` ${detail.mapName}` : ''}. Columns already on that map are confirmed. Anything new still needs a decision. If you change a column the map places, you choose whether the map changes too.`
             : 'This file shape is new. Suggestions come from the column names and, where those are not enough, from an AI review. Loading saves the map for the next file with these columns.'}
           onClose={() => { setDetail(null); setError(null); }}
         />
@@ -394,7 +419,7 @@ export default function PositionFilePage() {
           <div style={{ width: '4px', height: '48px', background: '#1b3a4b' }} />
           <div>
             <div className="page-title">Load data</div>
-            <div className="page-meta">CSV, Excel, JSON, PDF, scans, and Word files · a confirmed map is saved for the next file with the same columns</div>
+            <div className="page-meta">CSV, Excel, JSON, PDF, scans, and Word files · a confirmed map is saved for the next file with the same columns · <Link href="/maps">Import maps</Link></div>
           </div>
         </div>
         <label className="btn" title="Upload a file and step through mapping, checks and promote as one guided run">

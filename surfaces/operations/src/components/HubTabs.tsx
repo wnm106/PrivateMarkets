@@ -8,7 +8,9 @@ import {
   type CashRow, type Ctx, type FacilityView, type FundingRow, type PaymentRow, type PositionRow, type Scope,
 } from '../lib/view';
 import { fmtCount, fmtDay, fmtPct, fmtUsd, label } from '../lib/format';
-import { Bound, BoundOr, Derived, Facts, Flag, Money, Nil, Status, Table, bind, sumHow, type Derivation } from './common';
+import { Bound, BoundOr, Derived, Facts, Flag, Money, Nil, Spinner, Status, Table, bind, sumHow, type Derivation } from './common';
+import { CashRecDesk } from './CashRecDesk';
+import type { CashRec } from '../lib/cash-rec';
 import { CommitmentsSection } from './PlanningTabs';
 import { recordHref, SOURCE_DOMAIN } from '../lib/routes';
 
@@ -286,10 +288,21 @@ const sum = (rows: Array<{ amount: number | null | undefined }>) => rows.reduce(
 
 // ---------- Cash reconciliation ----------
 
-export function CashRecTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
-  const host = useSurfaceHost();
+/**
+ * At the firm, every fund's reconciliation side by side; choose a fund to work it. For a fund or a
+ * bank account, the fund's own reconciliation (CashRecDesk), read when the fund is chosen.
+ */
+export function CashRecTab({ ctx, scope, recFund, rec, recError, editable, onSelectFund, onSaved, onRetry }: {
+  ctx: Ctx; scope: Scope; recFund: string | null; rec: CashRec | null; recError: string | null; editable: boolean;
+  onSelectFund: (fundId: string) => void; onSaved: () => Promise<void>; onRetry: () => void;
+}) {
   const v = useMemo(() => cashRecView(ctx, scope), [ctx, scope]);
-  const recHow = (r: typeof v.rows[number], what: string, value: string): Derivation => ({ title: `${r.fund}: ${what}`, value, formula: `From the fund’s cash reconciliation for the period ending ${fmtDay(r.rec.periodEnd)}, as fund reconciliation reads it.` });
+  if (recFund) {
+    if (recError && !rec) return <div className="x-error" role="alert">Could not read the cash reconciliation: {recError} <button className="btn btn-sm" onClick={onRetry}>Try again</button></div>;
+    if (!rec || rec.fundId !== recFund) return <div className="x-empty" role="status"><Spinner /> Reading {ctx.fundName(recFund)}’s cash reconciliation…</div>;
+    return <CashRecDesk rec={rec} accountId={scope.kind === 'account' ? scope.id : null} editable={editable} onSaved={onSaved} />;
+  }
+  const recHow = (r: typeof v.rows[number], what: string, value: string): Derivation => ({ title: `${r.fund}: ${what}`, value, formula: `From the fund’s cash reconciliation for the period ending ${fmtDay(r.rec.periodEnd)}. Choose the fund to see the records behind it.` });
   return (
     <>
       <Facts items={[
@@ -298,9 +311,10 @@ export function CashRecTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
         { label: 'Residual', tone: Math.abs(v.residual) > 1 ? 'dn' : null, value: <Derived name="Reconciliation residual" how={() => sumHow('Residual', v.residual, 'What is left between the books and the bank after matches and adjustments.', v.rows.map((r) => ({ label: r.fund, amount: r.rec.residual })))}>{fmtUsd(v.residual)}</Derived> },
         { label: 'Funds not tied', tone: v.untied ? 'dn' : null, value: <Derived name="Funds not tied" how={() => ({ title: 'Funds not tied', value: fmtCount(v.untied), formula: 'Funds whose books and bank do not agree for the period.', rows: v.rows.filter((r) => !r.rec.tied).map((r) => ({ label: r.fund, value: fmtUsd(r.rec.residual) })) })}>{fmtCount(v.untied)}</Derived> },
       ]} />
+      {scope.kind === 'fund' && <p className="x-note">{ctx.fundName(scope.id)} has no bank account of its own. Its vehicles’ reconciliations are below; choose one to work it.</p>}
       <Table head={['Fund', 'Period end', 'Matched', 'Proposed', 'Open cash flows', 'Open bank items', 'Residual', 'Tied']} numeric={[2, 3, 4, 5, 6]} empty="No fund in view has a bank account to reconcile."
         rows={v.rows.map((r) => [
-          <span key="f" className="x-name"><a className="x-rec" href={host.href(`/s/fund-rec?fund=${r.rec.fundId}&tab=cash`)}>{r.fund}</a>{r.rec.error && <small className="x-dn">{r.rec.error}</small>}</span>,
+          <span key="f" className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelectFund(r.rec.fundId)} title="Work this fund’s cash reconciliation">{r.fund}</button>{r.rec.error && <small className="x-dn">{r.rec.error}</small>}</span>,
           fmtDay(r.rec.periodEnd),
           <Derived key="m" name={`${r.fund} matched`} how={() => recHow(r, 'matched pairs', fmtCount(r.rec.matched))}>{fmtCount(r.rec.matched)}</Derived>,
           <Derived key="p" name={`${r.fund} proposed`} how={() => recHow(r, 'proposed pairs', fmtCount(r.rec.proposed))}>{fmtCount(r.rec.proposed)}</Derived>,

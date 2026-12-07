@@ -27,6 +27,37 @@ describe('materialMoves', () => {
   });
 });
 
+describe('materialMoves on bucket lists', () => {
+  const industries = (rows: Array<[string, number, number, number]>) => ({
+    byIndustry: rows.map(([industry, holdings, par, pct]) => ({ industry, holdings, par, pct })),
+  });
+
+  it('matches an industry with itself, so a re-sorted list is not a move', () => {
+    const before = industries([['Retail', 3, 28_500_000, 6.3], ['Automotive', 3, 26_500_000, 5.9]]);
+    const after = industries([['Automotive', 3, 26_500_000, 5.9], ['Retail', 3, 28_500_000, 6.3]]);
+    expect(materialMoves(before, after, thresholds)).toEqual([]);
+  });
+
+  it('reads an industry saved again as its code, with the same figures, as no move', () => {
+    const before = industries([['Hotel, Gaming & Leisure', 3, 28_500_000, 6.3], ['Banking, Finance, Insurance & Real Estate', 3, 28_500_000, 6.3]]);
+    const after = industries([['FIRE_FINANCE', 3, 28_500_000, 6.3], ['HOTEL_GAMING_LEISURE', 3, 28_500_000, 6.3]]);
+    expect(materialMoves(before, after, thresholds)).toEqual([]);
+  });
+
+  it('still reports a real move in an industry, under its name', () => {
+    const before = industries([['Retail', 3, 28_500_000, 6.3]]);
+    const after = industries([['RETAIL', 4, 38_000_000, 8.4]]);
+    const moves = materialMoves(before, after, thresholds);
+    expect(moves.map((move) => move.path).sort()).toEqual(['byIndustry[RETAIL].holdings', 'byIndustry[RETAIL].par', 'byIndustry[RETAIL].pct']);
+  });
+
+  it('keeps two rows with the same key apart', () => {
+    const before = { tests: [{ test: 'OC', status: 'PASS' }, { test: 'OC', status: 'PASS' }] };
+    const after = { tests: [{ test: 'OC', status: 'PASS' }, { test: 'OC', status: 'HARD_BREACH' }] };
+    expect(materialMoves(before, after, thresholds).map((move) => move.path)).toEqual(['tests[OC#2].status']);
+  });
+});
+
 describe('resolveFocus', () => {
   it('starts from the persona and lets the person turn areas off, pin them and set thresholds', () => {
     const choices = resolveFocus(BRIEF_PERSONAS.PORTFOLIO_MANAGER.focus, [

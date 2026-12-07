@@ -13,7 +13,11 @@ checked by a machine, so they hold no matter who or what writes the change.
    Put the difference in data instead:
    - a rule setting in `compliance.rules.metadata` (for example `deal_surface`,
      `group_label`),
-   - a fund limit in `compliance.rule_thresholds`,
+   - a target in `compliance.rule_thresholds`: every limit is a row there for
+     one record (fund, deal, facility, statement period), optionally per group
+     or rank band. `compliance.resolve_threshold` reads nothing else; a rule's
+     own numbers, limit attribute and limit lines are a preview limit for the
+     rule builder only, and a record with no row is not scored,
    - a client flag in `tenancy.clients` (for example `is_internal`),
    - an attribute setting in `metadata_register.attribute_register.metadata`
      (for example `proforma_amount` on a position attribute: a pro forma buy,
@@ -24,7 +28,8 @@ checked by a machine, so they hold no matter who or what writes the change.
 2. **One interpreter per concept.** Whether a position counts, which group it
    lands in, which limit applies and which rules a fund is scored on is decided
    in one place:
-   - `compliance.evaluate_rule` interprets rules.
+   - `compliance.evaluate_rule` interprets rules. Which limit applies is
+     `compliance.resolve_threshold`, called once per record before scoring.
    - `compliance.deal_score_plans` decides which rules a deal is scored on and
      for which funds. The pro forma panel, the hypo and capacity all read it.
    - Capacity reads the evaluator (`compliance.deal_capacity_observations`)

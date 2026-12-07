@@ -18,9 +18,9 @@ import { FxRates, type FxQuote } from './fx';
 import { computeLedger } from './ledger';
 import type { InterestTrueUp } from './true-up';
 import { BORROWING_OPENING_TYPE, ENGINE_EVENT_TYPES, OPENING_EVENT_TYPE } from './standard-setup';
-import { loadBookFacts, type BookFacts } from './store';
+import { carrySources, carryTargets, loadBookFacts, type BookFacts } from './store';
 import type {
-  Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, CoverageMode, EventType, FaceMove, JournalEntry, LedgerFlag, Lot, LotRelief,
+  Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, Carry, CommitmentSegment, CoverageMode, EventType, FaceMove, JournalEntry, LedgerFlag, Lot, LotRelief,
   PolicyRow, PostingRule,
 } from './types';
 
@@ -113,6 +113,8 @@ export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Pa
       detail: {
         ...(event.settleGiven ? { settleGiven: true } : {}),
         ...(event.accruedInterest != null ? { accruedInterest: event.accruedInterest } : {}),
+        ...(event.carryFrom ? { carryFrom: event.carryFrom } : {}),
+        ...(event.carryShare != null ? { carryShare: event.carryShare } : {}),
       },
       sourceKind: event.source.kind,
       sourceId: event.source.id,
@@ -137,6 +139,8 @@ export interface ComputedRun {
   sweeps: BorrowingSweep[];
   /** Interest received against accrued, payment by payment. */
   trueUps: InterestTrueUp[];
+  /** What each carry out took out of each lot, for carry ins in this book or another. */
+  carries: Carry[];
   flags: LedgerFlag[];
 }
 
@@ -157,7 +161,7 @@ export interface RunAccrual {
 }
 
 /** The engine on what the database gave back. Pure. */
-export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null): ComputedRun {
+export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null, carries: ReadonlyMap<string, readonly Carry[]> | null = null): ComputedRun {
   const basis = inputs.setup.bases.find((item) => item.code === inputs.basis);
   if (!basis) throw new Error(`There is no basis ${inputs.basis}.`);
   const { book, reportingOnly } = coverageOn(inputs.coverage, inputs.basis);
@@ -187,6 +191,7 @@ export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null)
     bookCurrency: accrual?.bookCurrency,
     currencies: new Map(Object.entries(accrual?.currencies || {})),
     fx: accrual?.fxQuotes?.length ? new FxRates(accrual.fxQuotes, accrual.bookCurrency || 'USD') : null,
+    carries: carries || undefined,
   });
   const posted = inputs.posted.map((line) => ({ ...line, amount: Number(line.amount) }));
   const split = splitAtLock(result.entries, posted, inputs.lockedThrough, inputs.bookId, inputs.basis);
@@ -203,6 +208,7 @@ export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null)
     borrowings: result.borrowings,
     sweeps: result.sweeps,
     trueUps: result.trueUps,
+    carries: result.carries,
     flags: result.flags,
   };
 }
@@ -241,12 +247,86 @@ export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEv
     currency: event.currency || 'USD',
     settleGiven: Boolean(event.detail.settleGiven),
     accruedInterest: typeof event.detail.accruedInterest === 'number' ? event.detail.accruedInterest : null,
+    ...(typeof event.detail.carryFrom === 'string' ? { carryFrom: event.detail.carryFrom } : {}),
+    ...(typeof event.detail.carryShare === 'number' ? { carryShare: event.detail.carryShare } : {}),
     source: { kind: event.sourceKind, id: event.sourceId, label: event.sourceLabel },
   };
 }
 
+/**
+ * The database gives events back without what a carry in names; put it back from the events worked out
+ * from what is on file, by key.
+ */
+export function withCarryFields(events: readonly AccountingEvent[], recorded: readonly RecordedEvent[]): AccountingEvent[] {
+  const byKey = new Map(recorded.filter((event) => event.detail.carryFrom || event.detail.carryShare != null).map((event) => [event.key, event]));
+  if (!byKey.size) return [...events];
+  return events.map((event) => {
+    const from = byKey.get(event.id);
+    if (!from) return event;
+    return {
+      ...event,
+      carryFrom: typeof from.detail.carryFrom === 'string' ? from.detail.carryFrom : null,
+      carryShare: typeof from.detail.carryShare === 'number' ? from.detail.carryShare : null,
+    };
+  });
+}
+
+/** How many books deep a carry is followed back: a transfer of a holding that was itself transferred in. */
+const CARRY_DEPTH = 4;
+
+/**
+ * What the carry outs a book's carry ins name took out of their lots on this basis, when the outs are in
+ * other books: each of those books worked out on its own events as on file at the same knowledge, without
+ * writing anything. A carry out in this book is taken in the same run, so it is not read here.
+ */
+async function externalCarries(
+  supabase: SupabaseClient,
+  bookId: string,
+  basis: string,
+  facts: BookFacts,
+  through: string,
+  knowledge: string | null,
+  seen: ReadonlySet<string> = new Set(),
+): Promise<Map<string, Carry[]>> {
+  const out = new Map<string, Carry[]>();
+  const own = new Set(facts.flows.map((flow) => flow.id));
+  const wanted = [...new Set(facts.flows.map((flow) => flow.carryFrom).filter((id): id is string => Boolean(id) && !own.has(id as string)))];
+  if (!wanted.length || seen.size >= CARRY_DEPTH) return out;
+  const sources = await carrySources(supabase, wanted, through, knowledge);
+  const books = [...new Set([...sources.values()].map((row) => row.bookId))].filter((id) => id !== bookId && !seen.has(id));
+  for (const sourceBook of books) {
+    const inputs = await rpc<RunInputs>(supabase, 'accounting_run_inputs', knowledge
+      ? { p_book_id: sourceBook, p_basis_code: basis, p_knowledge: knowledge, p_derived_kinds: COMPLETE_SOURCE_KINDS }
+      : { p_book_id: sourceBook, p_basis_code: basis });
+    const { book } = coverageOn(inputs.coverage, basis);
+    if (!book || book.mode === 'REPORTING_ONLY') continue;
+    const sourceFacts = await loadBookFacts(supabase, sourceBook, book.startsOn, through, knowledge);
+    const { events } = eventsToRecord(sourceFacts, inputs.setup.eventTypes);
+    // The source's events as on file now (or then), so a transfer not yet run in its own book still counts.
+    const kept = inputs.events.filter((event) => !COMPLETE_SOURCE_KINDS.includes(event.source.kind));
+    const elected = await withRecordElections(supabase, { ...inputs, events: [...kept, ...events.map((event) => asInputEvent(event, sourceBook))] }, sourceFacts, through, knowledge || new Date().toISOString());
+    const deeper = await externalCarries(supabase, sourceBook, basis, sourceFacts, through, knowledge, new Set([...seen, bookId]));
+    const run = computeFromFacts(elected, sourceFacts, through, deeper);
+    for (const carry of run.carries) out.set(carry.eventId, [...(out.get(carry.eventId) || []), carry]);
+  }
+  return out;
+}
+
+/** After a book runs, the books whose carry ins take from its carry outs run again, so they follow it. */
+async function followCarries(supabase: SupabaseClient, bookId: string, basis: string, facts: BookFacts, eventTypes: readonly EventType[], today: string): Promise<string[]> {
+  const outCodes = new Set(eventTypes.filter((type) => type.effect === 'CARRY_OUT').flatMap((type) => type.cashflowTypes.map((code) => code.toUpperCase())));
+  const outs = facts.flows.filter((flow) => outCodes.has((flow.type || '').toUpperCase())).map((flow) => flow.id);
+  if (!outs.length) return [];
+  const targets = (await carryTargets(supabase, outs, today)).filter((id) => id !== bookId);
+  for (const target of targets) {
+    const { error } = await supabase.rpc('accounting_request_run', { p_book_id: target, p_basis_code: basis });
+    if (error) console.warn(`accounting: could not ask ${target} to run after ${bookId}: ${error.message}`);
+  }
+  return targets;
+}
+
 /** The engine over a book's facts and what the database gave back, through the run day. */
-function computeFromFacts(inputs: RunInputs, facts: BookFacts, through: string): ComputedRun {
+function computeFromFacts(inputs: RunInputs, facts: BookFacts, through: string, carries: ReadonlyMap<string, readonly Carry[]> | null = null): ComputedRun {
   const terms = facts.terms.map(positionAccrualTerms);
   const dayCountOf = new Map(terms.map((item) => [item.positionId, item.dayCount]));
   return computeRun(inputs, {
@@ -259,7 +339,7 @@ function computeFromFacts(inputs: RunInputs, facts: BookFacts, through: string):
     fxQuotes: facts.fxQuotes,
     borrowings: facts.facilities.map(borrowingTerms),
     pledged: facts.pledged,
-  });
+  }, carries);
 }
 
 /**
@@ -348,9 +428,9 @@ export async function runBook(
     p_book_id: bookId, p_events: events, p_complete_kinds: COMPLETE_SOURCE_KINDS,
   });
 
-  const inputs = await withRecordElections(supabase,
-    await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis }), facts, today, new Date().toISOString());
-  const run = computeFromFacts(inputs, facts, today);
+  const read = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
+  const inputs = await withRecordElections(supabase, { ...read, events: withCarryFields(read.events, events) }, facts, today, new Date().toISOString());
+  const run = computeFromFacts(inputs, facts, today, await externalCarries(supabase, bookId, basis, facts, today, null));
   const runId = await rpc<string>(supabase, 'accounting_write_run', {
     p_book_id: bookId,
     p_basis_code: basis,
@@ -359,6 +439,7 @@ export async function runBook(
     p_run: runPayload(run, [...facts.notTaken, ...skipped]),
     p_write_figures: false,
   });
+  await followCarries(supabase, bookId, basis, facts, inputs.setup.eventTypes, today);
   const figures = await writeFigures(supabase, bookId, basis, figurePositions(run));
   return { bookId, basis, runId, recorded, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length, figures };
 }
@@ -385,7 +466,8 @@ async function runKnownBook(
   const facts = await loadBookFacts(supabase, bookId, book.startsOn, through, known);
   const { events, skipped } = eventsToRecord(facts, inputs.setup.eventTypes);
   const elected = await withRecordElections(supabase, inputs, facts, through, known);
-  const run = computeFromFacts({ ...elected, events: [...elected.events, ...events.map((event) => asInputEvent(event, bookId))] }, facts, through);
+  const run = computeFromFacts({ ...elected, events: [...elected.events, ...events.map((event) => asInputEvent(event, bookId))] }, facts, through,
+    await externalCarries(supabase, bookId, basis, facts, through, known));
   const runId = await rpc<string>(supabase, 'accounting_write_known_run', {
     p_book_id: bookId,
     p_basis_code: basis,

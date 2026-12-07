@@ -39,6 +39,12 @@ export type LotTabKey = keyof typeof LOT_TAB_INFO;
 export const LOT_TAB_KEYS = Object.keys(LOT_TAB_INFO) as LotTabKey[];
 
 /** The lot's own tabs, or every tab with data null while it loads or when the lot is not in the view. */
+/** What each kind of face move is called on a lot's activity. */
+const MOVE_WHAT: Record<string, string> = {
+  OPENING: 'Opening balance', PURCHASE: 'Purchase', PIK: 'PIK capitalized', SALE: 'Sale', PAYDOWN: 'Paydown', FEE: 'Up-front fee into cost',
+  TRANSFER_OUT: 'Carried out (transfer or restructuring)', TRANSFER_IN: 'Carried in (transfer or restructuring)',
+};
+
 export function lotTabs(view: AccountingPositionView | null, lotId: string | null) {
   const lot = view && lotId ? view.activity.lots.find((row) => row.id === lotId && row.positionId === view.position.id) : null;
   if (!view || !lot) {
@@ -57,13 +63,18 @@ export function lotTabs(view: AccountingPositionView | null, lotId: string | nul
   const reliefFor = (eventId: string) => reliefs.find((relief) => relief.eventId === eventId) || null;
   for (const move of moves) {
     const relief = move.face < 0 ? reliefFor(move.eventId) : null;
-    const what = move.cause === 'OPENING' ? 'Opening balance' : move.cause === 'PURCHASE' ? 'Purchase' : move.cause === 'PIK' ? 'PIK capitalized' : move.cause === 'SALE' ? 'Sale' : 'Paydown';
+    const what = MOVE_WHAT[move.cause] || 'Paydown';
+    // A lot carried in brought its amortization with it: what it holds now, less what it amortized since and gave up.
+    const carriedIn = move.cause === 'TRANSFER_IN'
+      ? Number(lot.amortized || 0) - amortization.reduce((sum, row) => sum + Number(row.amount || 0), 0)
+        + reliefs.filter((item) => item.lotId === lot.id).reduce((sum, item) => sum + Number(item.amortization || 0), 0)
+      : 0;
     rows.push({
       date: move.date, what,
       face: Number(move.face),
       // Before amortization, face moves kept no cost: fall back to the lot's opening cost and the relief's.
       cost: move.cost != null && Number(move.cost) !== 0 ? Number(move.cost) : move.cause === 'OPENING' || move.cause === 'PURCHASE' ? Number(lot.originalCost) : relief ? -Number(relief.cost) : 0,
-      amortization: relief ? -Number(relief.amortization || 0) : 0,
+      amortization: relief ? -Number(relief.amortization || 0) : carriedIn,
       proceeds: relief ? Number(relief.proceeds) : null,
       gain: relief ? Number(relief.gain) : null,
       method: relief ? reliefRow(relief).method : null,

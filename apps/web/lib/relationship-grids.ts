@@ -14,41 +14,28 @@ export interface RelationshipGrid {
 }
 
 /**
- * A security is a child of its issuer. The stored link keeps the security on
- * the parent side of SECURITY_ISSUER, so the record swaps that pair when it presents them.
+ * The Relationships tab reads a record the way people read it: its PARENTS are the
+ * records it points at (its issuer, its fund, the statement period it is struck at),
+ * and its CHILDREN are the records that point at it (its positions, its securities,
+ * its capital structures).
+ *
+ * The stored link names the other way round: `parent_entity_id` points at
+ * `child_entity_id`, so the referencer is stored as the parent. That is also the
+ * direction the compliance and calculation engines walk, so the stored rows keep it.
+ * This only swaps the two sides for display. A composite's constituents are shown on
+ * the composite's own page, not on the records that reference it, so a security does
+ * not list the fund of the position that holds it.
  */
 export function classifyRecordRelationships(
-  domainCode: string,
+  _domainCode: string,
   parents: RelatedEntityRef[],
   children: RelatedEntityRef[],
 ): { parents: RelatedEntityRef[]; children: RelatedEntityRef[] } {
-  const domain = domainCode.trim().toUpperCase();
-  if (domain === 'ISSUER') {
-    const stay: RelatedEntityRef[] = [];
-    const securities: RelatedEntityRef[] = [];
-    for (const parent of parents) {
-      // A record stored as the parent of an issuer through a code like STATEMENT_ISSUER,
-      // PERIOD_ISSUER or DEAL_ISSUER belongs to the issuer, so the issuer shows it as a child.
-      const code = (parent.relationshipCode || '').trim().toUpperCase();
-      if (domainOf(parent) !== 'ISSUER' && (domainOf(parent) === 'SECURITY' || code.endsWith('_ISSUER'))) securities.push(parent);
-      else stay.push(parent);
-    }
-    return { parents: stay, children: [...children, ...securities] };
-  }
-  if (domain === 'SECURITY') {
-    const stay: RelatedEntityRef[] = [];
-    const issuers: RelatedEntityRef[] = [];
-    for (const child of children) {
-      if (domainOf(child) === 'ISSUER') issuers.push(child);
-      else stay.push(child);
-    }
-    return { parents: [...parents, ...issuers], children: stay };
-  }
-  return { parents, children };
-}
-
-function domainOf(related: RelatedEntityRef): string {
-  return (related.domainCode || '').trim().toUpperCase();
+  const withoutCompositeMembers = (rows: RelatedEntityRef[]) => rows.map((row) => ({ ...row, members: [] }));
+  return {
+    parents: withoutCompositeMembers(children),
+    children: withoutCompositeMembers(parents),
+  };
 }
 
 /** Keep related records only when this entity type has one of them. */

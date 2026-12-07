@@ -68,44 +68,49 @@ describe('relationshipGrids', () => {
 });
 
 describe('classifyRecordRelationships', () => {
-  it('presents a security stored as the parent of an issuer as its child', () => {
+  it('reads a security the way people do: its issuer is a parent and its position is a child', () => {
+    // The `parents` arg is the stored parent_relationships (records that point at this
+    // one); the `children` arg is the stored child_relationships (records it points at).
     const placed = classifyRecordRelationships(
-      'ISSUER',
-      [{ entityId: 'sec', domainCode: 'SECURITY' }, { entityId: 'hold', domainCode: 'ISSUER' }],
-      [{ entityId: 'period', domainCode: 'FINANCIAL_PERIOD' }],
+      'SECURITY',
+      [{ entityId: 'pos', domainCode: 'POSITION' }],
+      [{ entityId: 'iss', domainCode: 'ISSUER' }],
     );
-    assert.deepEqual(placed.parents.map((row) => row.entityId), ['hold']);
-    assert.deepEqual(placed.children.map((row) => row.entityId), ['period', 'sec']);
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['iss']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['pos']);
   });
 
-  it('presents statement and period records stored as parents of an issuer as its children', () => {
+  it('reads a statement period: its issuer is a parent and its capital structure is a child', () => {
+    const placed = classifyRecordRelationships(
+      'STATEMENT_PERIOD',
+      [{ entityId: 'cap', domainCode: 'CAPITAL_STRUCTURE' }],
+      [{ entityId: 'iss', domainCode: 'ISSUER' }],
+    );
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['iss']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['cap']);
+  });
+
+  it('lists the records that point at an issuer as its children', () => {
     const placed = classifyRecordRelationships(
       'ISSUER',
       [
-        { entityId: 'stmt', domainCode: 'STATEMENT_PERIOD', relationshipCode: 'STATEMENT_ISSUER' },
-        { entityId: 'deal', domainCode: 'DEAL', relationshipCode: 'DEAL_ISSUER' },
-        { entityId: 'hold', domainCode: 'ISSUER', relationshipCode: 'ISSUER_OWNERSHIP' },
+        { entityId: 'sec', domainCode: 'SECURITY' },
+        { entityId: 'stmt', domainCode: 'STATEMENT_PERIOD' },
       ],
+      [{ entityId: 'owner', domainCode: 'ISSUER' }],
+    );
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['owner']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['sec', 'stmt']);
+  });
+
+  it('does not list a composite\'s other members on a record that references it', () => {
+    const placed = classifyRecordRelationships(
+      'SECURITY',
+      [{ entityId: 'pos', domainCode: 'POSITION', members: [{ entityId: 'fund', domainCode: 'FUND' }] }],
       [],
     );
-    assert.deepEqual(placed.parents.map((row) => row.entityId), ['hold']);
-    assert.deepEqual(placed.children.map((row) => row.entityId), ['stmt', 'deal']);
-  });
-
-  it('presents the issuer stored as the child of a security as its parent', () => {
-    const placed = classifyRecordRelationships(
-      'security',
-      [{ entityId: 'fund', domainCode: 'FUND' }],
-      [{ entityId: 'iss', domainCode: 'ISSUER' }, { entityId: 'price', domainCode: 'PRICE' }],
-    );
-    assert.deepEqual(placed.parents.map((row) => row.entityId), ['fund', 'iss']);
-    assert.deepEqual(placed.children.map((row) => row.entityId), ['price']);
-  });
-
-  it('leaves other records unchanged', () => {
-    const parents = [{ entityId: 'fund', domainCode: 'FUND' }];
-    const children = [{ entityId: 'sec', domainCode: 'SECURITY' }];
-    assert.deepEqual(classifyRecordRelationships('POSITION', parents, children), { parents, children });
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['pos']);
+    assert.deepEqual(placed.children[0].members, []);
   });
 });
 

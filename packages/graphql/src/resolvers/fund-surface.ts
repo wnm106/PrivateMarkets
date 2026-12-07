@@ -65,7 +65,7 @@ function empty(fundId: string, message: string): FundSurface & { errors: Array<{
     investors: [],
     investorTypes: [],
     exposure: { strategy: [], sector: [], issuer: [] },
-    pacing: { calledPct: null, planPct: null, planLabel: '', behindPts: null, behindAmount: null, requiredCall: null, trailingCall: null },
+    pacing: { calledPct: null, planPct: null, planLabel: '', behindPts: null, behindAmount: null, requiredCall: null, trailingCall: null, quartersRemaining: 0, callToTarget: null },
     nextCall: null,
     largestInvestor: null,
     pastDue: null,

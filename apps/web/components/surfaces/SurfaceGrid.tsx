@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { GetGroupRowAggParams, ICellRendererParams, IRowNode, RowClassParams, RowHeightParams } from 'ag-grid-community';
+import type { GetGroupRowAggParams, ICellRendererParams, IRowNode, PostSortRowsParams, RowClassParams, RowHeightParams } from 'ag-grid-community';
 import type { SurfaceGridColumn, SurfaceGridProps } from '@tapestrai/surface-sdk';
 import { AppGrid, type ColDef, type GridApi, type SortChangedEvent } from '@/components/grid/AppGrid';
+import { familyOrder } from '@/lib/family-order';
 import { textContainsFilterParams } from '@/lib/grid-filters';
 
 /** The grid's own id for the column that holds the groups. */
@@ -18,6 +19,8 @@ interface CellParams<T, TTotal> extends ICellRendererParams<T> {
   first: boolean;
   groupLabel?: (key: string, rows: readonly T[]) => ReactNode;
   totalLabel?: (rows: readonly T[]) => ReactNode;
+  /** How deep a nested row is drawn: 0 at the top level. */
+  depthOf?: (row: T) => number;
 }
 
 function aggOf<T, TTotal>(node: IRowNode<T>): Agg<T, TTotal> | null {
@@ -45,9 +48,16 @@ function SurfaceCell<T, TTotal>(params: CellParams<T, TTotal>) {
   const summary = node.group || node.footer || node.rowPinned;
   if (!summary) {
     if (!params.data) return null;
-    if (column.cell) return <>{column.cell(params.data)}</>;
     const value = column.value(params.data);
-    return <>{value == null ? '' : String(value)}</>;
+    const content = column.cell ? column.cell(params.data) : value == null ? '' : String(value);
+    const depth = first ? params.depthOf?.(params.data) ?? 0 : 0;
+    if (!depth) return <>{content}</>;
+    return (
+      <span className="sg-nest" style={{ paddingLeft: (depth - 1) * 20 }}>
+        <span className="sg-elbow" aria-hidden="true">└</span>
+        <span className="sg-nest-body">{content}</span>
+      </span>
+    );
   }
   const agg = aggOf<T, TTotal>(node);
   if (!agg) return null;
@@ -93,6 +103,7 @@ export function SurfaceGrid<T, TTotal = never>({
   rowId,
   totals,
   groupBy,
+  parentId,
   totalLabel,
   search,
   sort,
@@ -110,16 +121,51 @@ export function SurfaceGrid<T, TTotal = never>({
   const grouped = Boolean(groupBy);
   const firstColumn = columns[0];
 
+  // Nesting: each row's parent among the rows, and the group of the row at the top of its family.
+  const family = useMemo(() => {
+    if (!parentId) return null;
+    const byId = new Map(rows.map((row) => [rowId(row), row]));
+    const parentOf = new Map<string, string>();
+    for (const row of rows) {
+      const id = rowId(row);
+      const parent = parentId(row);
+      if (parent != null && parent !== id && byId.has(parent)) parentOf.set(id, parent);
+    }
+    const topOf = (row: T) => {
+      const seen = new Set([rowId(row)]);
+      let top = row;
+      for (let up = parentOf.get(rowId(top)); up != null && !seen.has(up); up = parentOf.get(up)) {
+        seen.add(up);
+        top = byId.get(up)!;
+      }
+      return top;
+    };
+    return { parentOf, topOf };
+  }, [rows, rowId, parentId]);
+  const groupKeyOf = useCallback((row: T) => (groupBy ? groupBy.key(family ? family.topOf(row) : row) : ''), [groupBy, family]);
+  const depths = useRef(new Map<string, number>());
+  const depthOf = useCallback((row: T) => depths.current.get(rowId(row)) ?? 0, [rowId]);
+
   const orderOf = useMemo(() => {
     const order = new Map((groupBy?.order ?? []).map((key, index) => [key, index]));
     return (key: string) => order.get(key) ?? order.size;
   }, [groupBy?.order]);
 
   const sortedRows = useMemo(() => {
-    if (!groupBy) return [...rows];
     // The grid makes groups in the order it first meets them.
-    return [...rows].sort((a, b) => orderOf(groupBy.key(a)) - orderOf(groupBy.key(b)));
-  }, [rows, groupBy, orderOf]);
+    const byGroup = groupBy ? [...rows].sort((a, b) => orderOf(groupKeyOf(a)) - orderOf(groupKeyOf(b))) : [...rows];
+    return family ? familyOrder(byGroup, rowId, family.parentOf).map((entry) => entry.item) : byGroup;
+  }, [rows, groupBy, groupKeyOf, orderOf, family, rowId]);
+
+  // After each sort, a child follows its parent. Reorders only: the rows' totals are untouched.
+  const postSortRows = useCallback(({ nodes }: PostSortRowsParams<T>) => {
+    if (!family) return;
+    const ordered = familyOrder(nodes, (node) => (node.data && !node.group ? rowId(node.data) : null), family.parentOf);
+    ordered.forEach((entry, index) => {
+      nodes[index] = entry.item;
+      if (entry.item.data && !entry.item.group) depths.current.set(rowId(entry.item.data), entry.depth);
+    });
+  }, [family, rowId]);
 
   const sortFor = useCallback((id: string) => {
     if (!sortValue) return null;
@@ -134,7 +180,7 @@ export function SurfaceGrid<T, TTotal = never>({
       headerName: column.header,
       valueGetter: (p) => (p.data ? column.value(p.data) : null),
       cellRenderer: SurfaceCell,
-      cellRendererParams: { surfaceColumn: column, first, groupLabel: groupBy?.label, totalLabel },
+      cellRendererParams: { surfaceColumn: column, first, groupLabel: groupBy?.label, totalLabel, depthOf: family ? depthOf : undefined },
       cellClass: number ? 'sg-num' : first ? 'sg-first' : undefined,
       headerClass: number ? 'ag-right-aligned-header' : undefined,
       filter: number ? 'agNumberColumnFilter' : 'agTextColumnFilter',
@@ -157,7 +203,7 @@ export function SurfaceGrid<T, TTotal = never>({
           : compareValues(a, b))
         : compareValues,
     };
-  }, [grouped, groupBy?.label, totalLabel, sortFor, orderOf]);
+  }, [grouped, groupBy?.label, totalLabel, sortFor, orderOf, family, depthOf]);
 
   const columnDefs = useMemo<ColDef<T>[]>(() => {
     const hidden: ColDef<T>[] = [{
@@ -170,15 +216,15 @@ export function SurfaceGrid<T, TTotal = never>({
       getQuickFilterText: (p) => (!p.data ? '' : [
         ...columns.map((c) => (c.kind === 'number' ? '' : String(c.value(p.data!) ?? ''))),
         ...columns.map((c) => c.searchText?.(p.data!) ?? ''),
-        groupBy ? groupBy.key(p.data) : '',
+        groupBy ? groupKeyOf(p.data) : '',
       ].join(' ')),
     }];
     if (groupBy) {
-      hidden.push({ colId: GROUP, hide: true, rowGroup: true, filter: false, suppressColumnsToolPanel: true, valueGetter: (p) => (p.data ? groupBy.key(p.data) : null) });
+      hidden.push({ colId: GROUP, hide: true, rowGroup: true, filter: false, suppressColumnsToolPanel: true, valueGetter: (p) => (p.data ? groupKeyOf(p.data) : null) });
     }
     const shownColumns = grouped ? columns.slice(1).map((c) => columnDef(c, false)) : columns.map((c, i) => columnDef(c, i === 0));
     return [...hidden, ...shownColumns];
-  }, [columns, groupBy, grouped, columnDef]);
+  }, [columns, groupBy, groupKeyOf, grouped, columnDef]);
 
   const autoGroupColumnDef = useMemo(() => (grouped && firstColumn ? columnDef(firstColumn, true) : undefined), [grouped, firstColumn, columnDef]);
 
@@ -200,6 +246,8 @@ export function SurfaceGrid<T, TTotal = never>({
     }
     // The grid redraws a cell only when its value changes, and a group row's totals are not its value.
     if (summaries.length) api.refreshCells({ rowNodes: summaries, force: true });
+    // A row's depth changes when the search or filters hide its parent.
+    if (family && firstColumn) api.refreshCells({ columns: [grouped ? AUTO_GROUP : firstColumn.id], force: true });
     const active = Boolean(text) || api.isColumnFilterPresent();
     setShown(out.length);
     setFiltered(active);
@@ -207,7 +255,7 @@ export function SurfaceGrid<T, TTotal = never>({
     if (key === lastShown.current) return;
     lastShown.current = key;
     onShownChange?.(out, { search: text, active });
-  }, [text, rowId, onShownChange]);
+  }, [text, rowId, onShownChange, family, firstColumn, grouped]);
 
   const onSortChanged = useCallback((event: SortChangedEvent<T>) => {
     const api = apiRef.current;
@@ -249,7 +297,7 @@ export function SurfaceGrid<T, TTotal = never>({
         </div>
       )}
       <AppGrid<T>
-        className="sg-grid"
+        className={family ? 'sg-grid sg-nested' : 'sg-grid'}
         rows={sortedRows}
         columns={columnDefs}
         getRowId={rowId}
@@ -260,6 +308,7 @@ export function SurfaceGrid<T, TTotal = never>({
         autoGroupColumnDef={autoGroupColumnDef}
         groupDefaultExpanded={-1}
         groupMaintainOrder
+        postSortRows={family ? postSortRows : undefined}
         getGroupRowAgg={totals || totalLabel ? getGroupRowAgg : undefined}
         grandTotalRow={totalLabel ? 'pinnedBottom' : undefined}
         quickFilterText={text}

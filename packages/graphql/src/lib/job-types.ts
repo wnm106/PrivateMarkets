@@ -36,9 +36,17 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     code: 'compliance.evaluate',
     label: 'Evaluate compliance rules',
     description:
-      'Scores active compliance rules as of the run date. Leave ruleCodes out to score every active rule. A rule is scored for every fund it covers, in every client, so this is a platform job.',
+      'Scores compliance rules as of the run date. Leave ruleCodes out to score every active rule the client can use (shared rules plus its own). targets narrows the run to some entity types (domainCode) and, where given, some of their records (entityIds); a type named with no ids scores every record of it. Runs as the person who queued it, in their client.',
+    scope: 'CLIENT',
+    payloadExample: { ruleCodes: [], targets: [] },
+  },
+  {
+    code: 'compliance.watch',
+    label: 'Compliance watch',
+    description:
+      'Keeps compliance results fresh. Looks for values and links written since it last looked on anything a compliance rule reads (its numerator, denominator, group, limits, conditions and measure lines, followed along each relationship path to the fund or other record the rule scores), marks the results those changes reach as stale for the dates they affect, and, once changes settle, queues one Evaluate compliance rules run per rule and date for exactly those records. A change to a rule itself marks all its results stale. Runs every minute for every client, from a platform schedule the compliance watch seed creates.',
     scope: 'PLATFORM',
-    payloadExample: { ruleCodes: [] },
+    payloadExample: {},
   },
   {
     code: 'dq.scan',
@@ -140,6 +148,14 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
       'Starts a run of a published workflow. workflowCode names it; input is what the run starts with. The run belongs to the person who created the schedule, who must be allowed to run workflows. See docs/WORKFLOWS.md.',
     scope: 'CLIENT',
     payloadExample: { workflowCode: '', input: {} },
+  },
+  {
+    code: 'narrative.run',
+    label: 'Write a narrative',
+    description:
+      "Writes one narrative for one record and keeps the run with the record. Run again on the record's Narrative tab queues one for the person who pressed it, at the As Of date they chose; a schedule queues one at its asOf rule. payload: narrativeId, entityId, and asOf (today, month_end or quarter_end: the last that has ended). Written by the client's workflow service account for the person who asked or made the schedule, who must still be able to see the record. Usually set up from the record's Narrative tab. See docs/NARRATIVES.md.",
+    scope: 'CLIENT',
+    payloadExample: { narrativeId: '', entityId: '', asOf: 'today' },
   },
   {
     code: 'workflow.reviews_due',

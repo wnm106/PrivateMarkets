@@ -85,6 +85,8 @@ export interface OperationsBook {
   unscoredFacilityIds: string[];
   /** Absent in a book read before projections were added. */
   projection?: OpsProjection;
+  /** The Moody's industry list, code to registered name. Absent in a book read before it was added. */
+  industryLabels?: Record<string, string>;
 }
 
 

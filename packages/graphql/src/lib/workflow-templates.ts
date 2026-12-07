@@ -933,7 +933,7 @@ How to propose a rule depends on whose it is. list_dq_rules says each rule's sco
 
 Give every fix a reason: why, in a few plain words, worded exactly the same for every change made on the same grounds ("SOFR-priced line, so USD"). The person approves changes that set the same value for the same reason together, so a reason worded two ways splits one decision in two. The tool's reply lists the reasons recorded so far; reuse one word for word when the grounds are the same. What is particular to one record goes in its rationale.
 
-Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, or a record id. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
+Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, a rule code, or a record id. Name a rule by its display name. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
 
 In your summary, say which groups you decided and how (how many records each decision covers and how sure you are), what you left and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
 

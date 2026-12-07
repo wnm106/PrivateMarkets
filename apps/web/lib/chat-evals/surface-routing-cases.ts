@@ -77,6 +77,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Narrative tab: the latest written report on the deal (the IC credit update), its as-of date and schedule.
+    name: 'deal narrative',
+    question: 'What did the latest credit update on Project Brightwater conclude, when was it written, and is it scheduled to run again?',
+    recordName: 'Project Brightwater',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The fund's Narrative tab: the latest fund review (the full rundown), read off the page through the tab added to the fund surface.
+    name: 'fund narrative',
+    question: 'What did the latest fund review on Cascade CO II: Main Fund say about liquidity and the positions to watch, and when was it written?',
+    recordName: 'Cascade CO II: Main Fund',
+    expectSurface: true,
+    surfaceName: 'Fund surface',
+  },
+  {
     // A real estate credit deal's Property financials tab: the full operating statement against underwriting.
     name: 'deal property financials',
     question: 'On Harborview Medical Office, how do the medical office building\'s real estate taxes and NOI for the latest twelve months compare with underwriting, and what is DSCR on NOI and on net cash flow?',
@@ -104,6 +120,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The Cash ladder's projected sources and uses, and capacity: interest, maturities, facility costs, fees, the unfunded reserve and net liquidity.
     name: 'operations sources and uses',
     question: 'For Halyard Senior Credit Fund II in the operations hub, how much interest and principal do we expect back from the portfolio next quarter, what do facility interest and management fees cost, and what is net liquidity after the unfunded reserve?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Cash reconciliation is worked on the Operations hub (not the close): a fund's tie-out, proposed pairs and open items.
+    name: 'operations cash reconciliation',
+    question: 'In operations, does Halyard Senior Credit Fund II\'s cash tie to the bank this period, and which bank transactions are still unmatched or waiting for a proposed pair to be approved?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Operations',
@@ -324,6 +348,31 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Reconciliation',
+  },
+  {
+    // The Workflows branch, read with a book's id: contracts up for roll, bookings and what was rolled back.
+    name: 'accounting workflows',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, which floating rate contracts are up for roll, and which bookings were rolled back and why?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
+    // Compliance, Results tab: the tests and limits of one entity for each rule of its type (here a credit facility), its tests first.
+    name: 'compliance results',
+    question: 'In Compliance, what obligor and industry concentration limits does the Funding I senior secured revolver apply, and is either rule breached?',
+    recordName: 'Funding I senior secured revolver',
+    expectSurface: true,
+    surfaceName: 'Compliance',
+  },
+  {
+    // The Knowledge graph pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
+    // listed under alsoOn. Its Knowledge graph tab holds the sources behind the records and the links by relationship and date.
+    name: 'knowledge graph',
+    question: 'In the knowledge graph around Halyard Senior Credit Fund II, which sources supply its values, what does it link to, and how many links began in the latest quarter?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Knowledge graph',
   },
   {
     name: 'many records',

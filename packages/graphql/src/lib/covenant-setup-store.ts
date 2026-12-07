@@ -377,7 +377,13 @@ async function createCovenant(to: Writer, plan: CovenantPlan, entityCode: string
     if (line.capValue !== null) await put(to, componentId, 'COMPONENT_CAP_VALUE', line.capValue, start);
     if (line.clause) await put(to, componentId, 'COMPONENT_CLAUSE', line.clause, start);
   }
-  const { error } = await to.supabase.rpc('recalculate_covenant', { p_covenant_id: id, p_from: earlier(plan.firstTest, RECALCULATE_FROM) });
+  // Recalculating writes the borrower's statement targets from this covenant's limit; their notes name this setup.
+  const setBy = [
+    `${plan.replaces ? 'restating' : 'setting up'} covenant "${plan.name}"`,
+    plan.certificate ? `from the compliance certificate for ${plan.certificate.testDate}` : null,
+    plan.source ? `(${plan.source})` : null,
+  ].filter(Boolean).join(' ');
+  const { error } = await to.supabase.rpc('recalculate_covenant', { p_covenant_id: id, p_from: earlier(plan.firstTest, RECALCULATE_FROM), p_set_by: setBy });
   if (error) fail(error, 'The covenant could not be calculated.');
   return id;
 }

@@ -24,7 +24,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   dueToday: {
     label: 'Due today',
     purpose: 'What operations must do before today’s cut-offs and what is blocking it, for the fund, account, facility or firm selected in the tree.',
-    howToRead: 'Blocking items (tone breach) come first, then items to watch, earliest first. Blocking: a failed or returned payment or one past its value date, a funding due within two business days that is not ready, a facility test in breach, a borrowing base deficiency, a certificate past due. To watch: a payment due today, a transfer proposed but not instructed within two business days, a certificate due within seven days, a facility not scored at the As Of date, a stale bank balance. Each item names the tab where it is worked; byTab counts them by that tab.',
+    howToRead: 'Blocking items (tone breach) come first, then items to watch, earliest first. Blocking: a failed or returned payment or one past its value date, a funding due within two business days that is not ready, a facility test in breach, a borrowing base deficiency, a certificate past due. To watch: a payment due today, a transfer proposed but not instructed within two business days, a certificate due within seven days, a facility not scored at the As Of date, a stale bank balance. A fund whose cash does not tie to the bank for its period now closing (to watch, opening that fund’s Cash reconciliation). Each item names the tab where it is worked; byTab counts them by that tab.',
   },
   cash: {
     label: 'Cash',
@@ -68,8 +68,8 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   cashRec: {
     label: 'Cash reconciliation',
-    purpose: 'Whether the bank agrees with the books for every fund in view, and what is still unexplained.',
-    howToRead: `${AMOUNTS} Each row is a fund's cash reconciliation for its current close period, read the way fund reconciliation reads it: matched pairs, proposed pairs to review, open cash flows and bank transactions, and the residual left after adjustments. tied is true when the books and the bank agree. Work the items on the fund's Cash reconciliation tab.`,
+    purpose: 'Whether the bank agrees with the books for the period now closing: at the firm, every fund side by side; for a fund or a bank account, the fund’s own reconciliation, where bank transactions are paired with the positional cash flows they settle, proposed pairs are approved and adjustments posted.',
+    howToRead: `Amounts are dollars and cents. With the whole firm (or a fund with no bank account) selected, funds lists each fund's reconciliation for its period now closing: matched pairs, proposed pairs to review, open cash flows and bank transactions, the residual left after adjustments, and tied (the books and the bank agree to the cent). With a fund or bank account selected, the tab is that fund's reconciliation: tieOut is positional cash flows plus position book adjustments (positionTied) against bank transactions plus bank adjustments (bankTied), residual = positionTied − bankTied, and clearingAdjustment is the entry that would tie the period. proposedPairs are pairs the match rules propose (rule, confidencePct, variance = bank amount − the cash flows) that no one has approved; approvedPairs are kept. openBankTransactions and openCashFlows have no pair yet. A cash flow amount is signed: money leaving the fund is negative. matchRules run top to bottom and the first that fits wins; a bank account selection lists that account's open transactions only. Valuation entries (PIK, accretion, unrealized) are not cash and are left out.`,
   },
   borrowingBase: {
     label: 'Borrowing base',

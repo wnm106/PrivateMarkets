@@ -6,6 +6,7 @@ import { SourceAttributedFieldRow, type FieldData } from './SourceAttributedFiel
 import type { PinnedSource, SourceDocument } from './attribute-source';
 import { type SourceKey } from '@/lib/data';
 import { useTemporalStore } from '@/lib/store';
+import { useDomainNames } from '@/lib/domain-names';
 import { ATTRIBUTE_SECTIONS_QUERY, graphqlQuery } from '@/lib/graphql';
 import { EntityReports } from '@/components/reporting/EntityReports';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
@@ -23,6 +24,7 @@ import { EntityAccessPanel, useCanManageEntityAccess } from '@/components/securi
 import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
+import { RecordGraphPanel, useRecordGraph } from '@/components/knowledge-graph/RecordGraph';
 
 export interface TemplateAttribute {
   attributeCode: string;
@@ -118,7 +120,9 @@ export function GoldenRecordSections({
   const calcRefreshKey = lineageData
     .map((row) => `${row.attributeCode}:${row.currentValue ?? ''}:${row.lastUpdated ?? ''}`)
     .join('|');
-  const [tab, setTab] = useState<'attributes' | 'timeline' | 'dashboards' | 'quality' | 'relationships' | 'documents' | 'aliases' | 'access' | 'activity'>('attributes');
+  const [tab, setTab] = useState<'attributes' | 'timeline' | 'dashboards' | 'quality' | 'relationships' | 'graph' | 'documents' | 'aliases' | 'access' | 'activity'>('attributes');
+  // The record's own graph is read when its tab is first opened; the load and the view are kept here.
+  const recordGraph = useRecordGraph(entity.id, tab === 'graph');
   const canManageAccess = useCanManageEntityAccess();
   const [aliasCount, setAliasCount] = useState<number | null>(null);
   const [derivedFormulas, setDerivedFormulas] = useState<Record<string, string>>({});
@@ -253,7 +257,8 @@ export function GoldenRecordSections({
   // and dashboards are mounted hidden below and publish themselves. Data quality is read
   // only when the user opens its tab; until then its tabs are published with a note saying so.
   const warmed = useWarmTabs(['timeline', 'documents', 'aliases', 'dashboards', 'access'], tab);
-  usePublishTabs(warmed.has('quality') ? {} : unopenedQualityTabs({ domainCode: entity.domainCode, entityId: entity.id }));
+  const typeNames = useDomainNames();
+  usePublishTabs(warmed.has('quality') ? {} : unopenedQualityTabs({ domainCode: entity.domainCode, entityId: entity.id }, typeNames));
   const storedLinks = new Map<string, { relationship?: string; domain?: string | null; name?: string | null; code?: string | null; primary?: boolean | null }>();
   for (const rel of entity.parentRelationships || []) {
     storedLinks.set(rel.parentEntityId, { relationship: rel.relationshipType, domain: rel.parentDomainCode, name: rel.parentEntityName, code: rel.parentEntityCode, primary: rel.isPrimary });
@@ -326,6 +331,7 @@ export function GoldenRecordSections({
         children: placed(shown.children),
       },
     },
+    recordGraph: recordGraph.payload,
   });
 
   return (
@@ -357,6 +363,11 @@ export function GoldenRecordSections({
           onClick={() => setTab('relationships')}
         />
         <SectionTab
+          label="Knowledge graph"
+          active={tab === 'graph'}
+          onClick={() => setTab('graph')}
+        />
+        <SectionTab
           label="Documents"
           active={tab === 'documents'}
           onClick={() => setTab('documents')}
@@ -386,6 +397,7 @@ export function GoldenRecordSections({
         </div>
       )}
       {tab === 'activity' && <ActivityGrid activities={activities || []} loading={!activities} />}
+      {tab === 'graph' && <RecordGraphPanel state={recordGraph} entityName={entity.entityName || entity.entityCode} />}
       {warmed.has('timeline') && (
         <div hidden={tab !== 'timeline'}>
           <EntityTimeline key={entity.id} entityId={entity.id} entityLabel={entity.entityName || entity.entityCode} entityCode={entity.entityCode} domainCode={entity.domainCode} knowledgeDate={knowledgeDate} />

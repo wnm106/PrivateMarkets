@@ -18,7 +18,7 @@ import type { CommitmentRecords } from './commitments';
 import { dayBefore } from './days';
 
 const CODES = [
-  'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_ACCRUED_INTEREST',
+  'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE',
   'FUNDED_PAR_AMOUNT', 'POSITION_COST', 'COST_BASIS', 'POSITION_CURRENCY',
   'MARKET_VALUE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'POSITION_COUPON', 'IS_NON_ACCRUAL', 'MATURITY_DATE', 'UNFUNDED_COMMITMENT_AMOUNT', 'POSITION_AAL_PIECE',
   'FUND_BASE_CURRENCY',
@@ -34,6 +34,8 @@ const SECURITY_LINK = 'POSITION_SECURITY';
 /** A position belongs to a book by this link, read both ways (some books link it the other way). */
 const BOOK_LINK = 'POSITION_FUND';
 const FLOW_LINK = 'POSITION_CASHFLOW';
+/** A carry in names the carry out it takes its lots from: the out cash flow is the parent, the in the child. */
+export const CARRY_LINK = 'CASHFLOW_CARRY';
 /** A credit facility the book borrows on, read both ways; its movements; and the loans pledged to it. */
 const FACILITY_LINK = 'FACILITY_FUND';
 const MOVEMENT_LINK = 'FACDRAW_FACILITY';
@@ -45,6 +47,9 @@ const NOT_SETTLED = new Set(['PROPOSED', 'NOTICED']);
 
 /** Cash a cash ledger does not take yet: due but not paid. */
 const NOT_PAID = new Set(['EXPECTED', 'PROJECTED', 'SCHEDULED', 'FORECAST', 'PENDING']);
+/** A transaction rolled back: its status says so from its own date, so the books as known before still have it. */
+export const ROLLED_BACK_STATUS = 'REVERSED';
+const ROLLED_BACK = new Set([ROLLED_BACK_STATUS, 'CANCELLED']);
 
 export interface BookFacts {
   book: { id: string; code: string; name: string; clientId: string | null };
@@ -137,10 +142,12 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
   const flowRows = await loadEntityStates(supabase, flowIds);
 
   const defs = await defsFor(supabase);
-  const [now, before] = await Promise.all([
+  const [now, before, carryLinks] = await Promise.all([
     valuesFor(supabase, [...flowIds, ...positionIds, bookId], defs, today, knowledge, { concurrency: 4 }),
     valuesFor(supabase, [...heldAtOpening], defs, opening, knowledge, { concurrency: 4 }),
+    links(supabase, CARRY_LINK, 'child_entity_id', flowIds, today, knowledge),
   ]);
+  const carriedFrom = new Map(carryLinks.map((row) => [row.child_entity_id, row.parent_entity_id]));
   const value = (values: Map<string, ValueRow>, id: string, code: string) => read(values, id, defs.get(code));
 
   // Each position's security and its interest contracts, as the cashflow engine reads them.
@@ -181,6 +188,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
     if (date && date < startsOn) continue; // in the opening balance
     if (date && date > today) { skip('Dated after today.'); continue; }
     if (NOT_PAID.has(status)) { skip(`Not paid yet (${status}).`); continue; }
+    if (ROLLED_BACK.has(status)) { skip(`Rolled back (${status}).`); continue; }
     flows.push({
       id: row.id,
       code: row.entity_code,
@@ -193,6 +201,8 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
       settleDate: text(value(now, row.id, 'CASHFLOW_SETTLE_DATE')).slice(0, 10) || null,
       face: numeric(value(now, row.id, 'CASHFLOW_FACE_AMOUNT')),
       accruedInterest: numeric(value(now, row.id, 'CASHFLOW_ACCRUED_INTEREST')),
+      carryFrom: carriedFrom.get(row.id) || null,
+      carryShare: numeric(value(now, row.id, 'CASHFLOW_CARRY_SHARE')),
     });
   }
 
@@ -351,3 +361,36 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
   };
 }
 
+
+/**
+ * Where carry outs live: for each out cash flow, its position and the book holding that position, as known
+ * at the instant. A carry in another book is worked out from that book's own events.
+ */
+export async function carrySources(supabase: SupabaseClient, flowIds: string[], today: string, knownAt?: string | null): Promise<Map<string, { positionId: string; bookId: string }>> {
+  const out = new Map<string, { positionId: string; bookId: string }>();
+  if (!flowIds.length) return out;
+  const knowledge = knownAt || new Date().toISOString();
+  const flowLinks = await links(supabase, FLOW_LINK, 'child_entity_id', flowIds, today, knowledge);
+  const positionIds = [...new Set(flowLinks.map((row) => row.parent_entity_id))];
+  const [asChild, asParent] = await Promise.all([
+    links(supabase, BOOK_LINK, 'parent_entity_id', positionIds, today, knowledge),
+    links(supabase, BOOK_LINK, 'child_entity_id', positionIds, today, knowledge),
+  ]);
+  const bookOf = new Map<string, string>();
+  for (const row of asChild) bookOf.set(row.parent_entity_id, row.child_entity_id);
+  for (const row of asParent) if (!bookOf.has(row.child_entity_id)) bookOf.set(row.child_entity_id, row.parent_entity_id);
+  for (const row of flowLinks) {
+    const bookId = bookOf.get(row.parent_entity_id);
+    if (bookId) out.set(row.child_entity_id, { positionId: row.parent_entity_id, bookId });
+  }
+  return out;
+}
+
+/** The books whose carry ins take from these out cash flows: they run again when the books the outs are in do. */
+export async function carryTargets(supabase: SupabaseClient, outFlowIds: string[], today: string): Promise<string[]> {
+  if (!outFlowIds.length) return [];
+  const knowledge = new Date().toISOString();
+  const inLinks = await links(supabase, CARRY_LINK, 'parent_entity_id', outFlowIds, today, knowledge);
+  const sources = await carrySources(supabase, inLinks.map((row) => row.child_entity_id), today, knowledge);
+  return [...new Set([...sources.values()].map((row) => row.bookId))];
+}

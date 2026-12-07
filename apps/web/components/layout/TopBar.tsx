@@ -12,7 +12,6 @@ import { ChatIcon } from './ChatIcon';
 import { GlobalSearch } from './GlobalSearch';
 import { TasksButton } from './TaskCenter';
 import { GuideButton } from './GuidePanel';
-import { GetHelpButton } from '@/components/support/GetHelpButton';
 import { RecordViewSwitch } from './RecordWindow';
 
 const CRUMB_LABELS: Record<string, string> = {
@@ -24,6 +23,7 @@ const CRUMB_LABELS: Record<string, string> = {
   positions: 'Positions',
   prices: 'Prices',
   quality: 'Data Quality',
+  'knowledge-graph': 'Knowledge Graph',
   reconcile: 'Reconcile',
   lists: 'Value Lists',
   intersections: 'Composite Entities',
@@ -108,7 +108,6 @@ export function TopBar() {
           <span className="status-dot"></span>{live ? 'Live' : 'Historical'}
         </div>
         <GuideButton />
-        <GetHelpButton />
         <TasksButton />
         <button
           className={`chat-launcher ${chatOpen ? 'active' : ''}`}

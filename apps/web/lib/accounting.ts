@@ -11,6 +11,8 @@ import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accou
 import type { AccountingBookSummary, AccountingBookView, accountingTabs } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
+import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
+import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accounting/workflows';
 
 export type AccountingTabs = ReturnType<typeof accountingTabs>;
 export type PositionTabs = ReturnType<typeof positionTabs>;
@@ -162,4 +164,34 @@ export function formatMoney(value: number | null | undefined): string {
 
 export function today(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+// Workflows (docs/INVESTMENT_ACCOUNTING.md, "Workflows"): preview, book and roll back.
+const WORKFLOWS = `query AccountingWorkflows($asOfDate: Date, $knowledgeDate: DateTime, $rollFrom: Date, $rollTo: Date) { accountingWorkflows(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, rollFrom: $rollFrom, rollTo: $rollTo) }`;
+const WORKFLOW_PREVIEW = `query AccountingWorkflowPreview($kind: String!, $input: JSON!, $asOfDate: Date) { accountingWorkflowPreview(kind: $kind, input: $input, asOfDate: $asOfDate) }`;
+const BOOK_WORKFLOW = `mutation BookAccountingWorkflow($kind: String!, $input: JSON!) { bookAccountingWorkflow(kind: $kind, input: $input) { ${RESULT} } }`;
+const ROLL_BACK_WORKFLOW = `mutation RollBackAccountingWorkflow($batchId: ID!, $reason: String!) { rollBackAccountingWorkflow(batchId: $batchId, reason: $reason) { ${RESULT} } }`;
+const ROLL_BACK_TRANSACTION = `mutation RollBackAccountingTransaction($cashFlowId: ID!, $reason: String!) { rollBackAccountingTransaction(cashFlowId: $cashFlowId, reason: $reason) { ${RESULT} } }`;
+
+export type { WorkflowsView, WorkflowPlan };
+
+export async function loadAccountingWorkflows(dates: AccountingDates, window?: { from?: string | null; to?: string | null }): Promise<{ view: WorkflowsView | null; error: string }> {
+  const result = await graphqlQuery<{ accountingWorkflows: WorkflowsView | null }>(WORKFLOWS, { ...dates, rollFrom: window?.from || null, rollTo: window?.to || null }, 'network-only');
+  return { view: result.data?.accountingWorkflows || null, error: problem(result.error) };
+}
+
+export async function previewAccountingWorkflow(kind: string, input: unknown, asOfDate: string): Promise<{ plan: WorkflowPlan | null; error: string }> {
+  const result = await graphqlQuery<{ accountingWorkflowPreview: WorkflowPlan | null }>(WORKFLOW_PREVIEW, { kind, input, asOfDate }, 'network-only');
+  return { plan: result.data?.accountingWorkflowPreview || null, error: problem(result.error) };
+}
+
+export const bookAccountingWorkflow = (kind: string, input: unknown) => change(BOOK_WORKFLOW, 'bookAccountingWorkflow', { kind, input });
+export const rollBackAccountingWorkflow = (batchId: string, reason: string) => change(ROLL_BACK_WORKFLOW, 'rollBackAccountingWorkflow', { batchId, reason });
+export const rollBackAccountingTransaction = (cashFlowId: string, reason: string) => change(ROLL_BACK_TRANSACTION, 'rollBackAccountingTransaction', { cashFlowId, reason });
+
+const WORKFLOW_HOLDINGS = `query AccountingWorkflowHoldings($bookId: ID, $securityId: ID, $asOfDate: Date) { accountingWorkflowHoldings(bookId: $bookId, securityId: $securityId, asOfDate: $asOfDate) }`;
+export type { Holding as WorkflowHolding };
+export async function loadWorkflowHoldings(filter: { bookId?: string | null; securityId?: string | null }, asOfDate: string): Promise<{ holdings: Holding[]; error: string }> {
+  const result = await graphqlQuery<{ accountingWorkflowHoldings: Holding[] | null }>(WORKFLOW_HOLDINGS, { bookId: filter.bookId || null, securityId: filter.securityId || null, asOfDate }, 'network-only');
+  return { holdings: result.data?.accountingWorkflowHoldings || [], error: problem(result.error) };
 }

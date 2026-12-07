@@ -52,7 +52,11 @@ export function parseFormat(spec: string | undefined): { name: FormatName; decim
   return { name: name as FormatName, decimals: d === undefined ? null : Number(d) };
 }
 
-export function formatValue(value: unknown, spec?: string, blank = NOT_AVAILABLE): string {
+/**
+ * `labels` holds the names of values on a reference list (BoundData.listLabels): the
+ * words format shows a listed value by its list name, and anything else as words.
+ */
+export function formatValue(value: unknown, spec?: string, blank = NOT_AVAILABLE, labels?: Readonly<Record<string, string>>): string {
   if (value === null || value === undefined || value === '') return blank;
   const { name, decimals } = parseFormat(spec);
   const n = toNumber(value);
@@ -61,6 +65,8 @@ export function formatValue(value: unknown, spec?: string, blank = NOT_AVAILABLE
     case 'text':
       return typeof value === 'object' ? JSON.stringify(value) : String(value);
     case 'words': {
+      const listed = labels?.[String(value)];
+      if (listed) return listed;
       const s = String(value).replace(/_/g, ' ').toLowerCase();
       return s.charAt(0).toUpperCase() + s.slice(1);
     }

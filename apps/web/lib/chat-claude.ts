@@ -80,6 +80,8 @@ export interface ClaudeRound {
   tools: Anthropic.Beta.BetaTool[];
   /** The last round may not call tools, so the model must answer. */
   allowTools: boolean;
+  /** Each piece of the thought summary as it streams, for the chat panel's working lines. */
+  onThinking?: (delta: string) => void;
 }
 
 export async function callClaude(
@@ -109,12 +111,14 @@ export async function callClaude(
           max_tokens: 64000,
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
-          thinking: { type: 'adaptive' },
+          // Summarized, so the panel can show what the model is working on.
+          thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: round.choice.effort },
           system: [{ type: 'text', text: round.system, cache_control: { type: 'ephemeral' } }],
           messages: round.messages,
           ...(tools.length ? { tools, tool_choice: { type: round.allowTools ? 'auto' : 'none' } as const } : {}),
         });
+        if (round.onThinking) stream.on('thinking', (delta) => round.onThinking?.(delta));
         return await stream.finalMessage();
       } catch (error) {
         throw explain(error);

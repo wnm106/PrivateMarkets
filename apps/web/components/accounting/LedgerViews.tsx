@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatMoney, type AccountingTabs } from '@/lib/accounting';
 import { Fig, FlowDate, flowRows, fromFlow, MethodsInForce, Pct, Section, Text } from './PositionViews';
+import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 
 /**
  * A book's ledger views on the Accounting page (docs/INVESTMENT_ACCOUNTING.md, "The ledger views"): the
@@ -28,7 +29,6 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
   return (
     <div className="acct-tab">
       <Section title={`Trial balance, ${data.period.from} to ${data.period.to}`} aside={data.balances ? 'In balance' : 'Out of balance'}>
-        <p className={`resp-note${data.balances ? '' : ' resp-error'}`}>{tabs.trialBalance.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table acct-tb">
             <thead><tr><th>Account</th><th className="num">Opening</th><th className="num">Debits</th><th className="num">Credits</th><th className="num">Closing</th></tr></thead>
@@ -134,7 +134,6 @@ export function RollforwardTab({ tabs, onOpen }: { tabs: TabsWith<'rollforward'>
   return (
     <div className="acct-tab">
       <Section title={`Investment roll-forward, ${data.period.from} to ${data.period.to}`} aside={data.holds ? 'Rolls' : 'Does not roll'}>
-        <p className="resp-note">{tabs.rollforward.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead>
@@ -197,7 +196,7 @@ export function RollforwardTab({ tabs, onOpen }: { tabs: TabsWith<'rollforward'>
   );
 }
 
-export function TransactionsTab({ tabs, onOpen }: { tabs: TabsWith<'transactions'>; onOpen: (positionId: string) => void }) {
+export function TransactionsTab({ tabs, onOpen, onRollBack }: { tabs: TabsWith<'transactions'>; onOpen: (positionId: string) => void; onRollBack?: (flow: FlowSource) => void }) {
   const data = tabs.transactions.data;
   const [type, setType] = useState('');
   if (!data) return <p className="resp-note">The transaction listing is not available for this book yet. Run the books.</p>;
@@ -215,7 +214,6 @@ export function TransactionsTab({ tabs, onOpen }: { tabs: TabsWith<'transactions
           <dt>Discount accreted</dt><dd><Fig name="Discount accreted" value={data.totals.amortized} formula="The daily amortization entries added up, below." /></dd>
           {data.totals.fxGain ? <><dt>FX gain (loss)</dt><dd><Fig name="FX gain (loss)" value={data.totals.fxGain} formula="Every transaction's FX realized plus every month-end revaluation of what positions in other currencies still hold, below." /></dd></> : null}
         </dl>
-        <p className="resp-note">{tabs.transactions.howToRead}</p>
         <div className="acct-controls">
           <label className="sup-field">
             <span>Type</span>
@@ -243,7 +241,7 @@ export function TransactionsTab({ tabs, onOpen }: { tabs: TabsWith<'transactions
                   <td className="num"><Fig name={`Unrealized, ${row.type} ${row.date}`} value={row.unrealized} formula="The entry's lines in the unrealized appreciation account." /></td>
                   <td className="num"><Fig name={`Realized gain, ${row.type} ${row.date}`} value={row.realizedGain} formula="The entry's realized gain lines: proceeds less amortized cost relieved." /></td>
                   <td className="num"><Fig strong name={`P&L, ${row.type} ${row.date}`} value={row.pnl} formula="The entry's income and expense lines." />{row.fxGain ? <small className="acct-sub">FX <Fig name={`FX, ${row.type} ${row.date}`} value={row.fxGain} formula="The entry's FX gain and loss lines, part of its P&L: the difference between the rate its amounts were booked at and the rate they settled or were relieved at." /></small> : null}</td>
-                  <td>{row.status}{row.adjustsDay ? <small className="acct-sub">for {row.adjustsDay}</small> : null}</td>
+                  <td>{row.status}{row.adjustsDay ? <small className="acct-sub">for {row.adjustsDay}</small> : null}{onRollBack && row.flow ? <button type="button" className="btn btn-sm acct-rollback" onClick={() => onRollBack(row.flow!)}>Roll back</button> : null}</td>
                 </tr>
               ))}
             </tbody>
@@ -342,7 +340,6 @@ export function TaxLotsTab({ tabs, onLot }: { tabs: TabsWith<'lots'>; onLot: (po
         </div>
       </Section>
       <Section title={`Lots (${data.openLots} open, ${data.longTerm} long-term)`}>
-        <p className="resp-note">{tabs.lots.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Position</th><th>Lot</th><th className="num">Held</th><th>Term</th><th className="num">Face</th><th className="num">Cost</th><th className="num">Amortized</th><th className="num">Amortized cost</th><th className="num">Yield</th><th>Maturity</th><th className="num">Realized gain</th></tr></thead>
@@ -400,14 +397,13 @@ export function BorrowingsTab({ tabs }: { tabs: AccountingTabs }) {
   const data = tabs.borrowings.data;
   if (!data) return <p className="resp-note">Borrowings are not available for this book yet. Run the books.</p>;
   if (data.facilities.length === 0) {
-    return <p className="resp-note">This book borrows on no credit facility in the period. A facility linked to the fund (Facility of fund) with a drawn balance or settled movements on file is kept here once the books are run.</p>;
+    return <p className="resp-note">No borrowings in the period.</p>;
   }
   const t = data.totals;
   const period = `${data.period.from} to ${data.period.to}`;
   return (
     <div className="acct-tab">
       <Section title={`What is owed, ${period}`}>
-        <p className="resp-note">{tabs.borrowings.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead>
@@ -548,7 +544,6 @@ export function PnlTab({ tabs }: { tabs: TabsWith<'pnl'> }) {
   const causes = Object.keys(data.byCause);
   return (
     <div className="acct-tab">
-      <p className="resp-note">{tabs.pnl.howToRead}</p>
       {data.days.length === 0 ? (
         <p className="resp-note">No P&amp;L from {data.period.from} to {data.period.to}.</p>
       ) : (

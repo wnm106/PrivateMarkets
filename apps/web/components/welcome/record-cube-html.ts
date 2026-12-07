@@ -52,7 +52,7 @@ body{background:transparent;color:var(--ink);font:15px/1.3 "Avenir Next","Centur
 <div id="brand">tapestr<em>.ai</em></div>
 <script>
 (function(){
-var ENT=['Issuer','Security','Position'],SRC=['Bloomberg','IBOR','Fund Admin'],TIM=['Deal Team','Operations','Finance'];
+var ENT=['Performance','Exposure','Risk'],SRC=['ABF','Direct Lending','Real Estate'],TIM=['Deal Team','Operations','Finance'];
 var scene=document.getElementById('scene'),stage=document.getElementById('stage');
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var sel={c:0,r:1},focus=-1,tiles=[],layers=[],cols=[],rows=[],tags=[],touched=false;
@@ -90,7 +90,8 @@ function layout(){
  var w=SRC.map(function(n){return mc.measureText(n).width}),fc=21;
  for(var q=0;q<2;q++)fc=Math.min(fc,(cw+g)*0.84*2*100/(w[q]+w[q+1]));
  s.setProperty('--fc',Math.max(9,fc)+'px');
- s.setProperty('--fr',Math.max(11,Math.min(21,(sl-12)/4.9))+'px');
+ var rw=Math.max.apply(null,ENT.map(function(n){return mc.measureText(n).width}))/100;
+ s.setProperty('--fr',Math.max(11,Math.min(21,(sl-12)/Math.max(4.9,rw)))+'px');
  var tw=Math.max.apply(null,TIM.map(function(n){return mc.measureText(n).width}))/100;
  var ft=Math.max(10,Math.min(18,(sr-24)/(tw+1.5)));
  s.setProperty('--ft',ft+'px');s.setProperty('--tpw',Math.ceil(tw*ft+1.5*ft+4)+'px');

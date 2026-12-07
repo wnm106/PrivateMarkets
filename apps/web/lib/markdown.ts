@@ -1,6 +1,19 @@
 import katex from 'katex';
 import { domainHref } from './domain-routes';
-import { nestTable, parseChatAnswer, toneFor, isTonedCell, type ChatAnswer, type ChatChart, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
+import { nestTable, parseChatAnswer, toneFor, isTonedCell, type ChatAnswer, type ChatChart, type ChatQuestion, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
+
+/** Returns the structured question embedded in a model message, if any. */
+export function parseChatMessageQuestion(text: string): ChatQuestion | null {
+  const answer = parseChatAnswer(text);
+  return answer?.question ?? null;
+}
+
+/** Every question card a model message asks, in order. */
+export function parseChatMessageQuestions(text: string): ChatQuestion[] {
+  return parseChatAnswer(text)?.questions ?? [];
+}
+
+export type { ChatQuestion };
 
 /**
  * Simple markdown to HTML converter for chat messages
@@ -30,7 +43,10 @@ function shown(value: unknown): unknown {
 
 /** Escapes text, keeping the markdown links in it as links. */
 function textWithLinks(value: string): string {
-  return esc(value).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_match, label: string, href: string) => linkHtml(label, href));
+  return esc(value)
+    .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_match, label: string, href: string) => linkHtml(label, href))
+    // A model writes **Decided:** in a lead too; show it bold rather than as asterisks.
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
 }
 
 /** A cell's text, linked when the model gave it an href or wrote a markdown link. */
@@ -91,6 +107,17 @@ function tableHtml(table: ChatTable): string {
   return `${title}<div class="md-table-scroll"><table class="chat-answer-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+function questionHtml(q: { prompt: string; choices?: string[] }): string {
+  if (q.choices && q.choices.length >= 2) {
+    const chips = q.choices.map((choice) =>
+      `<button type="button" class="chat-choice-chip" data-answer-choice="${esc(choice)}">${esc(choice)}</button>`
+    ).join('');
+    return `<div class="chat-question"><p class="chat-question-prompt">${esc(q.prompt)}</p><div class="chat-choice-chips" role="group" aria-label="${esc(q.prompt)}">${chips}</div></div>`;
+  }
+  // Free-text question: show prompt as a callout, user types the answer.
+  return `<div class="chat-question chat-question-open"><p class="chat-question-prompt">${esc(q.prompt)}</p></div>`;
+}
+
 function answerHtml(answer: ChatAnswer): string {
   const lead = answer.lead ? `<p class="chat-answer-lead">${textWithLinks(answer.lead)}</p>` : '';
   const kpis = answer.kpis.length
@@ -119,6 +146,7 @@ function answerHtml(answer: ChatAnswer): string {
   }).join('');
   const tables = answer.tables.map(tableHtml).join('');
   const chart = answer.chart ? chartHtml(answer.chart) : '';
+  // Question is intentionally excluded here — ChatPanel renders it outside the bubble.
   return `<div class="chat-answer">${lead}${kpis}${meters}${chart}${tables}</div>`;
 }
 
@@ -184,7 +212,7 @@ export function markdownToHtml(markdown: string): string {
 function renderMarkdown(markdown: string, allowAnswer: boolean): string {
   if (allowAnswer) {
     const answer = parseChatAnswer(markdown);
-    if (answer && (answer.lead || answer.kpis.length || answer.meters.length || answer.tables.length || answer.chart)) {
+    if (answer && (answer.lead || answer.kpis.length || answer.meters.length || answer.tables.length || answer.chart || answer.question)) {
       const rest = answer.prose ? renderMarkdown(answer.prose, false) : '';
       return answerHtml(answer) + rest;
     }

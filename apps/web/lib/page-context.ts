@@ -10,8 +10,10 @@ export interface RouteChatContext {
 const PAGES: Record<string, string> = {
   '/': 'Master data overview',
   '/quality': 'Data quality',
+  '/knowledge-graph': 'Knowledge graph',
   '/reconcile': 'Reconciliation',
   '/imports': 'Load data',
+  '/maps': 'Import maps',
   '/lists': 'Value lists',
   '/intersections': 'Composite entities',
   '/resolve': 'Resolve',
@@ -27,7 +29,6 @@ const PAGES: Record<string, string> = {
   '/views': 'Views',
   '/quality/rules': 'Data quality rules',
   '/compliance': 'Compliance',
-  '/compliance/funds': 'Fund thresholds',
   '/admin/dashboards': 'Dashboards',
   '/admin/narratives': 'Narratives',
   '/admin/skills': 'Skills',
@@ -81,11 +82,8 @@ export function routeChatContext(pathname: string): RouteChatContext {
     const code = decodeURIComponent(parts[2]).toUpperCase();
     return { page: `${domainLabel(code)} entity type`, domainCode: code };
   }
-  if (parts[0] === 'admin' && parts[1] === 'compliance' && parts[2] === 'funds') {
-    return { page: 'Fund thresholds' };
-  }
-  if (parts[0] === 'admin' && parts[1] === 'compliance' && parts[2]) {
-    return { page: `Compliance rule ${decodeURIComponent(parts[2])}` };
+  if (parts[0] === 'compliance' && parts[1]) {
+    return { page: `Compliance rule ${decodeURIComponent(parts[1])}` };
   }
   if (parts[0] === 'admin' && parts[1] === 'dashboards' && parts[2]) {
     return { page: `Dashboard ${decodeURIComponent(parts[2])}` };

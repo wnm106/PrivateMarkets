@@ -4,7 +4,7 @@
  * `fundRecClose`); the writes record the person's decisions on the close's own records.
  */
 import type { SurfaceFigures, SurfaceHost } from '@tapestrai/surface-sdk';
-import type { AdjustmentSide, CashRec, CashRule, CashRuleKind, FundRec, FundRecBoardView, FundRecClose, RecItem } from './types';
+import type { FundRec, FundRecBoardView, FundRecClose, RecItem } from './types';
 
 export const FUND_REC_BOARD_QUERY = `
   query FundRecBoard($asOfDate: Date, $knowledgeDate: DateTime) {
@@ -70,7 +70,7 @@ export async function loadClose(
  * that certifying itself changes (certified, health, steps done) is left out,
  * so a replay at the certified instant matches what the person saw.
  */
-export function recFigures(rec: FundRec, cash: CashRec | null): SurfaceFigures {
+export function recFigures(rec: FundRec): SurfaceFigures {
   const undecided = rec.items.filter((item) => item.decision == null).length;
   const figures: SurfaceFigures = {
     navReported: { label: 'NAV as reported', value: rec.navReported },
@@ -83,12 +83,6 @@ export function recFigures(rec: FundRec, cash: CashRec | null): SurfaceFigures {
     itemsOpen: { label: 'Review items open', value: undecided },
     rollTied: { label: 'Roll-forward ties', value: rec.roll.present ? rec.roll.tied : null },
   };
-  if (cash) {
-    figures.cashTied = { label: 'Cash ties', value: cash.summary.tied };
-    figures.cashResidual = { label: 'Cash residual', value: cash.summary.residual };
-    figures.cashOpenFlows = { label: 'Unmatched cash flows', value: cash.summary.openFlowCount };
-    figures.cashOpenTxns = { label: 'Unmatched bank transactions', value: cash.summary.openTxnCount };
-  }
   return figures;
 }
 
@@ -209,142 +203,6 @@ export async function certify(ctx: WriteContext): Promise<string> {
 export async function reopen(ctx: WriteContext): Promise<void> {
   if (ctx.rec.closeEntityId) await update(ctx.host, ctx.rec.closeEntityId, { CLOSE_CERTIFIED_AT: '' }, ctx.asOfDate);
   if (ctx.rec.statementId) await update(ctx.host, ctx.rec.statementId, { STATEMENT_CERTIFIED: 'false' }, ctx.asOfDate);
-}
-
-// ---- Cash matching writes ----
-
-function owned(rec: CashRec, input: Record<string, unknown>): Record<string, unknown> {
-  if (!rec.clientId) throw new Error('This fund has no client, so the pair cannot be saved');
-  return { ...input, clientId: rec.clientId };
-}
-
-/** Write the preference order. Default rules are saved onto the fund the first time they change. */
-export async function saveCashRules(host: SurfaceHost, rec: CashRec, next: CashRule[], asOfDate: string): Promise<void> {
-  const fresh = rec.rules.some((rule) => !rule.persisted);
-  if (fresh) {
-    for (const rule of next) {
-      await create(host, owned(rec, {
-        entityCode: `${rec.fundCode}-RULE-${rule.kind}`,
-        entityName: rule.name,
-        domainCode: 'CASH_MATCH_RULE',
-        templateCode: 'CASH_MATCH_RULE_STANDARD',
-        description: rule.name,
-        attributes: {
-          RULE_KIND: rule.kind,
-          RULE_PRIORITY: String(rule.priority),
-          RULE_ENABLED: rule.enabled ? 'true' : 'false',
-          RULE_DATE_DAYS: String(rule.dateDays),
-          RULE_AMOUNT_TOLERANCE: String(rule.amountTolerance),
-          RULE_MAX_ITEMS: String(rule.maxItems),
-        },
-        parentRelationships: [{
-          parentEntityId: rec.fundId,
-          childEntityId: rec.fundId,
-          relationshipType: 'Match rule of fund',
-          relationshipCode: 'FUND_CASH_RULE',
-          isPrimary: true,
-          validFrom: asOfDate,
-        }],
-      }));
-    }
-    return;
-  }
-  for (const rule of next) {
-    const prev = rec.rules.find((item) => item.id === rule.id);
-    if (!prev) continue;
-    const attributes: Record<string, string> = {};
-    if (prev.enabled !== rule.enabled) attributes.RULE_ENABLED = rule.enabled ? 'true' : 'false';
-    if (prev.priority !== rule.priority) attributes.RULE_PRIORITY = String(rule.priority);
-    if (Object.keys(attributes).length) await update(host, rule.id, attributes, asOfDate);
-  }
-}
-
-/** The rules with one moved up or down, renumbered by tens. */
-export function moveCashRule(rules: CashRule[], ruleId: string, direction: -1 | 1): CashRule[] {
-  const ordered = [...rules].sort((left, right) => left.priority - right.priority || left.name.localeCompare(right.name));
-  const index = ordered.findIndex((rule) => rule.id === ruleId);
-  const swap = index + direction;
-  if (index < 0 || swap < 0 || swap >= ordered.length) return ordered;
-  const next = ordered.slice();
-  const [row] = next.splice(index, 1);
-  next.splice(swap, 0, row);
-  return next.map((rule, place) => ({ ...rule, priority: (place + 1) * 10 }));
-}
-
-/** Approve a proposed pair, or pair the selected cash flows to one bank transaction by hand. */
-export async function saveCashMatch(
-  host: SurfaceHost,
-  rec: CashRec,
-  bankTxnId: string,
-  flowIds: string[],
-  kind: CashRuleKind,
-  confidence: number,
-  variance: number,
-  asOfDate: string,
-): Promise<void> {
-  const txn = rec.transactions.find((row) => row.id === bankTxnId);
-  if (!txn || !flowIds.length) throw new Error('Choose a bank transaction and at least one cash flow');
-  await create(host, owned(rec, {
-    entityCode: `${rec.fundCode}-MATCH-${periodStamp(rec.periodEnd)}-${txn.code}-${Date.now().toString(36)}`,
-    entityName: txn.description || txn.code,
-    domainCode: 'CASH_MATCH',
-    templateCode: 'CASH_MATCH_STANDARD',
-    description: `${flowIds.length} positional cash flow${flowIds.length === 1 ? '' : 's'} paired to ${txn.description || 'a bank transaction'}.`,
-    attributes: {
-      MATCH_RULE: kind,
-      MATCH_STATUS: 'APPROVED',
-      MATCH_CONFIDENCE: String(confidence),
-      MATCH_VARIANCE: String(variance),
-      MATCH_PERIOD_END: rec.periodEnd,
-    },
-    childRelationships: [bankTxnId, ...flowIds].map((childId, index) => ({
-      parentEntityId: rec.fundId,
-      childEntityId: childId,
-      relationshipType: index === 0 ? 'Match to bank transaction' : 'Match to cash flow',
-      relationshipCode: index === 0 ? 'MATCH_BANK_TXN' : 'MATCH_CASHFLOW',
-      isPrimary: true,
-      validFrom: asOfDate,
-    })),
-  }));
-}
-
-export async function unmatchCash(host: SurfaceHost, matchId: string, asOfDate: string): Promise<void> {
-  await update(host, matchId, {}, asOfDate, false);
-}
-
-export async function saveCashAdjustment(
-  host: SurfaceHost,
-  rec: CashRec,
-  amount: number,
-  side: AdjustmentSide,
-  reason: string,
-  asOfDate: string,
-): Promise<void> {
-  const trimmed = reason.trim();
-  if (!Number.isFinite(amount) || amount === 0) throw new Error('Enter an adjustment amount');
-  if (!trimmed) throw new Error('Enter a reason for the adjustment');
-  await create(host, owned(rec, {
-    entityCode: `${rec.fundCode}-CASH-ADJ-${periodStamp(rec.periodEnd)}-${Date.now().toString(36)}`,
-    entityName: trimmed.slice(0, 80),
-    domainCode: 'CASH_ADJUSTMENT',
-    templateCode: 'CASH_ADJUSTMENT_STANDARD',
-    description: trimmed,
-    attributes: {
-      ADJ_AMOUNT: String(amount),
-      ADJ_SIDE: side,
-      ADJ_REASON: trimmed,
-      ADJ_PERIOD_END: rec.periodEnd,
-      ADJ_STATUS: 'POSTED',
-    },
-    childRelationships: [{
-      parentEntityId: rec.fundId,
-      childEntityId: rec.fundId,
-      relationshipType: 'Adjustment of fund',
-      relationshipCode: 'ADJUSTMENT_FUND',
-      isPrimary: true,
-      validFrom: asOfDate,
-    }],
-  }));
 }
 
 // ---- The model's reading of a period ----

@@ -4,6 +4,8 @@
  * screen, its tabs for the assistant and the tests read them the same way.
  */
 
+import { ruleDisplayName } from '@tapestrai/graphql/src/lib/rule-names';
+
 export interface Suggestion {
   reviewId: string;
   runId: string;
@@ -252,7 +254,7 @@ export function suggestionsSummary(items: readonly Suggestion[]) {
       approved: type.items.filter((item) => item.choice === 'APPROVE').length,
     })),
     fixes: items.filter((item) => item.kind === 'FIX').slice(0, 40).map((item) => ({ record: item.entityName, attribute: item.attributeCode, value: item.value, confidence: item.confidence, needsReview: item.needsReview, choice: item.choice, reason: item.reason ?? null, why: item.rationale })),
-    ruleChanges: items.filter((item) => item.kind === 'RULE').slice(0, 20).map((item) => ({ rule: item.ruleName, kind: item.ruleKind, wouldFail: item.wouldFail, of: item.sampled, choice: item.choice, why: item.rationale })),
+    ruleChanges: items.filter((item) => item.kind === 'RULE').slice(0, 20).map((item) => ({ rule: ruleDisplayName(item.ruleCode, item.ruleName), kind: item.ruleKind, wouldFail: item.wouldFail, of: item.sampled, choice: item.choice, why: item.rationale })),
   };
 }
 

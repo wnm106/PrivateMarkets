@@ -19,7 +19,10 @@ const nextConfig = {
   // Pages that moved. Old links and bookmarks land on the new place, query string kept.
   async redirects() {
     return [
-      // Compliance is a business tool in Tools, not an admin page.
+      // Compliance is a business tool in Tools, not an admin page. Fund thresholds are targets read
+      // on the Results tab, so the old thresholds page lands there.
+      { source: '/admin/compliance/funds', destination: '/compliance', permanent: false },
+      { source: '/compliance/funds', destination: '/compliance', permanent: false },
       { source: '/admin/compliance', destination: '/compliance', permanent: true },
       { source: '/admin/compliance/:path*', destination: '/compliance/:path*', permanent: true },
       // Views, population filters and scope filters are built in one place, Tools, Views.

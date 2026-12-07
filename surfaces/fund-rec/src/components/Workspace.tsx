@@ -2,14 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
   CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, loadInsights, recFigures, recordDecision, recordSubjectDecision, reopen,
-  saveCashAdjustment, saveCashMatch, saveCashRules, setSignoff, unmatchCash,
+  setSignoff,
   type RecInsight,
 } from '../lib/data';
 import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions, stepTone } from '../lib/format';
 import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
-import type { BreakEntry, CashRule, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
+import type { BreakEntry, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
 import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
-import { CashRecTab } from './CashRecTab';
 import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
@@ -72,7 +71,6 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   const [insightError, setInsightError] = useState<string | null>(null);
   const [insightTry, setInsightTry] = useState(0);
   const rec = close?.rec ?? null;
-  const cash = close?.cash ?? null;
 
   // A certified close reads at its certification: the As Of date and the
   // knowledge instant it was certified at. docs/CERTIFICATION.md.
@@ -143,7 +141,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   if (!rec) return error ? <div className="xp-error">{error}</div> : <div className="xp-empty">Loading close…</div>;
 
   const ctx = { host, rec, asOfDate };
-  const figures = recFigures(rec, cash);
+  const figures = recFigures(rec);
   // Closes certified before certifications were recorded, or whose record failed, are not pinned.
   const unpinned = rec.certified && scope.ready && !scope.error && !certification && !reopened;
   // The prior period's certification this close compared against, so a later re-certification of it shows here.
@@ -152,7 +150,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
     if (scope.blockedBy) throw new Error(scope.blockedBy);
     // What the person saw is what is certified. The records are marked first,
     // so the instant the certification stamps already knows the close is certified.
-    const seen = recFigures(rec, cash);
+    const seen = recFigures(rec);
     const closeId = await certify(ctx);
     await scope.certify(seen, { subjectEntityId: closeId, dependsOn });
   });
@@ -169,7 +167,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
     ? rec.items.filter((item) => item.tab === (key === 'positions' ? 'pos' : key) && item.decision == null).length
     : key === 'breaks' ? (breaks ? breaks.counts.breaks + breaks.counts.items : 0)
     : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
-    : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : key === 'cash' && cash ? cash.summary.openFlowCount + cash.summary.openTxnCount : 0);
+    : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : 0);
 
   const current = stages.find((entry) => entry.key === close!.current) ?? stages[stages.length - 1];
   const stageOfTab = (key: TabKey): StageKey | null => stages.find((entry) => entry.tabs.includes(key))?.key ?? null;
@@ -304,34 +302,13 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
         })}
       </div>
 
-      <div className={shownTab === 'cash' ? 'da-main solo' : 'da-main'}>
+      <div className="da-main">
         <div>
           {shownTab === 'close' && <CloseTab rec={rec} onOpen={openTab} onSignoff={(label) => run(() => setSignoff(ctx, SIGNOFF_BY_LABEL[label]))} />}
           {shownTab === 'breaks' && breaks && <BreaksTab summary={breaks} rec={rec} selected={entry?.id ?? null} onSelect={pick} />}
           {shownTab === 'pack' && <NavPackTab pack={rec.pack} checks={rec.checks} />}
           {shownTab === 'stmt' && <StatementTab rec={rec} />}
           {shownTab === 'roll' && <RollTab rec={rec} />}
-          {shownTab === 'cash' && (cash
-            ? <CashRecTab
-                cash={cash}
-                clearing={close!.cashClearing}
-                busy={busy}
-                onApprove={(bankTxnId) => run(async () => {
-                  const txn = cash.transactions.find((row) => row.id === bankTxnId);
-                  if (!txn) return;
-                  await saveCashMatch(host, cash, bankTxnId, txn.flowIds, txn.ruleKind || 'MANUAL', 100, txn.variance ?? 0, asOfDate);
-                })}
-                onPair={(bankTxnId, flowIds) => run(async () => {
-                  const flows = cash.flows.filter((row) => flowIds.includes(row.id));
-                  const txn = cash.transactions.find((row) => row.id === bankTxnId);
-                  const variance = (txn?.amount ?? 0) - flows.reduce((total, row) => total + row.amount, 0);
-                  await saveCashMatch(host, cash, bankTxnId, flowIds, 'MANUAL', 100, variance, asOfDate);
-                })}
-                onUnmatch={(matchId) => run(() => unmatchCash(host, matchId, asOfDate))}
-                onAdjust={(amount, side, reason) => run(() => saveCashAdjustment(host, cash, amount, side, reason, asOfDate))}
-                onRules={(rules: CashRule[]) => run(() => saveCashRules(host, cash, rules, asOfDate))}
-              />
-            : <div className="xp-empty">Cash reconciliation is not available for this close.</div>)}
           {shownTab === 'integrity' && <IntegrityTab rec={rec} />}
           {shownTab === 'fees' && <FeesTab rec={rec} />}
           {shownTab === 'val' && <MarksTab rec={rec} />}
@@ -359,7 +336,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
             }}
           />
         )}
-        {shownTab !== 'cash' && shownTab !== 'breaks' && <aside className="da-panel" aria-label="Review queue">
+        {shownTab !== 'breaks' && <aside className="da-panel" aria-label="Review queue">
           <section>
             <h2>{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
             <p className="da-note">

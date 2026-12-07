@@ -293,7 +293,7 @@ export function ConflictResolution() {
         <span className="sep">›</span>
         {selected?.domainCode && (
           <>
-            <Link href={domainHref(selected.domainCode)} className="crumb-link">{selected.domainCode.toLowerCase().replace(/_/g, ' ')}</Link>
+            <Link href={domainHref(selected.domainCode)} className="crumb-link">{entityTypeName(selected.domainCode, typeNames[selected.domainCode])}</Link>
             <span className="sep">›</span>
             <Link href={recordHref} className="crumb-link">{selected.entityName}</Link>
             <span className="sep">›</span>

@@ -28,6 +28,8 @@ import { registerDQTools } from '@tapestrai/mcp-server/src/tools/dq-tools';
 import { registerComplianceTools } from '@tapestrai/mcp-server/src/tools/compliance-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
+import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
+import { registerBorrowerTools } from '@tapestrai/mcp-server/src/tools/borrower-tools';
 import { NARRATIVE_AGENT_TOOLS, registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
 import {
   compactEvidence,
@@ -50,17 +52,23 @@ import {
   type Verification,
 } from '@tapestrai/graphql/src/lib/narrative-spec';
 
-const geminiApiKey =
+/** Read when used, not at import: the worker loads its .env after its imports. */
+const geminiApiKey = (): string =>
   process.env.GEMINI_API_KEY ||
   process.env.GOOGLE_AI_API_KEY ||
   process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
   '';
 export const DEFAULT_NARRATIVE_MODEL = 'gemini-3.8-flash';
-export const hasModelKey = () => !!geminiApiKey;
+export const hasModelKey = () => !!geminiApiKey();
 
 const MAX_AGENT_ROUNDS = 14;
 /** One model call may not hang a section. */
 const MODEL_TIMEOUT_MS = 120_000;
+/**
+ * The review's judge reads the whole report with full reasoning in one call; on a ten-section report
+ * that passes two minutes. It still fits inside the run route's five-minute limit.
+ */
+const REVIEW_TIMEOUT_MS = 240_000;
 /** The tool loop stops asking for more once it has run this long, and the section is composed from what it has. */
 const GATHER_BUDGET_MS = 150_000;
 
@@ -96,18 +104,22 @@ function agentRegistry(): ToolRegistry {
   registerReportingTools(r);
   registerQueryTools(r);
   registerNarrativeTools(r);
+  // Registering the surface tools also loads every readable surface (the deal page's reader among them),
+  // which a section's surface evidence reads.
+  registerSurfaceTools(r);
+  registerBorrowerTools(r);
   registry = r;
   return r;
 }
 
-async function gemini(model: string, body: Record<string, unknown>, activity: string): Promise<any> {
+async function gemini(model: string, body: Record<string, unknown>, activity: string, timeoutMs = MODEL_TIMEOUT_MS): Promise<any> {
   const { response } = await invokeAgent({
     provider: 'gemini',
     model,
     feature: 'narrative',
     activity,
     body,
-    signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return response;
 }
@@ -369,7 +381,7 @@ export async function reviewRun(args: {
   entityCode?: string | null;
   toolSupabase?: any;
 }): Promise<RunReview> {
-  if (!geminiApiKey) throw new Error('Gemini API key not configured');
+  if (!geminiApiKey()) throw new Error('Gemini API key not configured');
   const model = args.model || DEFAULT_NARRATIVE_MODEL;
   const t0 = performance.now();
   const settings = args.spec?.review ?? {};
@@ -414,7 +426,7 @@ export async function reviewRun(args: {
     // Full reasoning: this is the step that has to notice what the writers did not. Reasoning counts against
     // the output limit, so a long report needs room or the JSON is cut off part way.
     generationConfig: { temperature: 0.1, maxOutputTokens: 32000, responseMimeType: 'application/json' },
-  }, 'narrative.review');
+  }, 'narrative.review', REVIEW_TIMEOUT_MS);
   // An answer cut off before its issue list is not "no issues": it is unreadable.
   const usable = (value: unknown) => (value && Array.isArray((value as { issues?: unknown }).issues) ? value : null);
   let parsed = usable(parseJsonLoose(textOf(await judge())));
@@ -513,7 +525,7 @@ export async function executeSection(args: {
   /** Problems a reviewer found in an earlier version of this section, to be fixed in this one. */
   reviewNotes?: string;
 }): Promise<SectionOutcome> {
-  if (!geminiApiKey) throw new Error('Gemini API key not configured');
+  if (!geminiApiKey()) throw new Error('Gemini API key not configured');
   const { spec, section, supabase } = args;
   const model = spec.model || DEFAULT_NARRATIVE_MODEL;
   const t0 = performance.now();

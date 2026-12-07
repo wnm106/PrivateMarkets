@@ -30,6 +30,12 @@ export interface BoundData {
   /** `${entityId}|${ATTRIBUTE}` -> the winning source of that value at the run's dates. */
   sources?: Record<string, ValueSource>;
   attributeNames?: Record<string, string>;
+  /**
+   * Values of the fields read that are on a reference list, code to the list's name
+   * (HOTEL_GAMING_LEISURE -> "Hotel, Gaming, & Leisure"), and each name to itself.
+   * The words format shows a value by this name.
+   */
+  listLabels?: Record<string, string>;
 }
 
 export type Binding =

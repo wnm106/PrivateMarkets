@@ -11,6 +11,7 @@ import { useReportProgress } from '@/components/workflows/stages/useProgress';
 import type { CheckProgress } from '@/lib/workflow-checklist';
 import { IssueList, LoadPreview, LoadStepper, type LoadPreviewResult, type PreviewReject, type StepState } from '@/components/feeds/LoadPreview';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
+import { TRANSFORM_CHIPS, TargetSelect, fieldLabel, groupTargets, namesAsIdentity } from '@/components/feeds/column-controls';
 import { EntityResolutionStep } from '@/components/feeds/EntityResolutionStep';
 import { StagedBatch, type StageState } from '@/components/feeds/StagedBatch';
 import {
@@ -25,6 +26,8 @@ import {
   type MappingTarget,
 } from '@/lib/feeds/suggest';
 import type { EntityResolution, EntityResolutionDecision } from '@tapestrai/mcp-server/src/feeds/types';
+import { differingColumns } from '@tapestrai/mcp-server/src/feeds/map-compare';
+import { MapChoice, type SavedMapInfo } from '@/components/feeds/MapChoice';
 
 interface ReferenceListCatalog {
   listCode: string;
@@ -51,18 +54,6 @@ const RECORD_PLURALS: Record<string, string> = {
   'Cash flow': 'Cash flows',
 };
 
-const TRANSFORM_CHIPS: Record<string, string> = {
-  trim: 'Trims spaces',
-  none: 'Keeps text',
-  number: 'Removes commas',
-  percent: 'Converts percents',
-  date: 'Reads dates',
-  uppercase: 'Uppercases',
-  lowercase: 'Lowercases',
-  list: 'Matches a list',
-  replace: 'Replaces text',
-};
-
 function recordTypeName(code: string) {
   const label = domainLabel(code);
   return RECORD_PLURALS[label] || `${label}s`;
@@ -72,22 +63,6 @@ function needsDecision(assignment: ColumnAssignment) {
   if (assignment.role === 'ignore') return false;
   if (assignment.suggestion.method === 'manual' || assignment.suggestion.method === 'source_map') return false;
   return assignment.suggestion.confidence < 0.8;
-}
-
-/** Said after a field this client hides: the column still loads, but nobody will see the value on a record. */
-const HIDDEN_NOTE = ' (hidden for this client)';
-
-function fieldLabel(assignment: ColumnAssignment, targets: MappingTarget[], nameAsIdentity?: Set<string>) {
-  if (assignment.role === 'identity' && assignment.domainCode && nameAsIdentity?.has(assignment.domainCode)) {
-    return `${domainLabel(assignment.domainCode)} · Name`;
-  }
-  const known = targets.find((target) => target.key === targetKey(assignment));
-  if (known) return known.hiddenForClient ? `${known.label}${HIDDEN_NOTE}` : known.label;
-  if (assignment.role === 'ignore') return 'Not loaded';
-  if (assignment.role === 'as_of') return 'As-of date';
-  if (assignment.role === 'source') return 'Source';
-  if (assignment.role === 'filter') return 'Row filter';
-  return `${domainLabel(assignment.domainCode)} · ${assignment.attributeCode || assignment.role}`;
 }
 
 function formatLongDate(iso: string) {
@@ -171,6 +146,10 @@ export function LoadReview({
   onClose,
   resolutions = [],
   onResolve,
+  savedMap,
+  mapChoice,
+  mapChangeReason,
+  onMapChoice,
 }: {
   fileId: string;
   fileName: string;
@@ -221,6 +200,13 @@ export function LoadReview({
   onClose: () => void;
   resolutions?: EntityResolution[];
   onResolve?: (decisions: EntityResolutionDecision[]) => void;
+  /** The saved map this file is read with, as it stands now. */
+  savedMap?: SavedMapInfo | null;
+  /** Whether this file's choices change the saved map (MAP) or stay on this file (FILE). */
+  mapChoice?: 'MAP' | 'FILE' | null;
+  mapChangeReason?: string | null;
+  /** Records the choice on the file, so every way of loading it reads it. */
+  onMapChoice?: (choice: 'MAP' | 'FILE', reason: string | null) => Promise<void>;
 }) {
   const columnsRef = useRef<HTMLElement>(null);
   const baselineFile = useRef(fileId);
@@ -261,15 +247,7 @@ export function LoadReview({
     setFundHint(false);
   }, [fileId, mappingRevision]);
 
-  const nameAsIdentity = useMemo(() => {
-    const domains = new Set<string>();
-    for (const assignment of assignments) {
-      if (assignment.role !== 'identity' || !assignment.domainCode) continue;
-      const separateName = assignments.some((other) => other.role === 'name' && other.domainCode === assignment.domainCode && other.sourceColumn !== assignment.sourceColumn);
-      if (!separateName) domains.add(assignment.domainCode);
-    }
-    return domains;
-  }, [assignments]);
+  const nameAsIdentity = useMemo(() => namesAsIdentity(assignments), [assignments]);
 
   const trackDomains = useMemo(() => {
     const seen = new Set<string>();
@@ -282,15 +260,7 @@ export function LoadReview({
     return list;
   }, [assignments]);
 
-  const targetsByGroup = useMemo(() => {
-    const groups = new Map<string, MappingTarget[]>();
-    for (const target of targets) {
-      const list = groups.get(target.group) || [];
-      list.push(target);
-      groups.set(target.group, list);
-    }
-    return [...groups.entries()];
-  }, [targets]);
+  const targetsByGroup = useMemo(() => groupTargets(targets), [targets]);
 
   const plan = useMemo(() => {
     try {
@@ -323,7 +293,10 @@ export function LoadReview({
   const mappingReady = pending.length === 0 && plan.steps.length > 0 && orphans.length === 0;
   const currentKey = useMemo(() => JSON.stringify([fileId, chosenDate, assignments.map((item) => [item.sourceColumn, item.role, item.domainCode, item.attributeCode, item.transform])]), [fileId, chosenDate, assignments]);
   const reviewed = Boolean(preview) && previewKey === currentKey;
-  const ready = mappingReady && reviewed;
+  // A column the saved map places differently: the person says whether the map changes too, or only this file.
+  const mapDiffers = useMemo(() => (savedMap ? differingColumns(assignments, savedMap.columns) : []), [assignments, savedMap]);
+  const mapUndecided = Boolean(onMapChoice) && mapDiffers.length > 0 && !mapChoice;
+  const ready = mappingReady && reviewed && !mapUndecided;
   const stale = Boolean(preview) && !reviewed;
   const stepState = (done: boolean, attention: boolean, current: boolean): StepState => (done ? 'done' : attention ? 'attention' : current ? 'current' : 'waiting');
   const unresolved = preview?.resolutions || [];
@@ -491,7 +464,12 @@ export function LoadReview({
             </button>
           </div>
           <p className="load-sub">{rowCount.toLocaleString()} rows. Check what’s in the file, confirm where each column goes, then stage it: the values are checked against the data quality rules before anything is live. Reload file reads the stored copy again and replaces this mapping.</p>
-          {mapNote && <p className="load-sub" style={{ marginTop: 8 }}>{mapNote}</p>}
+          {mapNote && (
+            <p className="load-sub" style={{ marginTop: 8 }}>
+              {mapNote}
+              {savedMap && <>{' '}<Link href={`/maps?map=${encodeURIComponent(savedMap.mapCode)}&tab=columns`} target="_blank">Open map</Link></>}
+            </p>
+          )}
           <IntakePanel intake={intake || null} tables={tables || []} tableId={tableId || null} disabled={loading || reloading} onSelectTable={(id) => onSelectTable?.(id)} onViewOriginal={hasDocument ? () => setViewing({}) : undefined} />
           {!guided && <LoadStepper steps={steps} />}
           {viewing && <SourceViewer instanceId={fileId} fileName={fileName} target={viewing} onClose={() => setViewing(null)} />}
@@ -646,6 +624,17 @@ export function LoadReview({
                 ))}
               </div>
             ))}
+            {savedMap && onMapChoice && mapDiffers.length > 0 && (
+              <MapChoice
+                savedMap={savedMap}
+                changes={mapDiffers}
+                targets={targets}
+                choice={mapChoice || null}
+                reason={mapChangeReason || null}
+                disabled={loading || reloading}
+                onChoose={onMapChoice}
+              />
+            )}
           </section>
 
           <section className="load-section">
@@ -718,6 +707,8 @@ export function LoadReview({
                 <>Map a code or a name before loading</>
               ) : orphans.length > 0 ? (
                 <>{describeOrphans(orphans)}. Pick an identity column or set it to do not load.</>
+              ) : mapUndecided ? (
+                <>{mapDiffers.length} {mapDiffers.length === 1 ? 'column differs' : 'columns differ'} from the saved map · choose whether to update the map or keep this to this file</>
               ) : !reviewed ? (
                 <><b>{assignments.length} of {assignments.length}</b> columns confirmed · review what will happen before loading</>
               ) : (
@@ -757,43 +748,6 @@ export function LoadReview({
         </div>
       </div>
     </div>
-  );
-}
-
-function optionLabel(target: MappingTarget, nameAsIdentity?: Set<string>) {
-  if (target.role === 'identity' && target.domainCode && nameAsIdentity?.has(target.domainCode)) {
-    return `${domainLabel(target.domainCode)} · Name`;
-  }
-  return target.hiddenForClient ? `${target.label}${HIDDEN_NOTE}` : target.label;
-}
-
-function TargetSelect({
-  value,
-  targets,
-  targetsByGroup,
-  nameAsIdentity,
-  onChange,
-  ariaLabel,
-}: {
-  value: string;
-  targets: MappingTarget[];
-  targetsByGroup: [string, MappingTarget[]][];
-  nameAsIdentity?: Set<string>;
-  onChange: (value: string) => void;
-  ariaLabel: string;
-}) {
-  const known = targets.some((target) => target.key === value);
-  return (
-    <select aria-label={ariaLabel} value={value} onChange={(event) => onChange(event.target.value)}>
-      {!known && <option value={value}>{value}</option>}
-      {targetsByGroup.map(([group, groupTargets]) => (
-        <optgroup key={group} label={group}>
-          {groupTargets.filter((target) => !(target.role === 'name' && target.domainCode && nameAsIdentity?.has(target.domainCode))).map((target) => (
-            <option key={target.key} value={target.key}>{optionLabel(target, nameAsIdentity)}</option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
   );
 }
 

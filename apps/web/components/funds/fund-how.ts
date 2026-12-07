@@ -251,7 +251,9 @@ export function fundHow(fund: Fund) {
       row('Target called', pct(fund.targetCalledPct, 0), ofFund('FUND_TARGET_CALLED_PCT', 'Target Called')),
       commitmentsRow(),
       worked('Called to date', dollars(fund.called), called),
+      row('Still to call', dollars(fund.pacing.callToTarget), null, 'Target called share of commitments, less called to date'),
       row('Investment period ends', when(fund.investmentPeriodEnd), ofFund('FUND_INVESTMENT_PERIOD_END', 'Investment Period End')),
+      row('Quarters remaining', count(fund.pacing.quartersRemaining), null, 'Plan quarter-ends after the As Of date, up to the end of the investment period'),
       worked('Trailing four-quarter call', dollars(fund.pacing.trailingCall), trailingCall, 'Shown for comparison'),
     ],
   });

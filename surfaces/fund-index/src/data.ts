@@ -23,6 +23,8 @@ export interface FundRow extends Figures {
   fundCode: string;
   fundName: string;
   description: string | null;
+  /** The fund this one rolls up to, when it is in the list. A child sits in its family's group. */
+  parentFundId: string | null;
   groupKey: string;
   groupLabel: string;
   groupSource: 'STRUCTURE' | 'HANDOFF' | 'NONE';
@@ -57,7 +59,7 @@ const BOOK = `
       totals { ${FIGURES} }
       groups { key label source ${FIGURES} }
       funds {
-        fundId fundCode fundName description groupKey groupLabel groupSource cashSource ${FIGURES}
+        fundId fundCode fundName description parentFundId groupKey groupLabel groupSource cashSource ${FIGURES}
         livePositions { id name marketValue }
         breachTests { ruleCode ruleName status group evaluatedAt }
       }

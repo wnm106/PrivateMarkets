@@ -172,8 +172,10 @@ export async function recalculateBorrowerCovenants(supabase: SupabaseClient, bor
   const before = await loadBorrowerFinancials(supabase, borrowerId, periodEnd);
   const failed: Array<{ covenant: string; error: string }> = [];
   let recalculated = 0;
+  // Recalculating also writes each statement's covenant targets from its limits; their notes name this load.
+  const setBy = `the borrower financials load for ${before.financials.borrower.name}${periodEnd ? `, quarter ${periodEnd}` : ''}`;
   for (const check of before.financials.covenants) {
-    const { error } = await supabase.rpc('recalculate_covenant', { p_covenant_id: check.covenantId });
+    const { error } = await supabase.rpc('recalculate_covenant', { p_covenant_id: check.covenantId, p_set_by: setBy });
     if (error) failed.push({ covenant: check.name, error: error.message });
     else recalculated += 1;
   }

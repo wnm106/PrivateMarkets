@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
+import { useCallback, useMemo, useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   graphqlClient,
   DOMAIN_CATALOG_QUERY,
@@ -9,6 +10,12 @@ import {
 } from '@/lib/graphql';
 import { SchemaScopeBadge, SchemaScopeField } from '@/components/admin/SchemaScopeField';
 import { GroupField } from '@/components/admin/GroupField';
+import { GraphTab, initialView, type GraphView } from '@/components/knowledge-graph/GraphTab';
+import { SchemaTab } from '@/components/knowledge-graph/SchemaTab';
+import { useKnowledgeGraph } from '@/components/knowledge-graph/use-knowledge-graph';
+import { KNOWLEDGE_GRAPH_TAB_INFO, knowledgeGraphTabs, longDate, timePoints, KNOWN_ON_OPEN } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import { useTemporalStore } from '@/lib/store';
+import { usePublishTabs } from '@/lib/view-context';
 
 interface DomainGroup {
   id: string;
@@ -46,7 +53,46 @@ const UNGROUPED: DomainGroup = {
   displayOrder: 9999,
 };
 
+type PageTab = 'types' | 'schema' | 'graph';
+
+const ENTITY_TYPES_TAB_INFO = {
+  label: 'Entity types',
+  purpose: 'The kinds of record the client holds, grouped as the catalog groups them, with how many attributes and templates each has.',
+  howToRead: 'Counts are attributes the type owns, not ones it shares. A type shown under another is a sub-type of it.',
+};
+
 export default function EntityManagementPage() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const asked = searchParams.get('tab');
+  const [tab, setOpenTab] = useState<PageTab>(asked === 'graph' || asked === 'schema' ? asked : 'types');
+  // The entity-type graph is read the first time the Table schema or Knowledge graph tab opens, then kept: it is the heavier load, and both tabs draw from it.
+  const [graphOpened, setGraphOpened] = useState(asked === 'graph' || asked === 'schema');
+  const [graphReload, setGraphReload] = useState(0);
+  const [graphView, setGraphViewState] = useState<GraphView>(() => initialView('types'));
+  const [pointIndex, setPointIndex] = useState(7);
+  const asOfDate = useTemporalStore((state) => state.asOfDate);
+  const { graph, loading: graphLoading, error: graphError } = useKnowledgeGraph({ level: 'types' }, graphOpened, graphReload);
+  const setGraphView = useCallback((patch: Partial<GraphView>) => setGraphViewState((current) => ({ ...current, ...patch })), []);
+  const setTab = useCallback((next: PageTab) => {
+    setOpenTab(next);
+    if (next !== 'types') setGraphOpened(true);
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'types') params.delete('tab'); else params.set('tab', next);
+    const text = params.toString();
+    window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+  }, [pathname]);
+  // A new read starts at the As Of date, with nothing selected from the one before.
+  useEffect(() => {
+    if (!graph) return;
+    setPointIndex(timePoints(graph.asOfDate).length - 1);
+    setGraphViewState((current) => ({ ...current, selected: null, isolate: null }));
+  }, [graph]);
+  const graphAt = useMemo(() => {
+    if (!graph) return null;
+    const points = timePoints(graph.asOfDate);
+    return points[Math.min(pointIndex, points.length - 1)];
+  }, [graph, pointIndex]);
   const [domainTypes, setDomainTypes] = useState<DomainType[]>([]);
   const [groups, setGroups] = useState<DomainGroup[]>([]);
   const [showCreateDomainModal, setShowCreateDomainModal] = useState(false);
@@ -135,6 +181,40 @@ export default function EntityManagementPage() {
   }, [domainTypes, groups, visibleCodes]);
 
   const visibleCount = domainTypes.filter((domain) => visibleCodes.has(domain.domainCode)).length;
+
+  // Both tabs are published, open or not. The graph is read when its tab first opens; until then it says so.
+  const publishedTabs = useMemo(() => ({
+    entityTypes: {
+      ...ENTITY_TYPES_TAB_INFO,
+      data: loading ? null : {
+        entityTypes: domainTypes.length,
+        coreTypes: domainTypes.filter((domain) => domain.isCore).length,
+        groups: groups
+          .slice()
+          .sort((a, b) => a.displayOrder - b.displayOrder)
+          .map((group) => ({
+            group: group.groupName,
+            types: domainTypes
+              .filter((domain) => domain.group?.groupCode === group.groupCode)
+              .slice(0, 60)
+              .map((domain) => ({
+                name: domain.domainName,
+                code: domain.domainCode,
+                underType: domain.parentDomainCode || undefined,
+                attributes: domain.ownedAttributeCount,
+                templates: domain.templateCount,
+              })),
+          })),
+      },
+    },
+    tableSchema: graphOpened
+      ? knowledgeGraphTabs(graph, graphAt).tableSchema
+      : { ...KNOWLEDGE_GRAPH_TAB_INFO.tableSchema, data: { note: KNOWN_ON_OPEN } },
+    knowledgeGraph: graphOpened
+      ? knowledgeGraphTabs(graph, graphAt).knowledgeGraph
+      : { ...KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph, data: { note: KNOWN_ON_OPEN } },
+  }), [domainTypes, graph, graphAt, graphOpened, groups, loading]);
+  usePublishTabs(publishedTabs);
   const allCollapsed = bands.length > 0 && bands.every((band) => collapsed.has(band.group.groupCode));
 
   const toggleAll = () => {
@@ -190,6 +270,46 @@ export default function EntityManagementPage() {
         </div>
       </div>
 
+      <div className="da-tabs" role="tablist" aria-label="Views of the entity model">
+        <button type="button" role="tab" aria-selected={tab === 'types'} className={tab === 'types' ? 'on' : ''} title={ENTITY_TYPES_TAB_INFO.purpose} onClick={() => setTab('types')}>
+          {ENTITY_TYPES_TAB_INFO.label}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'schema'} className={tab === 'schema' ? 'on' : ''} title={KNOWLEDGE_GRAPH_TAB_INFO.tableSchema.purpose} onClick={() => setTab('schema')}>
+          {KNOWLEDGE_GRAPH_TAB_INFO.tableSchema.label}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'graph'} className={tab === 'graph' ? 'on' : ''} title={KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph.purpose} onClick={() => setTab('graph')}>
+          {KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph.label}
+        </button>
+      </div>
+
+      {tab !== 'types' && (
+        <div className="kg-page" role="tabpanel">
+          <div className="page-meta" style={{ marginBottom: 8 }}>
+            {graph
+              ? `${graph.nodes.length.toLocaleString('en-US')} entity types · ${graph.edges.length.toLocaleString('en-US')} relationship types · As Of ${longDate(asOfDate)}`
+              : `As Of ${longDate(asOfDate)}`}
+          </div>
+          <div className="kg-body">
+            {graphError ? (
+              <div className="kg-state" role="alert">
+                <b>The graph could not be read.</b>
+                <span>{graphError}</span>
+                <button type="button" className="btn btn-sm" onClick={() => setGraphReload((count) => count + 1)}>Try again</button>
+              </div>
+            ) : graphLoading || !graph || !graphAt ? (
+              <div className="kg-state" role="status">Reading this client&rsquo;s entity types, relationships and sources…</div>
+            ) : graph.nodes.length === 0 ? (
+              <div className="kg-state"><b>No relationships are recorded for this client at these dates.</b><span>Change As Of or Known at the top to read another date.</span></div>
+            ) : tab === 'schema' ? (
+              <SchemaTab graph={graph} at={graphAt} />
+            ) : (
+              <GraphTab graph={graph} view={graphView} setView={setGraphView} pointIndex={pointIndex} setPointIndex={setPointIndex} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'types' && (<>
       <div className="et-tools">
         <input
           className="text-input et-search"
@@ -258,6 +378,7 @@ export default function EntityManagementPage() {
       {domainTypes.length > 0 && bands.length === 0 && (
         <div className="alert alert-info">No entity types match this search.</div>
       )}
+      </>)}
 
       {showCreateDomainModal && (
         <CreateDomainModal

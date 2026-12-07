@@ -45,9 +45,6 @@ const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
 /** How often the page rereads its figures in the background while it is in view. */
 const BACKGROUND_REFRESH_MS = 120_000;
-/** How the reviewer's counts are worked out, for the header's waiting count. */
-const reviewerCounts = reviewerFigures(resolveEntityRefs);
-
 function slicePage<T>(items: readonly T[], page: number) {
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const current = Math.min(Math.max(0, page), pageCount - 1);
@@ -112,8 +109,9 @@ function BoundInput({ bind, children }: { bind: AttrBind; children: ReactNode })
   );
 }
 
-function TypeHead({ code, count, singular, plural, score, scoreHow, countHow }: {
-  code: string;
+function TypeHead({ name, count, singular, plural, score, scoreHow, countHow }: {
+  /** The type's name as this client calls it. */
+  name: string;
   count: number;
   singular: string;
   plural?: string;
@@ -124,7 +122,7 @@ function TypeHead({ code, count, singular, plural, score, scoreHow, countHow }: 
   const noun = count === 1 ? singular : (plural ?? `${singular}s`);
   return (
     <div className="dq-type-head">
-      <h2>{code ? domainLabel(code) : 'All types'}</h2>
+      <h2>{name}</h2>
       <span className="dq-type-meta">
         {score !== undefined && (
           <Derived name="Type score" how={scoreHow}>
@@ -261,11 +259,12 @@ function publishedScore(weights: ScoreWeights | null | undefined) {
   };
 }
 
-/** Who the dashboard covers, in words. */
-function qualityScope(scope: { domainCode: string; entityId?: string; mine?: boolean }) {
+/** Who the dashboard covers, in words. `typeNames` gives each type its client name. */
+function qualityScope(scope: { domainCode: string; entityId?: string; mine?: boolean }, typeNames?: Record<string, string>) {
+  const named = scope.domainCode ? domainLabel(scope.domainCode, typeNames) : '';
   if (scope.entityId) return 'this record';
-  if (scope.mine) return scope.domainCode ? `the ${scope.domainCode} records the user is accountable for` : 'the records the user is accountable for';
-  return scope.domainCode ? `every ${scope.domainCode} record` : 'every record';
+  if (scope.mine) return scope.domainCode ? `the ${named} records the user is accountable for` : 'the records the user is accountable for';
+  return scope.domainCode ? `every ${named} record` : 'every record';
 }
 
 const SUGGESTION_READING = 'reviewerSuggestions covers only the reviewer\'s open suggestions for records and entity types in this scope; suggestions for others are left out. fixesByType groups fixes by value and reason, since the reason is what a person approves on: why is the reason shown once for the group; whyFrom REASON is the reviewer\'s own short reason, WORDING means an older run gave none and records whose rationales say the same in other words were put together.';
@@ -313,8 +312,8 @@ function qualityTabInfo(where: string) {
  * dashboard reads its figures only once that tab is selected, so until then the page
  * publishes these: each tab's name and purpose, and a note that it has not been read.
  */
-export function unopenedQualityTabs(scope: { domainCode: string; entityId?: string }): Record<string, TabPayload> {
-  const info = qualityTabInfo(qualityScope(scope));
+export function unopenedQualityTabs(scope: { domainCode: string; entityId?: string }, typeNames?: Record<string, string>): Record<string, TabPayload> {
+  const info = qualityTabInfo(qualityScope(scope, typeNames));
   const note = { note: 'Not read yet. Data quality figures are read when the user opens the Data Quality tab. Ask them to open it; do not estimate these figures.' };
   return {
     ...Object.fromEntries(Object.entries(info).map(([key, tab]) => [key, { ...tab, data: note }])),
@@ -329,10 +328,12 @@ function qualityTabs(
   suggestions: readonly Suggestion[] = [],
   /** Writes a stored value as the tabs do, by its attribute's format. */
   valueText: (attributeCode: string, value: string | null) => string = (_code, value) => displayValue(value),
+  /** The client's name for each entity type, so a renamed type reads its name in the tabs too. */
+  typeNames?: Record<string, string>,
   /** What gating rules hold, read beside the dashboard. */
   gate: GateSummary | null = null,
 ): Record<string, TabPayload> {
-  const where = qualityScope(scope);
+  const where = qualityScope(scope, typeNames);
   // A blank stays blank, and a value no single attribute holds is told as it is.
   const told = (attributeCode: string | null, value: string | null) => (attributeCode && value ? valueText(attributeCode, value) : value);
   const ref = (row: { entityCode: string; entityName: string; domainCode: string }) => ({ code: row.entityCode, name: row.entityName, domain: row.domainCode });
@@ -352,7 +353,7 @@ function qualityTabs(
   const entityTypeScores = [...(dashboard.entityTypeScores ?? [])]
     .map((row) => ({
       domain: row.domainCode,
-      label: row.domainCode ? domainLabel(row.domainCode) : 'All types',
+      label: row.domainCode ? domainLabel(row.domainCode, typeNames) : 'All types',
       records: row.entityCount,
       ...publishedScore(row),
     }))
@@ -473,6 +474,9 @@ export function DataQualityDashboard({
   const [mine, setMine] = useState(false);
   const [knownDomains, setKnownDomains] = useState<string[]>([]);
   const [domainCatalog, setDomainCatalog] = useState<DomainNavItem[]>([]);
+  /** The client's name for each entity type, from the same catalog the domain picker reads. */
+  const [domainNames, setDomainNames] = useState<Record<string, string>>({});
+  const typeName = useCallback((code?: string | null) => domainLabel(code, domainNames), [domainNames]);
   const [section, setSection] = useState<Section>('availability');
   const [view, setView] = useState<'measures' | 'entities'>('measures');
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -492,6 +496,8 @@ export function DataQualityDashboard({
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
   const [reviewerError, setReviewerError] = useState('');
   const waitingReviews = useMemo(() => reviewer?.runs.filter((run) => run.waitingForReview) ?? [], [reviewer]);
+  /** How the reviewer's counts are worked out, for the header's waiting count. */
+  const reviewerCounts = useMemo(() => reviewerFigures(resolveEntityRefs, domainNames), [domainNames]);
   const [savingChoices, setSavingChoices] = useState<Set<string>>(new Set());
   const [staleDays, setStaleDays] = useState(STALE_AFTER_DAYS);
   const [staleReport, setStaleReport] = useState<StaleReport | null>(null);
@@ -581,7 +587,7 @@ export function DataQualityDashboard({
   usePublishViewContext(!active ? null : {
     activity: 'viewing',
     kind: 'data-quality',
-    label: openRule?.ruleName || (domainCode ? `${domainCode} data quality` : 'Data quality'),
+    label: openRule?.ruleName || (domainCode ? `${typeName(domainCode)} data quality` : 'Data quality'),
     domainCode: domainCode || undefined,
     summary: `${mine ? 'my records, ' : ''}${section}, ${view}, ${fromDate} to ${toDate}`,
     snapshot: {
@@ -635,8 +641,10 @@ export function DataQualityDashboard({
       'network-only',
     ).then((result) => {
       if (cancelled || result.error || !result.data) return;
+      const domains = result.data.domainTypes || [];
+      setDomainNames(Object.fromEntries(domains.map((domain) => [domain.domainCode, domain.domainName])));
       setDomainCatalog(
-        (result.data.domainTypes || [])
+        domains
           .filter((domain) => domain.isActive)
           .map((domain) => ({
             code: domain.domainCode,
@@ -869,16 +877,16 @@ export function DataQualityDashboard({
     [...(dashboard?.entityTypeScores ?? [])]
       .map((row) => ({
         code: row.domainCode ?? '',
-        label: row.domainCode ? domainLabel(row.domainCode) : 'All types',
+        label: row.domainCode ? typeName(row.domainCode) : 'All types',
         entityCount: row.entityCount,
         scored: scoreFromWeights(row),
       }))
       .sort((a, b) => compareScores({ score: a.scored.score, label: a.label }, { score: b.scored.score, label: b.label }))
-  ), [dashboard]);
+  ), [dashboard, typeName]);
   const typeScoreByCode = useMemo(() => new Map(typeScoreCards.map((row) => [row.code, row.scored])), [typeScoreCards]);
   const shownValues = useMemo(() => dashboardValues(dashboard, staleReport), [dashboard, staleReport]);
   const written = useAttributeText(shownValues);
-  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, gate));
+  usePublishTabs(qualityTabs(dashboard, staleReport, { fromDate, toDate, domainCode, entityId, mine }, openItems, written.text, domainNames, gate));
 
   // Gating is read on its own, beside the dashboard: it is a small log, not a scan of the records.
   useEffect(() => {
@@ -915,8 +923,8 @@ export function DataQualityDashboard({
   }, [dashboard, entityQuery, handoffScope, section]);
 
   const entityGroups = useMemo(
-    () => groupByEntityType(filteredEntities, (entity) => entity.domainCode, domainLabel),
-    [filteredEntities],
+    () => groupByEntityType(filteredEntities, (entity) => entity.domainCode, typeName),
+    [filteredEntities, typeName],
   );
   const availabilityGroups = useMemo(
     () => groupByEntityType(
@@ -924,9 +932,9 @@ export function DataQualityDashboard({
         (rowScope === 'all' || (rowScope === 'suggested' ? (suggestionIndex.byAttribute.get(row.attributeCode.toUpperCase()) ?? []).length > 0 : row.missingCount > 0)) &&
           row.attributeName.toLowerCase().includes(measureQuery.trim().toLowerCase())),
       (row) => row.domainCode,
-      domainLabel,
+      typeName,
     ),
-    [dashboard, rowScope, measureQuery, suggestionIndex],
+    [dashboard, rowScope, measureQuery, suggestionIndex, typeName],
   );
   const qualityGroups = useMemo(
     () => groupByEntityType(
@@ -935,29 +943,29 @@ export function DataQualityDashboard({
           rule.ruleName.toLowerCase().includes(measureQuery.trim().toLowerCase()),
       ),
       (rule) => rule.domainCode,
-      domainLabel,
+      typeName,
     ).map((group) => ({
       ...group,
       // Gating rules lead their entity type.
       items: [...group.items].sort((a, b) => Number(gatingRuleIds.has(b.ruleId)) - Number(gatingRuleIds.has(a.ruleId))),
     })),
-    [dashboard, rowScope, measureQuery, suggestionIndex, gatingRuleIds],
+    [dashboard, rowScope, measureQuery, suggestionIndex, typeName, gatingRuleIds],
   );
   const trajectoryGroups = useMemo(
     () => groupByEntityType(
       splitChangesByEntityType(dashboard?.trajectory ?? []),
       (row) => row.domainCode,
-      domainLabel,
+      typeName,
     ),
-    [dashboard],
+    [dashboard, typeName],
   );
   const handoffGroups = useMemo(() => {
     const matches = (dashboard?.overrideMatches ?? []).filter((match) => handoffScope === 'all' || match.ready);
-    return groupByEntityType(matches, (match) => match.domainCode, domainLabel).map((group) => ({
+    return groupByEntityType(matches, (match) => match.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupMatchesByAttribute(group.items),
     }));
-  }, [dashboard, handoffScope]);
+  }, [dashboard, handoffScope, typeName]);
 
   const freshnessEntities = useMemo(() => {
     const query = entityQuery.trim().toLowerCase();
@@ -969,25 +977,25 @@ export function DataQualityDashboard({
     );
   }, [entityQuery, staleReport]);
   const freshnessGroups = useMemo(
-    () => groupByEntityType(staleReport?.attributes ?? [], (row) => row.domainCode, domainLabel).map((group) => ({
+    () => groupByEntityType(staleReport?.attributes ?? [], (row) => row.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupStaleByAttribute(group.items),
     })),
-    [staleReport],
+    [staleReport, typeName],
   );
   const freshnessEntityGroups = useMemo(
-    () => groupByEntityType(freshnessEntities, (entity) => entity.domainCode, domainLabel),
-    [freshnessEntities],
+    () => groupByEntityType(freshnessEntities, (entity) => entity.domainCode, typeName),
+    [freshnessEntities, typeName],
   );
   const consensusRows = dashboard?.consensusConflicts ?? [];
   const consensusGroups = useMemo(() => {
     const query = measureQuery.trim().toLowerCase();
     const rows = consensusRows.filter((row) => !query || row.attributeName.toLowerCase().includes(query) || row.entityName.toLowerCase().includes(query));
-    return groupByEntityType(rows, (row) => row.domainCode, domainLabel).map((group) => ({
+    return groupByEntityType(rows, (row) => row.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupConflictsByAttribute(group.items),
     }));
-  }, [consensusRows, measureQuery]);
+  }, [consensusRows, measureQuery, typeName]);
   const consensusEntities = useMemo(() => {
     const query = entityQuery.trim().toLowerCase();
     return groupConflictsByEntity(consensusRows).filter((entity) =>
@@ -998,8 +1006,8 @@ export function DataQualityDashboard({
     );
   }, [consensusRows, entityQuery]);
   const consensusEntityGroups = useMemo(
-    () => groupByEntityType(consensusEntities, (entity) => entity.domainCode, domainLabel),
-    [consensusEntities],
+    () => groupByEntityType(consensusEntities, (entity) => entity.domainCode, typeName),
+    [consensusEntities, typeName],
   );
   const pageFor = (code: string) => entityPages[code] ?? 0;
 
@@ -1023,12 +1031,12 @@ export function DataQualityDashboard({
     return detail;
   };
   // What each figure opens on right-click, read from the same load the figure is drawn from.
-  const figures = dqFigures({ dashboard, stale: staleReport, fromDate, toDate, readAvailability, valueText: written.text });
-  const typeScoreHow = (code: string) => figures.score(typeScoreByCode.get(code)?.weights, `${code ? domainLabel(code) : 'All types'} type score`, { domain: code || undefined });
+  const figures = dqFigures({ dashboard, stale: staleReport, fromDate, toDate, readAvailability, valueText: written.text, typeNames: domainNames });
+  const typeScoreHow = (code: string) => figures.score(typeScoreByCode.get(code)?.weights, `${code ? typeName(code) : 'All types'} type score`, { domain: code || undefined });
   const typeCountHow = <T,>(title: string, items: readonly T[], formula: string, row: (item: T) => { label: string; value: string; how: () => Derivation }) =>
     () => figures.listed(title, items.length.toLocaleString(), formula, items, row);
   const entityCountHow = (code: string, items: readonly QualityEntity[]) => typeCountHow(
-    `${code ? domainLabel(code) : 'All types'}: records`, items, 'Records of this type listed here, with each record’s score.',
+    `${code ? typeName(code) : 'All types'}: records`, items, 'Records of this type listed here, with each record’s score.',
     (entity) => ({ label: entity.entityName, value: formatPercent(scoreFromWeights(entity).score), how: figures.score(entity, entity.entityName, { entity }) }),
   );
   const shownHow = (count: number, formula: string) => figures.stated('Records shown', count.toLocaleString(), formula);
@@ -1043,7 +1051,7 @@ export function DataQualityDashboard({
       ? domainCatalog
       : knownDomains.map((code) => ({
           code,
-          name: domainLabel(code),
+          name: typeName(code),
           groupName: '',
           groupOrder: 0,
           displayOrder: 0,
@@ -1052,7 +1060,7 @@ export function DataQualityDashboard({
     const rows = nestDomainLinks(catalog);
     const options: TypeaheadOption[] = fixedDomain ? [] : [{ value: '', label: 'All domains' }];
     if (fixedDomain && !catalog.some((domain) => domain.code === fixedDomain)) {
-      options.push({ value: fixedDomain, label: domainLabel(fixedDomain), search: fixedDomain });
+      options.push({ value: fixedDomain, label: typeName(fixedDomain), search: fixedDomain });
     }
     for (const row of rows) {
       options.push({
@@ -1064,7 +1072,7 @@ export function DataQualityDashboard({
       });
     }
     return options;
-  }, [domainCatalog, knownDomains, fixedDomain]);
+  }, [domainCatalog, knownDomains, fixedDomain, typeName]);
 
   // Right-click opens how a figure is worked out in the assistant's panel, as on every page.
   return (
@@ -1365,13 +1373,14 @@ export function DataQualityDashboard({
           loadError={reviewerError}
           onReviewer={setReviewer}
           reload={loadReviewer}
+          typeNames={domainNames}
         />
       </div>
 
       {section === 'reviewer' ? null : noneMine ? (
         <section className="dq-panel">
           <div className="dq-empty">
-            No {domainCode ? `${domainLabel(domainCode)} ` : ''}records are yours for data quality, so there is nothing to score. Assignments for Data quality, or for every activity, are made on the{' '}
+            No {domainCode ? `${typeName(domainCode)} ` : ''}records are yours for data quality, so there is nothing to score. Assignments for Data quality, or for every activity, are made on the{' '}
             <Link href="/admin/responsibilities">Responsibilities</Link> page.
           </div>
         </section>
@@ -1399,7 +1408,7 @@ export function DataQualityDashboard({
           )}
           {availabilityGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.items, 'The required attributes listed for this type, with their availability.', (row) => ({ label: row.attributeName, value: formatPercent(row.availabilityPercent), how: figures.attributePercent(row) }))} />
+              <TypeHead name={typeName(group.code)} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.items, 'The required attributes listed for this type, with their availability.', (row) => ({ label: row.attributeName, value: formatPercent(row.availabilityPercent), how: figures.attributePercent(row) }))} />
               <div className="dq-grid dq-avail">
                 <div />
                 <div>Attribute</div>
@@ -1481,7 +1490,7 @@ export function DataQualityDashboard({
           )}
           {rowScope !== 'gated' && qualityGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="rule" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Rules listed', group.items, 'The rules listed for this type, with the records failing each.', (rule) => ({ label: rule.ruleName, value: `${rule.failingCount.toLocaleString()} failing`, how: figures.ruleFailing(rule) }))} />
+              <TypeHead name={typeName(group.code)} count={group.items.length} singular="rule" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Rules listed', group.items, 'The rules listed for this type, with the records failing each.', (rule) => ({ label: rule.ruleName, value: `${rule.failingCount.toLocaleString()} failing`, how: figures.ruleFailing(rule) }))} />
               <div className="dq-grid dq-qual">
                 <div />
                 <div>Rule</div>
@@ -1598,7 +1607,7 @@ export function DataQualityDashboard({
           {!comparing && dashboard && trajectoryGroups.length === 0 && <div className="dq-empty">No attribute values changed in this period.</div>}
           {trajectoryGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes changed', group.items, 'The attributes of this type with a changed value.', (row) => ({ label: row.attributeName, value: `${row.changeCount.toLocaleString()} changed`, how: figures.attributeChanged(row) }))} />
+              <TypeHead name={typeName(group.code)} count={group.items.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes changed', group.items, 'The attributes of this type with a changed value.', (row) => ({ label: row.attributeName, value: `${row.changeCount.toLocaleString()} changed`, how: figures.attributeChanged(row) }))} />
               <div className="dq-grid dq-traj">
                 <div />
                 <div>Attribute</div>
@@ -1666,7 +1675,7 @@ export function DataQualityDashboard({
           )}
           {handoffGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with an override shown here.', (attribute) => ({ label: attribute.attributeName, value: attribute.matches.length.toLocaleString(), how: figures.overrides(attribute.attributeName, attribute.matches, 'Manual overrides on this attribute.') }))} />
+              <TypeHead name={typeName(group.code)} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with an override shown here.', (attribute) => ({ label: attribute.attributeName, value: attribute.matches.length.toLocaleString(), how: figures.overrides(attribute.attributeName, attribute.matches, 'Manual overrides on this attribute.') }))} />
               <div className="dq-grid dq-hand-attr">
                 <div />
                 <div>Attribute</div>
@@ -1757,7 +1766,7 @@ export function DataQualityDashboard({
           )}
           {freshnessGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a stale value.', (attribute) => ({ label: attribute.attributeName, value: `${attribute.rows.length.toLocaleString()} stale`, how: figures.staleList(attribute.attributeName, attribute.rows) }))} />
+              <TypeHead name={typeName(group.code)} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a stale value.', (attribute) => ({ label: attribute.attributeName, value: `${attribute.rows.length.toLocaleString()} stale`, how: figures.staleList(attribute.attributeName, attribute.rows) }))} />
               <div className="dq-grid dq-fresh">
                 <div />
                 <div>Attribute</div>
@@ -1836,7 +1845,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(group.code));
             return (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a stale value.', (entity) => ({ label: entity.entityName, value: `${entity.rows.length.toLocaleString()} stale`, how: figures.staleList(entity.entityName, entity.rows) }))} />
+              <TypeHead name={typeName(group.code)} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a stale value.', (entity) => ({ label: entity.entityName, value: `${entity.rows.length.toLocaleString()} stale`, how: figures.staleList(entity.entityName, entity.rows) }))} />
               <div className="dq-grid dq-fresh">
                 <div />
                 <div>Entity</div>
@@ -1903,7 +1912,7 @@ export function DataQualityDashboard({
           )}
           {consensusGroups.map((group) => (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a disagreement.', (attribute) => ({ label: attribute.attributeName, value: attribute.rows.length.toLocaleString(), how: figures.conflictList(attribute.attributeName, attribute.rows) }))} />
+              <TypeHead name={typeName(group.code)} count={group.attributes.length} singular="attribute" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Attributes listed', group.attributes, 'The attributes of this type with a disagreement.', (attribute) => ({ label: attribute.attributeName, value: attribute.rows.length.toLocaleString(), how: figures.conflictList(attribute.attributeName, attribute.rows) }))} />
               <div className="dq-grid dq-hand-attr">
                 <div />
                 <div>Attribute</div>
@@ -1969,7 +1978,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(group.code));
             return (
               <div className="dq-type" key={group.code || 'all'}>
-                <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a disagreement.', (entity) => ({ label: entity.entityName, value: entity.rows.length.toLocaleString(), how: figures.conflictList(entity.entityName, entity.rows) }))} />
+                <TypeHead name={typeName(group.code)} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={typeCountHow('Records listed', group.items, 'Records of this type with a disagreement.', (entity) => ({ label: entity.entityName, value: entity.rows.length.toLocaleString(), how: figures.conflictList(entity.entityName, entity.rows) }))} />
                 <div className="dq-grid dq-hand-attr">
                   <div />
                   <div>Entity</div>
@@ -2052,7 +2061,7 @@ export function DataQualityDashboard({
             const slice = slicePage(group.items, pageFor(`ent-${group.code}`));
             return (
             <div className="dq-type" key={group.code || 'all'}>
-              <TypeHead code={group.code} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={entityCountHow(group.code, group.items)} />
+              <TypeHead name={typeName(group.code)} count={group.items.length} singular="entity" plural="entities" score={typeScoreByCode.get(group.code)?.score} scoreHow={typeScoreHow(group.code)} countHow={entityCountHow(group.code, group.items)} />
               <div className={`dq-grid ${section === 'handoff' ? 'dq-ent-hand' : 'dq-ent-one'}`}>
                 <div />
                 <div>Entity</div>

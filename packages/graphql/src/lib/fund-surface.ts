@@ -12,6 +12,9 @@ import {
 } from './nav-statement-lines';
 import { capitalFromShare, capitalFromStatements, statementsTo, type CapitalStatement } from './investor-capital';
 import { readInBatches } from './read-batches';
+import { knowledgeInstant } from './temporal-attributes';
+
+export { knowledgeInstant };
 
 const CODES = [
   'NAV', 'FUND_CASH_BALANCE', 'FUND_STRATEGY', 'FUND_VINTAGE', 'FUND_REPORTING_DATE',
@@ -279,6 +282,10 @@ export interface FundSurface {
     behindAmount: number | null;
     requiredCall: number | null;
     trailingCall: number | null;
+    /** Plan quarters from the As Of date to the end of the investment period, the quarters requiredCall is spread over. */
+    quartersRemaining: number;
+    /** Capital still to call to reach the target called share. */
+    callToTarget: number | null;
   };
   nextCall: { id: string; amount: number; notice: string; date: string } | null;
   largestInvestor: { name: string; sharePct: number | null } | null;
@@ -321,17 +328,6 @@ export function asOfDate(value: unknown): string {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
   const match = String(value ?? '').match(/\d{4}-\d{2}-\d{2}/);
   return match ? match[0] : new Date().toISOString().slice(0, 10);
-}
-
-export function knowledgeInstant(value: unknown): string {
-  const text = String(value ?? '').trim();
-  const today = new Date().toISOString().slice(0, 10);
-  if (!text) return new Date().toISOString();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return text >= today ? new Date().toISOString() : `${text}T23:59:59.999Z`;
-  }
-  const parsed = new Date(text.length === 16 ? `${text}:00` : text);
-  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
 }
 
 export function inForce(row: Rel, asOf: string, knowledge: string): boolean {
@@ -861,6 +857,7 @@ export async function loadFundSurface(
   const currentPlan = lastActual >= 0 ? plans[lastActual] : null;
   const calledPct = commitments ? called / commitments * 100 : null;
   const behindPts = currentPlan?.planPct != null && calledPct != null ? currentPlan.planPct - calledPct : null;
+  const callToTarget = commitments ? targetCalledPct / 100 * commitments - called : null;
   const futureQuarters = plans.filter((plan) => plan.quarterEnd > asOf && (!investmentPeriodEnd || plan.quarterEnd <= investmentPeriodEnd));
   const fundedCalls = activities.filter((item) => item.kind === 'CAPITAL_CALL' && item.status === 'FUNDED' && happened(item.date)).slice().sort((a, b) => a.date.localeCompare(b.date));
   const trailing = fundedCalls.slice(-4);
@@ -1238,8 +1235,10 @@ export async function loadFundSurface(
       planLabel: currentPlan?.label || '',
       behindPts,
       behindAmount: behindPts != null && commitments ? behindPts / 100 * commitments : null,
-      requiredCall: futureQuarters.length ? (targetCalledPct / 100 * commitments - called) / futureQuarters.length : null,
+      requiredCall: futureQuarters.length && callToTarget != null ? callToTarget / futureQuarters.length : null,
       trailingCall,
+      quartersRemaining: futureQuarters.length,
+      callToTarget,
     },
     nextCall: next ? { id: next.id, amount: next.amount, notice: next.notice, date: next.date } : null,
     largestInvestor: largest ? { name: largest.name, sharePct: largest.sharePct } : null,

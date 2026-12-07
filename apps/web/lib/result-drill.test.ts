@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { drillStory, lineWords, limitText, measure, measureGap, reconciles, signed, type DrillExplanation, type DrillLine } from './result-drill';
+import { drillStory, lineWords, limitText, measure, measureGap, reconciles, resultPart, signed, type DrillExplanation, type DrillLine } from './result-drill';
 
 const oc: DrillExplanation = {
   result_id: 'r1',
@@ -57,5 +57,15 @@ describe('result drill', () => {
     assert.deepEqual([performing.line, performing.records, performing.recordsAddUp], ['Performing par', 1, true]);
     assert.deepEqual([haircut.excess?.capPct, haircut.excess?.haircut], [7.5, 710400]);
     assert.equal(notes.records, undefined);
+  });
+
+  it('gives each numerator record its part of the result, so the parts add up to the result', () => {
+    const share = { version: { id: 'v', number: 1, unit: 'PERCENTAGE' }, numerator: 45905000, computed: 10.66 } as const;
+    const line = { side: 'NUMERATOR' as const, counted: true };
+    const parts = [13510000, 12415000, 11520000, 8460000].map((amount) => resultPart(share, line, amount) as number);
+    assert.ok(Math.abs(parts.reduce((sum, part) => sum + part, 0) - 10.66) < 1e-9);
+    assert.ok(Math.abs(parts[0] - 3.1373) < 1e-3);
+    assert.equal(resultPart(share, { side: 'DENOMINATOR' as const, counted: true }, 100), null);
+    assert.equal(resultPart({ ...share, logic: 'asset_coverage' }, line, 100), null);
   });
 });

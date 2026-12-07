@@ -21,7 +21,7 @@ export type SkillId =
   | 'create-relationship-type'
   | 'create-dq-rule'
   | 'manual-override';
-export type SkillPhase = 'guided' | 'spec' | 'build' | 'apply';
+export type SkillPhase = 'guided' | 'draft' | 'spec' | 'build' | 'apply';
 export type SlotStatus = 'empty' | 'stated' | 'ambiguous' | 'resolved' | 'confirmed';
 
 export interface SlotCandidate {
@@ -40,6 +40,16 @@ export interface SlotDef {
   identity?: boolean;
   /** Cleared back to stated when this slot's value changes. */
   dependents?: string[];
+  /**
+   * Fixed set of valid answers. When present, the question is rendered as
+   * clickable chips so the user picks one instead of typing a free-form answer.
+   */
+  choices?: string[];
+  /**
+   * More than one answer can hold at once (several readers, several roles).
+   * The question is asked as a pick-any list: checkboxes and a Send button.
+   */
+  multiple?: boolean;
 }
 
 export interface SkillDef {
@@ -57,6 +67,13 @@ export interface SkillDef {
   previewTools: string[];
   /** Hidden until phase is apply. */
   writeTools: string[];
+  /**
+   * Draft first: once these slots are settled and discovery has run, the skill stops
+   * interviewing and shows a first draft built on stated assumptions, then refines it
+   * with the user. The other slots are filled as assumptions the user can correct.
+   * Only for skills whose output is a draft the user still applies (no write tools).
+   */
+  draftAfter?: string[];
   /** Never offered by this skill. */
   denyTools: string[];
   slots: SlotDef[];
@@ -107,6 +124,7 @@ export interface SkillView {
 
 const PHASE_LABEL: Record<SkillPhase, string> = {
   guided: 'A few decisions first',
+  draft: 'First draft, refine as you go',
   spec: 'Ready for your confirmation',
   build: 'Checking the data',
   apply: 'Ready to apply',
@@ -184,7 +202,7 @@ const GUIDED = `You are a guided assistant. Fill the answer ledger. Do not desig
 Every reply, in this order:
 1. One sentence that restates what you just understood.
 2. One line naming the decided slots and the single open slot.
-3. Exactly one question: the earliest open required slot. If the user asked a side question, answer it in one or two sentences, then ask that slot.
+3. Exactly one slot: the earliest open required slot. If you need more than one answer to fill it (what and when, who and how often), ask each part as its own card in "questions", at most three, the slot question first. Never ask in the lead or in prose. If the user asked a side question, answer it in one or two sentences, then ask that slot.
 4. A fenced block tagged skill, containing only JSON. The user does not see this block.
 
 \`\`\`skill
@@ -214,8 +232,9 @@ const DASHBOARD_SLOTS: SlotDef[] = [
     id: 'audience',
     label: 'Audience',
     prompt: 'Who opens this, and in what role?',
-    clarity: 'A role. "Portfolio manager" passes. "The team" does not.',
+    clarity: 'One or more roles. "Portfolio manager" passes. "The team" does not.',
     required: true,
+    multiple: true,
     dependents: ['specAccepted'],
   },
   {
@@ -354,8 +373,9 @@ const NARRATIVE_SLOTS: SlotDef[] = [
     id: 'audience',
     label: 'Audience',
     prompt: 'Who reads this narrative?',
-    clarity: 'A role, not "users".',
+    clarity: 'One or more roles, not "users".',
     required: true,
+    multiple: true,
     dependents: ['specAccepted'],
   },
   {
@@ -841,10 +861,11 @@ const DQ_RULE_SLOTS: SlotDef[] = [
   {
     id: 'type',
     label: 'Kind of check',
-    prompt: 'Is this a completeness, validity, consistency, timeliness or uniqueness check?',
+    prompt: 'What kind of check is this?',
     clarity: 'One of the five rule types. Missing values are completeness, impossible values are validity, two fields that disagree are consistency, stale values are timeliness and duplicates are uniqueness.',
     required: true,
     dependents: ['specAccepted'],
+    choices: ['Completeness', 'Validity', 'Consistency', 'Timeliness', 'Uniqueness'],
   },
   {
     id: 'expression',
@@ -858,10 +879,11 @@ const DQ_RULE_SLOTS: SlotDef[] = [
   {
     id: 'severity',
     label: 'Severity',
-    prompt: 'How serious is a failure: critical, high, medium or low?',
+    prompt: 'How serious is a failure?',
     clarity: 'One of the four severities, and what it would block or who it would alert, if the user said.',
     required: true,
     dependents: ['specAccepted'],
+    choices: ['Critical', 'High', 'Medium', 'Low'],
   },
   {
     id: 'name',
@@ -958,13 +980,14 @@ export const SKILLS: SkillDef[] = [
     id: 'design-dashboard',
     name: 'Dashboard',
     toolContext: 'report-designer',
-    intro: 'I will ask a few decisions before I design anything. Start with who uses this dashboard and what they decide.',
-    placeholder: 'Who uses it, and what decision does it support?',
+    intro: 'Tell me what the dashboard is about. Once I know which records it covers I will check the data and show you a first draft, then we refine it together.',
+    placeholder: 'What should this dashboard show, and about which records?',
     startsWhen: 'A dashboard designer is open, or you ask to design a dashboard.',
     discovery: REPORT_DISCOVERY,
     previewTools: ['preview_data_queries'],
     writeTools: [],
     denyTools: [],
+    draftAfter: ['anchor'],
     slots: DASHBOARD_SLOTS,
     prefix: `${DESIGN_SYSTEM}
 
@@ -972,7 +995,7 @@ ${DASHBOARD_STACK}
 
 <task>
 Design one dashboard. Layout follows the job in the ledger: the two-second read is first, drill-down is second. Preview every dataQueries array with preview_data_queries against the sample entity, then fix errors and empty results. Select entity_id, entity_name and domain_code in every row-mode query whose rows the page draws, so each cell can be bound to its record.
-When phase is apply, end the visible reply with one fenced json block and nothing else inside it: { "dashboardName"?, "description"?, "htmlTemplate"?, "dataQueries"?, "parameters"? }. dataQueries and parameters are complete arrays when present. Before the block, check the design against the standards: every figure bound or derived, nothing below 12px or cut off, one style block of x- classes from the tokens, loading, empty and error states, the As Of date shown. Say which line it does not meet, if any, and list anything left out or changed.
+When phase is draft, spec or apply, end the visible reply with one fenced json block and nothing else inside it: { "dashboardName"?, "description"?, "htmlTemplate"?, "dataQueries"?, "parameters"? }. dataQueries and parameters are complete arrays when present. Before the block, check the design against the standards: every figure bound or derived, nothing below 12px or cut off, one style block of x- classes from the tokens, loading, empty and error states, the As Of date shown. Say which line it does not meet, if any, and list anything left out or changed.
 If the user attaches a screenshot, list violations of hierarchy, contrast, alignment, spacing, legibility and right-click binding against the standards and the reference shell, then emit a corrected json block.
 </task>`,
     artifacts: [DASHBOARD_SHELL],
@@ -1411,8 +1434,25 @@ function requiredSlots(skill: SkillDef): SlotDef[] {
   return skill.slots.filter((slot) => slot.required && slot.id !== 'specAccepted');
 }
 
+/** A draft-first skill knows enough to show a first draft: its draftAfter slots are settled and discovery has run. */
+export function draftReady(skill: SkillDef, state: SkillState): boolean {
+  if (!skill.draftAfter?.length) return false;
+  return discoveriesMet(skill, state) && skill.draftAfter.every((id) => slotReady(state.slots[id]));
+}
+
+/**
+ * Whether a reply may carry a designer proposal (a draft the user applies). A draft-first
+ * skill may show one before the ledger is done, once its queries were previewed.
+ */
+export function proposalsAllowed(skill: SkillDef, state: SkillState): boolean {
+  const phase = skillPhase(skill, state);
+  if (phase === 'apply') return true;
+  return !!skill.draftAfter?.length && phase !== 'guided' && previewMet(skill, state);
+}
+
 export function skillPhase(skill: SkillDef, state: SkillState): SkillPhase {
   const open = requiredSlots(skill).filter((slot) => !slotReady(state.slots[slot.id]));
+  if (open.length && draftReady(skill, state)) return 'draft';
   if (open.length || !discoveriesMet(skill, state)) return 'guided';
   if (state.slots.specAccepted?.status !== 'confirmed') return 'spec';
   if (!previewMet(skill, state)) return 'build';
@@ -1461,6 +1501,9 @@ export function ingestUserTurn(skill: SkillDef, state: SkillState, userText: str
     }
   }
 
+  // On a draft, "looks good" accepts the assumptions the draft was built on.
+  if (userAccepted(userText) && skillPhase(skill, next) === 'draft') acceptAssumptions(skill, next);
+
   if (
     userAccepted(userText) &&
     requiredSlots(skill).every((slot) => slotReady(next.slots[slot.id])) &&
@@ -1470,6 +1513,14 @@ export function ingestUserTurn(skill: SkillDef, state: SkillState, userText: str
   }
 
   return next;
+}
+
+/** Settles every assumed answer the draft was built on (stated, with a value). */
+function acceptAssumptions(skill: SkillDef, state: SkillState) {
+  for (const slot of requiredSlots(skill)) {
+    const current = state.slots[slot.id];
+    if (current?.status === 'stated' && current.value) state.slots[slot.id] = { ...current, status: 'resolved' };
+  }
 }
 
 interface SlotUpdate {
@@ -1589,13 +1640,29 @@ export function skillSystemAddendum(skill: SkillDef, state: SkillState): string 
   return `
 
 ## Active skill: ${skill.name}
-This ledger overrides any instruction to ask only when something is ambiguous, and it overrides emitting a proposal or calling a create tool before phase is apply.
+${phase === 'draft' || (proposalsAllowed(skill, state) && phase !== 'apply') ? 'This skill drafts first: a proposal is allowed once its queries were previewed, because the user applies the draft themselves. Calling a create tool still waits for phase apply.' : 'This ledger overrides any instruction to ask only when something is ambiguous, and it overrides emitting a proposal or calling a create tool before phase is apply.'}
 Phase: ${phase}. ${PHASE_LABEL[phase]}.
 ${pending.length ? `Call these tools before you ask the user to confirm: ${pending.join('; ')}.` : 'Discovery tools for this skill have been run.'}
 ${skill.previewTools.length && phase === 'build' ? `Call ${skill.previewTools.join(' or ')} and fix the queries before you emit a proposal.` : ''}
-${!discovered ? 'Do not ask the user to confirm, and do not emit a proposal, until those tools have run.' : open ? `The only question you may ask this turn: ${open.prompt}` : phase === 'apply' ? 'The ledger is complete. Produce the apply output.' : 'Check the data, then produce the apply output.'}
+${phase === 'draft' ? draftInstructions(skill, state) : !discovered ? 'Do not ask the user to confirm, and do not emit a proposal, until those tools have run.' : open ? `The only slot you may ask about this turn is the one below. You MUST reply with an answer block. Put your confirmation text in "lead" and the slot question in "question". Do not write any question in prose or in the lead. If you need more than one answer to fill this slot, add up to two follow-up cards in "questions" (each with prompt, and choices where the likely answers are known), and the user answers them all at once.
 
-${GUIDED}
+Slot question: ${open.prompt}${open.choices ? `
+Choices: ${open.choices.join(', ')}` : ''}${open.multiple ? `
+More than one answer may hold: set "multiple": true on the question so the user can tick several. If you offer choices of your own, offer 2 to 8 and keep "multiple": true. Record every answer the user picks in the slot's value.` : ''}
+
+Required reply format — emit exactly this structure (fill in your own lead text):
+\`\`\`answer
+{
+  "lead": "<one or two sentences confirming what you have decided so far>",
+  "question": {
+    "prompt": ${JSON.stringify(open.prompt)}${open.choices ? `,
+    "choices": ${JSON.stringify(open.choices)}` : ''}${open.multiple ? `,
+    "multiple": true` : ''}
+  }
+}
+\`\`\`` : phase === 'apply' ? 'The ledger is complete. Produce the apply output.' : 'Check the data, then produce the apply output.'}
+
+${phase === 'draft' ? DRAFT_FIRST : GUIDED}
 
 ${skill.prefix}
 
@@ -1606,6 +1673,24 @@ ${artifactBlock(skill, phase)}`;
 }
 
 /** Full reference bodies on the phases that produce output. Other phases only name them. */
+const DRAFT_FIRST = `You are a design partner. Show a working draft early and improve it with the user. Do not interview.
+
+Every reply, in this order:
+1. The answer block: a lead of at most three sentences saying what the draft shows and why, then up to three question cards in "questions" on the assumptions most likely to be wrong. Do not restate decided, partly understood and open items in the lead; the screen lists them.
+2. The fenced json proposal with the draft (or the revised draft).
+3. A fenced block tagged skill, containing only JSON, with every slot you filled or changed. The user does not see this block.
+
+An assumption is a slot with status "stated", a concrete value, and a one-sentence assumption saying what it rests on. When the user corrects one, set it to the new value as "resolved" and revise the draft in the same reply. When the user says it looks right, they accept the assumptions. Codes come from tools; never invent an attribute or relationship code.`;
+
+function draftInstructions(skill: SkillDef, state: SkillState): string {
+  const assumed = requiredSlots(skill)
+    .filter((slot) => !slotReady(state.slots[slot.id]))
+    .map((slot) => slot.label);
+  return `Draft first. You know enough to show a first version, so do not ask before drafting.
+Fill every open slot (${assumed.join(', ')}) with your best reading of the conversation and the data, and record each as an assumption. Pick a sample entity with find_sample_entities if none is set. Call ${skill.previewTools.join(' or ') || 'the preview tool'} on the draft's queries against that sample, fix errors and empty results, then emit the proposal.
+Ask about at most three assumptions, as question cards in "questions" with your assumption as the first choice and one or two alternatives. Never ask in prose or in the lead.`;
+}
+
 export function artifactBlock(skill: SkillDef, phase: SkillPhase): string {
   if (!skill.artifacts.length) return '';
   const active = skill.artifacts.filter((artifact) => artifact.phases.includes(phase));
@@ -1681,9 +1766,11 @@ export function completeAssistantTurn(
   }
 
   let text = parsed.visible;
-  if (skillPhase(skill, next) !== 'apply') text = stripProposals(text);
+  const phase = skillPhase(skill, next);
+  if (!proposalsAllowed(skill, next)) text = stripProposals(text);
   const open = nextOpenSlot(skill, next);
-  if (open && !text.includes('?')) {
+  // A draft does not have to end on a question: the user reacts to what they see.
+  if (open && phase !== 'draft' && !text.includes('?')) {
     const assumption = next.slots[open.id]?.assumption;
     const prefix = assumption ? `${assumption} ` : '';
     text = [text, `${prefix}${open.prompt}`].filter(Boolean).join('\n\n');

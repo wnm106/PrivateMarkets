@@ -58,6 +58,34 @@ function message(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The source a person names for a value they type; MANUAL when they name none or one that is not a code. */
+export function personValueSourceCode(requested: unknown): string {
+  const code = typeof requested === 'string' ? requested.trim().toUpperCase() : '';
+  return /^[A-Z][A-Z0-9_]{0,48}$/.test(code) ? code : 'MANUAL';
+}
+
+/**
+ * The columns a value a person types is written with: its text, the number it reads as, and its
+ * rank. Typed in by hand (the MANUAL source) it is an override and outranks every source; from a
+ * named source it takes that source's rank. Null when there is no text to write. Used by a record
+ * save (updateEntity) and a bundle draft (bundle-store.ts), so both write the same value.
+ */
+export function personValueColumns(
+  raw: unknown,
+  source: { code: string; precedenceRank?: number | null },
+): GoldenValueColumns | null {
+  const text = typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : null;
+  if (!text) return null;
+  const numeric = typeof raw === 'number' ? raw : Number.isFinite(Number(text)) ? Number(text) : null;
+  const manual = source.code === 'MANUAL';
+  return {
+    golden_value: text,
+    golden_value_numeric: numeric,
+    precedence_rank: manual ? 1 : (source.precedenceRank ?? 100),
+    is_manual_override: manual,
+  };
+}
+
 /** Writes one source's value for a period as current knowledge. Returns the new row id. */
 export async function writeGoldenValue(supabase: SupabaseClient, input: GoldenWrite): Promise<string> {
   const value = definedColumns(input.value);
@@ -134,6 +162,9 @@ export async function writeGoldenValues(supabase: SupabaseClient, items: GoldenL
     })),
   });
   if (error) throw new Error(message(error, 'The values could not be saved.'));
+  // Before 20261228100000, write_values answered SQL null for a call with an end in it (appending a null id
+  // nulled the array). The call is one transaction and raised nothing, so every item was applied.
+  if (data == null && items.some((item) => !item.value)) return items.map(() => null);
   if (!Array.isArray(data) || data.length !== items.length) throw new Error('The values were not saved.');
   return data as Array<string | null>;
 }

@@ -24,6 +24,7 @@ import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './R
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
+import { EntityNarratives, NARRATIVE_TAB } from '@/components/reporting/EntityNarratives';
 import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, mountedPanel, shownPages, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
@@ -70,6 +71,7 @@ const DEAL_TAB_INFO: Record<string, { label: string; purpose: string }> = {
   compliance: COMPLIANCE_TAB,
   collateral: COLLATERAL_TAB,
   borrowingBase: BORROWING_BASE_TAB,
+  narrative: NARRATIVE_TAB,
 };
 
 /**
@@ -87,6 +89,7 @@ const FALLBACK_PAGES: Array<{ slotCode: string; slotName: string; status: string
   { slotCode: 'SERVICING', slotName: 'Servicing', status: 'RENDERED', decision: '', panelKey: 'servicing' },
   { slotCode: 'FINANCIALS', slotName: 'Financials', status: 'RENDERED', decision: '', panelKey: 'financials' },
   { slotCode: 'PERFORMANCE', slotName: 'Performance', status: 'RENDERED', decision: '', panelKey: 'performance' },
+  { slotCode: 'NARRATIVE', slotName: 'Narrative', status: 'RENDERED', decision: '', panelKey: 'narrative' },
 ];
 
 /** The tabs every deal has, for when the surface has not resolved. A conditional tab waits for it. */
@@ -241,7 +244,7 @@ function EditableValue({
   );
 }
 
-const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', ...RE_PANEL_KEYS] as const;
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative', ...RE_PANEL_KEYS] as const;
 type DealTabKey = typeof DEAL_TAB_KEYS[number];
 
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
@@ -962,6 +965,12 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             hypoHowToRead={HYPO_HOW_TO_READ}
           />
           <DealHypoPanel funds={complianceFunds} hypo={hypo} />
+        </div>
+      )}
+
+      {warmed.has('narrative') && (
+        <div hidden={tab !== 'narrative'}>
+          <EntityNarratives entityId={dealId} domainCode="DEAL" recordName={title} />
         </div>
       )}
 

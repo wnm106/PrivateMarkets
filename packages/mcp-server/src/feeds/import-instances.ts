@@ -1,4 +1,6 @@
+import { randomUUID } from 'crypto';
 import { type SupabaseClient } from '@supabase/supabase-js';
+import { savedMapColumns, stampMapVersion } from './import-maps';
 import { runAsFeedClient } from '../agent/harness';
 import { assertLocalSupabase, executeParsedFeed, localSupabase, type LoadRecorder } from './feed-loader';
 import { applyCellEdits, dropBatch, finishDirectBatch, openDirectBatch, writeJournal, type CellEdit, type JournalEntry } from './load-batch-store';
@@ -126,6 +128,14 @@ export interface ImportInstanceDetail extends ImportInstanceSummary {
   headers: string[];
   /** A file with less than this share of its columns placed does not fit the record types there are. */
   poorFitShare: number;
+  /** The saved map this file is read with, as it stands now: so a screen can say which choices differ from it. */
+  savedMap: { mapCode: string; version: number; shared: boolean; columns: ColumnAssignment[] } | null;
+  /** MAP or null: a load saves the column choices onto the saved map. FILE: they stay on this file only. */
+  mapChoice: 'MAP' | 'FILE' | null;
+  /** Why the person is changing the saved map, when they chose MAP. */
+  mapChangeReason: string | null;
+  /** The saved map version the latest load of this file was read with. */
+  mapVersion: number | null;
 }
 
 function useClient(client?: SupabaseClient): SupabaseClient {
@@ -395,14 +405,17 @@ export async function refreshImportInstance(id: string, clientId: string, client
 }
 
 /** Every column of an import but the file and its rows, which import-file-store reads where they are kept. */
-const INSTANCE_COLUMNS = `id, client_id, source_id, map_code, file_name, media_type, headers, column_mappings, as_of_date, status, row_count, received_at, started_at, completed_at, result, runs, error_message, map_reuse, source_code, intake_method, intake_note, intake_profile, tables, table_id, document_id, document_note, ${STORED_FILE_COLUMNS}`;
+const INSTANCE_COLUMNS = `id, client_id, source_id, map_code, file_name, media_type, headers, column_mappings, as_of_date, status, row_count, received_at, started_at, completed_at, result, runs, error_message, map_reuse, map_choice, map_change_reason, feed_map_version, source_code, intake_method, intake_note, intake_profile, tables, table_id, document_id, document_note, ${STORED_FILE_COLUMNS}`;
 
 export async function getImportInstance(id: string, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
   const row = await client.schema('entity_instances').from('import_instances').select(INSTANCE_COLUMNS).eq('id', id).eq('client_id', clientId).single();
   if (row.error || !row.data) throw new Error(row.error?.message || 'Import instance not found');
   const mappings = (row.data.column_mappings || []) as ColumnAssignment[];
-  const maps = await savedMaps(client, clientId);
+  const [maps, savedMap] = await Promise.all([
+    savedMaps(client, clientId),
+    row.data.map_code ? savedMapColumns(client, clientId, row.data.map_code) : Promise.resolve(null),
+  ]);
   const map = feedMapFromAssignments(mappings);
   return {
     ...toSummary(row.data, maps.get(row.data.map_code)),
@@ -424,14 +437,42 @@ export async function getImportInstance(id: string, clientId: string, client: Su
     headers: row.data.headers || [],
     loadWaves: map.domains.length > 0 ? dependencyLoadWaves(map.domains) : [],
     poorFitShare: poorFitShare(),
+    savedMap,
+    mapChoice: row.data.map_choice === 'FILE' ? 'FILE' : row.data.map_choice === 'MAP' ? 'MAP' : null,
+    mapChangeReason: row.data.map_change_reason ?? null,
+    mapVersion: row.data.feed_map_version ?? null,
   };
 }
 
-export async function saveImportInstance(id: string, columnMappings: ColumnAssignment[], asOfDate: string | null, clientId: string, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
+export async function saveImportInstance(
+  id: string,
+  columnMappings: ColumnAssignment[],
+  asOfDate: string | null,
+  clientId: string,
+  client: SupabaseClient = useClient(),
+  /** MAP: the load saves these choices onto the saved map. FILE: they stay on this file only. Left out: unchanged. */
+  mapChoice?: 'MAP' | 'FILE',
+): Promise<ImportInstanceDetail> {
   assertLocalSupabase(client);
   const updated = await client.schema('entity_instances').from('import_instances').update({
     column_mappings: columnMappings,
     as_of_date: asOfDate,
+    ...(mapChoice ? { map_choice: mapChoice } : {}),
+  }).eq('id', id).eq('client_id', clientId);
+  if (updated.error) throw new Error(updated.error.message);
+  return getImportInstance(id, clientId, client);
+}
+
+/**
+ * Whether this file's column choices may change the saved map it is read with:
+ * MAP saves them onto it as a new version, with the person's reason; FILE keeps
+ * them on this file only. Every way of loading the file reads the choice.
+ */
+export async function setImportMapChoice(id: string, clientId: string, choice: 'MAP' | 'FILE', reason: string | null, client: SupabaseClient = useClient()): Promise<ImportInstanceDetail> {
+  assertLocalSupabase(client);
+  const updated = await client.schema('entity_instances').from('import_instances').update({
+    map_choice: choice,
+    map_change_reason: choice === 'MAP' && reason?.trim() ? reason.trim() : null,
   }).eq('id', id).eq('client_id', clientId);
   if (updated.error) throw new Error(updated.error.message);
   return getImportInstance(id, clientId, client);
@@ -690,17 +731,23 @@ export async function processImportInstance(
   if (orphans.length > 0) {
     throw new Error(`${describeOrphans(orphans)}. Choose an identity column for it, or set the column to "do not load".`);
   }
-  await saveLoadMap(db, { ...identity, clientId, signature, template: templateFromAssignments(mappings), feedMap: map });
-  const reusable = await getReusableMap(identity.mapCode, clientId, db);
-  if (reusable || existing.data.map_reuse) {
-    await saveReusableMap(db, clientId, reusableFromAssignments(
-      identity.mapCode,
-      reusable?.kind || 'TABULAR',
-      existing.data.headers || [],
-      mappings,
-      reusable,
-    ));
+  // The person kept this file's column choices off the saved map: a map already saved stays as it is.
+  const fileOnly = existing.data.map_choice === 'FILE' && Boolean(stored);
+  if (!fileOnly) {
+    const who = actorId ? { actorId, reason: existing.data.map_change_reason || `Confirmed with a load of ${existing.data.file_name}.` } : undefined;
+    await saveLoadMap(db, { ...identity, clientId, signature, template: templateFromAssignments(mappings), feedMap: map, who });
+    const reusable = await getReusableMap(identity.mapCode, clientId, db);
+    if (reusable || existing.data.map_reuse) {
+      await saveReusableMap(db, clientId, reusableFromAssignments(
+        identity.mapCode,
+        reusable?.kind || 'TABULAR',
+        existing.data.headers || [],
+        mappings,
+        reusable,
+      ), who);
+    }
   }
+  await stampMapVersion(db, clientId, id, identity.mapCode);
   const startedAt = new Date().toISOString();
   const fileSource = cleanSource(existing.data.source_code);
   if (fileSource) await ensureSource(db, fileSource, sourceTitle(fileSource));
@@ -1119,7 +1166,7 @@ async function requireReusableMap(mapCode: string, clientId: string, client: Sup
   return map;
 }
 
-export async function saveReusableMap(client: SupabaseClient, clientId: string, artifact: ReusableMap): Promise<void> {
+export async function saveReusableMap(client: SupabaseClient, clientId: string, artifact: ReusableMap, who?: { actorId: string; reason: string }): Promise<void> {
   assertLocalSupabase(client);
   const source = await client.schema('entity_instances').from('source_registry').select('id').eq('source_code', 'POSITION_FILE').maybeSingle();
   if (source.error) throw new Error(source.error.message);
@@ -1132,6 +1179,8 @@ export async function saveReusableMap(client: SupabaseClient, clientId: string, 
     column_mappings: artifact,
     is_active: true,
     updated_at: new Date().toISOString(),
+    // A person confirmed it: the version names them. Without, the trigger keeps it as a load saving on its own.
+    ...(who ? { changed_by: who.actorId, change_reason: who.reason, change_token: randomUUID() } : {}),
   };
   const existing = await client.schema('entity_instances').from('feed_maps').select('id').eq('client_id', clientId).eq('map_code', artifact.mapCode).maybeSingle();
   if (existing.error) throw new Error(existing.error.message);

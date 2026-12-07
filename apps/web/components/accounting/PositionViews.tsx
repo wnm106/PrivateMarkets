@@ -101,7 +101,6 @@ export function PositionsTab({ tabs, onOpen }: { tabs: AccountingTabs; onOpen: (
   return (
     <div className="acct-tab">
       <Section title={`Positions and their P&L, ${data.period.from} to ${data.period.to}`}>
-        <p className="resp-note">{tabs.positions.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead>
@@ -216,7 +215,6 @@ function BuildTab({ view, tabs }: { view: AccountingPositionView; tabs: Position
   return (
     <div className="acct-tab">
       <Section title={`Roll-forward, ${data.period.from} to ${data.period.to}`}>
-        <p className="resp-note">{tabs.build.howToRead}{columns.length < 7 ? ' Columns with nothing in them are left out.' : ''}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Balance</th><th className="num">Opening</th>{columns.map((column) => <th key={column} className="num">{MOVE_LABELS[column]}</th>)}<th className="num">Closing</th></tr></thead>
@@ -295,7 +293,6 @@ function TermsTab({ view, tabs, onFacility }: { view: AccountingPositionView; ta
         {data.accruingNothing > 0 && <p className="resp-note resp-error">For {data.accruingNothing} days in this period nothing accrued. Set a fixing or a contract on the facility.</p>}
       </Section>
       <Section title="Terms over the period">
-        <p className="resp-note">{tabs.terms.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Terms</th><th>From</th><th>Through</th><th className="num">Days</th><th>Rate</th><th className="num">Index</th><th className="num">Spread</th><th className="num">Floor</th><th className="num">All-in</th><th className="num">PIK</th><th>Day count</th><th>Source</th></tr></thead>
@@ -357,7 +354,6 @@ function CommitmentTab({ view, tabs, onFacility }: { view: AccountingPositionVie
         {end?.note ? <p className="resp-note resp-error">{end.note}</p> : null}
       </Section>
       <Section title="Undrawn over the period">
-        <p className="resp-note">{tabs.commitment.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>From</th><th>Through</th><th className="num">Days</th><th className="num">Commitment</th><th className="num">Drawn</th><th className="num">Undrawn</th><th className="num">Unfunded rate</th><th>Day count</th><th className="num">Fee</th><th>Contract</th></tr></thead>
@@ -403,7 +399,7 @@ function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: Posit
           <dt>Interest receivable, closing</dt><dd><strong><Fig name="Closing receivable" value={data.closingReceivable} formula="Opening plus accrued less interest received." /></strong></dd>
           {fx && <><dt>FX gain (loss) realized</dt><dd><Fig name="FX realized" value={data.fxGain} formula="Every entry's FX below added up: the exchange gain or loss realized as amounts in the position's currency settled or were relieved, in the book currency. The month-end revaluation of what is still held is on the P&L build." /></dd></>}
         </dl>
-        <p className="resp-note">{tabs.activity.howToRead}{data.rowsLeftOut ? ` The first ${data.rows.length} rows are shown; narrow the period for the rest.` : ''}</p>
+        {data.rowsLeftOut ? <p className="resp-note">The first {data.rows.length} rows are shown; narrow the period for the rest.</p> : null}
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Date</th><th>What</th><th className="num">Face</th><th>Rate or yield</th><th className="num">Accrued</th><th className="num">Amortized</th><th className="num">Cash</th>{local && <th className="num">Local cash</th>}<th className="num">Cost</th><th className="num">P&amp;L</th>{fx && <th className="num">FX</th>}<th className="num">Receivable after</th></tr></thead>
@@ -504,7 +500,6 @@ function PositionLotsTab({ tabs, onLot }: { tabs: PositionTabs; onLot: (lotId: s
         <MethodsInForce methods={data.methods} />
       </Section>
       <Section title="Tax lots">
-        <p className="resp-note">{tabs.lots.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Lot</th><th className="num">Held</th><th>Term</th><th className="num">Face</th><th className="num">Cost</th><th className="num">Amortized</th><th className="num">Amortized cost</th><th className="num">Price</th><th className="num">Yield</th><th>Maturity</th><th className="num">Relieved</th><th className="num">Realized gain</th><th className="num">Income in period</th></tr></thead>
@@ -569,7 +564,6 @@ function LotActivityTab({ tabs }: { tabs: LotTabs }) {
   return (
     <div className="acct-tab">
       <Section title={`Everything applied to the lot since ${data.opened}`}>
-        <p className="resp-note">{tabs.activity.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Date</th><th>What</th><th className="num">Face</th><th className="num">Cost</th><th className="num">Amortization</th><th className="num">Proceeds</th><th className="num">Gain</th><th className="num">Face after</th><th className="num">Amortized cost after</th></tr></thead>
@@ -615,7 +609,6 @@ function LotIncomeTab({ tabs }: { tabs: LotTabs }) {
           <dt>Total income</dt><dd><strong><Fig name="Total income" value={data.total} formula="Interest and PIK accrued plus discount accreted." /></strong></dd>
           <dt>Amortization</dt><dd><Text name="Amortization method" value={data.yieldPct == null ? data.method : `${data.method}, yield ${data.yieldPct.toFixed(4)}% to ${data.maturity}`} formula="The method in force for the lot, and the latest yield the effective interest method solved." /></dd>
         </dl>
-        <p className="resp-note">{tabs.income.howToRead}</p>
       </Section>
       <Section title="Accrual and amortization stretches">
         <div className="acct-tablewrap">
@@ -668,7 +661,6 @@ function LotReliefTab({ tabs }: { tabs: LotTabs }) {
           {method(data.onSale)}
           {method(data.onPaydown)}
         </dl>
-        <p className="resp-note">{tabs.relief.howToRead}</p>
       </Section>
       <Section title={`Reliefs from the lot (${data.reliefs.length})`}>
         <div className="acct-tablewrap">
@@ -743,7 +735,6 @@ function AccrualsTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tab
           <dt>Interest received</dt><dd><Fig name="Interest received" value={data.received} formula="Every holder's interest received in the period added up." /></dd>
           <dt>Interest receivable</dt><dd><strong><Fig name="Interest receivable" value={data.receivable} formula="Every holder's interest receivable at the end day added up." /></strong></dd>
         </dl>
-        <p className="resp-note">{tabs.accruals.howToRead}</p>
       </Section>
       <Section title="By holder">
         <div className="acct-tablewrap">
@@ -791,7 +782,7 @@ function AccrualsTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tab
 }
 
 const FREQUENCY_OPTIONS: Array<[string, string]> = [['MONTHLY', 'Monthly'], ['QUARTERLY', 'Quarterly'], ['SEMI_ANNUAL', 'Semi-annual'], ['ANNUAL', 'Annual'], ['AT_MATURITY', 'At maturity']];
-const LIST_OPTIONS: Record<string, Array<[string, string]>> = {
+export const LIST_OPTIONS: Record<string, Array<[string, string]>> = {
   CONTRACT_KIND: [['FUNDED', 'Funded: interest on the face drawn'], ['UNFUNDED', 'Unfunded: the fee on what is undrawn'], ['DELAYED_DRAW', 'Delayed draw: the fee on a delayed draw commitment'], ['LETTER_OF_CREDIT', 'Letter of credit'], ['ADJUSTMENT', 'Rate adjustment: a rate added for its days, in the same interest period']],
   CONTRACT_ADJUSTMENT_REASON: [['DEFAULT', 'Default interest'], ['COVENANT', 'Covenant step-up'], ['GRID', 'Pricing grid step'], ['OTHER', 'Other']],
   CONTRACT_ADJUSTMENT_APPLIES_TO: [['ALL', 'All principal'], ['OVERDUE', 'Overdue amounts: interest past its pay date']],
@@ -826,12 +817,11 @@ function ContractsTab({ view, tabs, onChanged }: { view: AccountingFacilityView;
   return (
     <div className="acct-tab">
       <Section title="Interest contracts" aside={view.canManage && !editing ? <button type="button" className="btn btn-sm" onClick={() => { setMessage(''); setEditing('new'); }}>Add a contract</button> : undefined}>
-        <p className="resp-note">{tabs.terms.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead><tr><th>Contract</th>{CONTRACT_FIELDS.filter((field) => field.code !== 'CONTRACT_LABEL').map((field) => <th key={field.code} className={field.kind === 'number' ? 'num' : undefined}>{field.label}</th>)}{view.canManage && <th></th>}</tr></thead>
             <tbody>
-              {data.contracts.length === 0 && <tr><td colSpan={CONTRACT_FIELDS.length + 1} className="resp-note">No interest contracts on this facility. Holders accrue on the terms below.</td></tr>}
+              {data.contracts.length === 0 && <tr><td colSpan={CONTRACT_FIELDS.length + 1} className="resp-note">No interest contracts on this facility.</td></tr>}
               {data.contracts.map((contract) => (
                 <tr key={contract.id}>
                   <td>{contract.name}</td>
@@ -1122,7 +1112,6 @@ function BalancesTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tab
   return (
     <div className="acct-tab">
       <Section title={`Assets by holder at ${data.asOf}`}>
-        <p className="resp-note">{tabs.balances.howToRead}</p>
         <div className="acct-tablewrap">
           <table className="acct-table">
             <thead>
@@ -1164,7 +1153,7 @@ function BalancesTab({ view, tabs, onOpen }: { view: AccountingFacilityView; tab
           <dt>Unfunded commitment</dt><dd><Fig name="Unfunded commitment" value={data.totalUnfunded} formula="Every holder's unfunded commitment on file added up." /></dd>
         </dl>
         {data.openItems.length === 0 ? (
-          <p className="resp-note">Nothing open: no unfunded commitment, no interest received ahead of accrual, every holder accruing and tying to what is on file.</p>
+          <p className="resp-note">Nothing open.</p>
         ) : (
           <table className="acct-table">
             <thead><tr><th>Item</th><th>Book</th><th>Position</th><th className="num">Amount</th><th>What it means</th></tr></thead>

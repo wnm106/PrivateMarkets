@@ -89,8 +89,57 @@ export interface SectionEvidence {
   screens: ScreenResult[];
   scenarios: ScenarioResult[];
   measures: Array<{ query: string; alias: string; label?: string; unit?: string }>;
+  /** The record's own surface, read the way its page tells it, when the section asks for it (section.surface). */
+  surface?: SurfaceEvidence | null;
   /** Things the composer must say plainly: errors, empty columns, truncation, unplaced dates. */
   notes: string[];
+}
+
+/** What a section reads from its record's surface: the surface's name and each tab's story. */
+export interface SurfaceEvidence {
+  surface: string | null;
+  tabs: Record<string, unknown>;
+  note?: string;
+}
+
+/**
+ * Tabs a section never reads as evidence: the narrative tab shows earlier narrative runs, and a
+ * report must not quote its own earlier output as if it were data.
+ */
+export const SURFACE_TABS_NOT_EVIDENCE = new Set(['narrative']);
+
+/**
+ * The record's surface, read with the same builder its page publishes (read_surface), at the run's
+ * dates. Entity-agnostic: whatever surface opens the record is read. Never throws: a surface that
+ * cannot be read becomes a note the composer must disclose.
+ */
+export async function readSurfaceEvidence(
+  supabase: any,
+  entityId: string,
+  request: NonNullable<NarrativeSection['surface']>,
+  dates: { asOfDate: string; knowledgeDate?: string | null },
+): Promise<{ evidence: SurfaceEvidence | null; note?: string }> {
+  try {
+    // Loaded on use: the surface reader reaches the resolvers, which reach this module.
+    const { readEntitySurface } = await import('./surface-reader');
+    const read: any = await readEntitySurface(supabase, {
+      entityId,
+      tabs: request.tabs?.length ? request.tabs : undefined,
+      surface: request.surface,
+      asOfDate: dates.asOfDate,
+      knowledgeDate: dates.knowledgeDate ?? null,
+    });
+    if (!read || read.found === false) {
+      return { evidence: null, note: `The record's surface could not be read: ${read?.note || 'no surface opens this record'}.` };
+    }
+    const tabs: Record<string, unknown> = {};
+    for (const [key, tab] of Object.entries((read.tabs ?? {}) as Record<string, unknown>)) {
+      if (!SURFACE_TABS_NOT_EVIDENCE.has(key)) tabs[key] = tab;
+    }
+    return { evidence: { surface: read.surface ?? read.surfaceName ?? null, tabs, ...(read.note ? { note: String(read.note) } : {}) } };
+  } catch (e: any) {
+    return { evidence: null, note: `The record's surface could not be read (${e?.message || e}).` };
+  }
 }
 
 export interface SectionRunContext {
@@ -139,9 +188,11 @@ export async function fetchQueryRows(
   params: Record<string, unknown>,
   asOf: string | null,
   catalogCache: Map<string, any[]>,
+  /** Knowledge time: only what was recorded by then. Null reads what is known now. */
+  knowledgeDate: string | null = null,
 ): Promise<Omit<DatasetEvidence, 'asOfLabel' | 'asOfDate' | 'key' | 'label'>> {
   const want = Math.min(Math.max(spec.limit ?? DEFAULT_ROW_LIMIT, 1), MAX_EVIDENCE_ROWS);
-  const req = specToGridRequest({ ...spec, limit: Math.min(want, PAGE) }, anchorId, params, asOf, null);
+  const req = specToGridRequest({ ...spec, limit: Math.min(want, PAGE) }, anchorId, params, asOf, knowledgeDate);
   const aggregate = !!req.flat;
 
   if (!aggregate && !spec.select) {
@@ -253,6 +304,19 @@ export async function runSectionData(
     if (s.notEvaluable) notes.push(`Screen "${s.label}" could not be tested on ${s.notEvaluable} of ${s.notEvaluable + s.evaluated} rows because an input was missing.`);
   }
 
+  let surface: SurfaceEvidence | null = null;
+  if (section.surface) {
+    if (!anchorId) notes.push("This section reads the record's surface, but the run has no record.");
+    else {
+      const read = await readSurfaceEvidence(supabase, anchorId, section.surface, {
+        asOfDate,
+        knowledgeDate: typeof params.knowledgeDate === 'string' ? params.knowledgeDate : null,
+      });
+      surface = read.evidence;
+      if (read.note) notes.push(read.note);
+    }
+  }
+
   return {
     sectionKey: section.key,
     entity: anchorResponse?.anchor ?? null,
@@ -262,6 +326,7 @@ export async function runSectionData(
     screens: screens.results,
     scenarios: scenarios.results,
     measures: (section.measures ?? []).map((m) => ({ query: m.query, alias: m.alias, label: m.label, unit: m.unit })),
+    ...(section.surface ? { surface } : {}),
     notes: Array.from(new Set(notes)),
   };
 }
@@ -294,6 +359,7 @@ export function compactEvidence(evidence: SectionEvidence, maxRows = 120, only?:
     screens: evidence.screens,
     scenarios: evidence.scenarios,
     derivedMeasures: evidence.measures,
+    ...(evidence.surface ? { surface: evidence.surface } : {}),
     mustDisclose: evidence.notes,
   };
 }

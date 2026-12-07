@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { fitScreenJson } from '@/lib/screen-fit';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { QUERY_DATA_GUIDE } from '@tapestrai/mcp-server/src/tools/query-data';
@@ -48,6 +49,8 @@ import { mentionPlainText, mentionResearchBlock, parseMentions } from '@/lib/cha
 import { viewScopePromptBlock } from '@/lib/view-scopes';
 import { cleanViewScopePick, readCallerViewScope } from '@tapestrai/graphql/src/lib/view-scope';
 import { setViewScopePickFor } from '@tapestrai/graphql/src/lib/run-as-caller';
+import { toolStepLabel, type ChatProgressEvent } from '@/lib/chat-progress';
+import { streamGemini } from '@/lib/gemini-stream';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -71,6 +74,8 @@ async function callGemini(
   body: Record<string, any>,
   scope: { userId: string | null; clientId: string | null; agent: string | null; conversationId: string | null; metadata?: Record<string, unknown> },
   audits: AgentAudit[],
+  /** When given, the call streams and hands on each piece of the thought summary. */
+  onThought?: (delta: string) => void,
 ) {
   const { response, audit } = await invokeAgent({
     provider: 'gemini',
@@ -83,6 +88,7 @@ async function callGemini(
     conversationId: scope.conversationId,
     metadata: scope.metadata,
     body,
+    ...(onThought ? { execute: () => streamGemini({ model: geminiModel, apiKey: geminiApiKey, body, onThought }) } : {}),
   });
   audits.push(audit);
   return response as any;
@@ -187,7 +193,7 @@ function heldNote(serverName: string): string {
 
 /** House vocabulary. It applies on every page, with or without the screen data. */
 /** How the chat panel renders links and formulas, so answers use forms it can show and route. */
-const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Everything you name that the user can open is a link: a page, workflow, run, review, file, task or record. When the screen data or a tool gives an item an href, link its name to that href: [Confirm where each column goes](/workflows/runs/<id>). A page the guide gives a path for links to that path. Do not leave a name the user would want to go to as plain text when you have its href, and never make up an href.\n- In an answer block, a table cell that names something you can link is { "text": "<name>", "href": "<href>" }, a kpi card takes "href", and the lead may carry markdown links.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
+const LINKS_AND_FORMULAS = `\n\n## Links and formulas\n- A document clause always comes with the record it binds. When passages come from more than one record, give each record its own heading (its name, as a link when you have its id) and keep its terms together; never show a table of sections or defined terms without saying whose they are. If the question does not say which record and several have documents, answer for each, or name the records you found and ask which one. Open with whose document it is before quoting it.\n- Cite a document passage as a markdown link to the href the document tools return: [Credit Agreement, 1.1 Defined Terms, page 18](/documents/...?at=...). Never write an href yourself.\n- Link a record you name when a tool gave you its id and domain code: [Acme Fund III](entity:FUND/<id>). The app opens the record's page. Do not link a record whose id you do not have.\n- Everything you name that the user can open is a link: a page, workflow, run, review, file, task or record. When the screen data or a tool gives an item an href, link its name to that href: [Confirm where each column goes](/workflows/runs/<id>). A page the guide gives a path for links to that path. Do not leave a name the user would want to go to as plain text when you have its href, and never make up an href.\n- In an answer block, a table cell that names something you can link is { "text": "<name>", "href": "<href>" }, a kpi card takes "href", and the lead may carry markdown links.\n- Write a formula in LaTeX between $$ and $$ on a line of its own, or between \\( and \\) inside a sentence. Never use a single $ for math: in this app it means money.\n- Headings go no deeper than ###.`;
 
 const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. A sub-portfolio is a sleeve of a portfolio, linked to it by FUND_PARENT, and its sub-portfolios sum to it. A fund with no children is its own portfolio.\n- Report allocations, positions, exposure and holdings by portfolio unless the user asks for sub-portfolios or a breakdown. Positions and proposed allocations are stored at the sub-portfolio level, so roll them up to the parent through FUND_PARENT before reporting, and never list a sub-portfolio as if it were a portfolio or add it to its parent's total.\n- When you roll up, you may name the sub-portfolios under each portfolio in a short parenthetical if it helps.`;
 
@@ -207,7 +213,7 @@ const WORK_UNDER_WAY = `\n\n## Work already under way\nWorkflows do work in the 
  * person (packages/graphql/src/lib/app-guide.ts), so the assistant and the page never
  * describe a control differently.
  */
-const HELPING_WITH_THE_APP = `\n\n## Helping with the app\n- A question about "this page", "here", "this screen", "this tab" or a control or term without a page named is about the page on screen. Answer it from that page's guide under Training guide below and from the open tab's purpose and howToRead in the screen data. Do not call get_app_guide for the page on screen, and do not answer from another page's guide.\n- For another page, or a topic the page on screen does not cover, call get_app_guide with the user's words as topic (or the page's path). For what a named agent does, call list_agents.\n- Give the steps in order and name the controls as the guide names them. Link another page with a markdown link when the guide gives its path.\n- Do not describe a button, menu or setting the guide does not name. If the guide does not cover it, say so and say what it does cover.\n- When it helps, remind them they can right-click any value to see where it comes from.`;
+const HELPING_WITH_THE_APP = `\n\n## Helping with the app\n- A question about "this page", "here", "this screen", "this tab" or a control or term without a page named is about the page on screen. Answer it from that page's guide under Training guide below and from the open tab's purpose and howToRead in the screen data. Do not call get_app_guide for the page on screen, and do not answer from another page's guide.\n- Asked to explain the page on screen (what it is for, how to use it), explain what it shows now as well as how to use it. Walk through the open tab's data in its own order, and when it lists steps, stages or decisions, cover every one of them, briefly if there are many, never only the first few. Then give how to use it from the guide.\n- For another page, or a topic the page on screen does not cover, call get_app_guide with the user's words as topic (or the page's path). For what a named agent does, call list_agents.\n- Give the steps in order and name the controls as the guide names them. Link another page with a markdown link when the guide gives its path.\n- Do not describe a button, menu or setting the guide does not name. If the guide does not cover it, say so and say what it does cover.\n- When it helps, remind them they can right-click any value to see where it comes from.`;
 
 /** The training guide for the page on screen, plus the basics that apply everywhere. */
 function pageGuideBlock(context: Record<string, any> | null | undefined): string {
@@ -258,7 +264,8 @@ function knowledgeInstantOf(value: unknown): string {
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
 }
 
-const MAX_SCREEN_JSON = 12000;
+// About 10k tokens. A run's Overview carries every step; the fitter trims detail before it drops a step.
+const MAX_SCREEN_JSON = 40000;
 
 /** Hint about the open page. It does not change which tools are available. */
 function screenContextBlock(context: Record<string, any> | null | undefined): string {
@@ -283,9 +290,8 @@ function screenContextBlock(context: Record<string, any> | null | undefined): st
     if (view.summary) lines.push(`Summary: ${view.summary}`);
     if (view.id) lines.push(`Focus id: ${view.id}`);
     if (view.snapshot && typeof view.snapshot === 'object') {
-      let json = JSON.stringify(view.snapshot);
-      if (json.length > MAX_SCREEN_JSON) json = `${json.slice(0, MAX_SCREEN_JSON)}…[truncated]`;
-      lines.push(`Details: ${json}`);
+      const { json, trimmed } = fitScreenJson(view.snapshot, MAX_SCREEN_JSON);
+      lines.push(`Details${trimmed ? ' (long text and deep detail shortened for size; every list item is kept unless marked left out)' : ''}: ${json}`);
     }
   }
 
@@ -293,7 +299,49 @@ function screenContextBlock(context: Record<string, any> | null | undefined): st
   return `\n\n## Current screen\nThe user is working in the app as described below. When their question is about this page, record, or configuration, answer from the Details below first, and quote its figures as shown. Those are the numbers on their screen, and they can differ from what is saved in the database. Call a tool only when Details does not contain what you need, or is marked truncated, and then say that the answer comes from saved data and not from the screen. Use these identifiers (entity id, domain, attribute, as-of date) when you call tools. If the question is about something else, do not assume they mean this screen.\n${lines.join('\n')}`;
 }
 
+/**
+ * A request with `stream: true` (the chat panel) is answered as JSON lines: the model's
+ * thought summary and each tool step as they happen, then the reply as a `result` line
+ * holding what the plain response would. Any other request gets the plain JSON reply.
+ */
 export async function POST(request: NextRequest) {
+  const body = await request.json().catch(() => null);
+  if (body?.stream !== true) return answer(request, body);
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (event: ChatProgressEvent) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}
+`));
+        } catch {
+          // The panel went away. The turn still finishes and is saved.
+          open = false;
+        }
+      };
+      try {
+        const response = await answer(request, body, send);
+        send({ type: 'result', status: response.status, body: await response.json() });
+      } catch (error: any) {
+        send({ type: 'result', status: 500, body: { error: error?.message || 'Unknown error occurred' } });
+      } finally {
+        if (open) controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  });
+}
+
+async function answer(request: NextRequest, body: any, emit?: (event: ChatProgressEvent) => void): Promise<Response> {
   // The client's own MCP servers, connected on first use this turn and closed when it ends.
   let externalToolset: ExternalToolset | null = null;
   try {
@@ -306,7 +354,8 @@ export async function POST(request: NextRequest) {
     const viewScopePick = cleanViewScopePick(request.headers.get('X-View-Scope'));
     setViewScopePickFor(auth.supabase, viewScopePick);
 
-    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = await request.json();
+    if (!body || typeof body !== 'object') throw new Error('The request body is not JSON.');
+    const { messages, context, toolContext, conversationId, attachmentIds, designerDraft, skill: requestedSkill, skillState: clientSkillState } = body;
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
 
     const clientId = await callerClientId(auth.supabase);
@@ -574,8 +623,22 @@ export async function POST(request: NextRequest) {
     };
 
     type ToolOutcome = { ok: boolean; value?: any; error?: string };
-    /** Runs one tool call the model asked for, under the skill's gates, and records it. */
+    let stepCount = 0;
+    /** Runs one tool call and tells a streaming panel it started and how it ended. */
     const runTool = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
+      if (!emit) return runToolCall(name, rawArgs);
+      const id = ++stepCount;
+      const label = toolStepLabel(name, rawArgs);
+      emit({ type: 'tool', id, label, state: 'running' });
+      const outcome = await runToolCall(name, rawArgs);
+      const held = outcome.ok && outcome.value?.status === 'awaiting_user_confirmation';
+      emit({ type: 'tool', id, label, state: held ? 'held' : outcome.ok ? 'done' : 'error' });
+      return outcome;
+    };
+    /** The model's thought summary for one call, for a streaming panel. */
+    const thoughtsFor = (round: number) => (emit ? (delta: string) => emit({ type: 'thinking', round, delta }) : undefined);
+    /** Runs one tool call the model asked for, under the skill's gates, and records it. */
+    const runToolCall = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
       const args = withGlobalDates(name, rawArgs, context);
       executedCalls.push({ name, args: args || {} });
       /** A Tapestry change in the person's words, for its confirmation card. */
@@ -674,7 +737,7 @@ export async function POST(request: NextRequest) {
         .map((tool) => ({ ...tool, input_schema: tool.input_schema as Anthropic.Beta.BetaTool['input_schema'] }));
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
         const allowTools = round < MAX_TOOL_ROUNDS;
-        const response = await callClaude({ choice: claude, system: systemInstruction, messages: claudeMessages, tools: claudeTools, allowTools }, scope, audits);
+        const response = await callClaude({ choice: claude, system: systemInstruction, messages: claudeMessages, tools: claudeTools, allowTools, onThinking: thoughtsFor(round) }, scope, audits);
         const calls = response.stop_reason === 'tool_use' ? claudeToolCalls(response) : [];
         if (!calls.length) {
           return respond(claudeAnswerText(response)
@@ -707,7 +770,7 @@ export async function POST(request: NextRequest) {
           ? { tools: [{ functionDeclarations: tools }], toolConfig: { functionCallingConfig: { mode: 'AUTO' } } }
           : {}),
         generationConfig: { temperature: 0.4, topK: 40, topP: 0.95, maxOutputTokens: 8192 },
-      }, scope, audits);
+      }, scope, audits, thoughtsFor(round));
 
       const candidate = data.candidates?.[0];
       if (!candidate) {
@@ -779,7 +842,7 @@ export async function POST(request: NextRequest) {
         ],
         systemInstruction: { parts: [{ text: systemInstruction }] },
         generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
-      }, scope, audits);
+      }, scope, audits, thoughtsFor(MAX_TOOL_ROUNDS + 1));
       finalText = geminiAnswerText(finalData);
     } catch (error) {
       console.error('[Chat API] Final summary call failed:', error);

@@ -3,11 +3,11 @@ import { describe, it } from 'node:test';
 
 import type { OperationsBook, OpsTest } from '@tapestrai-surfaces/operations/src/lib/data';
 import {
-  borrowingBaseView, calendarView, cashView, commitmentsView, Ctx, dealFundingView, dueToday, eligibilityView, facilityView, forecastView, fundingView,
+  borrowingBaseView, calendarView, cashView, commitmentsView, concentrationView, Ctx, dealFundingView, dueToday, eligibilityView, facilityView, forecastView, fundingView,
   addDays, grainSpans, ladderSpans, ladderView, parseScope, paymentsView, weekStart,
 } from '@tapestrai-surfaces/operations/src/lib/view';
 import { transferCheck } from '@tapestrai-surfaces/operations/src/lib/transfers';
-import { buildTabs, DUE_TAB, FACILITY_TABS, HUB_TABS } from '@tapestrai-surfaces/operations/src/lib/publish';
+import { buildTabs, DUE_TAB, FACILITY_TABS, facilityTabData, HUB_TABS } from '@tapestrai-surfaces/operations/src/lib/publish';
 
 const AS_OF = '2026-12-02'; // a Wednesday
 
@@ -422,5 +422,15 @@ describe('operations hub: what the assistant is told', () => {
     assert.equal((full.borrowingBase.data as Record<string, unknown>).facility, 'Revolver');
     const told = JSON.stringify(full);
     assert.ok(!told.includes('"fac"') && !told.includes('"spv"') && !told.includes('"rule"'), 'no record ids');
+  });
+});
+
+describe('industry names', () => {
+  it('shows and publishes an industry limit by its name on the Moody’s list, and a value not on the list as stored', () => {
+    const industry = (group: string) => test({ ruleCode: `FAC_IND_${group}`, ruleName: 'Industry limit', test: 'INDUSTRY', group, computed: 12, hard: 15, soft: 13.5 });
+    const ctx = new Ctx(book({ tests: [industry('FIRE_FINANCE'), industry('Space Tourism')], industryLabels: { FIRE_FINANCE: 'FIRE: Finance' } }));
+    assert.deepEqual(concentrationView(ctx, ctx.book.facilities[0]).industries.map((r) => r.label), ['FIRE: Finance', 'Space Tourism']);
+    const told = facilityTabData(ctx, 'fac', 'concentration') as { largestIndustries: Array<{ limit: string }> };
+    assert.deepEqual(told.largestIndustries.map((r) => r.limit), ['FIRE: Finance', 'Space Tourism']);
   });
 });

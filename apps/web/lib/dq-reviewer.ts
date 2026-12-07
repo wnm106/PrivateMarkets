@@ -6,6 +6,7 @@
  */
 
 import type { TabPayload } from './view-context';
+import { ruleDisplayName } from '@tapestrai/graphql/src/lib/rule-names';
 import { OPEN_REVIEW_FIELDS, SUGGESTION_FIELDS as OPEN_ITEM_FIELDS, type OpenReview, type Suggestion } from './dq-suggestions';
 
 /** The most records one run reviews. The agent works through them in one step. */
@@ -70,7 +71,7 @@ export function reviewScope(input: {
     return {
       records: ids.slice(0, REVIEW_BATCH).map((id) => named.get(id)!),
       filters: { ...(domain ? { domainCode: domain } : {}), entityIds: ids.slice(0, REVIEW_BATCH) },
-      focus: asked || `Records failing ${input.openRule.ruleName} (${input.openRule.ruleCode}), and whether the rule is right`,
+      focus: asked || `Records failing ${input.openRule.ruleName}, and whether the rule is right`,
       label: `${Math.min(ids.length, REVIEW_BATCH)} record${Math.min(ids.length, REVIEW_BATCH) === 1 ? '' : 's'} failing ${input.openRule.ruleName}`,
       leftOut: Math.max(0, ids.length - REVIEW_BATCH),
     };
@@ -225,7 +226,7 @@ export const REVIEWER_TAB_INFO = {
   label: 'Data quality: Reviewer',
   purpose: 'What the data quality reviewer agent has looked at, the fixes and rule suggestions it proposed, and the rule suggestions waiting for a tenant admin.',
   howToRead:
-    'A run reviews up to 25 records in context (history, sources, related and comparable records, and where each value is used) and proposes fixes and rule suggestions. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. A person approves or rejects each change beside its record on this screen or on the run page; the choices are kept on the review, and Finish review decides it once every change has one. openReviews counts those choices. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag.',
+    'A run reviews up to 25 records in context (history, sources, related and comparable records, and where each value is used) and proposes fixes and rule suggestions. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. A person approves or rejects each change beside its record on this screen or on the run page; the choices are kept on the review, and Finish review decides it once every change has one. openReviews counts those choices. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag. A rule is named by its display name, as the rule list shows it.',
 } as const;
 
 /** The reviewer tab for the assistant, built from the same values the card draws. Null data until it has loaded. */
@@ -251,8 +252,8 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
       openRuleSuggestions: open.length,
       ruleSuggestions: open.slice(0, 20).map((item) => ({
         kind: KIND_LABEL[item.kind],
-        rule: item.ruleCode,
-        name: item.ruleName || item.current?.ruleName || null,
+        rule: ruleDisplayName(item.ruleCode, item.ruleName, item.current?.ruleName),
+        name: ruleDisplayName(item.ruleCode, item.ruleName, item.current?.ruleName),
         proposedSeverity: item.severity,
         currentSeverity: item.current?.severity ?? null,
         proposedExpression: item.ruleExpression,

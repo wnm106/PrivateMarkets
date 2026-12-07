@@ -10,7 +10,7 @@
 -- 20261206100000_accounting_ledger, 20261207100000_accounting_commitments,
 -- 20261208100000_accounting_currency_fees, 20261209100000_accounting_borrowings,
 -- 20261212100000_accounting_bond_coupons, 20261213120000_accounting_position_figures,
--- 20261213130000_accounting_watch and 20261213140000_accounting_elections.
+-- 20261213130000_accounting_watch, 20261213140000_accounting_elections and 20261215100000_accounting_workflows.
 -- Safe to run again.
 
 INSERT INTO accounting.bases (client_id, code, label, kind, engine_ready) VALUES
@@ -50,7 +50,15 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'BORROWING_INTEREST_PAID', 'Interest paid on borrowings', 'POSITION', 'BORROWING', '{FACILITY_INTEREST}', FALSE),
     (NULL, 'BORROWING_FEE_PAID', 'Fee paid on a facility', 'POSITION', 'BORROWING', '{FACILITY_FEE}', FALSE),
     (NULL, 'BORROWING_INTEREST_ACCRUAL', 'Interest expense accrued', 'POSITION', 'BORROWING', '{}', FALSE),
-    (NULL, 'BORROWING_FEE_ACCRUAL', 'Unused fee accrued', 'POSITION', 'BORROWING', '{}', FALSE)
+    (NULL, 'BORROWING_FEE_ACCRUAL', 'Unused fee accrued', 'POSITION', 'BORROWING', '{}', FALSE),
+    (NULL, 'TRANSFER_OUT', 'Transferred out', 'POSITION', 'CARRY_OUT', '{TRANSFER_OUT}', FALSE),
+    (NULL, 'TRANSFER_IN', 'Transferred in', 'POSITION', 'CARRY_IN', '{TRANSFER_IN}', FALSE),
+    (NULL, 'RESTRUCTURE_OUT', 'Restructured out', 'POSITION', 'CARRY_OUT', '{RESTRUCTURE_OUT}', FALSE),
+    (NULL, 'RESTRUCTURE_IN', 'Restructured into', 'POSITION', 'CARRY_IN', '{RESTRUCTURE_IN}', FALSE),
+    (NULL, 'EXCHANGE_SALE', 'Exchanged out at fair value', 'POSITION', 'SELL', '{EXCHANGE_SALE}', FALSE),
+    (NULL, 'EXCHANGE_PURCHASE', 'Exchanged into at fair value', 'POSITION', 'BUY', '{EXCHANGE_PURCHASE}', FALSE),
+    (NULL, 'TRANSFER_INTEREST_OUT', 'Accrued interest carried out', 'POSITION', 'CARRY_OUT', '{}', FALSE),
+    (NULL, 'TRANSFER_INTEREST_IN', 'Accrued interest carried in', 'POSITION', 'CARRY_IN', '{}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -78,7 +86,8 @@ INSERT INTO accounting.account_roles (code, label, description) VALUES
     ('BORROWINGS', 'Borrowings', 'What the book owes on the credit facilities it borrows on. A control account: only facility draws, repayments and the opening post here.'),
     ('BORROWING_INTEREST_PAYABLE', 'Interest and fees payable', 'Interest and unused fees accrued on borrowings and not yet paid. A control account: only the accruals and payments post here.'),
     ('INTEREST_EXPENSE', 'Interest expense', 'Interest charged on what is drawn, or on the minimum use once the ramp ends.'),
-    ('UNUSED_FEE_EXPENSE', 'Unused fee expense', 'The fee a facility charges on what is not drawn.')
+    ('UNUSED_FEE_EXPENSE', 'Unused fee expense', 'The fee a facility charges on what is not drawn.'),
+    ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.')
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
 
 INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header) VALUES
@@ -89,6 +98,7 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '1100', 'Interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1120', 'Fee receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1150', 'PIK interest receivable', 'ASSET', '11', TRUE, FALSE),
+    (NULL, '1190', 'Transfers and exchanges clearing', 'ASSET', '11', FALSE, FALSE),
     (NULL, '12', 'Investments', 'ASSET', '1', FALSE, TRUE),
     (NULL, '1200', 'Investments at cost', 'ASSET', '12', TRUE, FALSE),
     (NULL, '1210', 'Accumulated amortization of discount and premium', 'ASSET', '12', TRUE, FALSE),
@@ -145,7 +155,8 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'BORROWINGS', '2200'),
     (NULL, NULL, NULL, 'BORROWING_INTEREST_PAYABLE', '2210'),
     (NULL, NULL, NULL, 'INTEREST_EXPENSE', '5100'),
-    (NULL, NULL, NULL, 'UNUSED_FEE_EXPENSE', '5110')
+    (NULL, NULL, NULL, 'UNUSED_FEE_EXPENSE', '5110'),
+    (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190')
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), (COALESCE(basis_code, '')),
              (COALESCE(book_id, '00000000-0000-0000-0000-000000000000'::UUID)), role_code)
 DO UPDATE SET account_code = EXCLUDED.account_code;
@@ -239,7 +250,38 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'BORROWING_INTEREST_PAID', 'GAAP', 1, 'BORROWING_INTEREST_PAYABLE', 'DEBIT', 'AMOUNT', 'INTEREST_PAID'),
     (NULL, 'BORROWING_INTEREST_PAID', 'GAAP', 2, 'CASH', 'CREDIT', 'AMOUNT', 'INTEREST_PAID'),
     (NULL, 'BORROWING_FEE_PAID', 'GAAP', 1, 'BORROWING_INTEREST_PAYABLE', 'DEBIT', 'AMOUNT', 'FEE_PAID'),
-    (NULL, 'BORROWING_FEE_PAID', 'GAAP', 2, 'CASH', 'CREDIT', 'AMOUNT', 'FEE_PAID');
+    (NULL, 'BORROWING_FEE_PAID', 'GAAP', 2, 'CASH', 'CREDIT', 'AMOUNT', 'FEE_PAID'),
+    (NULL, 'TRANSFER_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
+    (NULL, 'RESTRUCTURE_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'TRANSFER_OUT'),
+    (NULL, 'RESTRUCTURE_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'RESTRUCTURE_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'RESTRUCTURE_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
+    (NULL, 'TRANSFER_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
+    (NULL, 'TRANSFER_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
+    (NULL, 'TRANSFER_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'RESTRUCTURE_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
+    (NULL, 'RESTRUCTURE_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
+    (NULL, 'RESTRUCTURE_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
+    (NULL, 'RESTRUCTURE_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'TRANSFER_INTEREST_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'AMOUNT', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_INTEREST_OUT', NULL, 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'AMOUNT', 'TRANSFER_OUT'),
+    (NULL, 'TRANSFER_INTEREST_IN', NULL, 1, 'INTEREST_RECEIVABLE', 'DEBIT', 'AMOUNT', 'TRANSFER_IN'),
+    (NULL, 'TRANSFER_INTEREST_IN', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'AMOUNT', 'TRANSFER_IN'),
+    (NULL, 'EXCHANGE_SALE', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'SALE'),
+    (NULL, 'EXCHANGE_SALE', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'SALE'),
+    (NULL, 'EXCHANGE_SALE', NULL, 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'SALE'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'SALE'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 4, 'UNREALIZED_GAIN', 'DEBIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 5, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'EXCHANGE_SALE', 'GAAP', 6, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'SALE'),
+    (NULL, 'EXCHANGE_PURCHASE', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'PURCHASE'),
+    (NULL, 'EXCHANGE_PURCHASE', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'COST', 'PURCHASE');
 
 -- The cash flow types the event types above take that the CASHFLOW_TYPE list did not have: a
 -- commitment fee received, interest paid by a draw (loan-funded interest), and a commitment raised or
@@ -257,9 +299,25 @@ JOIN (VALUES
     ('UPFRONT_FEE', 'Up-front fee', 15, '["OID", "Original issue discount", "Origination fee", "Closing fee", "Arrangement fee", "Underwriting fee"]'),
     ('EXIT_FEE', 'Exit fee', 16, '["Back-end fee", "Backend fee", "End of term fee"]'),
     ('PURCHASED_INTEREST', 'Accrued interest bought', 17, '["Purchased interest", "Accrued interest purchased", "Interest paid on purchase"]'),
-    ('SOLD_INTEREST', 'Accrued interest sold', 18, '["Sold interest", "Accrued interest sold", "Interest received on sale"]')
+    ('SOLD_INTEREST', 'Accrued interest sold', 18, '["Sold interest", "Accrued interest sold", "Interest received on sale"]'),
+    ('TRANSFER_OUT', 'Transfer out', 19, '["Cross trade out", "Transferred out", "Transfer to another fund"]'),
+    ('TRANSFER_IN', 'Transfer in', 20, '["Cross trade in", "Transferred in", "Transfer from another fund"]'),
+    ('RESTRUCTURE_OUT', 'Restructured out', 21, '["Restructuring out", "Exchanged out at carrying value"]'),
+    ('RESTRUCTURE_IN', 'Restructured into', 22, '["Restructuring in", "New tranche from a restructuring"]'),
+    ('EXCHANGE_SALE', 'Exchange out at fair value', 23, '["Exchange sale", "Extinguished in a restructuring"]'),
+    ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
+ON CONFLICT (list_id, value_code) DO UPDATE
+SET value_label = EXCLUDED.value_label,
+    display_order = EXCLUDED.display_order,
+    synonyms = EXCLUDED.synonyms;
+
+-- A cash flow a workflow booked and then rolled back (20261215100000): kept on file, read by no ledger.
+INSERT INTO metadata_register.reference_list_values (list_id, value_code, value_label, display_order, synonyms)
+SELECT rl.id, 'REVERSED', 'Rolled back', 4, '["Reversed", "Rolled back", "Booked in error"]'::JSONB
+FROM metadata_register.reference_lists rl
+WHERE rl.list_code = 'PAYMENT_STATUS'
 ON CONFLICT (list_id, value_code) DO UPDATE
 SET value_label = EXCLUDED.value_label,
     display_order = EXCLUDED.display_order,

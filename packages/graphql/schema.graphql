@@ -3329,6 +3329,8 @@ type FundPacing {
   behindAmount: Float
   requiredCall: Float
   trailingCall: Float
+  quartersRemaining: Int!
+  callToTarget: Float
 }
 
 type FundNextCall {
