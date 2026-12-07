@@ -10,6 +10,7 @@ import { Derived } from '@/components/detail/DerivedValue';
 import { InspectValue, attrBind } from '@/components/detail/InspectValue';
 import { DOMAIN_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { domainHref } from '@/lib/domain-routes';
+import { scopeHref, viewHref } from '@/lib/views-page';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishPageData, usePublishTabs, type TabPayload } from '@/lib/view-context';
 import {
@@ -29,11 +30,11 @@ import {
 } from '@/lib/population-filters';
 
 /**
- * Admin, Filters: every saved population filter of the client, across entity
- * types. The tree picks one (entity type, then filter); its tabs show what it
- * selects (Definition), the records it selects now (Records) and what reads it
- * (Used by). The same filters are built and picked on each entity type's
- * Views tab; this page is where they are seen and kept together.
+ * Tools, Views, Population filters: every saved population filter of the
+ * client, across entity types. The tree picks one (entity type, then filter);
+ * its tabs show what it selects (Definition), the records it selects now
+ * (Records) and what reads it (Used by). A view's Filter control builds and
+ * picks the same filters.
  *
  * Matching is never done here: Records runs the filter through the evaluator's
  * preview (compliance.preview_population), as of the person's dates.
@@ -80,7 +81,7 @@ const dateLabel = (value?: string | null) => (value ? new Date(value).toLocaleDa
 
 export function PopulationFilters() {
   const router = useRouter();
-  const pathname = usePathname() || '/admin/filters';
+  const pathname = usePathname() || '/views';
   const params = useSearchParams();
   const item = params.get('filter');
   const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'definition';
@@ -261,7 +262,7 @@ export function PopulationFilters() {
             <p>
               {item ? 'That filter no longer exists. ' : ''}
               Choose a filter on the left to see what it selects, the records it selects now and what uses it, or choose + New filter.
-              Filters are also built and picked on each entity type&apos;s Views tab.
+              A view&apos;s Filter control, under Views, builds and picks the same filters.
             </p>
           </div>
         )}
@@ -527,8 +528,8 @@ function FilterPanel({
                   <ul className="fl-list">
                     {uses.views.map((v) => (
                       <li key={v.id}>
-                        <Link href={domainHref(v.domainCode)}>{v.viewName}</Link>
-                        <span className="fl-sub"> on {domainName(v.domainCode)}, Views tab</span>
+                        <Link href={viewHref(v.domainCode, v.id)}>{v.viewName}</Link>
+                        <span className="fl-sub"> on {domainName(v.domainCode)}</span>
                       </li>
                     ))}
                   </ul>
@@ -542,7 +543,7 @@ function FilterPanel({
                   <ul className="fl-list">
                     {uses.scopes.map((s) => (
                       <li key={s.id}>
-                        <Link href={`/admin/tenancy?tab=view-scopes&scope=${encodeURIComponent(s.id)}`}>{s.scopeName}</Link>
+                        <Link href={scopeHref(s.id)}>{s.scopeName}</Link>
                         {!s.isActive && <span className="vs-tag">Off</span>}
                       </li>
                     ))}

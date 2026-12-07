@@ -2,7 +2,7 @@
  * View scopes: which records a person's lists show by default.
  *
  * A scope is a named set of certified population filters, one per entity type,
- * defined on Admin, Security, View Scopes. A role can open with a scope, and a
+ * defined on Tools, Views, Scope filters. A role can open with a scope, and a
  * person can pick another (or every record) in the top bar. The API narrows
  * record lists and grids of the types a scope covers; a record's own page and
  * everything that is computed read every record (packages/graphql/src/lib/view-scope.ts).

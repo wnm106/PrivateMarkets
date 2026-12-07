@@ -47,7 +47,7 @@ export const POPULATION_FILTERS_QUERY = `
   }
 `;
 
-/** Every saved filter of the client, of every entity type (Admin, Filters). */
+/** Every saved filter of the client, of every entity type (Tools, Views, Population filters). */
 export const ALL_POPULATION_FILTERS_QUERY = `
   query AllPopulationFilters {
     populationFilters { ${FILTER_FIELDS} }

@@ -87,7 +87,7 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_policy
         WHERE polrelid = 'golden_master.entity_attribute_values'::regclass AND polcmd = 'r'
-          AND pg_get_expr(polqual, polrelid) LIKE '%current_client_low%current_client_high%'
+          AND pg_get_expr(polqual, polrelid) LIKE '%client_low%client_high%'
     ) THEN
         RAISE EXCEPTION 'the value read policy does not bound client_id by the caller''s clients';
     END IF;

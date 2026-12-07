@@ -57,7 +57,7 @@ function friendly(message: string): string {
   if (/population_filters_certified_complete/i.test(message)) return 'A certified population needs a code and a description.';
   if (/uq_population_filters_name/i.test(message)) return 'A filter with this name already exists for this entity type.';
   if (/entity_views_filter_id_fkey/i.test(message)) return 'That filter no longer exists.';
-  if (/view_scope_populations_filter_id_fkey/i.test(message)) return 'A view scope uses this population. Take it out of the scope on Admin, Security, View Scopes first.';
+  if (/view_scope_populations_filter_id_fkey/i.test(message)) return 'A view scope uses this population. Take it out of the scope on Tools, Views, Scope filters first.';
   return /uq_entity_views_name|duplicate key/i.test(message)
     ? 'A view with this name already exists for this entity type.'
     : message;

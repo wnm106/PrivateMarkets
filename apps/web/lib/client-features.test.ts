@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adminLinkAllowed, featureChoice, featureOn, surfaceBuiltFor, TOOL_FEATURES, type ClientFeatures } from './client-features';
+import { adminLinkAllowed, featureChoice, featureOn, surfaceBuiltFor, SWITCHABLE_TOOLS, TOOL_FEATURES, type ClientFeatures } from './client-features';
 
 const curated: ClientFeatures = {
   clientId: 'c1',
@@ -50,4 +50,12 @@ test('a surface built for named clients is offered only to them', () => {
   assert.equal(surfaceBuiltFor({ clients: ['HARBOR_LITE'] }, 'HARBOR_LITE'), true);
   assert.equal(surfaceBuiltFor({ clients: ['HARBOR_LITE'] }, 'OTHER'), false);
   assert.equal(surfaceBuiltFor({}, null), true);
+});
+
+test('Views is a tool every client has, with no switch, and Filters has left Admin', () => {
+  const views = TOOL_FEATURES.find((tool) => tool.href === '/views');
+  assert.equal(views?.place, 'tools');
+  assert.equal(views?.alwaysOn, true);
+  assert.ok(!SWITCHABLE_TOOLS.some((tool) => tool.href === '/views'));
+  assert.ok(!TOOL_FEATURES.some((tool) => tool.href === '/admin/filters'));
 });

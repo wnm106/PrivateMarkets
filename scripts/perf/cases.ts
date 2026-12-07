@@ -133,6 +133,21 @@ export const CASES: PerfCase[] = [
     needs: (f) => Boolean(f.entityId),
   },
   {
+    name: 'golden_numeric_one_by_one',
+    why: 'A figure that reads values one call at a time (period returns, IRR): each call is its own statement, so the read policy decided who the caller is every time until tenancy.caller_scope() kept it for the transaction (docs/SCALING.md 3.2)',
+    signedIn: true,
+    sql: `SELECT count(golden_master.golden_numeric(e.id, a.attribute_code, $3::date))
+            FROM unnest($1::uuid[]) AS e(id)
+            CROSS JOIN LATERAL (
+              SELECT ar.attribute_code FROM metadata_register.attribute_register ar
+              WHERE ar.id = ANY ($2::uuid[])
+                AND NOT EXISTS (SELECT 1 FROM metadata_register.calc_definitions cd
+                                WHERE cd.attribute_id = ar.id AND cd.evaluation_mode = 'ON_READ')
+            ) AS a`,
+    params: (f) => [f.pageIds, f.pageAttributeIds, f.asOf],
+    needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
+  },
+  {
     name: 'signed_in_value_rows',
     why: 'A signed-in read of values by record through the public view: the read policy bounds client_id, so only the caller\'s partition is read (20261128110000)',
     signedIn: true,

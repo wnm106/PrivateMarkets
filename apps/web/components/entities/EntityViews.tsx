@@ -181,16 +181,26 @@ export function EntityViews({
   domainKey,
   asOfDate,
   knowledgeDate,
+  viewId,
+  onViewChange,
 }: {
   domainCode: string;
   domainKey: string;
   asOfDate?: string;
   knowledgeDate?: string;
+  /** The view to open first, such as one named in the URL. */
+  viewId?: string | null;
+  /** Told the open view's id, so the page can keep it in the URL. */
+  onViewChange?: (id: string | null) => void;
 }) {
   const [views, setViews] = useState<EntityView[]>([]);
   const [viewsReady, setViewsReady] = useState(false);
   const [viewsError, setViewsError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const viewIdRef = useRef(viewId);
+  viewIdRef.current = viewId;
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
   const [draft, setDraft] = useState<EntityViewDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -249,8 +259,12 @@ export function EntityViews({
     setViewsReady(false);
     setDraft(null);
     setSelectedId(null);
-    void loadViews(null);
+    void loadViews(viewIdRef.current ?? null);
   }, [loadViews]);
+
+  useEffect(() => {
+    if (viewsReady) onViewChangeRef.current?.(selectedId);
+  }, [selectedId, viewsReady]);
 
   useEffect(() => {
     let cancelled = false;
