@@ -27,18 +27,17 @@ import {
   type SetupTabs,
   type WorkflowsView,
 } from '@/lib/accounting';
-import { RollBackTransaction, WorkflowPanel, type PlannedWorkflow } from './WorkflowViews';
+import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
 import {
+  stepOf,
   WORKFLOW_ITEM_LABELS,
-  WORKFLOW_ITEMS,
   WORKFLOW_SLUGS,
-  WORKFLOW_TAB_INFO,
-  WORKFLOW_TAB_KEYS_OF,
   workflowOfSlug,
   workflowTabs,
   type WorkflowItem,
-  type WorkflowTabKey,
+  type WorkflowStep,
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
+import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
 import type { WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
@@ -140,7 +139,9 @@ export function AccountingWorkspace() {
   const [lotTab, setLotTabState] = useState<LotTabKey>(askedTab && (LOT_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as LotTabKey) : 'activity');
   const [account, setAccount] = useState<string | null>(searchParams.get('account'));
   const [workflow, setWorkflow] = useState<WorkflowItem | null>(workflowOfSlug(searchParams.get('workflow')));
-  const [workflowTab, setWorkflowTabState] = useState<WorkflowTabKey>(askedTab && askedTab in WORKFLOW_TAB_INFO ? (askedTab as WorkflowTabKey) : 'new');
+  // The step of the workflow open: ?step=, or an old ?tab= of New or Preview.
+  const [workflowStep, setWorkflowStepState] = useState<WorkflowStep>(stepOf(searchParams.get('step')) || stepOf(askedTab) || 'setup');
+  const [rollContract, setRollContract] = useState<string | null>(searchParams.get('contract'));
   const [workflowsView, setWorkflowsView] = useState<WorkflowsView | null>(null);
   const [rollWindow, setRollWindow] = useState<{ from: string; to: string } | null>(null);
   const [planned, setPlanned] = useState<PlannedWorkflow | null>(null);
@@ -151,6 +152,11 @@ export function AccountingWorkspace() {
     for (const [key, value] of Object.entries(next)) {
       if (value) params.set(key, value);
       else params.delete(key);
+    }
+    // Leaving Workflows drops its step and the contract an Inbox link picked.
+    if ('workflow' in next && !next.workflow) {
+      params.delete('step');
+      params.delete('contract');
     }
     const text = params.toString();
     window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
@@ -322,29 +328,66 @@ export function AccountingWorkspace() {
     setWorkflow(null);
     writeUrl({ workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
   };
-  const chooseWorkflow = (item: WorkflowItem) => {
-    const keys = WORKFLOW_TAB_KEYS_OF(item);
-    const nextTab = keys.includes(workflowTab) ? workflowTab : keys[0];
+  // Workflows is one item in the tree; its tabs are Inbox, each workflow and History (?workflow=), and a
+  // workflow's step is ?step=.
+  const chooseWorkflow = (item: WorkflowItem, contractId: string | null = null) => {
+    const keepStep = item === workflow;
     setWorkflow(item);
-    setWorkflowTabState(nextTab);
+    if (!keepStep) setWorkflowStepState('setup');
+    setRollContract(contractId);
     setBookId(null);
     setPositionId(null);
     setFacilityId(null);
     setSetupOpen(false);
     setLotId(null);
     setAccount(null);
-    writeUrl({ workflow: WORKFLOW_SLUGS[item], book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: nextTab === keys[0] ? null : nextTab });
+    writeUrl({ workflow: WORKFLOW_SLUGS[item], book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, step: keepStep && workflowStep !== 'setup' ? workflowStep : null, contract: contractId });
   };
-  const setWorkflowTab = (next: WorkflowTabKey) => {
-    setWorkflowTabState(next);
-    writeUrl({ tab: workflow && next === WORKFLOW_TAB_KEYS_OF(workflow)[0] ? null : next });
+  const setWorkflowStep = (next: WorkflowStep) => {
+    setWorkflowStepState(next);
+    writeUrl({ step: next === 'setup' ? null : next });
+  };
+  // An Inbox next step: a workflow, a position's accruals, a facility's terms or a book's close.
+  const goFromInbox = (target: InboxTarget) => {
+    if (target.kind === 'workflow') return chooseWorkflow(target.workflow, target.contractId || null);
+    setWorkflow(null);
+    setRollContract(null);
+    if (target.kind === 'facility') {
+      const next = (FACILITY_TAB_KEYS as string[]).includes(target.tab) ? (target.tab as FacilityTabKey) : 'overview';
+      setFacilityTabState(next);
+      setFacilityId(target.securityId);
+      setPositionId(null);
+      setLotId(null);
+      setBookId(null);
+      setSetupOpen(false);
+      setAccount(null);
+      return writeUrl({ workflow: null, step: null, contract: null, facility: target.securityId, position: null, lot: null, setup: null, book: null, account: null, tab: next === 'overview' ? null : next });
+    }
+    // The facility-accounting work names a position's terms tab Accruals and a book's lock tab Close; until
+    // then the tab that holds them today opens.
+    const positionTabWanted = (POSITION_TAB_KEYS as string[]).includes(target.tab) ? target.tab : 'terms';
+    const bookTabWanted = (ACCOUNTING_TAB_KEYS as string[]).includes(target.tab) ? target.tab : 'today';
+    setBookId(target.bookId);
+    setBasis(null);
+    setFacilityId(null);
+    setSetupOpen(false);
+    setLotId(null);
+    setAccount(null);
+    if (target.kind === 'position') {
+      setPositionId(target.positionId);
+      setPositionTabState(positionTabWanted as PositionTabKey);
+      return writeUrl({ workflow: null, step: null, contract: null, book: target.bookId, position: target.positionId, lot: null, facility: null, setup: null, account: null, basis: null, tab: positionTabWanted });
+    }
+    setPositionId(null);
+    setTabState(bookTabWanted as AccountingTabKey);
+    writeUrl({ workflow: null, step: null, contract: null, book: target.bookId, position: null, lot: null, facility: null, setup: null, account: null, basis: null, tab: bookTabWanted });
   };
   // Work a workflow out on the server, show it on Preview; the error, if any, goes back to the form.
   const previewWorkflow = async (kind: WorkflowKind, input: unknown): Promise<string> => {
     const result = await previewAccountingWorkflow(kind, input, to);
     if (result.error || !result.plan) return result.error || 'The workflow could not be worked out.';
     setPlanned({ kind, input, plan: result.plan });
-    setWorkflowTab('preview');
+    setWorkflowStep('check');
     return '';
   };
   const setTab = (next: AccountingTabKey) => {
@@ -418,7 +461,7 @@ export function AccountingWorkspace() {
         : `${byBook.size} ${byBook.size === 1 ? 'book' : 'books'} set up in Accounting`,
     snapshot: loading ? undefined : {
       chosen: workflow
-        ? { workflow: WORKFLOW_ITEM_LABELS[workflow], tab: workflowTab, asOfDate: to, planned: planned?.plan.title || null }
+        ? { workflows: true, tab: WORKFLOW_ITEM_LABELS[workflow], step: workflowStep, asOfDate: to, checked: planned?.plan.title || null }
         : setupOpen
         ? { setup: true, tab: setupTab }
         : facilityId
@@ -427,7 +470,8 @@ export function AccountingWorkspace() {
       books: booksTab.data,
     },
   });
-  const workflowShown = useMemo(() => (workflow ? workflowTabs(workflowsView, workflow, planned?.plan || null) : null), [workflow, workflowsView, planned]);
+  // Every Workflows tab is published, open or not, from the one view.
+  const workflowShown = useMemo(() => (workflow ? workflowTabs(workflowsView, planned?.plan || null) : null), [workflow, workflowsView, planned]);
   usePublishTabs(
     workflow && workflowShown ? workflowShown
     : setupOpen ? (setupView?.tabs || setupTabs(null))
@@ -445,6 +489,8 @@ export function AccountingWorkspace() {
         {workflow ? (
           <>
             <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
+            <span className="sep">›</span>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => chooseWorkflow('INBOX')}>Workflows</button>
             <span className="sep">›</span>
             <span className="crumb-current">{WORKFLOW_ITEM_LABELS[workflow]}</span>
           </>
@@ -514,25 +560,14 @@ export function AccountingWorkspace() {
                 </button>
               </div>
             </li>
-            <li role="treeitem" aria-expanded aria-selected={false}>
-              <div className="resp-node resp-node-type">
-                <span className="resp-node-name acct-branch">Workflows</span>
-                <span className="resp-scope">Book and roll back</span>
+            <li role="treeitem" aria-selected={Boolean(workflow)}>
+              <div className={`resp-node${workflow ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={workflow ? 'true' : undefined} onClick={() => chooseWorkflow('INBOX')}>
+                  <span className="resp-node-name">Workflows</span>
+                  <span className="resp-scope">Book, check and roll back</span>
+                  {workflowsView && workflowsView.inbox.attention.length > 0 && <span className="resp-tag">{workflowsView.inbox.attention.length} to look at</span>}
+                </button>
               </div>
-              <ul role="group" aria-label="Workflows">
-                {WORKFLOW_ITEMS.map((item) => {
-                  const on = workflow === item;
-                  return (
-                    <li key={item} role="treeitem" aria-selected={on}>
-                      <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 24 }}>
-                        <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => chooseWorkflow(item)}>
-                          <span className="resp-node-name">{WORKFLOW_ITEM_LABELS[item]}</span>
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
             </li>
             {loading && <li className="resp-tree-note">Loading books…</li>}
             {!loading && branches.map((branch) => branch.rows.length > 0 && (
@@ -627,14 +662,13 @@ export function AccountingWorkspace() {
         <div className="resp-pane resp-detail" aria-live="polite">
           {workflow ? (
             <>
-              <h2 className="resp-detail-title">{WORKFLOW_ITEM_LABELS[workflow]}<small className="acct-sub">Read on <Text name="Workflows read on" value={to} formula="The As Of date in the top bar: holdings are each basis's carrying value at the end of this day, and new bookings default to it." /></small></h2>
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
               ) : !workflowsView ? (
                 <div className="resp-note">Loading…</div>
               ) : (
-                <WorkflowPanel item={workflow} view={workflowsView} tab={workflowTab} onTab={setWorkflowTab} planned={planned}
-                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} />
+                <WorkflowsPanel item={workflow} view={workflowsView} step={workflowStep} onItem={(item) => chooseWorkflow(item)} onStep={setWorkflowStep} planned={planned}
+                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} onGo={goFromInbox} rollContract={rollContract} />
               )}
             </>
           ) : setupOpen ? (

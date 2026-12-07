@@ -350,9 +350,10 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
-    // The Workflows branch, read with a book's id: contracts up for roll, bookings and what was rolled back.
+    // The Workflows item, read with a book's id: the Inbox (rolls due, negative accruals, overlaps, flags), each
+    // workflow's steps and History with what each rollback reversed.
     name: 'accounting workflows',
-    question: 'In Accounting workflows for Halyard Senior Credit Fund II, which floating rate contracts are up for roll, and which bookings were rolled back and why?',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, what does the Inbox say needs attention before a workflow, which contracts are due to roll, and which bookings were rolled back and why?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: workflows',

@@ -1,28 +1,52 @@
 /**
- * The Accounting page's Workflows branch: Global paydown, Contract roll, Cross transfer and Restructuring,
- * each with New, Preview and Booked tabs, and Booked batches with Booked and Rolled back. One builder: the
- * page publishes it for the item open, and read_surface calls it for every item (docs/SURFACE_TABS.md).
+ * The Accounting page's Workflows item: tabs Inbox, Global paydown, Contract roll, Cross transfer,
+ * Restructuring and History. Each workflow goes Set up, Check, Approve, Booked, with what it will book
+ * and its checks beside it. One builder: the page publishes every tab, and read_surface calls it
+ * (docs/SURFACE_TABS.md).
  */
 import { money } from './money';
+import type { InboxSignal, WorkflowInbox } from './workflow-inbox';
 import type { WorkflowBatch } from './workflow-store';
 import { WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
 
-export type WorkflowItem = WorkflowKind | 'BATCHES';
-export const WORKFLOW_ITEMS: WorkflowItem[] = ['GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'BATCHES'];
+export type WorkflowItem = 'INBOX' | WorkflowKind | 'BATCHES';
+export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'BATCHES'];
 export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
+  INBOX: 'Inbox',
   GLOBAL_PAYDOWN: WORKFLOW_LABELS.GLOBAL_PAYDOWN,
   CONTRACT_ROLL: WORKFLOW_LABELS.CONTRACT_ROLL,
   CROSS_TRANSFER: WORKFLOW_LABELS.CROSS_TRANSFER,
   RESTRUCTURING: WORKFLOW_LABELS.RESTRUCTURING,
-  BATCHES: 'Booked batches',
+  BATCHES: 'History',
 };
-/** The item's key in the URL (?workflow=). */
+/** What each tab says under the Workflows title. */
+export const WORKFLOW_ITEM_SUBTITLES: Record<WorkflowItem, string> = {
+  INBOX: 'Book the events that touch every holder of a facility at once, check them before they post, and roll them back if needed.',
+  GLOBAL_PAYDOWN: 'Repay principal across every book that holds a facility.',
+  CONTRACT_ROLL: 'Reset floating contracts as their periods end, across every book that holds them.',
+  CROSS_TRANSFER: 'Move face between funds with its carrying value, accrued interest and lot history handled together.',
+  RESTRUCTURING: 'Replace a note with new tranches, carrying cost, mark, accrued interest and lot history.',
+  BATCHES: 'Every booking from every workflow, who booked it, and what a rollback reversed.',
+};
+/** The tab's key in the URL (?workflow=). Booked batches was the History tab's old key. */
 export const WORKFLOW_SLUGS: Record<WorkflowItem, string> = {
-  GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', BATCHES: 'batches',
+  INBOX: 'inbox', GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', BATCHES: 'history',
 };
-export const workflowOfSlug = (slug: string | null): WorkflowItem | null => (WORKFLOW_ITEMS.find((item) => WORKFLOW_SLUGS[item] === slug) || null);
+export const workflowOfSlug = (slug: string | null): WorkflowItem | null => (slug === 'batches' ? 'BATCHES' : WORKFLOW_ITEMS.find((item) => WORKFLOW_SLUGS[item] === slug) || null);
 
-/** What the Workflows items read: what can be picked, and the bookings so far. */
+/** The steps a workflow goes through. Approve is passed straight through while maker-checker is off. */
+export const WORKFLOW_STEPS = ['setup', 'check', 'approve', 'booked'] as const;
+export type WorkflowStep = (typeof WORKFLOW_STEPS)[number];
+export const WORKFLOW_STEP_LABELS: Record<WorkflowStep, string> = { setup: 'Set up', check: 'Check', approve: 'Approve', booked: 'Booked' };
+/** A step from the URL; the old tab keys New, Preview and Booked still land. */
+export const stepOf = (value: string | null): WorkflowStep | null => {
+  if (!value) return null;
+  if ((WORKFLOW_STEPS as readonly string[]).includes(value)) return value as WorkflowStep;
+  return ({ new: 'setup', preview: 'check' } as Record<string, WorkflowStep>)[value] || null;
+};
+export const isWorkflowKind = (item: WorkflowItem): item is WorkflowKind => item !== 'INBOX' && item !== 'BATCHES';
+
+/** What the Workflows tabs read: what can be picked, the bookings so far, and the Inbox. */
 export interface WorkflowsView {
   /** The As Of day the holdings and contracts are read on. */
   date: string;
@@ -31,6 +55,9 @@ export interface WorkflowsView {
   rolls: RollCandidate[];
   window: { from: string; to: string };
   batches: WorkflowBatch[];
+  inbox: WorkflowInbox;
+  /** Each engine basis of each book: the day it is locked through and when it last ran. */
+  locks: Array<{ bookId: string; bookName: string; basis: string; lockedThrough: string | null; lastRunOn: string | null }>;
 }
 
 const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
@@ -52,30 +79,34 @@ const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
   },
 };
 
-export const WORKFLOW_TAB_INFO = {
-  new: {
-    label: 'New',
-    purpose: 'What the workflow can be booked on today: the facilities, funds or contracts to pick from, read on the As Of day.',
-    howToRead: 'Nothing is written until Book is chosen on the Preview tab. Holdings are each basis\'s carrying value from the roll-forward through the As Of day; contracts are the facilities\' interest contracts as on file now.',
+/** What each step of a workflow says, added to the workflow's own purpose. */
+export const WORKFLOW_STEP_INFO: Record<WorkflowStep, { purpose: string; howToRead: string }> = {
+  setup: {
+    purpose: 'Set up: what the workflow can be booked on today, the facilities, funds or contracts to pick from, read on the As Of day.',
+    howToRead: 'Nothing is written until Book is chosen. Holdings are each basis\'s carrying value from the roll-forward through the As Of day; contracts are the facilities\' interest contracts as on file now.',
   },
-  preview: {
-    label: 'Preview',
-    purpose: 'What booking will write, worked out before anything is written: each holder\'s leg, what each basis carries, relieves and realizes, and anything that stops the booking.',
-    howToRead: 'Out legs show negative face and carrying value; in legs positive. Gain is realized gain on the basis (a loss is negative). The preview is worked pro rata over each position\'s lots; the books\' run relieves lots by each basis\'s own method, so a gain can differ by cents. Booking works the plan out again from what is on file, so a stale preview cannot be booked.',
+  check: {
+    purpose: 'Check: what booking will write, worked out before anything is written: each holder\'s leg, the impact on each basis, what this will book, and the checks that pass, warn or stop it.',
+    howToRead: 'Out legs show negative face and carrying value; in legs positive. Gain is realized gain on the basis (a loss is negative). A check marked stop blocks Book; a warning does not. Booking works the plan out again from what is on file, so a stale check cannot be booked.',
+  },
+  approve: {
+    purpose: 'Approve: who approves the booking before it posts.',
+    howToRead: 'Maker-checker is not on yet: whoever manages every book the booking touches books it from Check, and the step is passed straight through.',
   },
   booked: {
-    label: 'Booked',
-    purpose: 'The bookings of this workflow: when, by whom, what they wrote, and any rollback with its reason.',
-    howToRead: 'A booking that stopped part way is Failed and lists what it wrote; roll it back before booking again. A rolled back booking stays listed: its cash flows are marked Rolled back and its contracts Cancelled, from the same days, so the books as known before still show it.',
+    purpose: 'Booked: the bookings of this workflow, when, by whom, what they wrote, and any rollback with its reason.',
+    howToRead: 'A booking can be rolled back until its effective day is locked in a book it touches. A rolled back booking stays listed: its cash flows are marked Rolled back and its contracts Cancelled, from the same days, so the books as known before still show it.',
   },
-  rolledBack: {
-    label: 'Rolled back',
-    purpose: 'Every booking rolled back, and every single transaction rolled back on its own, with the reason given.',
-    howToRead: 'Nothing is deleted. A rollback writes each cash flow\'s Payment Status as Rolled back (the ledger reads none), cancels the contracts the booking added, and puts back each value it changed, as current knowledge. A locked day takes it as a prior-day adjustment at the next run.',
-  },
-} as const;
-export type WorkflowTabKey = keyof typeof WORKFLOW_TAB_INFO;
-export const WORKFLOW_TAB_KEYS_OF = (item: WorkflowItem): WorkflowTabKey[] => (item === 'BATCHES' ? ['booked', 'rolledBack'] : ['new', 'preview', 'booked']);
+};
+
+const INBOX_INFO = {
+  purpose: 'What needs doing before a workflow is booked, and what has been booked: rolls due in 30 days, positions and facilities to review first, the books in scope, the workflows to start and the latest bookings.',
+  howToRead: 'Roll due: a floating contract ends within 30 days with no contract after it (Roll overdue: it has ended). Negative accrual: a position\'s interest receivable is below nil at the end of the As Of day on a basis, so a payment landed before its accrual. Overlapping terms: two live contracts in one currency on a facility cover the same days; the engine reads the later from its start. Flags: items the books\' last run flagged, by book. Drafts and Awaiting approval are not kept yet (no maker-checker); they show a dash, not nil. Booked and standing counts bookings not rolled back.',
+};
+const HISTORY_INFO = {
+  purpose: 'Every booking from every workflow, and every transaction rolled back on its own: who booked it, its status, and what a rollback reversed, with the rollback rules.',
+  howToRead: 'Standing: booked and not rolled back. Median time to rollback is from booking to rollback, over the bookings rolled back. Locked days touched counts bookings whose effective day is now locked in a book they touch: those can no longer be rolled back. Nothing is deleted by a rollback: each cash flow\'s Payment Status becomes Rolled back, each contract it added Cancelled, and each value it changed goes back, as current knowledge.',
+};
 
 const STATUS_LABELS: Record<WorkflowBatch['status'], string> = { BOOKING: 'Booking', BOOKED: 'Booked', FAILED: 'Failed part way', ROLLED_BACK: 'Rolled back' };
 
@@ -146,7 +177,154 @@ const ofKind = (batches: readonly WorkflowBatch[], kind: BatchKind) => batches.f
 type TabData = Record<string, unknown> | null;
 export interface WorkflowTab { label: string; purpose: string; howToRead: string; data: TabData }
 
-function newData(view: WorkflowsView, kind: WorkflowKind): TabData {
+export type CheckLevel = 'ok' | 'warn' | 'stop';
+export interface WorkflowCheck { level: CheckLevel; text: string }
+
+const shownMoney = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** The facilities a plan touches: named in its input, or the contracts it rolls. */
+function securitiesOf(plan: WorkflowPlan, view: WorkflowsView): string[] {
+  const out = new Set<string>();
+  const params = plan.params as { securityId?: string; rolls?: Array<{ contractId?: string }> };
+  if (params.securityId) out.add(params.securityId);
+  for (const roll of params.rolls || []) {
+    const found = view.rolls.find((row) => row.contractId === roll.contractId);
+    if (found) out.add(found.securityId);
+  }
+  return [...out];
+}
+
+/**
+ * The checks beside a plan: the plan's own stops and warnings, and what is on file around it: a locked or
+ * already computed day, a negative accrual on a position it moves, overlapping contracts on the facility,
+ * and an earlier booking of the same thing that was rolled back.
+ */
+export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck[] {
+  const out: WorkflowCheck[] = [];
+  const day = plan.effectiveDate;
+  const locks = view.locks.filter((row) => plan.bookIds.includes(row.bookId));
+  const locked = locks.filter((row) => row.lockedThrough && row.lockedThrough >= day);
+  if (!plan.bookIds.length) {
+    // Nothing to say about the books until one is touched.
+  } else if (locked.length) {
+    out.push({ level: 'warn', text: `${day} is locked in ${locked.map((row) => `${row.bookName} (${row.basis})`).join(', ')}: the booking posts as a prior-day adjustment at the next run, and can never be rolled back.` });
+  } else {
+    const bases = [...new Set(locks.map((row) => row.basis))];
+    out.push({ level: 'ok', text: `Period open: ${bases.length > 1 ? `no basis (${bases.join(', ')}) is` : `${bases[0] || 'the basis'} is not`} locked on ${day}.` });
+  }
+  const computed = locks.filter((row) => row.lastRunOn && row.lastRunOn >= day);
+  if (computed.length) out.push({ level: 'warn', text: `${day} is already computed in ${[...new Set(computed.map((row) => row.bookName))].join(', ')}: its accrual re-runs from ${day} once this is booked.` });
+  for (const line of plan.blocking) out.push({ level: 'stop', text: line });
+  for (const line of plan.warnings) out.push({ level: 'warn', text: line });
+
+  const positions = new Set(plan.legs.map((leg) => leg.positionId).filter(Boolean));
+  for (const signal of view.inbox.attention) {
+    const target = signal.next.target;
+    if (signal.signal === 'NEGATIVE_ACCRUAL' && target.kind === 'position' && positions.has(target.positionId)) {
+      out.push({ level: plan.kind === 'CROSS_TRANSFER' ? 'stop' : 'warn', text: `${signal.subject}: ${signal.why}${plan.kind === 'CROSS_TRANSFER' ? ' Review its accruals before transferring it.' : ''}` });
+    }
+    if (signal.signal === 'OVERLAPPING_TERMS' && target.kind === 'facility' && securitiesOf(plan, view).includes(target.securityId)) {
+      out.push({ level: 'warn', text: `${signal.subject.split(' · ')[0]} has overlapping contracts; the ${WORKFLOW_LABELS[plan.kind].toLowerCase()} inherits them.` });
+    }
+  }
+  const securities = securitiesOf(plan, view);
+  const contracts = new Set(((plan.params as { rolls?: Array<{ contractId?: string }> }).rolls || []).map((row) => row.contractId));
+  for (const batch of view.batches) {
+    if (batch.kind !== plan.kind || batch.status !== 'ROLLED_BACK') continue;
+    const params = batch.params as { securityId?: string; rolls?: Array<{ contractId?: string }> };
+    const same = (params.securityId && securities.includes(params.securityId)) || (params.rolls || []).some((row) => contracts.has(row.contractId));
+    if (same) out.push({ level: 'warn', text: `${batch.title} was booked and rolled back on ${(batch.rolledBackAt || batch.createdAt).slice(0, 10)}${batch.rollbackReason ? ` (${batch.rollbackReason})` : ''}: check nothing from it remains.` });
+  }
+  if (plan.kind === 'RESTRUCTURING' && !plan.blocking.length) {
+    out.push({ level: 'ok', text: `Interest cut-off: the note accrues through ${dayBefore(day)}, the tranches from ${day}; no day is counted twice.` });
+  }
+  if (plan.kind === 'GLOBAL_PAYDOWN' && !plan.blocking.length) {
+    const amount = Number((plan.params as { amount?: number }).amount) || 0;
+    const held = plan.legs.reduce((sum, leg) => sum + (leg.face ?? 0), 0);
+    if (amount && held) out.push({ level: 'ok', text: `${shownMoney(amount)} is within the ${shownMoney(Math.abs(held))} face the books hold before it.` });
+  }
+  const order: Record<CheckLevel, number> = { stop: 0, warn: 1, ok: 2 };
+  return out.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+/** What this will book: the right-hand summary of a checked plan. */
+export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
+  const bases = [...new Set(plan.effects.map((effect) => effect.basis))];
+  const sumOn = (basis: string, pick: (effect: WorkflowPlan['effects'][number]) => number) => money(plan.effects.filter((effect) => effect.basis === basis).reduce((total, effect) => total + pick(effect), 0));
+  const cashIn = money(plan.flows.filter((flow) => flow.type === 'PAYDOWN').reduce((total, flow) => total + flow.amount, 0));
+  const firstLock = view.locks.filter((row) => plan.bookIds.includes(row.bookId)).map((row) => row.lockedThrough).filter(Boolean).sort().pop() || null;
+  return {
+    effectiveDate: plan.effectiveDate,
+    booksTouched: plan.bookIds.length,
+    cashIn: plan.kind === 'GLOBAL_PAYDOWN' ? cashIn : null,
+    contractsRolled: plan.kind === 'CONTRACT_ROLL' ? plan.contracts.length : null,
+    cashFlows: plan.flows.length,
+    newRecords: plan.positions.length + plan.securities.length,
+    contracts: plan.contracts.length,
+    valuesChanged: plan.changes.length,
+    gainByBasis: bases.map((basis) => ({ basis, gain: sumOn(basis, (effect) => effect.gain) })),
+    accruedCarried: plan.kind === 'CROSS_TRANSFER' || plan.kind === 'RESTRUCTURING' ? sumOn(bases[0] || '', (effect) => Math.max(0, effect.accruedInterest)) : null,
+    approver: 'Not needed: maker-checker is not on',
+    rollback: firstLock && firstLock >= plan.effectiveDate ? `Closed: ${plan.effectiveDate} is locked` : `Open until ${plan.effectiveDate} locks`,
+  };
+}
+
+/** Impact by basis: each effect's total on each basis, and where the bases differ, by how much. */
+export function impactOf(plan: WorkflowPlan) {
+  const preview = previewOf(plan);
+  const keys = ['face', 'cost', 'amortization', 'unrealized', 'accruedInterest', 'proceeds', 'gain'] as const;
+  const labels: Record<(typeof keys)[number], string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain' };
+  return keys.map((key) => {
+    const byBasis = Object.fromEntries(preview.totals.map((row) => [row.basis, row[key]]));
+    const values = preview.totals.map((row) => row[key]);
+    const differ = values.length > 1 && values.some((value) => Math.abs(value - values[0]) > 0.005);
+    const sorted = [...preview.totals].sort((a, b) => a[key] - b[key]);
+    return {
+      key, label: labels[key], byBasis,
+      why: differ ? `${sorted[sorted.length - 1].basis} is ${shownMoney(money(sorted[sorted.length - 1][key] - sorted[0][key]))} more than ${sorted[0].basis}: each basis carries its own ${labels[key].toLowerCase()}.` : null,
+    };
+  }).filter((row) => Object.values(row.byBasis).some((value) => Math.abs(Number(value)) > 0.005));
+}
+
+const minutesBetween = (from: string, to: string) => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000));
+const median = (values: number[]) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+};
+
+/** The rollback rules History lists, each as the engine holds it now. */
+export const ROLLBACK_RULES: Array<{ level: CheckLevel; text: string }> = [
+  { level: 'ok', text: 'Every booking can be rolled back until its effective day is locked in a book it touches.' },
+  { level: 'ok', text: 'A rollback needs a reason; it is kept with who rolled it back and when.' },
+  { level: 'warn', text: 'Proposed: rolling back a booking someone else approved needs a second approver too. Not on: there is no maker-checker yet.' },
+  { level: 'warn', text: 'Proposed: a rolled back booking can be reopened as a draft with its inputs. Not built: drafts are not kept yet.' },
+];
+
+/** History: every booking, its tiles, and what each rollback reversed. */
+export function historyOf(view: WorkflowsView) {
+  const rows = view.batches.map(batchRow);
+  const rolled = view.batches.filter((batch) => batch.status === 'ROLLED_BACK' && batch.rolledBackAt);
+  const times = rolled.map((batch) => minutesBetween(batch.bookedAt || batch.createdAt, batch.rolledBackAt as string));
+  const lockedOver = view.batches.filter((batch) => view.locks.some((row) => batch.bookIds.includes(row.bookId) && row.lockedThrough && row.lockedThrough >= batch.effectiveDate));
+  const days = [...new Set(view.batches.map((batch) => (batch.bookedAt || batch.createdAt).slice(0, 10)))].sort();
+  return {
+    tiles: {
+      bookings: { count: view.batches.length, firstDay: days[0] || null, lastDay: days[days.length - 1] || null },
+      standing: { count: rows.filter((row) => row.status !== 'Rolled back' && row.kind !== WORKFLOW_LABELS.TRANSACTION_ROLLBACK).length },
+      rolledBack: { count: rows.filter((row) => row.status === 'Rolled back' || row.kind === WORKFLOW_LABELS.TRANSACTION_ROLLBACK).length },
+      medianMinutesToRollback: { minutes: median(times), min: times.length ? Math.min(...times) : null, max: times.length ? Math.max(...times) : null },
+      approvedBySecondPerson: { count: null as number | null, of: view.batches.length, note: 'Maker-checker is not on yet.' },
+      lockedDaysTouched: { count: lockedOver.length },
+    },
+    bookings: rows.map((row) => ({ ...row, lockedOver: lockedOver.some((batch) => batch.id === row.id) })),
+    rules: ROLLBACK_RULES,
+  };
+}
+
+function setupData(view: WorkflowsView, kind: WorkflowKind): TabData {
   switch (kind) {
     case 'GLOBAL_PAYDOWN':
     case 'RESTRUCTURING':
@@ -154,51 +332,57 @@ function newData(view: WorkflowsView, kind: WorkflowKind): TabData {
     case 'CONTRACT_ROLL':
       return { date: view.date, window: view.window, upForRoll: view.rolls };
     case 'CROSS_TRANSFER':
-      return { date: view.date, funds: view.books };
+      return { date: view.date, funds: view.books, positionsToReview: view.inbox.attention.filter((row: InboxSignal) => row.signal === 'NEGATIVE_ACCRUAL').map((row) => ({ position: row.subject, why: row.why })) };
     default:
       return null;
   }
 }
 
-/**
- * One Workflows item's tabs. view null: every tab with data null while it loads. plan: the preview worked
- * out on screen, if any (read_surface has none).
- */
-export function workflowTabs(view: WorkflowsView | null, item: WorkflowItem, plan: WorkflowPlan | null = null) {
-  const keys = WORKFLOW_TAB_KEYS_OF(item);
-  const info = (key: WorkflowTabKey) => (item !== 'BATCHES' && key !== 'booked'
-    ? { ...WORKFLOW_TAB_INFO[key], purpose: `${WHAT[item].purpose} ${WORKFLOW_TAB_INFO[key].purpose}`, howToRead: `${WHAT[item].howToRead} ${WORKFLOW_TAB_INFO[key].howToRead}` }
-    : WORKFLOW_TAB_INFO[key]);
-  const out: Partial<Record<WorkflowTabKey, WorkflowTab>> = {};
-  for (const key of keys) {
-    let data: TabData = null;
-    if (view) {
-      if (key === 'new' && item !== 'BATCHES') data = newData(view, item);
-      if (key === 'preview') data = plan && plan.kind === item ? previewOf(plan) : { planned: false, note: 'Nothing is planned yet: fill in the New tab and choose Preview.' };
-      if (key === 'booked') data = { bookings: item === 'BATCHES' ? view.batches.filter((batch) => batch.status !== 'ROLLED_BACK' && batch.kind !== 'TRANSACTION_ROLLBACK').map(batchRow) : ofKind(view.batches, item) };
-      if (key === 'rolledBack') data = { rolledBack: view.batches.filter((batch) => batch.status === 'ROLLED_BACK' || batch.kind === 'TRANSACTION_ROLLBACK').map(batchRow) };
-    }
-    out[key] = { ...info(key), data };
-  }
-  return out as Record<string, WorkflowTab>;
+/** One workflow's story: its steps' data, the plan checked on screen if any (read_surface has none). */
+function workflowData(view: WorkflowsView, kind: WorkflowKind, plan: WorkflowPlan | null): TabData {
+  const checked = plan && plan.kind === kind ? plan : null;
+  return {
+    setup: setupData(view, kind),
+    check: checked
+      ? { ...previewOf(checked), impactByBasis: impactOf(checked), whatThisWillBook: summaryOf(checked, view), checks: checksOf(checked, view) }
+      : { planned: false, note: 'Nothing is checked yet: fill in Set up and choose Check.' },
+    approve: { makerChecker: false, note: WORKFLOW_STEP_INFO.approve.howToRead },
+    booked: { bookings: ofKind(view.batches, kind) },
+  };
 }
-export type WorkflowTabs = ReturnType<typeof workflowTabs>;
 
 /**
- * read_surface for the Workflows branch: every item's tabs from the one builder, by tab and then item
- * (newGlobalPaydown, bookedContractRoll, ...), read on the As Of day.
+ * Every Workflows tab, built from the one view: Inbox, each workflow and History. view null: every tab with
+ * data null while it loads. plan: the plan checked on screen, which feeds its workflow's Check step.
  */
-export function allWorkflowTabs(view: WorkflowsView | null) {
+export function workflowTabs(view: WorkflowsView | null, plan: WorkflowPlan | null = null): Record<string, WorkflowTab> {
   const out: Record<string, WorkflowTab> = {};
   for (const item of WORKFLOW_ITEMS) {
-    const tabs = workflowTabs(view, item);
-    for (const [key, tab] of Object.entries(tabs)) {
-      if (!tab) continue;
-      out[`${key}${item.split('_').map((part) => part[0] + part.slice(1).toLowerCase()).join('')}`] = { ...tab, label: `${WORKFLOW_ITEM_LABELS[item]}: ${tab.label}` };
+    const key = tabKeyOf(item);
+    if (item === 'INBOX') out[key] = { label: WORKFLOW_ITEM_LABELS[item], ...INBOX_INFO, data: view ? view.inbox : null };
+    else if (item === 'BATCHES') out[key] = { label: WORKFLOW_ITEM_LABELS[item], ...HISTORY_INFO, data: view ? historyOf(view) : null };
+    else {
+      out[key] = {
+        label: WORKFLOW_ITEM_LABELS[item],
+        purpose: `${WHAT[item].purpose} ${WORKFLOW_STEPS.map((step) => WORKFLOW_STEP_INFO[step].purpose).join(' ')}`,
+        howToRead: `${WHAT[item].howToRead} ${WORKFLOW_STEPS.map((step) => WORKFLOW_STEP_INFO[step].howToRead).join(' ')}`,
+        data: view ? workflowData(view, item, plan) : null,
+      };
     }
   }
   return out;
 }
+export type WorkflowTabs = ReturnType<typeof workflowTabs>;
 
-/** Every tab read_surface can give for the Workflows branch, for the tool's description. */
+/** A tab's key as published: inbox, globalPaydown, contractRoll, crossTransfer, restructuring, history. */
+export function tabKeyOf(item: WorkflowItem): string {
+  if (item === 'BATCHES') return 'history';
+  return item.toLowerCase().split('_').map((part, index) => (index ? part[0].toUpperCase() + part.slice(1) : part)).join('');
+}
+
+/** read_surface for the Workflows item: every tab from the one builder, read on the As Of day. */
+export const allWorkflowTabs = (view: WorkflowsView | null) => workflowTabs(view);
+
+/** Every tab read_surface can give for the Workflows item, for the tool's description. */
 export const ALL_WORKFLOW_TAB_INFO = Object.fromEntries(Object.entries(allWorkflowTabs(null)).map(([key, tab]) => [key, { label: tab.label, purpose: tab.purpose, howToRead: tab.howToRead }]));
+

@@ -19,7 +19,8 @@ import { loadSecurityTermRecords } from '../cashflow-engine-store';
 import { links, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { money } from './money';
-import { loadAccountingBooks, loadAccountingFacilities } from './read';
+import { loadAccountingBooks, loadAccountingFacilities, type AccountingFacilitySummary } from './read';
+import { addDays, DUE_DAYS, workflowInbox, type Receivable } from './workflow-inbox';
 import { positionRolls, type RollforwardData } from './rollforward';
 import { CARRY_LINK, ROLLED_BACK_STATUS } from './store';
 import {
@@ -194,6 +195,9 @@ export async function loadWorkflowChoices(supabase: SupabaseClient, date: string
     bookRows.set(book.bookId, row);
   }
   return {
+    summaries: books,
+    allFacilities: facilities,
+    contracts,
     books: [...bookRows.values()].sort((a, b) => a.bookName.localeCompare(b.bookName)),
     facilities: facilities.filter((facility) => !facility.outsideScope).map((facility) => ({
       securityId: facility.securityId, code: facility.code, name: facility.name,
@@ -501,12 +505,24 @@ async function currentValues(supabase: SupabaseClient, ids: string[], code: stri
 }
 
 /**
+ * The books a booking touches whose effective day is locked, on any basis the engine keeps: a booking can
+ * be rolled back until its effective day is locked (docs/INVESTMENT_ACCOUNTING.md, "Workflows").
+ */
+export function lockedOver(books: ReadonlyArray<{ bookId: string; bookName: string; basis: string; mode: string; lockedThrough: string | null }>, batch: Pick<WorkflowBatch, 'bookIds' | 'effectiveDate'>) {
+  return books.filter((book) => book.mode !== 'REPORTING_ONLY' && batch.bookIds.includes(book.bookId) && book.lockedThrough && book.lockedThrough >= batch.effectiveDate);
+}
+
+/**
  * Roll a booking back, with the reason. The cash flows it wrote are marked rolled back and the contracts
  * it added cancelled; what it changed is put back. Positions and tranches it created stay on file, holding
  * nothing once the books run.
  */
 export async function rollBackWorkflow(supabase: SupabaseClient, batchId: string, reason: string, today: string): Promise<WorkflowBatch> {
   const batch = batchOf(await rpc<unknown>(supabase, 'accounting_workflow_rollback_check', { p_batch_id: batchId, p_reason: reason }));
+  const locked = lockedOver(await loadAccountingBooks(supabase), batch);
+  if (locked.length) {
+    throw Object.assign(new Error(`${batch.title} cannot be rolled back: its effective day ${batch.effectiveDate} is locked in ${locked.map((row) => `${row.bookName} (${row.basis}, through ${row.lockedThrough})`).join(', ')}. Book a correcting workflow instead.`), { code: '22023' });
+  }
   const created = (batch.records?.created || []).filter((row) => !row.reused);
   const flows = created.filter((row) => row.domain === 'CASH_FLOW');
   const contracts = created.filter((row) => row.domain === 'INTEREST_CONTRACT');
@@ -584,7 +600,48 @@ export async function loadWorkflowsView(supabase: SupabaseClient, date: string, 
   const fallback = defaultRollWindow(date);
   const rollWindow = { from: window?.from || fallback.from, to: window?.to || fallback.to };
   const [choices, batches] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase)]);
-  return { date, ...choices, batches };
+  const { summaries, allFacilities, contracts, ...picked } = choices;
+  const receivables = await loadReceivables(supabase, allFacilities, date);
+  const inbox = workflowInbox({
+    date, books: summaries, facilities: allFacilities.filter((facility) => !facility.outsideScope), contracts,
+    rolls: rollCandidates(contracts, { from: fallback.from, to: addDays(date, DUE_DAYS) }), receivables, batches,
+  });
+  const locks = summaries.filter((book) => book.mode !== 'REPORTING_ONLY').map((book) => ({
+    bookId: book.bookId, bookName: book.bookName, basis: book.basis, lockedThrough: book.lockedThrough, lastRunOn: book.lastRun?.finishedAt?.slice(0, 10) || null,
+  }));
+  return { ...picked, date, batches, inbox, locks };
+}
+
+/**
+ * Each kept position's interest receivable at the end of the day, on each engine basis: what the Inbox
+ * reads for a negative accrual. One roll-forward call per basis, for the one day.
+ */
+async function loadReceivables(supabase: SupabaseClient, facilities: readonly AccountingFacilitySummary[], date: string): Promise<Receivable[]> {
+  const rows = facilities.filter((facility) => !facility.outsideScope).flatMap((facility) => facility.holders.map((holder) => ({ ...holder, securityId: facility.securityId, securityName: facility.name })));
+  if (!rows.length) return [];
+  const out: Receivable[] = [];
+  const bases = [...new Set(rows.map((row) => row.basis))];
+  await Promise.all(bases.map(async (basis) => {
+    const positionIds = [...new Set(rows.filter((row) => row.basis === basis).map((row) => row.positionId))];
+    let data: RollforwardData;
+    try {
+      data = await rpc<RollforwardData>(supabase, 'accounting_rollforward', { p_basis_code: basis, p_from: date, p_to: date, p_book_id: null, p_position_ids: positionIds });
+    } catch {
+      return;
+    }
+    const names = new Map(data.books.map((book) => [book.bookId, book.bookName]));
+    for (const roll of positionRolls(data, data.setup?.accounts || [], data.setup?.accountMap || [])) {
+      if (!roll.positionId) continue;
+      const held = rows.find((row) => row.positionId === roll.positionId && row.bookId === roll.bookId && row.basis === basis);
+      if (!held) continue;
+      out.push({
+        bookId: roll.bookId, bookName: names.get(roll.bookId) || roll.bookId, positionId: roll.positionId, securityId: held.securityId, securityName: held.securityName, basis,
+        interestReceivable: money(roll.balances.find((row) => row.key === 'interestReceivable')?.closing ?? 0),
+      });
+    }
+  }));
+  // The engine's first basis leads: GAAP before the rest.
+  return out.sort((a, b) => Number(b.basis === 'GAAP') - Number(a.basis === 'GAAP') || a.basis.localeCompare(b.basis));
 }
 
 /** read_surface for the Workflows branch, read with a book's id: every item's tabs on the As Of day. */

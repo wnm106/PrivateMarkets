@@ -1453,47 +1453,56 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'See what needs doing before a workflow',
+        steps: [
+          'Choose Workflows in the tree. It opens on the Inbox tab.',
+          'Needs attention lists each Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Start contract roll, Review accruals, Fix terms or Close.',
+          'Start a workflow has a card for Global paydown, Contract roll, Cross transfer and Restructuring. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+        ],
+      },
+      {
         title: 'Book a global paydown',
         steps: [
-          'Under Workflows in the tree, choose Global paydown.',
-          'On the New tab choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
-          'Choose Preview. The Preview tab lists each fund\'s share and amount and what each basis relieves and realizes.',
-          'Choose Book. The books it touches run, and the booking is listed on the Booked tab.',
+          'Choose Workflows in the tree, then the Global paydown tab.',
+          'Under Set up choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
+          'Choose Check. Allocation by book lists each fund\'s share and amount, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
+          'Choose Book. A check marked with a cross stops it until cleared. Choose Back to set up, or Edit, to change what you filled in. The booking is listed on the Booked step.',
         ],
       },
       {
         title: 'Roll contracts to the next period',
         steps: [
-          'Under Workflows, choose Contract roll. The New tab lists the floating contracts ending in the window; change Ending from and Ending through and choose Show contracts to move it.',
-          'Tick the contracts to roll. Give a New fixing (%) for each, or leave it blank to read the base rate curve. Change New period ends if the period is not one reset.',
+          'Choose Workflows, then the Contract roll tab. The Roll calendar shows today and each contract ending in the window; change Ending from, Ending through or Books and choose Show contracts.',
+          'Under Up for roll tick the contracts to roll. Give a New fixing (%) for each, or leave it blank to read the base rate curve. Change New period ends if the period is not one reset.',
           'To change the new version\'s terms, choose Change terms and fill in Spread (bps), Floor (%), PIK rate (%) or Base rate. Blank keeps the old contract\'s value.',
-          'Choose Preview, check the New contract versions, then choose Book. The old contracts are marked Rolled.',
+          'Choose Check, look over New contract versions and the Checks, then choose Book. The old contracts are marked Rolled.',
         ],
       },
       {
         title: 'Transfer positions to another fund',
         steps: [
-          'Under Workflows, choose Cross transfer.',
-          'Choose the From fund, the To fund and the Transfer date. Tick the positions to move; give Face to transfer for part of one, or leave it blank for all of it.',
-          'Choose Preview. Each basis carries its own cost, unamortized discount, premium and fees, unrealized and accrued interest, with no gain.',
+          'Choose Workflows, then the Cross transfer tab.',
+          'Choose the From fund, the To fund and the Transfer date. Tick the positions to move; give Face to transfer for part of one, or leave it blank for all of it. A Status of Blocked means the Inbox found a negative accrual: review it first.',
+          'Choose Check. Each basis carries its own cost, unamortized discount, premium and fees, unrealized and accrued interest, with no gain.',
           'Choose Book.',
         ],
       },
       {
         title: 'Book a restructuring into new tranches',
         steps: [
-          'Under Workflows, choose Restructuring, then the Facility restructured and the day it was Restructured on.',
+          'Choose Workflows, then the Restructuring tab, then the Facility restructured and the day it was Restructured on.',
           'Choose the Method: Carry over (no gain) splits the carrying value over the tranches by face; Fair value (realize) sells the note at the tranches\' fair value.',
-          'For each tranche pick its Facility on file, or leave it as New tranche and give its name. Give its Face across our funds, and a Price (%) at fair value. Choose Add a tranche for more.',
-          'Choose Preview, then Book.',
+          'For each tranche pick its Facility on file, or leave it as New tranche and give its name. Give its Face across our funds, and a Price (%) at fair value. Choose Add a tranche for more, or Split evenly to share the note\'s face. The line under the table says whether the tranches tie to the note.',
+          'Choose Check. Interest cut-off shows the note accruing through the day before and the tranches from the day. Then choose Book.',
         ],
       },
       {
         title: 'Roll back a booking or a transaction',
         steps: [
-          'For a workflow booking, open its item\'s Booked tab, or Booked batches, and choose Roll back on its row.',
+          'For a workflow booking, open the History tab under Workflows and choose the booking, or open the workflow\'s Booked step and choose Roll back on its row.',
+          'A booking can be rolled back until its effective day is locked in a book it touches; after that the row says Locked.',
           'For one cash flow, open the book\'s Transactions tab and choose Roll back on its row.',
-          'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed under Rolled back.',
+          'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed as Rolled back. Choose Export on History for the bookings as a file.',
         ],
       },
       {

@@ -16089,6 +16089,61 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-input-md { width: 180px; min-width: 0; }
 .acct-check { flex-direction: row; align-items: center; gap: 6px; align-self: flex-end; }
 .acct-rollback { margin-left: 6px; }
+/* Accounting Workflows: Inbox, the step bar, the right-hand rail and History (WorkflowViews.tsx). */
+.acct-wf-head { display: flex; flex-direction: column; gap: 2px; }
+.acct-wf-head > .resp-detail-title { margin: 0; }
+.acct-warn { color: #8a5300; }
+.acct-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; background: var(--bg-alt); border: 1px solid var(--line); color: var(--ink-2); }
+.acct-pill.is-info { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 30%, var(--surface)); color: var(--ink, #1e293b); }
+.acct-pill.is-warn { background: #fdf1d8; border-color: #f0d49a; color: #6d4200; }
+.acct-pill.is-stop { background: #fbe3e1; border-color: #efb7b2; color: #8f1d1d; }
+.acct-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.acct-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); text-align: left; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+.acct-card:hover { border-color: var(--accent); }
+.acct-card > strong { font-size: 14px; }
+.acct-card-foot { margin-top: auto; font-size: 12px; font-weight: 600; color: var(--accent); }
+.acct-split-even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .acct-split-even { grid-template-columns: minmax(0, 1fr); } }
+.acct-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 10px 12px; list-style: none; border: 1px solid var(--line-strong); border-radius: 8px; }
+.acct-steps li { border-top: 4px solid var(--line); padding-top: 8px; }
+.acct-steps li.is-reached { border-top-color: var(--accent); }
+.acct-steps button { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.acct-steps button:disabled { cursor: default; }
+.acct-steps li.is-current button { color: var(--ink, #1e293b); font-weight: 700; }
+.acct-step-dot { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 12px; font-weight: 700; }
+.acct-step-dot::before { content: attr(data-mark); }
+.acct-steps li.is-reached .acct-step-dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+.acct-wf-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .acct-wf-grid { grid-template-columns: minmax(0, 1fr); } }
+.acct-wf-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.acct-tab.acct-tab-flat { padding-top: 0; }
+.acct-tab.acct-tab-flat.is-hidden { display: none; }
+.acct-wf-title { font-size: 20px; font-weight: 700; }
+.acct-wf-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 8px; }
+.acct-rail-box { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; background: var(--surface); }
+.acct-rail-box.is-primary { border: 2px solid var(--accent); }
+.acct-rail-box > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 6px 6px 0 0; font-size: 14px; font-weight: 700; }
+.acct-rail-box > .btn { width: 100%; justify-content: center; }
+.acct-rail-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; }
+.acct-rail-facts > .acct-fact { display: contents; }
+.acct-rail-facts dt { color: var(--ink-2); }
+.acct-rail-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.acct-checks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.acct-checks li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: start; }
+.acct-check-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; }
+.acct-checks li.is-ok .acct-check-mark { background: #2f7d55; }
+.acct-checks li.is-warn .acct-check-mark { background: #9a5b00; }
+.acct-checks li.is-stop .acct-check-mark { background: #a42d25; }
+.acct-filter { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-alt); font: inherit; font-size: 12px; cursor: pointer; }
+.acct-filter.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.acct-callout { margin: 0; padding: 8px 12px; border: 1px solid #f0d49a; border-radius: 6px; background: #fdf6e6; font-size: 13px; }
+.acct-cal-band { fill: var(--bg-alt); stroke: var(--line); }
+.acct-cal-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
+.acct-cal-dot { fill: var(--accent); }
+.acct-cut-old { fill: #9fb3cc; }
+.acct-cut-new { fill: var(--accent); }
+.acct-cut-line { stroke: #2f7d55; stroke-width: 2; }
+.acct-cut-text { font-size: 12px; font-weight: 600; fill: #fff; }
 
 /* Import maps (components/import-maps/ImportMapsWorkspace.tsx): a tree of saved maps beside one map's tabs. */
 .imap-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 14px; align-items: start; }
