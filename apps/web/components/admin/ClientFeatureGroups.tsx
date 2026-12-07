@@ -6,7 +6,7 @@ import {
   featureMatches,
   featureOn,
   surfaceBuiltFor,
-  TOOL_FEATURES,
+  SWITCHABLE_TOOLS,
   type ClientFeatures,
   type FeatureKind,
 } from '@/lib/client-features';
@@ -32,7 +32,7 @@ function featureRows(features: ClientFeatures, clientCode: string | null): Array
     locked: surfaceBuiltFor(manifest, clientCode) ? undefined : `Built for ${(manifest.clients || []).join(', ')} only`,
   }));
   // A surface's own page link (/s/<code>) goes with the surface, so it is not listed twice.
-  const tools: Row[] = TOOL_FEATURES.filter((tool) => !tool.href.startsWith('/s/')).map((tool) => ({
+  const tools: Row[] = SWITCHABLE_TOOLS.filter((tool) => !tool.href.startsWith('/s/')).map((tool) => ({
     kind: 'tool',
     code: tool.href,
     name: tool.label,

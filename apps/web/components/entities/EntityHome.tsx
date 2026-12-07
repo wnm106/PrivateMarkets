@@ -7,12 +7,12 @@ import { EntityReports } from '@/components/reporting/EntityReports';
 import { DOMAIN_TYPES_QUERY, INTERSECTION_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlQuery } from '@/lib/graphql';
 import { definingParentDomains, mergeParentColumns, parentEntityColumns, toParentLinkCounts, type ParentEntityColumn } from '@/lib/parent-entities';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
-import { useTemporalStore } from '@/lib/store';
 import { usePublishTab, usePublishTabs, useWarmTabs } from '@/lib/view-context';
 import { EntityAttributeTable, type RelatedAttributeColumn } from './EntityAttributeTable';
-import { EntityViews } from './EntityViews';
+import { viewHref } from '@/lib/views-page';
 
-type HomeTab = 'records' | 'views' | 'dashboards' | 'quality';
+// Saved views are built and opened on Tools, Views; the link beside the tabs opens this type's.
+type HomeTab = 'records' | 'dashboards' | 'quality';
 
 const NO_PARENTS: ParentEntityColumn[] = [];
 /** How long the grid waits for the parent columns before it loads without them. */
@@ -44,10 +44,9 @@ export function EntityHome({
   const [tab, setTab] = useState<HomeTab>('records');
   // Data Quality is not warmed: its figures are read only when the user opens that tab.
   // Until then the page publishes the tab's name and purpose with a note saying so.
-  const warmed = useWarmTabs(['records', 'views', 'dashboards'], tab);
+  const warmed = useWarmTabs(['records', 'dashboards'], tab);
   const qualityOpened = warmed.has('quality');
   usePublishTabs(qualityOpened ? {} : unopenedQualityTabs({ domainCode }));
-  const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [selected, setSelected] = useState<SelectedEntity | null>(null);
   // The parent columns found for one entity type. Kept with the type they belong to, so a
   // change of type never shows, or loads the grid with, the previous type's columns.
@@ -118,9 +117,6 @@ export function EntityHome({
           <button type="button" role="tab" aria-selected={tab === 'records'} className={`xp-tab ${tab === 'records' ? 'active' : ''}`} onClick={() => setTab('records')}>
             Records
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'views'} className={`xp-tab ${tab === 'views' ? 'active' : ''}`} onClick={() => setTab('views')}>
-            Views
-          </button>
           <button type="button" role="tab" aria-selected={tab === 'dashboards'} className={`xp-tab ${tab === 'dashboards' ? 'active' : ''}`} onClick={() => setTab('dashboards')}>
             Reports
           </button>
@@ -129,7 +125,7 @@ export function EntityHome({
           </button>
         </div>
         <div className="entity-home-scope">
-          {tab === 'quality' || tab === 'views' ? (
+          {tab === 'quality' ? (
             <span>Every record of this type</span>
           ) : selected ? (
             <>
@@ -141,6 +137,7 @@ export function EntityHome({
           ) : (
             <span>Select a row. Reports use that record.</span>
           )}
+          <Link href={viewHref(domainCode)} title="Saved views of this entity type, on Tools, Views">Saved views</Link>
         </div>
       </div>
 
@@ -162,12 +159,6 @@ export function EntityHome({
             publishLabel="Records"
             followable
           />
-        </div>
-      )}
-
-      {warmed.has('views') && (
-        <div hidden={tab !== 'views'} className="entity-home-pane">
-          <EntityViews domainCode={domainCode} domainKey={domainKey} asOfDate={asOfDate} knowledgeDate={knowledgeDate} />
         </div>
       )}
 
