@@ -621,13 +621,6 @@
               "align": "right",
               "value": "STATEMENT_INTEREST",
               "format": "usd_m"
-            },
-            {
-              "header": "Net debt",
-              "width": 80,
-              "align": "right",
-              "value": "STATEMENT_DEBT - STATEMENT_CASH",
-              "format": "usd_m"
             }
           ],
           "empty": "No reported financials are on file for this company."
@@ -635,6 +628,47 @@
         {
           "kind": "check",
           "key": "ltm_quarters"
+        },
+        {
+          "kind": "table",
+          "caption": "Debt and cash by quarter",
+          "from": "financials",
+          "sort": [
+            {
+              "by": "STATEMENT_END",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "header": "Quarter",
+              "width": 70,
+              "value": "STATEMENT_END",
+              "format": "quarter"
+            },
+            {
+              "header": "Term debt",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_DEBT",
+              "format": "usd_m"
+            },
+            {
+              "header": "Cash",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_CASH",
+              "format": "usd_m"
+            },
+            {
+              "header": "Net debt",
+              "width": 90,
+              "align": "right",
+              "value": "STATEMENT_DEBT - STATEMENT_CASH",
+              "format": "usd_m"
+            }
+          ],
+          "empty": "No balance sheet figures are on file for this company."
         },
         {
           "kind": "table",

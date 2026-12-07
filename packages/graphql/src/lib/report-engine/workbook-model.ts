@@ -18,6 +18,7 @@ import { cellRef, colLetter, columnAggregate, toExcelFormula } from './excel-for
 import { excelKeepsValue, excelNumberFormat } from './office-format';
 import { toNumber } from './format';
 import type { DocBlock, Row, SheetSpec } from './layout';
+import { LiveCells } from './workbook-live';
 import type { Align } from './model';
 
 export type CellStyle = 'title' | 'h2' | 'body' | 'muted' | 'note' | 'head' | 'cell' | 'group' | 'subtotal' | 'total' | 'kpiLabel' | 'kpiValue' | 'label';
@@ -51,6 +52,9 @@ export interface WbChart {
   r2: number;
   c1: number;
   c2: number;
+  /** When the chart reads a table's rows: the cells of its categories and of each series, so it follows them. */
+  categoryRef?: string;
+  seriesRefs?: Array<string | null>;
 }
 
 /** Rows a chart under the block above takes, at Excel's default row height in points. */
@@ -75,6 +79,8 @@ export interface WbSheet {
   tabColor?: string;
   charts: WbChart[];
   rows: number;
+  /** The live workbook's settings sheet (As Of): in the .xlsx only, not drawn in the PDF. */
+  settings?: boolean;
 }
 
 export interface Workbook {
@@ -83,7 +89,13 @@ export interface Workbook {
   /** How many cells Excel works out itself, and how many read Tapestry live. */
   formulas: number;
   tapped: number;
+  /** Workbook names: AsOf, the cell every =TAP reads its date from. */
+  names: Array<{ name: string; ref: string }>;
 }
+
+/** The sheet and name a live workbook keeps its As Of date in. */
+export const SETTINGS_SHEET = 'Live settings';
+export const AS_OF_NAME = 'AsOf';
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
 const CHAR_PT = 5.5;
@@ -103,6 +115,8 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
   let formulas = 0;
   let tapped = 0;
   const [ay, am, ad] = dates.asOfDate.split('-').map(Number);
+  // Every =TAP reads its date from one cell, so changing it rolls the whole workbook to another date.
+  if (def.tap) taken.add(SETTINGS_SHEET.toLowerCase());
 
   /** A bound figure's cell content: its raw value in Excel's terms, its format, and =TAP when asked. */
   const valueOf = (bind: string | undefined, display: string, format: string | undefined): Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> => {
@@ -116,9 +130,10 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     }
     if (raw === null || raw === undefined) v = display === 'n/a' ? null : display;
     const out: Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> = { v, display, numFmt: typeof v === 'number' || v instanceof Date ? excelNumberFormat(format) : undefined };
-    if (def.tap && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
+    // A field printed as words or a quarter stays as printed: =TAP would bring back its raw code or date.
+    if (def.tap && excelKeepsValue(format) && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
       const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},DATE(${ay},${am},${ad}))`;
+      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},${AS_OF_NAME})`;
       tapped++;
     }
     return out;
@@ -332,6 +347,36 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     for (const cell of cells) if (cell.style === 'cell' && typeof cell.v === 'string' && cell.v.length > (widths[cell.c - 1] ?? 10) * 1.2) cell.wrap = true;
     return { at: sheet.at, name: sheetName(sheet.name, taken), widths: widths.map((w) => w ?? 10), cells, heights, merges, freezeRow, autoFilter, tabColor: sheet.tabColor, charts, rows: r - 1 };
   });
-  return { code: def.code, sheets: built, formulas, tapped };
+  const names: Workbook['names'] = [];
+  if (def.tap) {
+    const note = (r: number, text: string): WbCell => ({ r, c: 1, v: text, display: text, style: 'note', wrap: true });
+    const asOf = new Date(Date.UTC(ay, am - 1, ad));
+    built.push({
+      at: '/tap',
+      name: SETTINGS_SHEET,
+      widths: [22, 16, 70],
+      cells: [
+        { r: 1, c: 1, v: SETTINGS_SHEET, display: SETTINGS_SHEET, style: 'title' },
+        { r: 3, c: 1, v: 'Report', display: 'Report', style: 'label' },
+        { r: 3, c: 2, v: def.name, display: def.name, style: 'cell' },
+        { r: 4, c: 1, v: 'As of', display: 'As of', style: 'label' },
+        { r: 4, c: 2, v: asOf, display: dates.asOfDate, numFmt: 'd mmm yyyy', style: 'cell' },
+        note(6, 'Figures read from Tapestry are =TAP formulas that take their date from As of (the name AsOf). Change As of and refresh in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run.'),
+        note(7, 'Without the Tapestry add-in the =TAP cells show #NAME? once Excel recalculates.'),
+      ],
+      heights: { 6: 48, 7: 16 },
+      merges: [[6, 1, 6, 3], [7, 1, 7, 3]],
+      charts: [],
+      rows: 7,
+      settings: true,
+    });
+    names.push({ name: AS_OF_NAME, ref: `'${SETTINGS_SHEET}'!$B$4` });
+  }
+
+  // Worked-out figures become formulas over the cells they came from, wherever in the workbook those are.
+  const live = new LiveCells(def, built, bindings, def.tap ? AS_OF_NAME : null);
+  formulas += live.liven();
+  for (const sheet of built) for (const chart of sheet.charts) live.linkChart(chart);
+  return { code: def.code, sheets: built, formulas, tapped, names };
 }
 

@@ -634,7 +634,8 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
           "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
-          'Under Workbook and theme, tick Write figures read from records as =TAP formulas for a workbook the Tapestry add-in keeps up to date.',
+          'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestry add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
+          'A live workbook has a Live settings sheet. Change As of there and refresh in the add-in to read every figure at another date. Rows and text stay as the report ran; a new quarter or position needs a new run.',
         ],
       },
       {

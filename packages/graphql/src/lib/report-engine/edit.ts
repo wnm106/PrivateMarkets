@@ -386,6 +386,8 @@ export function blankWorkbook(code: string, name: string, domainCode: string): R
     name,
     domainCode,
     canvas: 'workbook',
+    // A workbook stays live by default: record figures as =TAP, read at the As Of on its Live settings sheet.
+    tap: true,
     theme: { family: 'Carlito' },
     page: { width: 792, height: 612, margin: { top: 36, right: 36, bottom: 36, left: 36 } },
     footer: { left: `${name} · {{ SUBJECT_NAME }} · As of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}` },

@@ -37,7 +37,7 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
     ws.columns = sheet.widths.map((w) => ({ width: w }));
     for (const cell of sheet.cells) {
       const x = ws.getCell(cell.r, cell.c);
-      x.value = cell.f ? ({ formula: cell.f, result: cell.v instanceof Date ? cell.v : (cell.v ?? undefined) } as ExcelJS.CellFormulaValue) : (cell.v as ExcelJS.CellValue);
+      x.value = cell.f ? ({ formula: cell.f, result: cell.v instanceof Date ? cell.v : (cell.v ?? cell.display) } as ExcelJS.CellFormulaValue) : (cell.v as ExcelJS.CellValue);
       if (cell.numFmt) x.numFmt = cell.numFmt;
       x.font = fontFor(cell.style);
       x.alignment = { horizontal: cell.align ?? (typeof cell.v === 'number' || cell.v instanceof Date ? 'right' : 'left'), vertical: 'top', wrapText: !!cell.wrap };
@@ -52,6 +52,7 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
     for (const [r, h] of Object.entries(sheet.heights)) ws.getRow(Number(r)).height = h;
     if (sheet.autoFilter) ws.autoFilter = sheet.autoFilter;
   }
+  for (const n of book.names ?? []) wb.definedNames.add(n.ref, n.name);
   const buf = await wb.xlsx.writeBuffer();
   return addCharts(new Uint8Array(buf as ArrayBuffer), book, theme, officeFont(S.small.family ?? S.cell.family));
 }

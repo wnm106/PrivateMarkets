@@ -1,9 +1,11 @@
 /**
  * Native Excel charts for a workbook's sheets. exceljs does not write charts, so the
  * file it writes is opened again and each sheet's charts are added as DrawingML parts:
- * a drawing anchored over the chart's cells, and a chart part holding the categories
- * and every series' values as the report worked them out, so the chart opens exactly as
- * it prints and stays an editable Excel chart. Column, bar and line charts only.
+ * a drawing anchored over the chart's cells, and a chart part. When the chart reads a
+ * table's rows, its categories and series point at that table's cells (with the report's
+ * figures cached), so it follows them when they change; otherwise it holds the figures.
+ * Either way it opens exactly as it prints and stays an editable Excel chart. Column, bar
+ * and line charts only.
  */
 import JSZip from 'jszip';
 import type { ChartBlock } from './chart-layout';
@@ -27,11 +29,16 @@ function textProps(family: string, size: number, color: string): string {
 }
 
 /** The chart part: categories and values as literals, the theme's colours and the axis format. */
-export function chartXml(chart: ChartBlock, theme: Theme, family: string): string {
+export function chartXml(chart: ChartBlock, theme: Theme, family: string, refs: { category?: string; series?: Array<string | null> } = {}): string {
   const fmt = esc(excelNumberFormat(chart.axisFormat) ?? 'General');
   const colorOf = (i: number) => chart.series[i]?.color ?? theme.series[i % theme.series.length];
-  const cats = `<c:cat><c:strLit><c:ptCount val="${chart.categories.length}"/>${chart.categories.map((c, i) => `<c:pt idx="${i}"><c:v>${esc(c)}</c:v></c:pt>`).join('')}</c:strLit></c:cat>`;
+  const catPts = `<c:ptCount val="${chart.categories.length}"/>${chart.categories.map((c, i) => `<c:pt idx="${i}"><c:v>${esc(c)}</c:v></c:pt>`).join('')}`;
+  const cats = refs.category ? `<c:cat><c:strRef><c:f>${esc(refs.category)}</c:f><c:strCache>${catPts}</c:strCache></c:strRef></c:cat>` : `<c:cat><c:strLit>${catPts}</c:strLit></c:cat>`;
   const line = chart.type === 'line';
+  const valOf = (i: number, pts: string) => {
+    const ref = refs.series?.[i];
+    return ref ? `<c:val><c:numRef><c:f>${esc(ref)}</c:f><c:numCache>${pts}</c:numCache></c:numRef></c:val>` : `<c:val><c:numLit>${pts}</c:numLit></c:val>`;
+  };
   const series = chart.series
     .map((s, i) => {
       const fill = `<a:solidFill><a:srgbClr val="${colorOf(i)}"/></a:solidFill>`;
@@ -40,7 +47,7 @@ export function chartXml(chart: ChartBlock, theme: Theme, family: string): strin
       const labels = chart.labels
         ? `<c:dLbls><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${textProps(family, 8, theme.colors.ink)}<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>`
         : '';
-      return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${esc(s.label)}</c:v></c:tx>${sp}${labels}${cats}<c:val><c:numLit><c:formatCode>${fmt}</c:formatCode><c:ptCount val="${s.points.length}"/>${pts}</c:numLit></c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
+      return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${esc(s.label)}</c:v></c:tx>${sp}${labels}${cats}${valOf(i, `<c:formatCode>${fmt}</c:formatCode><c:ptCount val="${s.points.length}"/>${pts}`)}${line ? '<c:smooth val="0"/>' : ''}</c:ser>`;
     })
     .join('');
   const axes = '<c:axId val="500000001"/><c:axId val="500000002"/>';
@@ -95,7 +102,7 @@ export async function addCharts(bytes: Uint8Array, book: Workbook, theme: Theme,
     const drawingRels: Array<{ id: string; type: string; target: string }> = [];
     const placed = sheet.charts.map((chart, j) => {
       chartNo++;
-      zip.file(`xl/charts/chart${chartNo}.xml`, chartXml(chart.chart, theme, family));
+      zip.file(`xl/charts/chart${chartNo}.xml`, chartXml(chart.chart, theme, family, { category: chart.categoryRef, series: chart.seriesRefs }));
       types = types.replace('</Types>', `<Override PartName="/xl/charts/chart${chartNo}.xml" ContentType="${CT_CHART}"/></Types>`);
       drawingRels.push({ id: `rId${j + 1}`, type: REL_CHART, target: `../charts/chart${chartNo}.xml` });
       return { chart, rel: `rId${j + 1}`, id: j + 1 };
