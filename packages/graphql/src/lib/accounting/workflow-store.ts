@@ -30,6 +30,9 @@ import {
 } from './workflows';
 import { allWorkflowTabs, type WorkflowsView } from './workflow-tabs';
 import { planNewLoan, type NewLoanInput } from './new-loan';
+import { FLOWS } from '../onboarding/flows';
+import { nodeLayout } from '../onboarding/plan';
+import { loadOnboardingCatalog } from '../onboarding/store';
 
 const LATEST = '9999-12-30T00:00:00.000Z';
 const FLOW_LINK = 'POSITION_CASHFLOW';
@@ -244,6 +247,24 @@ async function outstandingOnFile(supabase: SupabaseClient, securityId: string, d
 // ---------------------------------------------------------------------------------------------------
 // Planning
 
+/** The issuer picked for a new loan, if it is one the caller sees. */
+async function issuerById(supabase: SupabaseClient, id: string): Promise<Array<{ id: string; name: string }>> {
+  const [row] = await loadEntityStates(supabase, [id]);
+  return row && row.domain_code === 'ISSUER' && row.is_active !== false ? [{ id: row.id, name: row.entity_name || row.entity_code }] : [];
+}
+
+/** The fields the Issuer template requires that a new borrower was not given (the New security flow's issuer, docs/ONBOARDING.md). */
+async function newBorrowerMissing(supabase: SupabaseClient, input: NewLoanInput): Promise<string[]> {
+  if (input.borrowerId) return [];
+  const [row] = await loadEntityStates(supabase, [input.bookId]).catch(() => []);
+  const catalog = await loadOnboardingCatalog(supabase, 'SECURITY', row?.client_id || null);
+  const issuerNode = FLOWS.SECURITY.root.children!.find((child) => child.domain === 'ISSUER')!;
+  const given = input.borrowerAttributes || {};
+  return nodeLayout(issuerNode, catalog.domains[issuerNode.domain]).upFront
+    .filter((field) => field.mustFill && !String(given[field.code] ?? '').trim())
+    .map((field) => field.name);
+}
+
 /** Issuers on file the caller sees, named exactly this (case aside): a new loan to a borrower on file joins it. */
 async function issuersNamed(supabase: SupabaseClient, name: string): Promise<Array<{ id: string; name: string }>> {
   const wanted = name.trim().toLowerCase();
@@ -257,16 +278,18 @@ export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowI
     case 'NEW_LOAN': {
       const input = workflow.input as NewLoanInput;
       const borrower = String(input.borrower || '').trim();
-      const [books, terms, issuers] = await Promise.all([
+      const [books, terms, issuers, borrowerMissing] = await Promise.all([
         loadAccountingBooks(supabase),
         loadSecurityTermRecords(supabase, { securityIds: [], asOf: today }),
-        borrower ? issuersNamed(supabase, borrower) : Promise.resolve([]),
+        input.borrowerId ? issuerById(supabase, String(input.borrowerId)) : borrower ? issuersNamed(supabase, borrower) : Promise.resolve([]),
+        newBorrowerMissing(supabase, input),
       ]);
       const book = books.find((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY');
       const bases = [...new Set(books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.basis))];
       return planNewLoan(input, {
         book: book ? { bookId: book.bookId, bookName: book.bookName, bookCode: book.bookCode, bases, startsOn: books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.startsOn).sort()[0] || book.startsOn } : null,
         issuer: issuers[0] || null,
+        borrowerMissing,
         market: { curves: terms.curves, flat: null },
       }, today);
     }
@@ -492,7 +515,7 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
       'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE',
       'TRADE_DATE', 'POSITION_CURRENCY',
       ...plan.contracts.flatMap((contract) => Object.keys(contract.attributes)),
-      ...plan.securities.flatMap((security) => Object.keys(security.attributes)),
+      ...plan.securities.flatMap((security) => [...Object.keys(security.attributes), ...Object.keys(security.issuerAttributes || {})]),
       ...plan.positions.flatMap((position) => Object.keys(position.attributes || {})),
       ...plan.changes.map((change) => change.attributeCode),
     ]),
@@ -555,8 +578,9 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
       let issuerId = 'id' in issuerRef ? issuerRef.id : ids.get(issuerRef.key) || null;
       if (!issuerId && 'key' in issuerRef) {
         const issuerName = (security.issuerName || security.name).trim();
-        issuerId = await create({ code: `ISS-${short}-${issuerName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`, name: issuerName, domain: 'ISSUER', templateId: templates.get('ISSUER_STANDARD') || null, description: why }, earlier(from, options.today));
+        issuerId = await create({ code: security.issuerCode || `ISS-${short}-${issuerName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`, name: issuerName, domain: 'ISSUER', templateId: templates.get('ISSUER_STANDARD') || null, description: why }, earlier(from, options.today));
         ids.set(issuerRef.key, issuerId);
+        for (const [code, value] of Object.entries(security.issuerAttributes || {})) write(issuerId, code, value, earlier(from, options.today));
       }
       if (issuerId) await link(ISSUER_LINKS[0].code, id, issuerId, from);
     }

@@ -16438,3 +16438,36 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
   .kg-graph.no-right { grid-template-columns: 200px minmax(0, 1fr); }
   .kg-graph.no-left.no-right { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* New records (/onboarding): guided onboarding of a security, deal, fund or investor. docs/ONBOARDING.md */
+.onb-page .acct-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.onb-form { display: flex; flex-direction: column; gap: 14px; }
+.onb-form[hidden] { display: none; }
+.onb-fields { display: flex; flex-direction: column; gap: 12px; }
+.onb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 12px; align-items: end; }
+.onb-field { min-width: 0; }
+.onb-field .cb-derived { display: block; }
+.onb-field .text-input { width: 100%; box-sizing: border-box; }
+.onb-wide { grid-column: span 2; }
+.onb-req { color: var(--red); font-weight: 700; }
+.onb-optional { color: var(--ink-3); font-weight: 400; font-style: normal; font-size: 12px; }
+.onb-help { margin: 0; font-size: 13px; color: var(--ink-2); }
+.onb-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+.onb-inline .text-input { width: 150px; }
+.onb-more { border-top: 1px dashed var(--line-strong); padding-top: 8px; display: flex; flex-direction: column; gap: 10px; }
+.onb-more-toggle { align-self: flex-start; background: none; border: 0; padding: 2px 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.onb-more-group { display: flex; flex-direction: column; gap: 8px; }
+.onb-more-head { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.03em; }
+.onb-related-list { display: flex; flex-direction: column; gap: 12px; }
+.onb-related { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 6px; padding: 10px 12px; background: var(--bg-alt); }
+.onb-related-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.onb-related-label { font-size: 14px; font-weight: 700; }
+.onb-switch { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.onb-switch button { border: 0; background: var(--surface); padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+.onb-switch button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.onb-row { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px 12px; }
+.onb-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 700; }
+.onb-rail-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.onb-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; font-size: 13px; }
+.onb-facts dt { color: var(--ink-2); }
+.onb-facts dd { margin: 0; font-weight: 700; text-align: right; }

@@ -39,6 +39,13 @@ export interface NewLoanInput {
   bookId: string;
   /** The borrower: one on file of this name is used, else a new issuer is made. */
   borrower: string;
+  /** The borrower picked from those on file (the shared related-record picker, docs/ONBOARDING.md). */
+  borrowerId?: string | null;
+  /** A new borrower's code and fields, as the Issuer template asks for them. */
+  borrowerCode?: string | null;
+  borrowerAttributes?: Record<string, string> | null;
+  /** More fields of the facility (the Security template's), beside the ones the loan sets itself. */
+  securityAttributes?: Record<string, string> | null;
   /** The facility's name; blank names it after the borrower. */
   name?: string | null;
   code?: string | null;
@@ -67,8 +74,10 @@ export interface NewLoanInput {
 export interface NewLoanContext {
   /** The fund, its bases, and the first day its books keep. */
   book: { bookId: string; bookName: string; bookCode: string; bases: string[]; startsOn: string } | null;
-  /** The borrower on file of the name given, if any. */
+  /** The borrower on file: the one picked, else the one of the name given, if any. */
   issuer: { id: string; name: string } | null;
+  /** Fields the Issuer template requires that a new borrower was not given. */
+  borrowerMissing?: string[];
   market: MarketData;
 }
 
@@ -173,7 +182,7 @@ const emptyPlan = (title: string, date: string, params: Record<string, unknown>)
 });
 
 export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today: string): WorkflowPlan {
-  const borrower = (input.borrower || '').trim();
+  const borrower = (input.borrowerId ? context.issuer?.name : null) || (input.borrower || '').trim();
   const name = (input.name || '').trim() || (borrower ? `${borrower} term loan` : 'New loan');
   const baseRate = (input.baseRate || '').trim() || null;
   const price = finite(input.price) ? input.price : 100;
@@ -181,12 +190,14 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
   const paydowns = (input.paydowns || []).filter((row) => isDay(row.date) || positive(row.amount));
   const periods = pricingPeriods(input);
   const plan = emptyPlan(`New loan: ${name}${context.book ? ` in ${context.book.bookName}` : ''}`, isDay(input.date) ? input.date : today, {
-    bookId: input.bookId, borrower, name, date: input.date, face: input.face, price, fees, maturityDate: input.maturityDate, baseRate,
+    bookId: input.bookId, borrower, borrowerId: input.borrowerId || null, name, date: input.date, face: input.face, price, fees, maturityDate: input.maturityDate, baseRate,
     floor: input.floor ?? null, dayCount: input.dayCount || null, frequency: input.frequency || 'QUARTERLY', pricing: periods, paydowns, pastPayments: Boolean(input.pastPayments),
   });
 
   if (!context.book) plan.blocking.push('Choose a fund the engine keeps books for.');
-  if (!borrower) plan.blocking.push('Give the borrower.');
+  if (input.borrowerId && !context.issuer) plan.blocking.push('The borrower picked is not an issuer on file, or you cannot see it.');
+  else if (!borrower) plan.blocking.push('Give the borrower: pick one on file, or set up a new one.');
+  if (!context.issuer && context.borrowerMissing?.length) plan.blocking.push(`New borrower: give ${context.borrowerMissing.join(', ')}.`);
   if (!isDay(input.date)) plan.blocking.push('Give the day the loan is funded.');
   else if (input.date > today) plan.blocking.push(`The loan is funded after today (${today}); book it on the day.`);
   else if (context.book && input.date < context.book.startsOn) plan.blocking.push(`${context.book.bookName}'s books start ${context.book.startsOn}; a loan funded before then comes in with the opening balances.`);
@@ -212,7 +223,9 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
 
   // The facility and its terms.
   const code = codeOf((input.code || '').trim() || name) || 'NEW-LOAN';
+  const extra = Object.fromEntries(Object.entries(input.securityAttributes || {}).filter(([, value]) => value != null && String(value).trim() !== '').map(([code, value]) => [code, String(value).trim()]));
   const securityAttributes: Record<string, string> = {
+    ...extra,
     CURRENCY: currency,
     MATURITY_DATE: input.maturityDate,
     INTEREST_PAYMENT_FREQUENCY: input.frequency || 'QUARTERLY',
@@ -226,6 +239,8 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
   plan.securities.push({
     key: 'security', code, name, copyFrom: '', attributes: securityAttributes,
     issuer: context.issuer ? { id: context.issuer.id } : { key: 'issuer' }, issuerName: context.issuer ? context.issuer.name : borrower,
+    issuerCode: context.issuer ? null : (input.borrowerCode || '').trim() || null,
+    issuerAttributes: context.issuer ? {} : Object.fromEntries(Object.entries(input.borrowerAttributes || {}).filter(([, value]) => value != null && String(value).trim() !== '').map(([code, value]) => [code, String(value).trim()])),
   });
   const contracts = loanContracts(input, today);
   for (const contract of contracts) plan.contracts.push({ key: contract.key, name: contract.name, security: { key: 'security' }, attributes: contract.attributes, copiedFrom: null, valuesFrom: contract.valuesFrom });
@@ -302,5 +317,6 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
     if (missingRate) plan.warnings.push(`No ${baseRate} fixing or curve is on file for the past periods, so no interest could be worked out: load the curve first.`);
   }
   if (context.issuer) plan.warnings.push(`${context.issuer.name} is on file: the loan is added to that borrower.`);
+  else plan.warnings.push(`${borrower} is a new borrower: an issuer is set up with the loan.`);
   return plan;
 }

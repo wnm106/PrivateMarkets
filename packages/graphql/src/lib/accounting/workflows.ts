@@ -81,7 +81,12 @@ export const refKey = (ref: Ref) => ('id' in ref ? ref.id : `new:${ref.key}`);
  * A security the booking creates. copyFrom names one on file whose issuer it takes (a restructuring's tranche);
  * issuer names the borrower instead (a new loan): one on file, or { key } with issuerName for a new issuer.
  */
-export interface NewSecurity { key: string; code: string; name: string; copyFrom: string; attributes: Record<string, string>; issuer?: Ref | null; issuerName?: string | null }
+export interface NewSecurity {
+  key: string; code: string; name: string; copyFrom: string; attributes: Record<string, string>; issuer?: Ref | null; issuerName?: string | null;
+  /** A new issuer's code (blank makes one) and its fields. */
+  issuerCode?: string | null;
+  issuerAttributes?: Record<string, string> | null;
+}
 export interface NewPosition { key: string; code: string; name: string; bookId: string; security: Ref; attributes?: Record<string, string> }
 export interface NewContract { key: string; name: string; security: Ref; attributes: Record<string, string>; copiedFrom: string | null; valuesFrom: string }
 

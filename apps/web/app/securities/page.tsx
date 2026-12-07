@@ -30,7 +30,8 @@ export default function SecuritiesPage() {
         <div className="page-actions">
           <button className="btn">Export</button>
           <button className="btn">Bulk Edit</button>
-          <Link href="/securities/new" className="btn btn-primary">+ New Record</Link>
+          <Link href="/securities/new" className="btn">Blank form</Link>
+          <Link href="/onboarding?tab=security" className="btn btn-primary">+ New security</Link>
         </div>
       </div>
 

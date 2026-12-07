@@ -81,3 +81,27 @@ describe('planNewLoan', () => {
     expect(planNewLoan(loan, { ...context, book: null }, '2026-12-07').blocking).toContain('Choose a fund the engine keeps books for.');
   });
 });
+
+describe('planNewLoan: the borrower and facility pieces shared with New security', () => {
+  it('adds the loan to a borrower picked on file', () => {
+    const plan = planNewLoan({ ...loan, borrower: '', borrowerId: 'issuer-1' }, { ...context, issuer: { id: 'issuer-1', name: 'Osprey Cold Chain Holdings' } }, '2026-12-07');
+    expect(plan.blocking).toEqual([]);
+    expect(plan.securities[0].issuer).toEqual({ id: 'issuer-1' });
+    expect(plan.securities[0].issuerName).toBe('Osprey Cold Chain Holdings');
+  });
+
+  it("asks for a new borrower's required fields, and writes its fields and code", () => {
+    expect(planNewLoan(loan, { ...context, borrowerMissing: ['Country'] }, '2026-12-07').blocking).toEqual(['New borrower: give Country.']);
+    const plan = planNewLoan({ ...loan, borrowerCode: 'ISS-OSPREY', borrowerAttributes: { COUNTRY_OF_DOMICILE: 'US', LEI: ' ' } }, context, '2026-12-07');
+    expect(plan.securities[0]).toMatchObject({ issuerCode: 'ISS-OSPREY', issuerAttributes: { COUNTRY_OF_DOMICILE: 'US' } });
+  });
+
+  it("takes the facility's More fields, the loan's own terms winning", () => {
+    const plan = planNewLoan({ ...loan, securityAttributes: { CUSIP: '12345X', MATURITY_DATE: '2040-01-01' } }, context, '2026-12-07');
+    expect(plan.securities[0].attributes).toMatchObject({ CUSIP: '12345X', MATURITY_DATE: '2031-04-07' });
+  });
+
+  it('refuses a picked borrower that is not on file', () => {
+    expect(planNewLoan({ ...loan, borrowerId: 'gone' }, context, '2026-12-07').blocking).toContain('The borrower picked is not an issuer on file, or you cannot see it.');
+  });
+});

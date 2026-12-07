@@ -204,7 +204,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         title: 'Add a record',
-        steps: ['Choose + New Record at the top of the list.', 'Fill in the required fields and save. What you enter is kept as a manual source.'],
+        steps: [
+          'On Securities, Deals, Funds and Investors choose + New security, + New deal, + New fund or + New investor: the New records page sets the record up with the records it links to (see that page\'s guide). Blank form opens the plain form.',
+          'On any other list choose + New Record, fill in the required fields and save. What you enter is kept as a manual source.',
+        ],
       },
       {
         title: 'Run a report or dashboard for one record',
@@ -1382,6 +1385,68 @@ export const PAGE_GUIDES: PageGuide[] = [
     ],
   },
   {
+    id: 'onboarding',
+    title: 'New records',
+    paths: ['/onboarding'],
+    summary:
+      'Set up a new security, deal, fund or investor in one pass with the records it links to: each related record is picked from those on file or set up new on the spot. Required fields come first; the rest of each template waits under More fields. Check lists what will be made and what is missing before anything is written.',
+    tasks: [
+      {
+        title: 'Set up a new security with its issuer',
+        steps: [
+          'Open the Security tab (or choose + New security on Securities).',
+          'Give the Name, and fill in the fields marked *. Code can be left blank: one is made from the name.',
+          'Under Issuer choose On file and search for it, or choose New and give the new issuer\'s name and fields marked *.',
+          'Open More fields for anything else the template holds, such as identifiers or pricing.',
+          'Choose Check. Records lists each record as New or On file with its values, and Links each link it will write. Checks on the right says what is missing.',
+          'Choose Create security. Created links to each new record.',
+        ],
+      },
+      {
+        title: 'Set up a new deal with its company and tranches',
+        steps: [
+          'Open the Deal tab (or choose + New deal on Deals). Give the deal\'s Name and its fields marked *, such as the stage.',
+          'Under Company pick the borrower On file or set up a New one. Sponsor and Lead fund are optional.',
+          'Under Tranches fill in each tranche\'s size and rank (1 is most senior), and under Tranche security pick the security On file or set up a New one, which the deal\'s company issues. Choose Add a tranche for more.',
+          'Choose Check, then Create deal. Allocate the deal to funds on the deal page afterwards.',
+        ],
+      },
+      {
+        title: 'Set up a new fund with facilities, commitments and books',
+        steps: [
+          'Open the Fund tab (or choose + New fund on Funds). Give the Name and fields marked *. Parent fund is optional.',
+          'Under Credit facilities choose Add a credit facility for each borrowing line: its lender and commitment.',
+          'Under Commitments choose Add a commitment, give the amount and date, and pick the Investor On file or set up a New one.',
+          'Under Books choose Add a basis for each basis the accounting engine should keep (GAAP, Cash), its coverage and the day the books start.',
+          'Choose Check, then Create fund.',
+        ],
+      },
+      {
+        title: 'Set up a new investor with its commitments',
+        steps: [
+          'Open the Investor tab (or choose + New investor on Investors). Give the Name and fields marked *.',
+          'Under Commitments give each commitment\'s amount and date, and pick the Fund On file or set up a New one.',
+          'Choose Check, then Create investor.',
+        ],
+      },
+      {
+        title: 'Date the new records\' values',
+        steps: ['Set Values hold from beside the record\'s heading. Every value typed in holds from that day, and the links start then too. It defaults to today.'],
+      },
+    ],
+    terms: [
+      { term: 'Required (*)', meaning: 'A field the record\'s template marks required, or one the flow cannot do without, such as a commitment\'s amount. A required yes/no left blank is saved as No.' },
+      { term: 'More fields', meaning: 'The rest of the template\'s fields, grouped by its sections. Worked-out and read-only fields are left out.' },
+      { term: 'On file / New', meaning: 'A related record is one already on file, linked to and not changed, or a new one made with the rest.' },
+    ],
+    tips: [
+      'Which fields are required follows the client\'s template for the record type, set on Admin, Entity types.',
+      'If any step of Create fails, the records it made are removed, so nothing is left half made.',
+      'New loan in Accounting, Workflows uses the same Borrower picker and the facility\'s More fields.',
+    ],
+    related: ['accounting'],
+  },
+  {
     id: 'accounting',
     title: 'Accounting',
     paths: ['/accounting'],
@@ -1480,7 +1545,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Book a new loan, including one made in the past',
         steps: [
           'Choose Workflows in the tree, then the New loan tab.',
-          'Under The loan choose the Fund and give the Borrower (one on file of that name is used, else a new issuer is made), the Facility name (blank names it after the borrower), the day it was Funded on, the Face, the Price (%) (98 for 200 bps of OID), Matures and the Lien.',
+          'Under The loan choose the Fund. Under Borrower choose On file and search for the issuer, or New and give the new issuer\'s name and fields marked *. Open More security fields for the facility\'s other fields, such as its CUSIP. Give the Facility name (blank names it after the borrower), the day it was Funded on, the Face, the Price (%) (98 for 200 bps of OID), Matures and the Lien.',
           'Under Pricing periods choose the Base rate (Fixed rate for a fixed coupon), Floor (%), Day count and Pays. Each row is one period: From, Paid in (Cash, or PIK to add the interest to principal at the period end) and the Spread (bps) or Fixed rate (%). For a PIK toggle choose Add a period for each election: a PIK period from the day it starts, then a Cash period from the day it flips back.',
           'Under Fees and since funding choose Add a fee for an origination, closing or arrangement fee, and Add a paydown for principal repaid off schedule since funding. Leave Book past interest and PIK ticked to book each period already paid at what the books accrue: cash interest received on its pay date, PIK added to principal at its end.',
           'Choose Check. What it books lists the purchase, fees, interest, PIK and paydowns in date order, Interest contracts the contracts it writes, and the rail What this will book: Funded, OID, Fees received, Interest received, PIK capitalized, Paid down and Face today.',
