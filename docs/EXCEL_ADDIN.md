@@ -24,7 +24,7 @@ The pane also brings whole tables into the workbook: the records of one entity t
 | Separate Excel session store | `apps/web/lib/session-store.ts`, `apps/web/lib/supabase-browser.ts`, `apps/web/app/auth/callback/route.ts` |
 | Sign-in form and authenticator step shared with `/login` | `apps/web/components/auth/SignInForm.tsx`, `apps/web/components/auth/MfaStep.tsx` |
 | The session message between the page and the add-in | `packages/graphql/src/lib/excel-session.ts` |
-| The client a sign-in works in | `supabase/migrations/20261123160000_session_client.sql` (`tenancy.session_clients`, `choose_session_client`, `session_client_choices`) |
+| The client a sign-in works in | `supabase/migrations/20261123160000_session_client.sql` (`tenancy.session_clients`, `choose_session_client`, `session_client_choices`); staff support mode per sign-in in `20261229100000_excel_support_mode.sql` |
 | `tapValues` and `searchAttributes` queries | `packages/graphql/src/resolvers/excel.ts`, `packages/graphql/src/lib/tap.ts`, `packages/graphql/src/lib/attribute-search.ts` |
 | Exact matching for a cell's references | `supabase/migrations/20261121150100_excel_tap_matches.sql` |
 | Manual entries from Excel: preview and save | `packages/graphql/src/lib/tap-override.ts`, `tapOverridePreview` and `submitTapOverrides` in `resolvers/excel.ts` |
@@ -106,13 +106,13 @@ The add-in calls `/api/graphql` with `Authorization: Bearer <token>` and never s
 
 The client is chosen at sign-in and applies to everything Excel does. A formula, a table definition and a request never name a client.
 
-- **Choosing.** The sign-in page lists the person's clients (`tenancy.session_client_choices`: active memberships in active clients whose sign-in rule the session meets). With one client there is nothing to choose. With several, the person picks one before "Connect Excel".
+- **Choosing.** The sign-in page lists the person's clients (`tenancy.session_client_choices`: active memberships in active clients whose sign-in rule the session meets). With one client there is nothing to choose. With several, the person picks one before "Connect Excel". Platform staff also see every other active client under "Support mode (8 hours)".
 - **Where the choice is kept.** In the database, in `tenancy.session_clients`, against the session id that every token of that sign-in carries. A token refresh keeps the session id, so the choice lasts as long as the sign-in. The add-in holds only the client's name, to show it in the pane.
 - **What applies it.** `tenancy.client_session_ok`, the one check of whether a session may act in a client. `current_client_ids` and `has_permission` both read it, so row security narrows every read and write: `=TAP`, the builder's searches, synced tables and manual entries.
-- **Once per sign-in.** `tenancy.choose_session_client` refuses a second, different choice. To work in another client, sign out in the pane and sign in again.
+- **Once per sign-in.** `tenancy.choose_session_client` refuses a second, different choice. To work in another client, sign out in the pane and sign in again. If the sign-in page opens on a sign-in that has already chosen, it shows that client only and says so; "Use a different account" signs in again.
 - **All open workbooks follow it.** They share one Excel session, so they all read the same client. A workbook built in one client and opened while signed in to another reads the other client's records wherever the codes match. The pane says which client Excel is signed in to.
 - **The app in a browser is not narrowed.** It is a different session, with no choice recorded, and works in all the person's clients as before.
-- **Staff in support mode** see the client they have open, as in the app. Support mode is per person, not per session.
+- **Staff in support mode.** Staff who pick a client under "Support mode (8 hours)" start a support session for this sign-in only (`tenancy.impersonation_sessions.session_id`), recorded like support mode in the app. It ends after 8 hours; then Excel reads nothing until they sign in again. Support mode started in the app does not reach a sign-in that chose a client, and the other way round (`tenancy.active_impersonation_session_id`).
 
 A session that chose a client reads nothing if the person later leaves that client. They sign in again to choose another.
 

@@ -21,15 +21,9 @@ async function readCallerClients(context: Context): Promise<CallerClients | null
     { data: memberships, error: membershipError },
   ] = await Promise.all([
     db.from('profiles').select('is_tenant_admin').eq('id', userId).maybeSingle(),
-    db.from('impersonation_sessions')
-      .select('client_id')
-      .eq('admin_user_id', userId)
-      .is('ended_at', null)
-      // A support session that has run out no longer scopes anything (tenancy.active_impersonation_client_id).
-      .gt('expires_at', new Date().toISOString())
-      .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    // The database decides which support session applies to this sign-in: the web's
+    // support mode, or the one an Excel sign-in started by choosing a client.
+    context.supabase.schema('tenancy').rpc('active_impersonation_client_id'),
     db.from('client_users').select('client_id').eq('user_id', userId).eq('is_active', true),
   ]);
 
@@ -39,7 +33,7 @@ async function readCallerClients(context: Context): Promise<CallerClients | null
 
   return {
     isTenantAdmin: profile?.is_tenant_admin === true,
-    impersonatingId: impersonation?.client_id ?? null,
+    impersonatingId: typeof impersonation === 'string' ? impersonation : null,
     memberIds: (memberships || []).map((row: { client_id: string }) => row.client_id),
   };
 }

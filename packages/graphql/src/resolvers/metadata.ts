@@ -867,16 +867,11 @@ async function sectionNameTaken(
 }
 
 async function supportModeIsOn(context: Context): Promise<boolean> {
-  if (!context.user?.id || !context.supabaseAdmin) return false;
-  const { data, error } = await context.supabaseAdmin
-    .schema('tenancy')
-    .from('impersonation_sessions')
-    .select('client_id')
-    .eq('admin_user_id', context.user.id)
-    .is('ended_at', null)
-    .limit(1);
+  if (!context.user?.id) return false;
+  // Asked as the caller, so the answer is the support session of this sign-in.
+  const { data, error } = await context.supabase.schema('tenancy').rpc('active_impersonation_client_id');
   if (error) return false;
-  return (data || []).length > 0;
+  return typeof data === 'string';
 }
 
 export async function ensureAttributeSection(

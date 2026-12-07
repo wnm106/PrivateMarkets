@@ -21,6 +21,8 @@ import { forgetBrowserSession, publicSupabaseConfig, supabaseBrowserClient } fro
  * A person in more than one client picks the client here. The choice is stored
  * against the session in the database (tenancy.choose_session_client), which
  * then scopes every read and write Excel makes. It is set once per sign-in.
+ * Platform staff are also offered every other client, in support mode: picking
+ * one starts a support session for this sign-in that ends after 8 hours.
  */
 
 const OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js';
@@ -36,10 +38,13 @@ declare global {
   }
 }
 
-/** A client the person may work in from Excel. */
+/** A client the person may work in from Excel. `support` is a client reached in support mode. */
 interface ClientChoice {
   id: string;
   name: string;
+  support: boolean;
+  /** When a chosen support session ends. */
+  supportEndsAt: string | null;
 }
 
 type Step =
@@ -58,7 +63,20 @@ type Step =
 
 type SignInDecision = { allowed?: boolean; reason?: string | null; mfa_required?: boolean; mfa_satisfied?: boolean };
 
-type ClientChoiceRow = { client_id?: string; client_code?: string; client_name?: string; is_chosen?: boolean };
+type ClientChoiceRow = {
+  client_id?: string;
+  client_code?: string;
+  client_name?: string;
+  is_chosen?: boolean;
+  is_support?: boolean;
+  support_expires_at?: string | null;
+};
+
+const SUPPORT_HOURS = 8;
+
+function supportEnded(choice: ClientChoice): boolean {
+  return choice.support && !!choice.supportEndsAt && new Date(choice.supportEndsAt).getTime() <= Date.now();
+}
 
 /** Load office.js once. It clears history.pushState/replaceState, which the router needs. */
 function loadOffice(): Promise<OfficeDialogHost | null> {
@@ -123,6 +141,8 @@ export function ExcelConnect() {
     const toChoice = (row: ClientChoiceRow): ClientChoice => ({
       id: String(row.client_id),
       name: row.client_name || row.client_code || 'Unnamed client',
+      support: row.is_support === true,
+      supportEndsAt: row.support_expires_at ?? null,
     });
     const chosen = choices.find((row) => row.is_chosen);
     if (chosen) {
@@ -184,7 +204,7 @@ export function ExcelConnect() {
         expiresAt: session.expires_at ?? Math.floor(Date.now() / 1000) + (session.expires_in || 3600),
         userId: session.user.id,
         email: session.user.email || '',
-        ...(step.client ? { clientName: step.client.name } : {}),
+        ...(step.client ? { clientName: step.client.support ? `${step.client.name} (support mode)` : step.client.name } : {}),
         supabaseUrl: publicSupabaseConfig.url,
         anonKey: publicSupabaseConfig.anonKey,
       }));
@@ -249,29 +269,39 @@ export function ExcelConnect() {
         {step.kind === 'client' && (
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
-              <span className="font-medium">{step.email || 'Your account'}</span> belongs to more than one client. Choose the client Excel will work in.
+              <span className="font-medium">{step.email || 'Your account'}</span> can work in more than one client. Choose the client Excel will work in.
             </p>
-            <ul className="space-y-2" aria-label="Clients">
-              {step.clients.map((choice) => (
-                <li key={choice.id}>
-                  <button
-                    type="button"
-                    onClick={() => setStep({
-                      kind: 'confirm',
-                      email: step.email,
-                      client: choice,
-                      chosen: false,
-                      others: step.clients,
-                      error: null,
-                    })}
-                    disabled={working}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm text-left text-gray-800 hover:bg-gray-50"
-                  >
-                    {choice.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {[
+              { label: 'Your clients', items: step.clients.filter((choice) => !choice.support) },
+              { label: `Support mode (${SUPPORT_HOURS} hours)`, items: step.clients.filter((choice) => choice.support) },
+            ].filter((group) => group.items.length > 0).map((group) => (
+              <div key={group.label} className="space-y-2">
+                {step.clients.some((choice) => choice.support) && (
+                  <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{group.label}</div>
+                )}
+                <ul className="space-y-2" aria-label={group.label}>
+                  {group.items.map((choice) => (
+                    <li key={choice.id}>
+                      <button
+                        type="button"
+                        onClick={() => setStep({
+                          kind: 'confirm',
+                          email: step.email,
+                          client: choice,
+                          chosen: false,
+                          others: step.clients,
+                          error: null,
+                        })}
+                        disabled={working}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg text-sm text-left text-gray-800 hover:bg-gray-50"
+                      >
+                        {choice.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <p className="text-xs text-gray-500">Every formula and table in Excel reads this client until you sign out of Excel.</p>
             <button
               type="button"
@@ -290,6 +320,23 @@ export function ExcelConnect() {
               Excel will read Tapestry data as <span className="font-medium">{step.email || 'you'}</span>
               {step.client ? <> in <span className="font-medium">{step.client.name}</span></> : null}. Formulas show only what this account can see{step.client ? ' in this client' : ''}.
             </p>
+            {step.chosen && step.client && (
+              <p className="text-xs text-gray-500">
+                This sign-in is already set to {step.client.name}, so no other client is listed. To pick another, choose Use a different account and sign in again.
+              </p>
+            )}
+            {step.client?.support && !supportEnded(step.client) && (
+              <p className="text-xs text-gray-500">
+                {step.client.supportEndsAt
+                  ? `Support mode ends at ${new Date(step.client.supportEndsAt).toLocaleString()}.`
+                  : `This starts support mode for this sign-in. It ends after ${SUPPORT_HOURS} hours, and is recorded.`}
+              </p>
+            )}
+            {step.client && supportEnded(step.client) && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded text-sm text-amber-900" role="alert">
+                Support mode for this sign-in has ended. Choose Use a different account and sign in again to start it again.
+              </div>
+            )}
             {step.error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-800" role="alert">{step.error}</div>
             )}

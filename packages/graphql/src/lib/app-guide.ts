@@ -125,6 +125,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Choose a client under Client. Your home page and saved views are kept per client.',
         'If you belong to more than one client and none is chosen, for example after support mode runs out, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
         'While both are shown, screens made for one client, the switch between a record and its surface, follows and your brief are off.',
+        'In Excel, the client is chosen when you sign in to the Tapestry pane. Platform staff also see every client under Support mode (8 hours); it holds for that Excel sign-in only and ends after 8 hours.',
       ],
     },
     {

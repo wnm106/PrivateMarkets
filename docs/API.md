@@ -779,7 +779,9 @@ every tool and row-security check holds to that client. A token from one
 connector is refused at another client's address, and so is a person who does
 not belong to the client: both get the same answer (`403`), so it does not say
 which clients exist. Each connector signs in on its own, so a change of client
-means adding another connector, not changing the address. No migration is
+means adding another connector, not changing the address. Platform staff may name
+any active client there: like the Excel sign-in, that starts an 8-hour support
+session for that connector's sign-in only. No migration is
 involved. The metadata document answers for the per-client address too
 (`/.well-known/oauth-protected-resource/api/mcp/<client>`).
 

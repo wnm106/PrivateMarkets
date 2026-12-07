@@ -10,7 +10,7 @@ const C = '00000000-0000-4000-8000-00000000000c';
 function context() {
   const db = fakeSupabase((call) => {
     if (call.table === 'profiles') return { data: { is_tenant_admin: false } };
-    if (call.table === 'impersonation_sessions') return { data: null };
+    if (call.fn === 'active_impersonation_client_id') return { data: null };
     if (call.table === 'client_users') return { data: [{ client_id: A }, { client_id: B }] };
     if (call.table === 'import_maps' && call.op === 'select') {
       return { data: {
