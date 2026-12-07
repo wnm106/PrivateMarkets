@@ -426,7 +426,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'A row with a suggestion from the Data quality reviewer carries a ✦ marker with how many are waiting. Choose Suggested beside Exceptions to list only those rows.',
           'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
-          'Open the row. On Availability the records are listed under each kind of suggestion, such as Set to US Dollar, with how many records it covers. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
+          'Open the row. On Availability the records are listed under each kind of suggestion: one value for one reason, such as Set to US Dollar with Why: SOFR-priced line, so USD. The heading shows the reason once and how many records it covers; the same value for another reason is a separate heading. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
           'Each suggestion also sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
           'Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
@@ -460,7 +460,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See or change the rules',
         steps: [
-          'Choose the Rules tab. It lists the shared rules and this client\'s own, with an Owner column, and counts how many are in force.',
+          'Choose the Rules tab. It lists the shared rules and this client\'s own, grouped by the entity type each checks, with Name first, then Description, Code, Type, Attribute, Severity, Owner and Status. The top of the page counts how many are in force.',
           'Narrow it with the search box and the Type, Severity, Owner and Status lists. Owner can show only Shared, off here, or This client\'s copies whose Shared rule changed.',
           'Select a rule to open it. Choose + New Rule to add one.',
         ],
@@ -813,7 +813,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'views',
     title: 'Views',
     paths: ['/views'],
-    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which at the top.',
+    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which beside the Views heading. Only the entity types your client uses are offered.',
     tasks: [
       {
         title: 'Make a view',
@@ -873,7 +873,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Show a team only its own book, such as direct lending deals',
         steps: [
           'Make a population for each entity type the team works in: under Population filters choose + New filter (or on a view use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
-          'Choose Scope filters at the top, then + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
+          'Choose Scope filters at the top. If you work in more than one client, choose the Client above the list. Then choose + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
           'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
         ],
       },

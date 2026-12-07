@@ -1,7 +1,7 @@
 import { FormulaEngine, DerivationContext } from '../lib/formula-engine';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { Context } from '../context';
-import { withClientNames } from './schema-scope';
+import { explainSchemaRowRefusal, withClientNames } from './schema-scope';
 import { ok } from '../lib/db-result';
 import { ID_BATCH } from '../lib/read-batches';
 
@@ -417,8 +417,9 @@ export const metadataResolvers = {
     updateAttributeDefinition: async (
       _: any,
       args: { input: UpdateAttributeDefinitionInput },
-      { supabase }: { supabase: SupabaseClient }
+      context: Context
     ) => {
+      const { supabase } = context;
       try {
         const { input } = args;
 
@@ -499,7 +500,7 @@ export const metadataResolvers = {
           .update(updateData)
           .eq('id', input.id)
           .select()
-          .single();
+          .maybeSingle();
 
         if (error) {
           console.error('Error updating attribute:', error);
@@ -507,6 +508,26 @@ export const metadataResolvers = {
             success: false,
             attribute: null,
             errors: [{ field: 'general', message: error.message, code: 'DATABASE_ERROR' }],
+          };
+        }
+
+        // Row-level security drops a row the caller may read but not write (a shared
+        // field while in support mode, say), so the update matches nothing. Say why.
+        if (!data) {
+          const { data: seen } = await supabase
+            .schema('metadata_register')
+            .from('attribute_register')
+            .select('attribute_name, attribute_code, client_id')
+            .eq('id', input.id)
+            .maybeSingle();
+          const message = await explainSchemaRowRefusal(
+            context,
+            seen ? { name: seen.attribute_name || seen.attribute_code, clientId: seen.client_id ?? null } : null,
+          );
+          return {
+            success: false,
+            attribute: null,
+            errors: [{ field: 'general', message, code: 'FORBIDDEN' }],
           };
         }
 

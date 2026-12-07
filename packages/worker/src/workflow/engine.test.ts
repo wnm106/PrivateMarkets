@@ -700,10 +700,13 @@ describe('runAgentStep', () => {
       args: { entityId: 'p1', attributeCode: 'POSITION_CURRENCY', value: 'USD' },
       confidence: 'MEDIUM',
       rationale: 'SOFR is a dollar rate',
+      reason: 'SOFR loans are USD',
       group: { label: 'SOFR loans are USD', size: 2 },
     });
     const results = (model.seen[1][2] as { results: Array<{ content: string }> }).results;
     expect(results[0].content).toMatch(/covers 2 records of Position Currency missing; 1 left out/);
+    // The agent is told the reasons so far, so it words the same grounds the same way next time.
+    expect(results[0].content).toContain('reuse one word for word when a change rests on the same grounds: "SOFR loans are USD"');
   });
 
   it('gives every change its own id when one turn proposes from several calls at once', async () => {

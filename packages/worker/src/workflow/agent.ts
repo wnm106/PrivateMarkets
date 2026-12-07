@@ -117,6 +117,7 @@ const PROPOSE_SPEC: ToolSpec = {
             confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source or the record\'s history confirms the change.' },
             needsReview: { type: 'boolean', description: 'True when a person should look closely at this one before approving.' },
             rationale: { type: 'string', description: 'Why this change is right, in a sentence or two.' },
+            reason: { type: 'string', description: 'Why, in a few plain words, worded exactly the same for every change you make on the same grounds, such as "SOFR-priced line, so USD". A person approves changes with the same value and reason together, so reuse a reason already recorded, word for word, whenever the grounds are the same. Put what is particular to this record in rationale, not here.' },
             evidence: { type: 'array', items: { type: 'string' }, description: 'The facts you relied on, each with where it came from.' },
             missing: {
               type: 'array',
@@ -145,6 +146,13 @@ const PROPOSE_SPEC: ToolSpec = {
 };
 
 export const SHOW_TOOL = 'show_reviewer';
+
+/** The reasons recorded so far, most used first, so the agent words the same grounds the same way. */
+export function reasonsSoFar(items: ReadonlyArray<{ reason?: string }>, max = 12): string[] {
+  const counts = new Map<string, number>();
+  for (const item of items) if (item.reason) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max).map(([reason]) => reason);
+}
 
 /** One decision for a group of records, written out as one change per record. */
 export const GROUP_PROPOSE_TOOL = 'propose_group_change';
@@ -403,6 +411,8 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
     state.items.push(...kept.map((item) => (item.dependsOn ? { ...item, dependsOn: item.dependsOn.filter((id) => recorded.has(id)) } : item)));
     const lines = [`Recorded ${kept.length} change${kept.length === 1 ? '' : 's'} for review (${state.items.length} in total)${kept.length > 0 ? `: ${kept.map((item) => item.id).join(', ')}` : ''}.`];
     if (notes.length > 0) lines.push(notes.join(' '));
+    const reasons = reasonsSoFar(state.items);
+    if (reasons.length > 0) lines.push(`Reasons recorded so far; reuse one word for word when a change rests on the same grounds: ${reasons.map((reason) => `"${reason}"`).join('; ')}.`);
     if (refused.length > 0) lines.push(`Not recorded, fix and propose again: ${refused.join(' ')}`);
     return { content: lines.join(' '), isError: kept.length === 0 && refused.length > 0 };
   };
@@ -447,6 +457,7 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
       confidence: input.confidence,
       needsReview: input.needsReview === true,
       rationale: input.rationale,
+      reason: label,
       evidence: input.evidence,
       ...(Array.isArray(input.fixes) ? { fixes: input.fixes } : {}),
       group: { key, label, size: covered.length },
