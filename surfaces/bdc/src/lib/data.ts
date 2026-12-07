@@ -40,6 +40,7 @@ export interface Quarter {
     dividendOnNav: number | null; dividendOnPrice: number | null; costOfDebt: number | null;
   };
   priceToNav: number | null;
+  totalReturn: { nav: number | null; market: number | null };
   leverage: { debtToEquity: number | null; netDebtToEquity: number | null; assetCoverage: number | null; assetCoverageWithPreferred: number | null };
   nonAccrual: { costPct: number | null; fvPct: number | null };
   netDeployment: number | null; distributions: number | null; avgNetAssets: number | null; avgInvestments: number | null;
@@ -93,10 +94,21 @@ export interface Fund {
   dividendFrequency: string | null; terms: Terms;
 }
 
+export interface ReturnPeriod {
+  key: 'quarter' | 'year' | 'window'; label: string; quarters: number;
+  nav: number | null; market: number | null; navAnnualized: number | null; marketAnnualized: number | null;
+}
+
+export interface Liquidity {
+  cash: number | null; undrawn: number; sources: number | null; unfundedCommitments: number | null; dueWithinYear: number; nextDividend: number | null;
+  uses: number; coverage: number | null;
+  facilities: Array<{ id: string; name: string; commitment: number | null; drawn: number | null; borrowingBase: number | null; undrawn: number | null; utilizationPct: number | null; maturity: string | null }>;
+}
+
 export interface Book {
   asOfDate: string; knowledgeDate: string; fund: Fund | null;
   quarters: Quarter[]; latest: Quarter | null; capital: CapitalStructure | null;
-  taxYears: TaxYear[]; tests: RegulatoryTest[]; flags: Flag[]; errors: string[];
+  taxYears: TaxYear[]; returns: ReturnPeriod[]; liquidity: Liquidity | null; tests: RegulatoryTest[]; flags: Flag[]; errors: string[];
 }
 
 /** Attribute codes the surface binds values to. Right-click on each opens its sources. */
@@ -106,6 +118,7 @@ export const ATTR = {
     taxYearEndMonth: 'BDC_TAX_YEAR_END_MONTH', baseFeePct: 'BDC_BASE_FEE_PCT', baseFeeBasis: 'BDC_BASE_FEE_BASIS', hurdleQtrPct: 'BDC_HURDLE_QTR_PCT',
     incentiveIncomePct: 'BDC_INCENTIVE_INCOME_PCT', incentiveCgPct: 'BDC_INCENTIVE_CG_PCT', minAssetCoveragePct: 'BDC_MIN_ASSET_COVERAGE_PCT',
     targetDeLow: 'BDC_TARGET_DE_LOW', targetDeHigh: 'BDC_TARGET_DE_HIGH', dividendFrequency: 'BDC_DIVIDEND_FREQUENCY',
+    unfundedCommitments: 'FUND_UNFUNDED_BORROWER_COMMITMENTS',
   },
   quarter: {
     periodEnd: 'BDCQ_PERIOD_END', filed: 'BDCQ_FILED_DATE', form: 'BDCQ_FORM',
@@ -160,4 +173,47 @@ export async function loadBook(host: Pick<SurfaceHost, 'query' | 'asOfDate' | 'k
   const r = await host.query<{ bdcBook: Book }>(BOOK, { fundId, asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate) }, 'network-only');
   if (r.error) return { book: null, error: r.error.message };
   return r.data?.bdcBook ? { book: r.data.bdcBook, error: null } : { book: null, error: 'Nothing came back.' };
+}
+
+// ---------- the fund's portfolio, as the fund page reads it ----------
+
+export interface Position {
+  id: string; name: string; strategy: string; sector: string; issuer: string; issuerId: string | null;
+  cost: number; fairValue: number; income: number; realized: number; gain: number; moic: number | null; grossIrr: number | null;
+  mark: number | null; coupon: string; leverage: number | null; floating: boolean; active: boolean;
+}
+export interface Bar { key: string; label: string; amount: number; sharePct: number | null; limitPct: number | null; status: string; ruleCode: string | null }
+export interface Portfolio {
+  fundId: string; investmentsFairValue: number; activePositions: number; sectorCount: number;
+  floatingRatePct: number | null; weightedLeverage: number | null; weightedMark: number | null; marksBelow: number;
+  forecastLabels: string[];
+  forecastRows: Array<{ label: string; emphasize: boolean; cells: Array<{ amount: number | null; entityId: string | null; attributeCode: string | null }> }>;
+  positions: Position[];
+  exposure: { strategy: Bar[]; sector: Bar[]; issuer: Bar[] };
+}
+
+/** Attribute codes on the fund's positions and issuers, as the fund page binds them. */
+export const POSITION_ATTR = {
+  strategy: 'POSITION_STRATEGY', cost: 'POSITION_COST', fairValue: 'MARKET_VALUE', income: 'POSITION_INCOME', realized: 'POSITION_REALIZED_GAIN',
+  grossIrr: 'POSITION_GROSS_IRR', mark: 'POSITION_MARK', coupon: 'POSITION_COUPON', leverage: 'POSITION_LEVERAGE', sector: 'SECTOR',
+} as const;
+
+const BAR = 'key label amount sharePct limitPct status ruleCode';
+const PORTFOLIO = `query BdcPortfolio($fundId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+  fundSurface(fundId: $fundId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    fundId investmentsFairValue activePositions sectorCount floatingRatePct weightedLeverage weightedMark marksBelow
+    forecastLabels forecastRows { label emphasize cells { amount entityId attributeCode } }
+    positions { id name strategy sector issuer issuerId cost fairValue income realized gain moic grossIrr mark coupon leverage floating active }
+    exposure { strategy { ${BAR} } sector { ${BAR} } issuer { ${BAR} } }
+  }
+}`;
+
+/**
+ * The fund's positions, concentration against its limits and cash forecast, read through the same
+ * query the fund page uses, so the figures are the fund page's.
+ */
+export async function loadPortfolio(host: Pick<SurfaceHost, 'query' | 'asOfDate' | 'knowledgeDate'>, fundId: string): Promise<{ portfolio: Portfolio | null; error: string | null }> {
+  const r = await host.query<{ fundSurface: Portfolio }>(PORTFOLIO, { fundId, asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate) }, 'network-only');
+  if (r.error) return { portfolio: null, error: r.error.message };
+  return r.data?.fundSurface ? { portfolio: r.data.fundSurface, error: null } : { portfolio: null, error: 'Nothing came back.' };
 }

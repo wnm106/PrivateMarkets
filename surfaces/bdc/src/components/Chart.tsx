@@ -26,7 +26,8 @@ export function QuarterChart({ label, categories, bars = [], lines = [], fmt, mi
   const lo = bars.length || fromZero ? 0 : Math.min(...all);
   const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.1 || 1;
   const top = hi + pad;
-  const bottom = bars.length || fromZero ? 0 : Math.max(0, lo - pad);
+  // Lines only: the axis follows the values, below zero too, so a negative quarter stays inside the frame.
+  const bottom = bars.length || fromZero ? Math.min(0, lo) : (lo >= 0 ? Math.max(0, lo - pad) : lo - pad);
   const ticks = [0, 1, 2, 3].map((k) => bottom + ((top - bottom) * k) / 3);
   return (
     <>

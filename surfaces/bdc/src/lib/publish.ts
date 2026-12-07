@@ -4,9 +4,9 @@
  * reader (read_surface) builds the same tabs on the server from the same load.
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
-import type { Book, Quarter } from './data';
+import type { Book, Portfolio, Quarter } from './data';
 
-export const TABS = ['quarter', 'earnings', 'dividends', 'tax', 'capital'] as const;
+export const TABS = ['quarter', 'earnings', 'dividends', 'returns', 'exposure', 'liquidity', 'tax', 'capital'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRead: string }> = {
@@ -24,6 +24,21 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
     label: 'Dividends',
     purpose: 'What the BDC pays its shareholders and whether it earns it: base, supplemental and special dividends against NII per share, coverage, dividend yield on NAV and on price, and the spillover income behind the dividend.',
     howToRead: 'Dividends are declared per share for each quarter. Coverage under 100% means the BDC paid more than it earned that quarter. Dividend yield is the base dividend times four over NAV per share or over the closing price. Spillover is taxable income earned and not yet paid out; spilloverQuarters is how many quarters of the base dividend it would pay.',
+  },
+  returns: {
+    label: 'Returns',
+    purpose: 'What the BDC has returned to shareholders: NAV total return (economic return) and market total return for the latest quarter, the last four and every quarter shown, each quarter\'s return, and each position\'s return against its cost.',
+    howToRead: 'NAV total return = (NAV per share at the end - at the start + dividends declared) / NAV per share at the start; market total return does the same with the share price. Longer periods compound the quarters; annualized figures are shown only for periods over a year. Positions come from the fund\'s own records (the fund page\'s figures): gain = fair value + income + realized - cost, MOIC = (fair value + income + realized) / cost.',
+  },
+  exposure: {
+    label: 'Exposure',
+    purpose: 'Where the portfolio is invested: concentration by sector, issuer and strategy against the compliance limits, the active positions, and the portfolio mix the BDC reports (first lien, floating rate, non-accruals).',
+    howToRead: 'sharePct is the share of investments at fair value; limitPct is the hard limit of the compliance rule for that name (ruleCode); status is OVER above the hard limit and NEAR above the warning. Positions and limits are the fund\'s own records, as on the fund page; firstLienPct, reportedFloatingRatePct and non-accruals are as the BDC filed them for the latest quarter.',
+  },
+  liquidity: {
+    label: 'Liquidity',
+    purpose: 'Whether the BDC can meet the next year\'s calls: cash and undrawn facilities against unfunded commitments, borrowings due within a year and the next dividend, each credit facility\'s headroom, and the fund\'s cash forecast where one is kept.',
+    howToRead: 'sources = cash at the latest quarter end + undrawn on the credit facilities at the As Of date. uses = unfunded commitments to portfolio companies + borrowings maturing within a year + one quarter\'s dividend at the latest rate. coverage = sources / uses; under 1.0x the year\'s calls need new financing, sales or a smaller dividend.',
   },
   tax: {
     label: 'Tax & RIC',
@@ -52,8 +67,9 @@ function release(q: Quarter) {
   };
 }
 
-export function buildTabs(input: { book: Book | null }): Record<TabKey, SurfaceTabPayload> {
+export function buildTabs(input: { book: Book | null; portfolio?: Portfolio | null }): Record<TabKey, SurfaceTabPayload> {
   const { book } = input;
+  const pf = input.portfolio ?? null;
   const ready = Boolean(book?.fund?.isBdc && book.latest);
   const q = book?.latest ?? null;
   const qs = book?.quarters ?? [];
@@ -108,6 +124,37 @@ export function buildTabs(input: { book: Book | null }): Record<TabKey, SurfaceT
       })).reverse(),
       spillover: book!.taxYears.length ? (() => { const y = book!.taxYears[book!.taxYears.length - 1]; return { asOf: q!.label, amount: usd(y.spilloverEnd), perShare: r(y.spilloverPerShare), quartersOfBaseDividend: r(y.spilloverQuarters, 1) }; })() : null,
     }),
+
+    returns: tab('returns', !ready ? null : {
+      ...head,
+      periods: book!.returns.map((p) => ({ period: p.label, quarters: p.quarters, navTotalReturnPct: r(p.nav, 2), navAnnualizedPct: r(p.navAnnualized, 2), marketTotalReturnPct: r(p.market, 2), marketAnnualizedPct: r(p.marketAnnualized, 2) })),
+      byQuarter: qs.filter((x) => x.totalReturn.nav != null || x.totalReturn.market != null).map((x) => ({
+        quarter: x.label, navPerShareStart: r(x.perShare.priorNav), navPerShareEnd: r(x.perShare.nav), dividendsPerShare: r(x.perShare.dividendTotal), sharePrice: x.sharePrice,
+        navTotalReturnPct: r(x.totalReturn.nav, 2), marketTotalReturnPct: r(x.totalReturn.market, 2),
+      })).reverse(),
+      positions: pf ? pf.positions.slice(0, 80).map((p) => ({ name: p.name, strategy: p.strategy, cost: usd(p.cost), fairValue: usd(p.fairValue), income: usd(p.income), realized: usd(p.realized), gain: usd(p.gain), moic: r(p.moic), grossIrrPct: p.grossIrr })) : null,
+    }),
+
+    exposure: tab('exposure', !ready || !pf ? null : {
+      ...head,
+      investmentsFairValue: usd(pf.investmentsFairValue), activePositions: pf.activePositions, sectors: pf.sectorCount, floatingRatePct: r(pf.floatingRatePct, 1),
+      weightedLeverage: r(pf.weightedLeverage, 1), weightedMark: r(pf.weightedMark, 1), marksBelow97: pf.marksBelow,
+      reported: { quarter: q!.label, portfolioCompanies: q!.portfolioCompanies, firstLienPct: q!.firstLienPct, reportedFloatingRatePct: q!.floatingRatePct, nonAccrualAtCostPct: r(q!.nonAccrual.costPct, 1), nonAccrualAtFvPct: r(q!.nonAccrual.fvPct, 1) },
+      ...Object.fromEntries((['sector', 'issuer', 'strategy'] as const).map((g) => [`by${g[0].toUpperCase()}${g.slice(1)}`, pf.exposure[g].map((b) => ({ name: b.label, amount: usd(b.amount), sharePct: r(b.sharePct, 1), limitPct: b.limitPct, status: b.status, ruleCode: b.ruleCode }))])),
+      positions: pf.positions.filter((p) => p.active).slice(0, 80).map((p) => ({ name: p.name, issuer: p.issuer, sector: p.sector, fairValue: usd(p.fairValue), mark: p.mark, coupon: p.coupon, leverage: p.leverage, floating: p.floating })),
+    }),
+
+    liquidity: tab('liquidity', !ready || !book!.liquidity ? null : (() => {
+      const l = book!.liquidity!;
+      return {
+        ...head,
+        sources: { cash: usd(l.cash), cashAsOf: q!.label, undrawnFacilities: usd(l.undrawn), total: usd(l.sources) },
+        uses: { unfundedCommitments: usd(l.unfundedCommitments), dueWithinYear: usd(l.dueWithinYear), nextDividend: usd(l.nextDividend), total: usd(l.uses) },
+        coverage: r(l.coverage),
+        facilities: l.facilities.map((f) => ({ name: f.name, commitment: usd(f.commitment), borrowingBase: usd(f.borrowingBase), drawn: usd(f.drawn), undrawn: usd(f.undrawn), utilizationPct: r(f.utilizationPct, 0), maturity: f.maturity })),
+        cashForecast: pf && pf.forecastRows.length ? { quarters: pf.forecastLabels, rows: pf.forecastRows.map((row) => ({ label: row.label, amounts: row.cells.map((c) => c.amount) })) } : null,
+      };
+    })()),
 
     tax: tab('tax', !ready ? null : {
       ...head,
