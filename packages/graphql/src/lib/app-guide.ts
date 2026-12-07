@@ -801,7 +801,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'views',
     title: 'Views',
     paths: ['/views'],
-    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which at the top.',
+    summary: 'One place to build the three ways records are narrowed and shown: Views (saved tables of one entity type), Population filters (saved conditions that select records) and Scope filters (view scopes: certified populations that narrow everyone\'s lists by default). Choose which beside the Views heading. Only the entity types your client uses are offered.',
     tasks: [
       {
         title: 'Make a view',
@@ -861,7 +861,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Show a team only its own book, such as direct lending deals',
         steps: [
           'Make a population for each entity type the team works in: under Population filters choose + New filter (or on a view use Filter and Save as new filter), then certify it. Only a certified population can join a scope.',
-          'Choose Scope filters at the top, then + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
+          'Choose Scope filters at the top. If you work in more than one client, choose the Client above the list. Then choose + New scope. Give it a Name and Code, and under Entity type and Population add one population per type. Choose Save scope. Changing scopes needs the right to manage roles.',
           'Choose Role defaults and set the team\'s role to open with the scope. Set a role that sees everything, such as operations, to Every record. A person who stars a favorite under Scope opens with that instead.',
         ],
       },

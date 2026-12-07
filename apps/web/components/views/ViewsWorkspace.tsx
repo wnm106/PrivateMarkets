@@ -31,10 +31,7 @@ export function ViewsWorkspace() {
   return (
     <div className="fl-page vw-page">
       <div className="vw-head">
-        <div className="fl-page__head">
-          <h1>Views</h1>
-          <p>{current.purpose}</p>
-        </div>
+        <h1>Views</h1>
         <div className="vw-kinds" role="group" aria-label="What to build">
           {VIEWS_KINDS.map((item) => (
             <button
@@ -48,6 +45,7 @@ export function ViewsWorkspace() {
           ))}
         </div>
       </div>
+      <p className="vw-purpose">{current.purpose}</p>
 
       {kind === 'views' && <ViewsByType />}
       {kind === 'filters' && <PopulationFilters />}
