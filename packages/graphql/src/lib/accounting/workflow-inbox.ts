@@ -124,6 +124,7 @@ export function overlappingTerms(contracts: readonly ContractOnFile[]) {
 
 /** What a workflow is for, as the Start a workflow cards say it. */
 export const WORKFLOW_CARDS: Record<WorkflowKind, { label: string; purpose: string; useWhen: string }> = {
+  NEW_LOAN: { label: 'New loan', purpose: 'Book a loan made or bought, with its terms, price, fees and what has happened since.', useWhen: 'A fund funds a new loan, or one made earlier has to be brought onto the books.' },
   GLOBAL_PAYDOWN: { label: 'Global paydown', purpose: 'Repay principal across every book that holds a facility, pro rata.', useWhen: 'The agent notice shows a facility-level paydown.' },
   CONTRACT_ROLL: { label: 'Contract roll', purpose: 'Reset floating contracts at period end with a new fixing.', useWhen: 'A SOFR or base-rate period is ending.' },
   CROSS_TRANSFER: { label: 'Cross transfer', purpose: 'Move face between funds at carrying value, with accrued interest.', useWhen: 'Rebalancing a holding between two of the funds.' },

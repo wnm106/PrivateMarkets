@@ -384,6 +384,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The New loan tab of the Workflows item: its Set up lists the funds a loan can go into; how a loan is booked
+    // (pricing periods paid in cash or in kind, price as OID, fees, past interest and PIK) is in its howToRead.
+    name: 'accounting new loan workflow',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, how do I book a new loan with a PIK toggle and an origination fee, and which funds can it go into?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
     // Compliance, Results tab: the tests and limits of one entity for each rule of its type (here a credit facility), its tests first.
     name: 'compliance results',
     question: 'In Compliance, what obligor and industry concentration limits does the Funding I senior secured revolver apply, and is either rule breached?',
