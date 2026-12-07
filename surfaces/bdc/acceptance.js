@@ -106,5 +106,5 @@
   return { tab: tab.replace(/\s+/g, ' ').trim(), viewport: window.innerWidth + 'x' + window.innerHeight, passed: lines.every(function (l) { return l.pass; }), lines: lines };
 })({
   "root": ".bdc, main",
-  "minBound": { "Quarter": 40, "NII": 12, "Dividends": 30, "Tax": 20, "Capital": 45 }
+  "minBound": { "Quarter": 40, "NII": 12, "Dividends": 30, "Returns": 8, "Liquidity": 8, "Tax": 20, "Capital": 45 }
 });

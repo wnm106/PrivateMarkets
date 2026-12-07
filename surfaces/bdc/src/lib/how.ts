@@ -4,7 +4,8 @@
  * recomputed here, only listed.
  */
 import type { Derivation } from '../components/common';
-import type { Book, CapitalStructure, Fund, Instrument, Quarter, QuarterField, RegulatoryTest, TaxYear } from './data';
+import type { Bar, Book, CapitalStructure, Fund, Instrument, Liquidity, Portfolio, Position, Quarter, QuarterField, RegulatoryTest, ReturnPeriod, TaxYear } from './data';
+import { POSITION_ATTR } from './data';
 import { onFund, onInstrument, onQuarter, quarterName } from './binds';
 import { basisWords, fmtPct, fmtPs, fmtShares, fmtUsd, fmtX } from './format';
 
@@ -340,4 +341,155 @@ export function testHow(t: RegulatoryTest, latest: Quarter | null, c: CapitalStr
 
 export function flagHow(text: string, tab: string): Derivation {
   return { title: 'Why this is flagged', formula: `${text} Worked out from the figures on the ${tab} tab; right-click them there for their sources.` };
+}
+
+// ---------- returns ----------
+
+export function totalReturnHow(book: Book, q: Quarter, which: 'nav' | 'market'): Derivation {
+  const p = prior(book, q);
+  const value = fmtPct(q.totalReturn[which], 2);
+  if (which === 'nav') {
+    return {
+      title: `NAV total return, ${q.label}`, value,
+      formula: 'NAV per share at the end of the quarter, less NAV per share at the start, plus the dividends declared for the quarter, over NAV per share at the start. The street calls it economic return.',
+      rows: [
+        { label: 'NAV per share at the start', sub: p?.label, value: fmtPs(q.perShare.priorNav) },
+        { label: 'NAV per share at the end', sub: q.label, value: fmtPs(q.perShare.nav) },
+        { label: 'Dividends declared per share', sub: q.label, value: fmtPs(q.perShare.dividendTotal) },
+      ],
+    };
+  }
+  return {
+    title: `Market total return, ${q.label}`, value,
+    formula: 'Closing share price less the price a quarter earlier, plus the dividends declared for the quarter, over the price a quarter earlier.',
+    rows: [...(p ? rows(p, ['sharePrice']) : []), ...rows(q, ['sharePrice']), { label: 'Dividends declared per share', sub: q.label, value: fmtPs(q.perShare.dividendTotal) }],
+  };
+}
+
+export function periodHow(book: Book, period: ReturnPeriod, which: 'nav' | 'market', annualized = false): Derivation {
+  const list = book.quarters.filter((q) => q.totalReturn[which] != null).slice(-period.quarters);
+  const v = annualized ? (which === 'nav' ? period.navAnnualized : period.marketAnnualized) : period[which];
+  return {
+    title: `${which === 'nav' ? 'NAV' : 'Market'} total return${annualized ? ', a year at a time' : ''}, ${period.label}`, value: fmtPct(v, 2),
+    formula: `Each quarter's return, compounded: (1 + r1) x (1 + r2) ... less one${annualized ? `, then taken to the power of one over the ${(period.quarters / 4).toFixed(2)} years it covers` : ''}.`,
+    rows: list.map((q) => ({ label: q.label, value: fmtPct(q.totalReturn[which], 2) })),
+  };
+}
+
+// ---------- the fund's portfolio ----------
+
+const onPosition = (p: Position, field: keyof typeof POSITION_ATTR, name: string) =>
+  field === 'sector'
+    ? (p.issuerId ? { entityId: p.issuerId, entityName: p.issuer, domainCode: 'ISSUER', code: POSITION_ATTR.sector, name: `Sector, ${p.issuer}` } : null)
+    : { entityId: p.id, entityName: p.name, domainCode: 'POSITION', code: POSITION_ATTR[field], name: `${name}, ${p.name}` };
+export { onPosition };
+
+export function positionGainHow(p: Position): Derivation {
+  return {
+    title: `Gain, ${p.name}`, value: fmtUsd(p.gain), formula: 'Fair value plus income received and realized proceeds, less cost.',
+    rows: [
+      { label: 'Fair value', value: fmtUsd(p.fairValue), bind: onPosition(p, 'fairValue', 'Fair value') },
+      { label: 'Income', value: fmtUsd(p.income), bind: onPosition(p, 'income', 'Income') },
+      { label: 'Realized', value: fmtUsd(p.realized), bind: onPosition(p, 'realized', 'Realized gain') },
+      { label: 'less cost', value: fmtUsd(p.cost), bind: onPosition(p, 'cost', 'Cost') },
+    ],
+  };
+}
+
+export function positionMoicHow(p: Position): Derivation {
+  return { ...positionGainHow(p), title: `MOIC, ${p.name}`, value: fmtX(p.moic), formula: 'Fair value plus income and realized proceeds, over cost.' };
+}
+
+const positionRows = (list: Position[], field: 'fairValue' | 'cost') =>
+  list.map((p) => ({ label: p.name, sub: p.sector, value: fmtUsd(p[field]), bind: onPosition(p, field, field === 'cost' ? 'Cost' : 'Fair value') }));
+
+export function positionTotalHow(list: Position[], field: 'cost' | 'fairValue' | 'income' | 'realized' | 'gain'): Derivation {
+  const label = { cost: 'Cost', fairValue: 'Fair value', income: 'Income', realized: 'Realized', gain: 'Gain' }[field];
+  const total = list.reduce((a, p) => a + p[field], 0);
+  return {
+    title: `Total ${label.toLowerCase()}`, value: fmtUsd(total), formula: `${label} of every position, added up.`,
+    rows: list.slice(0, 40).map((p) => ({ label: p.name, value: fmtUsd(p[field]), bind: field === 'gain' ? null : onPosition(p, field, label) })),
+    more: Math.max(0, list.length - 40),
+  };
+}
+
+const GROUP_WORD = { strategy: 'strategy', sector: 'sector', issuer: 'issuer' } as const;
+const inGroup = (p: Position, group: keyof typeof GROUP_WORD, bar: Bar) => (group === 'strategy' ? p.strategy : group === 'sector' ? p.sector : p.issuer) === bar.label;
+
+export function barHow(pf: Portfolio, group: keyof typeof GROUP_WORD, bar: Bar, which: 'amount' | 'share' | 'limit' | 'status'): Derivation {
+  const list = pf.positions.filter((p) => p.active && inGroup(p, group, bar));
+  if (which === 'limit' || which === 'status') {
+    return {
+      title: `${bar.label}: ${which === 'limit' ? 'limit' : 'against its limit'}`, value: which === 'limit' ? fmtPct(bar.limitPct, 0) : bar.status,
+      formula: bar.ruleCode
+        ? `The hard limit of compliance rule ${bar.ruleCode} for this ${GROUP_WORD[group]}. OVER is above the hard limit, NEAR above its warning level. Change it on the fund page's Exposure tab or the rule.`
+        : `No compliance rule limits this ${GROUP_WORD[group]}.`,
+      rows: [{ label: 'Share of investments', value: fmtPct(bar.sharePct) }],
+    };
+  }
+  return {
+    title: `${bar.label}, ${which === 'amount' ? 'exposure' : 'share of investments'}`, value: which === 'amount' ? fmtUsd(bar.amount) : fmtPct(bar.sharePct),
+    formula: which === 'amount'
+      ? `Fair value of the active positions in this ${GROUP_WORD[group]}, added up.`
+      : `Fair value in this ${GROUP_WORD[group]} over investments at fair value (${fmtUsd(pf.investmentsFairValue)}).`,
+    rows: positionRows(list, 'fairValue'),
+  };
+}
+
+export function portfolioHow(pf: Portfolio, which: 'activePositions' | 'sectorCount' | 'floatingRatePct' | 'weightedLeverage' | 'weightedMark' | 'investmentsFairValue'): Derivation {
+  const active = pf.positions.filter((p) => p.active);
+  switch (which) {
+    case 'activePositions': return { title: 'Active positions', value: String(pf.activePositions), formula: 'Positions in the fund that are still held.', rows: positionRows(active, 'fairValue') };
+    case 'sectorCount': return { title: 'Sectors', value: String(pf.sectorCount), formula: 'Distinct sectors of the issuers of the active positions.', rows: pf.exposure.sector.map((b) => ({ label: b.label, value: fmtUsd(b.amount) })) };
+    case 'floatingRatePct': return { title: 'Floating rate', value: fmtPct(pf.floatingRatePct, 0), formula: 'Fair value of floating-rate positions over all active positions at fair value.', rows: positionRows(active.filter((p) => p.floating), 'fairValue') };
+    case 'investmentsFairValue': return { title: 'Investments at fair value', value: fmtUsd(pf.investmentsFairValue), formula: 'Fair value of the active positions, added up.', rows: positionRows(active, 'fairValue') };
+    default: {
+      const field = which === 'weightedLeverage' ? 'leverage' : 'mark';
+      return {
+        title: which === 'weightedLeverage' ? 'Weighted leverage' : 'Weighted mark', value: which === 'weightedLeverage' ? fmtX(pf.weightedLeverage, 1) : (pf.weightedMark ?? 0).toFixed(1),
+        formula: `Each active position's ${field === 'leverage' ? 'net debt to EBITDA at close' : 'administrator mark'}, weighted by its fair value.`,
+        rows: active.filter((p) => p[field] != null).map((p) => ({ label: p.name, sub: fmtUsd(p.fairValue), value: field === 'leverage' ? fmtX(p.leverage, 1) : (p.mark ?? 0).toFixed(1), bind: onPosition(p, field, field === 'leverage' ? 'Leverage' : 'Administrator mark') })),
+      };
+    }
+  }
+}
+
+export function forecastHow(pf: Portfolio, row: string, index: number): Derivation {
+  return { title: `${row}, ${pf.forecastLabels[index]}`, value: fmtUsd(pf.forecastRows.find((r) => r.label === row)?.cells[index]?.amount), formula: 'Worked out by the fund page\'s cash forecast from the rows above it in the same quarter.' };
+}
+
+// ---------- liquidity ----------
+
+export function liquidityHow(book: Book, l: Liquidity, which: 'sources' | 'uses' | 'coverage' | 'undrawn' | 'nextDividend' | 'dueWithinYear'): Derivation {
+  const q = book.latest;
+  const c = book.capital;
+  const fund = book.fund;
+  const sourceRows = [
+    ...(q ? rows(q, ['cash']) : []),
+    ...l.facilities.map((f) => ({ label: `Undrawn, ${f.name}`, sub: `${fmtUsd(f.drawn)} drawn of ${fmtUsd(f.commitment)}`, value: fmtUsd(f.undrawn) })),
+  ];
+  const useRows = [
+    { label: 'Unfunded commitments to portfolio companies', value: fmtUsd(l.unfundedCommitments), bind: fund ? onFund(fund, 'unfundedCommitments', 'Unfunded borrower commitments') : null },
+    { label: 'Borrowings due within a year', value: fmtUsd(l.dueWithinYear) },
+    { label: 'One quarter\'s dividend at the latest rate', value: fmtUsd(l.nextDividend) },
+  ];
+  switch (which) {
+    case 'sources': return { title: 'Liquidity sources', value: fmtUsd(l.sources), formula: 'Cash at the latest quarter end plus what is undrawn on each credit facility.', rows: sourceRows };
+    case 'undrawn': return { title: 'Undrawn on the facilities', value: fmtUsd(l.undrawn), formula: 'Commitment less drawn, on each credit facility.', rows: sourceRows.slice(q ? 1 : 0) };
+    case 'uses': return { title: 'Calls on liquidity within a year', value: fmtUsd(l.uses), formula: 'Commitments to portfolio companies not yet funded, borrowings that mature within a year, and one quarter\'s dividend at the latest rate.', rows: useRows };
+    case 'dueWithinYear': return c ? capitalHow(c, 'dueWithinYear', q) : { title: 'Due within a year', formula: '' };
+    case 'nextDividend': return q ? distributionsHow(q) : { title: 'Dividend', formula: '' };
+    default: return { title: 'Liquidity coverage', value: fmtX(l.coverage), formula: 'Sources over uses. Below 1.0x the BDC would need new financing, asset sales or a smaller dividend to meet the year\'s calls.', rows: [{ label: 'Sources', value: fmtUsd(l.sources) }, { label: 'Uses', value: fmtUsd(l.uses) }] };
+  }
+}
+
+export function facilityHow(f: Liquidity['facilities'][number], which: 'undrawn' | 'utilization'): Derivation {
+  return {
+    title: `${which === 'undrawn' ? 'Undrawn' : 'Utilization'}, ${f.name}`, value: which === 'undrawn' ? fmtUsd(f.undrawn) : fmtPct(f.utilizationPct, 0),
+    formula: which === 'undrawn' ? 'Commitment less drawn.' : 'Drawn over commitment.',
+    rows: [
+      { label: 'Commitment', value: fmtUsd(f.commitment), bind: onInstrument({ id: f.id, name: f.name, domain: 'CREDIT_FACILITY' }, 'commitment', 'Commitment') },
+      { label: 'Drawn', value: fmtUsd(f.drawn), bind: onInstrument({ id: f.id, name: f.name, domain: 'CREDIT_FACILITY' }, 'outstanding', 'Drawn') },
+    ],
+  };
 }
