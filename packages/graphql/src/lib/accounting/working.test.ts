@@ -94,6 +94,14 @@ describe('how an accounting figure is worked out', () => {
     expect(working.rows.map((row) => row.label)).toContain('Received');
   });
 
+  it('gives what a key adds up to, and sums the movements a cause filter keeps', () => {
+    const closing = balance('interestReceivable').closing;
+    expect(workings.valueOf({ kind: 'balance', balance: 'interestReceivable', at: 'closing' })).toBe(closing);
+    const received = workings.of({ kind: 'balance', balance: 'interestReceivable', at: 'closing', causes: ['INTEREST_RECEIVED'] }, 'Received', null);
+    expect(received).not.toBeNull();
+    expect(received!.value).toBeLessThan(0);
+  });
+
   it('opens GAV on fair value and the receivables, each of which opens in turn', () => {
     const gav = money(['cost', 'amortization', 'unrealized', 'interestReceivable', 'pikReceivable', 'feeReceivable'].reduce((acc, key) => acc + balance(key).closing, 0));
     const working = workings.of({ kind: 'balance', balance: 'gav', at: 'closing' }, 'GAV', gav)!;

@@ -282,7 +282,7 @@ export function positionsData(view: AccountingBookView, figures: ReturnType<type
     .map((key) => {
       const positions = closingOf(total, key);
       const trial = trialOf(accounts[key]);
-      return { balance: BALANCE_LABELS[key], account: accounts[key]!, positions, trialBalance: trial, difference: money(trial - positions) };
+      return { key, balance: BALANCE_LABELS[key], account: accounts[key]!, positions, trialBalance: trial, difference: money(trial - positions) };
     })
     .filter((row) => cents(row.positions) !== 0 || cents(row.trialBalance) !== 0);
   const share = (value: number) => (cents(total.pnlTotal) === 0 ? null : Math.round((value / total.pnlTotal) * 10000) / 100);
@@ -690,7 +690,7 @@ export function trialBalanceTabData(slice: LedgerSlice, figures: SliceFigures, a
     period: { from: slice.from, to: slice.to },
     balances: tree.balances,
     totals: tree.totals,
-    statements: (Object.keys(STATEMENT_LABELS) as Array<keyof typeof STATEMENT_LABELS>).map((key) => ({ statement: STATEMENT_LABELS[key], closing: statementTotal(key) })),
+    statements: (Object.keys(STATEMENT_LABELS) as Array<keyof typeof STATEMENT_LABELS>).map((key) => ({ statement: STATEMENT_LABELS[key], closing: statementTotal(key), accounts: tree.rows.filter((row) => !row.isHeader && row.statement === key && cents(row.closing) !== 0).map((row) => ({ account: row.code, name: row.name, closing: row.closing })) })),
     notInChart: tree.notInChart,
     accounts: rows.map((row) => ({
       account: row.code, name: row.name, type: row.type, level: row.level, heading: row.isHeader, parent: row.parent,

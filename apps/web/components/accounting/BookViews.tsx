@@ -18,7 +18,7 @@ import {
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
 import { Bars, BridgeChart, BridgeTable, bridgeFloor, bridgeRows, signed, Tile } from './OverviewViews';
 import { Col, Fig, IssueList, Line, Pct, PositionsTab, Section, Tabs, Text } from './PositionViews';
-import { useBookSource, WorkingProvider } from './working';
+import { diffRows, mRow, toDerivation, pRow, ratioRows, sumRows, tRow, useBookSource, useWorkings, wRow, WorkingProvider } from './working';
 
 /** The last day of a month given as YYYY-MM. */
 const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -78,6 +78,7 @@ export function BookPanel(props: BookPanelProps) {
 function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'overview'> }) {
   const name = data.book;
   const m = data.measures;
+  const workings = useWorkings();
   const period = `${data.period.from} to ${data.period.to}`;
   const nav = data.navBridge;
   const navSteps = [
@@ -97,16 +98,16 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
         <Tile label="GAV · investments" sub={<>From <Fig name={`Opening GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'opening' }} value={m.openingGav} formula="Fair value plus interest, PIK and fee receivable the day before the period." /> · {m.positions} positions</>}>
           <Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={m.gav} formula="Fair value plus interest, PIK and fee receivable at the end day. Cash and borrowings are not in it." />
         </Tile>
-        <Tile label="Cash" sub={<><Pct name={`Cash share of assets, ${name}`} value={m.cashSharePct} formula="Cash over total assets." /> of assets</>}>
+        <Tile label="Cash" sub={<><Pct name={`Cash share of assets, ${name}`} value={m.cashSharePct} formula="Cash over total assets." rows={ratioRows('Cash', m.cash, 'Total assets', b.assets)} /> of assets</>}>
           <Fig name={`Cash, ${name}`} work={{ kind: 'role', role: 'CASH', at: 'closing' }} value={m.cash} formula="The cash account's closing balance in the trial balance." />
         </Tile>
-        <Tile label="Borrowings" sub={<><Pct name={`Borrowings to NAV, ${name}`} value={m.borrowingsToNavPct} formula="Borrowings over NAV." /> of NAV</>}>
-          <Fig name={`Borrowings, ${name}`} value={m.borrowings} formula="The borrowings account's closing balance: what the book owes its credit facilities." />
+        <Tile label="Borrowings" sub={<><Pct name={`Borrowings to NAV, ${name}`} value={m.borrowingsToNavPct} formula="Borrowings over NAV." rows={ratioRows('Borrowings', m.borrowings, 'NAV', m.nav)} /> of NAV</>}>
+          <Fig name={`Borrowings, ${name}`} work={{ kind: 'role', role: 'BORROWINGS', at: 'closing', negate: true }} value={m.borrowings} formula="The borrowings account's closing balance: what the book owes its credit facilities." />
         </Tile>
         <Tile label={`Income · ${period}`} sub={<>gains <Fig name={`Gains, ${name}`} work={{ kind: 'pnl', group: 'gains' }} value={m.gains} formula="Realized and unrealized gains in the period, from the income accounts named for gains." /></>}>
           <span className="acct-pos"><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={m.income} formula="Interest and fee income in the period, from the income accounts." /></span>
         </Tile>
-        <Tile label={`P&L · ${period}`} sub={<>Return on GAV <Pct name={`Return on GAV, ${name}`} value={data.pnl.return.periodPct} formula="P&L over opening GAV." /></>}>
+        <Tile label={`P&L · ${period}`} sub={<>Return on GAV <Pct name={`Return on GAV, ${name}`} value={data.pnl.return.periodPct} formula="P&L over opening GAV." rows={ratioRows('P&L', m.pnl, 'Opening GAV', m.openingGav, wRow(workings, { kind: 'pnl', group: 'total' }, 'P&L', m.pnl), wRow(workings, { kind: 'balance', balance: 'gav', at: 'opening' }, 'Opening GAV', m.openingGav))} /></>}>
           <span className={signed(m.pnl)}><Fig name={`P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={m.pnl} formula="Every day's reported P&L in the period, adjustments on the day they adjust." /></span>
         </Tile>
       </div>
@@ -124,13 +125,13 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
             <Line label="Investments at fair value"><Fig name={`Investments, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={b.investments} formula="Amortized cost plus unrealized of every position at the end day." /></Line>
             <Line label="Cash"><Fig name={`Cash, ${name}`} work={{ kind: 'role', role: 'CASH', at: 'closing' }} value={b.cash} formula="The cash account's closing balance." /></Line>
             <Line label="Interest, PIK and fee receivable"><Fig name={`Receivables, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={b.receivables} formula="Interest, PIK and fee receivable at the end day." /></Line>
-            {b.otherAssets !== 0 && <Line label="Other assets"><Fig name={`Other assets, ${name}`} value={b.otherAssets} formula="Total assets less investments, cash and receivables." /></Line>}
+            {b.otherAssets !== 0 && <Line label="Other assets"><Fig name={`Other assets, ${name}`} value={b.otherAssets} formula="Total assets less investments, cash and receivables." rows={[mRow('Total assets', b.assets), mRow('Less investments', -b.investments), mRow('Less cash', -b.cash), mRow('Less receivables', -b.receivables), mRow('= Other assets', b.otherAssets)]} /></Line>}
             <Line label="Total assets" tone="strong"><Fig name={`Total assets, ${name}`} work={{ kind: 'accounts', types: ['ASSET'], label: 'Total assets' }} value={b.assets} formula="Every asset account's closing balance." /></Line>
-            <Line label="Borrowings"><Fig name={`Borrowings, ${name}`} value={-b.borrowings} formula="The borrowings account, a credit." /></Line>
+            <Line label="Borrowings"><Fig name={`Borrowings, ${name}`} work={{ kind: 'role', role: 'BORROWINGS', at: 'closing' }} value={-b.borrowings} formula="The borrowings account, a credit." /></Line>
             <Line label="Payables and other liabilities"><Fig name={`Payables, ${name}`} work={{ kind: 'accounts', types: ['LIABILITY'], label: 'Payables and other liabilities', exceptRoles: ['BORROWINGS'] }} value={-b.payables} formula="Every other liability account, a credit." /></Line>
             <Line label="NAV" tone="strong"><Fig name={`NAV, ${name}`} work={{ kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'NAV' }} value={b.nav} formula="Total assets less liabilities." /></Line>
-            <Line label="Assets / NAV"><Text name={`Assets to NAV, ${name}`} value={b.assetsToNav == null ? null : `${b.assetsToNav.toFixed(2)}x`} formula="Total assets over NAV." /></Line>
-            <Line label="Net debt after cash"><Fig name={`Net debt, ${name}`} value={b.netDebt} formula="Borrowings less cash." /></Line>
+            <Line label="Assets / NAV"><Text name={`Assets to NAV, ${name}`} value={b.assetsToNav == null ? null : `${b.assetsToNav.toFixed(2)}x`} formula="Total assets over NAV." rows={[mRow('Total assets', b.assets), mRow('NAV', b.nav), tRow('= Total assets ÷ NAV', b.assetsToNav == null ? null : `${b.assetsToNav.toFixed(2)}x`)]} /></Line>
+            <Line label="Net debt after cash"><Fig name={`Net debt, ${name}`} value={b.netDebt} formula="Borrowings less cash." rows={diffRows('Borrowings', b.borrowings, 'cash', b.cash)} /></Line>
           </Col>
         </div>
       </Section>
@@ -154,10 +155,10 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
                     <td className="num"><Fig name={`Par, ${row.position}`} work={{ kind: 'balance', balance: 'par', at: 'closing', positionId: row.positionId || undefined }} value={row.par} formula="Face held at the end day." /></td>
                     <td className="num"><Fig name={`Amortized cost, ${row.position}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing', positionId: row.positionId || undefined }} value={row.amortizedCost} formula="Cost plus discount accreted, less premium amortized." /></td>
                     <td className="num"><Fig name={`Fair value, ${row.position}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing', positionId: row.positionId || undefined }} value={row.fairValue} formula="Amortized cost plus unrealized." /></td>
-                    <td className="num"><Pct name={`Share of GAV, ${row.position}`} value={row.gavSharePct} formula="The position's GAV over the book's GAV." /></td>
-                    <td className="num">{row.parLessCost === 0 ? '—' : <Fig name={`Par less cost, ${row.position}`} value={row.parLessCost} formula="Par less amortized cost: discount not yet accreted, or PIK face with no cost on the Cash basis." />}</td>
-                    <td className="num"><Text name={`Lots, ${row.position}`} value={row.openLots === row.lots ? String(row.lots) : `${row.openLots} of ${row.lots}`} formula="Open lots, of every lot the position has had." /></td>
-                    <td>{row.moved ? <><Fig name={`Face moved, ${row.position}`} value={row.moved} formula="Face added by purchases and draws less face relieved by sales and paydowns in the period." /><small className="acct-sub">{row.movedWhat}</small></> : '—'}</td>
+                    <td className="num"><Pct name={`Share of GAV, ${row.position}`} value={row.gavSharePct} formula="The position's GAV over the book's GAV." rows={ratioRows(`GAV, ${row.position}`, row.gavSharePct != null && m.gav ? (row.gavSharePct / 100) * m.gav : null, 'Book GAV', m.gav, wRow(workings, { kind: 'balance', balance: 'gav', at: 'closing', positionId: row.positionId || undefined }, `GAV, ${row.position}`, row.gavSharePct != null && m.gav ? (row.gavSharePct / 100) * m.gav : null), wRow(workings, { kind: 'balance', balance: 'gav', at: 'closing' }, 'Book GAV', m.gav))} /></td>
+                    <td className="num">{row.parLessCost === 0 ? '—' : <Fig name={`Par less cost, ${row.position}`} value={row.parLessCost} formula="Par less amortized cost: discount not yet accreted, or PIK face with no cost on the Cash basis." rows={diffRows('Par', row.par, 'amortized cost', row.amortizedCost, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', positionId: row.positionId || undefined }, 'Par', row.par))} />}</td>
+                    <td className="num"><Text name={`Lots, ${row.position}`} value={row.openLots === row.lots ? String(row.lots) : `${row.openLots} of ${row.lots}`} formula="Open lots, of every lot the position has had." rows={[tRow('Open at the end day', row.openLots), tRow('Lots ever held', row.lots)]} /></td>
+                    <td>{row.moved ? <><Fig name={`Face moved, ${row.position}`} value={row.moved} formula="Face added by purchases and draws less face relieved by sales and paydowns in the period." work={{ kind: 'balance', balance: 'par', at: 'closing', notCauses: ['OPENING'], positionId: row.positionId || undefined }} /><small className="acct-sub">{row.movedWhat}</small></> : '—'}</td>
                     <td>{row.flags.length ? <Text name={`Flags, ${row.position}`} value={row.flags.join(', ')} formula="The kinds of flag the last run raised on this position: see Close." /> : '—'}</td>
                   </tr>
                 );
@@ -166,13 +167,13 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
             <tfoot>
               <tr>
                 <th>Book</th>
-                <th className="num">{formatMoney(data.portfolioTotals.par)}</th>
-                <th className="num">{formatMoney(data.portfolioTotals.amortizedCost)}</th>
-                <th className="num">{formatMoney(data.portfolioTotals.fairValue)}</th>
+                <th className="num"><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={data.portfolioTotals.par} formula="Every position's face at the end day." /></th>
+                <th className="num"><Fig name={`Amortized cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing' }} value={data.portfolioTotals.amortizedCost} formula="Every position's amortized cost at the end day." /></th>
+                <th className="num"><Fig name={`Fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={data.portfolioTotals.fairValue} formula="Every position's fair value at the end day." /></th>
                 <th className="num">100.00%</th>
-                <th className="num">{formatMoney(data.portfolioTotals.parLessCost)}</th>
-                <th className="num">{data.portfolioTotals.openLots}</th>
-                <th>{data.portfolioTotals.moved ? formatMoney(data.portfolioTotals.moved) : ''}</th>
+                <th className="num"><Fig name={`Par less cost, ${name}`} value={data.portfolioTotals.parLessCost} formula="Par less amortized cost, every position." rows={diffRows('Par', data.portfolioTotals.par, 'amortized cost', data.portfolioTotals.amortizedCost)} /></th>
+                <th className="num"><Text name={`Open lots, ${name}`} value={data.portfolioTotals.openLots} formula="Open lots, every position." rows={data.portfolio.map((row) => tRow(row.position, row.openLots))} /></th>
+                <th>{data.portfolioTotals.moved ? <Fig name={`Face moved, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing', notCauses: ['OPENING'] }} value={data.portfolioTotals.moved} formula="Face added less face relieved, every position." /> : ''}</th>
                 <th></th>
               </tr>
             </tfoot>
@@ -240,12 +241,12 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
-        <Tile label="Locked through" sub={<>Accounting starts {data.accountingStarts || 'not set'}</>}><Text name={`Locked through, ${name}`} value={data.lockedThrough || 'Not locked'} formula="Days up to it are posted and never change." /></Tile>
-        <Tile label="Days open" sub={m?.accountingStarts ? `${data.lockedThrough || m.accountingStarts} to ${view.to}` : undefined}><Text name={`Days open, ${name}`} value={m ? m.daysOpen : null} formula="Days after Locked through (or from accounting start) to the end day: computed and replaced on every run." /></Tile>
-        <Tile label="Days with new entries" sub={m?.entryDays.length ? `Latest ${m.entryDays[m.entryDays.length - 1]}` : 'None in the period'}><Text name={`Days with entries, ${name}`} value={m ? m.entryDays.length : data.openDaysWithEntries.length} formula="Open days in the period with computed entries." /></Tile>
-        <Tile label="Last run" sub={data.lastRun ? `${new Date(data.lastRun.finishedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })} · ${data.lastRun.events} events · ${data.lastRun.entries} entries` : undefined}><Text name={`Last run, ${name}`} value={data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never run'} formula="When the last run finished." /></Tile>
-        <Tile label="Changed since run" sub={data.eventsChangedSinceLastRun ? 'Run before you lock' : 'Run is current'}><Text name={`Changed since run, ${name}`} value={`${data.eventsChangedSinceLastRun} events`} formula="Events recorded or changed since the last run." /></Tile>
-        <Tile label="Flags" sub={`${data.flags.blocking} blocking · ${data.flagGroups.length} ${data.flagGroups.length === 1 ? 'rule' : 'rules'}`}><Text name={`Flags, ${name}`} value={data.flags.total} formula="Flags the last run raised." /></Tile>
+        <Tile label="Locked through" sub={<>Accounting starts {data.accountingStarts || 'not set'}</>}><Text name={`Locked through, ${name}`} value={data.lockedThrough || 'Not locked'} formula="Days up to it are posted and never change." rows={[tRow('Accounting starts', data.accountingStarts || 'Not set'), tRow('Locked through', data.lockedThrough || 'Not locked'), tRow('End day', view.to)]} /></Tile>
+        <Tile label="Days open" sub={m?.accountingStarts ? `${data.lockedThrough || m.accountingStarts} to ${view.to}` : undefined}><Text name={`Days open, ${name}`} value={m ? m.daysOpen : null} formula="Days after Locked through (or from accounting start) to the end day: computed and replaced on every run." rows={m ? [tRow('From', data.lockedThrough ? `the day after ${data.lockedThrough}` : m.accountingStarts || '—'), tRow('To', view.to), tRow('= Days open', m.daysOpen)] : undefined} /></Tile>
+        <Tile label="Days with new entries" sub={m?.entryDays.length ? `Latest ${m.entryDays[m.entryDays.length - 1]}` : 'None in the period'}><Text name={`Days with entries, ${name}`} value={m ? m.entryDays.length : data.openDaysWithEntries.length} formula="Open days in the period with computed entries." rows={(m ? m.entryDays : data.openDaysWithEntries).slice(-12).reverse().map((day: string) => tRow(day, 'Has entries'))} /></Tile>
+        <Tile label="Last run" sub={data.lastRun ? `${new Date(data.lastRun.finishedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })} · ${data.lastRun.events} events · ${data.lastRun.entries} entries` : undefined}><Text name={`Last run, ${name}`} value={data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never run'} formula="When the last run finished." rows={data.lastRun ? [tRow('Finished', new Date(data.lastRun.finishedAt).toLocaleString()), tRow('Events read', data.lastRun.events), tRow('Entries computed', data.lastRun.entries)] : undefined} /></Tile>
+        <Tile label="Changed since run" sub={data.eventsChangedSinceLastRun ? 'Run before you lock' : 'Run is current'}><Text name={`Changed since run, ${name}`} value={`${data.eventsChangedSinceLastRun} events`} formula="Events recorded or changed since the last run." rows={[tRow('Last run finished', data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleString() : 'Never'), tRow('Events recorded or changed since', data.eventsChangedSinceLastRun)]} /></Tile>
+        <Tile label="Flags" sub={`${data.flags.blocking} blocking · ${data.flagGroups.length} ${data.flagGroups.length === 1 ? 'rule' : 'rules'}`}><Text name={`Flags, ${name}`} value={data.flags.total} formula="Flags the last run raised." rows={[...data.flagGroups.map((group) => tRow(group.kind, `${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`, group.blocking ? 'Blocking' : group.meaning || undefined)), tRow('= Flags', data.flags.total, `${data.flags.blocking} blocking`)]} /></Tile>
       </div>
       {data.timeline && (
         <Section title="Where the year stands">
@@ -254,7 +255,7 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
             {suggested ? <>Suggested lock: through <Text name={`Suggested lock, ${name}`} value={suggested} formula="The last month end before the end day, offered when no flag blocks and nothing changed since the run." />. </> : 'No lock suggested: a flag blocks, the run is not current, or the last month end is locked. '}
             {data.nextStep}
           </p>
-          {data.restatedBy && <p className="resp-note">The last run restated <Fig name={`P&L restated, ${name}`} value={data.restatedBy.pnlMoved} formula="The P&L the last run moved on days the run before had computed." /> of P&L on {data.restatedBy.daysMoved} {data.restatedBy.daysMoved === 1 ? 'day' : 'days'}.</p>}
+          {data.restatedBy && <p className="resp-note">The last run restated <Fig name={`P&L restated, ${name}`} value={data.restatedBy.pnlMoved} formula="The P&L the last run moved on days the run before had computed." rows={data.restatedBy ? [mRow('P&L moved', data.restatedBy.pnlMoved), tRow('Days moved', data.restatedBy.daysMoved)] : undefined} /> of P&L on {data.restatedBy.daysMoved} {data.restatedBy.daysMoved === 1 ? 'day' : 'days'}.</p>}
         </Section>
       )}
       <Section title="Run and lock">
@@ -285,7 +286,7 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
                 <Text name={row.check} value={`${row.pass ? '✓ ' : ''}${row.detail}`} formula={`${row.check}: ${row.pass ? 'met' : 'not met'}.`} />
               </Line>
             ))}
-            {data.cashFlowsNotTaken > 0 && <Line label="Cash flows not taken" tone="warn"><Text name="Cash flows not taken" value={`${data.cashFlowsNotTaken}: ${Object.entries(data.notTakenByReason).map(([reason, count]) => `${count} ${reason}`).join(', ')}`} formula="Cash flows in the period the engine did not take, by reason." /></Line>}
+            {data.cashFlowsNotTaken > 0 && <Line label="Cash flows not taken" tone="warn"><Text name="Cash flows not taken" value={`${data.cashFlowsNotTaken}: ${Object.entries(data.notTakenByReason).map(([reason, count]) => `${count} ${reason}`).join(', ')}`} formula="Cash flows in the period the engine did not take, by reason." rows={Object.entries(data.notTakenByReason).map(([reason, count]) => tRow(reason, count as number))} /></Line>}
           </Col>
         </div>
       </Section>
@@ -408,15 +409,16 @@ function PositionsStory({ view, tabs, data, part, onPart, onOpen, onLot }: BookP
   const m = data.measures;
   const name = view.bookName;
   const chosen = (POSITION_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_POSITION_PARTS) : 'balances';
+  const workings = useWorkings();
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
         <Tile label={`Opening fair value · ${view.from}`}><Fig name={`Opening fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'opening' }} value={m.openingFairValue} formula="Every position's fair value the day before the period." /></Tile>
         <Tile label="Purchases and PIK"><Fig name={`Purchases and PIK, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'added' }} value={m.added} formula="Fair value added by purchases, draws and PIK capitalized." /></Tile>
         <Tile label="Proceeds"><Fig name={`Proceeds, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'relieved' }} value={m.proceeds} formula="Fair value relieved by sales and paydowns." /></Tile>
-        <Tile label="Realized · amortized · unrealized"><Fig name={`Other fair value moves, ${name}`} value={m.other} formula="Closing fair value less opening, purchases and proceeds: realized gain, amortization and the change in unrealized." /></Tile>
+        <Tile label="Realized · amortized · unrealized"><Fig name={`Other fair value moves, ${name}`} value={m.other} formula="Closing fair value less opening, purchases and proceeds: realized gain, amortization and the change in unrealized." rows={[mRow('Closing fair value', m.closingFairValue), mRow('Less opening fair value', -m.openingFairValue), mRow('Less purchases and PIK', -m.added), mRow('Less proceeds', -m.proceeds), wRow(workings, { kind: 'balance', balance: 'fairValue', at: 'closing', notCauses: ['OPENING', 'BUY', 'DRAW', 'PIK', 'SELL', 'PAYDOWN', 'REPAYMENT'] }, '= Realized, amortized and unrealized', m.other)]} /></Tile>
         <Tile label="Closing fair value" sub={m.holds ? 'Every position rolls' : 'A position does not roll'}><Fig name={`Closing fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={m.closingFairValue} formula="Every position's fair value at the end day." /></Tile>
-        <Tile label="Open lots" sub={m.turningLongTerm.count ? `${m.longTerm} long-term · ${m.turningLongTerm.count} turn long-term${m.turningLongTerm.from ? ` from ${m.turningLongTerm.from}` : ''}` : `${m.longTerm} long-term`}><Text name={`Open lots, ${name}`} value={m.openLots} formula="Tax lots with face at the end day." /></Tile>
+        <Tile label="Open lots" sub={m.turningLongTerm.count ? `${m.longTerm} long-term · ${m.turningLongTerm.count} turn long-term${m.turningLongTerm.from ? ` from ${m.turningLongTerm.from}` : ''}` : `${m.longTerm} long-term`}><Text name={`Open lots, ${name}`} value={m.openLots} formula="Tax lots with face at the end day." rows={[tRow('Open lots', m.openLots), tRow('Long-term', m.longTerm), tRow('Turn long-term in the period', m.turningLongTerm.count, m.turningLongTerm.from ? `from ${m.turningLongTerm.from}` : undefined)]} /></Tile>
       </div>
       <Tabs keys={POSITION_PART_KEYS} labels={asLabels(BOOK_POSITION_PARTS)} tab={chosen} onTab={onPart} />
       <div hidden={chosen !== 'balances'}><PositionsTab tabs={parts} onOpen={onOpen} /></div>
@@ -432,6 +434,9 @@ function PositionsStory({ view, tabs, data, part, onPart, onOpen, onLot }: BookP
 }
 
 function IncomeByPosition({ rows, onOpen }: { rows: Data<'positions'>['income']; onOpen: (positionId: string) => void }) {
+  const workings = useWorkings();
+  const bookGav = workings ? workings.valueOf({ kind: 'balance', balance: 'gav', at: 'closing' }) : null;
+  const openingGav = workings ? workings.valueOf({ kind: 'balance', balance: 'gav', at: 'opening' }) : null;
   return (
     <div className="acct-tablewrap">
       <table className="acct-table">
@@ -442,12 +447,12 @@ function IncomeByPosition({ rows, onOpen }: { rows: Data<'positions'>['income'];
             <tr key={row.positionId || row.position} className={row.positionId ? 'acct-link' : undefined} onClick={() => row.positionId && onOpen(row.positionId)}>
               <td>{row.position}</td>
               <td className="num"><Fig name={`Cost, ${row.position}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing', positionId: row.positionId || undefined }} value={row.cost} formula="Amortized cost at the end day." /></td>
-              <td className="num"><Pct name={`Share of GAV, ${row.position}`} value={row.gavSharePct} formula="The position's GAV over the book's." /></td>
+              <td className="num"><Pct name={`Share of GAV, ${row.position}`} value={row.gavSharePct} formula="The position's GAV over the book's." rows={ratioRows(`GAV, ${row.position}`, workings ? workings.valueOf({ kind: 'balance', balance: 'gav', at: 'closing', positionId: row.positionId || undefined }) : null, 'Book GAV', bookGav, wRow(workings, { kind: 'balance', balance: 'gav', at: 'closing', positionId: row.positionId || undefined }, `GAV, ${row.position}`, workings ? workings.valueOf({ kind: 'balance', balance: 'gav', at: 'closing', positionId: row.positionId || undefined }) : null), wRow(workings, { kind: 'balance', balance: 'gav', at: 'closing' }, 'Book GAV', bookGav))} /></td>
               <td className="num"><Fig name={`Interest, ${row.position}`} work={{ kind: 'pnl', group: 'income', positionId: row.positionId || undefined }} value={row.interest} formula="Interest, PIK and accretion for the period." /></td>
               <td className="num"><Fig name={`Fees, ${row.position}`} work={{ kind: 'pnl', group: 'fees', positionId: row.positionId || undefined }} value={row.fees} formula="Fee income for the period." /></td>
               <td className="num"><Fig name={`Gains, ${row.position}`} work={{ kind: 'pnl', group: 'gains', positionId: row.positionId || undefined }} value={row.gains} formula="Realized and unrealized gains, FX and other." /></td>
               <td className="num"><Fig strong name={`Total, ${row.position}`} work={{ kind: 'pnl', group: 'total', positionId: row.positionId || undefined }} value={row.total} formula="Income plus gains." /></td>
-              <td className="num"><Text name={`Contribution, ${row.position}`} value={row.contributionBps == null ? null : row.contributionBps.toFixed(1)} formula="The position's P&L over the book's opening GAV, in basis points." /></td>
+              <td className="num"><Text name={`Contribution, ${row.position}`} value={row.contributionBps == null ? null : row.contributionBps.toFixed(1)} formula="The position's P&L over the book's opening GAV, in basis points." rows={[wRow(workings, { kind: 'pnl', group: 'total', positionId: row.positionId || undefined }, `P&L, ${row.position}`, row.total), wRow(workings, { kind: 'balance', balance: 'gav', at: 'opening' }, 'Book opening GAV', openingGav), tRow('= P&L ÷ opening GAV × 10,000', row.contributionBps == null ? null : `${row.contributionBps.toFixed(1)} bps`)]} /></td>
             </tr>
           ))}
         </tbody>
@@ -464,6 +469,12 @@ function ActivityTab({ view, tabs, data, onOpen, onRollBack, onTab }: BookPanelP
   const name = view.bookName;
   const c = data.cash;
   const cost = data.cost;
+  const workings = useWorkings();
+  const itemRows = (key: string) => (data.cashItems[key] || []).map((item) => {
+    const working = workings ? workings.of({ kind: 'entry', entryId: item.entryId }, `${item.date} · ${item.type}`, item.cash) : null;
+    return mRow(`${item.date} · ${item.type}`, item.cash, item.position || undefined, working ? () => toDerivation(working) : undefined);
+  });
+  const allItems = Object.values(data.cashItems).flat();
   const cashSteps = [
     { key: 'opening', label: `Opening cash · ${view.from}`, amount: c.opening, total: true },
     { key: 'interest', label: 'Interest received', amount: c.interest, total: false },
@@ -479,30 +490,30 @@ function ActivityTab({ view, tabs, data, onOpen, onRollBack, onTab }: BookPanelP
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
-        <Tile label="Cash in" sub="Income, repayments and sales"><Fig name={`Cash in, ${name}`} value={data.totals.cashIn} formula="Every entry's cash in, in the period." /></Tile>
-        <Tile label="Cash out" sub="Purchases, draws and expenses"><Fig name={`Cash out, ${name}`} value={data.totals.cashOut} formula="Every entry's cash out, in the period." /></Tile>
-        <Tile label="Net cash" sub={`From ${formatMoney(c.opening)}`}><Fig name={`Net cash, ${name}`} value={c.closing - c.opening} formula="Closing cash less opening cash." /></Tile>
-        <Tile label="Positions bought"><Text name={`Positions bought, ${name}`} value={data.counts.bought} formula="Positions with a purchase or draw in the period." /></Tile>
-        <Tile label="Positions repaid"><Text name={`Positions repaid, ${name}`} value={data.counts.repaid} formula="Positions with a sale or paydown in the period." /></Tile>
-        <Tile label="Waiting to lock" sub={data.counts.computed ? 'Computed, can roll back' : 'Nothing open'}><Text name={`Waiting to lock, ${name}`} value={data.counts.computed} formula="Entries in the period still computed, not posted." /></Tile>
+        <Tile label="Cash in" sub="Income, repayments and sales"><Fig name={`Cash in, ${name}`} value={data.totals.cashIn} formula="Every entry's cash in, in the period." rows={sumRows([['Interest received', c.interest], ['Fees received', c.fees], ['Repayments and sales', Math.max(0, c.returned)], ['Borrowed', Math.max(0, c.borrowed)], ['Other', allItems.filter((item) => item.cash > 0).reduce((acc, item) => acc + item.cash, 0) - Math.max(0, c.interest) - Math.max(0, c.fees) - Math.max(0, c.returned) - Math.max(0, c.borrowed)]].filter((part) => part[1]) as Array<[string, number]>, data.totals.cashIn, '= Cash in')} /></Tile>
+        <Tile label="Cash out" sub="Purchases, draws and expenses"><Fig name={`Cash out, ${name}`} value={data.totals.cashOut} formula="Every entry's cash out, in the period." rows={sumRows([['Purchases and draws', c.invested], ['Borrowing cost', c.borrowingCost], ['Expenses and distributions', c.expenses]].filter((part) => part[1]) as Array<[string, number]>, data.totals.cashOut, '= Cash out')} /></Tile>
+        <Tile label="Net cash" sub={`From ${formatMoney(c.opening)}`}><Fig name={`Net cash, ${name}`} value={c.closing - c.opening} formula="Closing cash less opening cash." rows={diffRows('Closing cash', c.closing, 'opening cash', c.opening, wRow(workings, { kind: 'role', role: 'CASH', at: 'closing' }, 'Closing cash', c.closing))} /></Tile>
+        <Tile label="Positions bought"><Text name={`Positions bought, ${name}`} value={data.counts.bought} formula="Positions with a purchase or draw in the period." rows={data.positionsBought.map((position) => tRow(position, 'Bought or drawn'))} /></Tile>
+        <Tile label="Positions repaid"><Text name={`Positions repaid, ${name}`} value={data.counts.repaid} formula="Positions with a sale or paydown in the period." rows={data.positionsRepaid.map((position) => tRow(position, 'Sold or paid down'))} /></Tile>
+        <Tile label="Waiting to lock" sub={data.counts.computed ? 'Computed, can roll back' : 'Nothing open'}><Text name={`Waiting to lock, ${name}`} value={data.counts.computed} formula="Entries in the period still computed, not posted." rows={[tRow('Computed entries', data.counts.computed, 'Post when their day is locked on Close')]} /></Tile>
       </div>
       <Section title={`Cash and loans at cost · ${view.from} to ${view.to}`}>
         <div className="acct-split-2">
           <Col title="Cash" aside={<button type="button" className="acct-linkbtn" onClick={() => onTab('ledger')}>Ledger</button>}>
             {cashSteps.map((step) => (
               <Line key={step.key} label={step.total ? step.label : `${step.amount >= 0 ? '+' : '−'} ${step.label}`} tone={step.total ? 'strong' : undefined}>
-                <Fig name={`${step.label}, ${name}`} value={step.amount} formula={step.total ? "The cash account's balance in the trial balance." : 'The cash of every entry of this kind in the period.'} />
+                <Fig name={`${step.label}, ${name}`} value={step.amount} formula={step.total ? "The cash account's balance in the trial balance." : 'The cash of every entry of this kind in the period.'} work={step.total ? { kind: 'role', role: 'CASH', at: step.key === 'opening' ? 'opening' : 'closing' } : undefined} rows={step.total ? undefined : itemRows(step.key)} />
               </Line>
             ))}
-            <p className="acct-muted">{c.check === 0 ? `Cash ties to account ${c.account}.` : <>The entries differ from account {c.account} by <Fig name={`Cash check, ${name}`} value={c.check} formula="Closing cash less opening cash and every entry's cash." />.</>}</p>
+            <p className="acct-muted">{c.check === 0 ? `Cash ties to account ${c.account}.` : <>The entries differ from account {c.account} by <Fig name={`Cash check, ${name}`} value={c.check} formula="Closing cash less opening cash and every entry's cash." rows={[mRow('Closing cash', c.closing), mRow('Less opening cash', -c.opening), mRow("Less every entry's cash", -(c.closing - c.opening - c.check)), mRow('= Not explained', c.check)]} />.</>}</p>
           </Col>
           <Col title="Loans at cost" aside={<button type="button" className="acct-linkbtn" onClick={() => onTab('positions')}>Positions</button>}>
             <Line label={`Opening loans at cost · ${view.from}`} tone="strong"><Fig name={`Opening cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'opening' }} value={cost.opening} formula="Every position's amortized cost the day before the period." /></Line>
             <Line label="+ Purchases and draws"><Fig name={`Cost added, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'added' }} value={cost.added} formula="Cost added by purchases, draws and PIK capitalized." /></Line>
             <Line label="− Repayments and sales"><Fig name={`Cost relieved, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'relieved' }} value={cost.relieved} formula="Cost relieved by sales and paydowns." /></Line>
-            {cost.other !== 0 && <Line label="± Accretion and other"><Fig name={`Cost other, ${name}`} value={cost.other} formula="Discount accreted, premium amortized and other moves on amortized cost." /></Line>}
+            {cost.other !== 0 && <Line label="± Accretion and other"><Fig name={`Cost other, ${name}`} value={cost.other} formula="Discount accreted, premium amortized and other moves on amortized cost." work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing', notCauses: ['OPENING', 'BUY', 'DRAW', 'PIK', 'SELL', 'PAYDOWN', 'REPAYMENT'] }} /></Line>}
             <Line label={`Loans at cost · ${view.to}`} tone="strong"><Fig name={`Closing cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing' }} value={cost.closing} formula="Every position's amortized cost at the end day." /></Line>
-            <p className="acct-muted">Face is <Fig name={`Par less cost, ${name}`} value={cost.parLessCost} formula="Par less amortized cost at the end day." /> {cost.parLessCost >= 0 ? 'above' : 'below'} cost.</p>
+            <p className="acct-muted">Face is <Fig name={`Par less cost, ${name}`} value={cost.parLessCost} formula="Par less amortized cost at the end day." rows={diffRows('Par', cost.par, 'amortized cost', cost.closing, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Par', cost.par), wRow(workings, { kind: 'balance', balance: 'amortizedCost', at: 'closing' }, 'Less amortized cost', cost.closing == null ? null : -cost.closing))} /> {cost.parLessCost >= 0 ? 'above' : 'below'} cost.</p>
           </Col>
         </div>
       </Section>
@@ -524,8 +535,8 @@ function PnlStory({ view, tabs, data, onOpen }: BookPanelProps & { data: Data<'p
         <Tile label="Income"><span className="acct-pos"><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.income} formula="Interest and fee income in the period." /></span></Tile>
         <Tile label="Expenses"><Fig name={`Expenses, ${name}`} work={{ kind: 'pnl', group: 'borrowing' }} value={data.expenses} formula="Borrowing cost and other expenses in the period, from the expense accounts." /></Tile>
         <Tile label="Gains"><Fig name={`Gains, ${name}`} work={{ kind: 'pnl', group: 'gains' }} value={data.gains} formula="Realized and unrealized gains in the period." /></Tile>
-        <Tile label="Return on opening NAV"><Pct name={`Return on NAV, ${name}`} value={data.returnOnOpeningNavPct} formula="NAV's change less capital, over opening NAV." /></Tile>
-        <Tile label="Income yield on loans" sub="Annualized on average cost"><Pct name={`Income yield, ${name}`} value={data.incomeYieldPct} formula="Period income over the average of opening and closing amortized cost, a year at the same pace." /></Tile>
+        <Tile label="Return on opening NAV"><Pct name={`Return on NAV, ${name}`} value={data.returnOnOpeningNavPct} formula="NAV's change less capital, over opening NAV." rows={[mRow('Closing NAV', data.returnInputs.nav), mRow('Less opening NAV', -data.returnInputs.openingNav), mRow('Less capital calls and distributions', -data.returnInputs.capital), mRow('= NAV earned', data.returnInputs.nav - data.returnInputs.openingNav - data.returnInputs.capital), mRow('Opening NAV', data.returnInputs.openingNav), pRow('= NAV earned ÷ opening NAV', data.returnOnOpeningNavPct)]} /></Tile>
+        <Tile label="Income yield on loans" sub="Annualized on average cost"><Pct name={`Income yield, ${name}`} value={data.incomeYieldPct} formula="Period income over the average of opening and closing amortized cost, a year at the same pace." rows={[mRow('Income', data.income), mRow('Opening amortized cost', data.returnInputs.costOpening), mRow('Closing amortized cost', data.returnInputs.costClosing), mRow('Average cost', data.returnInputs.averageCost), tRow('Days in the period', data.returnInputs.days), pRow('= Income ÷ average cost × 365 ÷ days', data.incomeYieldPct)]} /></Tile>
         <Tile label="P&L"><span className={signed(data.total)}><Fig name={`P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={data.total} formula="Every day's reported P&L in the period." /></span></Tile>
       </div>
       <Section title={`Income by type and month · ${view.from} to ${view.to}`}>
@@ -541,7 +552,7 @@ function PnlStory({ view, tabs, data, onOpen }: BookPanelProps & { data: Data<'p
                     <td className="num"><Fig name={`Interest, ${row.month}`} work={{ kind: 'lines', label: `Interest, PIK and accretion, ${row.month}`, pnl: true, from: `${row.month}-01`, to: monthEnd(row.month), causes: ['INTEREST_INCOME', 'INTEREST_PURCHASED', 'INTEREST_SOLD', 'PIK_INCOME', 'AMORTIZATION'] }} value={row.interest} formula="Interest, PIK and accretion in the month." /></td>
                     <td className="num"><Fig name={`Fees, ${row.month}`} work={{ kind: 'lines', label: `Fees, ${row.month}`, pnl: true, from: `${row.month}-01`, to: monthEnd(row.month), causes: ['FEE_INCOME', 'COMMITMENT_FEE_INCOME', 'UPFRONT_FEE', 'EXIT_FEE', 'DIVIDEND_INCOME'] }} value={row.fees} formula="Fee income in the month." /></td>
                     <td className="num"><Fig name={`Gains, ${row.month}`} work={{ kind: 'lines', label: `Gains, ${row.month}`, pnl: true, from: `${row.month}-01`, to: monthEnd(row.month), causes: ['REALIZED_GAIN', 'UNREALIZED', 'UNREALIZED_REVERSED', 'FX_REALIZED', 'FX_REVALUATION', 'FX_UNREALIZED_REVERSED'] }} value={row.gains} formula="Realized, unrealized and FX in the month." /></td>
-                    <td className="num"><Fig name={`Expenses, ${row.month}`} value={row.expenses} formula="Expenses in the month." /></td>
+                    <td className="num"><Fig name={`Expenses, ${row.month}`} work={{ kind: 'lines', label: `Expenses, ${row.month}`, pnl: true, from: `${row.month}-01`, to: monthEnd(row.month), causes: ['INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'FUND_EXPENSE', 'MANAGEMENT_FEE_EXPENSE'] }} value={row.expenses} formula="Expenses in the month." /></td>
                     <td className="num"><Fig strong name={`Total, ${row.month}`} work={{ kind: 'lines', label: `P&L, ${row.month}`, pnl: true, from: `${row.month}-01`, to: monthEnd(row.month) }} value={row.total} formula="The month's reported P&L." /></td>
                   </tr>
                 ))}
@@ -567,16 +578,22 @@ function FinancingTab({ view, tabs, data }: BookPanelProps & { data: Data<'finan
   const parts = bookParts(tabs);
   const name = view.bookName;
   const l = data.leverage;
+  const k = l.inputs;
   const first = data.facilities[0];
+  const workings = useWorkings();
+  const borrowRow = wRow(workings, { kind: 'role', role: 'BORROWINGS', at: 'closing', negate: true }, 'Borrowings', k.borrowings);
+  const navRow = wRow(workings, { kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'NAV' }, 'NAV', k.nav);
+  const cashRow = wRow(workings, { kind: 'role', role: 'CASH', at: 'closing' }, 'Cash', k.cash);
+  const times = (value: number | null) => (value == null ? null : `${value.toFixed(2)}x`);
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
         <Tile label="Drawn" sub={first ? first.facility || undefined : 'No borrowings'}><Fig name={`Drawn, ${name}`} work={{ kind: 'role', role: 'BORROWINGS', at: 'closing', negate: true }} value={data.totals?.closing ?? 0} formula="What the book owes its credit facilities at the end day." /></Tile>
-        <Tile label="Commitment"><Text name={`Commitment, ${name}`} value={first?.commitment == null ? 'Not set' : formatMoney(first.commitment)} formula="The facility's commitment on file." /></Tile>
-        <Tile label="Rate"><Text name={`Rate, ${name}`} value={first?.rate?.allIn == null ? 'Not set' : `${first.rate.allIn.toFixed(2)}%`} formula="The all-in rate of the facility's last stretch: its contract, else its pricing on file." /></Tile>
+        <Tile label="Commitment"><Text name={`Commitment, ${name}`} value={first?.commitment == null ? 'Not set' : formatMoney(first.commitment)} formula="The facility's commitment on file." rows={data.facilities.map((item) => mRow(item.facility || 'Facility', item.commitment, item.commitment == null ? 'Not set' : 'Commitment on file'))} /></Tile>
+        <Tile label="Rate"><Text name={`Rate, ${name}`} value={first?.rate?.allIn == null ? 'Not set' : `${first.rate.allIn.toFixed(2)}%`} formula="The all-in rate of the facility's last stretch: its contract, else its pricing on file." rows={data.facilities.map((item) => pRow(item.facility || 'Facility', item.rate?.allIn ?? null, item.rate?.allIn == null ? 'No rate on file' : 'All-in rate, last stretch'))} /></Tile>
         <Tile label="Interest expense"><Fig name={`Interest expense, ${name}`} work={{ kind: 'pnl', group: 'borrowing' }} value={data.totals?.expense ?? 0} formula="Interest and fee expense on the facilities in the period." /></Tile>
-        <Tile label="Debt / NAV"><Pct name={`Debt to NAV, ${name}`} value={l.debtToNavPct} formula="Borrowings over NAV." /></Tile>
-        <Tile label="Net debt after cash"><Fig name={`Net debt, ${name}`} value={l.netDebt} formula="Borrowings less cash." /></Tile>
+        <Tile label="Debt / NAV"><Pct name={`Debt to NAV, ${name}`} value={l.debtToNavPct} formula="Borrowings over NAV." rows={ratioRows('Borrowings', k.borrowings, 'NAV', k.nav, borrowRow, navRow)} /></Tile>
+        <Tile label="Net debt after cash"><Fig name={`Net debt, ${name}`} value={l.netDebt} formula="Borrowings less cash." rows={diffRows('Borrowings', k.borrowings, 'cash', k.cash, borrowRow)} /></Tile>
       </div>
       {data.unpriced.length > 0 && (
         <div className="acct-callout" role="status">
@@ -594,10 +611,10 @@ function FinancingTab({ view, tabs, data }: BookPanelProps & { data: Data<'finan
                   <tbody>
                     {data.missingTerms.map((row) => (
                       <tr key={row.ratePct}>
-                        <td className="num"><Text name={`Illustrative rate ${row.ratePct}%`} value={`${row.ratePct.toFixed(2)}%`} formula="An illustrative all-in rate." /></td>
-                        <td className="num"><Fig name={`Expense at ${row.ratePct}%`} value={row.expense} formula={data.missingTermsBasis || ''} /></td>
-                        <td className="num"><Pct name={`Share of NAV at ${row.ratePct}%`} value={row.navSharePct} formula="The missing expense over NAV." /></td>
-                        <td className="num"><Fig name={`Income net at ${row.ratePct}%`} value={row.incomeNet} formula="Income in the period less the missing expense." /></td>
+                        <td className="num"><Text name={`Illustrative rate ${row.ratePct}%`} value={`${row.ratePct.toFixed(2)}%`} formula="An illustrative all-in rate." rows={[tRow('Rates tried', '5%, 6% and 7%', 'Illustration only: no rate is on file')]} /></td>
+                        <td className="num"><Fig name={`Expense at ${row.ratePct}%`} value={row.expense} formula={data.missingTermsBasis || ''} rows={[...k.unpriced.map((item) => mRow(`${item.facility || 'Facility'} × ${row.ratePct}% × ${k.days}/360`, (item.closing * (row.ratePct / 100) * k.days) / 360, `Drawn ${formatMoney(item.closing)}`)), mRow('= Expense missing', row.expense)]} /></td>
+                        <td className="num"><Pct name={`Share of NAV at ${row.ratePct}%`} value={row.navSharePct} formula="The missing expense over NAV." rows={ratioRows('Expense missing', row.expense, 'NAV', k.nav, undefined, navRow)} /></td>
+                        <td className="num"><Fig name={`Income net at ${row.ratePct}%`} value={row.incomeNet} formula="Income in the period less the missing expense." rows={diffRows('Income', k.income, 'expense missing', row.expense, wRow(workings, { kind: 'pnl', group: 'income' }, 'Income', k.income))} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -607,10 +624,10 @@ function FinancingTab({ view, tabs, data }: BookPanelProps & { data: Data<'finan
             ) : <p className="resp-note">Every facility has a rate on file.</p>}
           </Col>
           <Col title="Leverage">
-            <Line label="Investments / NAV"><Text name={`Investments to NAV, ${name}`} value={l.investmentsToNav == null ? null : `${l.investmentsToNav.toFixed(2)}x`} formula="Fair value of the investments over NAV." /></Line>
-            <Line label="Total assets / NAV"><Text name={`Assets to NAV, ${name}`} value={l.assetsToNav == null ? null : `${l.assetsToNav.toFixed(2)}x`} formula="Total assets over NAV." /></Line>
-            <Line label="Debt / GAV"><Pct name={`Debt to GAV, ${name}`} value={l.debtToGavPct} formula="Borrowings over GAV." /></Line>
-            <Line label="Cash / borrowings"><Pct name={`Cash to borrowings, ${name}`} value={l.cashToBorrowingsPct} formula="Cash over borrowings." /></Line>
+            <Line label="Investments / NAV"><Text name={`Investments to NAV, ${name}`} value={l.investmentsToNav == null ? null : `${l.investmentsToNav.toFixed(2)}x`} formula="Fair value of the investments over NAV." rows={[wRow(workings, { kind: 'balance', balance: 'fairValue', at: 'closing' }, 'Investments at fair value', k.investments), navRow, tRow('= Investments ÷ NAV', times(l.investmentsToNav))]} /></Line>
+            <Line label="Total assets / NAV"><Text name={`Assets to NAV, ${name}`} value={l.assetsToNav == null ? null : `${l.assetsToNav.toFixed(2)}x`} formula="Total assets over NAV." rows={[wRow(workings, { kind: 'accounts', types: ['ASSET'], label: 'Total assets' }, 'Total assets', k.assets), navRow, tRow('= Total assets ÷ NAV', times(l.assetsToNav))]} /></Line>
+            <Line label="Debt / GAV"><Pct name={`Debt to GAV, ${name}`} value={l.debtToGavPct} formula="Borrowings over GAV." rows={ratioRows('Borrowings', k.borrowings, 'GAV', k.gav, borrowRow, wRow(workings, { kind: 'balance', balance: 'gav', at: 'closing' }, 'GAV', k.gav))} /></Line>
+            <Line label="Cash / borrowings"><Pct name={`Cash to borrowings, ${name}`} value={l.cashToBorrowingsPct} formula="Cash over borrowings." rows={ratioRows('Cash', k.cash, 'Borrowings', k.borrowings, cashRow, borrowRow)} /></Line>
           </Col>
         </div>
       </Section>
@@ -627,15 +644,16 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
   const name = view.bookName;
   const chosen = (LEDGER_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_LEDGER_PARTS) : 'trialBalance';
   const tb = data.trialBalance;
+  const workings = useWorkings();
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
-        <Tile label="Trial balance" sub={tb ? `Debits ${formatMoney(tb.totals.debit)} = credits` : undefined}><Text name={`Trial balance, ${name}`} value={tb?.balances ? 'In balance' : 'Out of balance'} formula="Debits equal credits and every closing balance adds to zero." /></Tile>
+        <Tile label="Trial balance" sub={tb ? `Debits ${formatMoney(tb.totals.debit)} = credits` : undefined}><Text name={`Trial balance, ${name}`} value={tb?.balances ? 'In balance' : 'Out of balance'} formula="Debits equal credits and every closing balance adds to zero." rows={tb ? [mRow('Debits', tb.totals.debit), mRow('Credits', tb.totals.credit), tRow('= In balance', tb.balances ? 'Yes' : 'No')] : undefined} /></Tile>
         <Tile label="Total assets"><Fig name={`Total assets, ${name}`} work={{ kind: 'accounts', types: ['ASSET'], label: 'Total assets' }} value={data.byStatement.assets} formula="Every asset account's closing balance." /></Tile>
         <Tile label="Liabilities"><Fig name={`Liabilities, ${name}`} work={{ kind: 'accounts', types: ['LIABILITY'], label: 'Liabilities' }} value={data.byStatement.liabilities} formula="Every liability account's closing balance, a credit." /></Tile>
         <Tile label="Net assets"><Fig name={`Net assets, ${name}`} work={{ kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'Net assets' }} value={data.byStatement.nav} formula="Total assets less liabilities." /></Tile>
-        <Tile label="Entries this period" sub={data.journal ? `${data.journal.posted} posted · ${data.journal.computed} computed` : undefined}><Text name={`Entries, ${name}`} value={data.journal?.entryCount ?? null} formula="Journal entries dated in the period." /></Tile>
-        <Tile label="Open lots" sub={data.lots ? `${data.lots.longTerm} long-term` : undefined}><Text name={`Open lots, ${name}`} value={data.lots?.openLots ?? null} formula="Tax lots with face at the end day." /></Tile>
+        <Tile label="Entries this period" sub={data.journal ? `${data.journal.posted} posted · ${data.journal.computed} computed` : undefined}><Text name={`Entries, ${name}`} value={data.journal?.entryCount ?? null} formula="Journal entries dated in the period." rows={data.journal ? [tRow('Posted', data.journal.posted), tRow('Computed', data.journal.computed), tRow('= Entries', data.journal.entryCount)] : undefined} /></Tile>
+        <Tile label="Open lots" sub={data.lots ? `${data.lots.longTerm} long-term` : undefined}><Text name={`Open lots, ${name}`} value={data.lots?.openLots ?? null} formula="Tax lots with face at the end day." rows={data.lots ? [tRow('Open lots', data.lots.openLots), tRow('Long-term', data.lots.longTerm)] : undefined} /></Tile>
       </div>
       <Tabs keys={LEDGER_PART_KEYS} labels={asLabels(BOOK_LEDGER_PARTS)} tab={chosen} onTab={onPart} />
       <div hidden={chosen !== 'trialBalance'}>
@@ -650,8 +668,8 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
                   <td>{row.account} {row.name}</td>
                   <td className="num"><Fig name={`${row.account} closing`} work={{ kind: 'account', account: row.account, at: 'closing' }} value={row.closing} formula="The account's closing balance in the trial balance." /></td>
                   <td><button type="button" className="acct-linkbtn" onClick={() => onTab(row.tab)}>{row.shouldEqual}</button></td>
-                  <td className="num"><Fig name={row.shouldEqual} value={row.figure} formula={`The figure the ${ACCOUNTING_TAB_INFO[row.tab].label} tab shows.`} /></td>
-                  <td className="num"><Fig name={`${row.account} difference`} value={row.difference} formula="Closing less the figure." /></td>
+                  <td className="num"><Fig name={row.shouldEqual} value={row.figure} formula={`The figure the ${ACCOUNTING_TAB_INFO[row.tab].label} tab shows.`} rows={[tRow('Shown on', ACCOUNTING_TAB_INFO[row.tab].label), mRow(row.shouldEqual, row.figure)]} /></td>
+                  <td className="num"><Fig name={`${row.account} difference`} value={row.difference} formula="Closing less the figure." rows={diffRows(`${row.account} closing`, row.closing, row.shouldEqual, row.figure, wRow(workings, { kind: 'account', account: row.account, at: 'closing' }, `${row.account} closing`, row.closing))} /></td>
                   <td className={row.difference === 0 ? 'acct-pos' : 'acct-neg'}>{row.difference === 0 ? 'Ties' : 'Check'}</td>
                 </tr>
               ))}

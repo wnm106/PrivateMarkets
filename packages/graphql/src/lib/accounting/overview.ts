@@ -183,6 +183,7 @@ export function bookOverviewData(input: BookOverviewInput) {
       pikCapitalized: bridge.pikCapitalized,
       receivable: money(closing(input.total, 'interestReceivable') + closing(input.total, 'pikReceivable') + closing(input.total, 'feeReceivable')),
       perDay: money((accrued + move(input.total, 'amortization', 'amortized')) / days),
+      days,
     },
     trend,
     positionCount: positions.length,
@@ -218,7 +219,7 @@ export interface PositionOverviewInput {
   payments: Array<{ from: string; through: string; payDate: string; accrued: number; received: number; difference: number; status: string }>;
   stillOwed: number;
   owedBack: number;
-  entries: Array<{ date: string; description: string; status: string; cash: number; cost: number; pnl: number }>;
+  entries: Array<{ entryId?: string; date: string; description: string; status: string; cash: number; cost: number; pnl: number }>;
   accounts: Array<{ account: string; name: string; heading: boolean; closing: number; opening: number }>;
   onFile: Array<{ balance: string; ours: number; onFile: number | null; difference: number | null }>;
 }
@@ -254,7 +255,7 @@ export function positionOverviewData(input: PositionOverviewInput) {
     accruing: {
       ...(input.current || { rate: null, allInRatePct: null, pikRatePct: null, dayCount: null, term: null, source: null, accruing: false, note: 'No terms in force at the end day.' }),
       perDay: input.lastAccrual && input.lastAccrual.days ? money((input.lastAccrual.accrued + input.lastAccrual.pik) / input.lastAccrual.days) : null,
-      perDayOn: input.lastAccrual ? { from: input.lastAccrual.date, through: input.lastAccrual.through, face: input.lastAccrual.face } : null,
+      perDayOn: input.lastAccrual ? { from: input.lastAccrual.date, through: input.lastAccrual.through, face: input.lastAccrual.face, accrued: input.lastAccrual.accrued, pik: input.lastAccrual.pik, days: input.lastAccrual.days } : null,
       // From the roll, as the bridge and the P&L read them.
       accrued: move(input.roll, 'interestReceivable', 'accrued'),
       pikAccrued: move(input.roll, 'pikReceivable', 'accrued'),
@@ -295,7 +296,7 @@ export interface FacilityOverviewInput {
   total: RollLike;
   holders: Array<{ book: string; position: string; positionId: string; bookId: string; roll: RollLike | null; rate: string | null; allInRatePct: number | null; unfunded: number | null }>;
   contracts: Array<{ id: string; name: string; kind: string; from: string | null; to: string | null; rate: string; amount: number | null }>;
-  transactions: Array<{ date: string; type: string; positionId: string | null; face: number | null; cash: number; pnl: number }>;
+  transactions: Array<{ entryId?: string; date: string; type: string; positionId: string | null; face: number | null; cash: number; pnl: number }>;
   accrued: number;
   pikAccrued: number;
   received: number;
@@ -324,14 +325,15 @@ export function facilityOverviewData(input: FacilityOverviewInput) {
       const before = priced.filter((other) => other !== contract && other.from && other.from < contract.from!).pop() || null;
       const resized = before?.amount != null && contract.amount != null && cents(before.amount) !== cents(contract.amount) ? money(contract.amount - before.amount) : null;
       return {
-        date: contract.from!, type: 'Contract roll', what: before ? `${before.name} to ${contract.name}` : `${contract.name} starts`, rate: contract.rate, face: contract.amount, cash: 0, pnl: 0, holders: input.holders.length,
+        date: contract.from!, type: 'Contract roll', what: before ? `${before.name} to ${contract.name}` : `${contract.name} starts`, rate: contract.rate, face: contract.amount, cash: 0, pnl: 0, holders: input.holders.length, entryIds: [] as string[],
         globalChange: resized,
       };
     });
-  const grouped = new Map<string, { date: string; type: string; what: string; rate: string | null; face: number; cash: number; pnl: number; holders: Set<string> }>();
+  const grouped = new Map<string, { date: string; type: string; what: string; rate: string | null; face: number; cash: number; pnl: number; holders: Set<string>; entryIds: string[] }>();
   for (const row of input.transactions) {
     const key = `${row.date}|${row.type}`;
-    const held = grouped.get(key) || { date: row.date, type: row.type, what: row.type, rate: null, face: 0, cash: 0, pnl: 0, holders: new Set<string>() };
+    const held = grouped.get(key) || { date: row.date, type: row.type, what: row.type, rate: null, face: 0, cash: 0, pnl: 0, holders: new Set<string>(), entryIds: [] as string[] };
+    if (row.entryId) held.entryIds.push(row.entryId);
     held.face = money(held.face + (row.face || 0));
     held.cash = money(held.cash + row.cash);
     held.pnl = money(held.pnl + row.pnl);
@@ -340,7 +342,7 @@ export function facilityOverviewData(input: FacilityOverviewInput) {
   }
   const activity = [
     ...rolls,
-    ...[...grouped.values()].map((row) => ({ date: row.date, type: row.type, what: row.what, rate: row.rate, face: cents(row.face) ? row.face : null, cash: row.cash, pnl: row.pnl, holders: row.holders.size, globalChange: null as number | null })),
+    ...[...grouped.values()].map((row) => ({ date: row.date, type: row.type, what: row.what, rate: row.rate, face: cents(row.face) ? row.face : null, cash: row.cash, pnl: row.pnl, holders: row.holders.size, globalChange: null as number | null, entryIds: row.entryIds.slice(0, 20) })),
   ].sort((a, b) => b.date.localeCompare(a.date) || a.type.localeCompare(b.type));
   const byType = new Map<string, { type: string; count: number; face: number; cash: number }>();
   for (const row of activity) {

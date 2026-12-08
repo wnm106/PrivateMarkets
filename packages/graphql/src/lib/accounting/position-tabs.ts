@@ -779,7 +779,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
     payments: activity.payments,
     stillOwed: activity.stillOwed,
     owedBack: activity.owedBack,
-    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
+    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ entryId: row.entryId, date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
     accounts: (ledger.trialBalance.accounts || []).map((row) => ({ account: row.account, name: row.name, heading: row.heading, opening: row.opening, closing: row.closing })),
     onFile: comparisons,
   });
@@ -1104,7 +1104,7 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
         rate: contractRateText(contract.attributes),
         amount: attr(contract, 'CONTRACT_AMOUNT') === '' || !Number.isFinite(Number(attr(contract, 'CONTRACT_AMOUNT'))) ? null : Number(attr(contract, 'CONTRACT_AMOUNT')),
       })),
-    transactions: (transactions?.transactions || []).map((row) => ({ date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
+    transactions: (transactions?.transactions || []).map((row) => ({ entryId: row.entryId, date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
     accrued: accruals.accrued,
     pikAccrued: accruals.pikAccrued,
     received: accruals.received,

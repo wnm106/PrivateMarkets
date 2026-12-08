@@ -45,7 +45,7 @@ export const FLAG_MEANINGS: Partial<Record<LedgerFlag['kind'], string>> = {
 type TrialRow = { account: string; name: string; type: string; heading: boolean; opening: number; debit: number; credit: number; closing: number; lines: number };
 
 type Transactions = {
-  transactions: ReadonlyArray<{ date: string; type: string; description: string; position: string | null; positionId: string | null; face: number | null; cash: number; cost: number; pnl: number; realizedGain: number; status: string }>;
+  transactions: ReadonlyArray<{ entryId?: string; date: string; type: string; description: string; position: string | null; positionId: string | null; face: number | null; cash: number; cost: number; pnl: number; realizedGain: number; status: string }>;
   totals: { cashIn: number; cashOut: number; realizedGain: number };
   transactionsLeftOut: number;
   reliefs: ReadonlyArray<unknown>;
@@ -231,7 +231,14 @@ export function bookStories(input: BookStoryInput) {
   // ---- Activity: where the cash went, and loans at cost.
   const facilityIds = new Set((input.borrowings?.facilities || []).map((item) => item.facilityId));
   const cashBridge = { interest: 0, fees: 0, returned: 0, invested: 0, borrowed: 0, borrowingCost: 0, expenses: 0, other: 0 };
+  /** The entries behind each cash step (for right-click), newest first, capped. */
+  const cashItems: Record<string, Array<{ entryId: string; date: string; type: string; position: string | null; cash: number }>> = {};
+  const positionsIn = { bought: new Map<string, string>(), repaid: new Map<string, string>() };
   for (const item of input.transactions?.transactions || []) {
+    if (item.positionId && !facilityIds.has(item.positionId)) {
+      if (item.cost > 0) positionsIn.bought.set(item.positionId, item.position || item.positionId);
+      if (item.cost < 0) positionsIn.repaid.set(item.positionId, item.position || item.positionId);
+    }
     if (cents(item.cash) === 0) continue;
     const key: keyof typeof cashBridge = item.positionId && facilityIds.has(item.positionId)
       ? (item.pnl < 0 || /interest|fee/i.test(item.type) ? 'borrowingCost' : 'borrowed')
@@ -240,7 +247,9 @@ export function bookStories(input: BookStoryInput) {
           : item.cash > 0 ? (/fee/i.test(item.type) ? 'fees' : 'interest')
             : item.pnl < 0 ? 'expenses' : 'other';
     cashBridge[key] = money(cashBridge[key] + item.cash);
+    (cashItems[key] ||= []).push({ entryId: item.entryId || '', date: item.date, type: item.type, position: item.position || null, cash: item.cash });
   }
+  for (const list of Object.values(cashItems)) list.sort((a, b) => b.date.localeCompare(a.date)).splice(40);
   const cashRow = row(input.cashAccount);
   const cashOpening = cashRow?.opening ?? 0;
   const cashClosing = cashRow?.closing ?? 0;
@@ -291,6 +300,8 @@ export function bookStories(input: BookStoryInput) {
     debtToGavPct: pct(borrowings, gav.closing),
     cashToBorrowingsPct: pct(cash, borrowings),
     netDebt: money(borrowings - cash),
+    /** The inputs, for right-click. */
+    inputs: { borrowings, nav, investments, assets, gav: gav.closing, cash, income, days, unpriced: unpricedFacilities.map((item) => ({ facility: item.facility, closing: item.closing })) },
   };
   const missingTerms = unpricedFacilities.length
     ? [5, 6, 7].map((ratePct) => {
@@ -345,6 +356,9 @@ export function bookStories(input: BookStoryInput) {
     activity: {
       cash: { opening: cashOpening, ...cashBridge, closing: cashClosing, check: money(cashClosing - cashOpening - cashMoved), account: input.cashAccount },
       cost: { opening: costOpening, added: costAdded, relieved: costRelieved, other: costOther, closing: closing(input.total, 'amortizedCost'), par: closing(input.total, 'par'), parLessCost: money(closing(input.total, 'par') - closing(input.total, 'amortizedCost')) },
+      cashItems,
+      positionsBought: [...positionsIn.bought.values()],
+      positionsRepaid: [...positionsIn.repaid.values()],
       counts: {
         bought: new Set((input.transactions?.transactions || []).filter((item) => item.cost > 0 && item.positionId && !facilityIds.has(item.positionId)).map((item) => item.positionId)).size,
         repaid: new Set((input.transactions?.transactions || []).filter((item) => item.cost < 0 && item.positionId && !facilityIds.has(item.positionId)).map((item) => item.positionId)).size,
@@ -357,6 +371,7 @@ export function bookStories(input: BookStoryInput) {
       gains,
       expenses: money(borrowingCost + otherExpenses),
       returnOnOpeningNavPct: navBridge.returnOnOpeningPct,
+      returnInputs: { openingNav, nav, capital, averageCost, costOpening, costClosing: closing(input.total, 'amortizedCost'), days },
       incomeYieldPct: averageCost ? Math.round(((income / averageCost) * 365 / days) * 1e4) / 100 : null,
       return: returnOn(pnlTotal, gav.opening, days),
       incomeByType,

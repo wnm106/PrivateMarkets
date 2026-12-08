@@ -115,30 +115,49 @@ function Tile({ label, children, sub, tone }: { label: string; children: ReactNo
   );
 }
 
+/** How batchRow names a transaction rolled back on its own. */
+const TXN_ROLLBACK = 'Transaction rolled back';
+
+/** The records a booking created in some domains, one row each, for its counts. */
+function createdRows(batch: WorkflowBatch | null | undefined, domains: string[], total: number): DerivationRow[] {
+  const created = (batch?.records?.created || []).filter((row) => domains.includes(row.domain) && !row.reused);
+  return itemRows(created.map((row) => ({ label: row.name || row.code, sub: `${row.domain.replace(/_/g, ' ').toLowerCase()} · ${row.code}` })), total);
+}
+
+/** The items a count is made of, one row each (at most 40), with a total row. */
+function itemRows(items: Array<{ label: string; value?: string | number | null; sub?: string }>, total = items.length): DerivationRow[] {
+  const shown = items.slice(0, 40).map((row) => ({ label: row.label, sub: row.sub, value: row.value == null || row.value === '' ? '1' : String(row.value) }));
+  if (items.length > 40) shown.push({ label: `And ${items.length - 40} more`, sub: undefined, value: String(items.length - 40) });
+  return [...shown, { label: '= Count', sub: undefined, value: String(total) }];
+}
+
 function InboxTab({ view, onItem, onGo }: PanelProps) {
   const inbox = view.inbox;
   const tiles = inbox.tiles;
   const firstDue = tiles.dueIn30Days.first;
+  const signals = (kinds: string[]) => inbox.attention.filter((row) => kinds.includes(row.signal)).map((row) => ({ label: row.subject, sub: `${row.label}: ${row.why}` }));
+  const batchItems = (keep: (batch: WorkflowsView['batches'][number]) => boolean) => view.batches.filter(keep).map((batch) => ({ label: batch.title, sub: `${batch.status.replace(/_/g, ' ').toLowerCase()} · effective ${batch.effectiveDate}` }));
+  const isRolledBack = (batch: WorkflowsView['batches'][number]) => batch.status === 'ROLLED_BACK' || batch.kind === 'TRANSACTION_ROLLBACK';
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
         <Tile label="Due in 30 days" sub={firstDue ? `${firstDue.facility} contract ends ${firstDue.endDate}` : `Nothing ends by ${inbox.dueBy}`}>
-          <Text name="Rolls due in 30 days" value={tiles.dueIn30Days.count} formula={`Floating contracts ending by ${inbox.dueBy} (30 days after the As Of day), or already ended, with no contract after them in their currency.`} />
+          <Text name="Rolls due in 30 days" rows={itemRows(signals(['ROLL_DUE', 'ROLL_OVERDUE']), tiles.dueIn30Days.count)} value={tiles.dueIn30Days.count} formula={`Floating contracts ending by ${inbox.dueBy} (30 days after the As Of day), or already ended, with no contract after them in their currency.`} />
         </Tile>
         <Tile label="Needs review first" tone={tiles.needsReview.count ? 'warn' : undefined} sub="Before any workflow touches them">
-          <Text name="Needs review first" value={tiles.needsReview.count} formula="Negative accruals, facilities with overlapping terms and books with flags, each a row under Needs attention." />
+          <Text name="Needs review first" rows={itemRows(signals(['NEGATIVE_ACCRUAL', 'OVERLAPPING_TERMS', 'FLAGS']), tiles.needsReview.count)} value={tiles.needsReview.count} formula="Negative accruals, facilities with overlapping terms and books with flags, each a row under Needs attention." />
         </Tile>
         <Tile label="Drafts" sub="Yours, not booked">
-          <Text name="Drafts" value={tiles.drafts.count} formula={tiles.drafts.note} />
+          <Text name="Drafts" rows={itemRows(batchItems((batch) => batch.status === 'DRAFT' && Boolean(batch.isMine)), tiles.drafts.count)} value={tiles.drafts.count} formula={tiles.drafts.note} />
         </Tile>
         <Tile label="Awaiting approval" tone={tiles.awaitingApproval.yours ? 'warn' : undefined} sub={tiles.awaitingApproval.yours ? `${tiles.awaitingApproval.yours} for you to approve` : tiles.awaitingApproval.on ? 'Maker-checker on' : 'Maker-checker off'}>
-          <Text name="Awaiting approval" value={tiles.awaitingApproval.count} formula={tiles.awaitingApproval.note} />
+          <Text name="Awaiting approval" rows={itemRows(batchItems((batch) => batch.status === 'AWAITING_APPROVAL'), tiles.awaitingApproval.count)} value={tiles.awaitingApproval.count} formula={tiles.awaitingApproval.note} />
         </Tile>
         <Tile label="Booked and standing" sub="Rollback open until the day locks">
-          <Text name="Booked and standing" value={tiles.standing.count} formula="Bookings booked (or failed part way) and not rolled back. Each can be rolled back until its effective day is locked in a book it touches." />
+          <Text name="Booked and standing" rows={itemRows(batchItems((batch) => (batch.status === 'BOOKED' || batch.status === 'FAILED') && batch.kind !== 'TRANSACTION_ROLLBACK'), tiles.standing.count)} value={tiles.standing.count} formula="Bookings booked (or failed part way) and not rolled back. Each can be rolled back until its effective day is locked in a book it touches." />
         </Tile>
         <Tile label="Rolled back" sub={tiles.rolledBack.days.length ? `On ${tiles.rolledBack.days.join(', ')}` : 'None'}>
-          <Text name="Rolled back" value={tiles.rolledBack.count} formula="Bookings rolled back, and transactions rolled back on their own." />
+          <Text name="Rolled back" rows={itemRows(batchItems((batch) => batch.status !== 'DISCARDED' && isRolledBack(batch)), tiles.rolledBack.count)} value={tiles.rolledBack.count} formula="Bookings rolled back, and transactions rolled back on their own." />
         </Tile>
       </div>
 
@@ -848,6 +867,9 @@ function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; on
   }, [securityId, date]);
   const held = (holders || []).reduce((sum, row) => sum + row.face, 0);
   const trancheFace = tranches.reduce((sum, row) => sum + (row.face || 0), 0);
+  const heldRows: DerivationRow[] = [...(holders || []).map((row) => ({ label: `${row.bookName} · ${row.positionName}`, value: formatMoney(row.face) })), { label: '= Face held', value: formatMoney(held) }];
+  const fundRows: DerivationRow[] = itemRows([...new Map((holders || []).map((row) => [row.bookId, { label: row.bookName, sub: row.positionName }])).values()]);
+  const trancheRows: DerivationRow[] = [...tranches.map((row, index) => ({ label: row.name || `Tranche ${index + 1}`, value: formatMoney(row.face || 0) })), { label: '= Tranche face', value: formatMoney(trancheFace) }];
   const set = (key: string, patch: Partial<RestructureTranche>) => setTranches(tranches.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const ready = securityId && date && tranches.length > 0 && tranches.every((row) => row.face > 0 && (method === 'CARRYOVER' || (row.price || 0) > 0));
   return (
@@ -875,7 +897,7 @@ function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; on
         </div>
         {securityId && (
           <p className="resp-note">
-            {holders == null ? 'Reading who holds it…' : <>Held by <Text name="Funds holding the note" value={new Set(holders.map((row) => row.bookId)).size} formula="Funds the engine keeps that hold the note on the day." /> {new Set(holders.map((row) => row.bookId)).size === 1 ? 'fund' : 'funds'}, face <Fig name="Face the platform holds" value={held} formula="Every holding fund's par at the end of the day, added up: the tranches' face is split over them in this proportion." />.</>}
+            {holders == null ? 'Reading who holds it…' : <>Held by <Text name="Funds holding the note" rows={fundRows} value={new Set(holders.map((row) => row.bookId)).size} formula="Funds the engine keeps that hold the note on the day." /> {new Set(holders.map((row) => row.bookId)).size === 1 ? 'fund' : 'funds'}, face <Fig name="Face the platform holds" rows={heldRows} value={held} formula="Every holding fund's par at the end of the day, added up: the tranches' face is split over them in this proportion." />.</>}
           </p>
         )}
       </Section>
@@ -907,8 +929,8 @@ function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; on
             </table>
           </div>
           <p className="resp-note">
-            Tranches total <Fig name="Tranche face, total" value={trancheFace} formula="Every tranche's face added up." />
-            {held > 0 && <> against the note's <Fig name="The note's face" value={held} formula="Every holding fund's par at the end of the day, added up." />{Math.abs(trancheFace - held) > 0.005 ? <strong className="acct-warn"> · must equal the note</strong> : ' · ties to the note'}</>}.
+            Tranches total <Fig name="Tranche face, total" rows={trancheRows} value={trancheFace} formula="Every tranche's face added up." />
+            {held > 0 && <> against the note's <Fig name="The note's face" rows={heldRows} value={held} formula="Every holding fund's par at the end of the day, added up." />{Math.abs(trancheFace - held) > 0.005 ? <strong className="acct-warn"> · must equal the note</strong> : ' · ties to the note'}</>}.
           </p>
           <div className="acct-actions">
             <button type="button" className="btn btn-sm" onClick={() => setTranches([...tranches, newTranche()])}>Add a tranche</button>
@@ -1181,10 +1203,10 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
     if (loan.paidDown) rows.push(['Paid down', <Fig key="ld" name="Paid down" rows={planFlowRows(planned.plan, ['PREPAYMENT', 'PAYDOWN'])} value={loan.paidDown} formula="Every paydown given added up." />]);
     rows.push(['Face today', <Fig key="ln" name="Face today" rows={[{ label: 'Face funded', value: formatMoney(loan.face) }, { label: 'PIK capitalized', value: formatMoney(loan.pikCapitalized) }, { label: 'Paid down', value: formatMoney(-loan.paidDown) }, { label: '= Face today', value: formatMoney(loan.faceNow) }]} value={loan.faceNow} formula="Face funded plus PIK capitalized less paid down." />]);
   }
-  if (summary.contractsRolled != null) rows.push(['Contracts rolled', <Text key="r" name="Contracts rolled" value={summary.contractsRolled} formula="New contract versions the roll adds; each old contract is marked Rolled from the new start." />]);
-  rows.push(['Books touched', <Text key="b" name="Books touched" value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and whoever books or approves it must manage all of them." />]);
-  rows.push(['Cash flows', <Text key="f" name="Cash flows" value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);
-  if (summary.newRecords) rows.push(['New records', <Text key="n" name="New records" value={summary.newRecords} formula="Positions and tranches the booking creates." />]);
+  if (summary.contractsRolled != null) rows.push(['Contracts rolled', <Text key="r" name="Contracts rolled" rows={itemRows(planned.plan.contracts.map((row) => ({ label: row.name, sub: row.copiedFrom ? `from ${row.copiedFrom}` : undefined })), summary.contractsRolled ?? undefined)} value={summary.contractsRolled} formula="New contract versions the roll adds; each old contract is marked Rolled from the new start." />]);
+  rows.push(['Books touched', <Text key="b" name="Books touched" rows={itemRows([...new Map(planned.plan.legs.filter((leg) => leg.bookId).map((leg) => [leg.bookId as string, { label: leg.bookName }])).values()], summary.booksTouched)} value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and whoever books or approves it must manage all of them." />]);
+  rows.push(['Cash flows', <Text key="f" name="Cash flows" rows={[...planFlowRows(planned.plan, [...new Set(planned.plan.flows.map((flow) => flow.type))]), { label: '= Count', value: String(summary.cashFlows) }]} value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);
+  if (summary.newRecords) rows.push(['New records', <Text key="n" name="New records" rows={itemRows([...planned.plan.positions.map((row) => ({ label: row.name, sub: 'New position' })), ...planned.plan.securities.map((row) => ({ label: row.name, sub: 'New tranche' }))], summary.newRecords)} value={summary.newRecords} formula="Positions and tranches the booking creates." />]);
   if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" rows={planEffectRows(planned.plan, planned.plan.effects[0]?.basis || '', 'accruedInterest', (value) => value > 0)} value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
   for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
   rows.push(['Approver', <Text key="ap" name="Approver" value={waiting ? (waiting.approverName || 'Anyone who can approve') : summary.approver} formula={on ? 'Maker-checker is on: a second person who manages every book touched approves, and it books then. The maker cannot approve their own.' : 'Maker-checker is off: whoever manages every book touched books it, or can ask a second person to approve.'} />]);
@@ -1366,7 +1388,7 @@ const lockedFor = (view: WorkflowsView | null, batch: { bookIds: string[]; effec
 function BatchesSection({ title, rows, canManage, onChanged, view }: { title: string; rows: WorkflowsView['batches']; canManage: boolean; onChanged: () => Promise<void>; view: WorkflowsView | null }) {
   const [open, setOpen] = useState<string | null>(null);
   const [rolling, setRolling] = useState<string | null>(null);
-  const shown = rows.map((batch) => ({ ...batchRow(batch), locked: lockedFor(view, batch) }));
+  const shown = rows.map((batch) => ({ ...batchRow(batch), locked: lockedFor(view, batch), batch }));
   return (
     <Section title={`${title} (${shown.length})`}>
       <div className="acct-tablewrap">
@@ -1386,7 +1408,7 @@ function BatchesSection({ title, rows, canManage, onChanged, view }: { title: st
 }
 
 function BatchRows({ row, open, onOpen, rolling, onRolling, canManage, onChanged }: {
-  row: ReturnType<typeof batchRow> & { locked: WorkflowsView['locks'] }; open: boolean; onOpen: () => void; rolling: boolean; onRolling: (on: boolean) => void; canManage: boolean; onChanged: () => Promise<void>;
+  row: ReturnType<typeof batchRow> & { locked: WorkflowsView['locks']; batch?: WorkflowBatch }; open: boolean; onOpen: () => void; rolling: boolean; onRolling: (on: boolean) => void; canManage: boolean; onChanged: () => Promise<void>;
 }) {
   return (
     <>
@@ -1395,9 +1417,9 @@ function BatchRows({ row, open, onOpen, rolling, onRolling, canManage, onChanged
         <td className="acct-nowrap"><Text name={`Takes effect, ${row.title}`} value={row.effectiveDate} formula="The day the booking's cash flows are dated, or its first new contract starts." /></td>
         <td>{row.status}{row.error ? <small className="acct-sub">{row.error}</small> : null}</td>
         <td><Text name={`Booked, ${row.title}`} value={`${row.bookedBy || 'Someone'}, ${new Date(row.bookedAt).toLocaleString()}`} formula="Who booked it and when (accounting.workflow_batches)." /></td>
-        <td className="num"><Text name={`Cash flows, ${row.title}`} value={row.cashFlows} formula="Cash flows the booking created on positions." /></td>
-        <td className="num"><Text name={`Contracts, ${row.title}`} value={row.contracts} formula="Interest contracts the booking added: rolled versions or a new tranche's copy." /></td>
-        <td className="num"><Text name={`New records, ${row.title}`} value={row.positions + row.tranches} formula={`Positions (${row.positions}) and tranches (${row.tranches}) created. They stay on file after a rollback, holding nothing once the books run.`} /></td>
+        <td className="num"><Text name={`Cash flows, ${row.title}`} rows={createdRows(row.batch, ['CASH_FLOW'], row.cashFlows)} value={row.cashFlows} formula="Cash flows the booking created on positions." /></td>
+        <td className="num"><Text name={`Contracts, ${row.title}`} rows={createdRows(row.batch, ['INTEREST_CONTRACT'], row.contracts)} value={row.contracts} formula="Interest contracts the booking added: rolled versions or a new tranche's copy." /></td>
+        <td className="num"><Text name={`New records, ${row.title}`} rows={createdRows(row.batch, ['POSITION', 'SECURITY'], row.positions + row.tranches)} value={row.positions + row.tranches} formula={`Positions (${row.positions}) and tranches (${row.tranches}) created. They stay on file after a rollback, holding nothing once the books run.`} /></td>
         <td>{row.rolledBackAt ? <Text name={`Rolled back, ${row.title}`} value={`${row.rolledBackBy || 'Someone'}, ${new Date(row.rolledBackAt).toLocaleString()}: ${row.reason || ''}`} formula="Who rolled it back, when, and the reason they gave." /> : row.reason ? <Text name={`Reason, ${row.title}`} value={row.reason} formula="The reason given for rolling the transaction back." /> : '—'}</td>
         <td>{row.rollable && canManage && (row.locked.length
           ? <Text name={`Rollback closed, ${row.title}`} value="Locked" formula={`Its effective day ${row.effectiveDate} is locked in ${row.locked.map((lock) => `${lock.bookName} (${lock.basis}) through ${lock.lockedThrough}`).join(', ')}, so it can no longer be rolled back.`} />
@@ -1448,7 +1470,7 @@ function HistoryTab({ view, onBooked, onOpen }: { view: WorkflowsView; onBooked:
   const [selected, setSelected] = useState<string | null>(null);
   const canManage = view.books.some((book) => book.canManage);
   type Row = (typeof history.bookings)[number];
-  const isRolled = (row: Row) => row.status === 'Rolled back' || row.kind === 'Transaction rollback';
+  const isRolled = (row: Row) => row.status === 'Rolled back' || row.kind === TXN_ROLLBACK;
   const matches: Record<HistoryFilter, (row: Row) => boolean> = {
     all: () => true,
     draft: (row) => row.rawStatus === 'DRAFT',
@@ -1483,26 +1505,31 @@ function HistoryTab({ view, onBooked, onOpen }: { view: WorkflowsView; onBooked:
     URL.revokeObjectURL(url);
   };
   const median = tiles.medianMinutesToRollback;
+  const booked = history.bookings.filter((row) => !row.open);
+  const item = (row: (typeof booked)[number]) => ({ label: row.title, sub: `${row.kind} · ${row.status} · effective ${row.effectiveDate}` });
+  const minutesTo = (row: (typeof booked)[number]) => (row.rolledBackAt && row.bookedAt ? Math.round((Date.parse(row.rolledBackAt) - Date.parse(row.bookedAt)) / 60000) : null);
+  const rolledTimes = booked.filter((row) => row.rawStatus === 'ROLLED_BACK' && row.rolledBackAt).map((row) => ({ label: row.title, sub: `booked ${row.bookedAt?.slice(0, 16).replace('T', ' ')} · rolled back ${row.rolledBackAt?.slice(0, 16).replace('T', ' ')}`, value: `${minutesTo(row)} min` })).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
+  const medianRows: DerivationRow[] = [...rolledTimes.slice(0, 40), { label: '= Middle one', sub: rolledTimes.length ? `${rolledTimes.length} rolled back, sorted by minutes` : undefined, value: median.minutes == null ? '—' : `${median.minutes} min` }];
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
         <Tile label="Bookings" sub={tiles.bookings.firstDay ? (tiles.bookings.firstDay === tiles.bookings.lastDay ? `All on ${tiles.bookings.firstDay}` : `${tiles.bookings.firstDay} to ${tiles.bookings.lastDay}`) : 'None yet'}>
-          <Text name="Bookings" value={tiles.bookings.count} formula="Every booking and transaction rollback the caller can see (accounting.workflow_batches)." />
+          <Text name="Bookings" rows={itemRows(booked.map(item), tiles.bookings.count)} value={tiles.bookings.count} formula="Every booking and transaction rollback the caller can see (accounting.workflow_batches)." />
         </Tile>
         <Tile label="Standing" sub={tiles.standing.count ? 'Booked and live' : 'Nothing booked is live'}>
-          <Text name="Standing" value={tiles.standing.count} formula="Bookings not rolled back." />
+          <Text name="Standing" rows={itemRows(booked.filter((row) => !isRolled(row)).map(item), tiles.standing.count)} value={tiles.standing.count} formula="Bookings not rolled back." />
         </Tile>
         <Tile label="Rolled back">
-          <Text name="Rolled back" value={tiles.rolledBack.count} formula="Bookings rolled back, and transactions rolled back on their own." />
+          <Text name="Rolled back" rows={itemRows(booked.filter(isRolled).map(item), tiles.rolledBack.count)} value={tiles.rolledBack.count} formula="Bookings rolled back, and transactions rolled back on their own." />
         </Tile>
         <Tile label="Median time to rollback" sub={median.min != null ? `Range ${median.min} to ${median.max} min` : 'None rolled back'}>
-          <Text name="Median time to rollback" value={median.minutes == null ? null : `${median.minutes} min`} formula="Minutes from booking to rollback, over the bookings rolled back: the middle one." />
+          <Text name="Median time to rollback" rows={medianRows} value={median.minutes == null ? null : `${median.minutes} min`} formula="Minutes from booking to rollback, over the bookings rolled back: the middle one." />
         </Tile>
         <Tile label="Approved by a second person" tone={tiles.approvedBySecondPerson.on ? undefined : 'warn'} sub={tiles.approvedBySecondPerson.on ? 'Maker-checker on' : 'Maker-checker off'}>
-          <Text name="Approved by a second person" value={`${tiles.approvedBySecondPerson.count} of ${tiles.approvedBySecondPerson.of}`} formula={tiles.approvedBySecondPerson.note} />
+          <Text name="Approved by a second person" rows={[...booked.filter((row) => row.kind !== TXN_ROLLBACK).slice(0, 40).map((row) => ({ label: row.title, sub: `booked by ${row.bookedBy || 'unknown'}`, value: row.secondPerson ? `Approved by ${row.approvedBy || 'a second person'}` : 'No second person' })), { label: '= Approved by a second person', sub: undefined, value: `${tiles.approvedBySecondPerson.count} of ${tiles.approvedBySecondPerson.of}` }]} value={`${tiles.approvedBySecondPerson.count} of ${tiles.approvedBySecondPerson.of}`} formula={tiles.approvedBySecondPerson.note} />
         </Tile>
         <Tile label="Locked days touched" sub={tiles.lockedDaysTouched.count ? 'Can no longer be rolled back' : 'Nothing locked yet'}>
-          <Text name="Locked days touched" value={tiles.lockedDaysTouched.count} formula="Bookings whose effective day is now locked in a book they touch." />
+          <Text name="Locked days touched" rows={itemRows(booked.filter((row) => row.lockedOver).map(item), tiles.lockedDaysTouched.count)} value={tiles.lockedDaysTouched.count} formula="Bookings whose effective day is now locked in a book they touch." />
         </Tile>
       </div>
 
@@ -1526,9 +1553,9 @@ function HistoryTab({ view, onBooked, onOpen }: { view: WorkflowsView; onBooked:
                   <td className="acct-nowrap"><Text name={`Effective, ${row.title}`} value={row.effectiveDate} formula="The day the booking's cash flows are dated, or its first new contract starts." /></td>
                   <td><Text name={`Booked by, ${row.title}`} value={`${row.bookedBy || 'Someone'} · ${new Date(row.bookedAt).toLocaleString()}`} formula="Who set it up and when it was booked (for a draft or one awaiting approval, when it was made)." /></td>
                   <td><Text name={`Approved by, ${row.title}`} value={row.approvedBy ? `${row.approvedBy}${row.secondPerson ? '' : ' (own)'}` : row.open ? (row.approverName ? `Asked of ${row.approverName}` : null) : null} formula="The second person who approved it, when maker-checker was used; for one awaiting approval, who it was asked of." /></td>
-                  <td className="num"><Text name={`Cash flows, ${row.title}`} value={row.cashFlows} formula="Cash flows the booking created." /></td>
-                  <td className="num"><Text name={`Contracts, ${row.title}`} value={row.contracts} formula="Contracts the booking added." /></td>
-                  <td className="num"><Text name={`New records, ${row.title}`} value={row.positions + row.tranches} formula="Positions and tranches the booking created." /></td>
+                  <td className="num"><Text name={`Cash flows, ${row.title}`} rows={createdRows(view.batches.find((item) => item.id === row.id), ['CASH_FLOW'], row.cashFlows)} value={row.cashFlows} formula="Cash flows the booking created." /></td>
+                  <td className="num"><Text name={`Contracts, ${row.title}`} rows={createdRows(view.batches.find((item) => item.id === row.id), ['INTEREST_CONTRACT'], row.contracts)} value={row.contracts} formula="Contracts the booking added." /></td>
+                  <td className="num"><Text name={`New records, ${row.title}`} rows={createdRows(view.batches.find((item) => item.id === row.id), ['POSITION', 'SECURITY'], row.positions + row.tranches)} value={row.positions + row.tranches} formula="Positions and tranches the booking created." /></td>
                   <td><span className="acct-pill">{row.status}</span></td>
                   <td>{row.rolledBackAt ? <Text name={`Rolled back, ${row.title}`} value={`${new Date(row.rolledBackAt).toLocaleString()} · ${row.reason || ''}`} formula="When it was rolled back, and the reason given." /> : '—'}</td>
                 </tr>

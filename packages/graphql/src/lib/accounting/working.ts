@@ -170,6 +170,12 @@ export class Workings {
     this.holderKeys = new Set(source.holders.map((holder) => `${holder.bookId}|${holder.positionId}`));
   }
 
+  /** What a key adds up to, or null when the panel does not hold what it takes. */
+  valueOf(key: ScopedKey): number | null {
+    const working = this.of(key, '');
+    return working && typeof working.value === 'number' ? working.value : null;
+  }
+
   /** The working of a figure, or null when the page holds nothing to work it out from. */
   of(key: ScopedKey, title: string, shown?: number | string | null): Working | null {
     const scope: WorkingScope = { bookId: key.bookId, positionId: key.positionId };
@@ -650,17 +656,19 @@ export class Workings {
 
   /** A movement narrowed to some causes, or all but some. */
   private filteredMovement(balance: BalanceKey, at: 'opening' | 'closing' | MoveColumn, scope: WorkingScope, causes?: string[], notCauses?: string[]): Working | null {
-    if (!this.source.rollforward || at === 'opening' || at === 'closing') return this.balance(balance, at, scope);
+    if (!this.source.rollforward || at === 'opening') return this.balance(balance, at, scope);
+    // 'closing' with a cause filter: every movement in the period whose cause passes the filter.
+    const all = at === 'closing';
     const keep = (cause: string) => (!causes || causes.includes(cause)) && (!notCauses || !notCauses.includes(cause));
     if (balance === 'par') {
       const grouped = new Map<string, number>();
       for (const row of this.source.rollforward.faceMoves) {
-        if (this.inScope(row.bookId, row.positionId, scope) && parColumn(row.cause) === at && keep(row.cause)) grouped.set(row.cause, money((grouped.get(row.cause) || 0) + Number(row.face)));
+        if (this.inScope(row.bookId, row.positionId, scope) && (all || parColumn(row.cause) === at) && keep(row.cause)) grouped.set(row.cause, money((grouped.get(row.cause) || 0) + Number(row.face)));
       }
       const rows = [...grouped].map(([cause, face]) => ({ label: causeLabel(cause), sub: 'Face', value: face }));
       return { title: '', value: sum(rows.map((row) => row.value)), formula: `Face that moved ${this.periodText()}, by cause.`, rows };
     }
-    const columns: MoveColumn[] = [at];
+    const columns: MoveColumn[] = all ? (Object.keys(MOVE_LABELS) as MoveColumn[]) : [at as MoveColumn];
     const parts: BalanceKey[] = balance === 'amortizedCost' ? ['cost', 'amortization'] : balance === 'fairValue' ? ['cost', 'amortization', 'unrealized'] : [balance];
     const rows: WorkingRow[] = [];
     for (const part of parts) {
@@ -673,7 +681,7 @@ export class Workings {
         }
       }
     }
-    return { title: '', value: sum(rows.map((row) => row.value as number)), formula: `${BALANCE_LABELS[balance]}, ${MOVE_LABELS[at].toLowerCase()} from ${this.periodText()}, by cause.`, rows };
+    return { title: '', value: sum(rows.map((row) => row.value as number)), formula: `${BALANCE_LABELS[balance]}, ${all ? 'moved' : MOVE_LABELS[at as MoveColumn].toLowerCase()} from ${this.periodText()}, by cause.`, rows };
   }
 
   // -------------------------------------------------------------------------------------------

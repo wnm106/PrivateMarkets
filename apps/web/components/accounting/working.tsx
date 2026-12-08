@@ -50,11 +50,14 @@ export function toDerivation(working: Working, formula?: string): Derivation {
 }
 
 /** The figure's working, when the page holds what it takes; else just what it is. */
+const isNil = (value: number | string | null | undefined) => value == null || value === '' || (typeof value === 'number' && Math.abs(value) < 0.005);
+
 export function deriveWith(workings: Workings | null, work: ScopedKey | undefined, name: string, value: number | string | null | undefined, text: string, formula: string, rows?: DerivationRow[]): Derivation {
   const working = work && workings ? workings.of(work, name, value ?? null) : null;
-  if (!working) return { title: name, value: text, formula, rows };
+  const nothing = (found?: DerivationRow[]) => (found && found.length) || !work || !workings || (typeof value === 'number' && !isNil(value)) ? found : [{ label: 'Nothing in the period', sub: 'No entry, accrual, cash flow or lot in the period feeds this', value: text }];
+  if (!working) return { title: name, value: text, formula, rows: nothing(rows) };
   const derived = toDerivation({ ...working, title: name }, formula);
-  return { ...derived, value: text, rows: [...(rows || []), ...(derived.rows || [])] };
+  return { ...derived, value: text, rows: nothing([...(rows || []), ...(derived.rows || [])]) };
 }
 
 // -----------------------------------------------------------------------------------------------
@@ -157,3 +160,56 @@ export const TIE_WORK: Record<string, ScopedKey | undefined> = {
   'Interest receivable': { kind: 'balance', balance: 'interestReceivable', at: 'closing' },
   Cost: { kind: 'balance', balance: 'cost', at: 'closing' },
 };
+
+// -----------------------------------------------------------------------------------------------
+// Inline rows for figures the page works out itself (ratios, differences, sums)
+
+type Num = number | null | undefined;
+const pctText = (value: Num) => (value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(2)}%`);
+
+/** A money row. */
+export function mRow(label: string, value: Num, sub?: string, how?: () => Derivation): DerivationRow {
+  return { label, sub, value: formatMoney(value ?? null), how };
+}
+/** A percent row (value already in percent). */
+export function pRow(label: string, value: Num, sub?: string): DerivationRow {
+  return { label, sub, value: pctText(value) };
+}
+/** A plain row: a count, a date, a word. */
+export function tRow(label: string, value: string | number | null | undefined, sub?: string): DerivationRow {
+  return { label, sub, value: value == null || value === '' ? '—' : String(value) };
+}
+/** A money row that opens on its own working, when the panel holds what it takes. */
+export function wRow(workings: Workings | null, key: ScopedKey, label: string, value: Num, sub?: string): DerivationRow {
+  const working = workings ? workings.of(key, label, value ?? null) : null;
+  return mRow(label, value, sub, working ? () => toDerivation({ ...working, title: label }) : undefined);
+}
+/** numerator ÷ denominator, shown as a percent. */
+export function ratioRows(numLabel: string, num: Num, denLabel: string, den: Num, numRow?: DerivationRow, denRow?: DerivationRow): DerivationRow[] {
+  const result = num != null && den ? (num / den) * 100 : null;
+  return [numRow ?? mRow(numLabel, num), denRow ?? mRow(denLabel, den), pRow(`= ${numLabel} ÷ ${denLabel}`, result)];
+}
+/** a less b. */
+export function diffRows(aLabel: string, a: Num, bLabel: string, b: Num, aRow?: DerivationRow, bRow?: DerivationRow): DerivationRow[] {
+  return [aRow ?? mRow(aLabel, a), bRow ?? mRow(`Less ${bLabel}`, b == null ? b : -b), mRow('= Difference', a != null && b != null ? a - b : null)];
+}
+/** Parts that add up, with the total. */
+export function sumRows(parts: Array<[string, Num] | DerivationRow>, total?: Num, totalLabel = '= Total'): DerivationRow[] {
+  const rows = parts.map((part) => (Array.isArray(part) ? mRow(part[0], part[1]) : part));
+  const computed = parts.reduce((acc, part) => acc + (Array.isArray(part) ? Number(part[1] ?? 0) : 0), 0);
+  return [...rows, mRow(totalLabel, total ?? computed)];
+}
+/** A row bound to an attribute on file: right-click on it opens the attribute's sources. */
+export function bRow(label: string, value: string, entityId: string, domain: string, code: string, attrName: string, entityName: string, sub?: string): DerivationRow {
+  return { label, sub, value, bind: attrBind(entityId, domain, code, attrName, entityName) };
+}
+/** One row per journal entry, each opening on its Dr/Cr lines. */
+export function entryRows(workings: Workings | null, entryIds: readonly string[]): DerivationRow[] {
+  if (!workings) return [];
+  return entryIds.flatMap((entryId): DerivationRow[] => {
+    const working = workings.entry(entryId);
+    if (!working) return [];
+    const positions = [...new Set(working.rows.map((row) => row.sub?.split(' · ')[0]).filter(Boolean))].slice(0, 2).join(', ');
+    return [{ label: working.title, sub: positions ? `${positions} · debits` : 'Debits', value: shown(working.value), how: () => toDerivation(working) }];
+  });
+}
