@@ -9,8 +9,9 @@
 --   * Face on the September 30 purchases and sale (Cobalt, Pinecrest, Vantage, Kestrel; Atlas): traded
 --     at par, so face is the amount.
 --   * Harbor Foods' PIK capitalized at March 31 and June 30 (2.00% PIK on its face), which the engine
---     had been capitalizing itself (PIK_BY_ENGINE). September 30's 300,000.00 is the administrator's and
---     is left as it is.
+--     had been capitalizing itself (PIK_BY_ENGINE), and September 30's set to what accrued, 206,494.00
+--     (the record said 300,000.00, which left 93,506.00 below zero in PIK receivable: PIK_DIFFERS). WSO
+--     outranks the record's own value, which stays on file.
 --   * Payment frequency (quarterly) and currency (USD) on every Halyard security, and on Bluewater
 --     Marine's three interest contracts; the first, cash pay 13%, ends September 3 when PIK pay 16%
 --     starts. Quarterly with no roll day pays on calendar quarter ends, as the engine already did.
@@ -56,6 +57,11 @@ BEGIN
     JOIN metadata_register.attribute_register ar ON ar.id = eav.attribute_id AND ar.attribute_code = 'AMOUNT'
     WHERE me.client_id = v_client
       AND me.entity_code IN ('HSCF2-CF-03-PURCHASE', 'HSCF2-CF-07-PURCHASE', 'HSCF2-CF-08-SALE', 'HSCF2-CF-11-PURCHASE', 'HSCF2-CF-12-PURCHASE');
+
+    -- Harbor Foods' September 30 PIK, at what accrued.
+    INSERT INTO t_val VALUES
+        ('HSCF2-CF-04-PIK', 'AMOUNT', '206494.00', DATE '2020-01-01', DATE '9999-12-31'),
+        ('HSCF2-CF-04-PIK', 'CASHFLOW_FACE_AMOUNT', '206494.00', DATE '2020-01-01', DATE '9999-12-31');
 
     -- Payment frequency and currency on every security of the fund's positions.
     INSERT INTO t_val
