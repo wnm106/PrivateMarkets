@@ -119,14 +119,16 @@ function BdcSurface() {
   } else {
     body = (
       <>
-        <Ribbon book={book} />
-        <div className="da-tabs x-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === TABS[0] ? null : t)}>
-              {TAB_INFO[t].label}
-              {counts[t] && <span className="x-count" title="Flags on this tab">{counts[t]}</span>}
-            </button>
-          ))}
+        <div className="da-stick">
+          <Ribbon book={book} />
+          <div className="da-tabs x-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === TABS[0] ? null : t)}>
+                {TAB_INFO[t].label}
+                {counts[t] && <span className="x-count" title="Flags on this tab">{counts[t]}</span>}
+              </button>
+            ))}
+          </div>
         </div>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
         {book.errors.length > 0 && <p className="x-note">{book.errors.slice(0, 3).join('; ')}</p>}

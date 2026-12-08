@@ -775,76 +775,77 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     <SurfaceDatesProvider value={scope.dates}>
     <>
     <div className="da">
-      <header className="da-ribbon">
-        <div className="da-title">
-          <span className="da-chip"><InspectValue bind={dealBind('DEAL_STAGE', 'Stage')} value={preview?.stage}>{STAGE_LABEL[preview?.stage || ''] || preview?.stage || 'Deal'}</InspectValue></span>
-          <h1><Link href={recordViewHref('DEAL', dealId)}>{title}</Link></h1>
-          <p>
-            <EditableValue label="Description" kind="text" bind={dealBind('DEAL_DESCRIPTION', 'Description')} value={preview?.description || ''} onSave={(value) => saveAttribute('DEAL_DESCRIPTION', value)} />
-          </p>
-          <span className="da-track">{STAGES.map((stage, index) => <i key={stage} className={index <= stageIndex ? 'on' : ''} />)}</span>
+      <div className="da-stick">
+        <header className="da-ribbon">
+          <div className="da-title">
+            <span className="da-chip"><InspectValue bind={dealBind('DEAL_STAGE', 'Stage')} value={preview?.stage}>{STAGE_LABEL[preview?.stage || ''] || preview?.stage || 'Deal'}</InspectValue></span>
+            <h1><Link href={recordViewHref('DEAL', dealId)}>{title}</Link></h1>
+            <p>
+              <EditableValue label="Description" kind="text" bind={dealBind('DEAL_DESCRIPTION', 'Description')} value={preview?.description || ''} onSave={(value) => saveAttribute('DEAL_DESCRIPTION', value)} />
+            </p>
+            <span className="da-track">{STAGES.map((stage, index) => <i key={stage} className={index <= stageIndex ? 'on' : ''} />)}</span>
+          </div>
+          <div className="da-facts">
+            <div className="da-fact big"><span>Total facility</span><strong><InspectValue bind={dealBind('DEAL_FACILITY_SIZE', 'Facility Size')} value={facility}>{millions(facility)}</InspectValue></strong></div>
+            <div className="da-fact">
+              <span>Borrower</span>
+              <strong>{preview?.borrowerId ? <Link href={`${domainHref('ISSUER')}/${preview.borrowerId}`}>{preview.borrower}</Link> : '—'}</strong>
+            </div>
+            <div className="da-fact">
+              <span>Sponsor</span>
+              <strong>{preview?.sponsorId ? <Link href={`${domainHref('SPONSOR')}/${preview.sponsorId}`}>{preview.sponsor}</Link> : '—'}</strong>
+            </div>
+            <div className="da-fact">
+              <span>Pricing</span>
+              <strong><EditableValue label="Pricing" kind="text" bind={dealBind('DEAL_PRICING_SUMMARY', 'Pricing')} value={preview?.pricing || ''} onSave={(value) => saveAttribute('DEAL_PRICING_SUMMARY', value)} /></strong>
+            </div>
+            <div className="da-fact">
+              <span>OID</span>
+              <strong><EditableValue label="OID" kind="number" bind={dealBind('DEAL_OID_PRICE', 'OID Price')} value={preview?.oid || ''} onSave={(value) => saveAttribute('DEAL_OID_PRICE', value)} /></strong>
+            </div>
+            <div className="da-fact">
+              <span>Leverage (senior / total)</span>
+              <strong className="da-pair">
+                <EditableValue label="Senior leverage" kind="number" bind={dealBind('DEAL_LEVERAGE_SENIOR', 'Senior Leverage')} value={leverageParts[0] || ''} display={leverageParts[0] ? `${leverageParts[0]}x` : ''} onSave={(value) => saveAttribute('DEAL_LEVERAGE_SENIOR', value)} />
+                <span>/</span>
+                <EditableValue label="Total leverage" kind="number" bind={dealBind('DEAL_LEVERAGE_TOTAL', 'Total Leverage')} value={leverageParts[1] || ''} display={leverageParts[1] ? `${leverageParts[1]}x` : ''} onSave={(value) => saveAttribute('DEAL_LEVERAGE_TOTAL', value)} />
+              </strong>
+            </div>
+            <div className="da-fact">
+              <span>Maturity</span>
+              <strong><EditableValue label="Maturity" kind="date" bind={dealBind('DEAL_MATURITY_DATE', 'Maturity Date')} value={preview?.maturity || ''} onSave={(value) => saveAttribute('DEAL_MATURITY_DATE', value)} /></strong>
+            </div>
+            <div className="da-fact">
+              <span>Close</span>
+              <strong><EditableValue label="Close" kind="date" bind={dealBind('DEAL_TARGET_CLOSE_DATE', 'Target Close Date')} value={preview?.closeDate || ''} onSave={(value) => saveAttribute('DEAL_TARGET_CLOSE_DATE', value)} /></strong>
+            </div>
+          </div>
+          <div className="da-holdbox">
+            <div className="da-holdtop"><span>Our hold, blended across tranches</span><b><Derived name="Blended hold" how={blendedHow}>{Math.round(blended)}%</Derived></b></div>
+            <Derived name="Blended hold" how={blendedHow} className="da-rangewrap"><input type="range" min={0} max={100} value={Math.round(blended)} aria-label="Set our hold for every tranche" onChange={(event) => setAllHolds(Number(event.target.value))} /></Derived>
+            <p>Drag to set every tranche at once. Set each tranche on its own in the cards below.</p>
+            <div className="da-bar"><i style={{ width: `${facility && preview ? Math.min(100, preview.allocated / preview.targetHold * 100) : 0}%` }} /></div>
+            <p>{preview ? `Allocated ${millions(preview.allocated)} of ${millions(preview.targetHold)}` : ''}</p>
+            {preview && (preview.confirmed || bookedTotal >= 0.5) && (
+              <p>{!preview.confirmed ? 'Still booked into positions ' : bookedTotal >= 0.5 ? 'Confirmed: booked into positions ' : 'Confirmed, booked into positions so far '}<Derived name="Booked into positions" how={bookedHow}>{millions(bookedTotal)}</Derived>{bookedSince ? ` since ${when(bookedSince)}` : ''}</p>
+            )}
+          </div>
+        </header>
+        <div className="da-tabs" role="tablist">
+          {shownPages(live.pages.length > 0 ? live.pages : surfaceSettled ? FALLBACK_PAGES : FALLBACK_PAGES.slice(0, 1), DEAL_PANEL_KEYS).map((page) => {
+            const key = mountedPanel(page, DEAL_PANEL_KEYS);
+            return (
+              <button
+                key={page.slotCode}
+                type="button"
+                className={tab === key ? 'on' : ''}
+                onClick={() => { if (key) setTab(key as typeof tab); }}
+              >
+                {page.slotName}
+              </button>
+            );
+          })}
         </div>
-        <div className="da-facts">
-          <div className="da-fact big"><span>Total facility</span><strong><InspectValue bind={dealBind('DEAL_FACILITY_SIZE', 'Facility Size')} value={facility}>{millions(facility)}</InspectValue></strong></div>
-          <div className="da-fact">
-            <span>Borrower</span>
-            <strong>{preview?.borrowerId ? <Link href={`${domainHref('ISSUER')}/${preview.borrowerId}`}>{preview.borrower}</Link> : '—'}</strong>
-          </div>
-          <div className="da-fact">
-            <span>Sponsor</span>
-            <strong>{preview?.sponsorId ? <Link href={`${domainHref('SPONSOR')}/${preview.sponsorId}`}>{preview.sponsor}</Link> : '—'}</strong>
-          </div>
-          <div className="da-fact">
-            <span>Pricing</span>
-            <strong><EditableValue label="Pricing" kind="text" bind={dealBind('DEAL_PRICING_SUMMARY', 'Pricing')} value={preview?.pricing || ''} onSave={(value) => saveAttribute('DEAL_PRICING_SUMMARY', value)} /></strong>
-          </div>
-          <div className="da-fact">
-            <span>OID</span>
-            <strong><EditableValue label="OID" kind="number" bind={dealBind('DEAL_OID_PRICE', 'OID Price')} value={preview?.oid || ''} onSave={(value) => saveAttribute('DEAL_OID_PRICE', value)} /></strong>
-          </div>
-          <div className="da-fact">
-            <span>Leverage (senior / total)</span>
-            <strong className="da-pair">
-              <EditableValue label="Senior leverage" kind="number" bind={dealBind('DEAL_LEVERAGE_SENIOR', 'Senior Leverage')} value={leverageParts[0] || ''} display={leverageParts[0] ? `${leverageParts[0]}x` : ''} onSave={(value) => saveAttribute('DEAL_LEVERAGE_SENIOR', value)} />
-              <span>/</span>
-              <EditableValue label="Total leverage" kind="number" bind={dealBind('DEAL_LEVERAGE_TOTAL', 'Total Leverage')} value={leverageParts[1] || ''} display={leverageParts[1] ? `${leverageParts[1]}x` : ''} onSave={(value) => saveAttribute('DEAL_LEVERAGE_TOTAL', value)} />
-            </strong>
-          </div>
-          <div className="da-fact">
-            <span>Maturity</span>
-            <strong><EditableValue label="Maturity" kind="date" bind={dealBind('DEAL_MATURITY_DATE', 'Maturity Date')} value={preview?.maturity || ''} onSave={(value) => saveAttribute('DEAL_MATURITY_DATE', value)} /></strong>
-          </div>
-          <div className="da-fact">
-            <span>Close</span>
-            <strong><EditableValue label="Close" kind="date" bind={dealBind('DEAL_TARGET_CLOSE_DATE', 'Target Close Date')} value={preview?.closeDate || ''} onSave={(value) => saveAttribute('DEAL_TARGET_CLOSE_DATE', value)} /></strong>
-          </div>
-        </div>
-        <div className="da-holdbox">
-          <div className="da-holdtop"><span>Our hold, blended across tranches</span><b><Derived name="Blended hold" how={blendedHow}>{Math.round(blended)}%</Derived></b></div>
-          <Derived name="Blended hold" how={blendedHow} className="da-rangewrap"><input type="range" min={0} max={100} value={Math.round(blended)} aria-label="Set our hold for every tranche" onChange={(event) => setAllHolds(Number(event.target.value))} /></Derived>
-          <p>Drag to set every tranche at once. Set each tranche on its own in the cards below.</p>
-          <div className="da-bar"><i style={{ width: `${facility && preview ? Math.min(100, preview.allocated / preview.targetHold * 100) : 0}%` }} /></div>
-          <p>{preview ? `Allocated ${millions(preview.allocated)} of ${millions(preview.targetHold)}` : ''}</p>
-          {preview && (preview.confirmed || bookedTotal >= 0.5) && (
-            <p>{!preview.confirmed ? 'Still booked into positions ' : bookedTotal >= 0.5 ? 'Confirmed: booked into positions ' : 'Confirmed, booked into positions so far '}<Derived name="Booked into positions" how={bookedHow}>{millions(bookedTotal)}</Derived>{bookedSince ? ` since ${when(bookedSince)}` : ''}</p>
-          )}
-        </div>
-      </header>
-
-      <div className="da-tabs" role="tablist">
-        {shownPages(live.pages.length > 0 ? live.pages : surfaceSettled ? FALLBACK_PAGES : FALLBACK_PAGES.slice(0, 1), DEAL_PANEL_KEYS).map((page) => {
-          const key = mountedPanel(page, DEAL_PANEL_KEYS);
-          return (
-            <button
-              key={page.slotCode}
-              type="button"
-              className={tab === key ? 'on' : ''}
-              onClick={() => { if (key) setTab(key as typeof tab); }}
-            >
-              {page.slotName}
-            </button>
-          );
-        })}
       </div>
 
       {error && <div className="xp-error">{error}</div>}

@@ -51,7 +51,7 @@ export const INVESTOR_CSS = `
 .inv .x-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent-2); }
 
 /* ---- tables ---- */
-.inv .x-gridwrap { max-height: max(360px, calc(100vh - 150px)); overflow: auto; margin-top: 10px; }
+.inv .x-gridwrap { max-height: max(360px, calc(100vh - 100px - var(--da-stick-h, 0px))); overflow: auto; margin-top: 10px; }
 .inv .x-gridwrap thead th { position: sticky; top: 0; z-index: 2; }
 .inv .x-gridwrap tfoot td { position: sticky; bottom: 0; z-index: 1; }
 .inv .x-sort { padding: 0; border: 0; background: none; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
@@ -85,6 +85,8 @@ export const INVESTOR_CSS = `
 .inv .x-facts .da-fact { padding: 9px 14px; }
 .inv .x-facts .da-fact strong { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .inv .x-ribbon-note { flex: 1 1 100%; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--bg-alt); font-size: 12px; color: var(--ink-2); }
+/* Pinned at the top of the page: the investor's name and figures stay, the profile and the note go. */
+.inv .da-stick[data-stuck] :is(.x-profile, .x-ribbon-note, .x-chips) { display: none; }
 .inv .x-tabrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
 .inv .da-tabs.x-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
 .inv .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; padding: 9px 12px; white-space: nowrap; }

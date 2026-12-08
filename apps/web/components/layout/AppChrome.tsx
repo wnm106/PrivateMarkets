@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { routeChatContext } from '@/lib/page-context';
 import { SignedOutGate } from '@/components/auth/SignedOutGate';
@@ -12,6 +12,7 @@ import { LivePage } from './LivePage';
 import { ResumeLastClient } from './ResumeLastClient';
 import { ChooseClientNotice } from './ChooseClientNotice';
 import { RecordWindow } from './RecordWindow';
+import { useStickHeight } from './StickHeight';
 import { AttributeInspectProvider } from '@/components/detail/AttributeInspect';
 import type { SurfaceNavLink } from '@/lib/surface-links';
 import type { RecordSurfaceLink } from '@/lib/record-surfaces';
@@ -37,6 +38,8 @@ export function AppChrome({
   const bare = BARE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const [leaving, setLeaving] = useState(false);
   const markLeaving = useCallback(() => setLeaving(true), []);
+  const scroller = useRef<HTMLElement>(null);
+  useStickHeight(scroller, !bare && !leaving);
 
   const shell = (
     <div className="app-frame">
@@ -50,7 +53,7 @@ export function AppChrome({
           <ChooseClientNotice />
           {/* Before the page, so a page that publishes its own data stays in front. */}
           <LivePage route={routeContext} />
-          <main className="main">
+          <main className="main" ref={scroller}>
             <Suspense fallback={children}>
               <RecordWindow surfaces={recordSurfaces}>{children}</RecordWindow>
             </Suspense>

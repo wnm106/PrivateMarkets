@@ -60,7 +60,7 @@ export const BDC_CSS = `
 .bdc .x-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---- tables ---- */
-.bdc .x-frame { max-height: max(360px, calc(100vh - 300px)); overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.bdc .x-frame { max-height: max(360px, calc(100vh - 100px - var(--da-stick-h, 0px))); overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .bdc .x-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .bdc .x-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-alt); text-align: right; font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 7px 8px; white-space: normal; vertical-align: bottom; border-bottom: 1px solid var(--line); }
 .bdc .x-table thead th:first-child { text-align: left; }

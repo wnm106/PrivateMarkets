@@ -38,6 +38,7 @@ Use tabs when one chosen thing has two or more facets that each answer a differe
 - The open tab is in the URL (`?tab=`), so a link opens it and back returns to the last one.
 - Every tab is published to the assistant, open or not (`docs/SURFACE_TABS.md`).
 - Tabs that are only filters over one list (All, Open, Breached) are a filter bar, not tabs.
+- A page's ribbon and the tab menu under it stay in view while the page scrolls. Wrap the two, and nothing between or after them, in `<div className="da-stick">`. Put notices, errors and dialogs after the wrapper, not inside it. In a window under 720px tall or 860px wide only the tab menu stays pinned. The app keeps `--da-stick-h` on the page's scroller at the pinned height, so anything else that sticks to the top of the page (a side panel, a table frame sized to the window) uses `top: calc(var(--da-stick-h, 0px) + 8px)` and subtracts it from its height instead of sliding behind the menu.
 
 ## When to use neither
 
@@ -88,5 +89,6 @@ If none fits, stop and ask the person where it goes. Do not append it to the end
 - [ ] Every tab has a one-sentence purpose, and the panel holds only what answers it.
 - [ ] No more than four headed sections stacked in a panel, and the page is no more than about three screens tall.
 - [ ] The selected tree item and the open tab are in the URL.
+- [ ] A ribbon with a tab menu under it is wrapped in `.da-stick`, and stays in view when the page is scrolled at 1440x900 and 1920x1080.
 - [ ] Every piece of new content was placed by the steps in "Where a new piece of content goes", and anything that did not fit was asked about.
 - [ ] The acceptance script's "One subject per panel" and "Page fits in three screens" lines pass on every tab.

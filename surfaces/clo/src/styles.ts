@@ -80,7 +80,7 @@ export const CLO_CSS = `
 .clo .x-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---- tables ---- */
-.clo .x-frame { max-height: max(360px, calc(100vh - 260px)); overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.clo .x-frame { max-height: max(360px, calc(100vh - 100px - var(--da-stick-h, 0px))); overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .clo .x-frame.x-short { max-height: none; }
 .clo .x-table { min-width: 0; font-variant-numeric: tabular-nums; }
 .clo .x-table thead th { position: sticky; top: 0; z-index: 2; white-space: normal; vertical-align: bottom; }

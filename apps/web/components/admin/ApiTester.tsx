@@ -114,24 +114,25 @@ export function ApiTester() {
   return (
     <DerivationLayer>
       <div className="da view-fade x-api">
-        <header className="da-ribbon">
-          <div className="da-title">
-            <span className="da-chip">Admin</span>
-            <h1>API tester</h1>
-            <p>Run a platform API with the dates you have set, and read what it returns.</p>
+        <div className="da-stick">
+          <header className="da-ribbon">
+            <div className="da-title">
+              <span className="da-chip">Admin</span>
+              <h1>API tester</h1>
+              <p>Run a platform API with the dates you have set, and read what it returns.</p>
+            </div>
+            <div className="da-facts">
+              <div className="da-fact"><span>As Of</span><strong>{asOfDate}</strong></div>
+              <div className="da-fact"><span>Knowledge</span><strong>{knowledgeDate}</strong></div>
+            </div>
+          </header>
+          <div className="da-tabs" role="tablist">
+            {(Object.keys(TABS) as TabKey[]).map((key) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
+                {TABS[key].label}
+              </button>
+            ))}
           </div>
-          <div className="da-facts">
-            <div className="da-fact"><span>As Of</span><strong>{asOfDate}</strong></div>
-            <div className="da-fact"><span>Knowledge</span><strong>{knowledgeDate}</strong></div>
-          </div>
-        </header>
-
-        <div className="da-tabs" role="tablist">
-          {(Object.keys(TABS) as TabKey[]).map((key) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
-              {TABS[key].label}
-            </button>
-          ))}
         </div>
 
         <div hidden={tab !== 'capacity'}>

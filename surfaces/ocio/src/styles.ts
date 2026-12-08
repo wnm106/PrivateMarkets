@@ -45,7 +45,7 @@ export const OCIO_CSS = `
 .ocio .x-ent.mandate .x-entline b { font-weight: 500; }
 .ocio .x-entsub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-3); }
 .ocio .x-add { justify-content: center; margin-top: 8px; }
-.ocio .x-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.ocio .x-side { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - 16px - var(--da-stick-h, 0px)); overflow: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .ocio .x-side section { margin-top: 10px; padding: 8px 10px 6px; border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: 6px; }
 .ocio .x-side section:first-of-type { margin-top: 0; }
 .ocio .x-side .da-note { margin: 2px 0 4px; }
@@ -82,6 +82,8 @@ export const OCIO_CSS = `
 .ocio .x-facts .x-pace { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
 .ocio .x-facts .x-pace .da-st { font-weight: 500; }
 .ocio .x-facts .fs-track { height: 8px; margin: 4px 0 2px; }
+/* Pinned at the top of the page: the pacing bar goes with the notes under each figure. */
+.ocio .da-stick[data-stuck] .x-facts .fs-track { display: none; }
 .ocio .x-clk { cursor: pointer; }
 .ocio .x-tabrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
 .ocio .da-tabs.x-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
@@ -89,7 +91,7 @@ export const OCIO_CSS = `
 .ocio .x-tabsep { flex: none; width: 1px; margin: 8px 6px; background: var(--line); }
 
 /* ---- grids ---- */
-.ocio .x-gridwrap { max-height: max(360px, calc(100vh - 150px)); overflow: auto; margin-top: 10px; }
+.ocio .x-gridwrap { max-height: max(360px, calc(100vh - 100px - var(--da-stick-h, 0px))); overflow: auto; margin-top: 10px; }
 .ocio .x-gridwrap thead th { position: sticky; top: 0; z-index: 2; }
 .ocio .x-rowlink { cursor: pointer; }
 .ocio .x-nil { color: var(--ink-4); }
