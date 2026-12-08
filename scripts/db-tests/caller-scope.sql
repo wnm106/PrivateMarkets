@@ -83,6 +83,27 @@ BEGIN
         RAISE EXCEPTION '%: caller_scope() % differs from the separate functions', p_label, v_scope;
     END IF;
 
+    -- The functions the policies call (20270101100000) answer from tenancy.identity;
+    -- each must equal its live body, for every client and every permission.
+    IF COALESCE(ARRAY(SELECT c FROM tenancy.current_client_ids() c ORDER BY c), '{}')
+           IS DISTINCT FROM COALESCE(ARRAY(SELECT c FROM tenancy.current_client_ids_live() c ORDER BY c), '{}')
+       OR tenancy.is_tenant_admin() IS DISTINCT FROM tenancy.is_tenant_admin_live()
+       OR tenancy.active_impersonation_client_id() IS DISTINCT FROM tenancy.active_impersonation_client_id_live() THEN
+        RAISE EXCEPTION '%: the kept identity (%) differs from the live functions', p_label, tenancy.caller_identity();
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM (SELECT id FROM tenancy.clients UNION ALL SELECT NULL::uuid) c(id)
+        CROSS JOIN tenancy.permissions p
+        WHERE tenancy.has_permission(c.id, p.permission_code) IS DISTINCT FROM tenancy.has_permission_live(c.id, p.permission_code)
+    ) THEN
+        RAISE EXCEPTION '%: has_permission differs from has_permission_live for %', p_label, (
+            SELECT string_agg(c.id || ':' || p.permission_code, ', ')
+            FROM (SELECT id FROM tenancy.clients UNION ALL SELECT NULL::uuid) c(id)
+            CROSS JOIN tenancy.permissions p
+            WHERE tenancy.has_permission(c.id, p.permission_code) IS DISTINCT FROM tenancy.has_permission_live(c.id, p.permission_code));
+    END IF;
+
     v_expected := pg_temp.expected_counts(p_clients);
     EXECUTE 'SET LOCAL ROLE authenticated';
     SELECT COUNT(*) INTO v_values FROM golden_master.entity_attribute_values WHERE client_id = ANY (p_clients);
@@ -215,6 +236,19 @@ BEGIN
     END IF;
     RAISE NOTICE 'ok: the answer is kept for the rest of the transaction';
 
+    -- So is who the caller is: a policy that asks per row works it out once.
+    SELECT COALESCE(SUM(calls), 0) INTO v_calls FROM pg_stat_xact_user_functions WHERE schemaname = 'tenancy' AND funcname = 'current_client_ids_live';
+    PERFORM tenancy.has_permission(v_a, 'entity.read'), tenancy.is_tenant_admin(), tenancy.active_impersonation_client_id()
+    FROM generate_series(1, 50);
+    PERFORM count(*) FROM tenancy.current_client_ids();
+    IF (SELECT COALESCE(SUM(calls), 0) FROM pg_stat_xact_user_functions WHERE schemaname = 'tenancy' AND funcname = 'current_client_ids_live') <> v_calls THEN
+        RAISE EXCEPTION 'caller_identity() worked the caller out again with nothing changed';
+    END IF;
+    IF (SELECT provolatile FROM pg_proc WHERE oid = 'tenancy.caller_identity()'::regprocedure) <> 's' THEN
+        RAISE EXCEPTION 'tenancy.caller_identity() must be STABLE, like caller_scope()';
+    END IF;
+    RAISE NOTICE 'ok: who the caller is is kept for the rest of the transaction';
+
     -- A write to membership works it out again, in the same transaction.
     INSERT INTO tenancy.client_users (client_id, user_id, is_active) VALUES (v_b, v_member, TRUE);
     INSERT INTO tenancy.user_roles (client_id, user_id, role_id) VALUES (v_b, v_member, v_role_b);
@@ -241,6 +275,10 @@ BEGIN
     PERFORM set_config('tenancy.scope', format('%s|({%s},{%s},{},%s,%s,{},t)', md5('someone else'), v_a, v_a, v_a, v_a), TRUE);
     v_scope := tenancy.caller_scope();
     IF cardinality(v_scope.client_ids) <> 0 THEN RAISE EXCEPTION 'a setting written without its key was trusted: %', v_scope; END IF;
+    PERFORM set_config('tenancy.identity', format('%s|({%s},t,%s,",%s:entity.read,")', md5('someone else'), v_a, v_a, v_a), TRUE);
+    IF tenancy.has_permission(v_a, 'entity.read') OR tenancy.is_tenant_admin() THEN
+        RAISE EXCEPTION 'an identity written without its key was trusted';
+    END IF;
     RAISE NOTICE 'ok: a setting without the matching key is ignored';
 END $$;
 ROLLBACK;

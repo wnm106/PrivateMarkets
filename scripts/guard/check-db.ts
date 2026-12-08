@@ -51,9 +51,16 @@
  *    one of its own columns, and the parent is a client or child table, so a
  *    move between databases can find each row's client.
  *
- * 9. Only tenancy.caller_scope and tenancy.caller_scope_reset set a tenancy.*
- *    setting (docs/SCALING.md 3.2). The row security policies trust
- *    tenancy.scope, so no other function, and no caller, may write it.
+ * 9. Only tenancy.caller_scope, tenancy.caller_identity and
+ *    tenancy.caller_scope_reset set a tenancy.* setting (docs/SCALING.md 3.2).
+ *    The row security policies trust tenancy.scope and tenancy.identity, so no
+ *    other function, and no caller, may write them.
+ *
+ * 10. Every table a kept answer could read (golden_master, entity_instances,
+ *    metadata_register, compliance, data_quality, tenancy.entity_grants) is in
+ *    kept.source_tables, watched or not with a reason, and each watched one has
+ *    its three change triggers, so a kept answer cannot miss a write
+ *    (20270101140000). Register a new table with kept.watch or kept.unwatched.
  *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale. A pro forma coverage entry is judged only where its rule is scored.
@@ -235,7 +242,7 @@ async function tableClasses(db: Client, problems: string[]) {
   return columns.size;
 }
 
-const SCOPE_WRITERS = new Set(['tenancy.caller_scope', 'tenancy.caller_scope_reset']);
+const SCOPE_WRITERS = new Set(['tenancy.caller_scope', 'tenancy.caller_identity', 'tenancy.caller_scope_reset']);
 
 async function scopeWriters(db: Client, problems: string[]) {
   const { rows } = await db.query<{ function_name: string }>(
@@ -248,9 +255,31 @@ async function scopeWriters(db: Client, problems: string[]) {
     [SUPABASE_SCHEMAS, String.raw`set_config\s*\(\s*'tenancy\.`, String.raw`\mset\s+(local\s+)?tenancy\.`],
   );
   for (const row of rows) {
-    if (!SCOPE_WRITERS.has(row.function_name)) problems.push(`${row.function_name} sets a tenancy.* setting. Only tenancy.caller_scope writes the caller's scope (docs/SCALING.md 3.2)`);
+    if (!SCOPE_WRITERS.has(row.function_name)) problems.push(`${row.function_name} sets a tenancy.* setting. Only tenancy.caller_scope and tenancy.caller_identity write who the caller is (docs/SCALING.md 3.2)`);
   }
   return rows.length;
+}
+
+const KEPT_SOURCE_SCHEMAS = ['golden_master', 'entity_instances', 'metadata_register', 'compliance', 'data_quality'];
+
+async function keptSources(db: Client, problems: string[]) {
+  const present = await db.query(`SELECT to_regclass('kept.source_tables') IS NOT NULL AS ok`);
+  if (!present.rows[0].ok) return 0;
+  const { rows } = await db.query<{ name: string; watched: boolean | null; triggers: number }>(
+    `SELECT t.name, s.watched,
+            (SELECT count(*)::int FROM pg_trigger g WHERE g.tgrelid = t.name::regclass AND g.tgname LIKE 'kept_source_%') AS triggers
+       FROM (SELECT n.nspname || '.' || c.relname AS name
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname = ANY ($1::text[])
+             UNION SELECT 'tenancy.entity_grants') t
+       LEFT JOIN kept.source_tables s ON s.table_name = t.name`,
+    [KEPT_SOURCE_SCHEMAS],
+  );
+  for (const row of rows) {
+    if (row.watched === null) problems.push(`${row.name} is not in kept.source_tables. Call kept.watch('${row.name}') in its migration (or kept.unwatched with why), so kept answers see its writes`);
+    else if (row.watched && row.triggers !== 3) problems.push(`${row.name} is watched for kept answers but has ${row.triggers} of its 3 triggers. Call kept.watch('${row.name}') again`);
+  }
+  return rows.filter((row) => row.watched).length;
 }
 
 async function main() {
@@ -261,7 +290,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await registeredIndustryResults(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await registeredIndustryResults(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems), await keptSources(db, problems)];
   } finally {
     await db.end();
   }
@@ -270,7 +299,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; every industry concentration result groups on the industry list; definer functions mask restricted values (${counts[6]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[7]} listed exception(s)); all ${counts[8]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings.`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; every industry concentration result groups on the industry list; definer functions mask restricted values (${counts[6]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[7]} listed exception(s)); all ${counts[8]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings; kept answers watch ${counts[10]} source tables.`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

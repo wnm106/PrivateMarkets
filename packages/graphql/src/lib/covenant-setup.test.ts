@@ -96,6 +96,8 @@ function platform() {
     if (call.fn === 'deal_covenant_tests') return { data: [] };
     if (call.fn === 'covenant_test') return { data: { covenantId: 'c', name: 'x', unit: 'MULTIPLE', direction: 'MAX', level: 3.5, value: null, missing: ['No borrower statement'] } };
     if (call.fn === 'write_value') return { data: 'row' };
+    // loadEntities reads the deal in one call (entity_rows_json).
+    if (call.fn === 'entity_rows_json') return { data: [{ id: 'deal-1', entity_code: 'DEAL-1', entity_name: 'Brightwater', domain_code: 'DEAL', client_id: 'client-1' }] };
     if (call.fn) return { data: null };
     if (call.table === 'master_entities') {
       if (call.op === 'insert') return { data: { id: `new-${(made += 1)}` } };

@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingFunction } from './missing-function';
 import {
     applyVerifiedCapacity,
     asNumber,
@@ -257,14 +258,18 @@ export class ComplianceEngine {
      * The database removes the ephemeral positions before it returns.
      */
     async proformaSnapshot(options: ProformaSnapshotOptions): Promise<SnapshotRow[]> {
-        const { data, error } = await this.cx().rpc('proforma_snapshot', {
+        const ask = {
             p_anchor_entity_id: options.anchorEntityId,
             p_legs: options.legs,
             p_as_of_date: options.asOfDate,
             p_knowledge_date: options.knowledgeDate ?? new Date().toISOString(),
             p_source_scope: options.sourceScope ?? null,
             p_rule_codes: options.ruleCodes ?? null,
-        });
+        };
+        // Kept until anything it reads changes (20270101140000); the live function until
+        // the database has it.
+        let { data, error } = await this.cx().rpc('proforma_snapshot_kept', ask);
+        if (error && isMissingFunction(error)) ({ data, error } = await this.cx().rpc('proforma_snapshot', ask));
         if (error) {
             throw new Error(`Proforma snapshot failed: ${error.message}`);
         }
