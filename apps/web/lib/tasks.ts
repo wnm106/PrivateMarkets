@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { TaskList, WorkflowTask } from '@tapestrai/graphql/src/lib/workflow-tasks';
-import { graphqlQuery } from '@/lib/graphql';
+import { frameQuery } from '@/lib/graphql';
 
 /**
  * The person's tasks, as the top bar, the sidebar, the browser tab and the
@@ -36,8 +36,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   known: null,
   arrived: [],
   refresh: async (options) => {
-    const result = await graphqlQuery<{ myTasks: TaskList }>(MY_TASKS_QUERY, { withPlace: options?.withPlace === true }, 'network-only');
-    if (result.aborted || result.error || !result.data?.myTasks) return;
+    // After the page's own data (lib/frame-reads.ts); reads within a few seconds share one.
+    const withPlace = options?.withPlace === true;
+    const result = await frameQuery<{ myTasks: TaskList }>(`tasks:${withPlace}`, 5_000, MY_TASKS_QUERY, { withPlace });
+    if (result.error || !result.data?.myTasks) return;
     const list = result.data.myTasks;
     const { known, arrived } = get();
     const fresh = known ? newTasks(known, list.tasks) : [];
