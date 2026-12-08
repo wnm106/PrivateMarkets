@@ -7,7 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { bindReport, REPORT_ENGINE_VERSION, ReportAccessError } from './report-bind';
-import { Binder, compileFormula, deckTheme, Evaluator, formatValue, renderDocument, themeFor, validateDefinition, HOUSE_THEME, TypeSetter, type Binding, type CheckResult, type LaidReport, type LayoutEvents, type ReportDefinition, type Scope } from './report-engine';
+import { Binder, compileFormula, deckTheme, Evaluator, formatValue, renderDocument, stampWorkbook, themeFor, validateDefinition, HOUSE_THEME, TypeSetter, type Binding, type CheckResult, type LaidReport, type LayoutEvents, type ReportDefinition, type Scope } from './report-engine';
 import { familiesFor, reportFonts } from './report-engine/fonts-node';
 import { writePdf } from './report-engine/pdf';
 
@@ -226,6 +226,43 @@ const OFFICE_TYPES = {
 export const PPTX_NOT_STORED = 'The PowerPoint file could not be stored:';
 export const XLSX_NOT_STORED = 'The Excel file could not be stored:';
 
+export interface WorkbookFile {
+  subject: { id: string; code: string; name: string; domain: string };
+  asOfDate: string;
+  fileName: string;
+  /** The .xlsx, base64. */
+  xlsx: string;
+  /** The sheets it holds, in order, the Live settings sheet last. */
+  sheets: string[];
+}
+
+/**
+ * The published workbook template built for one record as an Excel file, without
+ * keeping a run: what the Tapestry add-in's Run for another record puts into the open
+ * workbook. Its figures are =TAP formulas, so the file is a live view, not a record of
+ * what was printed; Run and keep on the Runs tab is still how a run is kept.
+ */
+export async function buildReportWorkbook(supabase: any, input: Omit<PreviewInput, 'use' | 'definition' | 'probes'>): Promise<WorkbookFile> {
+  const template = await loadTemplate(supabase, input.templateId);
+  const definition = template.definition;
+  if (definition.canvas !== 'workbook') throw new Error('This template is not a workbook.');
+  const invalid = validateDefinition(definition);
+  if (invalid.length) throw new Error(`The published template is not valid: ${invalid.join('; ')}`);
+  const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
+  const out = renderDocument(definition, bound.data, typesetterFor(definition), HOUSE_THEME);
+  if (!out.workbook) throw new Error('The template wrote no sheets for this record.');
+  stampWorkbook(out.workbook, { templateId: template.id, subject: bound.data.subject });
+  const info = { title: `${definition.name}: ${bound.data.subject.name}`, subject: `As of ${bound.data.dates.asOfDate}` };
+  const bytes = await (await import('./report-engine/xlsx')).writeXlsx(out.workbook, themeFor(definition.theme, HOUSE_THEME), info);
+  return {
+    subject: bound.data.subject,
+    asOfDate: bound.data.dates.asOfDate,
+    fileName: `${definition.name} - ${bound.data.subject.name}.xlsx`.replace(/[\\/:*?"<>|]/g, ' '),
+    xlsx: Buffer.from(bytes).toString('base64'),
+    sheets: out.workbook.sheets.map((s) => s.name),
+  };
+}
+
 /** Run the published definition for one record: write the PDF, store it, and keep every figure it printed. */
 export async function runReport(supabase: any, input: Omit<PreviewInput, 'use' | 'definition'>): Promise<RunResult> {
   const template = await loadTemplate(supabase, input.templateId);
@@ -235,6 +272,7 @@ export async function runReport(supabase: any, input: Omit<PreviewInput, 'use' |
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
   const ts = typesetterFor(definition);
   const out = renderDocument(definition, bound.data, ts, HOUSE_THEME);
+  if (out.workbook) stampWorkbook(out.workbook, { templateId: template.id, subject: bound.data.subject });
   const info = { title: `${definition.name}: ${bound.data.subject.name}`, subject: `As of ${bound.data.dates.asOfDate}` };
   const pdf = await writePdf(out.report, ts.families, info);
   // A deck is also written as PowerPoint, its charts native, and a workbook as Excel; the PDF stays the reference.

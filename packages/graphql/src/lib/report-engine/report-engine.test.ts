@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder, niceTicks, themeFor, moveBand, insertBand, newBand, BLOCK_PALETTE, addTreeField, fieldFormula, outline, deckTheme, blankDeck, newFrame, addFrame, slideOf } from './index';
+import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder, niceTicks, themeFor, moveBand, insertBand, newBand, BLOCK_PALETTE, addTreeField, fieldFormula, outline, deckTheme, blankDeck, newFrame, addFrame, slideOf, stampWorkbook } from './index';
+import { readReportStamp } from '../report-workbook-stamp';
 import investorReport from './templates/FUND_INVESTOR_REPORT.json';
 import icDeck from './templates/IC_DECK.json';
 import JSZip from 'jszip';
@@ -700,6 +701,31 @@ describe('the company tear sheet', () => {
     const sheet2 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet2.xml')!.async('string');
     expect(sheet2).toContain(`<f>_xldudf_TAPESTRY_TAP(&quot;STATEMENT_REVENUE&quot;,&quot;Q0&quot;,&apos;Live settings&apos;!$B$4)</f>`);
     expect(sheet2).not.toContain('TAPESTRY.TAP');
+  });
+
+  it('records its template and record on Live settings, so the add-in can run it for another record', async () => {
+    const copy: typeof wb = structuredClone(wb);
+    stampWorkbook(copy, { templateId: '11111111-2222-3333-4444-555555555555', subject: { id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', name: 'Example Software', domain: 'ISSUER' } });
+    const bytes = await writeXlsx(copy, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const read = new ExcelJS.Workbook();
+    await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const settings = read.getWorksheet('Live settings')!;
+    const values: unknown[][] = [];
+    for (let r = 1; r <= 40; r++) values.push([settings.getCell(r, 1).value, settings.getCell(r, 2).value]);
+    // ExcelJS reads the As of back as a Date; Excel hands the add-in a serial number.
+    values[3][1] = 46356;
+    expect(readReportStamp(values)).toEqual({
+      reportName: 'Company tear sheet',
+      templateId: '11111111-2222-3333-4444-555555555555',
+      recordId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      recordName: 'Example Software',
+      recordType: 'ISSUER',
+      sheets: ['Tear sheet', 'Financials', 'Positions', 'Live settings'],
+      asOf: '2026-11-30',
+    });
+    // The As of cell every =TAP reads has not moved.
+    expect(settings.getCell('A4').value).toBe('As of');
+    expect(readReportStamp([['Template id', 'not an id']])).toBeNull();
   });
 
   it('keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {

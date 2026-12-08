@@ -11,6 +11,7 @@
  * =TAPESTRY.TAP(attribute, record, as of), so the add-in can refresh it.
  */
 import type { Binding } from './bindings';
+import { SETTINGS_SHEET_NAME, SHEET_SEPARATOR, STAMP_LABELS } from '../report-workbook-stamp';
 import type { ChartBlock } from './chart-layout';
 import type { ChartDef, ColumnDef, ReportDefinition, TableDef } from './definition';
 import { atPointer } from './interpret';
@@ -94,7 +95,7 @@ export interface Workbook {
 }
 
 /** The sheet a live workbook keeps its As Of date in, and the cell every =TAP reads it from. */
-export const SETTINGS_SHEET = 'Live settings';
+export const SETTINGS_SHEET = SETTINGS_SHEET_NAME;
 export const AS_OF_REF = `'${SETTINGS_SHEET}'!$B$4`;
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
@@ -361,7 +362,7 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
         { r: 3, c: 2, v: def.name, display: def.name, style: 'cell' },
         { r: 4, c: 1, v: 'As of', display: 'As of', style: 'label' },
         { r: 4, c: 2, v: asOf, display: dates.asOfDate, numFmt: 'd mmm yyyy', style: 'cell' },
-        note(6, 'Figures read from Tapestry are =TAP formulas whose last argument is this As of cell (\'Live settings\'!$B$4). Change As of and click Refresh TAP formulas in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run.'),
+        note(6, 'Figures read from Tapestry are =TAP formulas whose last argument is this As of cell (\'Live settings\'!$B$4). Change As of and click Refresh TAP formulas in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run for another record in the add-in.'),
         note(7, 'Open the Tapestry add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
       ],
       heights: { 6: 48, 7: 32 },
@@ -377,5 +378,37 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
   formulas += live.liven();
   for (const sheet of built) for (const chart of sheet.charts) live.linkChart(chart);
   return { code: def.code, sheets: built, formulas, tapped, names };
+}
+
+const STAMP_NOTE = 'The Tapestry add-in reads these rows to build this report again for another record. Leave them as they are.';
+
+/**
+ * Record on the Live settings sheet which template and record the workbook was built
+ * from, so the Tapestry add-in can build it again for another record
+ * (lib/report-workbook-stamp.ts). A workbook without a settings sheet is left as it is.
+ */
+export function stampWorkbook(book: Workbook, run: { templateId: string; subject: { id: string; name: string; domain: string } }): void {
+  const settings = book.sheets.find((s) => s.settings);
+  if (!settings) return;
+  const label = (r: number, text: string): WbCell => ({ r, c: 1, v: text, display: text, style: 'label' });
+  const value = (r: number, text: string, style: CellStyle = 'cell'): WbCell => ({ r, c: 2, v: text, display: text, style });
+  const sheets = [...book.sheets.filter((s) => !s.settings).map((s) => s.name), settings.name].join(SHEET_SEPARATOR);
+  settings.cells.push(
+    label(5, STAMP_LABELS.record),
+    value(5, run.subject.name),
+    { r: 9, c: 1, v: 'Run for another record', display: 'Run for another record', style: 'label' },
+    { r: 10, c: 1, v: STAMP_NOTE, display: STAMP_NOTE, style: 'note', wrap: true },
+    label(11, STAMP_LABELS.templateId),
+    value(11, run.templateId, 'note'),
+    label(12, STAMP_LABELS.recordId),
+    value(12, run.subject.id, 'note'),
+    label(13, STAMP_LABELS.recordType),
+    value(13, run.subject.domain, 'note'),
+    label(14, STAMP_LABELS.sheets),
+    value(14, sheets, 'note'),
+  );
+  settings.heights[10] = 32;
+  settings.merges.push([10, 1, 10, 3]);
+  settings.rows = 14;
 }
 

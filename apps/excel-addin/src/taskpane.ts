@@ -1,6 +1,7 @@
 import { browserStore, ExcelAuth, SESSION_KEY } from './lib/auth';
 import { FUNCTION_ID } from './lib/formula';
 import { GraphQLClient } from './lib/graphql';
+import { ReportsClient } from './lib/report-run';
 import { TapClient } from './lib/tap-client';
 import { TableSync } from './office/table-sync';
 import { ensureShortName, recalculateAll, reenterTapCells } from './office/workbook';
@@ -49,6 +50,7 @@ const auth = new ExcelAuth(store);
 const graphql = new GraphQLClient(`${window.location.origin}/api/graphql`, auth);
 const tap = new TapClient(graphql);
 const tables = new TableSync(graphql, auth);
+const reports = new ReportsClient(`${window.location.origin}/api/reports`, auth);
 
 // Another workbook's add-in signed in, refreshed or signed out.
 window.addEventListener('storage', (event) => {
@@ -76,7 +78,7 @@ function start(): void {
   const root = document.getElementById('app');
   if (root && !mounted) {
     try {
-      mountPane(root, { auth, graphql, tap, persistentSignIn: store.persistent, tables });
+      mountPane(root, { auth, graphql, tap, persistentSignIn: store.persistent, tables, reports });
       mounted = true;
     } catch (error) {
       showStartupProblem(describe(error));
