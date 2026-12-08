@@ -282,7 +282,7 @@ export function positionsData(view: AccountingBookView, figures: ReturnType<type
     .map((key) => {
       const positions = closingOf(total, key);
       const trial = trialOf(accounts[key]);
-      return { balance: BALANCE_LABELS[key], account: accounts[key]!, positions, trialBalance: trial, difference: money(trial - positions) };
+      return { key, balance: BALANCE_LABELS[key], account: accounts[key]!, positions, trialBalance: trial, difference: money(trial - positions) };
     })
     .filter((row) => cents(row.positions) !== 0 || cents(row.trialBalance) !== 0);
   const share = (value: number) => (cents(total.pnlTotal) === 0 ? null : Math.round((value / total.pnlTotal) * 10000) / 100);
@@ -554,6 +554,7 @@ export function transactionsData(view: Pick<AccountingBookView, 'transactions' |
     const local = entry.byRoleLocal || null;
     const foreign = local ? local.CASH || local.INVESTMENT_COST || Object.values(local).find((item) => item.currency) || null : null;
     return {
+      entryId: entry.entryId,
       date: entry.date,
       settles: entry.event?.settleDate || null,
       type: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual journal' : entry.event ? eventLabel.get(entry.event.typeCode) || entry.event.typeCode : entry.description,
@@ -689,7 +690,7 @@ export function trialBalanceTabData(slice: LedgerSlice, figures: SliceFigures, a
     period: { from: slice.from, to: slice.to },
     balances: tree.balances,
     totals: tree.totals,
-    statements: (Object.keys(STATEMENT_LABELS) as Array<keyof typeof STATEMENT_LABELS>).map((key) => ({ statement: STATEMENT_LABELS[key], closing: statementTotal(key) })),
+    statements: (Object.keys(STATEMENT_LABELS) as Array<keyof typeof STATEMENT_LABELS>).map((key) => ({ statement: STATEMENT_LABELS[key], closing: statementTotal(key), accounts: tree.rows.filter((row) => !row.isHeader && row.statement === key && cents(row.closing) !== 0).map((row) => ({ account: row.code, name: row.name, closing: row.closing })) })),
     notInChart: tree.notInChart,
     accounts: rows.map((row) => ({
       account: row.code, name: row.name, type: row.type, level: row.level, heading: row.isHeader, parent: row.parent,
@@ -701,7 +702,7 @@ export function trialBalanceTabData(slice: LedgerSlice, figures: SliceFigures, a
           name: figures.accountName.get(ledger.account) || ledger.account,
           opening: ledger.opening,
           closing: ledger.closing,
-          lines: ledger.rows.slice(0, JOURNAL_CAP).map((line) => ({ date: line.accountingDate, description: line.description, position: line.positionId ? slice.named(line.positionId) : line.positions ? `All accruing (${line.positions} ${line.positions === 1 ? 'position' : 'positions'})` : null, cause: line.cause, status: line.status === 'POSTED' ? 'Posted' : 'Computed', debit: line.debit, credit: line.credit, balance: line.balance })),
+          lines: ledger.rows.slice(0, JOURNAL_CAP).map((line) => ({ entryId: line.entryId, date: line.accountingDate, description: line.description, position: line.positionId ? slice.named(line.positionId) : line.positions ? `All accruing (${line.positions} ${line.positions === 1 ? 'position' : 'positions'})` : null, cause: line.cause, status: line.status === 'POSTED' ? 'Posted' : 'Computed', debit: line.debit, credit: line.credit, balance: line.balance })),
           linesLeftOut: Math.max(0, ledger.rows.length - JOURNAL_CAP),
         }
       : null,
@@ -717,6 +718,7 @@ export function journalTabData(slice: LedgerSlice, figures: SliceFigures) {
     posted: entries.filter((entry) => entry.status === 'POSTED').length,
     computed: entries.filter((entry) => entry.status === 'COMPUTED').length,
     entries: entries.slice(0, JOURNAL_CAP).map((entry) => ({
+      entryId: entry.entryId,
       date: entry.date,
       status: entry.status === 'POSTED' ? 'Posted' : 'Computed',
       kind: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual' : entry.kind === 'ACCRUAL' ? slice.accrualKind || 'Daily accrual, all positions' : 'Engine',

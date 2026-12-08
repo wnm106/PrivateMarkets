@@ -87,7 +87,7 @@ export interface StoryInput {
     entries: { count: number; posted: number; computed: number };
   } | null;
   transactions: {
-    transactions: Array<{ date: string; type: string; description: string; positionId: string | null; face: number | null; cash: number; cost: number; interestReceivable: number; unrealized: number; realizedGain: number; pnl: number; status: string; source: string | null }>;
+    transactions: Array<{ entryId?: string; date: string; type: string; description: string; positionId: string | null; face: number | null; cash: number; cost: number; interestReceivable: number; unrealized: number; realizedGain: number; pnl: number; status: string; source: string | null }>;
     accruals: Array<{ month: string; positionId: string | null; from: string; to: string; days: number; interest: number; pik: number; amortization: number; status: string }>;
     reliefs: Array<Record<string, unknown>>;
   } | null;
@@ -405,12 +405,36 @@ export function facilityStories(input: StoryInput) {
     returns,
     terms: {
       contracts: spans.length,
-      inForce: inForce ? { name: inForce.name, rate: inForce.rate, dayCount: inForce.dayCount, frequency: inForce.frequency, currency: inForce.currency || terms.currency || null, election: inForce.election } : null,
+      inForce: inForce ? { id: inForce.id, name: inForce.name, rate: inForce.rate, dayCount: inForce.dayCount, frequency: inForce.frequency, currency: inForce.currency || terms.currency || null, election: inForce.election } : null,
       lastPik: [...spans].reverse().find((span) => span.pikPct || /PIK/i.test(span.election || '')) || null,
       maturity,
     },
     forward,
     holders: holderRows,
+    /** The inputs the page's own ratios and dates are worked from, for right-click. */
+    calc: {
+      allInPct: allIn == null ? null : Math.round(allIn * 1e6) / 1e4,
+      pikPct: Math.round(pikRate * 1e6) / 1e4,
+      annualCoupon,
+      dailyAccrual,
+      daily: segment ? { face: Number(segment.face), cash: Number(segment.cash), days: segment.days, from: segment.startsOn, to: segment.endsOn, dayCount: DAY_COUNT_LABELS[dayCountCode] || segment.dayCount || null } : null,
+      dayCount: DAY_COUNT_LABELS[dayCountCode] || segment?.dayCount || null,
+      yearFractionToMaturity: maturity && view.to < maturity ? yearFraction(view.to, maturity, (dayCountCode || 'ACT_360') as DayCount) : null,
+      returnBase,
+      returnBaseIsBroughtIn: !openingGav,
+      pnlTotal: total.pnlTotal,
+      days,
+      irrFlows: sinceOpening && openedOn ? [
+        { date: openedOn, amount: -(costAtOpening + money(opening(total, 'interestReceivable'))), what: 'Cost and receivable at opening' },
+        ...cashFlows.slice(0, 40).map((item) => ({ date: item.date, amount: item.cash, what: item.type })),
+        { date: view.to, amount: gav, what: 'GAV at the end day' },
+      ].filter((flow) => cents(flow.amount) !== 0) : [],
+      parOnFile: input.holders.map(({ holder }) => ({ book: holder.bookName, positionId: holder.positionId, position: holder.positionName, value: onFileNum(holder, 'FUNDED_PAR_AMOUNT') })),
+      lots: lots.slice(0, 40).map((lot) => ({ id: lot.id, tradeDate: lot.tradeDate, originalFace: Number(lot.originalFace), originalCost: Number(lot.originalCost), cost: Number(lot.cost), amortized: Number(lot.amortized || 0), face: Number(lot.face) })),
+      coming: coming.slice(0, 40),
+      frequency: terms.frequency || null,
+      contracts: spans.map((span) => ({ name: span.name, from: span.from, to: span.runsTo, rate: span.rate, status: span.status })),
+    },
   };
 
   // Accruals: what is accruing, on which terms, and how the receivable rolls.
@@ -458,6 +482,7 @@ export function facilityStories(input: StoryInput) {
     components,
     totalAccrual: money(interestAccrued + pikAccrued + pnl('amortization') + feesAccrued),
     calculation,
+    latestStretch: segment ? { face: Number(segment.face), cash: Number(segment.cash), pik: Number(segment.pik || 0), days: segment.days, from: segment.startsOn, to: dayBefore(segment.endsOn) } : null,
     receivableRoll,
     byHolder: holderRows.map((item) => ({ book: item.book, bookId: item.bookId, position: item.position, positionId: item.positionId, par: item.par, sharePct: item.sharePct, rate: item.rate, couponOnFile: item.couponOnFile, accrued: item.accrued, receivable: item.receivable })),
     daily: daily.rows.slice(-DAILY_CAP),
@@ -526,14 +551,15 @@ export function facilityStories(input: StoryInput) {
     holds: cols.every((col) => cents(checkRow[col] || 0) === 0),
     tieOut,
     parBreaks: parBreaks.map((item) => ({ book: item.holder.bookName, ours: item.ours, onFile: item.onFile, difference: item.difference, likelyCause: parCause(item.difference!, item.holder) })),
-    parHistory: { rows: parHistory, unexplained: money(par - explained) },
+    parHistory: { rows: parHistory, unexplained: money(par - explained), explained: money(explained) },
+    unfundedOnFile: input.holders.map(({ holder }) => ({ book: holder.bookName, position: holder.positionName, positionId: holder.positionId, value: onFileNum(holder, 'UNFUNDED_COMMITMENT_AMOUNT'), par: onFileNum(holder, 'FUNDED_PAR_AMOUNT') })),
   };
 
   // Activity: every event that moved cash, par, the receivable or P&L, with the accrual by month.
   const transactions = input.transactions?.transactions || [];
   const contractEvents = spans.flatMap((span) => [
-    ...(span.from && span.from >= view.from && span.from <= view.to ? [{ date: span.from, type: 'Terms', event: `${span.name} takes effect · ${span.rate}`, cash: null, face: null, interestReceivable: null, pnl: null, status: span.openEnded ? 'No end date' : 'Contract', positionId: null as string | null }] : []),
-    ...(span.endOnFile && span.endOnFile >= view.from && span.endOnFile <= view.to ? [{ date: span.endOnFile, type: 'Terms', event: `${span.name} ends`, cash: null, face: null, interestReceivable: null, pnl: null, status: 'Contract', positionId: null as string | null }] : []),
+    ...(span.from && span.from >= view.from && span.from <= view.to ? [{ date: span.from, type: 'Terms', event: `${span.name} takes effect · ${span.rate}`, cash: null, face: null, interestReceivable: null, pnl: null, status: span.openEnded ? 'No end date' : 'Contract', positionId: null as string | null, entryId: null as string | null, from: null as string | null, to: null as string | null, contractId: span.id as string | null }] : []),
+    ...(span.endOnFile && span.endOnFile >= view.from && span.endOnFile <= view.to ? [{ date: span.endOnFile, type: 'Terms', event: `${span.name} ends`, cash: null, face: null, interestReceivable: null, pnl: null, status: 'Contract', positionId: null as string | null, entryId: null as string | null, from: null as string | null, to: null as string | null, contractId: span.id as string | null }] : []),
   ]);
   const months = new Map<string, { month: string; from: string; to: string; days: number; interest: number; pik: number; amortization: number; status: string }>();
   for (const item of input.transactions?.accruals || []) {
@@ -550,9 +576,9 @@ export function facilityStories(input: StoryInput) {
   const accrualMonths = [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
   const typeOf = (type: string) => (/mark|unrealized/i.test(type) ? 'Marks' : /pik/i.test(type) ? 'PIK' : /opening/i.test(type) ? 'Lots' : /interest|fee|paydown|sale|repay|purchase|draw|income/i.test(type) ? 'Cash' : 'Other');
   const events = [
-    ...transactions.map((item) => ({ date: item.date, type: typeOf(item.type), event: item.description && item.description !== item.type ? `${item.type} · ${item.description}` : item.type, cash: item.cash, face: item.face, interestReceivable: item.interestReceivable, pnl: item.pnl, status: item.status, positionId: item.positionId })),
+    ...transactions.map((item) => ({ date: item.date, type: typeOf(item.type), event: item.description && item.description !== item.type ? `${item.type} · ${item.description}` : item.type, cash: item.cash, face: item.face, interestReceivable: item.interestReceivable, pnl: item.pnl, status: item.status, positionId: item.positionId, entryId: item.entryId ?? null, from: null as string | null, to: null as string | null, contractId: null as string | null })),
     ...contractEvents,
-    ...accrualMonths.map((month) => ({ date: month.to, type: 'Accruals', event: `Accrual ${month.from} to ${month.to} · ${month.days} days`, cash: null, face: null, interestReceivable: money(month.interest), pnl: money(month.interest + month.pik + month.amortization), status: month.status, positionId: null as string | null })),
+    ...accrualMonths.map((month) => ({ date: month.to, type: 'Accruals', event: `Accrual ${month.from} to ${month.to} · ${month.days} days`, cash: null, face: null, interestReceivable: money(month.interest), pnl: money(month.interest + month.pik + month.amortization), status: month.status, positionId: null as string | null, entryId: null as string | null, from: month.from as string | null, to: month.to as string | null, contractId: null as string | null })),
   ].sort((a, b) => b.date.localeCompare(a.date) || a.type.localeCompare(b.type));
   const cashIn = sum(transactions.map((item) => Math.max(0, item.cash)));
   const cashOut = sum(transactions.map((item) => Math.min(0, item.cash)));
@@ -561,6 +587,9 @@ export function facilityStories(input: StoryInput) {
   const activity = {
     facility: view.security.name,
     period: { from: view.from, to: view.to },
+    cashItems: transactions.filter((item) => cents(item.cash) !== 0).slice(0, 60).map((item) => ({ entryId: item.entryId ?? null, date: item.date, type: item.type, cash: item.cash })),
+    reliefList: reliefs.filter((relief) => relief.date >= view.from && relief.date <= view.to).slice(0, 40).map((relief) => ({ date: relief.date, face: Number(relief.face), cost: Number(relief.cost) })),
+    openLotList: openLots.slice(0, 40).map((lot) => ({ tradeDate: lot.tradeDate, face: Number(lot.face), longTermOn: addDays(lot.tradeDate, 366) })),
     totals: { cashIn, cashOut, interestAccrued, pikAccrued, pikCapitalized, realized: pnl('realized'), unrealizedChange: pnl('unrealized'), unrealized },
     counts: Object.fromEntries(['Cash', 'Accruals', 'PIK', 'Terms', 'Marks', 'Lots', 'Other'].map((type) => [type, events.filter((item) => item.type === type).length])),
     events: events.slice(0, EVENT_CAP),
@@ -610,6 +639,7 @@ export function facilityStories(input: StoryInput) {
       carry, accretion: pnl('amortization'), mark: pnl('unrealized'), realized: pnl('realized'), total: total.pnlTotal,
       unrealizedSinceCost: unrealized,
       daysOfCarryInMark: dailyAccrual && unrealized < 0 ? Math.round(-unrealized / dailyAccrual) : null,
+      dailyAccrual,
     },
   };
 

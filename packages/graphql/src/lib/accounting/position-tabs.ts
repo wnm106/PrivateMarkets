@@ -617,7 +617,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
 
   // Activity: journal entries for the position (not the daily accruals) and accrual stretches, in date order.
   const receivableAccount = accounts.interestReceivable;
-  const entries = new Map<string, { date: string; adjusts: string | null; description: string; kind: string; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null }>();
+  const entries = new Map<string, { entryId: string; date: string; adjusts: string | null; description: string; kind: string; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null }>();
   const flows = new Map<string, FlowSource>();
   for (const event of view.activity.events || []) {
     const flow = flowSource(event.source?.kind, event.source?.id, event.source?.label, event.effectiveDate, event.amount, event.face);
@@ -626,7 +626,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
   const types = new Map(view.setup.accounts.map((account) => [account.code, account.type]));
   for (const line of view.activity.lines) {
     if (line.positionId !== view.position.id || line.kind === 'ACCRUAL') continue;
-    const entry = entries.get(line.entryId) || { date: line.accountingDate, adjusts: line.adjustsDate, description: line.description, kind: line.kind, status: line.status, cash: 0, cost: 0, amortization: 0, receivable: 0, pnl: 0, fx: 0, currency: null, cashLocal: null, flow: (line.eventId && flows.get(line.eventId)) || null };
+    const entry = entries.get(line.entryId) || { entryId: line.entryId, date: line.accountingDate, adjusts: line.adjustsDate, description: line.description, kind: line.kind, status: line.status, cash: 0, cost: 0, amortization: 0, receivable: 0, pnl: 0, fx: 0, currency: null, cashLocal: null, flow: (line.eventId && flows.get(line.eventId)) || null };
     const amount = Number(line.amount);
     if (line.role === 'CASH') {
       entry.cash = money(entry.cash + amount);
@@ -649,10 +649,10 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
   type ActivityRow =
     | { type: 'accrual'; date: string; through: string; days: number; face: number; rate: string; dayCount: string; accrued: number; pik: number; note: string | null; receivableAfter: number | null; overdue?: boolean }
     | { type: 'amortization'; date: string; through: string; days: number; face: number; method: string; yieldPct: number | null; carryingStart: number; carryingEnd: number; amount: number; note: string | null; receivableAfter: number | null }
-    | { type: 'entry'; date: string; description: string; adjusts: string | null; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null; receivableAfter: number | null };
+    | { type: 'entry'; entryId: string; date: string; description: string; adjusts: string | null; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null; receivableAfter: number | null };
   const order = { entry: 0, accrual: 1, amortization: 2 } as const;
   const rows: ActivityRow[] = [
-    ...[...entries.values()].map((entry) => ({ type: 'entry' as const, date: entry.date, description: entry.description, adjusts: entry.adjusts, status: entry.status, cash: entry.cash, cost: entry.cost, amortization: entry.amortization, receivable: entry.receivable, pnl: entry.pnl, fx: entry.fx, currency: entry.currency, cashLocal: entry.cashLocal, flow: entry.flow, receivableAfter: null })),
+    ...[...entries.values()].map((entry) => ({ type: 'entry' as const, entryId: entry.entryId, date: entry.date, description: entry.description, adjusts: entry.adjusts, status: entry.status, cash: entry.cash, cost: entry.cost, amortization: entry.amortization, receivable: entry.receivable, pnl: entry.pnl, fx: entry.fx, currency: entry.currency, cashLocal: entry.cashLocal, flow: entry.flow, receivableAfter: null })),
     ...windows.map((window) => ({ type: 'accrual' as const, date: window.startsOn, through: dayBefore(window.endsOn), days: window.days, face: window.face, rate: window.rate, dayCount: window.dayCount, accrued: window.cash, pik: window.pik, note: window.note, receivableAfter: null, ...((window as { overdue?: boolean }).overdue ? { overdue: true } : {}) })),
     ...amortizing.map((window) => ({ type: 'amortization' as const, ...window, receivableAfter: null })),
   ].sort((a, b) => a.date.localeCompare(b.date) || order[a.type] - order[b.type]);
@@ -779,7 +779,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
     payments: activity.payments,
     stillOwed: activity.stillOwed,
     owedBack: activity.owedBack,
-    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
+    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ entryId: row.entryId, date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
     accounts: (ledger.trialBalance.accounts || []).map((row) => ({ account: row.account, name: row.name, heading: row.heading, opening: row.opening, closing: row.closing })),
     onFile: comparisons,
   });
@@ -1104,7 +1104,7 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
         rate: contractRateText(contract.attributes),
         amount: attr(contract, 'CONTRACT_AMOUNT') === '' || !Number.isFinite(Number(attr(contract, 'CONTRACT_AMOUNT'))) ? null : Number(attr(contract, 'CONTRACT_AMOUNT')),
       })),
-    transactions: (transactions?.transactions || []).map((row) => ({ date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
+    transactions: (transactions?.transactions || []).map((row) => ({ entryId: row.entryId, date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
     accrued: accruals.accrued,
     pikAccrued: accruals.pikAccrued,
     received: accruals.received,

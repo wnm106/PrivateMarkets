@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  formatMoney,
   loadAccountingBook,
   loadAccountingBooks,
   loadAccountingFacilities,
@@ -626,7 +627,7 @@ export function AccountingWorkspace() {
               <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
                 <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
                   <span className="resp-node-name">All books</span>
-                  <span className="resp-scope"><Text name="Books" value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
+                  <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
               </div>
             </li>
@@ -652,7 +653,7 @@ export function AccountingWorkspace() {
               <li key={branch.mode} role="treeitem" aria-expanded aria-selected={false}>
                 <div className="resp-node resp-node-type">
                   <span className="resp-node-name acct-branch">{COVERAGE_LABELS[branch.mode]}</span>
-                  <span className="resp-scope"><Text name={`${COVERAGE_LABELS[branch.mode]} books`} value={branch.rows.length} formula="The number of books kept this way." /></span>
+                  <span className="resp-scope"><Text name={`${COVERAGE_LABELS[branch.mode]} books`} rows={[...branch.rows.map((row) => ({ label: row.bookName, value: '1' })), { label: '= Books', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The number of books kept this way." /></span>
                 </div>
                 <ul role="group">
                   {branch.rows.map((row) => {
@@ -690,7 +691,7 @@ export function AccountingWorkspace() {
                                             <div className={`resp-node${picked ? ' is-selected' : ''}`} style={{ paddingLeft: 56 }}>
                                               <button type="button" className="resp-pick" aria-current={picked ? 'true' : undefined} onClick={() => chooseLot(row.bookId, position.id, lot.id)}>
                                                 <span className="resp-node-name">{lotLabel(lot)}</span>
-                                                <span className="resp-scope">{Number(lot.face) > 0 ? <Fig name={`${lotLabel(lot)}, face held`} value={Number(lot.face)} formula="Face the lot holds now: its original face plus PIK capitalized, less every relief (accounting.lots)." /> : 'Closed'}</span>
+                                                <span className="resp-scope">{Number(lot.face) > 0 ? <Fig name={`${lotLabel(lot)}, face held`} rows={[{ label: 'Original face', value: formatMoney(Number(lot.originalFace)) }, { label: 'PIK capitalized less relieved', value: formatMoney(Number(lot.face) - Number(lot.originalFace)) }, { label: '= Face held', value: formatMoney(Number(lot.face)) }]} value={Number(lot.face)} formula="Face the lot holds now: its original face plus PIK capitalized, less every relief (accounting.lots)." /> : 'Closed'}</span>
                                               </button>
                                             </div>
                                           </li>
@@ -714,7 +715,7 @@ export function AccountingWorkspace() {
               <li role="treeitem" aria-expanded aria-selected={false}>
                 <div className="resp-node resp-node-type">
                   <span className="resp-node-name acct-branch">Facilities</span>
-                  <span className="resp-scope"><Text name="Facilities" value={listedFacilities.length} formula="The number of facilities held by any book, in the view scope." /></span>
+                  <span className="resp-scope"><Text name="Facilities" rows={[...listedFacilities.map((row) => ({ label: row.name, value: '1' })), { label: '= Facilities', value: String(listedFacilities.length) }]} value={listedFacilities.length} formula="The number of facilities held by any book, in the view scope." /></span>
                 </div>
                 <ul role="group">
                   {listedFacilities.map((row) => {

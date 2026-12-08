@@ -113,7 +113,7 @@ const COLUMN_OF: Record<string, MoveColumn> = {
  * PIK capitalized adds to cost and settles the PIK receivable; an up-front fee taken into cost lowers
  * cost and releases deferred fee income: the column depends on the balance.
  */
-function columnFor(balance: BalanceKey, cause: string): MoveColumn {
+export function columnFor(balance: BalanceKey, cause: string): MoveColumn {
   if (cause === 'PIK_CAPITALIZED') return balance === 'pikReceivable' ? 'received' : 'added';
   if (cause === 'FEE_TO_COST') return balance === 'deferredFee' ? 'relieved' : 'added';
   return COLUMN_OF[cause] || 'other';
