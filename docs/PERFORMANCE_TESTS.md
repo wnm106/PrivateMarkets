@@ -44,6 +44,28 @@ into the past the next day, and a past Knowledge date looks up the golden source
 history of every value row read, which on 2026-11-29 added 17k blocks to the
 data quality dashboard with nothing changed.
 
+## Page budgets
+
+The goal is every page under one second. `scripts/perf/pages.ts` lists each
+page with the calls its first view waits for (the open tab, the ribbon, the
+sidebar; not a tab nobody has opened), each one a case above. After the cases,
+the run prints each page's calls summed, against the budget: **25,000 blocks**
+and **1,000 ms** of database time together. The browser sends the calls at
+once, but the hosted database has two shared cores, so they share its time and
+the sum is the fair measure.
+
+- A page that goes over the block budget fails the run: over now and within
+  it at the baseline, or, with `--pending` or `--apply`, over after the
+  branch's change and within it before.
+- A page already over at the baseline is listed by name and does not fail,
+  so the list is the work left. `--budgets` fails every page over.
+- Over on time alone is reported, not failed, because hosted speed swings
+  between runs.
+
+When a page's first view adds a call, add its case to `cases.ts` and its name
+to the page in `pages.ts`. The browser-measured load time of each page is the
+other half of the budget; the cases here are its database share.
+
 ## Commands
 
 ```
@@ -52,6 +74,7 @@ npm run perf -- --pending          # also apply this branch's unapplied migratio
 npm run perf -- --apply file.sql   # before and after a candidate SQL change
 npm run perf -- --only proforma_snapshot,period_returns
 npm run perf -- --update           # record a new baseline (after an intended change, or data growth)
+npm run perf -- --budgets          # also fail every page over its load-time budget, not only new ones
 ```
 
 `--pending` and `--apply` judge the change against figures from the same run,

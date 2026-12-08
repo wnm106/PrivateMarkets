@@ -7,6 +7,7 @@
  *   npm run perf -- --apply some.sql  # measure before and after a SQL file (a candidate change)
  *   --allow-locks                     # apply files that lock tables or views (blocks the app until the run ends)
  *   npm run perf -- --only entity_master_page,proforma_snapshot
+ *   npm run perf -- --budgets     # also fail on every page over its load-time budget, not only new ones
  *
  * Reads DATABASE_URL from .env. Everything runs in one transaction that is
  * rolled back, so nothing is written, even with --pending.
@@ -21,6 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from 'dotenv';
 import { Client } from 'pg';
+import { PAGE_BUDGET, PAGES, measurePage, overBudget, type PageMeasure } from './pages';
 import { CASES, currentKnowledge, fixturesStillValid, pickAccountingBook, pickAccountingPosition, pickFixtures, type Fixtures, type PerfCase } from './cases';
 
 const ROOT = join(__dirname, '..', '..');
@@ -52,6 +54,7 @@ const UPDATE = flag('update');
 const PENDING = flag('pending');
 const APPLY = option('apply');
 const ALLOW_LOCKS = flag('allow-locks');
+const STRICT_BUDGETS = flag('budgets');
 /*
  * Statements that lock a table (or view) against the app's reads or writes
  * until the run's transaction ends. Replacing a function does not.
@@ -171,6 +174,46 @@ function table(rows: string[][]) {
   for (const row of rows) console.log('  ' + row.map((cell, i) => (i === 0 || i === row.length - 1 ? cell.padEnd(widths[i]) : cell.padStart(widths[i]))).join('  '));
 }
 
+/**
+ * Each page's first view, summed from its cases (pages.ts), against the budget.
+ * A page that goes over its budget fails: over now and within it at the baseline,
+ * or (with --pending or --apply) over after the branch's change and within it before.
+ * A page already over at the baseline is listed, and fails only with --budgets.
+ */
+function pageBudgets(now: Record<string, Measure>, after: Record<string, Measure> | null, was: Record<string, Measure> | undefined): boolean {
+  const pages = PAGES.filter((page) => page.cases.some((name) => now[name] || after?.[name]));
+  if (!pages.length) return false;
+  const fmt = (m: PageMeasure) => `${m.blocks}`;
+  const rows: string[][] = [['page', 'baseline', 'now', ...(after ? ['after'] : []), 'ms', 'budget']];
+  let failed = false;
+  const over: string[] = [];
+  for (const page of pages) {
+    const m = measurePage(page, now);
+    const a = after ? measurePage(page, { ...now, ...after }) : null;
+    const b = was ? measurePage(page, was) : null;
+    const shown = a ?? m;
+    const out = overBudget(shown);
+    let note = out.blocks ? `OVER (${Math.round(shown.blocks / 1000)}k blocks)` : out.ms ? `over on time only (${shown.ms} ms)` : 'within';
+    if (out.blocks) {
+      const before = a ? m : b;
+      const newly = !before || before.missing.length > 0 ? false : !overBudget(before).blocks;
+      if (newly) {
+        failed = true;
+        note += a ? ': the change takes it over' : ': newly over';
+      } else if (STRICT_BUDGETS) {
+        failed = true;
+      }
+      over.push(page.label);
+    }
+    if (shown.missing.length) note += `; not measured: ${shown.missing.join(', ')}`;
+    rows.push([`${page.label} (${page.path})`, b ? fmt(b) : '-', fmt(m), ...(a ? [fmt(a)] : []), String(shown.ms), note]);
+  }
+  console.log(`\nPage budgets: the first view's calls together, at most ${PAGE_BUDGET.blocks} blocks and ${PAGE_BUDGET.ms} ms (scripts/perf/pages.ts).`);
+  table(rows);
+  if (over.length) console.log(`  ${over.length} page(s) over budget: ${over.join(', ')}.${STRICT_BUDGETS ? '' : ' Already over at the baseline, so not failed; --budgets fails them.'}`);
+  return failed;
+}
+
 async function main() {
   config({ path: join(ROOT, '.env') });
   const url = process.env.DATABASE_URL;
@@ -268,6 +311,8 @@ async function main() {
       rows.push([c.name, was ? String(was.blocks) : '-', String(m.blocks), ...(after ? [String(after[c.name]?.blocks ?? '-')] : []), String((after?.[c.name] ?? m).ms), note]);
     }
     table(rows);
+
+    failed = pageBudgets(now, after, baseline?.cases) || failed;
 
     if (UPDATE) {
       const errors = Object.entries(now).filter(([, m]) => m.error);
