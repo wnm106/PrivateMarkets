@@ -7,6 +7,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingFunction } from './missing-function';
 import {
   acceptedLineCodes, FUND_ADMIN_SOURCE, INTERNAL_SOURCE, loadNavLineAttributes, readSourceAmounts, sourceAmount,
 } from './nav-statement-lines';
@@ -526,10 +527,7 @@ export async function inOneCall<T>(
 }
 
 /** Whether an error says the database has no such function yet (PostgREST or Postgres). */
-export function isMissingFunction(error: { code?: string; message?: string } | null | undefined): boolean {
-  if (!error) return false;
-  return error.code === 'PGRST202' || error.code === '42883' || /could not find the function|does not exist/i.test(error.message || '');
-}
+export { isMissingFunction };
 
 async function valuesInOneCall(
   supabase: SupabaseClient,

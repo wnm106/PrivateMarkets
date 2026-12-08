@@ -1,4 +1,4 @@
-import { isMissingFunction } from '../lib/fund-surface';
+import { isMissingFunction } from '../lib/missing-function';
 import { GraphQLResolveInfo, Kind, SelectionSetNode } from 'graphql';
 import { Context } from '../context';
 import { gateHolds, gateSummary, type GateScopeArgs } from '../lib/gate-holds';

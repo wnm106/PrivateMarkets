@@ -66,6 +66,30 @@ When a page's first view adds a call, add its case to `cases.ts` and its name
 to the page in `pages.ts`. The browser-measured load time of each page is the
 other half of the budget; the cases here are its database share.
 
+## Kept answers
+
+A heavy answer that many visits ask again can be kept until anything it could read
+changes (`20270101140000_kept_answers_follow_sources`). The Data quality dashboard
+(`data_quality_dashboard_kept`) and the CLO book and Pro forma scores
+(`compliance.proforma_snapshot_kept`) use it.
+
+- Every writing statement on a source table adds a row to `kept.source_changes` for each
+  client it touched (shared data: client NULL). Statement triggers only, so writers never
+  wait on each other.
+- `kept.source_token()` is the count and latest id of the caller's clients' changes plus
+  shared ones. An answer is kept with the token it was worked out under and reused only while
+  the token is the same, and never past `kept.max_age_seconds` (600).
+- The key holds the question, today's date and who asks (`kept.caller_key`). A past
+  Knowledge date is answered live. `SET kept.off = 'on'` answers everything live.
+- A new table in golden_master, entity_instances, metadata_register, compliance or
+  data_quality must be registered with `kept.watch('<schema.table>')` (its client comes from
+  `client_id`, or pass the parent table and column) or `kept.unwatched('<schema.table>', '<why>')`.
+  `npm run guard:db` refuses one that is not.
+- Writes that are not changes to anyone's data (pro forma's ephemeral positions) run with
+  `kept.quiet = 'on'` set on the function that makes them.
+- To keep another answer: read the token first, build the key with `kept.caller_key`, try
+  `kept.answer(key, token)`, else work it out and `kept.keep(key, token, result)`.
+
 ## Commands
 
 ```
