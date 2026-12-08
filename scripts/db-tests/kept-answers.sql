@@ -131,9 +131,13 @@ BEGIN
     INSERT INTO entity_instances.master_entities (client_id, domain_code, entity_code, entity_name, metadata)
     VALUES (v_a, v_domain, 'DK-A-PF', 'Proforma', '{"proforma": true}'::jsonb) RETURNING id INTO v_e1;
     v_token := kept.source_token();
+    SELECT COALESCE(max(id), 0) INTO v_rows FROM kept.source_changes;
     PERFORM compliance.cleanup_proforma(ARRAY[v_e1], ARRAY[]::uuid[]);
     IF EXISTS (SELECT 1 FROM entity_instances.master_entities WHERE id = v_e1) THEN RAISE EXCEPTION 'cleanup_proforma did not remove the position'; END IF;
-    IF kept.source_token() IS DISTINCT FROM v_token THEN RAISE EXCEPTION 'pro forma''s cleanup changed the token'; END IF;
+    IF kept.source_token() IS DISTINCT FROM v_token THEN
+        RAISE EXCEPTION 'pro forma''s cleanup changed the token (written: %)',
+            (SELECT string_agg(DISTINCT table_name, ', ') FROM kept.source_changes WHERE id > v_rows);
+    END IF;
     SELECT string_agg(q.function_name, ', ') INTO v_missing FROM kept.quiet_writers q
     WHERE to_regproc(q.function_name) IS NULL AND NOT EXISTS (
         SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname || '.' || p.proname = q.function_name);

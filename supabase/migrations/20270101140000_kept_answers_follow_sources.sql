@@ -65,13 +65,14 @@ COMMENT ON TABLE kept.source_tables IS
 
 CREATE TABLE IF NOT EXISTS kept.source_changes (
     id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    client_id uuid,
-    at        timestamptz NOT NULL DEFAULT clock_timestamp()
+    client_id  uuid,
+    table_name text NOT NULL,
+    at         timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS source_changes_client ON kept.source_changes (client_id, id);
 CREATE INDEX IF NOT EXISTS source_changes_at ON kept.source_changes (at);
 COMMENT ON TABLE kept.source_changes IS
-    'One row per client per statement that wrote a watched table (client_id NULL: shared data). Rows older than an hour are removed.';
+    'One row per client per statement that wrote a watched table, and which table (client_id NULL: shared data). Rows older than an hour are removed.';
 
 CREATE UNLOGGED TABLE IF NOT EXISTS kept.answers (
     cache_key   text PRIMARY KEY,
@@ -114,7 +115,11 @@ BEGIN
         RETURN NULL;
     END IF;
     GET DIAGNOSTICS v_stack = PG_CONTEXT;
-    IF EXISTS (SELECT 1 FROM kept.quiet_writers q WHERE strpos(v_stack, 'function ' || q.function_name || '(') > 0) THEN
+    -- The stack names a function with its schema only when the schema is not on the
+    -- search path at that moment, so both spellings are looked for.
+    IF EXISTS (SELECT 1 FROM kept.quiet_writers q
+               WHERE strpos(v_stack, 'function ' || q.function_name || '(') > 0
+                  OR strpos(v_stack, 'function ' || split_part(q.function_name, '.', 2) || '(') > 0) THEN
         RETURN NULL;
     END IF;
     SELECT * INTO v_source FROM kept.source_tables s WHERE s.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME;
@@ -129,7 +134,8 @@ BEGIN
         EXECUTE 'SELECT CASE WHEN EXISTS (SELECT 1 FROM changed_rows) THEN ARRAY[NULL]::uuid[] END' INTO v_clients;
     END IF;
     IF v_clients IS NOT NULL THEN
-        INSERT INTO kept.source_changes (client_id) SELECT c FROM unnest(v_clients) AS c;
+        INSERT INTO kept.source_changes (client_id, table_name)
+        SELECT c, TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME FROM unnest(v_clients) AS c;
     END IF;
     RETURN NULL;
 END;
