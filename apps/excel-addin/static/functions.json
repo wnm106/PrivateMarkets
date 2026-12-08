@@ -5,7 +5,10 @@
       "name": "TAP",
       "description": "One attribute of one Tapestry record, as of a date. Open the Tapestry pane to search attributes and records.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
-      "result": { "type": "any", "dimensionality": "scalar" },
+      "result": {
+        "type": "any",
+        "dimensionality": "scalar"
+      },
       "parameters": [
         {
           "name": "attribute",
@@ -25,6 +28,139 @@
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
+        }
+      ]
+    },
+    {
+      "id": "ROWS",
+      "name": "ROWS",
+      "description": "Every row of a report template's query for a record: one field, spilled down (or across). The table grows and shrinks with the record.",
+      "helpUrl": "__ORIGIN__/excel/addin/help.html",
+      "result": {
+        "type": "any",
+        "dimensionality": "matrix"
+      },
+      "parameters": [
+        {
+          "name": "query",
+          "description": "The report template's query, such as \"tranches\" or \"financials\".",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "field",
+          "description": "The field, such as \"TRANCHE_SIZE\" or \"entity_name\".",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "record",
+          "description": "The record's code or name, usually the Record cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "as_of",
+          "description": "A date, a date cell, or \"YYYY-MM-DD\". Blank means today.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "template",
+          "description": "The report template's id: the Template id cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "across",
+          "description": "Optional. TRUE spills the rows across a row instead of down a column.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "FIELD",
+      "name": "FIELD",
+      "description": "One field of the nth row of a report template's query for a record. Blank when the query has fewer rows.",
+      "helpUrl": "__ORIGIN__/excel/addin/help.html",
+      "result": {
+        "type": "any",
+        "dimensionality": "scalar"
+      },
+      "parameters": [
+        {
+          "name": "query",
+          "description": "The report template's query, such as \"tranches\" or \"financials\".",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "field",
+          "description": "The field, such as \"TRANCHE_SIZE\" or \"entity_name\".",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "n",
+          "description": "The row number, from 1.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "record",
+          "description": "The record's code or name, usually the Record cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "as_of",
+          "description": "A date, a date cell, or \"YYYY-MM-DD\". Blank means today.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "template",
+          "description": "The report template's id: the Template id cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
+        }
+      ]
+    },
+    {
+      "id": "COUNT",
+      "name": "COUNT",
+      "description": "How many rows a report template's query has for a record.",
+      "helpUrl": "__ORIGIN__/excel/addin/help.html",
+      "result": {
+        "type": "any",
+        "dimensionality": "scalar"
+      },
+      "parameters": [
+        {
+          "name": "query",
+          "description": "The report template's query, such as \"tranches\" or \"financials\".",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "record",
+          "description": "The record's code or name, usually the Record cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "as_of",
+          "description": "A date, a date cell, or \"YYYY-MM-DD\". Blank means today.",
+          "type": "any",
+          "dimensionality": "scalar"
+        },
+        {
+          "name": "template",
+          "description": "The report template's id: the Template id cell on Live settings.",
+          "type": "any",
+          "dimensionality": "scalar"
         }
       ]
     }

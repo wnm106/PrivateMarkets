@@ -2114,6 +2114,32 @@ type AttributeSearchResult {
   entityTypes: [EntityTypeSearchHit!]!
 }
 
+"""One table function from Excel: a query of a published report template, run for a record, as of a date."""
+input TapRowsRequestInput {
+  """The report template's id (the Template id row on a report workbook's Live settings)."""
+  templateId: String!
+  """The template query's key, such as tranches."""
+  query: String!
+  """Record code or name, of the template's record type."""
+  record: String!
+  """YYYY-MM-DD. Blank means today."""
+  asOfDate: String
+}
+
+"""The rows of one table request. When it cannot be answered, error ('value' or 'na') and message say why."""
+type TapRowsResult {
+  ok: Boolean!
+  error: String
+  message: String
+  """Each row's fields: numbers and ISO dates raw, coded values the template prints as words as those words."""
+  rows: JSON
+  """How many rows the query matched; more than rows holds when it was cut to 500."""
+  total: Int!
+  """The fields each row can have: the query's select."""
+  fields: [String!]
+  recordName: String
+}
+
 """One TAP formula from Excel: an attribute of one record, as of a date."""
 input TapRequestInput {
   """Attribute code, stored alias, or name. ENTITY_CODE and ENTITY_NAME are the record's own code and name."""
@@ -4822,6 +4848,8 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
+  """Rows of report template queries for the Excel table functions (TAPESTRY.ROWS, TAPESTRY.FIELD, TAPESTRY.COUNT)."""
+  tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""
   entityAliases(entityId: ID!): [EntityAlias!]!
