@@ -748,8 +748,12 @@ export function DataQualityDashboard({
               graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
                 dashboardQuery,
                 {
+                  // The whole period in one read. Reading the To date alone first and the
+                  // period after it cost two full dashboard runs in a row (8.4 s then 6.0 s
+                  // on hosted, page audit 2026-12-08); the period read holds the To date's
+                  // figures as well, as the background refresh above already relies on.
                   domainCode: job.domainCode || null,
-                  fromDate: job.toDate,
+                  fromDate: job.fromDate,
                   toDate: job.toDate,
                   knowledgeDate: job.knownAt,
                   entityId: job.entityId || null,
@@ -792,36 +796,6 @@ export function DataQualityDashboard({
               setStaleReport(staleResult.data.staleAttributes);
             }
             setLoading(false);
-            if (job.fromDate === job.toDate) {
-              shownAsk.current = askOf(job);
-              shownAt.current = Date.now();
-              refreshApplied.current = key;
-              if (JSON.stringify(refreshJob.current) !== key) continue;
-              return;
-            }
-            setComparing(true);
-            const compared = await graphqlQuery<{ dataQualityDashboard: Dashboard }, { domainCode: string | null; fromDate: string; toDate: string; knowledgeDate: string | null; entityId: string | null; mine: boolean }>(
-              dashboardQuery,
-              {
-                domainCode: job.domainCode || null,
-                fromDate: job.fromDate,
-                toDate: job.toDate,
-                knowledgeDate: job.knownAt,
-                entityId: job.entityId || null,
-                mine: job.mine,
-              },
-              'network-only',
-            );
-            if (!refreshAlive.current) return;
-            if (JSON.stringify(refreshJob.current) !== key) continue;
-            if (compared.error || !compared.data?.dataQualityDashboard) {
-              setError(qualityError(compared.error?.message, 'Could not compare the prior date.'));
-            } else {
-              setError(null);
-              setDashboard(compared.data.dataQualityDashboard);
-              setKnownDomains(compared.data.dataQualityDashboard.domains || []);
-            }
-            setComparing(false);
             shownAsk.current = askOf(job);
             shownAt.current = Date.now();
             refreshApplied.current = key;
