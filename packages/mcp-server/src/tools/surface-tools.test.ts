@@ -81,23 +81,25 @@ describe('performance surface, read off-page', () => {
     const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'performance', asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' });
     expect(read.found).toBe(true);
     expect(read.surface).toBe('Performance');
-    expect(read.available?.map((tab) => tab.key)).toEqual(['funds', 'positions', 'deals', 'investors', 'adhoc']);
+    expect(read.available?.map((tab) => tab.key)).toEqual(['overview', 'portfolio', 'funds', 'investors', 'explore']);
     expect(store.familyCalls).toEqual([{ fundId: 'fund-a', asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' }]);
     expect(store.bookCalls[0]).toMatchObject({ fundIds: ['fam-1', 'fund-a', 'fund-b'], asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' });
 
-    const funds = read.tabs!.funds.data as { measuredOver: string; families: Array<{ family: string; gross: { irr: number }; grossToNetIrr: number; vehicles: Array<{ vehicle: string }> }> };
+    const funds = read.tabs!.funds.data as { measuredOver: string; families: Array<{ family: string; gross: { irr: number }; grossToNetIrr: number; vehicles: Array<{ vehicle: string }> }>; chosenVehicle: { vehicle: string } | null };
     expect(funds.measuredOver).toBe('Fund III and its vehicles, not the whole firm');
     expect(funds.families[0]).toMatchObject({ family: 'Fund III', gross: { irr: 0.12 } });
-    expect(funds.families[0].grossToNetIrr).toBeCloseTo(0.03);
+    expect(funds.families[0].grossToNetIrr).toBeCloseTo(-0.03);
     expect(funds.families[0].vehicles.map((v) => v.vehicle)).toEqual(['Fund III-A', 'Fund III-B']);
+    // The fund read is the vehicle chosen on Funds.
+    expect(funds.chosenVehicle?.vehicle).toBe('Fund III-A');
     expect((read.tabs!.investors.data as { investors: Array<{ investor: string }> }).investors[0].investor).toBe('State Pension');
     expect(read.tabs!.funds.howToRead).toContain('annualised XIRR');
   });
 
   it('names only the tabs asked for, with their rows', async () => {
-    const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'Performance', tabs: ['funds', 'Deals'] });
-    expect(Object.keys(read.tabs!)).toEqual(['funds', 'deals']);
-    expect((read.tabs!.deals.data as { deals: Array<{ deal: string }> }).deals[0].deal).toBe('Acme');
+    const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'Performance', tabs: ['funds', 'Portfolio'] });
+    expect(Object.keys(read.tabs!)).toEqual(['funds', 'portfolio']);
+    expect((read.tabs!.portfolio.data as { deals: Array<{ deal: string }> }).deals[0].deal).toBe('Acme');
   });
 
   it('reads a later book as a moved IRR, so the brief can compare two dates', async () => {
@@ -120,6 +122,6 @@ describe('performance surface, read off-page', () => {
     const page = buildTabs({ book, windowKey: 'ITD', adhoc: { book, spec: DEFAULT_SPEC, stale: false } });
     expect(Object.keys(page)).toEqual(Object.keys(TAB_INFO));
     for (const tab of Object.values(page)) expect(tab.data).not.toHaveProperty('measuredOver');
-    expect(Object.keys(page.funds.data!)).toEqual(['firmTotalsByPeriod', 'period', 'firmTotal', 'families', 'moreFamilies', 'positionsLeftOutOfFirmTotal', 'positionsNotMeasured']);
+    expect(Object.keys(page.funds.data!)).toEqual(['period', 'firmTotal', 'needsAttention', 'grossIrrMedian', 'families', 'moreFamilies', 'chosenVehicle']);
   });
 });

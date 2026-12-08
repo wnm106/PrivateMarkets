@@ -215,7 +215,7 @@ export function spreadHow(ctx: Ctx, group: Group, value: number | null): Derivat
   return {
     title: `${group.label} · Gross to net`,
     value: fmtBps(value),
-    formula: `Gross IRR (positions) less net IRR (capital accounts), ${windowWords(ctx)}. It is the drag of fees, expenses, carry and cash held between the assets and the investors.`,
+    formula: `Net IRR (capital accounts) less gross IRR (positions), ${windowWords(ctx)}. Negative is the drag of fees, expenses, carry and cash held between the assets and the investors. Net runs to the last LP statement and gross to ${fmtDay(ctx.window.endDate)}, so a positive figure usually means the two cover different dates.`,
     rows: [
       { label: 'Gross IRR', value: fmtRate(group.gross?.irr), how: () => metricHow(ctx, group, 'gross', 'irr') },
       { label: 'Net IRR', value: fmtRate(group.net?.irr), how: () => metricHow(ctx, group, 'net', 'irr') },

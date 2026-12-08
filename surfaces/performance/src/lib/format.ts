@@ -15,11 +15,16 @@ export function fmtUsd(v: number | null | undefined): string {
 export const fmtRate = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(1)}%`);
 /** A stored percent attribute (12.5 means 12.5%). */
 export const fmtPctValue = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${trim(v.toFixed(1))}%`);
+/** A percent range of two decimal rates: 8.8–11.7%. */
+export const fmtRange = (r: [number, number] | null | undefined): string => (!r ? '—' : r[0].toFixed(3) === r[1].toFixed(3) ? fmtRate(r[0]) : `${(r[0] * 100).toFixed(1)}–${(r[1] * 100).toFixed(1)}%`);
 export const fmtX = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(2)}x`);
 /** A difference of two rates, in basis points. */
-export const fmtBps = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${Math.round(v * 10000)}bps`);
+export const fmtBps = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v * 10000))}bps`);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** A share as a whole percent, or one place below 10%: 34% or 6.3%. */
+export const fmtShare = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(1)}%`);
+
 export function fmtDay(text: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text || '');
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '—';

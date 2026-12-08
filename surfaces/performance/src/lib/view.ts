@@ -13,19 +13,31 @@ export interface Ctx {
   position: Map<string, Position>;
   account: Map<string, Account>;
   deal: Map<string, Book['deals'][number]>;
+  tranche: Map<string, Book['tranches'][number]>;
   investor: Map<string, Book['investors'][number]>;
 }
 
-export function contextFor(book: Book, window: WindowResult): Ctx {
+/** A fund's share of a deal, a tranche or an investor's account is named for the vehicle with its family in front. */
+const SHARES = new Set<Dimension>(['DEAL_FUND', 'TRANCHE_FUND', 'INVESTOR_FUND']);
+
+export function contextFor(book: Book, raw: WindowResult): Ctx {
+  const funds = new Map(book.funds.map((f) => [f.id, f]));
+  const named = (fundId: string, fallback: string) => {
+    const fund = funds.get(fundId);
+    const family = fund && fund.familyId !== fund.id ? funds.get(fund.familyId) : undefined;
+    return fund ? (family ? `${family.name}: ${fund.name}` : fund.name) : fallback;
+  };
+  const window = { ...raw, groups: raw.groups.map((g) => (SHARES.has(g.dimension) && g.entityId ? { ...g, label: named(g.entityId, g.label) } : g)) };
   const groups = new Map(window.groups.map((g) => [`${g.dimension}|${g.key}`, g]));
   return {
     book,
     window,
     group: (dimension, key) => groups.get(`${dimension}|${key}`),
-    fund: new Map(book.funds.map((f) => [f.id, f])),
+    fund: funds,
     position: new Map(book.positions.map((p) => [p.id, p])),
     account: new Map(book.accounts.map((a) => [a.id, a])),
     deal: new Map(book.deals.map((d) => [d.id, d])),
+    tranche: new Map((book.tranches ?? []).map((t) => [t.id, t])),
     investor: new Map(book.investors.map((i) => [i.id, i])),
   };
 }
@@ -72,9 +84,9 @@ export function sectorRows(ctx: Ctx): Group[] {
   return of(ctx, 'SECTOR').sort(bySize);
 }
 
-/** Gross IRR less net IRR, when both are measured. */
+/** Gross to net: net IRR less gross IRR, when both are measured. Negative is the drag of fees, expenses and carry. */
 export function spread(group: Group): number | null {
-  return group.gross?.irr != null && group.net?.irr != null ? group.gross.irr - group.net.irr : null;
+  return group.gross?.irr != null && group.net?.irr != null ? group.net.irr - group.gross.irr : null;
 }
 
 /** The figures a row shows, for the assistant: rates and multiples rounded, amounts in dollars. */
@@ -82,4 +94,90 @@ export function metricsData(m: Metrics | null) {
   if (!m || !m.legs) return null;
   const r = (v: number | null, places: number) => (v == null ? null : Number(v.toFixed(places)));
   return { irr: r(m.irr, 4), multiple: r(m.moic, 3), dpi: r(m.dpi, 3), rvpi: r(m.rvpi, 3), paidIn: Math.round(m.paidIn), distributed: Math.round(m.distributed), value: Math.round(m.closing), gain: Math.round(m.gain), records: m.legs };
+}
+
+/** One window of the book by its key (ITD, LTM, YTD, QTD), or null when it was not measured. */
+export function ctxFor(book: Book, key: string): Ctx | null {
+  const w = book.windows.find((x) => x.key === key);
+  return w ? contextFor(book, w) : null;
+}
+
+const value = (g: Group | undefined | null) => g?.gross?.closing ?? 0;
+/** Largest value first, the order the mocks and the PM read in. */
+export const byValue = (a: Group, b: Group) => value(b) - value(a) || a.label.localeCompare(b.label);
+const ofDim = (ctx: Ctx, dimension: Dimension) => ctx.window.groups.filter((g) => g.dimension === dimension);
+/** The fund a DEAL_FUND, TRANCHE_FUND or INVESTOR_FUND group is about. */
+export const fundOfShare = (g: Group) => g.key.slice(g.key.lastIndexOf('|') + 1);
+/** The deal, tranche or investor a share group belongs to. */
+export const ownerOfShare = (g: Group) => g.key.slice(0, g.key.lastIndexOf('|'));
+
+export interface TrancheNode { tranche: Group; name: string; funds: Group[] }
+export interface VehicleNode { share: Group; fund: Fund | undefined; instruments: Array<{ share: Group; name: string; trancheId: string }> }
+export interface DealNode { deal: Group; sector: string | null; vehicles: VehicleNode[]; tranches: TrancheNode[]; families: number }
+
+/** Every deal, largest value first: its vehicles (each with the tranches it holds) and its tranches (each with the funds that hold it). */
+export function dealTree(ctx: Ctx): DealNode[] {
+  const trancheFunds = ofDim(ctx, 'TRANCHE_FUND');
+  return ofDim(ctx, 'DEAL').sort(byValue).map((deal) => {
+    const tranches = ofDim(ctx, 'TRANCHE').filter((t) => t.parentKey === `DEAL|${deal.key}`).sort(byValue).map((tranche) => ({
+      tranche,
+      name: ctx.tranche.get(tranche.key)?.name || tranche.label,
+      funds: trancheFunds.filter((f) => f.parentKey === `TRANCHE|${tranche.key}`).sort(byValue),
+    }));
+    const vehicles = ofDim(ctx, 'DEAL_FUND').filter((g) => g.parentKey === `DEAL|${deal.key}`).sort(byValue).map((share) => {
+      const fundId = fundOfShare(share);
+      const instruments = tranches.flatMap((t) => t.funds.filter((f) => fundOfShare(f) === fundId).map((f) => ({ share: f, name: t.name, trancheId: t.tranche.key })));
+      return { share, fund: ctx.fund.get(fundId), instruments: instruments.sort((a, b) => byValue(a.share, b.share)) };
+    });
+    const families = new Set(vehicles.map((v) => v.fund?.familyId ?? fundOfShare(v.share))).size;
+    return { deal, sector: dealSector(ctx, deal), vehicles, tranches, families };
+  });
+}
+
+/** A deal's sector: its positions' issuer industry when they share one, else the deal's own DEAL_SECTOR. */
+export function dealSector(ctx: Ctx, deal: Group): string | null {
+  const sectors = new Set(deal.positionIds.map((id) => ctx.position.get(id)?.sector).filter(Boolean));
+  if (sectors.size === 1) return [...sectors][0] as string;
+  if (sectors.size > 1) return 'Mixed';
+  return ctx.deal.get(deal.key)?.sector ?? null;
+}
+
+export interface FundDealNode { share: Group; dealId: string; name: string; sector: string | null; tranches: Array<{ share: Group; name: string }> }
+/** One vehicle's deals, largest first, each with the tranches the vehicle holds, and its positions on no deal. */
+export function vehicleDeals(ctx: Ctx, fundId: string): { deals: FundDealNode[]; loose: Group[] } {
+  const trancheFunds = ofDim(ctx, 'TRANCHE_FUND').filter((g) => fundOfShare(g) === fundId);
+  const deals = ofDim(ctx, 'DEAL_FUND').filter((g) => fundOfShare(g) === fundId).sort(byValue).map((share) => {
+    const dealId = ownerOfShare(share);
+    const deal = ctx.group('DEAL', dealId);
+    const tranches = trancheFunds.filter((t) => ctx.tranche.get(ownerOfShare(t))?.dealId === dealId).sort(byValue)
+      .map((t) => ({ share: t, name: ctx.tranche.get(ownerOfShare(t))?.name || t.label }));
+    return { share, dealId, name: ctx.deal.get(dealId)?.name || deal?.label || share.label, sector: deal ? dealSector(ctx, deal) : null, tranches };
+  });
+  const loose = ofDim(ctx, 'POSITION').filter((g) => { const p = ctx.position.get(g.key); return p && p.fundId === fundId && !p.dealId; }).sort(byValue);
+  return { deals, loose };
+}
+
+/** The latest statement date across some capital accounts, on or before the window's end. */
+export function latestStatementDate(ctx: Ctx, accountIds: string[]): string | null {
+  let latest: string | null = null;
+  for (const id of accountIds) {
+    const s = latestStatement(ctx.account.get(id), ctx.window.endDate);
+    if (s && (!latest || s.periodEnd > latest)) latest = s.periodEnd;
+  }
+  return latest;
+}
+
+/** Each account's latest statement date, distinct, oldest first. */
+export function statementDates(ctx: Ctx, accountIds: string[]): string[] {
+  const dates = new Set<string>();
+  for (const id of accountIds) { const s = latestStatement(ctx.account.get(id), ctx.window.endDate); if (s) dates.add(s.periodEnd); }
+  return [...dates].sort();
+}
+
+/** A vehicle's name with its family's in front ("Cascade Credit Opportunities II: Main Fund"), so two "Main Fund"s read apart. */
+export function fundLabel(ctx: Ctx, fundId: string, fallback = ''): string {
+  const fund = ctx.fund.get(fundId);
+  if (!fund) return fallback || fundId;
+  const family = fund.familyId !== fund.id ? ctx.fund.get(fund.familyId) : undefined;
+  return family ? `${family.name}: ${fund.name}` : fund.name;
 }

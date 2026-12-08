@@ -115,9 +115,9 @@ export function Derived({ name, how, children, className }: { name: string; how:
 // ---------- records and states ----------
 
 /** A record's name, linked to its golden record. */
-export function RecordLink({ path, children }: { path: string; children: ReactNode }) {
+export function RecordLink({ path, children, className }: { path: string; children: ReactNode; className?: string }) {
   const host = useSurfaceHost();
-  return <a className="x-rec" href={host.href(path)} onClick={(event) => event.stopPropagation()}>{children}</a>;
+  return <a className={className ?? 'x-rec'} href={host.href(path)} onClick={(event) => event.stopPropagation()}>{children}</a>;
 }
 
 export function Spinner() {

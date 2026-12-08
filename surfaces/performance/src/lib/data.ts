@@ -20,7 +20,8 @@ export interface Metrics {
   excluded: number;
 }
 
-export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
+/** A TRANCHE pools every fund that holds a deal tranche; a TRANCHE_FUND is one fund's share of it. */
+export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
 
 export interface Group {
   dimension: Dimension;
@@ -102,6 +103,7 @@ export interface Book {
   funds: Fund[];
   positions: Position[];
   deals: Array<{ id: string; name: string; sector: string | null }>;
+  tranches: Array<{ id: string; name: string; dealId: string }>;
   investors: Array<{ id: string; name: string; type: string | null }>;
   accounts: Account[];
   sectors: string[];
@@ -151,6 +153,7 @@ const BOOK = `
   funds { id code name familyId isFamily vintage strategy reportedNetIrr reportedGrossIrr nav }
   positions { id name fundId dealId trancheId securityId issuerId issuerName sector sectorFrom flows { id date amount type } marks { date value } }
   deals { id name sector }
+  tranches { id name dealId }
   investors { id name type }
   accounts { id investorId fundId statements { recordId recordName periodEnd contributions distributions closing commitment contributedItd distributedItd unfunded } }`;
 

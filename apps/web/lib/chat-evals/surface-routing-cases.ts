@@ -418,6 +418,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Knowledge graph',
   },
   {
+    // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
+    // chosen, the Funds tab holds the deals behind its gross return and the net basis and flags (net above gross).
+    name: 'performance fund',
+    question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and why does its net read above gross?',
+    recordName: 'Cascade Credit Opportunities II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,
