@@ -51,9 +51,10 @@
  *    one of its own columns, and the parent is a client or child table, so a
  *    move between databases can find each row's client.
  *
- * 9. Only tenancy.caller_scope and tenancy.caller_scope_reset set a tenancy.*
- *    setting (docs/SCALING.md 3.2). The row security policies trust
- *    tenancy.scope, so no other function, and no caller, may write it.
+ * 9. Only tenancy.caller_scope, tenancy.caller_identity and
+ *    tenancy.caller_scope_reset set a tenancy.* setting (docs/SCALING.md 3.2).
+ *    The row security policies trust tenancy.scope and tenancy.identity, so no
+ *    other function, and no caller, may write them.
  *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale. A pro forma coverage entry is judged only where its rule is scored.
@@ -235,7 +236,7 @@ async function tableClasses(db: Client, problems: string[]) {
   return columns.size;
 }
 
-const SCOPE_WRITERS = new Set(['tenancy.caller_scope', 'tenancy.caller_scope_reset']);
+const SCOPE_WRITERS = new Set(['tenancy.caller_scope', 'tenancy.caller_identity', 'tenancy.caller_scope_reset']);
 
 async function scopeWriters(db: Client, problems: string[]) {
   const { rows } = await db.query<{ function_name: string }>(
@@ -248,7 +249,7 @@ async function scopeWriters(db: Client, problems: string[]) {
     [SUPABASE_SCHEMAS, String.raw`set_config\s*\(\s*'tenancy\.`, String.raw`\mset\s+(local\s+)?tenancy\.`],
   );
   for (const row of rows) {
-    if (!SCOPE_WRITERS.has(row.function_name)) problems.push(`${row.function_name} sets a tenancy.* setting. Only tenancy.caller_scope writes the caller's scope (docs/SCALING.md 3.2)`);
+    if (!SCOPE_WRITERS.has(row.function_name)) problems.push(`${row.function_name} sets a tenancy.* setting. Only tenancy.caller_scope and tenancy.caller_identity write who the caller is (docs/SCALING.md 3.2)`);
   }
   return rows.length;
 }
