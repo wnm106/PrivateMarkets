@@ -196,20 +196,22 @@ function InvestorSurface() {
   } else {
     body = (
       <>
-        <Ribbon investor={open} owner={owners[open.profile.id] || null} lists={lists} editable={editable} onEdit={(edit) => void applyEdit(edit)} />
-        {saveError && <ErrorPanel message={saveError} />}
-        <div className="x-tabrow">
-          <div className="da-tabs x-tabs" role="tablist">
-            {TAB_KEYS.map((key) => {
-              const n = tabCount(open, key);
-              return (
-                <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
-                  {TAB_INFO[key].label}{n && <span className="x-tabn">{n}</span>}
-                </button>
-              );
-            })}
+        <div className="da-stick">
+          <Ribbon investor={open} owner={owners[open.profile.id] || null} lists={lists} editable={editable} onEdit={(edit) => void applyEdit(edit)} />
+          <div className="x-tabrow">
+            <div className="da-tabs x-tabs" role="tablist">
+              {TAB_KEYS.map((key) => {
+                const n = tabCount(open, key);
+                return (
+                  <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
+                    {TAB_INFO[key].label}{n && <span className="x-tabn">{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
+        {saveError && <ErrorPanel message={saveError} />}
         {tab === 'investments' && <InvestmentsTab investor={open} />}
         {tab === 'capital' && <CapitalTab investor={open} />}
         {tab === 'lookthrough' && <LookthroughTab investor={open} />}

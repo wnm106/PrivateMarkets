@@ -12837,6 +12837,33 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-tabs button { border: 0; background: none; padding: 10px 14px; color: var(--da-muted); border-bottom: 3px solid transparent; font: inherit; cursor: pointer; white-space: nowrap; }
 .da-tabs button.on { color: var(--ink); border-bottom-color: #0b5d73; font-weight: 600; }
 .da-tabs button:disabled { opacity: 0.55; }
+/* A page's ribbon and the tab menu under it stay in view while the page scrolls (docs/NAVIGATION.md).
+   Wrap the two, and nothing else, in .da-stick. It pins to the top of .main, the page's scroller,
+   inside its 8px padding; the shadow paints the page colour over that gap so nothing shows above it. flow-root
+   keeps the children's margins inside its opaque band. Once pinned, components/layout/StickHeight
+   marks it data-stuck and the ribbon goes compact: the name, the headline figures and any action,
+   without chips, notes or the line under the name. It comes back in full at the top of the page.
+   In a short or narrow window only the tab menu is pinned. */
+.da-stick { position: sticky; top: 0; z-index: 20; display: flow-root; background: var(--da-stick-bg, var(--bg)); box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)); }
+.da-stick[data-stuck] { box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)), 0 6px 8px -6px rgba(15, 23, 42, 0.18); }
+.da-stick[data-stuck] > :first-child { margin-top: 0; }
+.da-stick[data-stuck] .da-title { padding-block: 8px; }
+.da-stick[data-stuck] .da-title h1 { margin: 0; font-size: 18px; }
+.da-stick[data-stuck] .da-title .da-chip,
+.da-stick[data-stuck] .da-title > p,
+.da-stick[data-stuck] .da-fact > small,
+.da-stick[data-stuck] .da-holdbox > p,
+.da-stick[data-stuck] .da-holdbox > .da-bar { display: none; }
+.da-stick[data-stuck] .da-facts { flex: 1 1 0; }
+.da-stick[data-stuck] .da-fact { padding-block: 6px; }
+.da-stick[data-stuck] .da-fact.big strong { font-size: 18px; }
+.da-stick[data-stuck] .da-holdbox { padding-block: 8px; }
+.da-stick[data-stuck] .da-holdtop { gap: 12px; }
+.da-stick[data-stuck] .da-holdtop b { font-size: 18px; }
+@media (max-height: 720px), (max-width: 860px) {
+  .da-stick { display: contents; }
+  .da-stick > :last-child { position: sticky; top: 0; z-index: 20; background: var(--da-stick-bg, var(--bg)); box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)); }
+}
 .da-sec { margin-top: 8px; }
 .da-stmt .da-sechead h2 { font-size: 18px; font-weight: 600; color: #1c242e; }
 .da-stmt .da-sechead p { font-size: 13px; color: #7a868f; }
@@ -12918,8 +12945,8 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-cardmeta { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--da-muted); }
 .da-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; margin-top: 10px; }
 .da-main.solo { grid-template-columns: minmax(0, 1fr); }
-.da-panel { position: sticky; top: 8px; height: calc(100vh - 88px); max-height: calc(100vh - 88px); overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
-.da-gridwrap { overflow: auto; max-height: calc(100vh - 160px); max-width: 100%; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
+.da-panel { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); height: calc(100vh - 88px - var(--da-stick-h, 0px)); max-height: calc(100vh - 88px - var(--da-stick-h, 0px)); overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
+.da-gridwrap { overflow: auto; max-height: max(320px, calc(100vh - 160px - var(--da-stick-h, 0px))); max-width: 100%; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
 .da-grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; font-size: 13px; }
 .da-grid.fit { min-width: 640px; }
 .da-grid th, .da-grid td { padding: 8px 10px; border-bottom: 1px solid var(--da-line); text-align: left; vertical-align: middle; background: inherit; }

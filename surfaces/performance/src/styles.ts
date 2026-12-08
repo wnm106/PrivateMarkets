@@ -53,7 +53,7 @@ export const PERF_CSS = `
 .performance .x-error { margin: 10px 0; padding: 10px 12px; border: 1px solid #f0c2bd; border-radius: 8px; background: #fdf2f1; color: #8a1f17; font-size: 13px; }
 
 /* ---- tables ---- */
-.performance .x-frame { max-height: max(360px, calc(100vh - 240px)); overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.performance .x-frame { max-height: max(360px, calc(100vh - 100px - var(--da-stick-h, 0px))); overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .performance .x-table { min-width: 0; font-variant-numeric: tabular-nums; }
 .performance .x-table thead th { position: sticky; top: 0; z-index: 2; white-space: nowrap; }
 .performance .x-table thead tr.x-sub th { top: 52px; }

@@ -107,14 +107,16 @@ function Performance() {
   else {
     body = (
       <>
-        <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}><Ribbon ctx={ctx} /></div>
-        <div className="da-tabs x-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === 'funds' ? null : t)}>
-              {TAB_INFO[t].label}
-              {counts[t] != null && <span className="x-count">{counts[t]}</span>}
-            </button>
-          ))}
+        <div className="da-stick">
+          <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}><Ribbon ctx={ctx} /></div>
+          <div className="da-tabs x-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === 'funds' ? null : t)}>
+                {TAB_INFO[t].label}
+                {counts[t] != null && <span className="x-count">{counts[t]}</span>}
+              </button>
+            ))}
+          </div>
         </div>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
         <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}>
