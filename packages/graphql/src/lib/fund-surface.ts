@@ -465,6 +465,10 @@ export async function valuesFor(
   const out = new Map<string, ValueRow>();
   const attributeIds = [...defs.values()].map((def) => def.id);
   if (!entityIds.length || !attributeIds.length) return out;
+  // One call per 2,000 records, as one JSON array past the row cap (20270101120000): a page of
+  // thousands of records is one or two round trips, not dozens. Until that function is on the
+  // database, the batches below.
+  if (await valuesInOneCall(supabase, entityIds, attributeIds, asOf, knowledge, out)) return out;
   // PostgREST caps a single response at 1,000 rows. A batch holds as many records as fit under it
   // with every attribute asked for (40 with the fund surface's full list, more with fewer).
   const size = Math.max(40, Math.min(400, Math.floor(900 / attributeIds.length)));
@@ -489,6 +493,76 @@ export async function valuesFor(
   return out;
 }
 
+const ONE_CALL_RECORDS = 2000;
+let oneCallMissing = false;
+const missingReaders = new Set<string>();
+
+/**
+ * Rows for many ids from a one-call reader (20270101120000): the ids go in the request body and
+ * the rows come back as one JSON array, so neither the address length nor the 1,000-row cap
+ * applies. Null when the database does not have the reader yet, so the caller reads in batches.
+ */
+export async function inOneCall<T>(
+  supabase: SupabaseClient,
+  fn: 'entity_rows_json' | 'relationship_rows_json',
+  ids: string[],
+  args: (batch: string[]) => Record<string, unknown>,
+): Promise<T[] | null> {
+  // A client without rpc (a test double of the table reads) reads in batches.
+  if (missingReaders.has(fn) || typeof (supabase as { rpc?: unknown }).rpc !== 'function') return null;
+  const unique = [...new Set(ids)].filter(Boolean);
+  const slices: string[][] = [];
+  for (let index = 0; index < unique.length; index += ONE_CALL_RECORDS) slices.push(unique.slice(index, index + ONE_CALL_RECORDS));
+  const results = await Promise.all(slices.map((slice) => supabase.rpc(fn, args(slice))));
+  for (const { error } of results) {
+    if (!error) continue;
+    if (isMissingFunction(error)) {
+      missingReaders.add(fn);
+      return null;
+    }
+    throw new Error(error.message);
+  }
+  return results.flatMap(({ data }) => (Array.isArray(data) ? data : []) as T[]);
+}
+
+/** Whether an error says the database has no such function yet (PostgREST or Postgres). */
+export function isMissingFunction(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === 'PGRST202' || error.code === '42883' || /could not find the function|does not exist/i.test(error.message || '');
+}
+
+async function valuesInOneCall(
+  supabase: SupabaseClient,
+  entityIds: string[],
+  attributeIds: string[],
+  asOf: string,
+  knowledge: string,
+  out: Map<string, ValueRow>,
+): Promise<boolean> {
+  if (oneCallMissing) return false;
+  const slices: string[][] = [];
+  for (let index = 0; index < entityIds.length; index += ONE_CALL_RECORDS) slices.push(entityIds.slice(index, index + ONE_CALL_RECORDS));
+  const results = await Promise.all(slices.map((slice) => supabase.schema('golden_master').rpc('winning_attribute_values_json', {
+    p_entity_ids: slice,
+    p_attribute_ids: attributeIds,
+    p_as_of: asOf,
+    p_knowledge: knowledge,
+    p_require_text: false,
+  })));
+  for (const { error } of results) {
+    if (!error) continue;
+    if (isMissingFunction(error)) {
+      oneCallMissing = true;
+      return false;
+    }
+    throw new Error(error.message);
+  }
+  for (const { data } of results) {
+    for (const row of (Array.isArray(data) ? data : []) as ValueRow[]) out.set(`${row.entity_id}|${row.attribute_id}`, row);
+  }
+  return true;
+}
+
 export function read(values: Map<string, ValueRow>, entityId: string, def: Def | undefined): ValueRow | undefined {
   if (!def) return undefined;
   return values.get(`${entityId}|${def.id}`);
@@ -503,13 +577,14 @@ export async function links(
   knowledge: string,
 ): Promise<Rel[]> {
   if (!ids.length) return [];
-  const rows = await readInBatches<Rel>(ids, (batch, from, to) => supabase
-    .from('entity_relationships')
-    .select('parent_entity_id, child_entity_id, valid_from, valid_to, system_from, system_to')
-    .eq('relationship_code', code)
-    .in(column, batch)
-    .order('id')
-    .range(from, to));
+  const rows = (await inOneCall<Rel>(supabase, 'relationship_rows_json', ids, (batch) => ({ p_relationship_code: code, p_column: column, p_ids: batch })))
+    ?? await readInBatches<Rel>(ids, (batch, from, to) => supabase
+      .from('entity_relationships')
+      .select('parent_entity_id, child_entity_id, valid_from, valid_to, system_from, system_to')
+      .eq('relationship_code', code)
+      .in(column, batch)
+      .order('id')
+      .range(from, to));
   return rows.filter((row) => inForce(row, asOf, knowledge));
 }
 
@@ -590,6 +665,8 @@ async function loadExposureRules(
 
 export async function loadEntities(supabase: SupabaseClient, ids: string[]): Promise<EntityRow[]> {
   if (!ids.length) return [];
+  const rows = await inOneCall<EntityRow>(supabase, 'entity_rows_json', ids, (batch) => ({ p_ids: batch }));
+  if (rows) return rows;
   return readInBatches<EntityRow>(ids, (batch, from, to) => supabase
     .from('master_entities')
     .select('id, entity_code, entity_name, domain_code, client_id')
