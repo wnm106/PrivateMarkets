@@ -1,6 +1,7 @@
 import { Client, cacheExchange, fetchExchange } from '@urql/core';
 import { readBrowserAccessToken } from '@/lib/auth-token';
 import { viewScopeHeaders } from '@/lib/view-scope-pick';
+import { FRAME_READ_HEADER, forgetFrameReads, frameRead, trackedFetch } from '@/lib/frame-reads';
 
 const graphqlEndpoint = process.env.NEXT_PUBLIC_GRAPHQL_ENDPOINT || '/api/graphql';
 
@@ -8,6 +9,7 @@ function makeClient(): Client {
   return new Client({
     url: graphqlEndpoint,
     exchanges: [cacheExchange, fetchExchange],
+    fetch: trackedFetch,
     fetchOptions: () => {
       const token = readBrowserAccessToken();
       return {
@@ -74,11 +76,41 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
   }
 }
 
+/**
+ * A read the app frame makes (sidebar counts, tasks, support replies): sent after the
+ * page's own reads and kept for ttlMs under key, so it neither holds up the page
+ * nor repeats on every navigation. See lib/frame-reads.ts.
+ */
+export async function frameQuery<TData, TVariables extends Record<string, any> = Record<string, any>>(
+  key: string,
+  ttlMs: number,
+  query: string,
+  variables?: TVariables,
+  options?: { fresh?: boolean },
+): Promise<{ data?: TData; error?: any }> {
+  return frameRead(key, ttlMs, async () => {
+    try {
+      const result = await graphqlClient.query(query, variables ?? {}, {
+        requestPolicy: 'network-only',
+        fetchOptions: () => {
+          const token = readBrowserAccessToken();
+          return { headers: { authorization: token ? `Bearer ${token}` : '', ...viewScopeHeaders(), [FRAME_READ_HEADER]: '1' } };
+        },
+      }).toPromise();
+      return { data: result.data as TData, error: unwrapGraphqlError(result.error) };
+    } catch (error) {
+      return { error: { message: error instanceof Error ? error.message : 'The request failed.' } };
+    }
+  }, { fresh: options?.fresh, keep: (result) => !result.error && result.data != null });
+}
+
 export async function graphqlMutation<TData, TVariables extends Record<string, any> = Record<string, any>>(
   mutation: string,
   variables?: TVariables
 ): Promise<{ data?: TData; error?: any }> {
   const result = await graphqlClient.mutation(mutation, variables).toPromise();
+  // A change can move the sidebar's counts: the next page reads them again.
+  if (!result.error) forgetFrameReads('sidebar:');
   return { data: result.data as TData, error: unwrapGraphqlError(result.error) };
 }
 

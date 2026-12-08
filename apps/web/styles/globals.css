@@ -6587,6 +6587,12 @@
     overflow: auto;
   }
 
+  .chat-draft-preview-loading {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
   .chat-draft-preview-problems {
     margin: 0;
     padding-left: 18px;

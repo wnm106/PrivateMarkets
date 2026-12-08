@@ -1,7 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { DashboardRunner } from '@/components/reporting/DashboardRunner';
+import dynamic from 'next/dynamic';
+
+// Loaded when a preview first opens. The chat panel is on every page, and the runner
+// brings the data grid with it: about 730 KB compressed that every page downloaded
+// before (page audit, 2026-12-08).
+const DashboardRunner = dynamic(() => import('@/components/reporting/DashboardRunner').then((m) => m.DashboardRunner), {
+  ssr: false,
+  loading: () => <p className="chat-draft-preview-loading">Loading the preview…</p>,
+});
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
