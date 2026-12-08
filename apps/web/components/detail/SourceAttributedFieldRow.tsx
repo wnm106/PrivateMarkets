@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { sources, type SourceKey } from '@/lib/data';
 import { inlineCommitValue, inlineDraft } from '@/lib/inline-field';
 import { formatReceipt, isStaleReceipt, receiptAgeDays } from '@/lib/receipt-freshness';
-import { graphqlQuery } from '@/lib/graphql';
+import { loadDataSourceOptions } from '@/lib/data-source-options';
 import { AttributeSourcePanel, type SourceOption } from './AttributeSourcePanel';
 import Link from 'next/link';
 import { AttributeValueInput, listDisplayLabel, useAttributeDisplay, useAttributeListOptions, useParentConflict } from '@/components/forms/AttributeValueInput';
@@ -41,37 +41,12 @@ export function SourceAttributedFieldRow({ field, onDrilldown, onValueChange, on
   const [availableSources, setAvailableSources] = useState<SourceOption[]>([]);
 
   useEffect(() => {
-    const fetchSources = async () => {
-      try {
-        const result = await graphqlQuery<{ dataSources: Array<{ sourceCode: string; sourceName: string; color: string | null; metadata: any }> }>(
-          `query { dataSources { sourceCode sourceName color metadata } }`,
-          {},
-          'network-only'
-        );
-
-        if (result.data?.dataSources) {
-          const dbSources = result.data.dataSources.map(ds => {
-            const key = ds.sourceCode.toLowerCase() as SourceKey;
-            const metadata = ds.metadata || {};
-            return {
-              key,
-              name: ds.sourceName,
-              hex: ds.color || metadata.color || sources[key]?.hex || '#475569'
-            };
-          });
-          setAvailableSources(dbSources);
-        }
-      } catch (err) {
-        console.error('Failed to fetch sources:', err);
-        setAvailableSources(Object.entries(sources).map(([key, src]) => ({
-          key: key as SourceKey,
-          name: src.name,
-          hex: src.hex
-        })));
-      }
-    };
-
-    fetchSources();
+    // One read shared by every field row on the page (lib/data-source-options.ts).
+    let cancelled = false;
+    void loadDataSourceOptions().then((options) => {
+      if (!cancelled) setAvailableSources(options);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const normalizedFieldSource = (field.source || '').toLowerCase() as SourceKey;
