@@ -31,6 +31,7 @@
     "compliance.rules": "client",
     "compliance.watch_cursors": "client",
     "data_quality.client_rule_settings": "client",
+    "data_quality.dashboard_kept": "platform",
     "data_quality.dq_rule_suggestions": "client",
     "data_quality.dq_rules": "client",
     "data_quality.golden_gate_holds": "client",
