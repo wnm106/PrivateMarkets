@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChartFrame } from '@tapestrai/ui';
-import { Bound, Derived } from '@/components/detail/DerivedValue';
+import { Bound, Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
 import { attrBind } from '@/components/detail/InspectValue';
 import {
   approveAccountingWorkflow,
@@ -924,6 +924,55 @@ function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; on
 // ---------------------------------------------------------------------------------------------
 // Check
 
+
+// ---------------------------------------------------------------------------------------------
+// The working of a plan's figures: the legs and cash flows they add up.
+
+type Plan = PlannedWorkflow['plan'];
+type EffectKey = 'face' | 'cost' | 'amortization' | 'unrealized' | 'accruedInterest' | 'proceeds' | 'gain';
+const EFFECT_LABELS: Record<EffectKey, string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain' };
+
+/** Each cash flow of some types the plan writes. */
+function planFlowRows(plan: Plan, types: readonly string[]): DerivationRow[] {
+  return plan.flows.filter((flow) => types.includes(flow.type)).map((flow) => ({
+    label: `${flow.date} · ${flow.label || flow.type}`,
+    sub: [plan.legs.find((leg) => leg.positionId && leg.positionId === (flow.position as { id?: string }).id)?.positionName, flow.face != null ? `face ${formatMoney(flow.face)}` : null].filter(Boolean).join(' · ') || undefined,
+    value: formatMoney(flow.amount),
+  }));
+}
+
+/** Each leg's part of an effect on one basis, each opening on everything the leg moves. */
+function planEffectRows(plan: Plan, basis: string, key: EffectKey, keep: (value: number) => boolean = (value) => value !== 0): DerivationRow[] {
+  return plan.effects.filter((effect) => effect.basis === basis && keep(effect[key])).map((effect) => {
+    const leg = plan.legs.find((item) => item.key === effect.leg);
+    return {
+      label: leg ? `${leg.positionName} · ${leg.what}` : effect.leg,
+      sub: leg?.bookName,
+      value: formatMoney(effect[key]),
+      how: () => legEffect(plan, effect.leg, basis),
+    };
+  });
+}
+
+/** Everything one leg moves on one basis, and how its gain is reached. */
+function legEffect(plan: Plan, legKey: string, basis: string): Derivation {
+  const effect = plan.effects.find((item) => item.leg === legKey && item.basis === basis);
+  const leg = plan.legs.find((item) => item.key === legKey);
+  const title = `${leg?.positionName || legKey}, ${leg?.what || 'leg'} on ${basis}`;
+  if (!effect) return { title, formula: 'The leg moves nothing on this basis.' };
+  const relieved = effect.cost + effect.amortization;
+  return {
+    title,
+    value: formatMoney(effect.gain),
+    formula: `What the leg moves on ${basis}, scaled from the position's carrying at the effective day by the face it moves. Realized gain is proceeds less the amortized cost relieved (cost plus amortization); a carry at carrying value books none.`,
+    rows: [
+      ...(Object.keys(EFFECT_LABELS) as EffectKey[]).filter((key) => key !== 'gain').map((key) => ({ label: EFFECT_LABELS[key], sub: EFFECT_FORMULA[key], value: formatMoney(effect[key]) })),
+      ...(effect.proceeds ? [{ label: 'Amortized cost relieved', sub: 'Cost plus amortization the leg takes out', value: formatMoney(relieved) }] : []),
+      { label: '= Realized gain', sub: effect.proceeds ? `${formatMoney(effect.proceeds)} proceeds less ${formatMoney(-relieved)} amortized cost` : 'No proceeds: a carry', value: formatMoney(effect.gain) },
+    ],
+  };
+}
+
 const EFFECT_FORMULA: Record<string, string> = {
   face: 'Face the leg moves: out negative, in positive.',
   cost: "Investment cost the leg moves on this basis: out legs relieve the position's cost in proportion to the face they take; in legs take the same, split by new face.",
@@ -990,7 +1039,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
                     <td className="num">{leg.amount == null ? '—' : <Fig name={name('Amount', leg.positionName)} value={leg.amount} formula="The cash flow's amount: the paydown, the carrying value carried, or the fair value exchanged." />}</td>
                     <td className="num">{leg.sharePct == null ? '—' : <Pct name={name('Share', leg.positionName)} value={leg.sharePct} formula="A paydown: the holder's face over the global outstanding. A transfer: the part of the position moved. A restructuring: the holder's part of the note, or the tranche's part of the carrying value." />}</td>
                     {kind !== 'CONTRACT_ROLL' && (['cost', 'gain'] as const).map((key) => (
-                      <td key={key} className="num">{effect ? <Fig name={name(`${key} on ${chosen}`, leg.positionName)} value={effect[key]} formula={EFFECT_FORMULA[key]} /> : '—'}</td>
+                      <td key={key} className="num">{effect ? <Fig name={name(`${key} on ${chosen}`, leg.positionName)} value={effect[key]} formula={EFFECT_FORMULA[key]} rows={legEffect(planned.plan, leg.key, chosen).rows} /> : '—'}</td>
                     ))}
                     <td>{leg.detail ? <Text name={name('Detail', leg.positionName)} value={leg.detail} formula="What the plan says of the leg: the lots it relieves, the contract it rolls, or the tranche it opens." /> : '—'}</td>
                   </tr>
@@ -1009,7 +1058,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
                 {impact.map((row) => (
                   <tr key={row.key}>
                     <td>{row.label}</td>
-                    {bases.map((code) => <td key={code} className="num"><Fig name={`${row.label} on ${code}, every leg`} value={Number(row.byBasis[code] ?? 0)} formula={`Every leg's ${row.label.toLowerCase()} on ${code} added up. ${EFFECT_FORMULA[row.key]} A carry's out and in legs net to nil.`} /></td>)}
+                    {bases.map((code) => <td key={code} className="num"><Fig name={`${row.label} on ${code}, every leg`} rows={planEffectRows(planned.plan, code, row.key as EffectKey)} value={Number(row.byBasis[code] ?? 0)} formula={`Every leg's ${row.label.toLowerCase()} on ${code} added up. ${EFFECT_FORMULA[row.key]} A carry's out and in legs net to nil.`} /></td>)}
                     <td>{row.why ? <Text name={`Why ${row.label.toLowerCase()} differs`} value={row.why} formula="The largest basis less the smallest." /> : '—'}</td>
                   </tr>
                 ))}
@@ -1121,23 +1170,23 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
   const rows: Array<[string, ReactNode]> = [
     ['Effective', <Text key="e" name="Effective" value={summary.effectiveDate} formula="The day the cash flows are dated, or the first new contract starts." />],
   ];
-  if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" value={summary.cashIn} formula="Every holder's paydown cash flow added up: the platform's part of the paydown." />]);
+  if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" rows={planFlowRows(planned.plan, ['PAYDOWN'])} value={summary.cashIn} formula="Every holder's paydown cash flow added up: the platform's part of the paydown." />]);
   if (summary.loan) {
     const loan = summary.loan;
-    rows.push(['Funded', <Fig key="lf" name="Funded" value={loan.paid} formula="Face times price: the cash paid for the loan on the funding day." />]);
-    if (loan.oid) rows.push(['OID', <Fig key="lo" name="OID" value={loan.oid} formula="Face less what was paid: the original issue discount, accreted to face over the life on GAAP." />]);
-    if (loan.fees) rows.push(['Fees received', <Fig key="lfe" name="Fees received" value={loan.fees} formula="Every up-front fee added up: into the lot cost on GAAP, income on Cash." />]);
-    if (loan.interestReceived) rows.push(['Interest received', <Fig key="li" name="Interest received" value={loan.interestReceived} formula="Cash interest of every period paid by today, at what the books accrue for it." />]);
-    if (loan.pikCapitalized) rows.push(['PIK capitalized', <Fig key="lp" name="PIK capitalized" value={loan.pikCapitalized} formula="PIK of every period paid in kind by today, added to principal at the period end." />]);
-    if (loan.paidDown) rows.push(['Paid down', <Fig key="ld" name="Paid down" value={loan.paidDown} formula="Every paydown given added up." />]);
-    rows.push(['Face today', <Fig key="ln" name="Face today" value={loan.faceNow} formula="Face funded plus PIK capitalized less paid down." />]);
+    rows.push(['Funded', <Fig key="lf" name="Funded" rows={[{ label: 'Face', value: formatMoney(loan.face) }, ...planFlowRows(planned.plan, ['PURCHASE'])]} value={loan.paid} formula="Face times price: the cash paid for the loan on the funding day." />]);
+    if (loan.oid) rows.push(['OID', <Fig key="lo" name="OID" rows={[{ label: 'Face', value: formatMoney(loan.face) }, { label: 'Less paid', value: formatMoney(-loan.paid) }, { label: '= OID', value: formatMoney(loan.oid) }]} value={loan.oid} formula="Face less what was paid: the original issue discount, accreted to face over the life on GAAP." />]);
+    if (loan.fees) rows.push(['Fees received', <Fig key="lfe" name="Fees received" rows={planFlowRows(planned.plan, ['ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE'])} value={loan.fees} formula="Every up-front fee added up: into the lot cost on GAAP, income on Cash." />]);
+    if (loan.interestReceived) rows.push(['Interest received', <Fig key="li" name="Interest received" rows={planFlowRows(planned.plan, ['INTEREST'])} value={loan.interestReceived} formula="Cash interest of every period paid by today, at what the books accrue for it." />]);
+    if (loan.pikCapitalized) rows.push(['PIK capitalized', <Fig key="lp" name="PIK capitalized" rows={planFlowRows(planned.plan, ['PIK'])} value={loan.pikCapitalized} formula="PIK of every period paid in kind by today, added to principal at the period end." />]);
+    if (loan.paidDown) rows.push(['Paid down', <Fig key="ld" name="Paid down" rows={planFlowRows(planned.plan, ['PREPAYMENT', 'PAYDOWN'])} value={loan.paidDown} formula="Every paydown given added up." />]);
+    rows.push(['Face today', <Fig key="ln" name="Face today" rows={[{ label: 'Face funded', value: formatMoney(loan.face) }, { label: 'PIK capitalized', value: formatMoney(loan.pikCapitalized) }, { label: 'Paid down', value: formatMoney(-loan.paidDown) }, { label: '= Face today', value: formatMoney(loan.faceNow) }]} value={loan.faceNow} formula="Face funded plus PIK capitalized less paid down." />]);
   }
   if (summary.contractsRolled != null) rows.push(['Contracts rolled', <Text key="r" name="Contracts rolled" value={summary.contractsRolled} formula="New contract versions the roll adds; each old contract is marked Rolled from the new start." />]);
   rows.push(['Books touched', <Text key="b" name="Books touched" value={summary.booksTouched} formula="Every book the booking writes to: each is asked to run once it is booked, and whoever books or approves it must manage all of them." />]);
   rows.push(['Cash flows', <Text key="f" name="Cash flows" value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);
   if (summary.newRecords) rows.push(['New records', <Text key="n" name="New records" value={summary.newRecords} formula="Positions and tranches the booking creates." />]);
-  if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
-  for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
+  if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" rows={planEffectRows(planned.plan, planned.plan.effects[0]?.basis || '', 'accruedInterest', (value) => value > 0)} value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
+  for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
   rows.push(['Approver', <Text key="ap" name="Approver" value={waiting ? (waiting.approverName || 'Anyone who can approve') : summary.approver} formula={on ? 'Maker-checker is on: a second person who manages every book touched approves, and it books then. The maker cannot approve their own.' : 'Maker-checker is off: whoever manages every book touched books it, or can ask a second person to approve.'} />]);
   rows.push(['Rollback', <Text key="rb" name="Rollback" value={summary.rollback} formula="A booking can be rolled back until its effective day is locked in a book it touches." />]);
   return (

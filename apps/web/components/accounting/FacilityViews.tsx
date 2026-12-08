@@ -11,6 +11,8 @@ import { FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPa
 import { Bars, bridgeFloor, bridgeRows, More, signed, Tile } from './OverviewViews';
 import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
+import { rollWork, TIE_WORK, useFacilitySource, WorkingProvider } from './working';
+import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 
 /**
  * One facility across the books that hold it, told as six stories (docs/INVESTMENT_ACCOUNTING.md, "A
@@ -44,8 +46,9 @@ export function FacilityPanel(props: FacilityPanelProps) {
   const { tabs, tab, onTab } = props;
   const bookOf = (positionId: string) => props.view.holders.find((holder) => holder.positionId === positionId)?.bookId;
   const openLot = (positionId: string, lotId: string) => { const bookId = bookOf(positionId); if (bookId) props.onLot(bookId, positionId, lotId); };
+  const source = useFacilitySource(props.view);
   return (
-    <>
+    <WorkingProvider source={source}>
       <Tabs keys={Object.keys(FACILITY_TAB_INFO) as FacilityTabKey[]} labels={FACILITY_TAB_INFO} tab={tab} onTab={onTab} />
       <div className="acct-facility-tab" hidden={tab !== 'overview'}>{tabs.overview.data ? <OverviewTab {...props} data={tabs.overview.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'accruals'}>{tabs.accruals.data ? <AccrualsTab {...props} data={tabs.accruals.data} /> : <Loading />}</div>
@@ -53,7 +56,7 @@ export function FacilityPanel(props: FacilityPanelProps) {
       <div className="acct-facility-tab" hidden={tab !== 'activity'}>{tabs.activity.data ? <ActivityTab {...props} data={tabs.activity.data} /> : <Loading what="The transactions are not read yet." />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'pnl'}>{tabs.pnl.data ? <PnlTab {...props} data={tabs.pnl.data} /> : <Loading what="The holders' ledger lines are not read yet." />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'ledger'}>{tabs.ledger.data ? <LedgerTab {...props} data={tabs.ledger.data} openLot={openLot} /> : <Loading what="The holders' ledger lines are not read yet." />}</div>
-    </>
+    </WorkingProvider>
   );
 }
 
@@ -78,19 +81,19 @@ function OverviewTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data<
         <Lifecycle data={data} />
         <div className="acct-tiles">
           <Tile label="Par" sub={m.par !== life.parOnFile && life.parOnFile != null ? <span className="acct-warn">On file <Fig name={`Par on file, ${name}`} value={life.parOnFile} formula="Funded Par Amount on file for each holder's position at the end day, added up." /></span> : life.parOnFile != null ? 'Ties to the par on file' : 'No par on file'}>
-            <Fig name={`Par, ${name}`} value={m.par} formula="Face our holders hold at the end day: the lots' face after PIK capitalized, purchases, paydowns and sales." />
+            <Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.par} formula="Face our holders hold at the end day: the lots' face after PIK capitalized, purchases, paydowns and sales." />
           </Tile>
-          <Tile label="Amortized cost" sub={<>Cost {life.openingPrice != null ? <Text name={`Price bought, ${name}`} value={life.openingPrice.toFixed(2)} formula="The lots' cost as bought over their face as bought, times 100." /> : '—'} · accreted <Fig name={`Accreted, ${name}`} value={data.bridge.steps.find((step) => step.key === 'accreted')?.amount ?? 0} formula="Discount accreted (premium amortized negative) on the lots to the end day." /></>}>
-            <Fig name={`Amortized cost, ${name}`} value={m.amortizedCost} formula="Cost plus discount accreted, less premium amortized, at the end day." />
+          <Tile label="Amortized cost" sub={<>Cost {life.openingPrice != null ? <Text name={`Price bought, ${name}`} value={life.openingPrice.toFixed(2)} formula="The lots' cost as bought over their face as bought, times 100." /> : '—'} · accreted <Fig name={`Accreted, ${name}`} work={{ kind: 'balance', balance: 'amortization', at: 'closing' }} value={data.bridge.steps.find((step) => step.key === 'accreted')?.amount ?? 0} formula="Discount accreted (premium amortized negative) on the lots to the end day." /></>}>
+            <Fig name={`Amortized cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing' }} value={m.amortizedCost} formula="Cost plus discount accreted, less premium amortized, at the end day." />
           </Tile>
-          <Tile label="Fair value" sub={<>{m.price != null ? <Text name={`Mark, ${name}`} value={m.price.toFixed(2)} formula="Fair value over par, times 100." /> : '—'} · unrealized <Fig name={`Unrealized, ${name}`} value={m.unrealized} formula="Fair value less amortized cost at the end day." /></>}>
-            <Fig name={`Fair value, ${name}`} value={m.fairValue} formula="Amortized cost plus unrealized at the end day." />
+          <Tile label="Fair value" sub={<>{m.price != null ? <Text name={`Mark, ${name}`} work={{ kind: 'pnl', group: 'unrealized' }} value={m.price.toFixed(2)} formula="Fair value over par, times 100." /> : '—'} · unrealized <Fig name={`Unrealized, ${name}`} work={{ kind: 'balance', balance: 'unrealized', at: 'closing' }} value={m.unrealized} formula="Fair value less amortized cost at the end day." /></>}>
+            <Fig name={`Fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={m.fairValue} formula="Amortized cost plus unrealized at the end day." />
           </Tile>
           <Tile label={`Income · ${data.period.sinceOpening ? 'since opening' : period}`} sub="Interest, PIK, accretion and fees">
-            <span className="acct-pos"><Fig name={`Income, ${name}`} value={m.income} formula="Interest, PIK, discount accreted and fees for the period, every holder added up." /></span>
+            <span className="acct-pos"><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={m.income} formula="Interest, PIK, discount accreted and fees for the period, every holder added up." /></span>
           </Tile>
           <Tile label="Cash received" sub={data.period.sinceOpening ? 'Coupons and fees since opening' : 'Coupons and fees in the period'}>
-            <Fig name={`Cash received, ${name}`} value={m.cashReceived} formula="Interest and fees received in cash in the period, which settle the receivable." />
+            <Fig name={`Cash received, ${name}`} work={{ kind: 'cash', flow: 'received' }} value={m.cashReceived} formula="Interest and fees received in cash in the period, which settle the receivable." />
           </Tile>
           <Tile label="Yield" sub="Current yield on the mark">
             <Pct name={`Current yield, ${name}`} value={m.currentYieldPct} formula="The annual coupon at the rate in force (cash plus PIK) on par, over fair value." />
@@ -151,11 +154,11 @@ function OverviewTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data<
                 {data.holders.map((row) => (
                   <tr key={`${row.bookId}|${row.positionId}`} className="acct-link" onClick={() => onOpen(row.bookId, row.positionId)}>
                     <td><button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); onOpen(row.bookId, row.positionId); }}>{row.book}</button></td>
-                    <td className="num"><Fig name={`Par, ${row.book}`} value={row.par} formula="Face the holder holds at the end day." /></td>
+                    <td className="num"><Fig name={`Par, ${row.book}`} work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.par} formula="Face the holder holds at the end day." /></td>
                     <td className="num"><Pct name={`Share of ours, ${row.book}`} value={row.sharePct} formula="The holder's par over our par." /></td>
                     <td className="num">{data.global.globalAmount ? <Pct name={`Share of global, ${row.book}`} value={Math.round((row.par / data.global.globalAmount) * 1e4) / 1e2} formula="The holder's par over the Amount on the contract in force." /> : <Text name={`Share of global, ${row.book}`} value="Not on contract" formula="No Amount on the contract in force, so the global facility is not known." />}</td>
-                    <td className="num"><Fig name={`Fair value, ${row.book}`} value={row.fairValue} formula="The holder's amortized cost plus unrealized at the end day." /></td>
-                    <td className="num"><Fig name={`GAV, ${row.book}`} value={row.gav} formula="The holder's fair value plus receivables at the end day." /></td>
+                    <td className="num"><Fig name={`Fair value, ${row.book}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.fairValue} formula="The holder's amortized cost plus unrealized at the end day." /></td>
+                    <td className="num"><Fig name={`GAV, ${row.book}`} work={{ kind: 'balance', balance: 'gav', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.gav} formula="The holder's fair value plus receivables at the end day." /></td>
                   </tr>
                 ))}
               </tbody>
@@ -188,14 +191,14 @@ function IncomeAndCash({ data }: { data: Data<'overview'> }) {
   const ic = data.incomeAndCash;
   return (
     <>
-      <Line label="Interest accrued"><Fig name={`Interest accrued, ${name}`} value={ic.interestAccrued} formula="Interest accrued in the period, every holder added up." /></Line>
-      <Line label="PIK accrued"><Fig name={`PIK accrued, ${name}`} value={ic.pikAccrued} formula="PIK accrued in the period, every holder added up." /></Line>
-      <Line label="Discount accreted"><Fig name={`Accreted, ${name}`} value={ic.accreted} formula="Discount accreted less premium amortized in the period." /></Line>
-      {ic.feesAccrued ? <Line label="Fees accrued"><Fig name={`Fees, ${name}`} value={ic.feesAccrued} formula="Unfunded and other fees accrued in the period." /></Line> : null}
-      <Line label="Total income" tone="strong"><Fig name={`Income, ${name}`} value={ic.income} formula="Interest, PIK, accretion and fees for the period." /></Line>
-      <Line label="Cash received"><Fig name={`Cash received, ${name}`} value={ic.cashReceived} formula="Interest and fees received in cash in the period." /></Line>
-      <Line label="PIK capitalized to par"><Fig name={`PIK capitalized, ${name}`} value={ic.pikCapitalized} formula="PIK receivable moved into par and cost in the period." /></Line>
-      <Line label="Receivable"><Fig name={`Receivable at opening, ${name}`} value={ic.receivableOpening} formula="Interest and PIK receivable the day before the period." /> → <Fig name={`Receivable at closing, ${name}`} value={ic.receivableClosing} formula="Interest and PIK receivable at the end day." /></Line>
+      <Line label="Interest accrued"><Fig name={`Interest accrued, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued' }} value={ic.interestAccrued} formula="Interest accrued in the period, every holder added up." /></Line>
+      <Line label="PIK accrued"><Fig name={`PIK accrued, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'accrued' }} value={ic.pikAccrued} formula="PIK accrued in the period, every holder added up." /></Line>
+      <Line label="Discount accreted"><Fig name={`Accreted, ${name}`} work={{ kind: 'pnl', group: 'amortization' }} value={ic.accreted} formula="Discount accreted less premium amortized in the period." /></Line>
+      {ic.feesAccrued ? <Line label="Fees accrued"><Fig name={`Fees, ${name}`} work={{ kind: 'balance', balance: 'feeReceivable', at: 'accrued' }} value={ic.feesAccrued} formula="Unfunded and other fees accrued in the period." /></Line> : null}
+      <Line label="Total income" tone="strong"><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={ic.income} formula="Interest, PIK, accretion and fees for the period." /></Line>
+      <Line label="Cash received"><Fig name={`Cash received, ${name}`} work={{ kind: 'cash', flow: 'received' }} value={ic.cashReceived} formula="Interest and fees received in cash in the period." /></Line>
+      <Line label="PIK capitalized to par"><Fig name={`PIK capitalized, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'received', negate: true }} value={ic.pikCapitalized} formula="PIK receivable moved into par and cost in the period." /></Line>
+      <Line label="Receivable"><Fig name={`Receivable at opening, ${name}`} work={{ kind: 'balance', balance: 'interestAndPik', at: 'opening' }} value={ic.receivableOpening} formula="Interest and PIK receivable the day before the period." /> → <Fig name={`Receivable at closing, ${name}`} work={{ kind: 'balance', balance: 'interestAndPik', at: 'closing' }} value={ic.receivableClosing} formula="Interest and PIK receivable at the end day." /></Line>
       <Line label="Next coupon" tone={ic.nextCoupon && !ic.nextCouponAssumed ? undefined : 'warn'}><Text name={`Next coupon, ${name}`} value={ic.nextCoupon ? `${ic.nextCoupon}${ic.nextCouponAssumed ? ' · assumed quarterly' : ''}` : 'No payment schedule on file'} formula="The next pay date of the accrual stretches, else the next payment date at the frequency on file counted back from maturity." /></Line>
     </>
   );
@@ -278,12 +281,12 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
                   <td><strong>{row.component}</strong></td>
                   <td><Text name={`${row.component}, driven by`} value={row.drivenBy} formula="The terms or balances this component accrues on." /></td>
                   <td className="num">{row.daily == null ? '—' : <Fig name={`${row.component}, daily`} value={row.daily} formula="One day of the latest accrual stretch: its amount over its days." />}</td>
-                  <td className="num"><Fig name={`${row.component}, period`} value={row.period} formula="Accrued in the period, every holder added up." /></td>
+                  <td className="num"><Fig name={`${row.component}, period`} work={COMPONENT_WORK[row.component]} value={row.period} formula="Accrued in the period, every holder added up." /></td>
                   <td><Text name={`${row.component}, status`} value={row.status} formula="Whether the component accrued in the period." /></td>
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><th colSpan={3}>Total accrual</th><th className="num"><Fig name={`Total accrual, ${name}`} value={data.totalAccrual} formula="Interest, PIK, accretion and fees accrued in the period." /></th><th></th></tr></tfoot>
+            <tfoot><tr><th colSpan={3}>Total accrual</th><th className="num"><Fig name={`Total accrual, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.totalAccrual} formula="Interest, PIK, accretion and fees accrued in the period." /></th><th></th></tr></tfoot>
           </table>
           {calc && (
             <div className="acct-calc">
@@ -294,13 +297,13 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
           )}
         </Col>
         <Col title="Interest receivable roll-forward">
-          <Line label={`Opening receivable, ${data.period.from}`}><Fig name={`Opening receivable, ${name}`} value={roll.opening} formula="Interest and PIK receivable the day before the period." /></Line>
-          <Line label="+ Interest accrued"><Fig name={`Interest accrued, ${name}`} value={roll.interestAccrued} formula="Interest accrued in the period." /></Line>
-          <Line label="+ PIK accrued"><Fig name={`PIK accrued, ${name}`} value={roll.pikAccrued} formula="PIK accrued in the period." /></Line>
-          <Line label="− Cash received"><Fig name={`Cash received, ${name}`} value={roll.cashReceived} formula="Interest received in cash in the period." /></Line>
-          <Line label="− PIK capitalized to par"><Fig name={`PIK capitalized, ${name}`} value={roll.pikCapitalized} formula="PIK receivable moved into par in the period." /></Line>
+          <Line label={`Opening receivable, ${data.period.from}`}><Fig name={`Opening receivable, ${name}`} work={{ kind: 'balance', balance: 'interestAndPik', at: 'opening' }} value={roll.opening} formula="Interest and PIK receivable the day before the period." /></Line>
+          <Line label="+ Interest accrued"><Fig name={`Interest accrued, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued' }} value={roll.interestAccrued} formula="Interest accrued in the period." /></Line>
+          <Line label="+ PIK accrued"><Fig name={`PIK accrued, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'accrued' }} value={roll.pikAccrued} formula="PIK accrued in the period." /></Line>
+          <Line label="− Cash received"><Fig name={`Cash received, ${name}`} work={{ kind: 'cash', flow: 'received' }} value={roll.cashReceived} formula="Interest received in cash in the period." /></Line>
+          <Line label="− PIK capitalized to par"><Fig name={`PIK capitalized, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'received', negate: true }} value={roll.pikCapitalized} formula="PIK receivable moved into par in the period." /></Line>
           <Line label="± Other"><Fig name={`Other, ${name}`} value={roll.other} formula="Interest bought or sold with a trade, opening balances and other entries on the receivable." /></Line>
-          <Line label={`Closing receivable, ${data.period.to}`} tone="strong"><Fig name={`Closing receivable, ${name}`} value={roll.closing} formula="Opening plus accrued less received and capitalized, plus other." /></Line>
+          <Line label={`Closing receivable, ${data.period.to}`} tone="strong"><Fig name={`Closing receivable, ${name}`} work={{ kind: 'balance', balance: 'interestAndPik', at: 'closing' }} value={roll.closing} formula="Opening plus accrued less received and capitalized, plus other." /></Line>
           <Line label="In the ledger, posted only" tone={roll.posted != null && Math.abs(roll.posted - roll.closing) >= 0.01 ? 'warn' : undefined}>{roll.posted == null ? '—' : <Fig name={`Receivable posted, ${name}`} value={roll.posted} formula="The interest receivable account from posted lines only: it catches up when the days are locked." />}</Line>
           <Line label="Implied days at today's rate"><Text name={`Implied days, ${name}`} value={roll.impliedDays != null ? roll.impliedDays.toFixed(2) : null} formula="Interest receivable over one day's accrual at the rate in force." /></Line>
           <Line label="Next coupon" tone={roll.nextCoupon && !roll.nextCouponAssumed ? undefined : 'warn'}><Text name={`Next coupon, ${name}`} value={roll.nextCoupon ? `${roll.nextCoupon}${roll.nextCouponAssumed ? ' · assumed quarterly' : ''}` : "Can't derive · no schedule"} formula="The next pay date of the accrual stretches, else the frequency on file counted back from maturity." /></Line>
@@ -313,11 +316,11 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
               {data.byHolder.map((row) => { const on = data.terms.holdersAccrueOn.find((item) => item.book === row.book); return (
                 <tr key={`${row.bookId}|${row.positionId}`} className="acct-link" onClick={() => onOpen(row.bookId, row.positionId)}>
                   <td>{row.book}</td>
-                  <td className="num"><Fig name={`Par, ${row.book}`} value={row.par} formula="The holder's face at the end day." /></td>
+                  <td className="num"><Fig name={`Par, ${row.book}`} work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.par} formula="The holder's face at the end day." /></td>
                   <td><Text name={`Rate, ${row.book}`} value={row.rate} formula="The holder's latest accrual stretch." />{on && !on.accruing ? <small className="acct-sub acct-neg">Not accruing: {on.note}</small> : on?.source ? <small className="acct-sub">{on.source}</small> : null}{on?.piece ? <small className="acct-sub"><Bound bind={attrBind(row.positionId, 'POSITION', 'POSITION_AAL_PIECE', 'Unitranche Piece', row.book)} value={on.piece}>{on.piece}</Bound></small> : null}</td>
                   <td>{row.couponOnFile ? <Bound bind={attrBind(row.positionId, 'POSITION', 'POSITION_COUPON', 'Position Coupon', row.book)} value={row.couponOnFile}>{row.couponOnFile}</Bound> : '—'}</td>
-                  <td className="num"><Fig name={`Accrued, ${row.book}`} value={row.accrued} formula="The holder's interest accrued in the period." /></td>
-                  <td className="num"><Fig name={`Receivable, ${row.book}`} value={row.receivable} formula="The holder's interest receivable at the end day." /></td>
+                  <td className="num"><Fig name={`Accrued, ${row.book}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued', bookId: row.bookId, positionId: row.positionId }} value={row.accrued} formula="The holder's interest accrued in the period." /></td>
+                  <td className="num"><Fig name={`Receivable, ${row.book}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.receivable} formula="The holder's interest receivable at the end day." /></td>
                 </tr>
               ); })}
             </tbody>
@@ -336,10 +339,10 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
                   <td>{row.contract || '—'}{row.event ? <small className="acct-sub">{row.event}</small> : null}</td>
                   <td className="num">{row.face == null ? '—' : <Fig name={`Par, ${row.date}`} value={row.face} formula="The face of the stretch the day fell in." />}</td>
                   <td className="num">{row.ratePct == null ? '—' : <Pct name={`Rate, ${row.date}`} value={row.ratePct} formula="The all-in rate of the stretch the day fell in." />}</td>
-                  <td className="num"><Fig name={`Coupon, ${row.date}`} value={row.coupon} formula="Interest income lines for the day, every holder." /></td>
-                  <td className="num"><Fig name={`PIK, ${row.date}`} value={row.pik} formula="PIK income lines for the day." /></td>
-                  <td className="num"><Fig name={`Accretion, ${row.date}`} value={row.accretion} formula="Accretion lines for the day." /></td>
-                  <td className="num"><Fig name={`Period to date, ${row.date}`} value={row.periodToDate} formula="Coupon, PIK and accretion from the first day of the period to this one." /></td>
+                  <td className="num"><Fig name={`Coupon, ${row.date}`} work={{ kind: 'lines', label: `Interest income, ${row.date}`, causes: ['INTEREST_INCOME'], pnl: true, from: row.date, to: row.date }} value={row.coupon} formula="Interest income lines for the day, every holder." /></td>
+                  <td className="num"><Fig name={`PIK, ${row.date}`} work={{ kind: 'lines', label: `PIK income, ${row.date}`, causes: ['PIK_INCOME'], pnl: true, from: row.date, to: row.date }} value={row.pik} formula="PIK income lines for the day." /></td>
+                  <td className="num"><Fig name={`Accretion, ${row.date}`} work={{ kind: 'lines', label: `Accretion, ${row.date}`, causes: ['AMORTIZATION'], pnl: true, from: row.date, to: row.date }} value={row.accretion} formula="Accretion lines for the day." /></td>
+                  <td className="num"><Fig name={`Period to date, ${row.date}`} work={{ kind: 'lines', label: `Accrual to ${row.date}`, causes: ['INTEREST_INCOME', 'PIK_INCOME', 'AMORTIZATION'], pnl: true, to: row.date }} value={row.periodToDate} formula="Coupon, PIK and accretion from the first day of the period to this one." /></td>
                   <td className="num"><Fig name={`Receivable, ${row.date}`} value={row.receivable} formula="The interest receivable after the day's lines." /></td>
                   <td><Text name={`Journal, ${row.date}`} value={row.status} formula="Whether the day's lines are posted (the day is locked) or computed." /></td>
                 </tr>
@@ -355,6 +358,14 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
 }
 
 const money = (value: number) => Math.round(value * 100) / 100;
+
+/** What each accruing component is, for its working. */
+const COMPONENT_WORK: Record<string, ScopedKey | undefined> = {
+  'Cash coupon': { kind: 'balance', balance: 'interestReceivable', at: 'accrued' },
+  PIK: { kind: 'balance', balance: 'pikReceivable', at: 'accrued' },
+  'Discount accretion': { kind: 'pnl', group: 'amortization' },
+  Fees: { kind: 'balance', balance: 'feeReceivable', at: 'accrued' },
+};
 
 /** Each contract as a bar from its start to the day the engine runs it to, with the end day marked. */
 function TermsTimeline({ data }: { data: Data<'accruals'> }) {
@@ -504,11 +515,11 @@ function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data
   return (
     <div className="acct-tab">
       <div className="acct-tiles">
-        <Tile label="Par" sub={m.parOnFile != null && Math.abs(m.parOnFile - m.par) >= 0.01 ? <span className="acct-warn">On file <Fig name={`Par on file, ${name}`} value={m.parOnFile} formula="Funded Par Amount on file at the end day, every holder." /></span> : 'Ties to the par on file'}><Fig name={`Par, ${name}`} value={m.par} formula="Face held at the end day." /></Tile>
-        <Tile label="Amortized cost" sub="From the lots"><Fig name={`Amortized cost, ${name}`} value={m.amortizedCost} formula="Cost plus accretion at the end day." /></Tile>
-        <Tile label="Fair value" sub={m.price != null ? `Price ${m.price.toFixed(2)}` : undefined}><Fig name={`Fair value, ${name}`} value={m.fairValue} formula="Amortized cost plus unrealized." /></Tile>
-        <Tile label="Receivables" sub={<>PIK <Fig name={`PIK receivable, ${name}`} value={m.pikReceivable} formula="PIK accrued, not yet capitalized." /></>}><Fig name={`Receivables, ${name}`} value={m.receivables} formula="Interest, PIK and fee receivable at the end day." /></Tile>
-        <Tile label="GAV" sub="Fair value + receivables"><Fig name={`GAV, ${name}`} value={m.gav} formula="Fair value plus interest, PIK and fee receivable." /></Tile>
+        <Tile label="Par" sub={m.parOnFile != null && Math.abs(m.parOnFile - m.par) >= 0.01 ? <span className="acct-warn">On file <Fig name={`Par on file, ${name}`} value={m.parOnFile} formula="Funded Par Amount on file at the end day, every holder." /></span> : 'Ties to the par on file'}><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.par} formula="Face held at the end day." /></Tile>
+        <Tile label="Amortized cost" sub="From the lots"><Fig name={`Amortized cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing' }} value={m.amortizedCost} formula="Cost plus accretion at the end day." /></Tile>
+        <Tile label="Fair value" sub={m.price != null ? `Price ${m.price.toFixed(2)}` : undefined}><Fig name={`Fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={m.fairValue} formula="Amortized cost plus unrealized." /></Tile>
+        <Tile label="Receivables" sub={<>PIK <Fig name={`PIK receivable, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'closing' }} value={m.pikReceivable} formula="PIK accrued, not yet capitalized." /></>}><Fig name={`Receivables, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={m.receivables} formula="Interest, PIK and fee receivable at the end day." /></Tile>
+        <Tile label="GAV" sub="Fair value + receivables"><Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={m.gav} formula="Fair value plus interest, PIK and fee receivable." /></Tile>
         <Tile label="Liabilities" sub={data.openItems.length ? `${data.openItems.length} open items` : 'Nothing open'}><Fig name={`Unfunded, ${name}`} value={m.unfunded} formula="Unfunded commitment on file, every holder." /></Tile>
       </div>
       <Section title={`Roll-forward · ${data.roll[0].movement.replace('Opening · ', '')} to ${data.asOf}`} aside={data.holds ? <span className="acct-pos">Every column rolls</span> : <span className="acct-neg">A column does not roll</span>}>
@@ -521,7 +532,7 @@ function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data
                   <td>{row.movement}</td>
                   {cols.map((col) => {
                     const value = (row as unknown as Record<string, number | null>)[col];
-                    return <td key={col} className={`num${col === 'pnl' ? ' acct-pnl-col' : ''}`}>{value == null ? <span className="acct-muted">–</span> : <Fig name={`${COLUMN_LABELS[col]}, ${row.movement}`} value={value} formula={index === last ? 'Closing less opening less every movement: zero when the column rolls.' : COLUMN_FORMULAS[col]} />}</td>;
+                    return <td key={col} className={`num${col === 'pnl' ? ' acct-pnl-col' : ''}`}>{value == null ? <span className="acct-muted">–</span> : <Fig name={`${COLUMN_LABELS[col]}, ${row.movement}`} work={index === last ? undefined : rollWork(row.movement, col)} value={value} formula={index === last ? 'Closing less opening less every movement: zero when the column rolls.' : COLUMN_FORMULAS[col]} />}</td>;
                   })}
                 </tr>
               ))}
@@ -539,7 +550,7 @@ function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data
                 <tr key={index}>
                   {data.holders.length > 1 && <td>{row.book}</td>}
                   <td>{row.measure}</td>
-                  <td className="num"><Fig name={`${row.measure}, ours, ${row.book}`} value={row.ours} formula={`The holder's ${row.measure.toLowerCase()} in our books at the end day.`} /></td>
+                  <td className="num"><Fig name={`${row.measure}, ours, ${row.book}`} work={TIE_WORK[row.measure] ? { ...TIE_WORK[row.measure]!, positionId: row.positionId, bookId: data.holders.find((holder) => holder.positionId === row.positionId)?.bookId } : undefined} value={row.ours} formula={`The holder's ${row.measure.toLowerCase()} in our books at the end day.`} /></td>
                   <td className="num"><OnFile positionId={row.positionId} positionName={row.book} code={row.code} name={row.measure} value={row.onFile} /></td>
                   <td className="num">{row.difference == null ? '—' : <Fig strong name={`${row.measure} difference, ${row.book}`} value={row.difference} formula="Ours less on file." />}</td>
                   <td className={row.status === 'Break' ? 'acct-warn' : row.status === 'Ties' ? 'acct-pos' : 'acct-muted'}>{row.status}</td>
@@ -602,10 +613,10 @@ function ActivityTab({ data, onTab }: FacilityPanelProps & { data: Data<'activit
       <div className="acct-tiles">
         <Tile label="Cash in" sub="Coupons, fees, paydowns and sales"><Fig name={`Cash in, ${name}`} value={t.cashIn} formula="Cash received in the period, every holder." /></Tile>
         <Tile label="Cash out" sub="Purchases and draws"><Fig name={`Cash out, ${name}`} value={t.cashOut} formula="Cash paid in the period, every holder." /></Tile>
-        <Tile label="Interest accrued"><Fig name={`Interest accrued, ${name}`} value={t.interestAccrued} formula="Interest accrued in the period." /></Tile>
-        <Tile label="PIK" sub={<>capitalized <Fig name={`PIK capitalized, ${name}`} value={t.pikCapitalized} formula="PIK moved into par in the period." /></>}><Fig name={`PIK accrued, ${name}`} value={t.pikAccrued} formula="PIK accrued in the period." /></Tile>
-        <Tile label="Realized"><Fig name={`Realized, ${name}`} value={t.realized} formula="Gains on lots relieved in the period." /></Tile>
-        <Tile label="Unrealized" sub={<>change <Fig name={`Unrealized change, ${name}`} value={t.unrealizedChange} formula="Change in unrealized in the period." /></>}><Fig name={`Unrealized, ${name}`} value={t.unrealized} formula="Fair value less amortized cost at the end day." /></Tile>
+        <Tile label="Interest accrued"><Fig name={`Interest accrued, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued' }} value={t.interestAccrued} formula="Interest accrued in the period." /></Tile>
+        <Tile label="PIK" sub={<>capitalized <Fig name={`PIK capitalized, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'received', negate: true }} value={t.pikCapitalized} formula="PIK moved into par in the period." /></>}><Fig name={`PIK accrued, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'accrued' }} value={t.pikAccrued} formula="PIK accrued in the period." /></Tile>
+        <Tile label="Realized"><Fig name={`Realized, ${name}`} work={{ kind: 'pnl', group: 'realized' }} value={t.realized} formula="Gains on lots relieved in the period." /></Tile>
+        <Tile label="Unrealized" sub={<>change <Fig name={`Unrealized change, ${name}`} work={{ kind: 'pnl', group: 'unrealized' }} value={t.unrealizedChange} formula="Change in unrealized in the period." /></>}><Fig name={`Unrealized, ${name}`} work={{ kind: 'balance', balance: 'unrealized', at: 'closing' }} value={t.unrealized} formula="Fair value less amortized cost at the end day." /></Tile>
       </div>
       <Section title={`Events · ${data.period.from} to ${data.period.to}`}>
         <div className="acct-chips" role="tablist" aria-label="Event type">
@@ -643,10 +654,10 @@ function ActivityTab({ data, onTab }: FacilityPanelProps & { data: Data<'activit
               {data.accrualByMonth.map((row) => (
                 <tr key={row.month}>
                   <td className="acct-nowrap">{row.month}<small className="acct-sub">{row.from.slice(5)} to {row.to.slice(5)}</small></td>
-                  <td className="num"><Fig name={`Interest, ${row.month}`} value={row.interest} formula="The month's daily interest accruals added up." /></td>
-                  <td className="num"><Fig name={`PIK, ${row.month}`} value={row.pik} formula="The month's PIK accruals." /></td>
-                  <td className="num"><Fig name={`Accretion, ${row.month}`} value={row.amortization} formula="The month's accretion." /></td>
-                  <td className="num"><Fig strong name={`Total, ${row.month}`} value={money(row.interest + row.pik + row.amortization)} formula="Interest, PIK and accretion for the month." /></td>
+                  <td className="num"><Fig name={`Interest, ${row.month}`} work={{ kind: 'lines', label: `Interest income, ${row.month}`, causes: ['INTEREST_INCOME'], pnl: true, from: row.from, to: row.to }} value={row.interest} formula="The month's daily interest accruals added up." /></td>
+                  <td className="num"><Fig name={`PIK, ${row.month}`} work={{ kind: 'lines', label: `PIK income, ${row.month}`, causes: ['PIK_INCOME'], pnl: true, from: row.from, to: row.to }} value={row.pik} formula="The month's PIK accruals." /></td>
+                  <td className="num"><Fig name={`Accretion, ${row.month}`} work={{ kind: 'lines', label: `Accretion, ${row.month}`, causes: ['AMORTIZATION'], pnl: true, from: row.from, to: row.to }} value={row.amortization} formula="The month's accretion." /></td>
+                  <td className="num"><Fig strong name={`Total, ${row.month}`} work={{ kind: 'lines', label: `Accrual, ${row.month}`, causes: ['INTEREST_INCOME', 'PIK_INCOME', 'AMORTIZATION'], pnl: true, from: row.from, to: row.to }} value={money(row.interest + row.pik + row.amortization)} formula="Interest, PIK and accretion for the month." /></td>
                   <td>{row.status}</td>
                 </tr>
               ))}
@@ -675,10 +686,10 @@ function PnlTab({ data }: FacilityPanelProps & { data: Data<'pnl'> }) {
     <div className="acct-tab">
       <div className="acct-tiles">
         <Tile label="Total P&L" sub={<><Pct name={`Return, ${name}`} value={data.returnPct} formula="P&L over opening GAV." /> on opening GAV · <Pct name={`Annualized, ${name}`} value={data.annualizedPct} formula="Period return over its days, times 365." /> a year</>}>
-          <span className={signed(data.total)}><Fig name={`Total P&L, ${name}`} value={data.total} formula="Income and gains for the period, every holder." /></span>
+          <span className={signed(data.total)}><Fig name={`Total P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={data.total} formula="Income and gains for the period, every holder." /></span>
         </Tile>
         {data.byCause.map((item) => (
-          <Tile key={item.key} label={item.label}><span className={signed(item.amount)}><Fig name={`${item.label}, ${name}`} value={item.amount} formula={`${item.label} for the period, every holder.`} /></span></Tile>
+          <Tile key={item.key} label={item.label}><span className={signed(item.amount)}><Fig name={`${item.label}, ${name}`} work={{ kind: 'pnl', group: item.key }} value={item.amount} formula={`${item.label} for the period, every holder.`} /></span></Tile>
         ))}
       </div>
       <Section title={`Composition · ${data.period.from} to ${data.period.to}`}>
@@ -693,11 +704,11 @@ function PnlTab({ data }: FacilityPanelProps & { data: Data<'pnl'> }) {
               {data.daily.map((day) => (
                 <tr key={day.date}>
                   <td className="acct-nowrap">{day.date}</td>
-                  {causes.map((cause) => <td key={cause} className="num"><Fig name={`${cause}, ${day.date}`} value={day.byCause[cause] ?? 0} formula={`Income and gain lines with cause ${cause} for ${day.date}.`} /></td>)}
-                  <td className="num"><Fig name={`Own P&L, ${day.date}`} value={day.ownPnl} formula="What the day earned, before adjustments to locked days." /></td>
+                  {causes.map((cause) => <td key={cause} className="num"><Fig name={`${cause}, ${day.date}`} work={{ kind: 'lines', label: `${cause}, ${day.date}`, pnlLabel: cause, from: day.date, to: day.date, byEntry: true }} value={day.byCause[cause] ?? 0} formula={`Income and gain lines with cause ${cause} for ${day.date}.`} /></td>)}
+                  <td className="num"><Fig name={`Own P&L, ${day.date}`} work={{ kind: 'lines', label: `P&L, ${day.date}`, pnl: true, from: day.date, to: day.date, byEntry: true }} value={day.ownPnl} formula="What the day earned, before adjustments to locked days." /></td>
                   <td className="num">{day.priorDay ? <Fig name={`Prior-day adjustments, ${day.date}`} value={day.priorDay} formula="P&L for this day booked after it was locked." /> : <span className="acct-muted">–</span>}</td>
-                  <td className="num"><Fig strong name={`Reported, ${day.date}`} value={day.reported} formula="Own P&L plus the adjustments for this day." /></td>
-                  <td className="num"><Fig name={`Cumulative, ${day.date}`} value={day.cumulative} formula="Reported P&L from the first day of the period to this one." /></td>
+                  <td className="num"><Fig strong name={`Reported, ${day.date}`} work={{ kind: 'lines', label: `P&L, ${day.date}`, pnl: true, from: day.date, to: day.date, byEntry: true }} value={day.reported} formula="Own P&L plus the adjustments for this day." /></td>
+                  <td className="num"><Fig name={`Cumulative, ${day.date}`} work={{ kind: 'lines', label: `P&L to ${day.date}`, pnl: true, to: day.date }} value={day.cumulative} formula="Reported P&L from the first day of the period to this one." /></td>
                 </tr>
               ))}
             </tbody>
@@ -717,12 +728,12 @@ function PnlTab({ data }: FacilityPanelProps & { data: Data<'pnl'> }) {
           </table>
         </Section>
         <Section title="Carry against the mark">
-          <Line label="Carry · interest, PIK and fees"><Fig name={`Carry, ${name}`} value={cvm.carry} formula="Interest, PIK and fees for the period." /></Line>
-          <Line label="Accretion"><Fig name={`Accretion, ${name}`} value={cvm.accretion} formula="Discount accreted for the period." /></Line>
-          <Line label="Mark · change in unrealized"><Fig name={`Mark, ${name}`} value={cvm.mark} formula="Change in unrealized for the period." /></Line>
-          <Line label="Realized"><Fig name={`Realized, ${name}`} value={cvm.realized} formula="Gains on lots relieved." /></Line>
-          <Line label="Total" tone="strong"><Fig name={`Total, ${name}`} value={cvm.total} formula="Carry, accretion, mark and realized." /></Line>
-          <Line label="Unrealized against cost, end day"><Fig name={`Unrealized, ${name}`} value={cvm.unrealizedSinceCost} formula="Fair value less amortized cost at the end day." /></Line>
+          <Line label="Carry · interest, PIK and fees"><Fig name={`Carry, ${name}`} work={{ kind: 'pnl', group: 'carry' }} value={cvm.carry} formula="Interest, PIK and fees for the period." /></Line>
+          <Line label="Accretion"><Fig name={`Accretion, ${name}`} work={{ kind: 'pnl', group: 'amortization' }} value={cvm.accretion} formula="Discount accreted for the period." /></Line>
+          <Line label="Mark · change in unrealized"><Fig name={`Mark, ${name}`} work={{ kind: 'pnl', group: 'unrealized' }} value={cvm.mark} formula="Change in unrealized for the period." /></Line>
+          <Line label="Realized"><Fig name={`Realized, ${name}`} work={{ kind: 'pnl', group: 'realized' }} value={cvm.realized} formula="Gains on lots relieved." /></Line>
+          <Line label="Total" tone="strong"><Fig name={`Total, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={cvm.total} formula="Carry, accretion, mark and realized." /></Line>
+          <Line label="Unrealized against cost, end day"><Fig name={`Unrealized, ${name}`} work={{ kind: 'balance', balance: 'unrealized', at: 'closing' }} value={cvm.unrealizedSinceCost} formula="Fair value less amortized cost at the end day." /></Line>
           {cvm.daysOfCarryInMark != null && <p className="acct-muted">The mark below cost is about <Text name={`Days of carry in the mark, ${name}`} value={cvm.daysOfCarryInMark} formula="Unrealized loss over one day's accrual at today's rate." /> days of coupon.</p>}
         </Section>
       </div>

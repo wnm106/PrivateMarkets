@@ -4,6 +4,7 @@ import { ChartFrame } from '@tapestrai/ui';
 import type { ReactNode } from 'react';
 import { formatMoney, type AccountingParts, type PositionParts } from '@/lib/accounting';
 import { Fig, Pct, Section, Text } from './PositionViews';
+import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 
 /**
  * The Overview tab each level of the Accounting page opens on: a book's GAV story and each position's
@@ -26,6 +27,19 @@ export const BRIDGE_FORMULAS: Record<string, string> = {
   revalued: 'The change in unrealized from marks, and the month-end FX revaluation of what is held in another currency.',
   other: 'Lines with any other cause, such as manual entries.',
   closing: 'Fair value plus interest, PIK and fee receivable at the end day.',
+};
+
+/** What each step of the GAV bridge is, for its working. */
+const BRIDGE_WORK: Record<string, ScopedKey | undefined> = {
+  opening: { kind: 'balance', balance: 'gav', at: 'opening' },
+  broughtIn: { kind: 'balance', balance: 'gav', at: 'broughtIn' },
+  invested: { kind: 'balance', balance: 'gav', at: 'added' },
+  returned: { kind: 'balance', balance: 'gav', at: 'relieved' },
+  earned: { kind: 'pnl', group: 'income' },
+  collected: { kind: 'cash', flow: 'received', negate: true },
+  revalued: { kind: 'balance', balance: 'gav', at: 'revalued' },
+  other: { kind: 'balance', balance: 'gav', at: 'other' },
+  closing: { kind: 'balance', balance: 'gav', at: 'closing' },
 };
 
 export const signed = (value: number) => (value > 0 ? 'acct-pos' : value < 0 ? 'acct-neg' : '');
@@ -139,7 +153,7 @@ export function BridgeTable({ steps, check, name }: { steps: Step[]; check: numb
         {steps.map((step) => (
           <tr key={step.key} className={step.total ? 'acct-total-row' : undefined}>
             <td>{step.label}</td>
-            <td className="num"><Fig strong={step.total} name={`${step.label}, ${name}`} value={step.amount} formula={BRIDGE_FORMULAS[step.key] || step.label} /></td>
+            <td className="num"><Fig strong={step.total} name={`${step.label}, ${name}`} work={BRIDGE_WORK[step.key]} value={step.amount} formula={BRIDGE_FORMULAS[step.key] || step.label} /></td>
           </tr>
         ))}
       </tbody>
@@ -155,10 +169,10 @@ export function PnlByCause({ rows, total, name, period }: { rows: Array<{ key: s
     <table className="acct-table">
       <tbody>
         {rows.map((row) => (
-          <tr key={row.key}><td>{row.label}</td><td className="num"><Fig name={`${row.label}, ${name}`} value={row.amount} formula={`The ${row.label.toLowerCase()} lines of ${name} from ${period.from} to ${period.to}: income and gains positive.`} /></td></tr>
+          <tr key={row.key}><td>{row.label}</td><td className="num"><Fig name={`${row.label}, ${name}`} work={{ kind: 'pnl', group: row.key }} value={row.amount} formula={`The ${row.label.toLowerCase()} lines of ${name} from ${period.from} to ${period.to}: income and gains positive.`} /></td></tr>
         ))}
       </tbody>
-      <tfoot><tr><th>Total P&amp;L</th><th className="num"><Fig name={`Total P&L, ${name}`} value={total} formula="Every income and expense line for the period, added up." /></th></tr></tfoot>
+      <tfoot><tr><th>Total P&amp;L</th><th className="num"><Fig name={`Total P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={total} formula="Every income and expense line for the period, added up." /></th></tr></tfoot>
     </table>
   );
 }
@@ -194,19 +208,19 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts
       </p>
       <Section title={`GAV story, ${data.period.from} to ${data.period.to}`} aside={<More to="rollforward" label="Roll-forward" onTab={onTab} />}>
         <div className="acct-tiles">
-          <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} value={data.gav.opening} formula={BRIDGE_FORMULAS.opening} /></>}>
-            <Fig name={`GAV, ${name}`} value={data.gav.closing} formula={BRIDGE_FORMULAS.closing} />
+          <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'opening' }} value={data.gav.opening} formula={BRIDGE_FORMULAS.opening} /></>}>
+            <Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={data.gav.closing} formula={BRIDGE_FORMULAS.closing} />
           </Tile>
           <Tile label="Change in GAV"><span className={signed(data.gav.change)}><Fig name={`Change in GAV, ${name}`} value={data.gav.change} formula="Closing GAV less opening GAV: the bridge's steps added up." /></span></Tile>
-          <Tile label="P&L" sub={<>income <Fig name={`Income, ${name}`} value={data.pnl.income} formula="Interest, PIK, accretion and fee and dividend income for the period." /></>}>
-            <span className={signed(data.pnl.total)}><Fig name={`P&L, ${name}`} value={data.pnl.total} formula="Every position's income and gains for the period: the Positions tab's total." /></span>
+          <Tile label="P&L" sub={<>income <Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.pnl.income} formula="Interest, PIK, accretion and fee and dividend income for the period." /></>}>
+            <span className={signed(data.pnl.total)}><Fig name={`P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={data.pnl.total} formula="Every position's income and gains for the period: the Positions tab's total." /></span>
           </Tile>
           <Tile label="Return on GAV"><ReturnFigure name={name} period={data.pnl.return.periodPct} annualized={data.pnl.return.annualizedPct} /></Tile>
           <Tile label="Accrued income" sub={<>accruing <Fig name={`Accruing per day, ${name}`} value={data.accrual.perDay} formula="Interest, PIK and fees accrued plus discount accreted in the period, over its days." /> a day</>}>
-            <Fig name={`Accrued income receivable, ${name}`} value={data.gav.accruedIncome} formula="Interest, PIK and fee receivable at the end day: accrued and not yet received or capitalized." />
+            <Fig name={`Accrued income receivable, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={data.gav.accruedIncome} formula="Interest, PIK and fee receivable at the end day: accrued and not yet received or capitalized." />
           </Tile>
           {data.gav.borrowings != null && (
-            <Tile label="Borrowings"><Fig name={`Borrowings, ${name}`} value={data.gav.borrowings} formula="What the book owes its credit facilities at the end day, from the Borrowings tab. Not part of GAV." /></Tile>
+            <Tile label="Borrowings"><Fig name={`Borrowings, ${name}`} work={{ kind: 'role', role: 'BORROWINGS', at: 'closing', negate: true }} value={data.gav.borrowings} formula="What the book owes its credit facilities at the end day, from the Borrowings tab. Not part of GAV." /></Tile>
           )}
         </div>
         <div className="acct-split-2">
@@ -218,12 +232,12 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts
         <div className="acct-split-2">
           <PnlByCause rows={data.pnl.byCause} total={data.pnl.total} name={name} period={data.period} />
           <dl className="sup-facts">
-            <dt>Interest, PIK and fees accrued</dt><dd><Fig name={`Accrued, ${name}`} value={data.accrual.accrued} formula="Interest, PIK and fees accrued day by day on each lot's face over the period." /></dd>
-            <dt>Discount accreted</dt><dd><Fig name={`Accretion, ${name}`} value={data.accrual.accretion} formula="Discount accreted less premium amortized over the period, at each lot's yield or straight line." /></dd>
-            <dt>Income collected in cash</dt><dd><Fig name={`Collected, ${name}`} value={data.accrual.collected} formula="Interest and fees received in the period, settling the receivable." /></dd>
-            <dt>PIK capitalized</dt><dd><Fig name={`PIK capitalized, ${name}`} value={data.accrual.pikCapitalized} formula="PIK added to par and cost in the period, settling the PIK receivable." /></dd>
-            <dt>Receivable at the end</dt><dd><strong><Fig name={`Receivable, ${name}`} value={data.accrual.receivable} formula="Interest, PIK and fee receivable at the end day." /></strong></dd>
-            <dt>Income and gains</dt><dd><Fig name={`Income, ${name}`} value={data.pnl.income} formula="Interest, PIK, accretion and fees." /> and <Fig name={`Gains, ${name}`} value={data.pnl.gains} formula="Realized and unrealized gains, FX and other: P&L less income." /></dd>
+            <dt>Interest, PIK and fees accrued</dt><dd><Fig name={`Accrued, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued' }} value={data.accrual.accrued} formula="Interest, PIK and fees accrued day by day on each lot's face over the period." /></dd>
+            <dt>Discount accreted</dt><dd><Fig name={`Accretion, ${name}`} work={{ kind: 'pnl', group: 'amortization' }} value={data.accrual.accretion} formula="Discount accreted less premium amortized over the period, at each lot's yield or straight line." /></dd>
+            <dt>Income collected in cash</dt><dd><Fig name={`Collected, ${name}`} work={{ kind: 'cash', flow: 'received' }} value={data.accrual.collected} formula="Interest and fees received in the period, settling the receivable." /></dd>
+            <dt>PIK capitalized</dt><dd><Fig name={`PIK capitalized, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'received', negate: true }} value={data.accrual.pikCapitalized} formula="PIK added to par and cost in the period, settling the PIK receivable." /></dd>
+            <dt>Receivable at the end</dt><dd><strong><Fig name={`Receivable, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={data.accrual.receivable} formula="Interest, PIK and fee receivable at the end day." /></strong></dd>
+            <dt>Income and gains</dt><dd><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.pnl.income} formula="Interest, PIK, accretion and fees." /> and <Fig name={`Gains, ${name}`} work={{ kind: 'pnl', group: 'gains' }} value={data.pnl.gains} formula="Realized and unrealized gains, FX and other: P&L less income." /></dd>
           </dl>
         </div>
       </Section>
@@ -241,12 +255,12 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts
                 return (
                   <tr key={row.positionId || 'none'} className={row.positionId ? 'acct-link' : undefined} onClick={open}>
                     <td>{row.positionId ? <button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); open(); }}>{row.position}</button> : row.position}</td>
-                    <td className="num"><Fig name={`GAV, ${row.position}`} value={row.gav} formula="Fair value plus interest, PIK and fee receivable at the end day." /></td>
+                    <td className="num"><Fig name={`GAV, ${row.position}`} work={{ kind: 'balance', balance: 'gav', at: 'closing', positionId: row.positionId || undefined }} value={row.gav} formula="Fair value plus interest, PIK and fee receivable at the end day." /></td>
                     <td className="num"><Pct name={`Share of GAV, ${row.position}`} value={row.gavSharePct} formula="The position's GAV over the book's GAV at the end day." /></td>
-                    <td className="num"><Fig name={`Accrued income, ${row.position}`} value={row.accruedIncome} formula="Interest, PIK and fee receivable at the end day." /></td>
-                    <td className="num"><Fig name={`Income, ${row.position}`} value={row.income} formula="Interest, PIK, accretion and fees for the period." /></td>
-                    <td className="num"><Fig name={`Gains, ${row.position}`} value={row.gains} formula="Realized and unrealized gains, FX and other for the period." /></td>
-                    <td className="num"><Fig strong name={`P&L, ${row.position}`} value={row.pnl} formula="Income plus gains for the period." /></td>
+                    <td className="num"><Fig name={`Accrued income, ${row.position}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing', positionId: row.positionId || undefined }} value={row.accruedIncome} formula="Interest, PIK and fee receivable at the end day." /></td>
+                    <td className="num"><Fig name={`Income, ${row.position}`} work={{ kind: 'pnl', group: 'income', positionId: row.positionId || undefined }} value={row.income} formula="Interest, PIK, accretion and fees for the period." /></td>
+                    <td className="num"><Fig name={`Gains, ${row.position}`} work={{ kind: 'pnl', group: 'gains', positionId: row.positionId || undefined }} value={row.gains} formula="Realized and unrealized gains, FX and other for the period." /></td>
+                    <td className="num"><Fig strong name={`P&L, ${row.position}`} work={{ kind: 'pnl', group: 'total', positionId: row.positionId || undefined }} value={row.pnl} formula="Income plus gains for the period." /></td>
                     <td className="num"><Text name={`Contribution, ${row.position}`} value={row.contributionBps == null ? null : row.contributionBps.toFixed(1)} formula="The position's P&L over the book's opening GAV, in basis points. The positions add up to the book's return." /></td>
                     <td className="num"><Pct name={`Return, ${row.position}`} value={row.returnPct} formula="The position's P&L over its own opening GAV; none for a position opened in the period." /></td>
                   </tr>
@@ -256,12 +270,12 @@ export function BookOverviewTab({ tabs, onOpen, onTab }: { tabs: AccountingParts
             <tfoot>
               <tr>
                 <th>Book</th>
-                <th className="num"><Fig name={`GAV, ${name}`} value={data.gav.closing} formula={BRIDGE_FORMULAS.closing} /></th>
+                <th className="num"><Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={data.gav.closing} formula={BRIDGE_FORMULAS.closing} /></th>
                 <th className="num">100.00%</th>
-                <th className="num"><Fig name={`Accrued income, ${name}`} value={data.gav.accruedIncome} formula="Interest, PIK and fee receivable at the end day." /></th>
-                <th className="num"><Fig name={`Income, ${name}`} value={data.pnl.income} formula="Interest, PIK, accretion and fees." /></th>
-                <th className="num"><Fig name={`Gains, ${name}`} value={data.pnl.gains} formula="P&L less income." /></th>
-                <th className="num"><Fig name={`P&L, ${name}`} value={data.pnl.total} formula="Every position's P&L added up." /></th>
+                <th className="num"><Fig name={`Accrued income, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={data.gav.accruedIncome} formula="Interest, PIK and fee receivable at the end day." /></th>
+                <th className="num"><Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.pnl.income} formula="Interest, PIK, accretion and fees." /></th>
+                <th className="num"><Fig name={`Gains, ${name}`} work={{ kind: 'pnl', group: 'gains' }} value={data.pnl.gains} formula="P&L less income." /></th>
+                <th className="num"><Fig name={`P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={data.pnl.total} formula="Every position's P&L added up." /></th>
                 <th className="num"><Text name={`Return, ${name}, bps`} value={data.pnl.return.periodPct == null ? null : (data.pnl.return.periodPct * 100).toFixed(1)} formula="The book's P&L over its opening GAV, in basis points." /></th>
                 <th className="num"><Pct name={`Return, ${name}`} value={data.pnl.return.periodPct} formula="The book's P&L over its opening GAV." /></th>
               </tr>
@@ -286,10 +300,10 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
     <div className="acct-tab">
       <Section title={`Value and P&L, ${data.period.from} to ${data.period.to}`} aside={<More to="balances" label="Balances" onTab={onTab} />}>
         <div className="acct-tiles">
-          <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} value={data.value.openingGav} formula={BRIDGE_FORMULAS.opening} /></>}><Fig name={`GAV, ${name}`} value={data.value.gav} formula={BRIDGE_FORMULAS.closing} /></Tile>
-          <Tile label="Fair value" sub={<>par <Fig name={`Par, ${name}`} value={data.value.par} formula="Face held at the end day, from the tax lots." /></>}><Fig name={`Fair value, ${name}`} value={data.value.fairValue} formula="Amortized cost plus unrealized at the end day." /></Tile>
-          <Tile label="Interest receivable"><Fig name={`Interest receivable, ${name}`} value={data.value.interestReceivable} formula="Interest accrued and not yet received at the end day." /></Tile>
-          <Tile label="P&L" sub={<>income <Fig name={`Income, ${name}`} value={data.pnl.income} formula="Interest, PIK, accretion and fees for the period." /></>}><span className={signed(data.pnl.total)}><Fig name={`P&L, ${name}`} value={data.pnl.total} formula="Every income and expense line of the position for the period." /></span></Tile>
+          <Tile label="GAV" sub={<>from <Fig name={`Opening GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'opening' }} value={data.value.openingGav} formula={BRIDGE_FORMULAS.opening} /></>}><Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={data.value.gav} formula={BRIDGE_FORMULAS.closing} /></Tile>
+          <Tile label="Fair value" sub={<>par <Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={data.value.par} formula="Face held at the end day, from the tax lots." /></>}><Fig name={`Fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={data.value.fairValue} formula="Amortized cost plus unrealized at the end day." /></Tile>
+          <Tile label="Interest receivable"><Fig name={`Interest receivable, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'closing' }} value={data.value.interestReceivable} formula="Interest accrued and not yet received at the end day." /></Tile>
+          <Tile label="P&L" sub={<>income <Fig name={`Income, ${name}`} work={{ kind: 'pnl', group: 'income' }} value={data.pnl.income} formula="Interest, PIK, accretion and fees for the period." /></>}><span className={signed(data.pnl.total)}><Fig name={`P&L, ${name}`} work={{ kind: 'pnl', group: 'total' }} value={data.pnl.total} formula="Every income and expense line of the position for the period." /></span></Tile>
           <Tile label="Return on GAV"><ReturnFigure name={name} period={data.pnl.return.periodPct} annualized={data.pnl.return.annualizedPct} /></Tile>
         </div>
         <div className="acct-split-2">
@@ -311,9 +325,9 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
             <dt>Accruing per day</dt><dd><Fig name={`Accruing per day, ${name}`} value={accruing.perDay} formula={accruing.perDayOn ? `The latest accrual stretch, ${accruing.perDayOn.from} to ${accruing.perDayOn.through} on ${formatMoney(accruing.perDayOn.face)} face: its interest and PIK over its days.` : 'Nothing accrued in the period.'} /></dd>
           </dl>
           <dl className="sup-facts">
-            <dt>Accrued in the period</dt><dd><Fig name={`Accrued, ${name}`} value={accruing.accrued} formula="Every accrual stretch in the period: face x all-in rate x day-count fraction." /></dd>
-            <dt>PIK accrued</dt><dd><Fig name={`PIK accrued, ${name}`} value={accruing.pikAccrued} formula="Face x PIK rate x day-count fraction, every stretch added up." /></dd>
-            <dt>Discount accreted</dt><dd><Fig name={`Accreted, ${name}`} value={accruing.amortized} formula="The change in the lots' amortized cost towards face over the period." /></dd>
+            <dt>Accrued in the period</dt><dd><Fig name={`Accrued, ${name}`} work={{ kind: 'balance', balance: 'interestReceivable', at: 'accrued' }} value={accruing.accrued} formula="Every accrual stretch in the period: face x all-in rate x day-count fraction." /></dd>
+            <dt>PIK accrued</dt><dd><Fig name={`PIK accrued, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'accrued' }} value={accruing.pikAccrued} formula="Face x PIK rate x day-count fraction, every stretch added up." /></dd>
+            <dt>Discount accreted</dt><dd><Fig name={`Accreted, ${name}`} work={{ kind: 'pnl', group: 'amortization' }} value={accruing.amortized} formula="The change in the lots' amortized cost towards face over the period." /></dd>
             <dt>Interest payments due</dt><dd><Text name={`Payments due, ${name}`} value={data.interest.due ? `${data.interest.settled} of ${data.interest.due} settled` : 'None in the period'} formula="Interest payments whose pay date fell in the period, and how many were received in full." /></dd>
             {data.interest.stillOwed > 0 && <><dt>Still owed</dt><dd><strong className="acct-neg"><Fig name={`Still owed, ${name}`} value={data.interest.stillOwed} formula="Interest accrued for payments now due and not received." /></strong></dd></>}
             {data.interest.owedBack > 0 && <><dt>Owed back</dt><dd><Fig name={`Owed back, ${name}`} value={data.interest.owedBack} formula="Interest received beyond what accrued." /></dd></>}
@@ -350,8 +364,8 @@ export function PositionOverviewTab({ tabs, onTab, onFacility, securityId }: { t
                 {data.trialBalance.map((row) => (
                   <tr key={row.account}>
                     <td>{row.account} {row.name}</td>
-                    <td className="num"><Fig name={`${row.name} opening, ${name}`} value={row.opening} formula="The position's lines in this account the day before the period: debit positive, credit negative." /></td>
-                    <td className="num"><Fig strong name={`${row.name} closing, ${name}`} value={row.closing} formula="Opening plus the period's debits less credits." /></td>
+                    <td className="num"><Fig name={`${row.name} opening, ${name}`} work={{ kind: 'account', account: row.account, at: 'opening' }} value={row.opening} formula="The position's lines in this account the day before the period: debit positive, credit negative." /></td>
+                    <td className="num"><Fig strong name={`${row.name} closing, ${name}`} work={{ kind: 'account', account: row.account, at: 'closing' }} value={row.closing} formula="Opening plus the period's debits less credits." /></td>
                   </tr>
                 ))}
               </tbody>

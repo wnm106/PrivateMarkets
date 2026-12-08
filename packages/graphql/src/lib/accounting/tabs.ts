@@ -554,6 +554,7 @@ export function transactionsData(view: Pick<AccountingBookView, 'transactions' |
     const local = entry.byRoleLocal || null;
     const foreign = local ? local.CASH || local.INVESTMENT_COST || Object.values(local).find((item) => item.currency) || null : null;
     return {
+      entryId: entry.entryId,
       date: entry.date,
       settles: entry.event?.settleDate || null,
       type: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual journal' : entry.event ? eventLabel.get(entry.event.typeCode) || entry.event.typeCode : entry.description,
@@ -701,7 +702,7 @@ export function trialBalanceTabData(slice: LedgerSlice, figures: SliceFigures, a
           name: figures.accountName.get(ledger.account) || ledger.account,
           opening: ledger.opening,
           closing: ledger.closing,
-          lines: ledger.rows.slice(0, JOURNAL_CAP).map((line) => ({ date: line.accountingDate, description: line.description, position: line.positionId ? slice.named(line.positionId) : line.positions ? `All accruing (${line.positions} ${line.positions === 1 ? 'position' : 'positions'})` : null, cause: line.cause, status: line.status === 'POSTED' ? 'Posted' : 'Computed', debit: line.debit, credit: line.credit, balance: line.balance })),
+          lines: ledger.rows.slice(0, JOURNAL_CAP).map((line) => ({ entryId: line.entryId, date: line.accountingDate, description: line.description, position: line.positionId ? slice.named(line.positionId) : line.positions ? `All accruing (${line.positions} ${line.positions === 1 ? 'position' : 'positions'})` : null, cause: line.cause, status: line.status === 'POSTED' ? 'Posted' : 'Computed', debit: line.debit, credit: line.credit, balance: line.balance })),
           linesLeftOut: Math.max(0, ledger.rows.length - JOURNAL_CAP),
         }
       : null,
@@ -717,6 +718,7 @@ export function journalTabData(slice: LedgerSlice, figures: SliceFigures) {
     posted: entries.filter((entry) => entry.status === 'POSTED').length,
     computed: entries.filter((entry) => entry.status === 'COMPUTED').length,
     entries: entries.slice(0, JOURNAL_CAP).map((entry) => ({
+      entryId: entry.entryId,
       date: entry.date,
       status: entry.status === 'POSTED' ? 'Posted' : 'Computed',
       kind: entry.kind === 'PRIOR_DAY' ? 'Prior-day adjustment' : entry.kind === 'MANUAL' ? 'Manual' : entry.kind === 'ACCRUAL' ? slice.accrualKind || 'Daily accrual, all positions' : 'Engine',

@@ -1466,6 +1466,18 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'See how an accounting figure is worked out',
+        steps: [
+          'Right-click any figure on a book, position or facility tab: a balance, an accrual, P&L, GAV, a trial balance amount or a journal line. How this is worked out opens beside the page with the figure\'s inputs and the records behind it.',
+          'A balance opens on its opening and each movement; a movement on its causes, holder by holder on a facility; a cause on the journal entries that booked it. Right-click a row to open it in turn, and the back link at the top returns.',
+          'Interest and PIK accrued open on each accrual stretch: face x rate x day-count fraction, with the days and the day count. Right-click a stretch for its base rate, floor, spread or fixed rate and the contract each came from; right-click those for their sources.',
+          'Discount accreted opens on each amortization stretch with the carrying value at each end, the method and yield, and what the lot redeems at.',
+          'A trial balance amount opens on the account\'s opening, debits and credits by cause; a journal line on its entry\'s lines and the cash flow it came from.',
+          'When the rows do not add up to the figure, a last row, Not in the rows above, says by how much.',
+          'On Workflows, the totals on Check and in What this will book open on each leg or cash flow; a leg opens on what it moves and how its realized gain is reached.',
+        ],
+      },
+      {
         title: 'Read a position\'s story',
         steps: [
           'Choose the position under its book in the tree. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',

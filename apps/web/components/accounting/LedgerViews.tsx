@@ -41,10 +41,10 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
                   return (
                     <tr key={row.account} className={`acct-tb-heading acct-tb-level-${Math.min(row.level, 2)}`}>
                       <td style={indent(row.level)}>{row.account === '~' ? row.name : label}</td>
-                      <td className="num"><Fig name={`${label}, opening`} value={row.opening} formula="The opening balances of the accounts under this heading added up." /></td>
-                      <td className="num"><Fig name={`${label}, debits`} value={row.debit} formula="The period's debits to the accounts under this heading added up." /></td>
-                      <td className="num"><Fig name={`${label}, credits`} value={row.credit} formula="The period's credits to the accounts under this heading added up." /></td>
-                      <td className="num"><Fig strong name={`${label}, closing`} value={row.closing} formula="The closing balances of the accounts under this heading added up." /></td>
+                      <td className="num"><Fig name={`${label}, opening`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'opening' }} value={row.opening} formula="The opening balances of the accounts under this heading added up." /></td>
+                      <td className="num"><Fig name={`${label}, debits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'debit' }} value={row.debit} formula="The period's debits to the accounts under this heading added up." /></td>
+                      <td className="num"><Fig name={`${label}, credits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'credit' }} value={row.credit} formula="The period's credits to the accounts under this heading added up." /></td>
+                      <td className="num"><Fig strong name={`${label}, closing`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'closing' }} value={row.closing} formula="The closing balances of the accounts under this heading added up." /></td>
                     </tr>
                   );
                 }
@@ -54,10 +54,10 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
                       <button type="button" className="acct-linkbtn" aria-pressed={chosen} onClick={(event) => { event.stopPropagation(); onAccount(chosen ? null : row.account); }}>{label}</button>
                       {row.lines ? <small className="acct-sub">{row.lines} {row.lines === 1 ? 'line' : 'lines'} in the period</small> : null}
                     </td>
-                    <td className="num"><Fig name={`${label}, opening`} value={row.opening} formula={`Every line posted to ${row.account} before ${data.period.from}: the balance brought forward.`} /></td>
-                    <td className="num"><Fig name={`${label}, debits`} value={row.debit} formula={`The debit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
-                    <td className="num"><Fig name={`${label}, credits`} value={row.credit} formula={`The credit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
-                    <td className="num"><Fig strong name={`${label}, closing`} value={row.closing} formula="Opening plus debits less credits." /></td>
+                    <td className="num"><Fig name={`${label}, opening`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'opening' }} value={row.opening} formula={`Every line posted to ${row.account} before ${data.period.from}: the balance brought forward.`} /></td>
+                    <td className="num"><Fig name={`${label}, debits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'debit' }} value={row.debit} formula={`The debit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
+                    <td className="num"><Fig name={`${label}, credits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'credit' }} value={row.credit} formula={`The credit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
+                    <td className="num"><Fig strong name={`${label}, closing`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'closing' }} value={row.closing} formula="Opening plus debits less credits." /></td>
                   </tr>
                 );
               })}
@@ -95,7 +95,7 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
               <tbody>
                 <tr className="acct-accrual">
                   <td>{data.period.from}</td><td>Brought forward</td><td></td><td></td><td className="num"></td><td className="num"></td>
-                  <td className="num"><Fig name="Brought forward" value={ledger.opening} formula={`Every line posted to ${ledger.account} before ${data.period.from}.`} /></td>
+                  <td className="num"><Fig name="Brought forward" work={{ kind: 'account', account: ledger.account, at: 'opening' }} value={ledger.opening} formula={`Every line posted to ${ledger.account} before ${data.period.from}.`} /></td>
                 </tr>
                 {ledger.lines.length === 0 && <tr><td colSpan={7} className="resp-note">Nothing was posted to this account in the period.</td></tr>}
                 {ledger.lines.map((line, index) => (
@@ -104,13 +104,13 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
                     <td>{line.description}<small className="acct-sub">{line.status}</small></td>
                     <td>{line.position || '—'}</td>
                     <td>{line.cause}</td>
-                    <td className="num">{line.debit ? <Fig name="Debit" value={line.debit} formula="The line's amount when it is a debit." /> : null}</td>
-                    <td className="num">{line.credit ? <Fig name="Credit" value={line.credit} formula="The line's amount when it is a credit." /> : null}</td>
-                    <td className="num"><Fig name="Running balance" value={line.balance} formula="The balance before this line plus its debit less its credit." /></td>
+                    <td className="num">{line.debit ? <Fig name="Debit" work={{ kind: 'entry', entryId: line.entryId }} value={line.debit} formula="The line's amount when it is a debit." /> : null}</td>
+                    <td className="num">{line.credit ? <Fig name="Credit" work={{ kind: 'entry', entryId: line.entryId }} value={line.credit} formula="The line's amount when it is a credit." /> : null}</td>
+                    <td className="num"><Fig name="Running balance" work={{ kind: 'entry', entryId: line.entryId }} value={line.balance} formula="The balance before this line plus its debit less its credit." /></td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><th colSpan={6}>Closing</th><th className="num"><Fig name="Closing balance" value={ledger.closing} formula="Brought forward plus every line in the period." /></th></tr></tfoot>
+              <tfoot><tr><th colSpan={6}>Closing</th><th className="num"><Fig name="Closing balance" work={{ kind: 'account', account: ledger.account, at: 'closing' }} value={ledger.closing} formula="Brought forward plus every line in the period." /></th></tr></tfoot>
             </table>
           </div>
           {ledger.linesLeftOut > 0 && <p className="resp-note">The first {ledger.lines.length} lines are shown; narrow the period for the rest.</p>}
@@ -151,20 +151,20 @@ export function RollforwardTab({ tabs, onOpen }: { tabs: TabsWith<'rollforward'>
                 return (
                   <tr key={row.positionId || 'none'} className={row.positionId ? 'acct-link' : undefined} onClick={open}>
                     <td>{row.positionId ? <button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); open(); }}>{name}</button> : name}</td>
-                    <td className="num"><Fig name={`Opening fair value, ${name}`} value={row.opening} formula={`Cost, amortization and unrealized the day before ${data.period.from}.`} /></td>
-                    {showBroughtIn && <td className="num"><Fig name={`Brought in, ${name}`} value={row.broughtIn} formula="The opening balance taken on when accounting started." /></td>}
-                    <td className="num"><Fig name={`Purchases and PIK, ${name}`} value={row.purchases} formula="Cost paid for purchases and PIK capitalized into cost." /></td>
+                    <td className="num"><Fig name={`Opening fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'opening', positionId: row.positionId || undefined }} value={row.opening} formula={`Cost, amortization and unrealized the day before ${data.period.from}.`} /></td>
+                    {showBroughtIn && <td className="num"><Fig name={`Brought in, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'broughtIn', positionId: row.positionId || undefined }} value={row.broughtIn} formula="The opening balance taken on when accounting started." /></td>}
+                    <td className="num"><Fig name={`Purchases and PIK, ${name}`} work={{ kind: 'balance', balance: 'cost', at: 'added', positionId: row.positionId || undefined }} value={row.purchases} formula="Cost paid for purchases and PIK capitalized into cost." /></td>
                     <td className="num"><Fig name={`Proceeds, ${name}`} value={-row.proceeds} formula={`Amortized cost relieved (${formatMoney(-row.relievedAtAmortizedCost)}) plus the realized gain: the cash the sales and paydowns brought in, taken out of fair value.`} /></td>
-                    <td className="num"><Fig name={`Realized gain, ${name}`} value={row.realized} formula="Proceeds less the amortized cost of the lots relieved." /></td>
-                    <td className="num"><Fig name={`Amortized, ${name}`} value={row.amortized} formula="Discount accreted less premium amortized on the lots in the period." /></td>
-                    <td className="num"><Fig name={`Change in unrealized, ${name}`} value={row.unrealizedChange} formula="Marks less amortized cost, less the unrealized already held, plus the unrealized reversed on what was relieved." /></td>
+                    <td className="num"><Fig name={`Realized gain, ${name}`} work={{ kind: 'pnl', group: 'realized', positionId: row.positionId || undefined }} value={row.realized} formula="Proceeds less the amortized cost of the lots relieved." /></td>
+                    <td className="num"><Fig name={`Amortized, ${name}`} work={{ kind: 'balance', balance: 'amortization', at: 'amortized', positionId: row.positionId || undefined }} value={row.amortized} formula="Discount accreted less premium amortized on the lots in the period." /></td>
+                    <td className="num"><Fig name={`Change in unrealized, ${name}`} work={{ kind: 'pnl', group: 'unrealized', positionId: row.positionId || undefined }} value={row.unrealizedChange} formula="Marks less amortized cost, less the unrealized already held, plus the unrealized reversed on what was relieved." /></td>
                     {showOther && <td className="num"><Fig name={`Other, ${name}`} value={row.other} formula="Lines with any other cause, such as manual journals." /></td>}
-                    <td className="num"><Fig strong name={`Closing fair value, ${name}`} value={row.closing} formula={`Cost, amortization and unrealized at ${data.period.to}.`} /></td>
-                    <td className="num"><Fig name={`Par, ${name}`} value={row.parClosing} formula={`Face at ${data.period.to} from the tax lots; ${formatMoney(row.parOpening)} at the opening.`} /></td>
-                    <td className="num"><Fig name={`Interest, ${name}`} value={row.income.interest} formula="Interest income accrued in the period." /></td>
-                    <td className="num"><Fig name={`PIK, ${name}`} value={row.income.pik} formula="PIK income accrued in the period." /></td>
-                    <td className="num"><Fig name={`Fees, ${name}`} value={row.income.fees} formula="Fee and dividend income in the period." /></td>
-                    <td className="num"><Fig strong name={`Total P&L, ${name}`} value={row.pnlTotal} formula="Every income and gain line of the position for the period." /></td>
+                    <td className="num"><Fig strong name={`Closing fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing', positionId: row.positionId || undefined }} value={row.closing} formula={`Cost, amortization and unrealized at ${data.period.to}.`} /></td>
+                    <td className="num"><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing', positionId: row.positionId || undefined }} value={row.parClosing} formula={`Face at ${data.period.to} from the tax lots; ${formatMoney(row.parOpening)} at the opening.`} /></td>
+                    <td className="num"><Fig name={`Interest, ${name}`} work={{ kind: 'pnl', group: 'interest', positionId: row.positionId || undefined }} value={row.income.interest} formula="Interest income accrued in the period." /></td>
+                    <td className="num"><Fig name={`PIK, ${name}`} work={{ kind: 'pnl', group: 'pik', positionId: row.positionId || undefined }} value={row.income.pik} formula="PIK income accrued in the period." /></td>
+                    <td className="num"><Fig name={`Fees, ${name}`} work={{ kind: 'pnl', group: 'fees', positionId: row.positionId || undefined }} value={row.income.fees} formula="Fee and dividend income in the period." /></td>
+                    <td className="num"><Fig strong name={`Total P&L, ${name}`} work={{ kind: 'pnl', group: 'total', positionId: row.positionId || undefined }} value={row.pnlTotal} formula="Every income and gain line of the position for the period." /></td>
                     <td className="num"><Fig name={`Check, ${name}`} value={row.check} formula="Closing less opening, purchases, realized gain, amortized and change in unrealized, plus proceeds. Zero when the roll holds." /></td>
                   </tr>
                 );
@@ -177,17 +177,17 @@ export function RollforwardTab({ tabs, onOpen }: { tabs: TabsWith<'rollforward'>
       <Section title="The book's roll">
         <table className="acct-table acct-narrow">
           <tbody>
-            <tr><td>Opening fair value</td><td className="num"><Fig name="Opening fair value, book" value={total.opening} formula="Every position's opening fair value added up." /></td></tr>
+            <tr><td>Opening fair value</td><td className="num"><Fig name="Opening fair value, book" work={{ kind: 'balance', balance: 'fairValue', at: 'opening' }} value={total.opening} formula="Every position's opening fair value added up." /></td></tr>
             {total.broughtIn !== 0 && <tr><td>Brought in</td><td className="num"><Fig name="Brought in, book" value={total.broughtIn} formula="Every position's opening balance taken on in the period." /></td></tr>}
-            <tr><td>Purchases and PIK</td><td className="num"><Fig name="Purchases and PIK, book" value={total.purchases} formula="Every position's purchases and PIK added up." /></td></tr>
+            <tr><td>Purchases and PIK</td><td className="num"><Fig name="Purchases and PIK, book" work={{ kind: 'balance', balance: 'cost', at: 'added' }} value={total.purchases} formula="Every position's purchases and PIK added up." /></td></tr>
             <tr><td>Proceeds of sales and paydowns</td><td className="num"><Fig name="Proceeds, book" value={-total.proceeds} formula="Every position's proceeds added up, taken out of fair value." /></td></tr>
-            <tr><td>Realized gain</td><td className="num"><Fig name="Realized gain, book" value={total.realized} formula="Every position's realized gain added up." /></td></tr>
-            <tr><td>Discount accreted and premium amortized</td><td className="num"><Fig name="Amortized, book" value={total.amortized} formula="Every position's amortization added up." /></td></tr>
-            <tr><td>Change in unrealized</td><td className="num"><Fig name="Change in unrealized, book" value={total.unrealizedChange} formula="Every position's change in unrealized added up." /></td></tr>
+            <tr><td>Realized gain</td><td className="num"><Fig name="Realized gain, book" work={{ kind: 'pnl', group: 'realized' }} value={total.realized} formula="Every position's realized gain added up." /></td></tr>
+            <tr><td>Discount accreted and premium amortized</td><td className="num"><Fig name="Amortized, book" work={{ kind: 'balance', balance: 'amortization', at: 'amortized' }} value={total.amortized} formula="Every position's amortization added up." /></td></tr>
+            <tr><td>Change in unrealized</td><td className="num"><Fig name="Change in unrealized, book" work={{ kind: 'pnl', group: 'unrealized' }} value={total.unrealizedChange} formula="Every position's change in unrealized added up." /></td></tr>
             {total.other !== 0 && <tr><td>Other</td><td className="num"><Fig name="Other, book" value={total.other} formula="Every position's other lines added up." /></td></tr>}
           </tbody>
           <tfoot>
-            <tr><th>Closing fair value</th><th className="num"><Fig name="Closing fair value, book" value={total.closing} formula="Every position's closing fair value added up." /></th></tr>
+            <tr><th>Closing fair value</th><th className="num"><Fig name="Closing fair value, book" work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={total.closing} formula="Every position's closing fair value added up." /></th></tr>
             <tr><td>Check</td><td className="num"><Fig strong name="Check, book" value={total.check} formula="Closing less the roll above. Zero when the roll holds." /></td></tr>
           </tfoot>
         </table>
@@ -209,9 +209,9 @@ export function TransactionsTab({ tabs, onOpen, onRollBack }: { tabs: TabsWith<'
         <dl className="sup-facts">
           <dt>Cash in</dt><dd><Fig name="Cash in" value={data.totals.cashIn} formula="Every transaction's cash received added up." /></dd>
           <dt>Cash out</dt><dd><Fig name="Cash out" value={data.totals.cashOut} formula="Every transaction's cash paid added up." /></dd>
-          <dt>Realized gain</dt><dd><Fig name="Realized gain" value={data.totals.realizedGain} formula="Every sale and paydown's gain added up." /></dd>
-          <dt>Interest and PIK accrued</dt><dd><Fig name="Interest and PIK accrued" value={data.totals.interestAccrued + data.totals.pikAccrued} formula={`Interest ${formatMoney(data.totals.interestAccrued)} and PIK ${formatMoney(data.totals.pikAccrued)} from the daily accrual entries, below.`} /></dd>
-          <dt>Discount accreted</dt><dd><Fig name="Discount accreted" value={data.totals.amortized} formula="The daily amortization entries added up, below." /></dd>
+          <dt>Realized gain</dt><dd><Fig name="Realized gain" work={{ kind: 'pnl', group: 'realized' }} value={data.totals.realizedGain} formula="Every sale and paydown's gain added up." /></dd>
+          <dt>Interest and PIK accrued</dt><dd><Fig name="Interest and PIK accrued" work={{ kind: 'balance', balance: 'interestAndPik', at: 'accrued' }} value={data.totals.interestAccrued + data.totals.pikAccrued} formula={`Interest ${formatMoney(data.totals.interestAccrued)} and PIK ${formatMoney(data.totals.pikAccrued)} from the daily accrual entries, below.`} /></dd>
+          <dt>Discount accreted</dt><dd><Fig name="Discount accreted" work={{ kind: 'pnl', group: 'amortization' }} value={data.totals.amortized} formula="The daily amortization entries added up, below." /></dd>
           {data.totals.fxGain ? <><dt>FX gain (loss)</dt><dd><Fig name="FX gain (loss)" value={data.totals.fxGain} formula="Every transaction's FX realized plus every month-end revaluation of what positions in other currencies still hold, below." /></dd></> : null}
         </dl>
         <div className="acct-controls">
@@ -234,13 +234,13 @@ export function TransactionsTab({ tabs, onOpen, onRollBack }: { tabs: TabsWith<'
                   <td>{row.type}{row.source ? <small className="acct-sub">{row.source}</small> : null}</td>
                   <td>{position(row.positionId, row.position)}</td>
                   <td className="num">{row.face == null ? '—' : <Fig name={`Face, ${row.type} ${row.date}`} value={row.face} rows={flowRows(row.flow, true)} formula={fromFlow('The face the event moved, as its source gives it.', row.flow)} />}</td>
-                  <td className="num"><Fig name={`Cash, ${row.type} ${row.date}`} value={row.cash} rows={flowRows(row.flow)} formula={fromFlow("The entry's cash lines in the book currency: in positive, out negative.", row.flow)} />{row.cashLocal != null ? <small className="acct-sub"><Fig name={`Local cash, ${row.type} ${row.date}`} value={row.cashLocal} formula={`The entry's cash in ${row.currency}, the currency it arose in, before translation at the day's rate.`} /> {row.currency}</small> : null}</td>
-                  <td className="num"><Fig name={`Cost, ${row.type} ${row.date}`} value={row.cost} formula="The entry's lines in the investment cost account." /></td>
-                  <td className="num"><Fig name={`Amortization, ${row.type} ${row.date}`} value={row.amortization} formula="The entry's lines in the accumulated amortization account: relieved with face on a sale or paydown." /></td>
-                  <td className="num"><Fig name={`Interest receivable, ${row.type} ${row.date}`} value={row.interestReceivable} formula="The entry's lines in the interest receivable account." /></td>
-                  <td className="num"><Fig name={`Unrealized, ${row.type} ${row.date}`} value={row.unrealized} formula="The entry's lines in the unrealized appreciation account." /></td>
-                  <td className="num"><Fig name={`Realized gain, ${row.type} ${row.date}`} value={row.realizedGain} formula="The entry's realized gain lines: proceeds less amortized cost relieved." /></td>
-                  <td className="num"><Fig strong name={`P&L, ${row.type} ${row.date}`} value={row.pnl} formula="The entry's income and expense lines." />{row.fxGain ? <small className="acct-sub">FX <Fig name={`FX, ${row.type} ${row.date}`} value={row.fxGain} formula="The entry's FX gain and loss lines, part of its P&L: the difference between the rate its amounts were booked at and the rate they settled or were relieved at." /></small> : null}</td>
+                  <td className="num"><Fig name={`Cash, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.cash} rows={flowRows(row.flow)} formula={fromFlow("The entry's cash lines in the book currency: in positive, out negative.", row.flow)} />{row.cashLocal != null ? <small className="acct-sub"><Fig name={`Local cash, ${row.type} ${row.date}`} value={row.cashLocal} formula={`The entry's cash in ${row.currency}, the currency it arose in, before translation at the day's rate.`} /> {row.currency}</small> : null}</td>
+                  <td className="num"><Fig name={`Cost, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.cost} formula="The entry's lines in the investment cost account." /></td>
+                  <td className="num"><Fig name={`Amortization, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.amortization} formula="The entry's lines in the accumulated amortization account: relieved with face on a sale or paydown." /></td>
+                  <td className="num"><Fig name={`Interest receivable, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.interestReceivable} formula="The entry's lines in the interest receivable account." /></td>
+                  <td className="num"><Fig name={`Unrealized, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.unrealized} formula="The entry's lines in the unrealized appreciation account." /></td>
+                  <td className="num"><Fig name={`Realized gain, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.realizedGain} formula="The entry's realized gain lines: proceeds less amortized cost relieved." /></td>
+                  <td className="num"><Fig strong name={`P&L, ${row.type} ${row.date}`} work={{ kind: 'entry', entryId: row.entryId }} value={row.pnl} formula="The entry's income and expense lines." />{row.fxGain ? <small className="acct-sub">FX <Fig name={`FX, ${row.type} ${row.date}`} value={row.fxGain} formula="The entry's FX gain and loss lines, part of its P&L: the difference between the rate its amounts were booked at and the rate they settled or were relieved at." /></small> : null}</td>
                   <td>{row.status}{row.adjustsDay ? <small className="acct-sub">for {row.adjustsDay}</small> : null}{onRollBack && row.flow ? <button type="button" className="btn btn-sm acct-rollback" onClick={() => onRollBack(row.flow!)}>Roll back</button> : null}</td>
                 </tr>
               ))}
@@ -260,10 +260,10 @@ export function TransactionsTab({ tabs, onOpen, onRollBack }: { tabs: TabsWith<'
                   <td>{row.month}</td>
                   <td>{position(row.positionId, row.position)}</td>
                   <td className="acct-nowrap">{row.from} to {row.to}</td>
-                  <td className="num"><Fig name={`Interest accrued, ${row.month}`} value={row.interest} formula="The position's daily interest accrual lines for the month added up." /></td>
-                  <td className="num"><Fig name={`PIK accrued, ${row.month}`} value={row.pik} formula="The position's daily PIK accrual lines for the month added up." /></td>
-                  <td className="num"><Fig name={`Discount accreted, ${row.month}`} value={row.amortization} formula="The position's daily amortization lines for the month added up." /></td>
-                  <td className="num"><Fig strong name={`Accrual income, ${row.month}`} value={row.interest + row.pik + row.amortization} formula="Interest, PIK and accretion for the month." />{row.fx ? <small className="acct-sub">FX revalued <Fig name={`FX revalued, ${row.month}`} value={row.fx} formula="The month-end revaluation of what the position holds in its own currency at the new exchange rate, and its reversal on what was relieved." /></small> : null}</td>
+                  <td className="num"><Fig name={`Interest accrued, ${row.month}`} work={{ kind: 'lines', label: `Interest income, ${row.month}`, causes: ['INTEREST_INCOME'], pnl: true, from: row.from, to: row.to, positionId: row.positionId || undefined }} value={row.interest} formula="The position's daily interest accrual lines for the month added up." /></td>
+                  <td className="num"><Fig name={`PIK accrued, ${row.month}`} work={{ kind: 'lines', label: `PIK income, ${row.month}`, causes: ['PIK_INCOME'], pnl: true, from: row.from, to: row.to, positionId: row.positionId || undefined }} value={row.pik} formula="The position's daily PIK accrual lines for the month added up." /></td>
+                  <td className="num"><Fig name={`Discount accreted, ${row.month}`} work={{ kind: 'lines', label: `Accretion, ${row.month}`, causes: ['AMORTIZATION'], pnl: true, from: row.from, to: row.to, positionId: row.positionId || undefined }} value={row.amortization} formula="The position's daily amortization lines for the month added up." /></td>
+                  <td className="num"><Fig strong name={`Accrual income, ${row.month}`} work={{ kind: 'lines', label: `Accrual, ${row.month}`, causes: ['INTEREST_INCOME', 'PIK_INCOME', 'AMORTIZATION'], pnl: true, from: row.from, to: row.to, positionId: row.positionId || undefined }} value={row.interest + row.pik + row.amortization} formula="Interest, PIK and accretion for the month." />{row.fx ? <small className="acct-sub">FX revalued <Fig name={`FX revalued, ${row.month}`} value={row.fx} formula="The month-end revaluation of what the position holds in its own currency at the new exchange rate, and its reversal on what was relieved." /></small> : null}</td>
                   <td>{row.status}</td>
                 </tr>
               ))}
@@ -330,10 +330,10 @@ export function TaxLotsTab({ tabs, onLot }: { tabs: TabsWith<'lots'>; onLot: (po
                 <th colSpan={2}>Total</th>
                 <th className="num"><Fig name="Face, book" value={data.totals.face} formula="Every position's face added up." /></th>
                 <th className="num"><Fig name="Cost, book" value={data.totals.cost} formula="Every position's cost added up." /></th>
-                <th className="num"><Fig name="Amortized, book" value={data.totals.amortized} formula="Every position's amortization added up." /></th>
+                <th className="num"><Fig name="Amortized, book" work={{ kind: 'balance', balance: 'amortization', at: 'amortized' }} value={data.totals.amortized} formula="Every position's amortization added up." /></th>
                 <th className="num"><Fig name="Amortized cost, book" value={data.totals.amortizedCost} formula="Every position's amortized cost added up." /></th>
                 <th></th>
-                <th className="num"><Fig name="Realized gain, book" value={data.totals.realizedGain} formula="Every position's realized gain added up." /></th>
+                <th className="num"><Fig name="Realized gain, book" work={{ kind: 'pnl', group: 'realized' }} value={data.totals.realizedGain} formula="Every position's realized gain added up." /></th>
               </tr>
             </tfoot>
           </table>
@@ -525,10 +525,10 @@ export function BorrowingsTab({ tabs }: { tabs: AccountingParts }) {
                     <td className="num"><Fig name={`Drawn, ${name}`} value={row.drawn} formula="Owed on the facility through the stretch." /></td>
                     <td className="num"><Fig name={`Charged on, ${name}`} value={row.charged} formula="Drawn, or the minimum use once the ramp ends, whichever is more." /></td>
                     <td className="num"><Pct name={`Rate, ${name}`} value={pctOf(row.allInRate)} formula={`${row.index || 'Fixed'} plus the spread: ${row.termLabel || 'the facility terms'}.`} /></td>
-                    <td className="num"><Fig name={`Interest, ${name}`} value={row.interest} formula={`Charged on times the rate times ${Number(row.yearFraction).toFixed(6)} (${row.dayCount}).`} /></td>
+                    <td className="num"><Fig name={`Interest, ${name}`} rows={[{ label: 'Charged on', value: formatMoney(row.charged) }, { label: 'All-in rate', sub: row.index ? `${row.index} ${pctOf(row.indexRate)?.toFixed(4) ?? '?'}% + spread ${pctOf(row.spread)?.toFixed(4) ?? '?'}%` : row.termLabel || undefined, value: row.allInRate == null ? 'No rate' : `${pctOf(row.allInRate)!.toFixed(4)}%` }, { label: 'Day-count fraction', sub: `${row.days} days, ${row.dayCount}`, value: Number(row.yearFraction).toFixed(8) }, { label: '= Interest', value: formatMoney(row.interest) }]} value={row.interest} formula={`Charged on times the rate times ${Number(row.yearFraction).toFixed(6)} (${row.dayCount}).`} /></td>
                     <td className="num"><Fig name={`Undrawn, ${name}`} value={row.undrawn} formula="Commitment less drawn." /></td>
                     <td className="num"><Pct name={`Fee rate, ${name}`} value={pctOf(row.feeRate)} formula="The unused fee rate, stepped down when use is above the step." /></td>
-                    <td className="num"><Fig name={`Fee, ${name}`} value={row.fee} formula="Undrawn times the fee rate times the year fraction." /></td>
+                    <td className="num"><Fig name={`Fee, ${name}`} rows={[{ label: 'Undrawn', value: formatMoney(row.undrawn) }, { label: 'Unused fee rate', value: row.feeRate == null ? 'None on file' : `${pctOf(row.feeRate)!.toFixed(4)}%` }, { label: 'Day-count fraction', sub: `${row.days} days, ${row.dayCount}`, value: Number(row.yearFraction).toFixed(8) }, { label: '= Fee', value: formatMoney(row.fee) }]} value={row.fee} formula="Undrawn times the fee rate times the year fraction." /></td>
                     <td><Text name={`Note, ${name}`} value={row.note} formula="What the engine noted on the stretch." /></td>
                   </tr>
                 );
@@ -560,15 +560,15 @@ export function PnlTab({ tabs }: { tabs: TabsWith<'pnl'> }) {
               {data.days.map((day) => (
                 <tr key={day.date}>
                   <td>{day.date}</td>
-                  {causes.map((cause) => <td key={cause} className="num"><Fig name={`${cause}, ${day.date}`} value={day.byCause[cause] ?? 0} formula={`Every income and gain line with cause ${cause} posted for ${day.date}.`} /></td>)}
-                  <td className="num"><Fig name={`Own P&L, ${day.date}`} value={day.ownPnl} formula="The day's causes added up: what this day earned, before adjustments to locked days." /></td>
+                  {causes.map((cause) => <td key={cause} className="num"><Fig name={`${cause}, ${day.date}`} work={{ kind: 'lines', label: `${cause}, ${day.date}`, pnlLabel: cause, from: day.date, to: day.date, byEntry: true }} value={day.byCause[cause] ?? 0} formula={`Every income and gain line with cause ${cause} posted for ${day.date}.`} /></td>)}
+                  <td className="num"><Fig name={`Own P&L, ${day.date}`} work={{ kind: 'lines', label: `P&L, ${day.date}`, pnl: true, from: day.date, to: day.date, byEntry: true }} value={day.ownPnl} formula="The day's causes added up: what this day earned, before adjustments to locked days." /></td>
                   <td>{day.priorDayAdjustments.length ? day.priorDayAdjustments.map((item) => <span key={item.bookedOn} className="acct-adjust"><Fig name={`Adjustment for ${day.date} booked ${item.bookedOn}`} value={item.amount} formula={`P&L for ${day.date} booked on ${item.bookedOn}, after ${day.date} was locked: a prior-day adjustment counts on the day it adjusts.`} /> booked {item.bookedOn}</span>) : '—'}</td>
-                  <td className="num"><Fig strong name={`Reported, ${day.date}`} value={day.reported} formula="Own P&L plus the adjustments for this day booked after it was locked." /></td>
+                  <td className="num"><Fig strong name={`Reported, ${day.date}`} work={{ kind: 'lines', label: `P&L, ${day.date}`, pnl: true, from: day.date, to: day.date, byEntry: true }} value={day.reported} formula="Own P&L plus the adjustments for this day booked after it was locked." /></td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr><th>Total</th>{causes.map((cause) => <th key={cause} className="num"><Fig name={`${cause}, period`} value={data.byCause[cause]} formula={`Every day's ${cause} in the period added up.`} /></th>)}<th></th><th></th><th className="num"><Fig name="Reported, period" value={data.total} formula="Every day's reported P&L in the period added up." /></th></tr>
+              <tr><th>Total</th>{causes.map((cause) => <th key={cause} className="num"><Fig name={`${cause}, period`} work={{ kind: 'lines', label: cause, pnlLabel: cause }} value={data.byCause[cause]} formula={`Every day's ${cause} in the period added up.`} /></th>)}<th></th><th></th><th className="num"><Fig name="Reported, period" work={{ kind: 'lines', label: 'P&L', pnl: true }} value={data.total} formula="Every day's reported P&L in the period added up." /></th></tr>
             </tfoot>
           </table>
         </div>
@@ -595,8 +595,8 @@ export function JournalTab({ tabs }: { tabs: TabsWith<'journal'> }) {
                 <td>{line.account} {line.accountName}</td>
                 <td>{line.position || '—'}</td>
                 <td>{line.cause}</td>
-                <td className="num">{line.amount > 0 ? <Fig name={`Debit to ${line.account}`} value={line.amount} formula={`The journal line's amount, a debit to ${line.account} ${line.accountName}${entry.kind.startsWith('Daily accrual, all') ? ', summed over the positions accruing that day' : ''}.`} /> : ''}</td>
-                <td className="num">{line.amount < 0 ? <Fig name={`Credit to ${line.account}`} value={-line.amount} formula={`The journal line's amount, a credit to ${line.account} ${line.accountName}${entry.kind.startsWith('Daily accrual, all') ? ', summed over the positions accruing that day' : ''}.`} /> : ''}</td>
+                <td className="num">{line.amount > 0 ? <Fig name={`Debit to ${line.account}`} work={{ kind: 'entry', entryId: entry.entryId }} value={line.amount} formula={`The journal line's amount, a debit to ${line.account} ${line.accountName}${entry.kind.startsWith('Daily accrual, all') ? ', summed over the positions accruing that day' : ''}.`} /> : ''}</td>
+                <td className="num">{line.amount < 0 ? <Fig name={`Credit to ${line.account}`} work={{ kind: 'entry', entryId: entry.entryId }} value={-line.amount} formula={`The journal line's amount, a credit to ${line.account} ${line.accountName}${entry.kind.startsWith('Daily accrual, all') ? ', summed over the positions accruing that day' : ''}.`} /> : ''}</td>
               </tr>
             )))}
           </tbody>
