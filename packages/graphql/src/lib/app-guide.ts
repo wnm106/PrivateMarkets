@@ -1459,7 +1459,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
           'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
-          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind, and Coverage.',
+          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
           'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
@@ -1740,7 +1740,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Change what is accounted for',
         steps: [
           'Open the book and choose the Close tab. Coverage is the last section.',
-          'Under the coverage table, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
+          'Under the coverage table choose Change coverage. In the dialog choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
           'Once a day is locked the start day cannot move; the coverage can still change.',
         ],
       },

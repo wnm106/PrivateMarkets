@@ -4,6 +4,8 @@ import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT
 import { money } from './money';
 import { accountingTabs, ACCOUNTING_TAB_KEYS, ACCOUNTING_TAB_MOVED, bookParts, type AccountingBookView } from './tabs';
 import type { LedgerLine } from './reports';
+import { FLAG_MEANINGS, FLAG_TITLES, flagTitle } from './book-stories';
+import { BLOCKING_FLAG_KINDS } from './types';
 
 // A fund with one loan and a credit facility with no rate on file: the book's seven stories.
 const setup: Setup = {
@@ -92,5 +94,16 @@ describe("a book's stories", () => {
     expect(parts.trialBalance.data!.balances).toBe(true);
     expect(parts.borrowings.data).not.toBeNull();
     expect(parts.coverage.data!.rows[0]).toMatchObject({ mode: 'Shadow' });
+  });
+});
+
+describe('flag titles', () => {
+  it('names every kind in plain words, and never shows a code as a title', () => {
+    for (const [kind, title] of Object.entries(FLAG_TITLES)) {
+      expect(title, kind).not.toMatch(/_|^[A-Z ]+$/);
+      expect(title.length, kind).toBeLessThanOrEqual(48);
+    }
+    for (const kind of [...BLOCKING_FLAG_KINDS, ...Object.keys(FLAG_MEANINGS)]) expect(FLAG_TITLES[kind as keyof typeof FLAG_TITLES], kind).toBeTruthy();
+    expect(flagTitle('SOME_NEW_KIND')).toBe('Some new kind');
   });
 });

@@ -682,7 +682,7 @@ Lot          accrual segments (face x rate x day count) and lot reliefs
 
 Every figure is one of two kinds. A ledger figure is journal lines added up by position, account and cause, and right-click lists the lines or segments behind it. A figure from the records (a mark, a coupon, the administrator's accrued interest) right-clicks to its sources.
 
-**The tree.** Books by coverage, each book opening to its positions; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
+**The tree.** Funds by name under one Funds branch, each with its coverage as a tag (since 2026-12-09; before, a branch per coverage), each opening to its positions; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
 
 **A book: Positions tab (the P&L distribution).** One row per position, for the chosen days:
 

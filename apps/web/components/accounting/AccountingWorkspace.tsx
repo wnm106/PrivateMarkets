@@ -132,7 +132,7 @@ export function AccountingWorkspace() {
   const [view, setView] = useState<AccountingBookView | null>(null);
   const [tabs, setTabs] = useState<AccountingTabs | null>(null);
   const [bookError, setBookError] = useState('');
-  const [settingUp, setSettingUp] = useState(false);
+  const [settingUp, setSettingUp] = useState<false | true | { bookId: string; bookName: string; initial?: { basis: string; mode: string; startsOn: string } }>(false);
   const [positionId, setPositionId] = useState<string | null>(searchParams.get('position'));
   const [facilityId, setFacilityId] = useState<string | null>(searchParams.get('facility'));
   const positionMoved = askedTab ? POSITION_TAB_MOVED[askedTab] : undefined;
@@ -488,12 +488,13 @@ export function AccountingWorkspace() {
     return out;
   }, [books]);
   // A book sits under its strongest coverage across its bases.
-  const branches = MODE_ORDER.map((mode) => ({
-    mode,
-    rows: [...byBook.values()]
-      .filter((rows) => MODE_ORDER.find((candidate) => rows.some((row) => row.mode === candidate)) === mode)
-      .map((rows) => rows[0]),
-  }));
+  // One branch of funds by name. Each row is the fund's strongest coverage across its bases, shown as a tag:
+  // coverage says how a fund is kept, not where a person looks for it.
+  const strongest = (rows: AccountingBookSummary[]) => rows.find((row) => row.mode === MODE_ORDER.find((candidate) => rows.some((item) => item.mode === candidate))) || rows[0];
+  const branches = [{
+    mode: 'ALL',
+    rows: [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName)),
+  }];
 
   const booksTab = accountingBooksTab(loading ? null : books, outsideScope);
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
@@ -612,17 +613,17 @@ export function AccountingWorkspace() {
           <div style={{ width: '4px', height: '48px', background: 'var(--accent)' }}></div>
           <div>
             <div className="page-title">Accounting</div>
-            <div className="page-meta">The investment ledger built from the position up. A book opens on its GAV story and each position's contribution; a position on its value, P&amp;L, accrual terms, activity and trial balance; a facility on its economics, key activity and P&amp;L across its holders.</div>
+            <div className="page-meta">Each fund&apos;s investment books: what it holds, what it earned, and where its close stands.</div>
           </div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setSettingUp(true)}>Set up a book</button>
+        <button type="button" className="btn" onClick={() => setSettingUp(true)}>Set up a book</button>
       </div>
 
       {listError && <div role="alert" className="resp-note resp-error">{listError}</div>}
 
       <div className="resp-split acct-split">
         <div className="resp-pane">
-          <ul className="resp-tree" role="tree" aria-label="Books by coverage">
+          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, workflows and setup">
             <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow}>
               <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
                 <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
@@ -652,8 +653,8 @@ export function AccountingWorkspace() {
             {!loading && branches.map((branch) => branch.rows.length > 0 && (
               <li key={branch.mode} role="treeitem" aria-expanded aria-selected={false}>
                 <div className="resp-node resp-node-type">
-                  <span className="resp-node-name acct-branch">{COVERAGE_LABELS[branch.mode]}</span>
-                  <span className="resp-scope"><Text name={`${COVERAGE_LABELS[branch.mode]} books`} rows={[...branch.rows.map((row) => ({ label: row.bookName, value: '1' })), { label: '= Books', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The number of books kept this way." /></span>
+                  <span className="resp-node-name acct-branch">Funds</span>
+                  <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
                 </div>
                 <ul role="group">
                   {branch.rows.map((row) => {
@@ -666,6 +667,7 @@ export function AccountingWorkspace() {
                           <button type="button" className="resp-pick" aria-current={active ? 'true' : undefined} onClick={() => choose(row.bookId)}>
                             <span className="resp-node-name">{row.bookName}</span>
                             <span className="resp-scope">{row.lockedThrough ? `Locked ${row.lockedThrough}` : 'Not locked'}</span>
+                            <span className="resp-tag">{COVERAGE_LABELS[row.mode]}</span>
                             {flags > 0 && <span className="resp-tag">{flags} flagged</span>}
                           </button>
                         </div>
@@ -839,7 +841,7 @@ export function AccountingWorkspace() {
               ) : !view || !bookTabs ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the ledger…'}</div>
               ) : (
-                <BookPanel view={view} tabs={bookTabs} tab={tab} onTab={setTab} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
+                <BookPanel view={view} tabs={bookTabs} tab={tab} onTab={setTab} onCoverage={view.canManage ? (initial) => setSettingUp({ bookId: view.bookId, bookName: view.bookName, initial }) : undefined} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
                   onOpen={(id) => choosePosition(view.bookId, id)} onLot={(position, lot) => chooseLot(view.bookId, position, lot)} onRollBack={view.canManage && !view.asKnown ? setRollingBack : undefined} />
               )}
             </>
@@ -851,11 +853,14 @@ export function AccountingWorkspace() {
       {settingUp && (
         <SetUpDialog
           bases={allBases}
+          book={settingUp === true ? undefined : settingUp}
           onClose={() => setSettingUp(false)}
           onDone={async (id) => {
+            const changed = settingUp !== true;
             setSettingUp(false);
             await loadList();
-            choose(id);
+            if (changed) await refresh();
+            else choose(id);
           }}
         />
       )}
@@ -937,26 +942,30 @@ function BooksPanel({ books, loading, outsideScope, onChoose }: { books: Account
   );
 }
 
-function SetUpDialog({ bases, onClose, onDone }: { bases: Array<{ code: string; label: string; engineReady: boolean }>; onClose: () => void; onDone: (bookId: string) => Promise<void> }) {
+/** Sets coverage: for a fund chosen here (a new book), or for the book given (a change to its coverage). */
+function SetUpDialog({ bases, book, onClose, onDone }: { bases: Array<{ code: string; label: string; engineReady: boolean }>; book?: { bookId: string; bookName: string; initial?: { basis: string; mode: string; startsOn: string } }; onClose: () => void; onDone: (bookId: string) => Promise<void> }) {
   const [funds, setFunds] = useState<Array<{ id: string; code: string; name: string }> | null>(null);
-  const [fundId, setFundId] = useState('');
-  useEffect(() => { void loadFunds().then(setFunds); }, []);
+  const [fundId, setFundId] = useState(book?.bookId || '');
+  useEffect(() => { if (!book) void loadFunds().then(setFunds); }, [book]);
+  const title = book ? `Coverage of ${book.bookName}` : 'Set up a book';
   return (
     <div className="rd-backdrop" role="presentation" onClick={onClose}>
-      <div className="sup-dialog acct-dialog" role="dialog" aria-modal="true" aria-label="Set up a book" onClick={(event) => event.stopPropagation()}>
+      <div className="sup-dialog acct-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <div className="sup-dialog-head">
-          <h2>Set up a book</h2>
+          <h2>{title}</h2>
           <button type="button" className="btn btn-sm" onClick={onClose}>Close</button>
         </div>
         
-        <label className="sup-field">
-          <span>Fund</span>
-          <select className="text-input" value={fundId} onChange={(event) => setFundId(event.target.value)}>
-            <option value="">{funds ? 'Choose a fund' : 'Loading funds…'}</option>
-            {(funds || []).map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
-          </select>
-        </label>
-        {fundId && <CoverageForm bookId={fundId} bases={bases} onSaved={() => onDone(fundId)} />}
+        {!book && (
+          <label className="sup-field">
+            <span>Fund</span>
+            <select className="text-input" value={fundId} onChange={(event) => setFundId(event.target.value)}>
+              <option value="">{funds ? 'Choose a fund' : 'Loading funds…'}</option>
+              {(funds || []).map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
+            </select>
+          </label>
+        )}
+        {fundId && <CoverageForm bookId={fundId} bases={bases} initial={book?.initial} onSaved={() => onDone(fundId)} />}
       </div>
     </div>
   );

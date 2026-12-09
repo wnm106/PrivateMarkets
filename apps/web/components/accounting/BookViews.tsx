@@ -1,6 +1,7 @@
 'use client';
 
 import { ChartFrame } from '@tapestrai/ui';
+import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { useState } from 'react';
 import { formatMoney, loadAccountingBook, lockAccountingDay, runAccounting, setAccountingCoverage, today, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
@@ -48,6 +49,8 @@ export interface BookPanelProps {
   onOpen: (positionId: string) => void;
   onLot: (positionId: string, lotId: string) => void;
   onRollBack?: (flow: FlowSource) => void;
+  /** Opens the coverage form for this book (the Set up a book dialog). */
+  onCoverage?: (initial?: { basis: string; mode: string; startsOn: string }) => void;
 }
 
 const POSITION_PART_KEYS = Object.keys(BOOK_POSITION_PARTS) as Array<keyof typeof BOOK_POSITION_PARTS>;
@@ -92,8 +95,8 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
     <div className="acct-tab">
       <IssueList issues={data.issues} labels={ACCOUNTING_TAB_INFO} title={`${data.issues.length} ${data.issues.length === 1 ? 'thing changes' : 'things change'} the numbers`} onTab={onTab} />
       <div className="acct-tiles">
-        <Tile label="NAV" sub={<>Assets <Fig name={`Total assets, ${name}`} work={{ kind: 'accounts', types: ['ASSET'], label: 'Total assets' }} value={b.assets} formula="Every asset account's closing balance in the trial balance." /> less liabilities</>}>
-          <Fig name={`NAV, ${name}`} work={{ kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'NAV' }} value={m.nav} formula="Total assets less liabilities at the end day, from the trial balance." />
+        <Tile label="Net assets · investment book" sub={<>Assets <Fig name={`Total assets, ${name}`} work={{ kind: 'accounts', types: ['ASSET'], label: 'Total assets' }} value={b.assets} formula="Every asset account's closing balance in the trial balance." /> less liabilities</>}>
+          <Fig name={`NAV, ${name}`} work={{ kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'NAV' }} value={m.nav} formula="Total assets less liabilities at the end day, from the trial balance. This is the investment book's net assets: management fees, fund expenses and investor capital are not booked here, so it is not the fund's NAV." />
         </Tile>
         <Tile label="GAV · investments" sub={<>From <Fig name={`Opening GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'opening' }} value={m.openingGav} formula="Fair value plus interest, PIK and fee receivable the day before the period." /> · {m.positions} positions</>}>
           <Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={m.gav} formula="Fair value plus interest, PIK and fee receivable at the end day. Cash and borrowings are not in it." />
@@ -118,7 +121,7 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
             <p className="acct-muted acct-chart-note">
               {floor > 0 ? `The scale starts at ${formatMoney(floor)}. ` : ''}
               {nav.hasExpenseAccounts ? '' : 'The chart has no expense accounts, so no borrowing cost or fund expense can post. '}
-              Capital calls and distributions is what moved NAV that no income or expense account explains.
+              Capital calls and distributions is what moved NAV that no income or expense account explains. NAV here is the investment book's net assets: no management fee, fund expense or investor capital is booked, so the administrator's NAV will differ by those.
             </p>
           </Col>
           <Col title={`Balance sheet · ${data.period.to}`} aside={<button type="button" className="acct-linkbtn" onClick={() => onTab('financing')}>Financing</button>}>
@@ -159,7 +162,7 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
                     <td className="num">{row.parLessCost === 0 ? '—' : <Fig name={`Par less cost, ${row.position}`} value={row.parLessCost} formula="Par less amortized cost: discount not yet accreted, or PIK face with no cost on the Cash basis." rows={diffRows('Par', row.par, 'amortized cost', row.amortizedCost, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', positionId: row.positionId || undefined }, 'Par', row.par))} />}</td>
                     <td className="num"><Text name={`Lots, ${row.position}`} value={row.openLots === row.lots ? String(row.lots) : `${row.openLots} of ${row.lots}`} formula="Open lots, of every lot the position has had." rows={[tRow('Open at the end day', row.openLots), tRow('Lots ever held', row.lots)]} /></td>
                     <td>{row.moved ? <><Fig name={`Face moved, ${row.position}`} value={row.moved} formula="Face added by purchases and draws less face relieved by sales and paydowns in the period." work={{ kind: 'balance', balance: 'par', at: 'closing', notCauses: ['OPENING'], positionId: row.positionId || undefined }} /><small className="acct-sub">{row.movedWhat}</small></> : '—'}</td>
-                    <td>{row.flags.length ? <Text name={`Flags, ${row.position}`} value={row.flags.join(', ')} formula="The kinds of flag the last run raised on this position: see Close." /> : '—'}</td>
+                    <td>{row.flags.length ? <Text name={`Flags, ${row.position}`} value={row.flags.map(flagTitle).join(', ')} formula={`The kinds of flag the last run raised on this position (${row.flags.join(', ')}): see Close.`} /> : '—'}</td>
                   </tr>
                 );
               })}
@@ -189,7 +192,7 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
 
 const MODES = ['REPORTING_ONLY', 'SHADOW', 'BOOK_OF_RECORD'] as const;
 
-function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Data<'close'> }) {
+function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps & { data: Data<'close'> }) {
   const name = view.bookName;
   const [through, setThrough] = useState('');
   const [note, setNote] = useState('');
@@ -246,7 +249,7 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
         <Tile label="Days with new entries" sub={m?.entryDays.length ? `Latest ${m.entryDays[m.entryDays.length - 1]}` : 'None in the period'}><Text name={`Days with entries, ${name}`} value={m ? m.entryDays.length : data.openDaysWithEntries.length} formula="Open days in the period with computed entries." rows={(m ? m.entryDays : data.openDaysWithEntries).slice(-12).reverse().map((day: string) => tRow(day, 'Has entries'))} /></Tile>
         <Tile label="Last run" sub={data.lastRun ? `${new Date(data.lastRun.finishedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })} · ${data.lastRun.events} events · ${data.lastRun.entries} entries` : undefined}><Text name={`Last run, ${name}`} value={data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Never run'} formula="When the last run finished." rows={data.lastRun ? [tRow('Finished', new Date(data.lastRun.finishedAt).toLocaleString()), tRow('Events read', data.lastRun.events), tRow('Entries computed', data.lastRun.entries)] : undefined} /></Tile>
         <Tile label="Changed since run" sub={data.eventsChangedSinceLastRun ? 'Run before you lock' : 'Run is current'}><Text name={`Changed since run, ${name}`} value={`${data.eventsChangedSinceLastRun} events`} formula="Events recorded or changed since the last run." rows={[tRow('Last run finished', data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleString() : 'Never'), tRow('Events recorded or changed since', data.eventsChangedSinceLastRun)]} /></Tile>
-        <Tile label="Flags" sub={`${data.flags.blocking} blocking · ${data.flagGroups.length} ${data.flagGroups.length === 1 ? 'rule' : 'rules'}`}><Text name={`Flags, ${name}`} value={data.flags.total} formula="Flags the last run raised." rows={[...data.flagGroups.map((group) => tRow(group.kind, `${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`, group.blocking ? 'Blocking' : group.meaning || undefined)), tRow('= Flags', data.flags.total, `${data.flags.blocking} blocking`)]} /></Tile>
+        <Tile label="Flags" sub={`${data.flags.blocking} blocking · ${data.flagGroups.length} ${data.flagGroups.length === 1 ? 'kind' : 'kinds'}`}><Text name={`Flags, ${name}`} value={data.flags.total} formula="Flags the last run raised." rows={[...data.flagGroups.map((group) => tRow(group.title, `${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`, group.blocking ? 'Blocking' : group.meaning || undefined)), tRow('= Flags', data.flags.total, `${data.flags.blocking} blocking`)]} /></Tile>
       </div>
       {data.timeline && (
         <Section title="Where the year stands">
@@ -293,7 +296,7 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
       <Section title={`Flags from the last run · ${data.flags.total}, ${data.flags.blocking} blocking`}>
         {data.flagGroups.length === 0 ? <p className="resp-note">Nothing flagged.</p> : data.flagGroups.map((group) => (
           <div key={group.kind} className="acct-flag-group">
-            <p><strong className={group.blocking ? 'acct-neg' : undefined}>{group.kind}{group.blocking ? ' · blocking' : ''}</strong> <Text name={`${group.kind} flags`} value={`${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`} formula="Flags of this kind from the last run, and the positions they are on." />{group.meaning ? <span className="acct-muted"> · {group.meaning}</span> : null}</p>
+            <p><strong className={group.blocking ? 'acct-neg' : undefined}>{group.title}{group.blocking ? ' · blocking' : ''}</strong> <Text name={`${group.title} flags`} value={`${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`} formula={`Flags of this kind (${group.kind}) from the last run, and the positions they are on.`} />{group.meaning ? <span className="acct-muted"> · {group.meaning}</span> : null}</p>
             <div className="acct-tablewrap">
               <table className="acct-table">
                 <thead><tr><th>Position</th><th>What happened</th></tr></thead>
@@ -315,7 +318,7 @@ function CloseTab({ view, data, dates, onChanged }: BookPanelProps & { data: Dat
             ))}
           </tbody>
         </table>
-        {view.canManage && <CoverageForm bookId={view.bookId} bases={view.setup.bases} initial={current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined} onSaved={onChanged} />}
+        {view.canManage && onCoverage && <div className="acct-actions"><button type="button" className="btn" onClick={() => onCoverage(current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined)}>Change coverage</button></div>}
       </Section>
     </div>
   );
