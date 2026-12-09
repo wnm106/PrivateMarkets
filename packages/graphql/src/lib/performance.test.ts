@@ -100,6 +100,18 @@ describe('groupBook', () => {
     expect(groups.filter((g) => g.dimension === 'DEAL_FUND').map((g) => g.key).sort()).toEqual(['d1|f1', 'd1|f2']);
   });
 
+  it('pools a tranche across the funds that hold it, under its deal', () => {
+    const onTranches = positions.map((p) => (p.dealId ? { ...p, trancheId: p.id === 'p1' ? 't1' : 't2' } : p));
+    const extra: BookPosition = { id: 'p4', fundId: 'f1', dealId: 'd1', trancheId: 't2', sector: 'Healthcare', flows: [{ date: '2024-01-01', amount: -50 }], values: { '2025-12-31': 40 } };
+    const { groups } = groupBook({ positions: [...onTranches, extra], accounts, familyOf, window });
+    const t2 = groups.find((g) => g.dimension === 'TRANCHE' && g.key === 't2')!;
+    expect(t2.parentKey).toBe('DEAL|d1');
+    expect(t2.positionIds.sort()).toEqual(['p2', 'p4']);
+    expect(t2.gross!.moic).toBeCloseTo(100 / 100, 10);
+    const shares = groups.filter((g) => g.dimension === 'TRANCHE_FUND').map((g) => `${g.key}>${g.parentKey}`).sort();
+    expect(shares).toEqual(['t1|f1>TRANCHE|t1', 't2|f1>TRANCHE|t2', 't2|f2>TRANCHE|t2']);
+  });
+
   it('rolls vehicles into their family, gross and net', () => {
     const { groups } = groupBook({ positions, accounts, familyOf, window });
     const family = groups.find((g) => g.dimension === 'FAMILY')!;

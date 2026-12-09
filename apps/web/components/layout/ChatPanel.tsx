@@ -759,9 +759,11 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     !isLoading &&
     !staged.some((s) => s.uploading);
 
+  // Sources and "How this is worked out" open at the standard chat width, even when
+  // the conversation is widened; closing them returns to the widened chat.
   return (
     <aside
-      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${chatWide && !fullScreen ? ' chat-wide' : ''}${inspectOpen ? ' has-inspect' : ''}`}
+      className={`chat-popout ${isOpen ? 'open' : ''}${fullScreen ? ' chat-full' : ''}${chatWide && !fullScreen && !inspectOpen ? ' chat-wide' : ''}${inspectOpen ? ' has-inspect' : ''}`}
       aria-hidden={!isOpen}
       inert={!isOpen}
       aria-label="tapestr.ai assistant"

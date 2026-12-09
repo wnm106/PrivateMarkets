@@ -69,6 +69,7 @@ export interface PerformanceBookResult {
   funds: Array<{ id: string; code: string; name: string; familyId: string; isFamily: boolean; vintage: string | null; strategy: string | null; reportedNetIrr: number | null; reportedGrossIrr: number | null; nav: number | null }>;
   positions: Array<{ id: string; name: string; fundId: string; dealId: string | null; trancheId: string | null; securityId: string | null; issuerId: string | null; issuerName: string | null; sector: string | null; sectorFrom: 'ISSUER' | null; flows: Array<Flow & { id: string; type: string | null }>; marks: Array<{ date: string; value: number | null }> }>;
   deals: Array<{ id: string; name: string; sector: string | null }>;
+  tranches: Array<{ id: string; name: string; dealId: string }>;
   investors: Array<{ id: string; name: string; type: string | null }>;
   accounts: Array<{ id: string; investorId: string; fundId: string; statements: Array<Statement & { recordName: string }> }>;
   sectors: string[];
@@ -270,7 +271,8 @@ export async function loadPerformanceBook(
     values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
     industryLabels(supabase),
   ]);
-  const names = new Map((await inChunks([...measured, ...dealIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk))).map((row) => [row.id, row]));
+  const dealTrancheIds = [...new Set([...trancheOf.values()].filter((t) => dealOfTranche.has(t)))];
+  const names = new Map((await inChunks([...measured, ...dealIds, ...dealTrancheIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk))).map((row) => [row.id, row]));
   const nameOf = (id: string | null | undefined) => (id ? names.get(id)?.entity_name || names.get(id)?.entity_code || id : '');
 
   const val = (map: Map<string, ValueRow> | undefined, id: string, code: string) => (map ? read(map, id, defs.get(code)) : undefined);
@@ -298,7 +300,7 @@ export async function loadPerformanceBook(
     })).filter((flow) => flow.date && flow.amount).sort((a, b) => (a.date < b.date ? -1 : 1));
     const markValues: Record<string, number | null> = {};
     for (const date of markDates) markValues[date] = numeric(val(marks.get(date), id, ATTR.marketValue)) ?? null;
-    positions.push({ id, fundId, dealId, sector, flows, values: markValues });
+    positions.push({ id, fundId, dealId, trancheId, sector, flows, values: markValues });
     outPositions.push({
       id, name: nameOf(id), fundId, dealId, trancheId, securityId, issuerId, issuerName: issuerId ? nameOf(issuerId) : null,
       sector, sectorFrom: sector ? 'ISSUER' : null,
@@ -343,7 +345,7 @@ export async function loadPerformanceBook(
     switch (g.dimension) {
       case 'TOTAL': return 'Firm total';
       case 'SECTOR': return g.key;
-      case 'DEAL_FUND': case 'INVESTOR_FUND': return nameOf(g.entityId);
+      case 'DEAL_FUND': case 'TRANCHE_FUND': case 'INVESTOR_FUND': return nameOf(g.entityId);
       default: return nameOf(g.entityId);
     }
   };
@@ -374,6 +376,7 @@ export async function loadPerformanceBook(
     funds,
     positions: outPositions,
     deals: dealIds.map((id) => ({ id, name: nameOf(id), sector: textOrNull(val(dealValues, id, ATTR.dealSector)) })),
+    tranches: dealTrancheIds.map((id) => ({ id, name: nameOf(id), dealId: dealOfTranche.get(id)! })),
     investors: investorIds.map((id) => ({ id, name: nameOf(id), type: textOrNull(val(investorValues, id, ATTR.investorType)) })),
     accounts,
     sectors: [...new Set(positions.map((p) => p.sector || 'Unclassified'))].sort(),
