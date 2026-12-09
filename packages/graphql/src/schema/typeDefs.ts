@@ -3672,7 +3672,8 @@ type PerformanceMetrics {
 }
 
 type PerformanceGroup {
-  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # A TRANCHE pools every fund that holds the deal tranche; a TRANCHE_FUND is one fund's share of it.
   dimension: String!
   key: String!
   label: String!
@@ -3765,6 +3766,12 @@ type PerformanceDeal {
   sector: String
 }
 
+type PerformanceTranche {
+  id: ID!
+  name: String!
+  dealId: ID!
+}
+
 type PerformanceInvestor {
   id: ID!
   name: String!
@@ -3798,6 +3805,7 @@ type PerformanceBook {
   funds: [PerformanceFund!]!
   positions: [PerformancePosition!]!
   deals: [PerformanceDeal!]!
+  tranches: [PerformanceTranche!]!
   investors: [PerformanceInvestor!]!
   accounts: [PerformanceAccount!]!
   sectors: [String!]!
@@ -4954,8 +4962,12 @@ type Query {
   accountingSetup: JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
-  """Works out what a workflow would write, writing nothing: kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
+  """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
+  """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
+  onboardingCatalog(flow: String!): JSON!
+  """Checks an onboarding, writing nothing: the records it makes, those it links to on file, the links, the fund's books, and what is missing (blocking)."""
+  onboardingPreview(flow: String!, input: JSON!): JSON!
   """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
   accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
@@ -5601,8 +5613,24 @@ type Mutation {
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
-  """Books a workflow (kind GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
+  """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
+  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR): checks it again, then writes its new records, their values (MANUAL source), their links and the fund's books. If any step fails, what it made is removed. data: the plan and the records created."""
+  createOnboarding(flow: String!, input: JSON!): AccountingResult!
+  """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
+  saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!
+  """Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch."""
+  requestAccountingWorkflowApproval(kind: String!, input: JSON!, batchId: ID, approverId: ID, note: String): AccountingResult!
+  """Approves a booking awaiting approval: works it out again from its inputs and what is on file, and books it under the approver. The maker cannot approve their own. data: the batch and the plan."""
+  approveAccountingWorkflow(batchId: ID!): AccountingResult!
+  """Sends a booking awaiting approval back to a draft: its approver gives a reason; its maker can take it back with none."""
+  sendBackAccountingWorkflow(batchId: ID!, note: String): AccountingResult!
+  """Lets one of the caller's drafts go."""
+  discardAccountingWorkflowDraft(batchId: ID!): AccountingResult!
+  """Reopens a rolled back workflow booking as a new draft of the caller's, with its inputs. data: the new draft."""
+  reopenAccountingWorkflow(batchId: ID!): AccountingResult!
+  """Turns maker-checker on or off for a client's workflow bookings. Needs accounting.manage in the client."""
+  setAccountingWorkflowApproval(clientId: ID!, required: Boolean!): AccountingResult!
   """Rolls a booked workflow back, with the reason: its cash flows are marked Rolled back, its contracts cancelled and what it changed put back, as current knowledge. Needs accounting.manage on every book it touched."""
   rollBackAccountingWorkflow(batchId: ID!, reason: String!): AccountingResult!
   """Rolls back one cash flow on a position, with the reason. One a workflow wrote is not rolled back alone: data.bookedBy names its booking to roll back instead."""

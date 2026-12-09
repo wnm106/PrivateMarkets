@@ -3,34 +3,31 @@
  * page and read_surface describe the tabs from one place (docs/SURFACE_TABS.md).
  */
 
-export type TabKey = 'funds' | 'positions' | 'deals' | 'investors' | 'adhoc';
-export const TABS: TabKey[] = ['funds', 'positions', 'deals', 'investors', 'adhoc'];
+export type TabKey = 'overview' | 'portfolio' | 'funds' | 'investors' | 'explore';
+export const TABS: TabKey[] = ['overview', 'portfolio', 'funds', 'investors', 'explore'];
 
-export const FUNDS_TAB = {
-  label: 'Funds',
-  purpose: 'How each fund family and each of its vehicles has performed, gross from its positions and net to its investors, over the chosen period.',
-};
-
-export const POSITIONS_TAB = {
-  label: 'Positions',
-  purpose: 'How each measured position has performed over the chosen period: what was put in, what came back, what it is worth and its IRR and multiple.',
-};
-
-export const DEALS_TAB = {
-  label: 'Deals',
-  purpose: 'How each deal has performed across every fund that holds it, and in each fund, over the chosen period.',
-};
-
-export const INVESTORS_TAB = {
-  label: 'Investors',
-  purpose: 'How each investor has done in each fund and across all of them, net of fees and carry, from their capital account statements over the chosen period.',
-};
-
-export const ADHOC_TAB = {
-  label: 'Ad hoc',
-  purpose: 'Performance of any slice of the firm: the funds, deals and sectors you include or leave out, grouped as you choose and compared across the periods you pick.',
-};
+/** Old tab keys in links, mapped to the tab that now shows what they showed. */
+export const TAB_MOVED: Record<string, TabKey> = { positions: 'portfolio', deals: 'portfolio', adhoc: 'explore' };
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
-  funds: FUNDS_TAB, positions: POSITIONS_TAB, deals: DEALS_TAB, investors: INVESTORS_TAB, adhoc: ADHOC_TAB,
+  overview: {
+    label: 'Overview',
+    purpose: 'How the firm has done over the chosen period, gross and net, where the gain came from, how concentrated it is, and what in the data could mislead a reader.',
+  },
+  portfolio: {
+    label: 'Portfolio',
+    purpose: 'How each deal has done across every vehicle that holds it, down to each instrument, over the chosen period; with a deal chosen, how its tranches and the funds holding them consolidate.',
+  },
+  funds: {
+    label: 'Funds',
+    purpose: 'How each fund family and vehicle has done gross and net, which need attention before their figures can be trusted, and, with a vehicle chosen, which deals drove it.',
+  },
+  investors: {
+    label: 'Investors',
+    purpose: 'How each investor has done net in each fund, from their capital account statements, where the same fund reads differently by investor, and how fresh the statements are.',
+  },
+  explore: {
+    label: 'Explore',
+    purpose: 'Performance of any slice of the firm: the funds, deals and sectors you include or leave out, grouped as you choose, with the measures you pick compared across periods.',
+  },
 };

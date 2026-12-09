@@ -15,7 +15,19 @@ export interface AdhocSpec {
   periods: string[];
   custom: CustomPeriod[];
   groupBy: Extract<Dimension, 'FAMILY' | 'FUND' | 'DEAL' | 'SECTOR' | 'POSITION'>;
+  /** The figures shown in each period. They change the table only, not what is measured. */
+  measures: MeasureKey[];
 }
+
+export type MeasureKey = 'paidIn' | 'grossIrr' | 'moic' | 'netIrr' | 'gain' | 'dpi';
+export const MEASURES: Array<{ key: MeasureKey; label: string; basis: 'gross' | 'net'; metric: 'paidIn' | 'irr' | 'moic' | 'gain' | 'dpi' }> = [
+  { key: 'paidIn', label: 'Start + in', basis: 'gross', metric: 'paidIn' },
+  { key: 'grossIrr', label: 'Gross IRR', basis: 'gross', metric: 'irr' },
+  { key: 'moic', label: 'MOIC', basis: 'gross', metric: 'moic' },
+  { key: 'netIrr', label: 'Net IRR', basis: 'net', metric: 'irr' },
+  { key: 'gain', label: 'Gain $', basis: 'gross', metric: 'gain' },
+  { key: 'dpi', label: 'DPI', basis: 'gross', metric: 'dpi' },
+];
 
 export const STANDARD_PERIODS = [
   { key: 'ITD', label: 'Inception to date' },
@@ -39,6 +51,7 @@ export const DEFAULT_SPEC: AdhocSpec = {
   periods: STANDARD_PERIODS.map((p) => p.key),
   custom: [],
   groupBy: 'FAMILY',
+  measures: ['paidIn', 'grossIrr', 'netIrr'],
 };
 
 const pickFilter = (pick: Pick): { include?: string[]; exclude?: string[] } => (
@@ -70,7 +83,9 @@ function startOf(key: string, asOf: string): string | null {
   return null;
 }
 
-export const isDefaultSpec = (spec: AdhocSpec) => JSON.stringify(spec) === JSON.stringify(DEFAULT_SPEC);
+/** What a spec asks the book for. Rows and measures only arrange the answer. */
+export const queryKey = (spec: AdhocSpec) => JSON.stringify({ funds: spec.funds, deals: spec.deals, sectors: spec.sectors, periods: spec.periods, custom: spec.custom });
+export const isDefaultSpec = (spec: AdhocSpec) => queryKey(spec) === queryKey(DEFAULT_SPEC);
 
 /** One row of the comparison: a group and its figures in each period. */
 export interface AdhocRow { key: string; label: string; entityId: string | null; cells: Array<{ ctx: Ctx; group: Group | undefined }> }

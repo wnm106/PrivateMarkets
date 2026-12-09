@@ -10,6 +10,8 @@ import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
 import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
 import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
+import { coversOnboarding, readOnboardingViews } from './onboarding/store';
+import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
 import { countEdges } from '../resolvers/entity-resolution';
 import { loadEntityTypeGraph, loadKnowledgeGraph } from './knowledge-graph';
 import { KNOWLEDGE_GRAPH_TAB_INFO, RECORD_GRAPH_TAB_INFO, knowledgeGraphTabs, recordGraphTab } from './knowledge-graph-model';
@@ -94,13 +96,21 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase) => readAccountingSetupTabs(supabase) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
-  // The same page with the Workflows branch: global paydown, contract roll, cross transfer, restructuring and the
-  // bookings, each item's tabs from its one builder. Read with a book's id; the choices are the client's.
+  // The same page with Workflows chosen: Inbox, Global paydown, Contract roll, Cross transfer, Restructuring and
+  // History, every tab from its one builder. Read with a book's id; the choices are the client's.
   ACCOUNTING_WORKFLOWS: {
     name: 'Accounting: workflows',
     tabs: ALL_WORKFLOW_TAB_INFO,
     read: async (supabase, _entityId, { asOfDate }) => readAccountingWorkflowTabs(supabase, asOfDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The New records page (/onboarding): New security, New deal, New fund and New investor, each tab from its one builder.
+  // Standalone: it covers a record that could be picked in a flow (an issuer, a fund, an investor); the catalog is its client's.
+  ONBOARDING: {
+    name: 'New records',
+    tabs: ONBOARDING_TAB_INFO,
+    read: async (supabase, entityId) => onboardingTabs(await readOnboardingViews(supabase, entityId)) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversOnboarding(supabase, entityId),
   },
   // The Compliance page (/compliance): Results and Rules. Standalone: it shows a record with a target of its own on a rule.
   COMPLIANCE: {

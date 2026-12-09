@@ -230,6 +230,8 @@ export interface BookPosition {
   id: string;
   fundId: string;
   dealId: string | null;
+  /** The deal tranche the position holds, when it is on one. */
+  trancheId?: string | null;
   sector: string | null;
   flows: Flow[];
   /** MARKET_VALUE by date. */
@@ -252,7 +254,7 @@ export interface BookFilter {
   excludeSectors?: string[] | null;
 }
 
-export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
+export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
 
 export interface Group {
   dimension: Dimension;
@@ -316,7 +318,7 @@ function legOf(p: BookPosition, window: Window): Leg {
 
 /**
  * Every grouping of the book for one window: the total, fund families and their
- * vehicles, deals and each deal's funds, sectors, positions, investors and each
+ * vehicles, deals and each deal's funds, deal tranches and each tranche's funds, sectors, positions, investors and each
  * investor's funds. Each group pools its own legs; nothing is averaged.
  */
 export function groupBook(input: {
@@ -349,6 +351,11 @@ export function groupBook(input: {
     if (p.dealId) {
       add('DEAL', p.dealId, p.dealId, null, p.id);
       add('DEAL_FUND', `${p.dealId}|${p.fundId}`, p.fundId, `DEAL|${p.dealId}`, p.id);
+      if (p.trancheId) {
+        // A tranche pools every fund that holds it; each fund's share of it is a child.
+        add('TRANCHE', p.trancheId, p.trancheId, `DEAL|${p.dealId}`, p.id);
+        add('TRANCHE_FUND', `${p.trancheId}|${p.fundId}`, p.fundId, `TRANCHE|${p.trancheId}`, p.id);
+      }
     }
     add('SECTOR', p.sector || NO_SECTOR, null, null, p.id);
     add('POSITION', p.id, p.id, `FUND|${p.fundId}`, p.id);

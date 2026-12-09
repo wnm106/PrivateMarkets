@@ -1,6 +1,6 @@
 /**
- * Accounting workflows: what a global paydown, a contract roll, a cross transfer and a restructuring
- * write, worked out before anything is written (docs/INVESTMENT_ACCOUNTING.md, "Workflows").
+ * Accounting workflows: what a new loan, a global paydown, a contract roll, a cross transfer and a
+ * restructuring write, worked out before anything is written (docs/INVESTMENT_ACCOUNTING.md, "Workflows").
  *
  * Each plan is the records the booking will write (cash flows on positions, the positions and tranches
  * they need, contracts) and the value changes it makes, with a preview of what each basis carries,
@@ -12,12 +12,14 @@
 import { indexLabel } from '../cashflow-engine/indexes';
 import { addMonths, FREQUENCY_MONTHS, TERM_ATTRIBUTES, type Frequency } from '../cashflow-engine';
 import { allocate, money } from './money';
+import type { NewLoanInput } from './new-loan';
 
-export const WORKFLOW_KINDS = ['GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING'] as const;
+export const WORKFLOW_KINDS = ['NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING'] as const;
 export type WorkflowKind = (typeof WORKFLOW_KINDS)[number];
 export type BatchKind = WorkflowKind | 'TRANSACTION_ROLLBACK';
 
 export const WORKFLOW_LABELS: Record<BatchKind, string> = {
+  NEW_LOAN: 'New loan',
   GLOBAL_PAYDOWN: 'Global paydown',
   CONTRACT_ROLL: 'Contract roll',
   CROSS_TRANSFER: 'Cross transfer',
@@ -34,6 +36,10 @@ export const WORKFLOW_FLOW_TYPES = {
   restructureIn: 'RESTRUCTURE_IN',
   exchangeSale: 'EXCHANGE_SALE',
   exchangePurchase: 'EXCHANGE_PURCHASE',
+  purchase: 'PURCHASE',
+  interest: 'INTEREST',
+  pik: 'PIK',
+  prepayment: 'PREPAYMENT',
 } as const;
 
 /** Contract statuses a roll reads and writes. */
@@ -71,8 +77,17 @@ export interface Holding {
 export type Ref = { id: string } | { key: string };
 export const refKey = (ref: Ref) => ('id' in ref ? ref.id : `new:${ref.key}`);
 
-export interface NewSecurity { key: string; code: string; name: string; copyFrom: string; attributes: Record<string, string> }
-export interface NewPosition { key: string; code: string; name: string; bookId: string; security: Ref }
+/**
+ * A security the booking creates. copyFrom names one on file whose issuer it takes (a restructuring's tranche);
+ * issuer names the borrower instead (a new loan): one on file, or { key } with issuerName for a new issuer.
+ */
+export interface NewSecurity {
+  key: string; code: string; name: string; copyFrom: string; attributes: Record<string, string>; issuer?: Ref | null; issuerName?: string | null;
+  /** A new issuer's code (blank makes one) and its fields. */
+  issuerCode?: string | null;
+  issuerAttributes?: Record<string, string> | null;
+}
+export interface NewPosition { key: string; code: string; name: string; bookId: string; security: Ref; attributes?: Record<string, string> }
 export interface NewContract { key: string; name: string; security: Ref; attributes: Record<string, string>; copiedFrom: string | null; valuesFrom: string }
 
 /** A cash flow the booking writes on a position. carryFrom names another flow of the plan by key. */
@@ -643,4 +658,5 @@ export type WorkflowInput =
   | { kind: 'GLOBAL_PAYDOWN'; input: PaydownInput }
   | { kind: 'CONTRACT_ROLL'; input: RollInput }
   | { kind: 'CROSS_TRANSFER'; input: TransferInput }
-  | { kind: 'RESTRUCTURING'; input: RestructureInput };
+  | { kind: 'RESTRUCTURING'; input: RestructureInput }
+  | { kind: 'NEW_LOAN'; input: NewLoanInput };
