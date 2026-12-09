@@ -246,6 +246,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
+    name: 'accounting fund statements',
+    question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
     name: 'accounting position stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',

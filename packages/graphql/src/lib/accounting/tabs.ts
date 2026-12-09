@@ -5,6 +5,7 @@
  * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
  */
 
+import { bookStatements } from './statements';
 import { priorPeriodStory, type PriorPeriodRead } from './prior-period';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
@@ -97,7 +98,7 @@ export const ACCOUNTING_PART_INFO = {
 export type AccountingPartKey = keyof typeof ACCOUNTING_PART_INFO;
 export const ACCOUNTING_PART_KEYS = Object.keys(ACCOUNTING_PART_INFO) as AccountingPartKey[];
 
-/** A book's seven tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"), told by book-stories.ts. */
+/** A book's eight tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"), told by book-stories.ts and statements.ts. */
 export const ACCOUNTING_TAB_INFO = {
   overview: {
     label: 'Overview',
@@ -146,6 +147,13 @@ export const ACCOUNTING_TAB_INFO = {
     howToRead:
       ACCOUNTING_PART_INFO.borrowings.howToRead
       + ' What missing terms are worth is an illustration only: what is drawn at the end day at each all-in rate shown, for every day of the period, Act/360, with no unused fee.',
+  },
+  statements: {
+    label: 'Statements',
+    purpose:
+      "The book's statement suite for the period, each ready to download: the statement of assets and liabilities (each asset and liability account at the end day and the day before the period, with net assets), the statement of operations (what each income and expense account moved in the period, and the net increase from operations), the statement of changes in net assets (opening, operations, capital and other movements, closing) and the schedule of investments (each position held with par, amortized cost, fair value and its share of net assets). standing says whether the period is closed, locked or still open.",
+    howToRead:
+      "Each statement is rows of amounts under its columns; a total row adds the lines above it. Liabilities and income are shown as positive amounts, expenses as positive amounts taken off. Net assets is total assets less total liabilities and ties to the trial balance on Ledger. Capital and other movements is what moved net assets that no income or expense account explains. These are the investment book's statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV. Closed means the end day is in a certified month; Locked means its days are posted but the month is not certified; Open means days after the lock can still move on the next run. Set Known in the top bar to a close's time to read the statements as they were closed.",
   },
   ledger: {
     label: 'Ledger',
@@ -957,6 +965,18 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
     activity: { ...ACCOUNTING_TAB_INFO.activity, data: parts.transactions.data && s ? { ...parts.transactions.data, ...s.activity } : null },
     pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: s ? { ...parts.pnl.data, ...s.pnl } : null },
     financing: { ...ACCOUNTING_TAB_INFO.financing, data: s ? { ...(parts.borrowings.data || { facilities: [], totals: null, tie: [], segments: [], segmentsLeftOut: 0, facilitiesThatDoNotTie: [] }), ...s.financing, kept: !!parts.borrowings.data } : null },
+    statements: {
+      ...ACCOUNTING_TAB_INFO.statements,
+      data: view && parts.trialBalance.data && parts.overview.data && s
+        ? bookStatements({
+            book: view.bookName, basis: view.basis, from: view.from, to: view.to,
+            accounts: parts.trialBalance.data.accounts,
+            portfolio: s.overview.portfolio,
+            lockedThrough: view.lockedThrough,
+            closedThrough: periodCloseStory(view.periods)?.closedThrough ?? null,
+          })
+        : null,
+    },
     ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods) } : null },
   };
 }

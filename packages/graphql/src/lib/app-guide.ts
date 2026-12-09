@@ -1465,7 +1465,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a fund\'s story',
         steps: [
-          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing, Statements and Ledger follow.',
           'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
@@ -1536,6 +1536,16 @@ export const PAGE_GUIDES: PageGuide[] = [
           'With maker-checker on (the switch on Workflows), Submit for review comes first and the person who submitted the month cannot close it. The reviewer chooses Close month, or enters a reason in Note for the step and chooses Send back.',
           'To change a closed month, enter the reason in Note for the step and choose Reopen on the latest closed month. Its days stay locked, so book the correction, choose Run the books (it lands as a prior-day adjustment), then close the month again. The Status shows the new version.',
           'Right-click Closed by for the time the close was certified. Set Known in the top bar to that time to read the books as they were closed.',
+        ],
+      },
+      {
+        title: 'Read and download a fund\'s statements',
+        steps: [
+          'Choose the book in the tree, the Basis and the From day, then the Statements tab. The period runs through the As Of date in the top bar.',
+          'Choose Statement of assets and liabilities, Statement of operations, Statement of changes in net assets or Schedule of investments. The Period tile says whether the period is Closed, Locked, not closed or Open.',
+          'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
+          'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
+          'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
         ],
       },
       {

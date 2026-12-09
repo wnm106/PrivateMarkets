@@ -16033,6 +16033,10 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .acct-grow { flex: 1 1 220px; }
+/* A statement on a book's Statements tab: headings and totals stand out from the lines under them. */
+.acct-statement tr.is-heading td { font-weight: 600; background: var(--bg-alt); }
+.acct-statement tr.is-total td { font-weight: 600; border-top: 1px solid var(--ink-3); }
+.acct-statement-actions { align-items: center; margin-bottom: 10px; }
 /* The month-end close on a book's Close tab: the note for a step over the table of months. */
 .acct-monthend { display: grid; gap: 10px; margin-top: 12px; }
 .acct-monthend > p { margin: 0; }

@@ -58,9 +58,19 @@ const view = (overrides: Partial<AccountingBookView> = {}): AccountingBookView =
 };
 
 describe("a book's stories", () => {
-  it('publishes seven tabs, and old tab keys land on the tab that tells their story', () => {
-    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'ledger']);
+  it('publishes eight tabs, and old tab keys land on the tab that tells their story', () => {
+    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'statements', 'ledger']);
     for (const target of Object.values(ACCOUNTING_TAB_MOVED)) expect(ACCOUNTING_TAB_KEYS).toContain(target.tab);
+  });
+
+  it('lays out the statements so they tie to the Overview', () => {
+    const tabs = accountingTabs(view());
+    const statements = tabs.statements.data!;
+    expect(statements.measures.netAssets).toBe(tabs.overview.data!.measures.nav);
+    const changes = statements.statements.changesInNetAssets.rows.map((row) => row.amounts[0] as number);
+    expect(money(changes[0] + changes[1] + changes[2])).toBe(changes[3]);
+    expect(statements.statements.scheduleOfInvestments.rows.at(-1)!.label).toMatch(/^Total investments/);
+    expect(statements.standingKey).toBe('OPEN');
   });
 
   it('ties NAV to the trial balance and bridges it', () => {

@@ -3,6 +3,7 @@
 import { ChartFrame } from '@tapestrai/ui';
 import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
+import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { useState } from 'react';
 import { closeAccountingPeriod, formatMoney, loadAccountingBook, lockAccountingDay, runAccounting, setAccountingCoverage, today, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
@@ -26,7 +27,7 @@ import { diffRows, mRow, toDerivation, pRow, ratioRows, sumRows, tRow, useBookSo
 const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
 
 /**
- * A book (the fund) told as seven stories (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"):
+ * A book (the fund) told as seven stories (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"):
  * Overview, Close, Positions, Activity, P&L, Financing and Ledger. What each says is built in
  * packages/graphql/src/lib/accounting/book-stories.ts and tabs.ts; this file only draws it, and the
  * part views (LedgerViews, PositionViews) draw the figure sets each tab carries.
@@ -71,6 +72,7 @@ export function BookPanel(props: BookPanelProps) {
       <div className="acct-book-tab" hidden={tab !== 'activity'}>{tabs.activity.data ? <ActivityTab {...props} data={tabs.activity.data} /> : loading('The transactions are not read yet.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'pnl'}>{tabs.pnl.data ? <PnlStory {...props} data={tabs.pnl.data} /> : loading('The P&L is not read yet.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'financing'}>{tabs.financing.data ? <FinancingTab {...props} data={tabs.financing.data} /> : loading('The borrowings are not read yet.')}</div>
+      <div className="acct-book-tab" hidden={tab !== 'statements'}>{tabs.statements.data ? <StatementsTab {...props} data={tabs.statements.data} /> : loading('The statements need the trial balance and the roll-forward. Run the books.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'ledger'}>{tabs.ledger.data ? <LedgerTab {...props} data={tabs.ledger.data} /> : loading('The ledger is not read yet.')}</div>
     </WorkingProvider>
   );
@@ -338,6 +340,73 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
           </tbody>
         </table>
         {view.canManage && onCoverage && <div className="acct-actions"><button type="button" className="btn" onClick={() => onCoverage(current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined)}>Change coverage</button></div>}
+      </Section>
+    </div>
+  );
+}
+
+/** Saves text as a file from the browser. */
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** The statement suite: one statement at a time, chosen in the sub-tabs, each with its download. */
+function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
+  const name = view.bookName;
+  const chosen: StatementKey = (STATEMENT_KEYS as string[]).includes(part || '') ? (part as StatementKey) : 'assetsAndLiabilities';
+  const statement: Statement = data.statements[chosen];
+  const m = data.measures;
+  const heading = { book: data.book, basis: data.basis, standing: data.standing };
+  const tone = data.standingKey === 'CLOSED' ? ' is-ok' : data.standingKey === 'LOCKED' ? ' is-warn' : '';
+  return (
+    <div className="acct-tab">
+      <div className="acct-tiles">
+        <Tile label="Total assets" sub={`As of ${data.period.to}`}><Fig name={`Total assets, statements, ${name}`} work={{ kind: 'accounts', types: ['ASSET'], label: 'Total assets' }} value={m.totalAssets} formula="Every asset account's closing balance." /></Tile>
+        <Tile label="Total liabilities"><Fig name={`Total liabilities, statements, ${name}`} value={m.totalLiabilities} formula="Every liability account's closing balance, shown as an amount owed." /></Tile>
+        <Tile label="Net assets · investment book" sub={`Was ${formatMoney(m.netAssetsOpening)} the day before ${data.period.from}`}><Fig name={`Net assets, statements, ${name}`} work={{ kind: 'accounts', types: ['ASSET', 'LIABILITY'], label: 'Net assets' }} value={m.netAssets} formula="Total assets less total liabilities. The investment book only: not the fund's NAV." rows={[mRow('Total assets', m.totalAssets), mRow('− Total liabilities', m.totalLiabilities), mRow('= Net assets', m.netAssets)]} /></Tile>
+        <Tile label="From operations" sub={`${data.period.from} to ${data.period.to}`}><Fig name={`From operations, ${name}`} value={m.fromOperations} formula="Income and gains less expenses in the period: what the income and expense accounts moved." /></Tile>
+        <Tile label="Investments held" sub={`Fair value ${formatMoney(m.fairValue)}`}><Text name={`Investments held, ${name}`} value={m.investments} formula="Positions with par, cost or fair value at the end day." /></Tile>
+        <Tile label="Period"><span className={`acct-badge${tone}`}><Text name={`Statement standing, ${name}`} value={data.standingKey === 'CLOSED' ? 'Closed' : data.standingKey === 'LOCKED' ? 'Locked, not closed' : 'Open'} formula={data.standing} rows={[tRow('Locked through', view.lockedThrough || 'Not locked'), tRow('End day', data.period.to)]} /></span></Tile>
+      </div>
+      <Tabs keys={STATEMENT_KEYS} labels={asLabels(STATEMENT_TITLES)} tab={chosen} onTab={onPart} />
+      <Section title={`${statement.title} · ${statement.period}`}>
+        <div className="acct-actions acct-statement-actions">
+          <button type="button" className="btn" onClick={() => download(statementFileName(data.book, statement, data.period.to), statementCsv(statement, heading))}>Download CSV</button>
+          <button type="button" className="btn" onClick={() => STATEMENT_KEYS.forEach((key) => download(statementFileName(data.book, data.statements[key], data.period.to), statementCsv(data.statements[key], heading)))}>Download all four</button>
+          <span className="acct-muted">{data.standing}</span>
+        </div>
+        <div className="acct-tablewrap">
+          <table className="acct-table acct-statement">
+            <thead><tr><th>{data.book} · {data.basis}</th>{statement.columns.map((column) => <th key={column.label} className="num">{column.label}</th>)}</tr></thead>
+            <tbody>
+              {statement.rows.map((row) => (
+                <tr key={row.key} className={`is-${row.kind}`}>
+                  <td style={{ paddingLeft: 12 + row.level * 18 }}>{row.kind === 'line' ? <Text name={`${statement.title} line, ${name}`} value={row.label} formula={row.account ? `Account ${row.account} in the chart.` : 'A line of the statement.'} /> : row.label}</td>
+                  {row.amounts.map((amount, index) => {
+                    const column = statement.columns[index];
+                    const what = `${row.label}, ${column.label}, ${name}`;
+                    return (
+                      <td key={index} className="num">
+                        {amount == null ? '' : column.percent
+                          ? <Pct name={what} value={amount} formula="Fair value over net assets." rows={[mRow('Net assets', m.netAssets)]} />
+                          : <Fig strong={row.kind === 'total'} name={what} value={amount} work={row.account && index === 0 && chosen === 'assetsAndLiabilities' ? { kind: 'account', account: row.account, at: 'closing' } : undefined} formula={row.kind === 'total' ? 'The lines above it, added up.' : row.account ? (chosen === 'operations' ? `What account ${row.account} moved in the period, from the trial balance on Ledger.` : `Account ${row.account}'s balance in the trial balance on Ledger.`) : 'From the positions on the Overview and Positions tabs.'} />}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {chosen === 'scheduleOfInvestments' && m.investments === 0 && <p className="resp-note">No investment is held at the end day.</p>}
+        <p className="acct-muted acct-chart-note">{statement.note}</p>
       </Section>
     </div>
   );

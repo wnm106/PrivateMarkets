@@ -1,5 +1,5 @@
 /**
- * The stories a book's tabs tell (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"): Overview,
+ * The stories a book's tabs tell (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"): Overview,
  * Close, Positions, Activity, P&L, Financing and Ledger. Pure: built from the figures accountingTabs
  * already works out (trial balance, roll-forward, transactions, borrowings, lots, flags), so the
  * page and read_surface tell the same story. No React here.
