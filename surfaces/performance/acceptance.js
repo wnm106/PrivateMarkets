@@ -20,7 +20,9 @@
   for (var node = walker.nextNode(); node; node = walker.nextNode()) {
     var parent = node.parentElement;
     if (!parent || !visible(parent) || figures.indexOf(parent) >= 0) continue;
-    if (parent.closest('th, label, option, h1, h2, h3, h4, legend, caption, svg, style, script, [role=tab], ' + HOUSE_CONTROL)) continue;
+    // A chart's SVG is skipped, but a page that draws its figures as SVG text (a report page, marked
+    // data-figures) is checked like HTML: every number in it must answer right-click.
+    if (!parent.closest('svg[data-figures]') && parent.closest('th, label, option, h1, h2, h3, h4, legend, caption, svg, style, script, [role=tab], ' + HOUSE_CONTROL)) continue;
     var own = Array.prototype.filter.call(parent.childNodes, function (child) { return child.nodeType === 3; })
       .map(function (child) { return child.nodeValue; }).join('').replace(/\s+/g, ' ').trim();
     if (FIGURE.test(own) && !YEAR.test(own)) figures.push(parent);
@@ -86,6 +88,42 @@
   // 8. The page does not scroll sideways.
   var sideways = document.documentElement.scrollWidth > window.innerWidth + 1;
 
+  // 9. One subject per panel: no long stack of headed sections in the open tab (docs/NAVIGATION.md).
+  // A section heading is an h2-h4 or a *-section-head / *-panel-title style class, which is how most screens mark them.
+  // Headings inside a tree, a side rail (the right third), a dialog or a table frame are not sections of the panel.
+  var HEADING = /(^|[\s-])(section|panel|card|group|block)-(head|header|title|name)(\s|$)/;
+  var box = root.getBoundingClientRect();
+  var sections = Array.prototype.filter.call(root.querySelectorAll('h2, h3, h4, [class]'), function (heading) {
+    var named = /^H[234]$/.test(heading.tagName) || (typeof heading.className === 'string' && HEADING.test(heading.className));
+    return named && visible(heading)
+      && !heading.closest('aside, nav, [role=tree], [role=dialog], [role=tablist], table')
+      && heading.getBoundingClientRect().left < box.left + box.width * 0.62;
+  });
+  sections = sections.filter(function (heading) { return !sections.some(function (other) { return other !== heading && other.contains(heading); }); });
+
+  // 10. The page fits in about three screens; a taller table scrolls in its own frame instead.
+  // The app shell scrolls inside its main column, not the document, so measure whichever scrolls the surface.
+  var scroller = root;
+  while (scroller && scroller !== document.documentElement && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  var pageHeight = Math.max(document.documentElement.scrollHeight, scroller ? scroller.scrollHeight : 0);
+  var tall = pageHeight > window.innerHeight * 3;
+
+  // 11. The data calls since the page loaded: none returns a whole entity type, none is slow.
+  var calls = (performance.getEntriesByType ? performance.getEntriesByType('resource') : []).filter(function (entry) { return /\/graphql/.test(entry.name); });
+  var biggest = calls.reduce(function (max, entry) { return Math.max(max, entry.decodedBodySize || 0); }, 0);
+  var slowest = calls.reduce(function (max, entry) { return Math.max(max, entry.duration || 0); }, 0);
+
+  // 12. Every chart is drawn at the size it is shown (docs/CHARTS.md): its viewBox matches its box on screen,
+  // so its labels and lines are not stretched sideways or scaled up or down. Icons and sparklines under 120px are left out.
+  var charts = Array.prototype.filter.call(root.querySelectorAll('svg[viewBox]'), function (svg) {
+    var rect = svg.getBoundingClientRect();
+    var vb = svg.viewBox && svg.viewBox.baseVal;
+    if (!visible(svg) || rect.width < 120 || !vb || !vb.width || !vb.height) return false;
+    var sx = rect.width / vb.width;
+    var sy = rect.height / vb.height;
+    return Math.abs(sx - sy) > 0.02 * Math.max(sx, sy) || sx > 1.1 || sx < 0.9;
+  });
+
   var tab = (root.querySelector('[role=tab][aria-selected=true]') || {}).innerText || '';
   var key = Object.keys(expect.minBound).filter(function (name) { return tab.toLowerCase().indexOf(name.toLowerCase()) === 0; })[0];
   var need = key ? expect.minBound[key] : 0;
@@ -99,9 +137,14 @@
     line('No text cut off', truncated.length === 0, truncated.length, sample(truncated)),
     line('No text below 12px', small.length === 0, small.length, sample(small)),
     line('No row of empty boxes', emptyRows.length === 0, emptyRows.length, sample(emptyRows)),
+    line('Charts drawn at their shown size (not stretched or scaled)', charts.length === 0, charts.length, sample(charts)),
     line('Tall tables keep their header', lostHeaders.length === 0, lostHeaders.length),
     line('Each class defined once', duplicates.length === 0, duplicates.length, duplicates.slice(0, 8)),
     line('No sideways page scroll', !sideways, sideways ? 'scrolls' : 'fits'),
+    line('One subject per panel (at most 4 headed sections)', sections.length <= 4, sections.length + ' sections', sample(sections)),
+    line('Page fits in three screens', !tall, Math.round(pageHeight / window.innerHeight * 10) / 10 + ' screens'),
+    line('No data response over 500 KB (fetch only what the tab shows)', biggest <= 500 * 1024, Math.round(biggest / 1024) + ' KB largest of ' + calls.length + ' calls'),
+    line('No data call over 3 seconds', slowest <= 3000, Math.round(slowest) + ' ms slowest'),
   ];
   return { tab: tab.replace(/\s+/g, ' ').trim(), viewport: window.innerWidth + 'x' + window.innerHeight, passed: lines.every(function (l) { return l.pass; }), lines: lines };
 })({

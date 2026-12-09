@@ -11,7 +11,7 @@ import type { BondCoupons } from './bond-trades';
 import { dayBefore, nextDay } from './days';
 import { cents, money } from './money';
 import { BALANCE_LABELS, MOVE_LABELS, PNL_GROUPS, positionRolls, totalRoll, type BalanceKey, type MoveColumn, type PositionRoll, type RollforwardData } from './rollforward';
-import { ACCOUNTING_TAB_INFO, balanceAccounts, journalTabData, lotsTabData, pnlTabData, rollforwardData, sliceFigures, transactionsData, trialBalanceTabData, type LedgerSlice, type TransactionsData } from './tabs';
+import { ACCOUNTING_PART_INFO, balanceAccounts, journalTabData, lotsTabData, pnlTabData, rollforwardData, sliceFigures, transactionsData, trialBalanceTabData, type LedgerSlice, type TransactionsData } from './tabs';
 import type { LedgerLine } from './reports';
 import { policiesInForce } from './policy-info';
 import type { Setup } from './run';
@@ -19,6 +19,7 @@ import { lotRow, reliefRow } from './tax-lots';
 import { TRUE_UP_LABELS, type InterestTrueUp } from './true-up';
 import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } from './types';
 import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
+import { facilityStories } from './facility-stories';
 
 export interface SegmentRow {
   bookId: string;
@@ -165,9 +166,12 @@ export interface AccountingFacilityView {
   /** The holders' books' transactions, accruals by month and reliefs, kept to the holders' positions (none before they are read). */
   transactions?: TransactionsData | null;
   eventTypes?: Setup['eventTypes'];
+  /** The security's own maturity, currency and payment frequency at the end day (none before they are read). */
+  securityTerms?: { maturity: string | null; currency: string | null; frequency: string | null };
 }
 
-export const POSITION_TAB_INFO = {
+/** The parts a position's tabs are built from, each published inside the tab that tells its story (POSITION_TAB_INFO). */
+export const POSITION_PART_INFO = {
   overview: POSITION_OVERVIEW_INFO,
   build: {
     label: 'P&L build',
@@ -185,7 +189,7 @@ export const POSITION_TAB_INFO = {
     label: 'Commitment',
     purpose: 'What the borrower may still draw on the position: the commitment, the face drawn and the undrawn at the end day against the unfunded commitment on file, the unfunded fee rate, the fee accrued in the period and the fee receivable, and each stretch of days at one undrawn and fee rate.',
     howToRead:
-      "The commitment is the face drawn plus the undrawn, starting from the unfunded commitment on file the day before the books begin. A draw, a funding or loan-funded interest takes the undrawn down first, and only what goes past it raises the commitment; PIK adds face and commitment together without using the undrawn. A revolver's repayment can be drawn again, so its undrawn goes back up; a term or delayed draw loan's repayment takes the commitment down. A sale sells its share of the undrawn. A commitment increase or decrease (an amendment or a termination) changes the commitment alone. The unfunded fee accrues every day on the undrawn at the Unfunded rate of the facility's unfunded or delayed draw contract (else any contract that states one), on that contract's day count, into the fee receivable; a commitment fee received settles it. Loan-funded interest is interest paid by a draw: it settles the interest receivable with new face, so it shows here as a draw and on the P&L build as interest received. The commitment itself is a memo balance and posts nothing.",
+      "The commitment is the face drawn plus the undrawn, starting from the unfunded commitment on file the day before the books begin. A draw, a funding or loan-funded interest takes the undrawn down first, and only what goes past it raises the commitment; PIK adds face and commitment together without using the undrawn. A revolver's repayment can be drawn again, so its undrawn goes back up; a term or delayed draw loan's repayment takes the commitment down. A sale sells its share of the undrawn. A commitment increase or decrease (an amendment or a termination) changes the commitment alone. The unfunded fee accrues every day on the undrawn at the Unfunded rate of the facility's unfunded or delayed draw contract (else any contract that states one), on that contract's day count, into the fee receivable; a commitment fee received settles it. Loan-funded interest is interest paid by a draw: it settles the interest receivable with new face, so it shows here as a draw and on Balances as interest received. The commitment itself is a memo balance and posts nothing.",
   },
   activity: {
     label: 'Activity',
@@ -196,19 +200,19 @@ export const POSITION_TAB_INFO = {
   pnl: {
     label: 'Daily P&L',
     purpose: "The position's P&L each day in the period by cause (interest, fees, amortization, realized gain, FX), with prior-day adjustments shown apart from the day's own P&L: the position's part of the book's Daily P&L.",
-    howToRead: ACCOUNTING_TAB_INFO.pnl.howToRead,
+    howToRead: ACCOUNTING_PART_INFO.pnl.howToRead,
   },
   trialBalance: {
     label: 'Trial balance',
     purpose: "The position's lines in the book's ledger by account, in the chart's order: each account it posts to with the balance brought forward the day before the period, the period's debits and credits and the closing balance. Choose an account for the position's ledger in it.",
     howToRead:
-      ACCOUNTING_TAB_INFO.trialBalance.howToRead +
+      ACCOUNTING_PART_INFO.trialBalance.howToRead +
       " Only the accounts the position posts to are listed, with the position's own lines. They balance when every entry that names the position puts both its sides on it; a line on no position, such as a manual journal, is in the book's trial balance only.",
   },
   journal: {
     label: 'Journal',
     purpose: "Every journal entry in the period with a line on the position, with those lines: the event or day it came from, and whether it is computed or posted.",
-    howToRead: ACCOUNTING_TAB_INFO.journal.howToRead + " A daily accrual entry shows only the position's own lines.",
+    howToRead: ACCOUNTING_PART_INFO.journal.howToRead + " A daily accrual entry shows only the position's own lines.",
   },
   lots: {
     label: 'Tax lots',
@@ -218,60 +222,98 @@ export const POSITION_TAB_INFO = {
   },
 } as const;
 
-export type PositionTabKey = keyof typeof POSITION_TAB_INFO;
-export const POSITION_TAB_KEYS = Object.keys(POSITION_TAB_INFO) as PositionTabKey[];
+export type PositionPartKey = keyof typeof POSITION_PART_INFO;
+export const POSITION_PART_KEYS = Object.keys(POSITION_PART_INFO) as PositionPartKey[];
 
-export const FACILITY_TAB_INFO = {
-  overview: FACILITY_OVERVIEW_INFO,
+/**
+ * A position's six tabs, on the same arc as a facility's (docs/INVESTMENT_ACCOUNTING.md, "A position's
+ * six tabs"): Overview, Accruals, Balances, Activity, P&L and Ledger.
+ */
+export const POSITION_TAB_INFO = {
+  overview: {
+    label: 'Overview',
+    purpose: 'The things to resolve on the position first (ours against what is on file, accruing nothing, entries not posted), then ' + POSITION_PART_INFO.overview.purpose.replace(/^The position at a glance: /, ''),
+    howToRead: POSITION_PART_INFO.overview.howToRead,
+  },
   accruals: {
     label: 'Accruals',
-    purpose: "The facility's total accrual: interest and PIK accrued over the days chosen and receivable at the end day, by holder (each book's position, with its par and share) and by contract.",
-    howToRead:
-      "Totals are our holders' share of the facility, the sum of each holder's books. By contract, an accrual stretch that runs past the days chosen counts for its days inside them.",
-  },
-  terms: {
-    label: 'Accrual terms',
-    purpose: "The facility's interest contracts, which every holder accrues on: dates, rate type, base rate and fixing, spread, floor, PIK rate, the borrower's PIK election and day count; for a bond, its coupon schedule and settlement cycle. Add a contract for a new interest period, rate set or PIK election, or change one. Rate adjustments, the facility's principal method and prepayment application, and its discount and premium amortization on each basis are shown and set here too.",
-    howToRead:
-      "Each contract runs from its effective date to its end, or to the next contract's start; the current one runs on to maturity when its end is blank. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. A toggle loan is one contract per interest period, at the rate the agreement sets for the election made. Each contract's start and end is an interest period boundary; within a long contract an interest period is as long as the rate is set for: Resets (the reset frequency), else Frequency, else the facility's, on calendar period ends unless a Roll day is set. Frequency is how often interest is paid: where it is longer than Resets, several periods, each at its own rate, are paid together, on Interest day (a day of the month) after the payment period ends when one is set. Pays on is a contract's own interest payment date, for its last period. Principal every and Principal day say when scheduled amortization is due, apart from interest. Rate set, Lookback (days) and Lookback counts say how a floating rate is observed; each contract accrues on its own Day count. PIK accrued is added to principal at the end of each payment period, by the capitalization on file or by the engine when none is booked. Kind says which piece of the facility a contract prices: a Funded contract sets the interest on the face drawn; an Unfunded or Delayed draw contract sets the Unfunded rate, the fee a year on what is still undrawn, and accrues no interest itself. With no contracts, each holder accrues on the security's terms or its own coupon, shown with where they came from. A saved change applies to every holder from its effective date at their next run. A unitranche split under an agreement among lenders (First-Out Share and the first-out's spread or fixed rate, on the security) gives each holder the interest of the piece it holds (Unitranche piece on the position): the first-out earns its own spread or fixed rate with no PIK, the last-out earns the rest of the borrower's interest on its share, so its spread is the loan's less the first-out's share of the first-out spread, over its own share, and it takes all the PIK. Principal is shared pro rata until the trigger date, then paid to the first-out first. A contract of kind Rate adjustment adds its Spread (bps) from its Effective date to its Ends date (blank runs to maturity) on all principal or on interest overdue, paid with the period or on demand, in cash or (PIK election Full) in kind; it never starts a new interest period, so a covenant breach mid-period keeps the period's fixing and pay date. Principal method (on the latest contract that states one) outranks the security's schedule and the deal: Fixed schedule repays the schedule rows, Percent of original and Percent of outstanding repay Amortization (% a year) of the original principal or the balance over the principal dates, Level payment keeps interest and principal together the same each date, Bullet repays at maturity. Prepayments says where a prepayment goes against the installments to come: Inverse order (the default) takes it off the last, Direct order off the next ones, Pro rata off every one (the schedule is recast). Coupon schedule shows a bond's coupon dates from the security: Dated date (interest accrues from it), First coupon and Penultimate coupon (an odd first or last period; blank is regular), Frequency, Maturity and End-of-month coupons, the coupon period the end day is in and the coming coupons; every holder's interest periods follow them. Settlement cycle settles a trade with no settle date of its own that many business days after the trade date, and a trade between coupons buys or sells the interest accrued to its settle date. Discount and premium shows the amortization method and what happens when expected cash flows change (Prospective, or Retrospective catch-up from the day each lot was bought) in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
+    purpose: POSITION_PART_INFO.terms.purpose + ' Then the commitment: ' + POSITION_PART_INFO.commitment.purpose.replace(/^What the borrower/, 'what the borrower'),
+    howToRead: POSITION_PART_INFO.terms.howToRead + ' ' + POSITION_PART_INFO.commitment.howToRead,
   },
   balances: {
-    label: 'Assets and liabilities',
-    purpose: 'What the facility holds and owes for each holder and in total: par, amortized cost, receivables, unrealized and fair value against what is on file, and the open liabilities and items to clear.',
+    label: 'Balances',
+    purpose: POSITION_PART_INFO.build.purpose,
+    howToRead: POSITION_PART_INFO.build.howToRead,
+  },
+  activity: POSITION_PART_INFO.activity,
+  pnl: { ...POSITION_PART_INFO.pnl, label: 'P&L' },
+  ledger: {
+    label: 'Ledger',
+    purpose: 'The audit trail behind the position: ' + [POSITION_PART_INFO.trialBalance.purpose, POSITION_PART_INFO.journal.purpose, POSITION_PART_INFO.lots.purpose].join(' '),
+    howToRead: [POSITION_PART_INFO.trialBalance.howToRead, POSITION_PART_INFO.journal.howToRead, POSITION_PART_INFO.lots.howToRead].join(' '),
+  },
+} as const;
+
+export type PositionTabKey = keyof typeof POSITION_TAB_INFO;
+export const POSITION_TAB_KEYS = Object.keys(POSITION_TAB_INFO) as PositionTabKey[];
+export const POSITION_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots' } as const;
+/** Where each old position tab key now lives. Old links keep working. */
+export const POSITION_TAB_MOVED: Record<string, { tab: PositionTabKey; part?: string }> = {
+  build: { tab: 'balances' },
+  terms: { tab: 'accruals' },
+  commitment: { tab: 'accruals' },
+  trialBalance: { tab: 'ledger', part: 'trialBalance' },
+  journal: { tab: 'ledger', part: 'journal' },
+  lots: { tab: 'ledger', part: 'lots' },
+};
+
+export const FACILITY_TAB_INFO = {
+  overview: {
+    label: 'Overview',
+    purpose:
+      "The facility's whole story on one page: what to resolve first, its life from the first lot to maturity, par, amortized cost and fair value against what is on file, the value from cost to GAV, income and cash for the period, its returns, the terms in force, what it pays to maturity, each holder, and the global facility and key activity.",
     howToRead:
-      'Ours is the ledger at the end day; On file is the value loaded for the position (the administrator, agent or our own records). Difference is ours less on file. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.',
+      FACILITY_OVERVIEW_INFO.howToRead +
+      " Issues are what keeps a figure from being whole (entries computed but not posted, par that differs from the par on file, no payment schedule, a contract with no end date, a coupon on file that differs from the contract in force), each naming the tab that shows it. The value bridge goes from the lots' cost as bought, through PIK and add-ons, sales and accretion to amortized cost, then the mark to fair value, then the receivables to GAV; its check is the lots against the ledger. Period figures (income, cash, return) are for the days chosen; choose Since opening for the facility's whole life, which also gives the return since opening (an IRR of the cash in and out with GAV at the end day). Yield at cost and current yield are the annual coupon at the rate in force over amortized cost and fair value. Interest to maturity is today's rate on today's par to maturity, on the contract's day count; a floating rate is held where it is.",
   },
-  rollforward: {
-    label: 'Roll-forward',
-    purpose: "Each holder's fair value of the facility from the opening day to the closing day, the way the book's roll-forward rolls it (opening, purchases and PIK, proceeds, realized gain, amortized, change in unrealized, closing), with par at each end and the period's income, and the facility's total.",
-    howToRead: ACCOUNTING_TAB_INFO.rollforward.howToRead + " Each row is one holder's position in its own book; the total adds them up.",
+  accruals: {
+    label: 'Accruals',
+    purpose:
+      "What is accruing, on which terms, and how each figure is worked out: the term issues, the contracts on a timeline and which one the engine uses on the end day, each component (cash coupon, PIK, accretion, fees) daily and for the period, the coupon worked as face x rate x day fraction, the interest receivable from opening to closing, each holder's accrual against its coupon on file, the contracts and their terms (add or change one here), the principal method and discount policy, and each day's accrual.",
+    howToRead:
+      "A contract runs from its effective date to its end date; one with no end date runs to the day before the next contract starts, which is flagged so its end can be set. Rate applied is the rate of the accrual stretches the engine ran. The receivable rolls opening + interest accrued + PIK accrued - cash received - PIK capitalized +/- other = closing; Posted is the receivable in the ledger from posted lines only, so it lags until the days are locked. Implied days is the receivable over one day's accrual at today's rate: whole days when the last payment cleared the receivable. Daily rows come from the journal: each day's interest, PIK and accretion income for the holders, the stretch it fell in, the period to date and the receivable after it. " +
+      'Terms: ' + "Each contract runs from its effective date to its end, or to the next contract's start. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. Frequency is how often interest is paid; Resets how often the rate is set. Principal method outranks the security's schedule: Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet; Prepayments says where a prepayment goes against the installments to come. A saved change applies to every holder from its effective date at their next run. Discount and premium shows the amortization method in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
   },
-  transactions: {
-    label: 'Transactions',
-    purpose: "Every transaction on the facility in its holders' books in the period: each trade, paydown, payment, PIK capitalization and mark with its face, cash, cost, amortization relieved, receivable and gain; then each holder's daily accrual and amortization added up by month, and each lot relieved.",
-    howToRead: ACCOUNTING_TAB_INFO.transactions.howToRead + " Each row names the holder, its position in its book.",
+  positions: {
+    label: 'Positions',
+    purpose:
+      "What the holders hold, how it moved and whether it ties: par, amortized cost, fair value, receivables, GAV and liabilities at the end day; every balance from opening to closing by movement with the P&L beside it and a check on each column; each balance against what is on file (the agent or administrator) with the likely cause of a par break; how par got to where it is; and the liabilities and items to clear.",
+    howToRead:
+      "Each row of the roll-forward is a movement and each column a balance, so every column rolls on its own: opening plus the movements is closing, and Check is zero when it ties. Amortized cost is cost plus accretion; fair value is amortized cost plus unrealized; GAV is fair value plus interest, PIK and fee receivable. PIK capitalized moves the PIK receivable into par and cost, so it leaves GAV where it was. The P&L column ties to the P&L tab. On file is the value loaded for each holder's position at the end day; Difference is ours less on file. A par break that equals a face move (a PIK capitalized, a paydown) or the growth of a lot's face since it opened is named as the likely cause: the par on file is from before it. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.",
+  },
+  activity: {
+    label: 'Activity',
+    purpose:
+      "Every event in the period that moved cash, par, the receivable or P&L, cash and non-cash: trades, paydowns, interest and fees received, PIK, marks, contracts taking effect and ending, and the accrual by month, with the cash in and out, interest and PIK accrued, realized and unrealized for the period; then the accrual by month and the lots (open, relieved, turning long-term).",
+    howToRead:
+      "Cash is in (positive) or out (negative). Accrual rows are each month's daily accruals added up; open a month on Accruals for its days. A contract taking effect changes the rate from that day without a cash event. Type groups the events: Cash, Accruals, PIK, Terms, Marks, Lots. Sales relieve lots by the sale method in force and paydowns by the paydown method (Ledger, Policies). A lot turns long-term after 365 days held.",
   },
   pnl: {
-    label: 'Daily P&L',
-    purpose: "The facility's P&L each day in the period across its holders, by cause, with prior-day adjustments shown apart from the day's own P&L.",
-    howToRead: ACCOUNTING_TAB_INFO.pnl.howToRead + " Each holder's lines on the facility in its own book are added up; each book is in its own currency.",
-  },
-  trialBalance: {
-    label: 'Trial balance',
-    purpose: "The holders' lines on the facility by account, in the chart's order: the balance brought forward the day before the period, the period's debits and credits and the closing balance, added up across the holders' books. Choose an account for its ledger.",
+    label: 'P&L',
+    purpose:
+      "What the facility earned in the period, by cause (interest, PIK, accretion, unrealized, realized, fees, FX) and by day, with prior-day adjustments apart from the day's own P&L, the months in the period, and carry against the mark: how much of the income the change in value used up.",
     howToRead:
-      ACCOUNTING_TAB_INFO.trialBalance.howToRead +
-      " Only the accounts the holders' positions post to are listed. With more than five holders, each day's accrual is one line per account added up across them.",
+      ACCOUNTING_PART_INFO.pnl.howToRead +
+      " Each holder's lines on the facility in its own book are added up; each book is in its own currency. Return is P&L over opening GAV, annualized on a 365-day year. Carry is interest, PIK and fees; mark is the change in unrealized. Days of carry in the mark is the unrealized loss over one day's accrual at today's rate.",
   },
-  journal: {
-    label: 'Journal',
-    purpose: "Every journal entry in the holders' books in the period with a line on the facility, with those lines.",
-    howToRead: ACCOUNTING_TAB_INFO.journal.howToRead + " A daily accrual entry shows only the holders' lines; with more than five holders, each day's accrual in a book is one entry added up across them.",
-  },
-  lots: {
-    label: 'Tax lots',
-    purpose: "Every tax lot the holders hold in the facility: when it was opened and how long it has been held, its face, cost, amortization and amortized cost, the yield it amortizes at and its maturity; each holder's holding; every relief in the period; and the relief and amortization methods in force for the facility.",
-    howToRead: ACCOUNTING_TAB_INFO.lots.howToRead + " Each holder's lots are in its own book; the methods shown are those in force for the facility (a facility's own choice outranks a book's).",
+  ledger: {
+    label: 'Ledger',
+    purpose:
+      "The audit trail behind the other tabs: how many entries are computed and posted and what the ledger is short until they post, each balance account against the figure the other tabs show, and the Journal, Trial balance, Tax lots and Policies (the relief, amortization and recognition methods in force and whether each is set for the facility or only a default).",
+    howToRead:
+      ACCOUNTING_PART_INFO.journal.howToRead +
+      ' ' + ACCOUNTING_PART_INFO.trialBalance.howToRead +
+      " Only the accounts the holders' positions post to are listed. Entries post when their day is locked (Setup, Lock days). Ties compares each balance account's closing with the Positions and Tax lots figures. A policy set for the facility outranks a book's; Default means no one has set it, and Confirm for this facility sets the default for the facility so it reads as chosen.",
   },
 } as const;
 
@@ -449,8 +491,59 @@ export interface LedgerTabOptions {
 
 export function positionTabs(view: AccountingPositionView | null, options: LedgerTabOptions = {}) {
   if (!view) {
-    return Object.fromEntries(POSITION_TAB_KEYS.map((key) => [key, { ...POSITION_TAB_INFO[key], data: null }])) as Record<PositionTabKey, { label: string; purpose: string; howToRead: string; data: null }>;
+    return Object.fromEntries(POSITION_TAB_KEYS.map((key) => [key, { ...POSITION_TAB_INFO[key], data: null }])) as unknown as PositionTabs;
   }
+  return positionTabsOf(positionPartsOf(view, options));
+}
+
+/** Things to resolve on a position: ours against what is on file, accruing nothing, entries not posted. */
+function positionIssues(parts: PositionPartsBuilt) {
+  const issues: Array<{ key: string; tab: PositionTabKey; title: string; detail: string }> = [];
+  for (const row of parts.balances.onFile) {
+    if (row.difference == null || cents(row.difference) === 0) continue;
+    issues.push({ key: `onfile:${row.attribute}`, tab: 'balances', title: `${row.balance} differs from on file by ${row.difference.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`, detail: `Ours ${row.ours.toLocaleString('en-US', { minimumFractionDigits: 2 })} against ${row.onFile!.toLocaleString('en-US', { minimumFractionDigits: 2 })} loaded. Confirm which side is right.` });
+  }
+  const current = parts.terms.current as { accruing?: boolean; note?: string | null } | null;
+  if (current && current.accruing === false) issues.push({ key: 'not-accruing', tab: 'accruals', title: 'Accruing nothing at the end day.', detail: current.note || 'No rate on file for the position.' });
+  if (parts.journal.computed) issues.push({ key: 'unposted', tab: 'ledger', title: `${parts.journal.computed} ${parts.journal.computed === 1 ? 'entry' : 'entries'} computed, ${parts.journal.posted} posted.`, detail: "They post when their days are locked on the book's Close tab." });
+  return issues;
+}
+
+type PositionPartsBuilt = { overview: unknown; balances: { onFile: Array<{ balance: string; ours: number; onFile: number | null; attribute: string; difference: number | null }> }; terms: { current: unknown }; journal: { computed: number; posted: number } };
+
+function positionTabsOf(parts: ReturnType<typeof positionPartsOf>) {
+  const issues = positionIssues({ overview: parts.overview, balances: parts.build, terms: parts.terms as unknown as { current: unknown }, journal: parts.journal });
+  return {
+    overview: { ...POSITION_TAB_INFO.overview, data: { ...parts.overview, issues } },
+    accruals: { ...POSITION_TAB_INFO.accruals, data: { terms: parts.terms, commitment: parts.commitment } },
+    balances: { ...POSITION_TAB_INFO.balances, data: parts.build },
+    activity: { ...POSITION_TAB_INFO.activity, data: parts.activity },
+    pnl: { ...POSITION_TAB_INFO.pnl, data: parts.pnl },
+    ledger: { ...POSITION_TAB_INFO.ledger, data: { trialBalance: parts.trialBalance, journal: parts.journal, lots: parts.lots } },
+  };
+}
+
+export type PositionTabs = ReturnType<typeof positionTabsOf>;
+
+/** The parts back out of a position's published tabs, in the shape each part's view draws. */
+export function positionParts(tabs: PositionTabs | null) {
+  const info = <K extends PositionPartKey>(key: K) => ({ label: POSITION_PART_INFO[key].label, purpose: POSITION_PART_INFO[key].purpose, howToRead: POSITION_PART_INFO[key].howToRead });
+  const t = tabs;
+  return {
+    overview: { ...info('overview'), data: t?.overview.data ?? null },
+    build: { ...info('build'), data: t?.balances.data ?? null },
+    terms: { ...info('terms'), data: t?.accruals.data?.terms ?? null },
+    commitment: { ...info('commitment'), data: t?.accruals.data?.commitment ?? null },
+    activity: { ...info('activity'), data: t?.activity.data ?? null },
+    pnl: { ...info('pnl'), data: t?.pnl.data ?? null },
+    trialBalance: { ...info('trialBalance'), data: t?.ledger.data?.trialBalance ?? null },
+    journal: { ...info('journal'), data: t?.ledger.data?.journal ?? null },
+    lots: { ...info('lots'), data: t?.ledger.data?.lots ?? null },
+  };
+}
+export type PositionParts = ReturnType<typeof positionParts>;
+
+function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions) {
   const rolls = positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap).filter((roll) => roll.positionId === view.position.id);
   const roll = rolls.length ? totalRoll(rolls) : totalRoll([]);
   const accounts = balanceAccounts(view.setup as Setup, view.basis, view.bookId);
@@ -524,7 +617,7 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
 
   // Activity: journal entries for the position (not the daily accruals) and accrual stretches, in date order.
   const receivableAccount = accounts.interestReceivable;
-  const entries = new Map<string, { date: string; adjusts: string | null; description: string; kind: string; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null }>();
+  const entries = new Map<string, { entryId: string; date: string; adjusts: string | null; description: string; kind: string; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null }>();
   const flows = new Map<string, FlowSource>();
   for (const event of view.activity.events || []) {
     const flow = flowSource(event.source?.kind, event.source?.id, event.source?.label, event.effectiveDate, event.amount, event.face);
@@ -533,7 +626,7 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
   const types = new Map(view.setup.accounts.map((account) => [account.code, account.type]));
   for (const line of view.activity.lines) {
     if (line.positionId !== view.position.id || line.kind === 'ACCRUAL') continue;
-    const entry = entries.get(line.entryId) || { date: line.accountingDate, adjusts: line.adjustsDate, description: line.description, kind: line.kind, status: line.status, cash: 0, cost: 0, amortization: 0, receivable: 0, pnl: 0, fx: 0, currency: null, cashLocal: null, flow: (line.eventId && flows.get(line.eventId)) || null };
+    const entry = entries.get(line.entryId) || { entryId: line.entryId, date: line.accountingDate, adjusts: line.adjustsDate, description: line.description, kind: line.kind, status: line.status, cash: 0, cost: 0, amortization: 0, receivable: 0, pnl: 0, fx: 0, currency: null, cashLocal: null, flow: (line.eventId && flows.get(line.eventId)) || null };
     const amount = Number(line.amount);
     if (line.role === 'CASH') {
       entry.cash = money(entry.cash + amount);
@@ -556,10 +649,10 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
   type ActivityRow =
     | { type: 'accrual'; date: string; through: string; days: number; face: number; rate: string; dayCount: string; accrued: number; pik: number; note: string | null; receivableAfter: number | null; overdue?: boolean }
     | { type: 'amortization'; date: string; through: string; days: number; face: number; method: string; yieldPct: number | null; carryingStart: number; carryingEnd: number; amount: number; note: string | null; receivableAfter: number | null }
-    | { type: 'entry'; date: string; description: string; adjusts: string | null; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null; receivableAfter: number | null };
+    | { type: 'entry'; entryId: string; date: string; description: string; adjusts: string | null; status: string; cash: number; cost: number; amortization: number; receivable: number; pnl: number; fx: number; currency: string | null; cashLocal: number | null; flow: FlowSource | null; receivableAfter: number | null };
   const order = { entry: 0, accrual: 1, amortization: 2 } as const;
   const rows: ActivityRow[] = [
-    ...[...entries.values()].map((entry) => ({ type: 'entry' as const, date: entry.date, description: entry.description, adjusts: entry.adjusts, status: entry.status, cash: entry.cash, cost: entry.cost, amortization: entry.amortization, receivable: entry.receivable, pnl: entry.pnl, fx: entry.fx, currency: entry.currency, cashLocal: entry.cashLocal, flow: entry.flow, receivableAfter: null })),
+    ...[...entries.values()].map((entry) => ({ type: 'entry' as const, entryId: entry.entryId, date: entry.date, description: entry.description, adjusts: entry.adjusts, status: entry.status, cash: entry.cash, cost: entry.cost, amortization: entry.amortization, receivable: entry.receivable, pnl: entry.pnl, fx: entry.fx, currency: entry.currency, cashLocal: entry.cashLocal, flow: entry.flow, receivableAfter: null })),
     ...windows.map((window) => ({ type: 'accrual' as const, date: window.startsOn, through: dayBefore(window.endsOn), days: window.days, face: window.face, rate: window.rate, dayCount: window.dayCount, accrued: window.cash, pik: window.pik, note: window.note, receivableAfter: null, ...((window as { overdue?: boolean }).overdue ? { overdue: true } : {}) })),
     ...amortizing.map((window) => ({ type: 'amortization' as const, ...window, receivableAfter: null })),
   ].sort((a, b) => a.date.localeCompare(b.date) || order[a.type] - order[b.type]);
@@ -686,22 +779,12 @@ export function positionTabs(view: AccountingPositionView | null, options: Ledge
     payments: activity.payments,
     stillOwed: activity.stillOwed,
     owedBack: activity.owedBack,
-    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
+    entries: activity.rows.filter((row): row is Extract<(typeof activity.rows)[number], { type: 'entry' }> => row.type === 'entry').map((row) => ({ entryId: row.entryId, date: row.date, description: row.description, status: row.status === 'POSTED' ? 'Posted' : 'Computed', cash: row.cash, cost: row.cost, pnl: row.pnl })),
     accounts: (ledger.trialBalance.accounts || []).map((row) => ({ account: row.account, name: row.name, heading: row.heading, opening: row.opening, closing: row.closing })),
     onFile: comparisons,
   });
 
-  return {
-    overview: { ...POSITION_TAB_INFO.overview, data: overview },
-    build: { ...POSITION_TAB_INFO.build, data: build },
-    terms: { ...POSITION_TAB_INFO.terms, data: terms },
-    commitment: { ...POSITION_TAB_INFO.commitment, data: commitment },
-    activity: { ...POSITION_TAB_INFO.activity, data: activity },
-    pnl: { ...POSITION_TAB_INFO.pnl, data: ledger.pnl },
-    trialBalance: { ...POSITION_TAB_INFO.trialBalance, data: ledger.trialBalance },
-    journal: { ...POSITION_TAB_INFO.journal, data: ledger.journal },
-    lots: { ...POSITION_TAB_INFO.lots, data: lots },
-  };
+  return { overview, build, terms, commitment, activity, pnl: ledger.pnl, trialBalance: ledger.trialBalance, journal: ledger.journal, lots };
 }
 
 /** A contract's rate as one line: the base rate and its fixing plus the spread, or the fixed rate, and any PIK. */
@@ -1021,23 +1104,47 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
         rate: contractRateText(contract.attributes),
         amount: attr(contract, 'CONTRACT_AMOUNT') === '' || !Number.isFinite(Number(attr(contract, 'CONTRACT_AMOUNT'))) ? null : Number(attr(contract, 'CONTRACT_AMOUNT')),
       })),
-    transactions: (transactions?.transactions || []).map((row) => ({ date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
+    transactions: (transactions?.transactions || []).map((row) => ({ entryId: row.entryId, date: row.date, type: row.type, positionId: row.positionId, face: row.face, cash: row.cash, pnl: row.pnl })),
     accrued: accruals.accrued,
     pikAccrued: accruals.pikAccrued,
     received: accruals.received,
     receivable: accruals.receivable,
   });
 
+  // The six tabs' stories, from the same figures (facility-stories.ts).
+  const holderLines = read ? read.lines.filter(holderOf) : [];
+  const incomeAccounts = new Set(view.setup.accounts.filter((account) => account.type === 'INCOME' || account.type === 'EXPENSE').map((account) => account.code));
+  const receivableAccount = anyHolder ? balanceAccounts(view.setup as Setup, view.basis, anyHolder.bookId).interestReceivable : undefined;
+  const stories = facilityStories({
+    view,
+    total,
+    holders: view.holders.map((holder) => ({ holder, roll: rollOf(holder) })),
+    rateOf: latestRate,
+    contractRateText,
+    ledger: ledger ? {
+      pnlDays: ledger.pnl.days,
+      trialBalance: ledger.trialBalance,
+      entries: { count: ledger.journal.entryCount, posted: ledger.journal.posted, computed: ledger.journal.computed },
+    } : null,
+    transactions,
+    policies: policiesInForce(view.policies || [], basisRow as { code: string; kind: 'GAAP' | 'CASH' | 'TAX' | 'STAT' | 'OTHER' }, { bookId: view.holders.length === 1 ? anyHolder.bookId : null, positionId: null, securityId: view.security.id, date: view.to }),
+    accounts: anyHolder ? balanceAccounts(view.setup as Setup, view.basis, anyHolder.bookId) : {},
+    unpostedPnl: money(-holderLines.filter((line) => line.status !== 'POSTED' && incomeAccounts.has(line.account)).reduce((acc, line) => acc + Number(line.amount), 0)),
+    receivablePosted: read && receivableAccount
+      ? money(broughtForwardOf(read.broughtForward, holderOf).filter((row) => row.account === receivableAccount).reduce((acc, row) => acc + row.amount, 0)
+        + holderLines.filter((line) => line.status === 'POSTED' && line.account === receivableAccount).reduce((acc, line) => acc + Number(line.amount), 0))
+      : null,
+  });
+
   return {
-    overview: { ...FACILITY_TAB_INFO.overview, data: overview },
-    accruals: { ...FACILITY_TAB_INFO.accruals, data: accruals },
-    terms: { ...FACILITY_TAB_INFO.terms, data: terms },
-    balances: { ...FACILITY_TAB_INFO.balances, data: balances },
-    rollforward: { ...FACILITY_TAB_INFO.rollforward, data: rollforward },
-    transactions: { ...FACILITY_TAB_INFO.transactions, data: transactions },
-    pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger?.pnl ?? null },
-    trialBalance: { ...FACILITY_TAB_INFO.trialBalance, data: ledger?.trialBalance ?? null },
-    journal: { ...FACILITY_TAB_INFO.journal, data: ledger?.journal ?? null },
-    lots: { ...FACILITY_TAB_INFO.lots, data: lots },
+    overview: {
+      ...FACILITY_TAB_INFO.overview,
+      data: { ...stories.overview, global: overview.economics, contractInForce: overview.contract, nextRoll: overview.nextRoll, allInRatePct: overview.allInRatePct, keyActivity: overview.keyActivity, activityByType: overview.activityByType, activityLeftOut: overview.activityLeftOut, pnlByCause: overview.pnl },
+    },
+    accruals: { ...FACILITY_TAB_INFO.accruals, data: { ...stories.accruals, byContract: accruals.byContract, terms } },
+    positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
+    activity: { ...FACILITY_TAB_INFO.activity, data: transactions ? { ...stories.activity, reliefs: transactions.reliefs, transactionsLeftOut: transactions.transactionsLeftOut } : null },
+    pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger ? stories.pnl : null },
+    ledger: { ...FACILITY_TAB_INFO.ledger, data: ledger ? { ...stories.ledger, journal: ledger.journal, trialBalance: ledger.trialBalance, lots } : null },
   };
 }

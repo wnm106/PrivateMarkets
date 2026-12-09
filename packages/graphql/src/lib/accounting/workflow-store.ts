@@ -16,10 +16,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TERM_ATTRIBUTES } from '../cashflow-engine';
 import { loadSecurityTermRecords } from '../cashflow-engine-store';
-import { links, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
+import { links, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { money } from './money';
-import { loadAccountingBooks, loadAccountingFacilities } from './read';
+import { loadAccountingBooks, loadAccountingFacilities, type AccountingFacilitySummary } from './read';
+import { addDays, DUE_DAYS, workflowInbox, type Receivable } from './workflow-inbox';
 import { positionRolls, type RollforwardData } from './rollforward';
 import { CARRY_LINK, ROLLED_BACK_STATUS } from './store';
 import {
@@ -28,6 +29,10 @@ import {
   type TransferInput, type WorkflowInput, type WorkflowKind, type WorkflowPlan,
 } from './workflows';
 import { allWorkflowTabs, type WorkflowsView } from './workflow-tabs';
+import { planNewLoan, type NewLoanInput } from './new-loan';
+import { FLOWS } from '../onboarding/flows';
+import { nodeLayout } from '../onboarding/plan';
+import { loadOnboardingCatalog } from '../onboarding/store';
 
 const LATEST = '9999-12-30T00:00:00.000Z';
 const FLOW_LINK = 'POSITION_CASHFLOW';
@@ -38,7 +43,7 @@ const ISSUER_LINKS = [{ code: 'SECURITY_ISSUER', side: 'parent' as const }, { co
 const NUMERIC_TYPES = new Set(['NUMBER', 'DECIMAL', 'CURRENCY', 'INTEGER', 'PERCENTAGE', 'PERCENT', 'FLOAT']);
 const CANCELLED = 'CANCELLED';
 /** Flows that bring value in: written as received, the rest as paid. */
-const RECEIVED_TYPES = new Set(['PAYDOWN', 'EXCHANGE_SALE']);
+const RECEIVED_TYPES = new Set(['PAYDOWN', 'PREPAYMENT', 'EXCHANGE_SALE', 'INTEREST', 'PIK', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE']);
 
 export interface CreatedRecord { id: string; domain: string; code: string; name: string; valuesFrom: string | null; reused?: boolean }
 export interface ChangedValue { entityId: string; entityName?: string; attributeCode: string; before: string | null; after: string | null; validFrom: string }
@@ -53,7 +58,7 @@ export interface WorkflowBatch {
   legs: unknown[];
   records: BatchRecords;
   bookIds: string[];
-  status: 'BOOKING' | 'BOOKED' | 'FAILED' | 'ROLLED_BACK';
+  status: BatchStatus;
   error: string | null;
   createdBy: string | null;
   createdByName: string | null;
@@ -64,7 +69,32 @@ export interface WorkflowBatch {
   rolledBackAt: string | null;
   rollbackReason: string | null;
   rollbackRecords: ChangedValue[] | null;
+  canManage?: boolean;
+  /** What was filled in on Set up, so the booking can be planned and opened again. Null before drafts were kept. */
+  input?: { kind: WorkflowKind; input: unknown } | null;
+  approverId?: string | null;
+  approverName?: string | null;
+  requestedAt?: string | null;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  /** The approver's note when sending it back, or the maker's when asking. */
+  decisionNote?: string | null;
+  decidedByName?: string | null;
+  reopenedFrom?: string | null;
+  updatedAt?: string | null;
+  /** The caller made it. */
+  isMine?: boolean;
+  /** The caller may approve it: awaiting approval, not theirs, asked of them or of anyone, and they manage every book. */
+  canApprove?: boolean;
 }
+
+export type BatchStatus = 'DRAFT' | 'AWAITING_APPROVAL' | 'DISCARDED' | 'BOOKING' | 'BOOKED' | 'FAILED' | 'ROLLED_BACK';
+
+/** Maker-checker in a client the caller sees (accounting.workflow_settings). */
+export interface WorkflowApproval { clientId: string; approvalRequired: boolean; canChange: boolean; updatedAt: string | null; updatedByName: string | null }
+/** Someone who can approve a booking in a client: they hold accounting.manage there. */
+export interface WorkflowApprover { userId: string; name: string; clientId: string }
 
 const fail = (error: { message: string; code?: string }) => Object.assign(new Error(error.message), { code: error.code });
 const dayOf = (value: unknown) => String(value ?? '').slice(0, 10);
@@ -194,6 +224,9 @@ export async function loadWorkflowChoices(supabase: SupabaseClient, date: string
     bookRows.set(book.bookId, row);
   }
   return {
+    summaries: books,
+    allFacilities: facilities,
+    contracts,
     books: [...bookRows.values()].sort((a, b) => a.bookName.localeCompare(b.bookName)),
     facilities: facilities.filter((facility) => !facility.outsideScope).map((facility) => ({
       securityId: facility.securityId, code: facility.code, name: facility.name,
@@ -214,9 +247,52 @@ async function outstandingOnFile(supabase: SupabaseClient, securityId: string, d
 // ---------------------------------------------------------------------------------------------------
 // Planning
 
+/** The issuer picked for a new loan, if it is one the caller sees. */
+async function issuerById(supabase: SupabaseClient, id: string): Promise<Array<{ id: string; name: string }>> {
+  const [row] = await loadEntityStates(supabase, [id]);
+  return row && row.domain_code === 'ISSUER' && row.is_active !== false ? [{ id: row.id, name: row.entity_name || row.entity_code }] : [];
+}
+
+/** The fields the Issuer template requires that a new borrower was not given (the New security flow's issuer, docs/ONBOARDING.md). */
+async function newBorrowerMissing(supabase: SupabaseClient, input: NewLoanInput): Promise<string[]> {
+  if (input.borrowerId) return [];
+  const [row] = await loadEntityStates(supabase, [input.bookId]).catch(() => []);
+  const catalog = await loadOnboardingCatalog(supabase, 'SECURITY', row?.client_id || null);
+  const issuerNode = FLOWS.SECURITY.root.children!.find((child) => child.domain === 'ISSUER')!;
+  const given = input.borrowerAttributes || {};
+  return nodeLayout(issuerNode, catalog.domains[issuerNode.domain]).upFront
+    .filter((field) => field.mustFill && !String(given[field.code] ?? '').trim())
+    .map((field) => field.name);
+}
+
+/** Issuers on file the caller sees, named exactly this (case aside): a new loan to a borrower on file joins it. */
+async function issuersNamed(supabase: SupabaseClient, name: string): Promise<Array<{ id: string; name: string }>> {
+  const wanted = name.trim().toLowerCase();
+  const rows = await loadEntitiesOfDomain(supabase, 'ISSUER');
+  return rows.filter((row) => (row.entity_name || '').trim().toLowerCase() === wanted).map((row) => ({ id: row.id, name: row.entity_name || name }));
+}
+
 /** Work out what a workflow will write, from what is on file on its day. Writes nothing. */
 export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<WorkflowPlan> {
   switch (workflow.kind) {
+    case 'NEW_LOAN': {
+      const input = workflow.input as NewLoanInput;
+      const borrower = String(input.borrower || '').trim();
+      const [books, terms, issuers, borrowerMissing] = await Promise.all([
+        loadAccountingBooks(supabase),
+        loadSecurityTermRecords(supabase, { securityIds: [], asOf: today }),
+        input.borrowerId ? issuerById(supabase, String(input.borrowerId)) : borrower ? issuersNamed(supabase, borrower) : Promise.resolve([]),
+        newBorrowerMissing(supabase, input),
+      ]);
+      const book = books.find((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY');
+      const bases = [...new Set(books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.basis))];
+      return planNewLoan(input, {
+        book: book ? { bookId: book.bookId, bookName: book.bookName, bookCode: book.bookCode, bases, startsOn: books.filter((row) => row.bookId === input.bookId && row.mode !== 'REPORTING_ONLY').map((row) => row.startsOn).sort()[0] || book.startsOn } : null,
+        issuer: issuers[0] || null,
+        borrowerMissing,
+        market: { curves: terms.curves, flat: null },
+      }, today);
+    }
     case 'GLOBAL_PAYDOWN': {
       const input = workflow.input as PaydownInput;
       const [holdings, onFile, [security]] = await Promise.all([
@@ -316,14 +392,24 @@ function batchOf(data: unknown): WorkflowBatch {
  * it while anything blocks, then write it and ask every book it touches to run.
  */
 export async function bookWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, options: { userId: string | null; today: string }): Promise<{ batch: WorkflowBatch; plan: WorkflowPlan }> {
-  const plan = await planWorkflow(supabase, workflow, options.today);
-  if (plan.blocking.length) throw Object.assign(new Error(plan.blocking[0]), { code: '22023' });
-  if (!plan.flows.length && !plan.contracts.length && !plan.changes.length) throw Object.assign(new Error('There is nothing to book.'), { code: '22023' });
-
+  const plan = await planToBook(supabase, workflow, options.today);
   const batchId = await rpc<string>(supabase, 'accounting_workflow_begin', {
     p_kind: plan.kind, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds,
-    p_params: plan.params, p_legs: plan.legs,
+    p_params: plan.params, p_legs: plan.legs, p_input: { kind: workflow.kind, input: workflow.input },
   });
+  return { batch: await writeAndFinish(supabase, plan, batchId, options), plan };
+}
+
+/** Plan a workflow from what is on file now, and refuse it while anything blocks or there is nothing to book. */
+async function planToBook(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<WorkflowPlan> {
+  const plan = await planWorkflow(supabase, workflow, today);
+  if (plan.blocking.length) throw Object.assign(new Error(plan.blocking[0]), { code: '22023' });
+  if (!plan.flows.length && !plan.contracts.length && !plan.changes.length) throw Object.assign(new Error('There is nothing to book.'), { code: '22023' });
+  return plan;
+}
+
+/** Write a started booking, record what it wrote, and ask every book it touches to run. */
+async function writeAndFinish(supabase: SupabaseClient, plan: WorkflowPlan, batchId: string, options: { userId: string | null; today: string }): Promise<WorkflowBatch> {
   const records: BatchRecords = { created: [], changed: [] };
   let error: string | null = null;
   try {
@@ -334,7 +420,79 @@ export async function bookWorkflow(supabase: SupabaseClient, workflow: WorkflowI
   const batch = batchOf(await rpc<unknown>(supabase, 'accounting_workflow_finish', { p_batch_id: batchId, p_records: records, p_error: error }));
   if (!error) await requestRuns(supabase, plan.bookIds);
   if (error) throw Object.assign(new Error(`The booking stopped part way: ${error} What was written is listed on the booking; roll it back before booking again.`), { code: 'WORKFLOW_FAILED', batch });
-  return { batch, plan };
+  return batch;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Drafts and maker-checker approval
+
+/**
+ * Keep a workflow as a draft, new or saved again, with what was filled in. A draft is planned so the
+ * list can show its title, date and books, but is kept even while something blocks it.
+ */
+export async function saveWorkflowDraft(supabase: SupabaseClient, workflow: WorkflowInput, options: { batchId?: string | null; today: string }): Promise<WorkflowBatch> {
+  const plan = await planWorkflow(supabase, workflow, options.today);
+  if (!plan.bookIds.length) throw Object.assign(new Error('Choose what the workflow touches before saving it: a draft is kept against its books.'), { code: '22023' });
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_save_draft', {
+    p_batch_id: options.batchId || null, p_kind: plan.kind, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds,
+    p_input: { kind: workflow.kind, input: workflow.input }, p_params: plan.params, p_legs: plan.legs,
+  }));
+}
+
+/** Send a workflow for approval: saved as a draft (refused while anything blocks), then asked of the approver. */
+export async function requestWorkflowApproval(supabase: SupabaseClient, workflow: WorkflowInput, options: { batchId?: string | null; approverId?: string | null; note?: string | null; today: string }): Promise<WorkflowBatch> {
+  await planToBook(supabase, workflow, options.today);
+  const draft = await saveWorkflowDraft(supabase, workflow, options);
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_request_approval', { p_batch_id: draft.id, p_approver_id: options.approverId || null, p_note: options.note || null }));
+}
+
+/** One booking the caller can see. */
+export async function loadWorkflowBatch(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch | null> {
+  const data = await rpc<unknown>(supabase, 'accounting_workflow_batch', { p_batch_id: batchId });
+  return data ? batchOf(data) : null;
+}
+
+/**
+ * Approve a booking: planned again from its inputs and what is on file now (so a stale check cannot be
+ * booked), then booked under the approver. The database refuses the maker and anyone not asked.
+ */
+export async function approveWorkflow(supabase: SupabaseClient, batchId: string, options: { userId: string | null; today: string }): Promise<{ batch: WorkflowBatch; plan: WorkflowPlan }> {
+  const waiting = await loadWorkflowBatch(supabase, batchId);
+  if (!waiting) throw Object.assign(new Error('There is no such booking, or you cannot see it.'), { code: 'P0002' });
+  if (!waiting.input) throw Object.assign(new Error('This booking kept no inputs, so it cannot be planned again.'), { code: '22023' });
+  const plan = await planToBook(supabase, waiting.input as WorkflowInput, options.today);
+  await rpc<string>(supabase, 'accounting_workflow_approve_begin', {
+    p_batch_id: batchId, p_title: plan.title, p_effective_date: plan.effectiveDate, p_book_ids: plan.bookIds, p_params: plan.params, p_legs: plan.legs,
+  });
+  return { batch: await writeAndFinish(supabase, plan, batchId, options), plan };
+}
+
+/** Take a booking back from approval (its maker), or send it back with a reason (its approver): a draft again. */
+export async function sendBackWorkflow(supabase: SupabaseClient, batchId: string, note: string | null): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_send_back', { p_batch_id: batchId, p_note: note || null }));
+}
+
+/** Let one of the caller's drafts go. */
+export async function discardWorkflowDraft(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_discard', { p_batch_id: batchId }));
+}
+
+/** Reopen a rolled back booking as a new draft of the caller's, with its inputs. */
+export async function reopenWorkflow(supabase: SupabaseClient, batchId: string): Promise<WorkflowBatch> {
+  return batchOf(await rpc<unknown>(supabase, 'accounting_workflow_reopen', { p_batch_id: batchId }));
+}
+
+/** Turn maker-checker on or off for a client. */
+export async function setWorkflowApproval(supabase: SupabaseClient, clientId: string, required: boolean): Promise<{ clientId: string; approvalRequired: boolean }> {
+  return rpc(supabase, 'accounting_set_workflow_approval', { p_client_id: clientId, p_required: required });
+}
+
+async function loadApprovalSettings(supabase: SupabaseClient): Promise<{ approval: WorkflowApproval[]; approvers: WorkflowApprover[] }> {
+  const [approval, approvers] = await Promise.all([
+    rpc<WorkflowApproval[]>(supabase, 'accounting_workflow_settings', {}),
+    rpc<WorkflowApprover[]>(supabase, 'accounting_workflow_approvers', {}),
+  ]);
+  return { approval: Array.isArray(approval) ? approval : [], approvers: Array.isArray(approvers) ? approvers : [] };
 }
 
 async function requestRuns(supabase: SupabaseClient, bookIds: readonly string[]) {
@@ -351,13 +509,14 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
   const short = batchId.replace(/-/g, '').slice(0, 8).toUpperCase();
   const [names, templates, sourceId, types] = await Promise.all([
     relationshipNames(supabase, [FLOW_LINK, BOOK_LINK, SECURITY_LINK, CONTRACT_LINK, CARRY_LINK, ...ISSUER_LINKS.map((row) => row.code)]),
-    templateIds(supabase, ['POSITION_STANDARD', 'STANDARD_CASHFLOW', 'INTEREST_CONTRACT_STANDARD', 'SECURITY_STANDARD']),
+    templateIds(supabase, ['POSITION_STANDARD', 'STANDARD_CASHFLOW', 'INTEREST_CONTRACT_STANDARD', 'SECURITY_STANDARD', 'ISSUER_STANDARD']),
     manualSource(supabase),
     attributeTypes(supabase, [
       'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE',
       'TRADE_DATE', 'POSITION_CURRENCY',
       ...plan.contracts.flatMap((contract) => Object.keys(contract.attributes)),
-      ...plan.securities.flatMap((security) => Object.keys(security.attributes)),
+      ...plan.securities.flatMap((security) => [...Object.keys(security.attributes), ...Object.keys(security.issuerAttributes || {})]),
+      ...plan.positions.flatMap((position) => Object.keys(position.attributes || {})),
       ...plan.changes.map((change) => change.attributeCode),
     ]),
   ]);
@@ -413,7 +572,19 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
     const from = plan.effectiveDate;
     const id = await create({ code: security.code, name: security.name, domain: 'SECURITY', templateId: templates.get('SECURITY_STANDARD') || null, description: why }, earlier(from, options.today));
     ids.set(security.key, id);
-    for (const { code, side } of ISSUER_LINKS) {
+    // A new loan's borrower: one on file, or a new issuer.
+    if (security.issuer) {
+      const issuerRef = security.issuer;
+      let issuerId = 'id' in issuerRef ? issuerRef.id : ids.get(issuerRef.key) || null;
+      if (!issuerId && 'key' in issuerRef) {
+        const issuerName = (security.issuerName || security.name).trim();
+        issuerId = await create({ code: security.issuerCode || `ISS-${short}-${issuerName.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`, name: issuerName, domain: 'ISSUER', templateId: templates.get('ISSUER_STANDARD') || null, description: why }, earlier(from, options.today));
+        ids.set(issuerRef.key, issuerId);
+        for (const [code, value] of Object.entries(security.issuerAttributes || {})) write(issuerId, code, value, earlier(from, options.today));
+      }
+      if (issuerId) await link(ISSUER_LINKS[0].code, id, issuerId, from);
+    }
+    for (const { code, side } of security.copyFrom ? ISSUER_LINKS : []) {
       const rows = await links(supabase, code, side === 'parent' ? 'parent_entity_id' : 'child_entity_id', [security.copyFrom], from, LATEST);
       for (const row of rows) {
         if (side === 'parent') await link(code, id, row.child_entity_id, from);
@@ -442,6 +613,7 @@ async function writePlan(supabase: SupabaseClient, plan: WorkflowPlan, batchId: 
     await link(BOOK_LINK, id, position.bookId, plan.effectiveDate);
     await link(SECURITY_LINK, id, securityId, plan.effectiveDate);
     write(id, 'TRADE_DATE', plan.effectiveDate, from);
+    for (const [code, value] of Object.entries(position.attributes || {})) write(id, code, value, from);
   }
   // The cash flows the ledger reads, and the carry links between them.
   let flowNumber = 0;
@@ -501,12 +673,24 @@ async function currentValues(supabase: SupabaseClient, ids: string[], code: stri
 }
 
 /**
+ * The books a booking touches whose effective day is locked, on any basis the engine keeps: a booking can
+ * be rolled back until its effective day is locked (docs/INVESTMENT_ACCOUNTING.md, "Workflows").
+ */
+export function lockedOver(books: ReadonlyArray<{ bookId: string; bookName: string; basis: string; mode: string; lockedThrough: string | null }>, batch: Pick<WorkflowBatch, 'bookIds' | 'effectiveDate'>) {
+  return books.filter((book) => book.mode !== 'REPORTING_ONLY' && batch.bookIds.includes(book.bookId) && book.lockedThrough && book.lockedThrough >= batch.effectiveDate);
+}
+
+/**
  * Roll a booking back, with the reason. The cash flows it wrote are marked rolled back and the contracts
  * it added cancelled; what it changed is put back. Positions and tranches it created stay on file, holding
  * nothing once the books run.
  */
 export async function rollBackWorkflow(supabase: SupabaseClient, batchId: string, reason: string, today: string): Promise<WorkflowBatch> {
   const batch = batchOf(await rpc<unknown>(supabase, 'accounting_workflow_rollback_check', { p_batch_id: batchId, p_reason: reason }));
+  const locked = lockedOver(await loadAccountingBooks(supabase), batch);
+  if (locked.length) {
+    throw Object.assign(new Error(`${batch.title} cannot be rolled back: its effective day ${batch.effectiveDate} is locked in ${locked.map((row) => `${row.bookName} (${row.basis}, through ${row.lockedThrough})`).join(', ')}. Book a correcting workflow instead.`), { code: '22023' });
+  }
   const created = (batch.records?.created || []).filter((row) => !row.reused);
   const flows = created.filter((row) => row.domain === 'CASH_FLOW');
   const contracts = created.filter((row) => row.domain === 'INTEREST_CONTRACT');
@@ -583,8 +767,50 @@ export const defaultRollWindow = (date: string) => ({ from: shiftDays(date, -45)
 export async function loadWorkflowsView(supabase: SupabaseClient, date: string, window?: { from?: string | null; to?: string | null } | null): Promise<WorkflowsView> {
   const fallback = defaultRollWindow(date);
   const rollWindow = { from: window?.from || fallback.from, to: window?.to || fallback.to };
-  const [choices, batches] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase)]);
-  return { date, ...choices, batches };
+  const [choices, batches, settings] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase), loadApprovalSettings(supabase)]);
+  const { summaries, allFacilities, contracts, ...picked } = choices;
+  const receivables = await loadReceivables(supabase, allFacilities, date);
+  const inbox = workflowInbox({
+    date, books: summaries, facilities: allFacilities.filter((facility) => !facility.outsideScope), contracts,
+    rolls: rollCandidates(contracts, { from: fallback.from, to: addDays(date, DUE_DAYS) }), receivables, batches,
+    approvalRequired: settings.approval.some((row) => row.approvalRequired),
+  });
+  const locks = summaries.filter((book) => book.mode !== 'REPORTING_ONLY').map((book) => ({
+    bookId: book.bookId, bookName: book.bookName, basis: book.basis, lockedThrough: book.lockedThrough, lastRunOn: book.lastRun?.finishedAt?.slice(0, 10) || null,
+  }));
+  return { ...picked, date, batches, inbox, locks, ...settings };
+}
+
+/**
+ * Each kept position's interest receivable at the end of the day, on each engine basis: what the Inbox
+ * reads for a negative accrual. One roll-forward call per basis, for the one day.
+ */
+async function loadReceivables(supabase: SupabaseClient, facilities: readonly AccountingFacilitySummary[], date: string): Promise<Receivable[]> {
+  const rows = facilities.filter((facility) => !facility.outsideScope).flatMap((facility) => facility.holders.map((holder) => ({ ...holder, securityId: facility.securityId, securityName: facility.name })));
+  if (!rows.length) return [];
+  const out: Receivable[] = [];
+  const bases = [...new Set(rows.map((row) => row.basis))];
+  await Promise.all(bases.map(async (basis) => {
+    const positionIds = [...new Set(rows.filter((row) => row.basis === basis).map((row) => row.positionId))];
+    let data: RollforwardData;
+    try {
+      data = await rpc<RollforwardData>(supabase, 'accounting_rollforward', { p_basis_code: basis, p_from: date, p_to: date, p_book_id: null, p_position_ids: positionIds });
+    } catch {
+      return;
+    }
+    const names = new Map(data.books.map((book) => [book.bookId, book.bookName]));
+    for (const roll of positionRolls(data, data.setup?.accounts || [], data.setup?.accountMap || [])) {
+      if (!roll.positionId) continue;
+      const held = rows.find((row) => row.positionId === roll.positionId && row.bookId === roll.bookId && row.basis === basis);
+      if (!held) continue;
+      out.push({
+        bookId: roll.bookId, bookName: names.get(roll.bookId) || roll.bookId, positionId: roll.positionId, securityId: held.securityId, securityName: held.securityName, basis,
+        interestReceivable: money(roll.balances.find((row) => row.key === 'interestReceivable')?.closing ?? 0),
+      });
+    }
+  }));
+  // The engine's first basis leads: GAAP before the rest.
+  return out.sort((a, b) => Number(b.basis === 'GAAP') - Number(a.basis === 'GAAP') || a.basis.localeCompare(b.basis));
 }
 
 /** read_surface for the Workflows branch, read with a book's id: every item's tabs on the As Of day. */

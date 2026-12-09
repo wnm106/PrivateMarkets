@@ -27,6 +27,7 @@
     "accounting.runs": "client",
     "accounting.watch_cursors": "client",
     "accounting.workflow_batches": "client",
+    "accounting.workflow_settings": "client",
     "compliance.dirty_scopes": "client",
     "compliance.rules": "client",
     "compliance.watch_cursors": "client",

@@ -1,7 +1,7 @@
 'use client';
 
 import type { Group } from '../lib/data';
-import { fmtBps, tone } from '../lib/format';
+import { fmtBps, fmtShare, fmtUsd, tone } from '../lib/format';
 import { fmtMetric, metricHow, METRIC_NAME, spreadHow, type Basis, type MetricKey } from '../lib/how';
 import { spread, type Ctx } from '../lib/view';
 import { Derived } from './common';
@@ -44,4 +44,29 @@ export function Caret({ open, onToggle, label }: { open: boolean; onToggle: () =
       {open ? '▾' : '▸'}
     </button>
   );
+}
+
+/** A share of a whole (a deal's share of firm value, of gain). Right-click shows the two figures it divides. */
+export function ShareOf({ name, part, whole, partLabel, wholeLabel, formula }: { name: string; part: number | null | undefined; whole: number | null | undefined; partLabel: string; wholeLabel: string; formula?: string }) {
+  const value = part != null && whole ? part / whole : null;
+  if (value == null) return <span className="x-nil" title="Nothing to divide">—</span>;
+  return (
+    <Derived name={name} how={() => ({
+      title: name,
+      value: fmtShare(value),
+      formula: formula ?? `${partLabel} over ${wholeLabel.toLowerCase()}.`,
+      rows: [{ label: partLabel, value: fmtUsd(part) }, { label: wholeLabel, value: fmtUsd(whole) }],
+    })}>{fmtShare(value)}</Derived>
+  );
+}
+
+/** A dollar figure added up from pooled rows (a sum, not a return). Right-click lists what it adds. */
+export function Sum({ name, value, formula, rows }: { name: string; value: number | null | undefined; formula: string; rows?: Array<{ label: string; value: number | null | undefined }> }) {
+  if (value == null) return <span className="x-nil">—</span>;
+  return <Derived name={name} how={() => ({ title: name, value: fmtUsd(value), formula, rows: rows?.map((r) => ({ label: r.label, value: fmtUsd(r.value) })) })}>{fmtUsd(value)}</Derived>;
+}
+
+/** A count or a short worked-out text, with what it counts. */
+export function Counted({ name, value, formula, rows }: { name: string; value: string; formula: string; rows?: Array<{ label: string; value: string }> }) {
+  return <Derived name={name} how={() => ({ title: name, value, formula, rows })}>{value}</Derived>;
 }

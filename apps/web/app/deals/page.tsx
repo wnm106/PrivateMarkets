@@ -31,7 +31,8 @@ export default function DealsPage() {
           <Link href="/s/deal-pipeline" className="btn btn-primary">Pipeline</Link>
           <button className="btn">Export</button>
           <button className="btn">Bulk Edit</button>
-          <Link href="/deals/new" className="btn">+ New Record</Link>
+          <Link href="/deals/new" className="btn">Blank form</Link>
+          <Link href="/onboarding?tab=deal" className="btn">+ New deal</Link>
         </div>
       </div>
 
