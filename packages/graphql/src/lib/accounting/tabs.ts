@@ -5,7 +5,7 @@
  * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
  */
 
-import { periodCloseStory, type AccountingPeriods } from './period-close';
+import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
 import { dayBefore, nextDay } from './days';
@@ -1014,9 +1014,9 @@ function bookOverview(
 
 /** The All books panel: every book with coverage the caller can see, and where it stands. */
 export const ACCOUNTING_BOOKS_TAB = {
-  label: 'Books',
-  purpose: 'Every book the client has set up in Accounting: the basis, whether it is accounted for or reported only, the day it is locked through, and the last run.',
-  howToRead: 'Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
+  label: 'Funds',
+  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
+  howToRead: 'A fund here is its investment book. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
 } as const;
 
 export interface AccountingBookSummary {
@@ -1031,17 +1031,32 @@ export interface AccountingBookSummary {
   lastRun: { finishedAt: string; events: number; entries: number; adjustments: number; flags: number } | null;
   eventsSinceRun: number;
   canManage: boolean;
+  /** The month-end close: the latest closed month, the month in review and a reopened month (absent before the close migration). */
+  closedThrough?: string | null;
+  inReview?: { periodEnd: string; byName: string | null; at: string } | null;
+  reopened?: string | null;
 }
 
-export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0) {
+/** Where a book's month-end close stands on a day. */
+export function bookClose(book: AccountingBookSummary, today: string) {
+  const standing = closeStanding({ startsOn: book.startsOn, reportedOnly: book.mode === 'REPORTING_ONLY', closedThrough: book.closedThrough, inReview: book.inReview, reopened: book.reopened }, today);
+  return { ...standing, label: CLOSE_STANDING_LABELS[standing.standing], closedThroughMonth: standing.closedThrough ? monthLabel(standing.closedThrough) : null, nextMonth: standing.next ? monthLabel(standing.next) : null };
+}
+
+export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10)) {
+  const closes = (books || []).map((book) => bookClose(book, today));
+  const count = (standing: string) => closes.filter((close) => close.standing === standing).length;
   return {
     ...ACCOUNTING_BOOKS_TAB,
     data: books
       ? {
-          books: books.map((book) => ({
+          lastEndedMonth: monthLabel(lastEndedMonth(today)),
+          close: { closed: count('CURRENT'), inReview: count('IN_REVIEW'), reopened: count('REOPENED'), toClose: count('BEHIND'), monthsToClose: closes.reduce((sum, close) => sum + close.monthsToClose, 0) },
+          books: books.map((book, index) => ({
             book: book.bookName,
             basis: book.basis,
             coverage: COVERAGE_LABELS[book.mode],
+            close: { standing: closes[index].label, closedThrough: closes[index].closedThroughMonth, monthToWorkOn: closes[index].nextMonth, monthsToClose: closes[index].monthsToClose, line: closes[index].line },
             startsOn: book.startsOn,
             lockedThrough: book.lockedThrough,
             lastRun: book.lastRun?.finishedAt || null,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeFigures, monthLabel, periodCloseStory, type AccountingPeriod, type AccountingPeriods } from './period-close';
+import { closeFigures, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriod, type AccountingPeriods } from './period-close';
 
 const step = (action: 'SUBMITTED' | 'RETURNED' | 'CLOSED' | 'REOPENED', by: string, at: string, note: string | null = null) => ({ action, by, byName: by.toUpperCase(), at, note });
 const month = (periodEnd: string, status: AccountingPeriod['status'], history: AccountingPeriod['history'] = [], extra: Partial<AccountingPeriod> = {}): AccountingPeriod => ({ periodEnd, status, locked: status === 'CLOSED', history, certification: null, ...extra });
@@ -91,5 +91,27 @@ describe('closeFigures', () => {
     expect(figures.borrowings).toBeUndefined();
     expect(figures.entries.value).toBe(12);
     expect(closeFigures(null, { flags: 0, entries: null })).toEqual({});
+  });
+});
+
+
+describe('closeStanding', () => {
+  const book = (extra: Partial<Parameters<typeof closeStanding>[0]> = {}) => ({ startsOn: '2026-09-01', reportedOnly: false, ...extra });
+  it('finds the last ended month', () => {
+    expect(lastEndedMonth('2026-12-09')).toBe('2026-11-30');
+    expect(lastEndedMonth('2027-01-31')).toBe('2026-12-31');
+  });
+  it('counts the ended months not closed', () => {
+    expect(closeStanding(book(), '2026-12-09')).toMatchObject({ standing: 'BEHIND', next: '2026-09-30', monthsToClose: 3, line: 'September 2026 is open. 3 months to close.' });
+    expect(closeStanding(book({ closedThrough: '2026-10-31' }), '2026-12-09')).toMatchObject({ standing: 'BEHIND', next: '2026-11-30', monthsToClose: 1, line: 'November 2026 is open.' });
+    expect(closeStanding(book({ closedThrough: '2026-11-30' }), '2026-12-09')).toMatchObject({ standing: 'CURRENT', next: null, monthsToClose: 0, line: 'Closed through November 2026.' });
+  });
+  it('says a month is in review or reopened', () => {
+    expect(closeStanding(book({ closedThrough: '2026-10-31', inReview: { periodEnd: '2026-11-30', byName: 'Ann', at: 'x' } }), '2026-12-09')).toMatchObject({ standing: 'IN_REVIEW', line: 'November 2026 is in review, submitted by Ann.' });
+    expect(closeStanding(book({ closedThrough: '2026-09-30', reopened: '2026-10-31' }), '2026-12-09')).toMatchObject({ standing: 'REOPENED', next: '2026-10-31', monthsToClose: 2 });
+  });
+  it('leaves out a book reported on only, and one with no month ended', () => {
+    expect(closeStanding(book({ reportedOnly: true }), '2026-12-09').standing).toBe('NOT_KEPT');
+    expect(closeStanding(book({ startsOn: '2026-12-01' }), '2026-12-09').standing).toBe('NOT_STARTED');
   });
 });

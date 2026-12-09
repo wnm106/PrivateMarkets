@@ -188,3 +188,48 @@ export function closeFigures(measures: { nav: number; gav: number; cash: number;
   if (counts.entries != null) figures.entries = { label: 'Entries in the run', value: counts.entries };
   return figures;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The close board: every fund by where its month-end close stands.
+
+export interface BookCloseRead {
+  startsOn: string;
+  reportedOnly: boolean;
+  closedThrough?: string | null;
+  inReview?: { periodEnd: string; byName: string | null; at: string } | null;
+  reopened?: string | null;
+}
+
+export type CloseStanding = 'CURRENT' | 'IN_REVIEW' | 'REOPENED' | 'BEHIND' | 'NOT_STARTED' | 'NOT_KEPT';
+export const CLOSE_STANDING_LABELS: Record<CloseStanding, string> = {
+  CURRENT: 'Closed', IN_REVIEW: 'In review', REOPENED: 'Reopened', BEHIND: 'To close', NOT_STARTED: 'No month ended', NOT_KEPT: 'Reported only',
+};
+
+const endOfMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+/** The last month end before the day. */
+export function lastEndedMonth(today: string): string {
+  return endOfMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1);
+}
+/** The month end after a month end. */
+function nextMonthEnd(periodEnd: string): string {
+  return endOfMonth(Number(periodEnd.slice(0, 4)), Number(periodEnd.slice(5, 7)) + 1);
+}
+const monthsBetween = (fromEnd: string, toEnd: string) => (Number(toEnd.slice(0, 4)) - Number(fromEnd.slice(0, 4))) * 12 + Number(toEnd.slice(5, 7)) - Number(fromEnd.slice(5, 7));
+
+/** Where one book's close stands on a day: the month to work on, how many ended months are not closed, and a line saying so. */
+export function closeStanding(book: BookCloseRead, today: string) {
+  const lastEnded = lastEndedMonth(today);
+  const firstEnd = endOfMonth(Number(book.startsOn.slice(0, 4)), Number(book.startsOn.slice(5, 7)));
+  const closedThrough = book.closedThrough || null;
+  if (book.reportedOnly) return { standing: 'NOT_KEPT' as const, closedThrough, next: null, monthsToClose: 0, line: 'Reported on only: the engine keeps no ledger to close.' };
+  if (firstEnd > lastEnded) return { standing: 'NOT_STARTED' as const, closedThrough, next: null, monthsToClose: 0, line: `The books start ${book.startsOn}; no month has ended yet.` };
+  const next = closedThrough ? nextMonthEnd(closedThrough) : firstEnd;
+  // A reopened month is behind the month closed through; it is the one to work on.
+  const work = book.reopened && book.reopened < next ? book.reopened : next;
+  const monthsToClose = work > lastEnded ? 0 : monthsBetween(work, lastEnded) + 1;
+  if (monthsToClose === 0) return { standing: 'CURRENT' as const, closedThrough, next: null, monthsToClose, line: `Closed through ${monthLabel(closedThrough!)}.` };
+  const more = monthsToClose > 1 ? ` ${monthsToClose} months to close.` : '';
+  if (book.reopened === work) return { standing: 'REOPENED' as const, closedThrough, next: work, monthsToClose, line: `${monthLabel(work)} is reopened.${more}` };
+  if (book.inReview?.periodEnd === work) return { standing: 'IN_REVIEW' as const, closedThrough, next: work, monthsToClose, line: `${monthLabel(work)} is in review${book.inReview.byName ? `, submitted by ${book.inReview.byName}` : ''}.${more}` };
+  return { standing: 'BEHIND' as const, closedThrough, next: work, monthsToClose, line: `${monthLabel(work)} is open.${more}` };
+}

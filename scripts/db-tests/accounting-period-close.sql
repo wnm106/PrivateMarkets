@@ -136,6 +136,8 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN v_failed := TRUE; END;
     IF NOT v_failed THEN RAISE EXCEPTION 'the preparer closed their own month'; END IF;
 
+    IF (SELECT b -> 'inReview' ->> 'byName' FROM jsonb_array_elements(public.accounting_books()) b WHERE b ->> 'bookId' = v_book::TEXT) IS DISTINCT FROM 'Maker' THEN RAISE EXCEPTION 'the book list does not say who submitted the month'; END IF;
+
     -- The reviewer sends it back with a reason; the preparer submits again; the reviewer closes.
     PERFORM pg_temp.act_as(v_checker);
     v_failed := FALSE;
@@ -157,6 +159,10 @@ BEGIN
        OR NOT (v_json -> 'periods' -> 1 ->> 'locked')::BOOLEAN OR v_json -> 'periods' -> 0 ->> 'status' <> 'OPEN' OR NOT (v_json ->> 'approvalRequired')::BOOLEAN THEN
         RAISE EXCEPTION 'periods after two closes: %', v_json;
     END IF;
+
+    -- The list of books says where each close stands.
+    v_json := (SELECT b FROM jsonb_array_elements(public.accounting_books()) b WHERE b ->> 'bookId' = v_book::TEXT);
+    IF v_json ->> 'closedThrough' <> v_m2::TEXT OR v_json -> 'inReview' <> 'null'::JSONB THEN RAISE EXCEPTION 'books after two closes: %', v_json; END IF;
 
     -- Reopening: a reason is needed, and the latest closed month goes first.
     v_failed := FALSE;

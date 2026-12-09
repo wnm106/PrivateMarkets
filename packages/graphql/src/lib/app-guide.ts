@@ -1454,6 +1454,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
       {
+        title: 'See where every fund\'s close stands',
+        steps: [
+          'Choose All funds at the top of the tree. The tiles count the funds Closed through the last ended month, In review, Reopened and To close.',
+          'The table lists each fund with its Close status, the month it is Closed through and Where it stands: the month to work on and how many ended months are not closed.',
+          'Choose the line under Where it stands to open that fund on its Close tab, where the month is submitted, closed, sent back or reopened. Choose the fund\'s name to open its Overview.',
+          'This is the accounting close of each fund\'s investment book. The NAV close against the administrator is on Reconciliation, linked above the table.',
+        ],
+      },
+      {
         title: 'Read a fund\'s story',
         steps: [
           'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',

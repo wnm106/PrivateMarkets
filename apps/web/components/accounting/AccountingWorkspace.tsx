@@ -69,6 +69,7 @@ import {
   ACCOUNTING_TAB_KEYS,
   ACCOUNTING_TAB_MOVED,
   accountingBooksTab,
+  bookClose,
   accountingTabs,
   COVERAGE_LABELS,
   type AccountingBookSummary,
@@ -280,7 +281,7 @@ export function AccountingWorkspace() {
     await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows()]);
   }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows]);
 
-  const choose = (id: string | null) => {
+  const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
     setBasis(null);
     setPositionId(null);
@@ -289,8 +290,8 @@ export function AccountingWorkspace() {
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null });
-    setTabState('overview');
+    writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: open && open !== 'overview' ? open : null });
+    setTabState(open || 'overview');
   };
   const chooseSetup = () => {
     setSetupOpen(true);
@@ -496,7 +497,7 @@ export function AccountingWorkspace() {
     rows: [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName)),
   }];
 
-  const booksTab = accountingBooksTab(loading ? null : books, outsideScope);
+  const booksTab = accountingBooksTab(loading ? null : books, outsideScope, today());
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
@@ -627,7 +628,7 @@ export function AccountingWorkspace() {
             <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow}>
               <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
                 <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
-                  <span className="resp-node-name">All books</span>
+                  <span className="resp-node-name">All funds</span>
                   <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
               </div>
@@ -787,7 +788,7 @@ export function AccountingWorkspace() {
               )}
             </>
           ) : !bookId ? (
-            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={choose} />
+            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={(id, open) => choose(id, open)} />
           ) : lotId && positionId && summary ? (
             <>
               <h2 className="resp-detail-title">{chosenLot ? lotLabel(chosenLot) : positionView ? 'Tax lot' : 'Loading…'}<small className="acct-sub">{positionName} · {summary.bookName} · {chosenBasis}</small></h2>
@@ -905,38 +906,57 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string) => void }) {
-  const tab = accountingBooksTab(loading ? null : books, outsideScope);
+export function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string, tab?: AccountingTabKey) => void }) {
+  const day = today();
+  const tab = accountingBooksTab(loading ? null : books, outsideScope, day);
+  const close = tab.data?.close;
+  const tone: Record<string, string> = { CURRENT: ' is-ok', IN_REVIEW: ' is-warn', REOPENED: ' is-warn', BEHIND: ' is-marks' };
   return (
     <>
-      <h2 className="resp-detail-title">All books</h2>
-      {outsideScope > 0 && <p className="resp-note"><Text name="Books outside the view scope" value={outsideScope} formula="Books the client keeps that the view scope picked in the top bar leaves out of this list." /> {outsideScope === 1 ? 'book is' : 'books are'} outside the view scope and not listed.</p>}
+      <h2 className="resp-detail-title">All funds</h2>
+      {outsideScope > 0 && <p className="resp-note"><Text name="Funds outside the view scope" value={outsideScope} formula="Funds the client keeps that the view scope picked in the top bar leaves out of this list." /> {outsideScope === 1 ? 'fund is' : 'funds are'} outside the view scope and not listed.</p>}
       {loading ? (
         <div className="resp-note">Loading…</div>
       ) : books.length === 0 ? (
-        <div className="resp-note">No book is set up yet. Choose Set up a book to account for a fund on the Cash basis.</div>
+        <div className="resp-note">No fund is set up yet. Choose Set up a book to account for a fund on the Cash basis.</div>
       ) : (
-        <div className="acct-tablewrap">
-          <table className="acct-table">
-            <thead>
-              <tr><th>Book</th><th>Basis</th><th>Coverage</th><th>Starts</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
-            </thead>
-            <tbody>
-              {books.map((book) => (
-                <tr key={`${book.bookId}:${book.basis}`} className="acct-link" onClick={() => onChoose(book.bookId)}>
-                  <td><button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button></td>
-                  <td>{book.basis}</td>
-                  <td>{COVERAGE_LABELS[book.mode]}</td>
-                  <td>{book.startsOn}</td>
-                  <td>{book.lockedThrough || 'Not locked'}</td>
-                  <td>{book.lastRun ? new Date(book.lastRun.finishedAt).toLocaleString() : 'Never'}</td>
-                  <td className="num"><Text name={`${book.bookName} flags`} value={book.lastRun?.flags ?? 0} formula="What the last run flagged on this basis." /></td>
-                  <td className="num"><Text name={`${book.bookName} events since run`} value={book.eventsSinceRun} formula="Events recorded or changed since the last run finished." /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {close && tab.data && (
+            <div className="acct-tiles">
+              <div className="acct-tile"><span className="acct-tile-label">Closed through {tab.data.lastEndedMonth}</span><strong className="acct-tile-value"><Text name="Funds closed" value={close.closed} formula="Funds whose month-end close is certified through the last ended month." rows={[{ label: 'Funds listed', value: String(books.length) }, { label: 'Closed', value: String(close.closed) }]} /></strong><span className="acct-tile-sub">of {books.length} listed</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">In review</span><strong className="acct-tile-value"><Text name="Funds in review" value={close.inReview} formula="Funds whose next month is submitted and waiting for a second person to close it or send it back." /></strong><span className="acct-tile-sub">waiting on a reviewer</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">Reopened</span><strong className="acct-tile-value"><Text name="Funds reopened" value={close.reopened} formula="Funds with a closed month reopened and not closed again." /></strong><span className="acct-tile-sub">to close again</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">To close</span><strong className="acct-tile-value"><Text name="Funds to close" value={close.toClose} formula="Funds with an ended month that is open: not submitted and not closed." /></strong><span className="acct-tile-sub">{close.monthsToClose} {close.monthsToClose === 1 ? 'month' : 'months'} across all funds</span></div>
+            </div>
+          )}
+          <p className="acct-muted acct-chart-note">This is the accounting close of each fund's investment book. The NAV close against the administrator is on <a className="acct-linkbtn" href="/s/fund-rec">Reconciliation</a>.</p>
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead>
+                <tr><th>Fund</th><th>Basis</th><th>Coverage</th><th>Close</th><th>Closed through</th><th>Where it stands</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
+              </thead>
+              <tbody>
+                {books.map((book) => {
+                  const standing = bookClose(book, day);
+                  return (
+                    <tr key={`${book.bookId}:${book.basis}`}>
+                      <td><button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button></td>
+                      <td><Text name={`${book.bookName} basis`} value={book.basis} formula="The basis this ledger is kept on." /></td>
+                      <td><Text name={`${book.bookName} coverage`} value={COVERAGE_LABELS[book.mode]} formula="Whether the engine keeps this ledger, beside your own books or as the book of record, or only reports on it." rows={[{ label: 'Accounting starts', value: book.startsOn }]} /></td>
+                      <td><span className={`acct-badge${tone[standing.standing] || ''}`}><Text name={`${book.bookName} close`} value={standing.label} formula="Closed: certified through the last ended month. In review: the next month is submitted. Reopened: a closed month is open again. To close: an ended month is open." rows={[{ label: 'Closed through', value: standing.closedThroughMonth || 'No month yet' }, { label: 'Month to work on', value: standing.nextMonth || 'None' }, { label: 'Ended months not closed', value: String(standing.monthsToClose) }]} /></span></td>
+                      <td><Text name={`${book.bookName} closed through`} value={standing.closedThroughMonth || '—'} formula="The latest month whose close is certified." /></td>
+                      <td>{standing.standing === 'NOT_KEPT' || standing.standing === 'NOT_STARTED' || standing.standing === 'CURRENT' ? <span className="acct-muted">{standing.line}</span> : <button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId, 'close')}>{standing.line}</button>}</td>
+                      <td><Text name={`${book.bookName} locked through`} value={book.lockedThrough || 'Not locked'} formula="The last posted day. Days up to it never change." /></td>
+                      <td><Text name={`${book.bookName} last run`} value={book.lastRun ? new Date(book.lastRun.finishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'} formula="When the last run of this ledger finished." rows={book.lastRun ? [{ label: 'Events read', value: String(book.lastRun.events) }, { label: 'Entries computed', value: String(book.lastRun.entries) }] : undefined} /></td>
+                      <td className="num"><Text name={`${book.bookName} flags`} value={book.lastRun?.flags ?? 0} formula="What the last run flagged on this basis." /></td>
+                      <td className="num"><Text name={`${book.bookName} events since run`} value={book.eventsSinceRun} formula="Events recorded or changed since the last run finished." /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </>
   );
