@@ -66,6 +66,7 @@
     "metadata_register.reconciliation_definitions": "client",
     "metadata_register.reference_lists": "client",
     "metadata_register.relationship_types": "client",
+    "metadata_register.shape_facts": "client",
     "ops.activity_events": "client",
     "ops.agent_autonomy_grants": "client",
     "ops.agent_calls": "client",

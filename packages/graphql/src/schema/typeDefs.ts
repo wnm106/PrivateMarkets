@@ -4898,6 +4898,8 @@ type Query {
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One business development company (a fund whose structure is PUBLIC_BDC) as it reports to the street: its last eight filed quarters with NII before and after the adviser's fees, dividends and coverage, NAV per share and its bridge, the fee terms checked against the fees charged, the capital structure with asset coverage, the RIC tax years and tests, and what to look at first."""
   bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One fund's book as a tree, fund > strategy > deal > position, for the fund home: each level's market value, cost, unrealized, income and gross IRR, each strategy's and deal's own figures (leverage and interest cover for corporate lending, advance rate for asset-based, loan to value and debt service cover for real estate), the fund's shape facts, and which levels the fund has (no strategy level when every deal is one strategy)."""
+  fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
