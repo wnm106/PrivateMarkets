@@ -168,7 +168,11 @@ export type CheckDecision = 'EXPLAIN';
  * The person records it, or decides otherwise, on the reconciliation page.
  */
 export interface RecSuggestion {
-  decision: Decision | CheckDecision;
+  /**
+   * VERIFIED is on a check that ties: the agent looked behind the tie and found it sound, and nothing is asked of a
+   * person. FIX is on a finding whose cause is in our own load: the load is fixed and the entries it covers clear.
+   */
+  decision: Decision | CheckDecision | 'VERIFIED' | 'FIX';
   /** The note the decision would be recorded with. For a query, the question to the administrator. */
   note: string;
   /** The write-up: the cause of the difference, the evidence on file and what settles it. */
@@ -187,6 +191,65 @@ export interface RecDisposition {
   /** The NAV effect when decided; for an explained break, the difference it was explained at. */
   effect?: number | null;
   suggestion?: RecSuggestion | null;
+  /** Set on a finding (id finding:<key>): what the agent raised that no check or review item carries. */
+  finding?: { title: string; amount: number | null; covers: string[] } | null;
+}
+
+/** The decision record id an agent's finding is kept on: finding:<key>. */
+export const FINDING_PREFIX = 'finding:';
+export const findingItemId = (key: string) => `${FINDING_PREFIX}${key}`;
+
+/**
+ * Something the reconciling agent raised that code does not flag (a stale mark, terms both sides got wrong), or the one
+ * cause behind several breaks and items. It stands between the period and certification until a person decides it:
+ * a finding in the notes alone would leave the close reading "ready".
+ */
+export interface RecFinding {
+  id: string;
+  title: string;
+  /** The write-up: the cause, the evidence and what settles it. */
+  why: string;
+  /** What the agent suggests: query, adjust, accept (noted, nothing changes) or fix (our load is wrong). */
+  suggested: RecSuggestion['decision'] | null;
+  /** The note or query it would be recorded with. */
+  suggestedNote: string;
+  confidence: RecSuggestion['confidence'];
+  by: string | null;
+  /** Dollars of NAV at stake, as the agent states it. Null when it is not an amount. */
+  amount: number | null;
+  /** At or above the reconciliation's materiality. A finding with no amount is treated as material. */
+  material: boolean;
+  /** The checks (check:<id>) and review items this one cause explains. */
+  covers: string[];
+  /** Of those, the ones still open. */
+  coversOpen: string[];
+  decision: Decision | null;
+  note: string;
+  /**
+   * open: a person has not decided it. waiting: queried, and the answer is awaited. resolved: accepted or adjusted
+   * with a note, or a fix whose covered entries have all cleared.
+   */
+  state: 'open' | 'waiting' | 'resolved';
+  dispositionId: string | null;
+  sources: RecBind[];
+}
+
+/** Who is accountable for the close, and what stands between it and certification, one line each. */
+export interface RecGate {
+  /** The person accountable for the fund's close (FUND_CONTROLLER), as the fund names them. Null when it names none. */
+  controller: string | null;
+  /** The person who certifies (FUND_NAV_APPROVER). Null when the fund names none. */
+  approver: string | null;
+  /** The fund asks for a second person: whoever submitted the review cannot certify it (FUND_CLOSE_TWO_PERSON). */
+  twoPerson: boolean;
+  /** The review as submitted for certification: who and when. Null until it is, and again once anything reopens. */
+  submitted: { by: string; at: string | null } | null;
+  /** The review can be submitted now: everything else is settled. */
+  canSubmit: boolean;
+  /** Why it cannot, or null. */
+  submitBlock: string | null;
+  /** Each thing the standard asks for. A criterion that does not block is shown so the certifier sees it, and certifies knowing. */
+  criteria: Array<{ key: string; label: string; met: boolean; detail: string; blocks: boolean }>;
 }
 
 export interface RecInput {
@@ -220,6 +283,11 @@ export interface RecInput {
     incomeTolerancePct?: number | null;
     /** Materiality for the reconciliation standard, in basis points of reported NAV. Blank is 5 (rec-standard.ts). */
     materialityBps?: number | null;
+    /** Who is accountable for the close and who certifies it, as the fund names them (a sign-in email). */
+    controller?: string | null;
+    approver?: string | null;
+    /** Whoever submits the review cannot certify it. */
+    twoPerson?: boolean;
   };
   periodEnd: string;
   /** Valid date of the prior period. Comparative attributes are read as of this day. */
@@ -259,7 +327,13 @@ export interface RecInput {
     distributionsInPeriod: number;
     distributions?: Array<{ id: string; name: string }>;
   };
-  close: { id: string; name?: string; signoff: StepState; certifiedAt: string | null; certifiedBy: string | null; certifiedNav: number | null } | null;
+  close: {
+    id: string; name?: string; signoff: StepState; certifiedAt: string | null; certifiedBy: string | null; certifiedNav: number | null;
+    /** Who submitted the review for certification, and when. */
+    submittedBy?: string | null; submittedAt?: string | null;
+    /** The reconciling agent has been over this period: its notes are on the close. */
+    agentReviewed?: boolean;
+  } | null;
   dispositions: Record<string, RecDisposition>;
   driftThresholdPct: number;
 }
@@ -507,6 +581,8 @@ export interface RecCheck {
   explained?: { note: string; at: number | null; lapsed: boolean; dispositionId: string | null; sources: RecBind[] } | null;
   /** What an agent suggests for the break, and its write-up. */
   suggestion?: RecSuggestion | null;
+  /** A tie the agent looked behind and found sound: what it checked, and who. Nothing is asked of a person. */
+  verified?: { why: string; by: string | null; sources: RecBind[] } | null;
   /** The decision record the explanation and suggestion are kept on, once there is one. */
   dispositionId?: string | null;
 }
@@ -530,6 +606,8 @@ export interface RecItem {
   drift: boolean;
   /** The one thing to do about this item, and who does it, when it is more than accept, adjust or query. */
   next?: string;
+  /** The open finding whose fix clears this item (our load is wrong): it is not decided on its own while that stands. */
+  heldBy?: string | null;
   decision: Decision | null;
   /** What an agent suggests, with its write-up. Kept apart from the decision until a person records one. */
   suggestion: RecSuggestion | null;
@@ -673,6 +751,16 @@ export interface RecReview {
   certifiedAt: string | null;
   canCertify: boolean;
   certifyBlock: string | null;
+  /** What the reconciling agent raised beyond the checks and review items, each a person's to decide. */
+  findings: RecFinding[];
+  /** Findings not yet decided, and findings queried and awaiting an answer. */
+  findingsOpen: number;
+  findingsWaiting: number;
+  /** Ties the agent looked behind and found sound. */
+  verified: number;
+  /** The agent has been over this period (notes, a suggestion, a finding or a verified tie is on file). */
+  agentReviewed: boolean;
+  gate: RecGate;
   /** The fund's materiality setting as given, null when blank. The reconciliation standard applies the default (rec-standard.ts). */
   materialityBps: number | null;
   checks: RecCheck[];
@@ -1381,7 +1469,7 @@ export function buildReview(input: RecInput): RecReview {
   const items: RecItem[] = [];
   const addItem = (item: Omit<RecItem, 'decision' | 'note' | 'dispositionId' | 'decisionSources' | 'noteSources' | 'suggestion'>) => {
     const disposition = decide(item.id);
-    const suggestion = disposition?.suggestion && disposition.suggestion.decision !== 'EXPLAIN' ? disposition.suggestion : null;
+    const suggestion = disposition?.suggestion && ['ACCEPT', 'ADJUST', 'QUERY'].includes(disposition.suggestion.decision) ? disposition.suggestion : null;
     const decisionSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_DECISION')) : [];
     const noteSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_NOTE')) : [];
     const effectSources = disposition?.id ? binds(item.effectSources, attrBind(disposition.id, item.title, 'DISPOSITION_EFFECT')) : item.effectSources;
@@ -1781,7 +1869,10 @@ export function buildReview(input: RecInput): RecReview {
     const disposition = decide(checkItemId(check.id));
     if (!disposition) return;
     check.dispositionId = disposition.id;
-    if (disposition.suggestion) check.suggestion = disposition.suggestion;
+    if (disposition.suggestion?.decision === 'VERIFIED') {
+      // Sound only while it ties: a tie that has since broken is a break like any other.
+      if (check.result === 'Ties') check.verified = { why: disposition.suggestion.why, by: disposition.suggestion.by, sources: disposition.suggestion.sources };
+    } else if (disposition.suggestion) check.suggestion = disposition.suggestion;
     if (disposition.decision === 'EXPLAIN' && check.result === 'Break') {
       const at = disposition.effect ?? null;
       // Explained at one difference, it is open again when the difference moves by more than a dollar.
@@ -1954,16 +2045,86 @@ export function buildReview(input: RecInput): RecReview {
   ];
   const readyForRec = readiness.every((item) => !item.required || item.ok);
 
+  /* the agent's findings -------------------------------------------------- */
+  // An entry a finding covers is open while its check breaks unexplained or its item is undecided.
+  const openEntryIds = new Set<string>([
+    ...scoped.filter((check) => openBreak(check) || check.result === 'Missing').map((check) => checkItemId(check.id)),
+    ...items.filter((item) => item.decision == null || item.decision === 'QUERY').map((item) => item.id),
+  ]);
+  const findings: RecFinding[] = Object.entries(input.dispositions)
+    .filter(([id, disposition]) => id.startsWith(FINDING_PREFIX) && disposition.finding)
+    .map(([id, disposition]) => {
+      const raised = disposition.finding!;
+      const suggestion = disposition.suggestion ?? null;
+      const decision = disposition.decision && disposition.decision !== 'EXPLAIN' ? disposition.decision : null;
+      const coversOpen = raised.covers.filter((entry) => openEntryIds.has(entry));
+      // A fix is done when everything it covers has cleared: the reload moved the figures, and nobody has to say so.
+      const fixed = suggestion?.decision === 'FIX' && raised.covers.length > 0 && coversOpen.length === 0;
+      const state: RecFinding['state'] = decision === 'ACCEPT' || decision === 'ADJUST' || fixed ? 'resolved' : decision === 'QUERY' ? 'waiting' : 'open';
+      return {
+        id, title: raised.title, why: suggestion?.why ?? '', suggested: suggestion?.decision ?? null, suggestedNote: suggestion?.note ?? '',
+        confidence: suggestion?.confidence ?? null, by: suggestion?.by ?? null,
+        amount: raised.amount, material: raised.amount == null || Math.abs(raised.amount) >= materiality,
+        covers: raised.covers, coversOpen, decision, note: disposition.note ?? '', state, dispositionId: disposition.id,
+        sources: disposition.id ? binds(attrBind(disposition.id, raised.title, 'DISPOSITION_TITLE'), attrBind(disposition.id, raised.title, 'DISPOSITION_SUGGESTED_WHY'), attrBind(disposition.id, raised.title, 'DISPOSITION_AMOUNT')) : [],
+      };
+    })
+    .sort((left, right) => Math.abs(right.amount ?? Infinity) - Math.abs(left.amount ?? Infinity) || left.title.localeCompare(right.title));
+  // While a fix stands, the items it covers are not decided one by one: adjusting each would book the load error into NAV.
+  for (const finding of findings) {
+    if (finding.state !== 'open' || finding.suggested !== 'FIX') continue;
+    for (const item of items) if (finding.covers.includes(item.id) && item.decision == null) item.heldBy = finding.id;
+  }
+  const findingsOpen = findings.filter((finding) => finding.state === 'open').length;
+  const findingsWaiting = findings.filter((finding) => finding.state === 'waiting').length;
+  const verified = scoped.filter((check) => check.verified).length;
+  const agentReviewed = Boolean(input.close?.agentReviewed) || findings.length > 0 || verified > 0
+    || items.some((item) => item.suggestion) || scoped.some((check) => check.suggestion);
+
   /* certification gate -------------------------------------------------- */
   const openItems = items.length - decided.length - queries;
-  const certifyBlock = certified ? null
+  const inputsMissing = readiness.filter((item) => item.required && !item.ok);
+  const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  // What stands between the period and a review that can be submitted, first thing first.
+  const submitBlock = certified ? null
     : !hasStatement ? 'No administrator pack for this period'
       : breaks ? `${breaks} statement check${breaks === 1 ? '' : 's'} break`
         : rollBreaks ? 'Position roll-forward does not tie'
           : queries ? `${queries} query${queries === 1 ? '' : 's'} open with the admin`
             : openItems ? `${openItems} item${openItems === 1 ? '' : 's'} still open`
-              : null;
+              : findingsOpen ? `${plural(findingsOpen, 'agent finding')} to decide`
+                : findingsWaiting ? `${plural(findingsWaiting, 'agent finding')} waiting on an answer`
+                  : null;
+  // A submission stands only while nothing has reopened since.
+  const submitted = !submitBlock && input.close?.submittedBy ? { by: input.close.submittedBy, at: input.close.submittedAt ?? null } : null;
+  const certifyBlock = certified ? null : submitBlock ?? (submitted ? null : 'The review has not been submitted for certification');
   const canCertify = !certified && certifyBlock == null;
+  const explainedCount = scoped.filter((check) => check.result === 'Break' && !openBreak(check)).length;
+  const gate: RecGate = {
+    controller: fund.controller?.trim() || null,
+    approver: fund.approver?.trim() || null,
+    twoPerson: Boolean(fund.twoPerson),
+    submitted,
+    canSubmit: !certified && !submitBlock && !submitted,
+    submitBlock,
+    criteria: [
+      { key: 'inputs', blocks: false, label: 'Every required input is on file', met: hasStatement && !inputsMissing.length, detail: !hasStatement ? 'No administrator pack for this period' : inputsMissing.length ? `Missing: ${inputsMissing.map((item) => item.label).join(', ')}` : `${readiness.filter((item) => item.required).length} required inputs on file` },
+      { key: 'checks', blocks: true, label: 'Every check ties or is explained', met: hasStatement && !breaks && !rollBreaks, detail: !hasStatement ? 'Nothing to check yet' : breaks || rollBreaks ? [breaks ? plural(breaks, 'break') : '', rollBreaks ? 'roll-forward does not tie' : ''].filter(Boolean).join(', ') : `${scoped.length - explainedCount} tie${explainedCount ? `, ${explainedCount} explained` : ''}` },
+      { key: 'items', blocks: true, label: 'Every review item is decided', met: hasStatement && !openItems && !queries, detail: openItems || queries ? [openItems ? `${openItems} undecided` : '', queries ? `${queries} with the administrator` : ''].filter(Boolean).join(', ') : items.length ? `${plural(items.length, 'item')}, all decided` : 'No review items on this period' },
+      { key: 'findings', blocks: true, label: 'Every agent finding is decided', met: !findingsOpen && !findingsWaiting, detail: findingsOpen || findingsWaiting ? [findingsOpen ? `${findingsOpen} to decide` : '', findingsWaiting ? `${findingsWaiting} waiting on an answer` : ''].filter(Boolean).join(', ') : findings.length ? `${plural(findings.length, 'finding')}, all decided` : agentReviewed ? 'The agent raised nothing beyond the checks' : 'The agent has not been over this period' },
+      { key: 'submitted', blocks: true, label: 'The review is submitted for certification', met: certified || Boolean(submitted), detail: submitted ? `Submitted by ${submitted.by}${submitted.at ? ` on ${submitted.at}` : ''}` : certified ? 'Certified' : 'Not submitted' },
+    ],
+  };
+
+  // The reviewer's step is the submission itself: who sent the review for certification, and when.
+  const signoffStep = steps.find((step) => step.key === 'signoff');
+  if (signoffStep) {
+    signoffStep.state = certified || submitted ? 'Done' : 'Not started';
+    signoffStep.detail = submitted ? `Submitted by ${submitted.by}${submitted.at ? ` on ${submitted.at}` : ''}` : certified ? 'Certified' : submitBlock ?? 'Ready to submit';
+    signoffStep.manual = false;
+    signoffStep.overdue = signoffStep.state !== 'Done' && signoffStep.due < today;
+    stepsDone = steps.filter((step) => step.state === 'Done').length;
+  }
 
   /* health -------------------------------------------------------------- */
   const target = targetDate(periodEnd, fund.lagDays);
@@ -1973,10 +2134,15 @@ export function buildReview(input: RecInput): RecReview {
   let healthNote: string;
   if (certified) { health = 'CERTIFIED'; healthNote = `Certified ${input.close?.certifiedAt ?? ''}`.trim(); }
   else if (!hasStatement) { health = 'AWAITING_PACK'; healthNote = today > stepDue(periodEnd, fund.lagDays, 'pack') ? 'Admin pack is late' : 'Waiting on the admin pack'; }
-  else if (breaks || rollBreaks || queries) {
+  else if (breaks || rollBreaks || queries || findingsWaiting) {
     health = 'BLOCKED';
-    healthNote = [breaks ? `${breaks} break${breaks === 1 ? '' : 's'}` : '', rollBreaks ? 'roll-forward off' : '', queries ? `${queries} with admin` : ''].filter(Boolean).join(', ');
-  } else { health = 'IN_REVIEW'; healthNote = openItems ? `${openItems} item${openItems === 1 ? '' : 's'} to decide` : 'Ready to certify'; }
+    healthNote = [breaks ? `${breaks} break${breaks === 1 ? '' : 's'}` : '', rollBreaks ? 'roll-forward off' : '', queries ? `${queries} with admin` : '', findingsWaiting ? `${plural(findingsWaiting, 'finding')} waiting on an answer` : ''].filter(Boolean).join(', ');
+  } else {
+    health = 'IN_REVIEW';
+    healthNote = openItems ? `${openItems} item${openItems === 1 ? '' : 's'} to decide`
+      : findingsOpen ? `${plural(findingsOpen, 'agent finding')} to decide`
+        : submitted ? 'Ready to certify' : 'Ready to submit for certification';
+  }
   const atRisk = health !== 'CERTIFIED' && (overdue > 0 || daysToTarget < 0);
   const navReportedSources = binds(lineOf('netAssets'));
   const navPriorSources = P('netAssets') != null ? binds(priorOf('netAssets')) : binds(lineOf('chBegin'));
@@ -2019,6 +2185,12 @@ export function buildReview(input: RecInput): RecReview {
     certifiedAt: input.close?.certifiedAt ?? null,
     canCertify,
     certifyBlock,
+    findings,
+    findingsOpen,
+    findingsWaiting,
+    verified,
+    agentReviewed,
+    gate,
     materialityBps: fund.materialityBps ?? null,
     checks: scoped,
     breaks,

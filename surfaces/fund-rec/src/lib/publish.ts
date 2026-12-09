@@ -5,16 +5,16 @@
  * the same tabs for a fund that is not on screen. No React here. Amounts are in dollars.
  */
 import type { SurfaceCertification, SurfaceCertificationView, SurfaceTabPayload } from '@tapestrai/surface-sdk';
-import type { RecInsight } from './data';
 import { HEALTH_LABEL } from './format';
 import type { FundRecBoardView, FundRecClose, RecItem } from './types';
 
-export type TabKey = 'close' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
+export type TabKey = 'close' | 'agent' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
 /** The tabs in the order the page shows them. */
 export const TABS: Array<[TabKey, string]> = [
-  ['close', 'Close status'],
-  ['breaks', 'Breaks'],
+  ['inputs', 'Rec inputs'],
+  ['agent', 'Agent review'],
+  ['breaks', 'Decision desk'],
   ['pack', 'NAV pack'],
   ['stmt', 'NAV statement'],
   ['positions', 'Positions vs administrator'],
@@ -23,7 +23,7 @@ export const TABS: Array<[TabKey, string]> = [
   ['fees', 'Fees'],
   ['val', 'Marks and accruals'],
   ['drift', 'Period drift'],
-  ['inputs', 'Rec inputs'],
+  ['close', 'Certification'],
 ];
 
 export const TAB_LABEL = Object.fromEntries(TABS) as Record<TabKey, string>;
@@ -46,9 +46,14 @@ export function withoutSources<T>(value: T): T {
 /** The name, purpose and reading notes of each tab, published whether or not the close has loaded. */
 export const REC_TAB_INFO = {
   close: {
-    label: 'Close status',
-    purpose: 'Where this period\'s NAV close stands: the steps to certify, who owns them, what blocks certification and which review items are still undecided.',
-    howToRead: 'health and certifyBlock say whether the NAV can be certified now. stages are the five stages the page walks in order (inputs, NAV, positions, roll-forward, sign-off): state is done, open (something to settle), blocked (an item is with the administrator), waiting (not on file yet) or ready (sign-off only); open counts what is left in the stage; current is the stage the page opens on. steps are the close steps in order. items are the review items from the fees, positions, marks and drift tabs; decision is null while undecided. Closing cash against the bank statement is a NAV check; matching bank transactions to cash flows is not part of the close (it is the Operations hub\'s Cash reconciliation tab).',
+    label: 'Certification',
+    purpose: 'Whether this period\'s NAV can be certified, who is accountable, and what a certifier reads first: the four sign-off points, each thing the standard asks for, and what was decided on the way (agent findings, adjustments, material items, queries, explained breaks).',
+    howToRead: 'health and certifyBlock say whether the NAV can be certified now. points are the four sign-off points in order: Pack in and Agent review are done by the agent, Controller review and Certify by a person (owner names who, from the fund\'s controller and approver, or the role when the fund names none). A point\'s state is done, open (something to do), blocked (waiting on the administrator), waiting (an earlier point or the pack comes first) or ready (its act can be taken now: submit the review, or certify). gate.criteria lists what the standard asks: met false with blocks true holds certification; blocks false is shown for the certifier to note. gate.submitted is who submitted the review and when; certification needs it, and changing any decision afterwards takes it back. gate.twoPerson true means whoever submitted cannot certify. decided lists findings, adjustments, material items, queries and breaks with the decision and note; acceptedBelowMateriality is what was accepted in total against materiality. steps is the close calendar behind the points.',
+  },
+  agent: {
+    label: 'Agent review',
+    purpose: 'What the reconciling agent did before a person looked: what it raised beyond the checks (findings), the decision it suggests on each break and open item, the ties it looked behind and found sound, and its notes.',
+    howToRead: 'reviewed false means the agent has not been over the period, so nothing was looked behind. findings are things no check or item carries (a stale mark, fee terms past a step-down) or the one cause behind several entries: each holds certification until a person decides it; state is open, waiting (queried) or resolved; suggested FIX means the cause is in our own load and the entries it covers are held until the load is fixed. suggestions are the agent\'s suggested decisions on breaks and items, with lane saying who has each now: needs (a person decides), confirm (below materiality, confirmed by a second source, safe to confirm with others), waiting (with the administrator). verified are ties the agent looked behind, with what it compared each with: nothing is asked of a person on these. The agent decides nothing and certifies nothing.',
   },
   pack: {
     label: 'NAV pack',
@@ -56,9 +61,9 @@ export const REC_TAB_INFO = {
     howToRead: 'components lists the ten parts. status is Ties (on file and every check agrees), Breaks (a check disagrees), Open (a review item on it is undecided), Partial (on file but a figure or the notes are missing), Not on file (the fund\'s pack should hold it and it does not) or Not expected (the fund\'s terms do not call for it). required parts block certification when missing or breaking. Amounts are whole dollars. In the bridge, distributions and expenses are negative. In capital accounts, distributions are positive amounts taken off, and carry is negative for a limited partner and positive for the GP. FX rates are units of the base currency for one unit of the currency.',
   },
   breaks: {
-    label: 'Breaks',
-    purpose: 'Whether this period\'s NAV can be certified, and the work list that clears it: the verdict at materiality, every break and open item largest first with the agent\'s write-up and suggested decision, reported NAV walked to proposed, and the breaks already explained.',
-    howToRead: 'verdict says whether the period can be certified. materiality.threshold is in dollars: the larger of $5,000 and bps basis points of reported NAV (fromFund false means the 5 bps default). Entries are ordered by exposure, the dollars of NAV at stake. material entries are at or above materiality; a break of a count or a share is always material. Each entry has the two figures it compares (reported and expected), the difference, navEffect (for an item, the change to NAV if our figure is used), the cause, action (the next step) and owner. kind is break, missing, item, gap or explained (a break a person explained, which no longer blocks certification). decision is what a person recorded (ACCEPT, ADJUST, QUERY on an item; EXPLAIN on a break), null while open, with their note. suggestion is the agent\'s write-up (why), the decision it suggests, the note it would be recorded with, its confidence and who made it: a suggestion decides nothing until a person records it. decisionId is the id a decision is recorded against (check:<id> for a break). counts.suggested is open entries with a suggestion waiting; counts.explained is breaks explained. nav.capital is contributions, distributions and other capital; nav.operations is the rest of the change, the performance, and operationsPct is that as a share of prior NAV. bridge walks reported NAV through each material item\'s navEffect to proposed; breaks are not in it. Amounts are dollars, or points for a mark. comparedWith is the date the period is compared with.',
+    label: 'Decision desk',
+    purpose: 'Everything on this period a person decides, by who has it now: what needs the controller, what can be confirmed in a batch as the agent suggested, and what waits on the administrator. The only place a decision is recorded. Also the verdict at materiality and reported NAV walked to proposed.',
+    howToRead: 'verdict says whether the review can be submitted or the period certified. counts.needs, counts.confirm and counts.waiting are the lanes; counts.findings is agent findings not settled; counts.verified is ties the agent looked behind. Each entry has lane: needs (a person decides it), confirm (below materiality, the agent\'s suggestion confirmed by a second source, nothing moves in NAV), waiting (queried with the administrator), gap (a figure or document not on file: it does not hold certification) or done. kind is finding (raised by the agent), break, item, missing, gap or explained. An entry with group is explained by that finding and is worked under it; held true means the cause is in our own load, so it clears when the load is fixed and is not decided on its own. materiality.threshold is in dollars: the larger of $5,000 and bps basis points of reported NAV. Entries are ordered findings first, then by exposure, the dollars of NAV at stake. decision is what a person recorded (ACCEPT, ADJUST, QUERY on an item or finding; EXPLAIN on a break), null while open. suggestion is the agent\'s write-up (why) and the decision it suggests: it decides nothing until a person records it. bridge walks reported NAV through each material item\'s navEffect to proposed; breaks and held items are not in it. Amounts are dollars, or points for a mark.',
   },
   stmt: {
     label: 'NAV statement',
@@ -97,8 +102,8 @@ export const REC_TAB_INFO = {
   },
   inputs: {
     label: 'Rec inputs',
-    purpose: 'Whether everything the reconciliation needs is on file for the period.',
-    howToRead: 'A required input with ok false blocks the reconciliation. readyForRec is true when none do.',
+    purpose: 'Sign-off point 1, Pack in: whether the administrator\'s pack and everything else the reconciliation reads is on file for the period.',
+    howToRead: 'A required input with ok false is a record to load or a pack to chase, not a break; the checks that need it cannot run, and the certifier sees it noted. readyForRec is true when none is missing.',
   },
 } satisfies Record<TabKey, Omit<SurfaceTabPayload, 'data'>>;
 
@@ -113,13 +118,12 @@ export function pendingRecTabs(): Record<string, SurfaceTabPayload> {
  */
 export function recTabs(input: {
   close: FundRecClose;
-  insights: RecInsight[] | null;
   /** The certification in force for the period read, when it has been read (the page reads it; the server reader does not). */
   certification?: SurfaceCertification | null;
   view?: SurfaceCertificationView;
   reopened?: SurfaceCertification | null;
 }): Record<string, SurfaceTabPayload> {
-  const { close, insights, certification = null, view = 'current', reopened = null } = input;
+  const { close, certification = null, view = 'current', reopened = null } = input;
   const { rec, breaks, stages } = close;
   const undecided = rec.items.filter((item) => item.decision == null);
   const item = (row: RecItem) => ({ title: row.title, tab: row.tab, administrator: row.admin, ours: row.ours, effect: row.effect, unit: row.unit, why: row.why, next: row.next ?? null, decision: row.decision, note: row.note });
@@ -132,10 +136,19 @@ export function recTabs(input: {
         navReported: rec.navReported, navProposed: rec.navProposed, navPrior: rec.navPrior, navChangePct: rec.navChangePct, netIrr: rec.netIrr,
         adjustments: rec.adjustments,
         current: stages.find((stage) => stage.key === close.current)?.label ?? null,
-        stages: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => TAB_LABEL[key as TabKey]) })),
-        stepsDone: rec.stepsDone, steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
+        points: stages.map((stage) => ({ number: stage.number, label: stage.label, question: stage.question, who: stage.who, owner: stage.owner, due: stage.due, overdue: stage.overdue, state: stage.state, open: stage.open, detail: stage.detail, tabs: stage.tabs.map((key) => TAB_LABEL[key as TabKey]) })),
+        gate: rec.gate,
+        decided: [
+          ...rec.findings.map((finding) => ({ kind: 'finding', what: finding.title, state: finding.state, decision: finding.decision, note: finding.note, amount: finding.amount })),
+          ...rec.items.filter((row) => row.decision && (row.decision !== 'ACCEPT' || Math.abs(row.effect) >= breaks.materiality.threshold)).map((row) => ({ kind: 'item', what: row.title, state: row.decision === 'QUERY' ? 'waiting' : 'resolved', decision: row.decision, note: row.note, amount: row.effect })),
+          ...rec.checks.filter((check) => check.result === 'Break').map((check) => ({ kind: 'break', what: check.label, state: check.explained && !check.explained.lapsed ? 'resolved' : 'open', decision: check.explained && !check.explained.lapsed ? 'EXPLAIN' : null, note: check.explained?.note ?? '', amount: check.difference })),
+        ],
+        acceptedBelowMateriality: (() => {
+          const minor = rec.items.filter((row) => row.decision === 'ACCEPT' && Math.abs(row.effect) < breaks.materiality.threshold);
+          return { count: minor.length, total: minor.reduce((total, row) => total + Math.abs(row.effect), 0), materiality: breaks.materiality.threshold };
+        })(),
+        steps: rec.steps.map((step) => ({ name: step.name, owner: step.owner, due: step.due, state: step.state, detail: step.detail, overdue: step.overdue })),
         itemsDecided: rec.itemsDecided, itemsOpen: undecided.length, openItems: head(undecided, 40).map(item),
-        insights: insights?.map((point) => point) ?? null,
         certification: certification
           ? {
             certifiedBy: certification.certifiedBy, certifiedAt: certification.certifiedAt,
@@ -152,11 +165,26 @@ export function recTabs(input: {
           : null,
       },
     },
+    agent: {
+      ...REC_TAB_INFO.agent,
+      data: {
+        period: rec.periodLabel, reviewed: rec.agentReviewed,
+        lanes: { needs: breaks.counts.needs, confirm: breaks.counts.confirm, waiting: breaks.counts.waiting, verified: breaks.counts.verified, findingsOpen: breaks.counts.findings },
+        findings: rec.findings.map((finding) => ({
+          title: finding.title, why: finding.why, amount: finding.amount, material: finding.material, suggested: finding.suggested, suggestedNote: finding.suggestedNote,
+          confidence: finding.confidence, state: finding.state, decision: finding.decision, note: finding.note, covers: finding.covers.length, coversOpen: finding.coversOpen.length,
+        })),
+        suggestions: head(breaks.entries.filter((entry) => entry.kind !== 'finding' && entry.kind !== 'explained' && entry.suggestion && entry.lane !== 'done'), 60)
+          .map((entry) => ({ title: entry.title, kind: entry.kind, lane: entry.lane, held: Boolean(entry.held), underFinding: Boolean(entry.group), exposure: entry.exposure, suggests: entry.suggestion!.decision, confidence: entry.suggestion!.confidence, why: entry.suggestion!.why })),
+        verified: rec.checks.filter((check) => check.verified).map((check) => ({ check: check.label, a: check.a, b: check.b, comparedWith: check.verified!.why })),
+        notes: rec.closeNotes?.notes ?? null, notesOutcome: rec.closeNotes?.outcome ?? null,
+      },
+    },
     breaks: {
       ...REC_TAB_INFO.breaks,
       data: {
         verdict: breaks.verdict, headline: breaks.headline, period: breaks.periodLabel, periodEnd: breaks.periodEnd, comparedWith: breaks.comparedWith, spanMonths: breaks.spanMonths,
-        materiality: breaks.materiality, nav: breaks.nav, counts: breaks.counts, bridge: breaks.bridge,
+        materiality: breaks.materiality, nav: breaks.nav, counts: breaks.counts, agentReviewed: breaks.agentReviewed, bridge: breaks.bridge,
         entries: head(breaks.entries, 60).map(({ id: _id, ...entry }) => entry),
         tied: head(breaks.tied, 40),
         pack: breaks.pack,
@@ -239,27 +267,34 @@ export function recTabs(input: {
 }
 
 export const BOARD_TAB_INFO = {
-  label: 'Current closes',
-  purpose: 'Where every fund stands in its monthly or quarterly close: its status, the five stages, breaks, items open and what is missing.',
-  howToRead: 'One row per fund, for the period now closing, sorted at risk and blocked first. health is Certified, Blocked, Awaiting pack or In review. stages are the five stages in order with their state (done, open, blocked with the administrator, waiting for the pack, ready to certify). breaks counts statement checks that do not tie; itemsOpen counts review items still undecided; queries are items with the administrator. navProposed is the NAV with proposed adjustments, in dollars. gaps lists the inputs not on file.',
+  label: 'Close work queue',
+  purpose: 'Every fund in its monthly or quarterly close as a work queue: which funds are the signed-in person\'s (they are its controller or approver), where each stands at the four sign-off points, who has it now, what needs a person, what can be confirmed in a batch, what waits on the administrator and what the agent verified.',
+  howToRead: 'One row per fund, for the period now closing. Funds a person has to act on come first (most NAV at stake first), then funds with the administrator, then the agent, then certified. mine true means the fund names the signed-in person as controller or approver; viewer is their sign-in and totals.mine counts their funds. points are the four sign-off points (Pack in, Agent review, Controller review, Certify) with state done, open, blocked (with the administrator), waiting or ready. heldBy says who has the close now: controller, approver, admin (the administrator), agent or none (certified). needsYou counts entries a person decides; toConfirm entries safe to confirm as the agent suggested; withAdmin entries queried or a pack not received; verifiedByAgent ties the agent looked behind. largestOpen is the biggest thing needing a person and atStake the dollars of NAV across all of them. next is the one thing to do now. agentReviewed false means nothing was looked behind yet. navProposed is the NAV with proposed adjustments, in dollars. gaps lists the inputs not on file.',
 } as const;
 
-/** The board's story: every fund's close, flags first. */
+/** The queue's story: every fund's close, the viewer's funds marked, what needs a person first. */
 export function boardTabs(board: FundRecBoardView | null): Record<string, SurfaceTabPayload> {
   if (!board) return { board: { ...BOARD_TAB_INFO, data: null } };
+  const viewer = board.viewer;
+  const mine = (row: FundRecBoardView['funds'][number]) => Boolean(viewer) && [row.controller, row.approver].some((name) => name?.trim().toLowerCase() === viewer);
   return {
     board: {
       ...BOARD_TAB_INFO,
       data: {
         asOfDate: board.asOfDate,
-        totals: board.totals,
+        viewer,
+        totals: { ...board.totals, mine: board.mine },
         funds: head(board.funds, 80).map((row) => ({
           fund: row.fundName, strategy: row.strategy, frequency: row.frequency, period: row.periodLabel, periodEnd: row.periodEnd,
           certifyBy: row.targetDate, daysToTarget: row.daysToTarget, health: HEALTH_LABEL[row.health] ?? row.health, healthNote: row.healthNote,
-          atRisk: row.atRisk, priorOpen: row.priorOpen, breaks: row.breaks, missing: row.missing, itemsOpen: row.itemsOpen, itemsTotal: row.itemsTotal,
-          queries: row.queries, navReported: row.navReported, navProposed: row.navProposed, navChangePct: row.navChangePct,
-          stepsDone: row.stepsDone, stepsTotal: row.stepsTotal, nextStep: row.nextStep, nextDue: row.nextDue,
-          stages: (row.stages ?? []).map((stage) => ({ label: stage.label, state: stage.state, open: stage.open, detail: stage.detail })),
+          atRisk: row.atRisk, priorOpen: row.priorOpen,
+          mine: mine(row), controller: row.controller, approver: row.approver, secondPersonCertifies: row.twoPerson, submittedBy: row.submittedBy,
+          heldBy: row.holder, next: row.action.label,
+          needsYou: row.lanes.needs, toConfirm: row.lanes.confirm, withAdmin: row.lanes.waiting, verifiedByAgent: row.lanes.verified, findingsOpen: row.lanes.findings,
+          agentReviewed: row.agentReviewed, largestOpen: row.top, atStake: row.atStake,
+          breaks: row.breaks, missing: row.missing, itemsOpen: row.itemsOpen, itemsTotal: row.itemsTotal,
+          navReported: row.navReported, navProposed: row.navProposed, navChangePct: row.navChangePct,
+          points: (row.stages ?? []).map((stage) => ({ label: stage.label, state: stage.state, open: stage.open, detail: stage.detail, owner: stage.owner, due: stage.due })),
           readyForRec: row.readyForRec, gaps: row.gaps,
         })),
       },

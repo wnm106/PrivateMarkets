@@ -2,19 +2,20 @@ import { useEffect, useState } from 'react';
 import type { DecisionSubject } from '../lib/data';
 import { longDate, millions, percent, signedMillions } from '../lib/format';
 import type { TabKey } from '../lib/publish';
-import type { BreakEntry, BreakSummary, FundRec, RecBind } from '../lib/types';
+import type { BreakEntry, BreakSummary, FundRec, Lane, RecBind } from '../lib/types';
 import { RecBit, RecCell, RecFact, RecPress, joinSources } from './RecInspect';
 
 /**
- * The Breaks tab as a work list: every break and open item of one fund's close, largest first, with the agent's
- * write-up beside each, and the panel that clears the one picked. The NAV is already committed with its breaks
- * open; a person explains each break and decides each item here. docs/NAV_REPORTS.md.
+ * The decision desk: everything of one fund's close that a person decides, in the lane that says who has it now
+ * (needs you, confirm in a batch, waiting on the administrator), with the agent's write-up beside each and the
+ * panel that decides the one picked. What the agent raised leads; the entries one cause explains sit under it.
+ * This is the only place a decision is recorded. docs/NAV_REPORTS.md.
  */
 
-export const BREAK_KIND: Record<BreakEntry['kind'], string> = { break: 'Break', item: 'Review item', missing: 'Figure missing', gap: 'Not on file', explained: 'Explained' };
+export const BREAK_KIND: Record<BreakEntry['kind'], string> = { break: 'Break', item: 'Review item', missing: 'Figure missing', gap: 'Not on file', explained: 'Explained', finding: 'Agent finding' };
 export const ITEM_TAB: Record<string, TabKey> = { fees: 'fees', pos: 'positions', val: 'val', drift: 'drift' };
 
-const DECISION_WORD: Record<string, string> = { ACCEPT: 'Accept', ADJUST: 'Adjust', QUERY: 'Query admin', EXPLAIN: 'Explain' };
+export const DECISION_WORD: Record<string, string> = { ACCEPT: 'Accept', ADJUST: 'Adjust', QUERY: 'Query admin', EXPLAIN: 'Explain', FIX: 'Fix our load', VERIFIED: 'Verified' };
 
 export function breakFigure(value: number | null, unit: BreakEntry['unit']): string {
   if (value == null) return '—';
@@ -33,7 +34,11 @@ function moveTone(value: number | null | undefined, money = true): string {
 /** Where an entry stands, in a word, and its tone. */
 export function entryStatus(entry: BreakEntry): { label: string; tone: 'ok' | 'near' | 'breach' | 'na' } {
   if (entry.kind === 'explained') return { label: 'Explained', tone: 'ok' };
+  if (entry.lane === 'done') return { label: 'Settled', tone: 'ok' };
   if (entry.decision === 'QUERY') return { label: 'With admin', tone: 'near' };
+  if (entry.held) return { label: 'Held by a fix', tone: 'na' };
+  if (entry.kind === 'finding') return { label: entry.suggestion ? `Agent suggests: ${DECISION_WORD[entry.suggestion.decision] ?? entry.suggestion.decision}` : 'Agent finding', tone: 'breach' };
+  if (entry.lane === 'confirm') return { label: `Confirm: ${DECISION_WORD[entry.suggestion?.decision ?? ''] ?? 'as suggested'}`, tone: 'ok' };
   if (entry.kind === 'missing') return { label: 'Figure missing', tone: 'na' };
   if (entry.kind === 'gap') return { label: 'Not on file', tone: entry.blocking ? 'breach' : 'na' };
   if (entry.suggestion) return { label: `Suggested: ${DECISION_WORD[entry.suggestion.decision] ?? entry.suggestion.decision}`, tone: 'near' };
@@ -42,9 +47,7 @@ export function entryStatus(entry: BreakEntry): { label: string; tone: 'ok' | 'n
 }
 
 /** Entries a person can clear here: breaks and open items. Gaps and missing figures are cleared by loading what is missing. */
-export const clearable = (entry: BreakEntry) => entry.kind === 'break' || entry.kind === 'item' || entry.kind === 'explained';
-/** Entries still in the way: not explained and not with the administrator. */
-const stillOpen = (entry: BreakEntry) => (entry.kind === 'break' || entry.kind === 'item') && entry.decision !== 'QUERY';
+export const clearable = (entry: BreakEntry) => entry.kind === 'break' || entry.kind === 'item' || entry.kind === 'explained' || entry.kind === 'finding';
 
 /** The first sentence of a text, for a list cell. */
 const firstSentence = (text: string) => (text.match(/^.*?[.!?](\s|$)/)?.[0] ?? text).trim();
@@ -54,26 +57,57 @@ export function sourcesOf(entry: BreakEntry, rec: FundRec): RecBind[] {
   if (own.length) return own;
   const readiness = rec.readiness.find((item) => `gap:${item.key}` === entry.id);
   const check = rec.checks.find((item) => item.id === entry.id);
-  return joinSources(readiness?.sources, check?.aSources, check?.bSources, rec.sources.period);
+  const finding = entry.kind === 'finding' ? rec.findings.find((item) => item.id === entry.id) : null;
+  return joinSources(finding?.sources, readiness?.sources, check?.aSources, check?.bSources, rec.sources.period);
 }
 
 export function tabOf(entry: BreakEntry, rec: FundRec): TabKey {
+  if (entry.kind === 'finding') return 'agent';
   if (entry.component) return 'pack';
   if (entry.kind === 'item') return ITEM_TAB[rec.items.find((item) => item.id === entry.id)?.tab ?? ''] ?? 'close';
   return entry.kind === 'gap' ? 'inputs' : 'integrity';
 }
 
-type Filter = 'open' | 'suggested' | 'cleared' | 'all';
-const FILTERS: Array<[Filter, string]> = [['open', 'To clear'], ['suggested', 'With a suggestion'], ['cleared', 'Explained or queried'], ['all', 'All']];
+type Filter = Lane | 'all';
+const FILTERS: Array<[Filter, string]> = [['needs', 'Needs you'], ['confirm', 'Confirm in a batch'], ['waiting', 'Waiting on the administrator'], ['gap', 'Not on file'], ['done', 'Settled'], ['all', 'All']];
+const LANE_NOTE: Record<Filter, string> = {
+  needs: 'A person decides each of these. What the agent raised comes first, then the largest NAV at stake.',
+  confirm: 'Below materiality, with a second source behind the agent\u2019s suggestion. Confirm them together, or open one to decide it yourself.',
+  waiting: 'Queried with the administrator. Each holds the close open until it is answered and decided.',
+  gap: 'A figure or a document the checks could not run without. Getting it loaded clears it; none of these holds up certification.',
+  done: 'Decided, explained or fixed. Open one to change it.',
+  all: 'Everything on this period, in every lane.',
+};
 
-export function BreaksTab({ summary, rec, selected, onSelect }: {
+/** The entries a filter shows, with the entries one cause explains placed under their finding. */
+function laneRows(entries: BreakEntry[], filter: Filter): BreakEntry[] {
+  const grouped = new Map<string, BreakEntry[]>();
+  for (const entry of entries) if (entry.group) grouped.set(entry.group, [...(grouped.get(entry.group) ?? []), entry]);
+  const rows: BreakEntry[] = [];
+  for (const entry of entries) {
+    if (entry.group) continue;
+    if (filter !== 'all' && entry.lane !== filter) continue;
+    rows.push(entry, ...(grouped.get(entry.id) ?? []));
+  }
+  return rows;
+}
+
+export function BreaksTab({ summary, rec, selected, busy, onSelect, onConfirmBatch }: {
   summary: BreakSummary;
   rec: FundRec;
   selected: string | null;
+  busy: boolean;
   onSelect: (id: string) => void;
+  /** Records each entry of the Confirm lane as the agent suggested. */
+  onConfirmBatch: (entries: BreakEntry[]) => void;
 }) {
   const [showTied, setShowTied] = useState(false);
-  const [filter, setFilter] = useState<Filter>('open');
+  const top = summary.entries.filter((entry) => !entry.group);
+  const count = (lane: Filter) => (lane === 'all' ? top.length : top.filter((entry) => entry.lane === lane).length);
+  // Opens on the first lane with something in it, so a controller lands on what needs them.
+  const first: Filter = (['needs', 'confirm', 'waiting'] as const).find((lane) => count(lane) > 0) ?? 'all';
+  const [picked, setFilter] = useState<Filter | null>(null);
+  const filter = picked ?? first;
   const capitalKeys = new Set(['contributions', 'distributions', 'otherCapital']);
   const capitalSources = joinSources(...rec.pack.bridge.steps.filter((step) => capitalKeys.has(step.key)).map((step) => step.sources));
   const changeSources = joinSources(rec.sources.navReported, rec.sources.navChange);
@@ -81,7 +115,7 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
   const navSources = rec.sources.navReported;
   const materiality = `$${millions(summary.materiality.threshold, 3)}M`;
   const ready = summary.verdict.startsWith('Ready') || summary.verdict.startsWith('Certified');
-  const blockers = summary.entries.filter((entry) => entry.kind === 'break' || (entry.kind === 'item' && entry.material));
+  const blockers = summary.entries.filter((entry) => entry.kind === 'break' || entry.kind === 'finding' || (entry.kind === 'item' && entry.material));
   const stepById = new Map(summary.entries.map((entry) => [entry.id, entry]));
   const proposedSources = joinSources(navSources, ...summary.bridge.steps.map((step) => {
     const entry = stepById.get(step.id);
@@ -89,15 +123,15 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
   }));
   const capital = summary.nav.capital;
   const operations = summary.nav.operations;
-  const counts = {
-    open: summary.entries.filter(stillOpen).length,
-    suggested: summary.entries.filter((entry) => stillOpen(entry) && entry.suggestion).length,
-    cleared: summary.entries.filter((entry) => entry.kind === 'explained' || entry.decision === 'QUERY').length,
-    all: summary.entries.length,
-  };
-  const shown = summary.entries.filter((entry) => (filter === 'open' ? stillOpen(entry)
-    : filter === 'suggested' ? stillOpen(entry) && Boolean(entry.suggestion)
-      : filter === 'cleared' ? entry.kind === 'explained' || entry.decision === 'QUERY' : true));
+  const shown = laneRows(summary.entries, filter);
+  const batch = top.filter((entry) => entry.lane === 'confirm' && entry.suggestion);
+  const batchTotal = batch.reduce((total, entry) => total + entry.exposure, 0);
+  const verifiedHow = () => ({
+    title: 'Checks that tie',
+    value: `${summary.counts.ties} of ${summary.counts.checks}`,
+    formula: 'Checks whose two figures agree within tolerance. A tie the agent looked behind names what it compared it with.',
+    rows: rec.checks.filter((check) => check.result === 'Ties').slice(0, 40).map((check) => ({ label: check.label, value: check.verified ? 'Verified by the agent' : 'Ties', sub: check.verified?.why })),
+  });
 
   return (
     <>
@@ -111,9 +145,10 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
           <RecFact className="da-fact" sources={navSources} display={millions(summary.nav.reported)}><span>Reported NAV</span><strong>{millions(summary.nav.reported)}M</strong><small>{percent(summary.nav.changePct, 1, true)} on {millions(summary.nav.prior)}M prior</small></RecFact>
           <RecFact className="da-fact" sources={operationsSources} display={signedMillions(operations)}><span>From operations</span><strong>{operations == null ? '—' : `${signedMillions(operations)}M`}</strong><small>{summary.nav.operationsPct == null ? 'Needs the NAV bridge' : `${percent(summary.nav.operationsPct, 1, true)} of prior NAV, the performance`}</small></RecFact>
           <RecFact className="da-fact" sources={capitalSources} display={signedMillions(capital)}><span>From capital</span><strong>{capital == null ? '—' : `${signedMillions(capital)}M`}</strong><small>Calls, distributions and other capital</small></RecFact>
-          <RecFact className="da-fact" sources={joinSources(...rec.checks.map((check) => joinSources(check.aSources, check.bSources)))} display={`${summary.counts.ties} of ${summary.counts.checks}`}>
+          <RecFact className="da-fact" display={`${summary.counts.ties} of ${summary.counts.checks}`} how={verifiedHow}>
             <span>Checks that tie</span><strong>{summary.counts.ties} of {summary.counts.checks}</strong>
             <small>
+              {summary.counts.verified ? `${summary.counts.verified} verified by the agent. ` : ''}
               {summary.counts.explained ? `${summary.counts.explained} explained. ` : ''}
               <button type="button" className="cr-link" onClick={() => setShowTied((value) => !value)} aria-expanded={showTied}>{showTied ? 'Hide them' : 'List them'}</button>
             </small>
@@ -124,18 +159,27 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
 
       <section className="da-sec">
         <div className="da-sechead">
-          <h2>To clear, largest first</h2>
-          <p>
-            {counts.open
-              ? `${counts.open} to clear, ${counts.suggested} with a write-up and a suggested decision. Pick one to read the write-up and clear it. Material is at or above ${materiality}.`
-              : `Nothing left to clear. ${counts.cleared ? `${counts.cleared} explained or with the administrator.` : ''}`}
-          </p>
+          <h2>{FILTERS.find(([key]) => key === filter)?.[1]}</h2>
+          <p>{LANE_NOTE[filter]} Material is at or above {materiality}.</p>
         </div>
         <div className="rec-filter" role="group" aria-label="Show">
           {FILTERS.map(([key, label]) => (
-            <button key={key} type="button" className="btn btn-sm" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label} {counts[key]}</button>
+            <button key={key} type="button" className="btn btn-sm" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label} {count(key)}</button>
           ))}
         </div>
+        {filter === 'confirm' && batch.length > 0 && (
+          <div className="rec-batch">
+            <RecBit display={`${batch.length} below materiality, ${millions(batchTotal, 3)}M in total`} how={() => ({
+              title: 'Confirm in a batch',
+              value: `${batch.length}`,
+              formula: `Entries below materiality (${materiality}) whose suggestion a second source confirms (high confidence) and that move nothing in NAV: an item to accept at the administrator\u2019s figure, or a break to explain. Each is recorded as its own decision, in your name.`,
+              rows: batch.map((entry) => ({ label: entry.title, value: DECISION_WORD[entry.suggestion!.decision] ?? entry.suggestion!.decision, sub: firstSentence(entry.suggestion!.why) })),
+            })}>
+              <b>{batch.length} below materiality</b>, {millions(batchTotal, 3)}M at stake in total, each confirmed by a second source.
+            </RecBit>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || rec.certified} onClick={() => onConfirmBatch(batch)}>Confirm {batch.length} as suggested</button>
+          </div>
+        )}
         {shown.length > 0 ? (
           <div className="da-gridwrap">
             <table className="da-grid rec-fit rec-worklist">
@@ -150,11 +194,12 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
                   const text = entry.kind === 'explained' ? `Explained: ${entry.note}` : entry.suggestion ? firstSentence(entry.suggestion.why) : firstSentence(entry.cause);
                   const textSources = entry.suggestion ? joinSources(entry.suggestion.sources, both) : both;
                   const active = selected === entry.id;
+                  const covers = entry.kind === 'finding' && entry.covers?.length ? ` · explains ${entry.covers.length} below` : '';
                   return (
-                    <tr key={entry.id} className={`${active ? 'on' : ''} ${entry.kind === 'break' ? 'flag' : ''}`} aria-selected={active}>
+                    <tr key={entry.id} className={`${active ? 'on' : ''} ${entry.kind === 'break' || entry.kind === 'finding' ? 'flag' : ''} ${entry.group ? 'rec-under' : ''}`} aria-selected={active}>
                       <RecCell sources={both} display={`${entry.title}. ${status.label}. ${entry.owner}`}>
                         <button type="button" className="cr-link rec-pick" aria-current={active ? 'true' : undefined} onClick={() => onSelect(entry.id)}>{entry.title}</button>
-                        <span className="rec-who"><span className={`da-st ${status.tone}`}>{status.label}</span> {BREAK_KIND[entry.kind]} · {entry.owner}</span>
+                        <span className="rec-who"><span className={`da-st ${status.tone}`}>{status.label}</span> {BREAK_KIND[entry.kind]} · {entry.owner}{covers}</span>
                       </RecCell>
                       <RecCell className="num" sources={entry.reportedSources.length ? entry.reportedSources : both} display={reported}>{reported}</RecCell>
                       <RecCell className="num" sources={entry.expectedSources.length ? entry.expectedSources : both} display={expected}>{expected}</RecCell>
@@ -166,7 +211,7 @@ export function BreaksTab({ summary, rec, selected, onSelect }: {
               </tbody>
             </table>
           </div>
-        ) : <p className="da-note">Nothing here.</p>}
+        ) : <p className="da-note">{filter === 'needs' ? 'Nothing needs you on this period.' : 'Nothing here.'}</p>}
       </section>
 
       {summary.bridge.steps.length > 0 && summary.bridge.reported != null && (
@@ -204,6 +249,10 @@ export function subjectOf(entry: BreakEntry, rec: FundRec): DecisionSubject | nu
     const item = rec.items.find((candidate) => candidate.id === entry.id);
     return item ? { key: item.id, title: item.title, effect: item.effect, dispositionId: item.dispositionId } : null;
   }
+  if (entry.kind === 'finding') {
+    const finding = rec.findings.find((candidate) => candidate.id === entry.id);
+    return finding ? { key: finding.id, title: finding.title, effect: finding.amount, dispositionId: finding.dispositionId } : null;
+  }
   if (entry.kind === 'break' || entry.kind === 'explained') {
     const check = rec.checks.find((candidate) => candidate.id === entry.id);
     return check ? { key: `check:${check.id}`, title: check.label, effect: check.difference, dispositionId: check.dispositionId ?? null } : null;
@@ -221,7 +270,7 @@ function SuggestedBy({ by }: { by: string }) {
   const run = /^(.*?) in workflow run ([0-9a-f-]{36})$/i.exec(text);
   return (
     <p className="da-note">
-      {run ? <>{run[1]}, in <a href={`/workflows/runs/${run[2]}`}>run {run[2].slice(0, 8)}</a></> : text}. A suggestion decides nothing until you record it.
+      {run ? <>{run[1]}, in <a href={`/workflows/runs/${run[2]}`}>run {run[2].slice(0, 8)}</a></> : text}. It decides nothing until you record a decision.
     </p>
   );
 }
@@ -245,7 +294,7 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
     if (picked.note) return picked.note;
     const suggested = picked.suggestion;
     if (!suggested?.note) return '';
-    return picked.kind === 'item' || suggested.decision === 'EXPLAIN' ? suggested.note : '';
+    return picked.kind === 'item' || picked.kind === 'finding' || suggested.decision === 'EXPLAIN' ? suggested.note : '';
   };
   // The note is seeded when another entry is picked, not on every read of the same one.
   useEffect(() => { setNote(seed(entry)); }, [key]);
@@ -254,8 +303,8 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
     return (
       <aside className="da-panel" aria-label="Break">
         <section>
-          <h4>Pick a break</h4>
-          <p className="da-note">Pick a break or an item in the list to read its write-up and clear it.</p>
+          <h4>Nothing picked</h4>
+          <p className="da-note">Pick an entry in the list to read its write-up and decide it.</p>
         </section>
       </aside>
     );
@@ -270,18 +319,25 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
   const suggestion = entry.kind === 'explained' ? null : entry.suggestion ?? null;
   const check = entry.kind === 'item' ? null : rec.checks.find((candidate) => candidate.id === entry.id) ?? null;
   const item = entry.kind === 'item' ? rec.items.find((candidate) => candidate.id === entry.id) ?? null : null;
+  const finding = entry.kind === 'finding' ? rec.findings.find((candidate) => candidate.id === entry.id) ?? null : null;
+  const holder = entry.group ? rec.findings.find((candidate) => candidate.id === entry.group) ?? null : null;
+  const settled = entry.lane === 'done' && entry.kind === 'finding';
   const decisionSources = joinSources(item?.decisionSources, check?.explained?.sources, both);
   const noteSources = joinSources(item?.noteSources, check?.explained?.sources, suggestion?.sources, both);
-  const locked = busy || rec.certified;
+  const locked = busy || rec.certified || Boolean(entry.held);
   const tab = tabOf(entry, rec);
   const choices: Array<['ACCEPT' | 'ADJUST' | 'QUERY' | 'EXPLAIN', string]> = entry.kind === 'item'
     ? [['ACCEPT', 'Accept'], ['ADJUST', 'Adjust'], ['QUERY', 'Query admin']]
-    : clearable(entry) ? [['EXPLAIN', 'Explain']] : [];
+    : entry.kind === 'finding' ? [['ACCEPT', finding?.suggested === 'FIX' ? 'Set aside' : 'Accept as noted'], ['ADJUST', 'Adjust'], ['QUERY', 'Query admin']]
+      : clearable(entry) ? [['EXPLAIN', 'Explain']] : [];
+  // A finding's every decision carries a note: why nothing changes, what is adjusted, or the question.
+  const needsNote = (value: string) => entry.kind === 'finding' || value !== 'ACCEPT';
+  const recordable = suggestion && (entry.kind === 'item' || suggestion.decision === 'EXPLAIN' || (entry.kind === 'finding' && suggestion.decision !== 'FIX'));
   // Pressing the decision on file again takes it back.
   const decide = (value: 'ACCEPT' | 'ADJUST' | 'QUERY' | 'EXPLAIN') => onDecide(entry, entry.decision === value ? '' : value, note);
 
   return (
-    <aside className="da-panel rec-detail" aria-label={`Break: ${entry.title}`}>
+    <aside className="da-panel rec-detail" aria-label={`${BREAK_KIND[entry.kind]}: ${entry.title}`}>
       <section>
         <h4>{entry.title}</h4>
         <div className="rec-detail-top">
@@ -296,10 +352,21 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
         </div>
         <div className="rec-detail-nav">
           <button type="button" className="btn btn-sm" disabled={position.index <= 0} onClick={() => onStep(-1)}>Previous</button>
-          <span>{position.index >= 0 ? `${position.index + 1} of ${position.total} to clear` : `${position.total} to clear`}</span>
+          <span>{position.index >= 0 ? `${position.index + 1} of ${position.total} to decide` : `${position.total} to decide`}</span>
           <button type="button" className="btn btn-sm" disabled={position.index >= position.total - 1} onClick={() => onStep(1)}>Next</button>
           <button type="button" className="cr-link" onClick={() => onOpen(tab)}>Open on its tab</button>
         </div>
+        {holder && (
+          <p className="rec-checknote">
+            {entry.held ? 'Held: the cause is in our own load, so it clears when the load is fixed. ' : 'One cause explains this. '}
+            Worked under the finding <b>{holder.title}</b>.
+          </p>
+        )}
+        {finding && finding.covers.length > 0 && (
+          <RecBit sources={finding.sources} display={`${finding.coversOpen.length} of ${finding.covers.length} still open`}>
+            <p className="rec-checknote">Explains {finding.covers.length} {finding.covers.length === 1 ? 'entry' : 'entries'}; {finding.coversOpen.length} still open.</p>
+          </RecBit>
+        )}
       </section>
 
       <section>
@@ -313,18 +380,18 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
             </p>
             {suggestion.note && <RecBit sources={suggestion.sources} display={suggestion.note}><p className="rec-suggest-note">{suggestion.note}</p></RecBit>}
             {suggestion.by && <SuggestedBy by={suggestion.by} />}
-            {(entry.kind === 'item' || suggestion.decision === 'EXPLAIN') && entry.decision !== suggestion.decision && (
+            {recordable && !settled && entry.decision !== suggestion.decision && (
               <RecPress
                 className="btn btn-primary btn-sm"
                 sources={suggestion.sources}
                 display={`Record: ${DECISION_WORD[suggestion.decision]}`}
-                disabled={locked || (suggestion.decision !== 'ACCEPT' && !(suggestion.note || note).trim())}
-                onClick={() => onDecide(entry, suggestion.decision, suggestion.note || note)}
+                disabled={locked || (needsNote(suggestion.decision) && !(suggestion.note || note).trim())}
+                onClick={() => onDecide(entry, suggestion.decision as 'ACCEPT' | 'ADJUST' | 'QUERY' | 'EXPLAIN', suggestion.note || note)}
               >Record the suggestion: {DECISION_WORD[suggestion.decision]}</RecPress>
             )}
           </>
         ) : (
-          <p className="da-note">{entry.kind === 'explained' ? 'Explained by a person; the explanation is below.' : 'No write-up yet. The NAV workflow writes one for each break and open item; what the checks say is below.'}</p>
+          <p className="da-note">{entry.kind === 'explained' ? 'Explained by a person; the explanation is below.' : 'No write-up yet. The agent writes one for each break and open item when it reviews the pack; what the checks say is below.'}</p>
         )}
       </section>
 
@@ -338,14 +405,14 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
       </section>
 
       <section>
-        <h4>{entry.kind === 'item' ? 'Decide it' : clearable(entry) ? 'Clear it' : 'What clears it'}</h4>
+        <h4>{entry.kind === 'item' || entry.kind === 'finding' ? 'Decide it' : clearable(entry) ? 'Clear it' : 'What clears it'}</h4>
         {choices.length > 0 ? (
           <>
             <div className="da-decide">
               {choices.map(([value, label]) => (
                 <RecPress
                   key={value}
-                  disabled={locked || (value !== 'ACCEPT' && entry.decision !== value && !note.trim())}
+                  disabled={locked || (needsNote(value) && entry.decision !== value && !note.trim())}
                   className={`${entry.decision === value ? 'on' : ''} ${value.toLowerCase()}`}
                   sources={decisionSources}
                   display={label}
@@ -358,14 +425,20 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
                 className="da-qnote rec-detail-note"
                 rows={3}
                 aria-label="Note for the file"
-                placeholder={entry.kind === 'item' ? 'Note for the file. For a query, the question to the administrator.' : 'Why it breaks, and why that is acceptable'}
+                placeholder={entry.kind === 'break' || entry.kind === 'explained' ? 'Why it breaks, and why that is acceptable' : 'Note for the file. For a query, the question to the administrator.'}
                 value={note}
                 disabled={rec.certified}
                 onChange={(event) => setNote(event.target.value)}
               />
             </RecBit>
             <p className="da-note">
-              {entry.kind === 'item'
+              {entry.held
+                ? 'Nothing to decide here while the fix stands. If you disagree with the finding, set it aside with a note and this opens again.'
+                : entry.kind === 'finding'
+                  ? finding?.suggested === 'FIX'
+                    ? 'Fix the load and reload: the finding closes itself when the entries it explains have cleared. Set aside releases those entries to be decided one by one. Every decision on a finding needs a note.'
+                    : 'A finding holds certification until you decide it. Accept as noted changes nothing; adjust and query work as on an item. Every decision on a finding needs a note.'
+                  : entry.kind === 'item'
                 ? 'Accept takes the administrator’s figure; adjust books ours; a query holds the close open until answered. Adjust and query need a note.'
                 : 'An explained break stops blocking certification until its difference moves. Fixing the figures clears it too. A break you need to ask about goes to the administrator on its review item, or in the notes.'}
             </p>

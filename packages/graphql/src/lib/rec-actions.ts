@@ -12,7 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadCashRec } from './cash-rec-store';
 import type { AdjustmentSide, CashRec, CashRule, CashRuleKind } from './cash-rec';
-import { checkItemId, type CheckDecision, type Decision } from './fund-rec';
+import { checkItemId, FINDING_PREFIX, findingItemId, type CheckDecision, type Decision } from './fund-rec';
 import { loadFundRec } from './fund-rec-store';
 import { NOTES_LIMIT_BYTES } from './nav-breaks';
 import { recOutcome } from './rec-digest';
@@ -211,6 +211,15 @@ const ITEM_DECISIONS: readonly string[] = ['ACCEPT', 'ADJUST', 'QUERY'];
 export function decisionProblem(input: { decision: string; note?: string | null; itemId?: string }): string | null {
   const onCheck = String(input.itemId || '').startsWith('check:');
   if (input.decision === '') return null;
+  if (String(input.itemId || '').startsWith(FINDING_PREFIX)) {
+    if (!ITEM_DECISIONS.includes(input.decision)) return 'A finding is decided with ACCEPT (noted, nothing changes), ADJUST or QUERY.';
+    if (!String(input.note || '').trim()) {
+      return input.decision === 'QUERY' ? 'A query needs a note with the question for the administrator.'
+        : input.decision === 'ADJUST' ? 'An adjustment needs a note saying what is adjusted and why.'
+          : 'Accepting a finding needs a note saying why nothing changes.';
+    }
+    return null;
+  }
   if (onCheck) {
     if (input.decision !== 'EXPLAIN') return 'A break is cleared with EXPLAIN and a note. Fixing the figures clears it too.';
     if (!String(input.note || '').trim()) return 'An explained break needs a note saying why it breaks and why that is acceptable.';
@@ -232,14 +241,21 @@ interface RecSubject {
   /** NAV effect for an item; the difference for a break. */
   effect: number | null;
   dispositionId: string | null;
-  kind: 'item' | 'check';
+  kind: 'item' | 'check' | 'finding';
   decision: string | null;
+  /** The open finding whose fix clears this item, when there is one. */
+  heldBy?: string | null;
 }
 
 /** Finds the item or breaking check an id names: an item id, or check:<id> (a bare check id is read as one too). */
-export function recSubject(rec: Pick<FundRec, 'items' | 'checks' | 'periodLabel'>, itemId: string): RecSubject {
+export function recSubject(rec: Pick<FundRec, 'items' | 'checks' | 'periodLabel'> & Partial<Pick<FundRec, 'findings'>>, itemId: string): RecSubject {
   const item = rec.items.find((candidate) => candidate.id === itemId);
-  if (item) return { key: item.id, title: item.title, effect: item.effect, dispositionId: item.dispositionId, kind: 'item', decision: item.decision };
+  if (item) return { key: item.id, title: item.title, effect: item.effect, dispositionId: item.dispositionId, kind: 'item', decision: item.decision, heldBy: item.heldBy ?? null };
+  if (itemId.startsWith(FINDING_PREFIX)) {
+    const finding = (rec.findings ?? []).find((candidate) => candidate.id === itemId);
+    if (finding) return { key: finding.id, title: finding.title, effect: finding.amount, dispositionId: finding.dispositionId, kind: 'finding', decision: finding.decision };
+    throw new Error(`"${itemId}" is not a finding of ${rec.periodLabel}. On this period: ${(rec.findings ?? []).map((candidate) => candidate.id).join(', ') || 'none'}.`);
+  }
   const checkId = itemId.startsWith('check:') ? itemId.slice(6) : itemId;
   const check = rec.checks.find((candidate) => candidate.id === checkId && candidate.result === 'Break');
   if (check) {
@@ -265,7 +281,7 @@ async function dispositionFor(supabase: SupabaseClient, rec: FundRec, subject: R
     name: subject.title,
     domainCode: 'REC_DISPOSITION',
     templateCode: 'REC_DISPOSITION_STANDARD',
-    description: `${subject.kind === 'check' ? 'Break' : 'Decision'} on ${subject.title}, ${rec.periodLabel} close.`,
+    description: `${subject.kind === 'check' ? 'Break' : subject.kind === 'finding' ? 'Finding' : 'Decision'} on ${subject.title}, ${rec.periodLabel} close.`,
     clientId: await fundClientId(supabase, rec.fundId),
     attributes: Object.fromEntries(Object.entries({ DISPOSITION_ITEM: subject.key, ...attributes }).filter(([, value]) => value !== '')),
     links: [{ childId: closeId, type: 'Decision on close', code: 'DISPOSITION_CLOSE' }],
@@ -314,7 +330,13 @@ export async function recordRecDecision(supabase: SupabaseClient, input: Decisio
   requireOpen(rec);
   const subject = recSubject(rec, input.itemId);
   if (subject.kind === 'item' && input.decision === 'EXPLAIN') throw new Error('EXPLAIN is for a break. Decide a review item with ACCEPT, ADJUST or QUERY.');
+  if (subject.heldBy && input.decision) {
+    const cause = rec.findings.find((finding) => finding.id === subject.heldBy);
+    throw new Error(`${subject.title} is covered by the finding "${cause?.title ?? subject.heldBy}": the cause is in our own load, so it clears when the load is fixed. Decide the finding first if you disagree with it.`);
+  }
   const change = decisionChange(subject, input.decision, String(input.note || ''));
+  // A decision changed after the review was submitted is a review that has changed: the submission no longer stands.
+  if (rec.gate.submitted && rec.closeEntityId) await endAttributes(supabase, rec.closeEntityId, ['CLOSE_SUBMITTED_BY', 'CLOSE_SUBMITTED_AT'], asOf);
   if (!input.decision) {
     if (subject.dispositionId) await endAttributes(supabase, subject.dispositionId, change.end, asOf);
     return {
@@ -340,7 +362,8 @@ export async function recordRecDecision(supabase: SupabaseClient, input: Decisio
 export interface SuggestionInput extends PeriodRef {
   /** A review item's id, or check:<check id> for a break. */
   itemId: string;
-  decision: Decision | CheckDecision;
+  /** ACCEPT, ADJUST or QUERY on a review item; EXPLAIN or QUERY on a break; VERIFIED on a check that ties. */
+  decision: Decision | CheckDecision | 'VERIFIED';
   /** The note the decision would be recorded with. For a query, the question to the administrator. */
   note?: string | null;
   /** The write-up: the cause, the evidence on file and what settles it. */
@@ -362,8 +385,9 @@ export async function suggestRecDecision(supabase: SupabaseClient, input: Sugges
   const note = String(input.note || '').trim();
   if (!why) throw new Error('A suggestion needs a write-up: the cause, the evidence on file and what settles it.');
   const onCheck = input.itemId.startsWith('check:');
-  if (onCheck ? input.decision !== 'EXPLAIN' && input.decision !== 'QUERY' : !ITEM_DECISIONS.includes(input.decision)) {
-    throw new Error(onCheck ? 'For a break, suggest EXPLAIN (with the explanation as the note) or QUERY (with the question).' : 'decision must be ACCEPT, ADJUST, or QUERY.');
+  if (input.itemId.startsWith(FINDING_PREFIX)) throw new Error('A finding is raised with raise_rec_finding, not suggested on.');
+  if (onCheck ? !['EXPLAIN', 'QUERY', 'VERIFIED'].includes(input.decision) : !ITEM_DECISIONS.includes(input.decision)) {
+    throw new Error(onCheck ? 'For a break, suggest EXPLAIN (with the explanation as the note) or QUERY (with the question). For a check that ties and that you looked behind, VERIFIED.' : 'decision must be ACCEPT, ADJUST, or QUERY.');
   }
   const encoder = new TextEncoder();
   for (const [label, text] of [['write-up', why], ['note', note]] as const) {
@@ -373,7 +397,7 @@ export async function suggestRecDecision(supabase: SupabaseClient, input: Sugges
   const confidence = String(input.confidence || '').toUpperCase();
   const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
   requireOpen(rec);
-  const subject = recSubject(rec, input.itemId);
+  const subject = input.decision === 'VERIFIED' ? tiedSubject(rec, input.itemId) : recSubject(rec, input.itemId);
   const { dispositionId } = await dispositionFor(supabase, rec, subject, {
     DISPOSITION_SUGGESTED: input.decision,
     DISPOSITION_SUGGESTED_NOTE: note,
@@ -382,6 +406,146 @@ export async function suggestRecDecision(supabase: SupabaseClient, input: Sugges
     DISPOSITION_SUGGESTED_BY: String(input.by || '').trim(),
   }, asOf);
   return { fund: rec.fundName, period: rec.periodLabel, item: subject.title, suggested: input.decision, decided: subject.decision, dispositionId };
+}
+
+/** A check that ties, for the agent to mark as looked behind. A check that breaks is written up, not verified. */
+function tiedSubject(rec: Pick<FundRec, 'checks' | 'periodLabel'>, itemId: string): RecSubject {
+  const checkId = itemId.startsWith('check:') ? itemId.slice(6) : itemId;
+  const check = rec.checks.find((candidate) => candidate.id === checkId);
+  if (!check) throw new Error(`"${itemId}" is not a check of ${rec.periodLabel}. Its checks: ${rec.checks.map((candidate) => checkItemId(candidate.id)).join(', ')}.`);
+  if (check.result !== 'Ties') throw new Error(`${check.label} does not tie (${check.result}). VERIFIED is for a tie you looked behind; write a break up with EXPLAIN or QUERY.`);
+  return { key: checkItemId(check.id), title: check.label, effect: null, dispositionId: check.dispositionId ?? null, kind: 'check', decision: null };
+}
+
+const FINDING_SUGGESTIONS: readonly string[] = ['QUERY', 'ADJUST', 'ACCEPT', 'FIX'];
+
+export interface FindingInput extends PeriodRef {
+  /** A short stable key for the finding, for example stale-mark-atlas. Raising the same key again replaces the write-up. */
+  key: string;
+  /** The finding in one line. */
+  title: string;
+  /** The write-up: the cause, the evidence on file and what settles it. */
+  why: string;
+  /** QUERY the administrator, ADJUST, ACCEPT (noted, nothing changes) or FIX (the cause is in our own load). */
+  suggested: string;
+  /** The note or query it would be recorded with. */
+  note?: string | null;
+  /** Dollars of NAV at stake. Omitted when it is not an amount. */
+  amount?: number | null;
+  /** The breaks (check:<id>) and review items this one cause explains. */
+  covers?: string[] | null;
+  confidence?: string | null;
+  by?: string | null;
+}
+
+/**
+ * Raises something the checks and review items do not carry, or the one cause behind several of them, as a finding on
+ * the close. It decides nothing, and it stands between the period and certification until a person decides it (or,
+ * for a fix, until the entries it covers have cleared).
+ */
+export async function raiseRecFinding(supabase: SupabaseClient, input: FindingInput, asOf: string = today()) {
+  const title = String(input.title || '').trim();
+  const why = String(input.why || '').trim();
+  const note = String(input.note || '').trim();
+  const key = slug(String(input.key || title)).toLowerCase();
+  const suggested = String(input.suggested || '').toUpperCase();
+  if (!title) throw new Error('A finding needs a title: what it is, in one line.');
+  if (!key) throw new Error('A finding needs a key: a short stable name, for example stale-mark-atlas.');
+  if (!why) throw new Error('A finding needs a write-up: the cause, the evidence on file and what settles it.');
+  if (!FINDING_SUGGESTIONS.includes(suggested)) throw new Error('suggested must be QUERY, ADJUST, ACCEPT or FIX.');
+  if (suggested === 'QUERY' && !note) throw new Error('A finding that suggests a query needs the question for the administrator as its note.');
+  const encoder = new TextEncoder();
+  for (const [label, text] of [['write-up', why], ['note', note]] as const) {
+    const size = encoder.encode(text).length;
+    if (size > SUGGESTION_LIMIT_BYTES) throw new Error(`The ${label} is ${size.toLocaleString('en-US')} bytes; a finding keeps at most ${SUGGESTION_LIMIT_BYTES.toLocaleString('en-US')}. Shorten it.`);
+  }
+  const amount = input.amount == null ? null : Number(input.amount);
+  if (amount != null && !Number.isFinite(amount)) throw new Error('amount must be a number of dollars, or omitted.');
+  const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  requireOpen(rec);
+  if (!rec.statementId) throw new Error(`${rec.periodLabel} of ${rec.fundName} has no administrator pack on file, so there is nothing to raise a finding on.`);
+  // Each covered entry has to be one the reconciliation carries, so a finding never hides something that is not there.
+  const known = new Set([...rec.items.map((item) => item.id), ...rec.checks.filter((check) => check.result !== 'Ties').map((check) => checkItemId(check.id))]);
+  const covers = [...new Set((input.covers ?? []).map((entry) => String(entry).trim()).filter(Boolean))];
+  const unknown = covers.filter((entry) => !known.has(entry));
+  if (unknown.length) throw new Error(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not a break or review item of ${rec.periodLabel}. Open on this period: ${[...known].join(', ') || 'none'}.`);
+  if (suggested === 'FIX' && covers.length === 0) throw new Error('A fix names the breaks and items it clears in covers, so it closes itself once they have cleared.');
+  const id = findingItemId(key);
+  const existing = rec.findings.find((finding) => finding.id === id);
+  const subject: RecSubject = { key: id, title, effect: amount, dispositionId: existing?.dispositionId ?? null, kind: 'finding', decision: existing?.decision ?? null };
+  const confidence = String(input.confidence || '').toUpperCase();
+  const { dispositionId } = await dispositionFor(supabase, rec, subject, {
+    DISPOSITION_TITLE: title,
+    DISPOSITION_AMOUNT: amount == null ? '' : String(amount),
+    DISPOSITION_COVERS: covers.join(','),
+    DISPOSITION_SUGGESTED: suggested,
+    DISPOSITION_SUGGESTED_NOTE: note,
+    DISPOSITION_SUGGESTED_WHY: why,
+    DISPOSITION_SUGGESTED_CONFIDENCE: ['HIGH', 'MEDIUM', 'LOW'].includes(confidence) ? confidence : '',
+    DISPOSITION_SUGGESTED_BY: String(input.by || '').trim(),
+  }, asOf);
+  return {
+    fund: rec.fundName, period: rec.periodLabel, finding: id, title, suggested, amount, covers, decided: existing?.decision ?? null, dispositionId,
+    blocksCertification: true,
+  };
+}
+
+export interface SubmitInput extends PeriodRef {
+  /** Sign-in email of the person submitting or certifying. */
+  by: string;
+}
+
+/**
+ * Submits the review for certification: the reviewer's sign-off, kept with who and when. Refused while anything is
+ * left to settle. Only a person submits; an agent's tools do not reach this.
+ */
+export async function submitRecReview(supabase: SupabaseClient, input: SubmitInput, asOf: string = today()) {
+  const by = String(input.by || '').trim().toLowerCase();
+  if (!by) throw new Error('Sign in to submit the review.');
+  const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  requireOpen(rec);
+  if (rec.gate.submitBlock) throw new Error(`The review cannot be submitted yet: ${rec.gate.submitBlock}.`);
+  const closeId = await ensureClose(supabase, rec, asOf);
+  await setAttributes(supabase, closeId, { CLOSE_SUBMITTED_BY: by, CLOSE_SUBMITTED_AT: new Date().toISOString(), CLOSE_SIGNOFF: 'DONE' }, asOf);
+  return { fund: rec.fundName, period: rec.periodLabel, submittedBy: by, closeId, certifier: rec.gate.approver, twoPerson: rec.gate.twoPerson };
+}
+
+/** Takes a submitted review back, so it can be changed. The decisions stay as they are. */
+export async function withdrawRecReview(supabase: SupabaseClient, input: PeriodRef, asOf: string = today()) {
+  const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  if (rec.closeEntityId && rec.gate.submitted) {
+    await endAttributes(supabase, rec.closeEntityId, ['CLOSE_SUBMITTED_BY', 'CLOSE_SUBMITTED_AT'], asOf);
+    await setAttributes(supabase, rec.closeEntityId, { CLOSE_SIGNOFF: 'IN_PROGRESS' }, asOf);
+  }
+  return { fund: rec.fundName, period: rec.periodLabel, withdrawn: Boolean(rec.gate.submitted), closeId: rec.closeEntityId ?? null };
+}
+
+/** Why this person cannot certify the period now, or null when they can. Read again on the server at the moment of certifying. */
+export function certifyProblem(rec: Pick<FundRec, 'certified' | 'certifyBlock' | 'gate' | 'periodLabel' | 'fundName'>, by: string): string | null {
+  const who = by.trim().toLowerCase();
+  if (!who) return 'Sign in to certify.';
+  if (rec.certified) return `${rec.periodLabel} of ${rec.fundName} is already certified.`;
+  if (rec.certifyBlock) return `${rec.certifyBlock}.`;
+  if (rec.gate.twoPerson && rec.gate.submitted?.by.trim().toLowerCase() === who) {
+    return `This fund asks for a second person: ${rec.gate.submitted.by} submitted the review, so someone else certifies it${rec.gate.approver ? ` (${rec.gate.approver})` : ''}.`;
+  }
+  return null;
+}
+
+/**
+ * Marks the close certified on its records, after reading the reconciliation again: a certification is refused when
+ * the gate is not met at that moment, whatever the page showed. The caller then records the certification itself.
+ */
+export async function certifyRecClose(supabase: SupabaseClient, input: SubmitInput, asOf: string = today()) {
+  const by = String(input.by || '').trim().toLowerCase();
+  const rec = await loadFundRec(supabase, input.fundId, input.periodEnd, asOf, null);
+  const problem = certifyProblem(rec, by);
+  if (problem) throw new Error(problem);
+  const closeId = await ensureClose(supabase, rec, asOf);
+  const nav = rec.navProposed ?? rec.navReported;
+  await setAttributes(supabase, closeId, { CLOSE_CERTIFIED_AT: asOf, CLOSE_CERTIFIED_NAV: nav == null ? '' : String(nav), CLOSE_CERTIFIED_BY: by }, asOf);
+  if (rec.statementId) await setAttributes(supabase, rec.statementId, { STATEMENT_CERTIFIED: 'true' }, asOf);
+  return { fund: rec.fundName, period: rec.periodLabel, closeId, certifiedBy: by, certifiedNav: nav, submittedBy: rec.gate.submitted?.by ?? null };
 }
 
 export interface CashPairing {

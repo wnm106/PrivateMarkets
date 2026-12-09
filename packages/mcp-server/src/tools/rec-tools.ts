@@ -1,7 +1,7 @@
 import type { JSONSchema7 } from 'json-schema';
 import { loadCashRec } from '@tapestrai/graphql/src/lib/cash-rec-store';
 import { loadFundRec, loadFundRecBoard, summarize } from '@tapestrai/graphql/src/lib/fund-rec-store';
-import { approveCashMatch, postCashAdjustment, recordRecDecision, saveRecNotes, SUGGESTION_LIMIT_BYTES, suggestRecDecision } from '@tapestrai/graphql/src/lib/rec-actions';
+import { approveCashMatch, postCashAdjustment, raiseRecFinding, recordRecDecision, saveRecNotes, SUGGESTION_LIMIT_BYTES, suggestRecDecision } from '@tapestrai/graphql/src/lib/rec-actions';
 import { NOTES_LIMIT_BYTES } from '@tapestrai/graphql/src/lib/nav-breaks';
 import { cashDigest, navDigest, positionDigest } from '@tapestrai/graphql/src/lib/rec-digest';
 import { selectedIds } from '@tapestrai/graphql/src/lib/workflow-filters';
@@ -40,7 +40,7 @@ const periodEnd = (args: Record<string, any>): string | null => (args.periodEnd 
 const listFundCloses: ToolDefinition = {
   name: 'list_fund_closes',
   description:
-    'Funds with a close calendar and where each close stands: period, health, days to the certification target, breaks, open review items, and what is missing before it can be reconciled. entityIds limits it to those records; an empty list returns nothing, and a record that is not a fund with a close calendar is listed under notFunds. periodEnd reads that period for every fund instead of the one now closing.',
+    'Funds with a close calendar and where each close stands: period, health, days to the certification target, breaks, open review items, what is missing before it can be reconciled, the sign-off point it is at (pack, agent, review, certify), who has it now, the fund\'s controller and approver, and how many entries need a person, can be confirmed as suggested, wait on the administrator or were verified by the agent. entityIds limits it to those records; an empty list returns nothing, and a record that is not a fund with a close calendar is listed under notFunds. periodEnd reads that period for every fund instead of the one now closing.',
   category: 'reconciliation',
   inputSchema: {
     type: 'object',
@@ -89,6 +89,17 @@ const listFundCloses: ToolDefinition = {
         certified: row.certified,
         priorPeriodOpen: row.priorOpen,
         nextStep: row.nextStep,
+        point: row.point,
+        heldBy: row.holder,
+        nextAction: row.action.label,
+        controller: row.controller,
+        approver: row.approver,
+        needsPerson: row.lanes.needs,
+        toConfirm: row.lanes.confirm,
+        withAdministrator: row.lanes.waiting,
+        verifiedByAgent: row.lanes.verified,
+        agentFindingsOpen: row.lanes.findings,
+        largestOpen: row.top,
       })),
     };
   },
@@ -133,7 +144,7 @@ const getCashReconciliation: ToolDefinition = {
 const recordDecision: ToolDefinition = {
   name: 'record_rec_decision',
   description:
-    'Record the decision on one review item of a fund close, or explain a break. ACCEPT takes the administrator\'s figure. ADJUST proposes our figure instead, which changes the proposed NAV by the item\'s NAV effect. QUERY sends the item back to the administrator and holds the close open. EXPLAIN, on a break (itemId check:<check id>), records why it breaks and why that is acceptable; the break then stops blocking certification until its difference moves. itemId comes from get_nav_reconciliation (items) or get_nav_breaks (entries\' decisionId). A note is required for ADJUST, QUERY and EXPLAIN, and is kept on the file. An empty decision clears the one on file. Replaces an earlier decision on the same item. Refused on a certified period.',
+    'Record the decision on one review item or agent finding of a fund close, or explain a break. A finding (itemId finding:<key>) takes ACCEPT (noted, nothing changes), ADJUST or QUERY, each with a note; an item held by a finding whose cause is in our own load is refused until the load is fixed or the finding is decided. Recording a decision after the review was submitted takes the submission back. ACCEPT takes the administrator\'s figure. ADJUST proposes our figure instead, which changes the proposed NAV by the item\'s NAV effect. QUERY sends the item back to the administrator and holds the close open. EXPLAIN, on a break (itemId check:<check id>), records why it breaks and why that is acceptable; the break then stops blocking certification until its difference moves. itemId comes from get_nav_reconciliation (items) or get_nav_breaks (entries\' decisionId). A note is required for ADJUST, QUERY and EXPLAIN, and is kept on the file. An empty decision clears the one on file. Replaces an earlier decision on the same item. Refused on a certified period.',
   category: 'reconciliation',
   inputSchema: {
     type: 'object',
@@ -152,7 +163,7 @@ const recordDecision: ToolDefinition = {
 const suggestDecision: ToolDefinition = {
   name: 'suggest_rec_decision',
   description:
-    'Keep a write-up and a suggested decision on one review item or one break of a fund close, for a person to record or decide otherwise on the reconciliation page. It decides nothing: the item stays open and the break keeps blocking certification until a person records a decision. why is the write-up: the cause of the difference, the evidence on file (name the document and page), and what settles it. For a review item suggest ACCEPT, ADJUST or QUERY; for a break (itemId check:<check id>) suggest EXPLAIN, with the explanation as the note, or QUERY, with the question. Replaces an earlier suggestion on the same item, and leaves any decision a person made alone. Refused on a certified period.',
+    'Keep a write-up and a suggested decision on one review item or one break of a fund close, for a person to record or decide otherwise on the reconciliation page. It decides nothing: the item stays open and the break keeps blocking certification until a person records a decision. why is the write-up: the cause of the difference, the evidence on file (name the document and page), and what settles it. For a review item suggest ACCEPT, ADJUST or QUERY; for a break (itemId check:<check id>) suggest EXPLAIN, with the explanation as the note, or QUERY, with the question. For a check that ties and that you looked behind and found sound, VERIFIED, with why saying what you compared it with: it asks nothing of the person and shows them what was checked. Something no check or item carries, or one cause behind several, is raised with raise_rec_finding instead. Replaces an earlier suggestion on the same item, and leaves any decision a person made alone. Refused on a certified period.',
   category: 'reconciliation',
   writeUp: true,
   inputSchema: {
@@ -160,7 +171,7 @@ const suggestDecision: ToolDefinition = {
     properties: {
       ...period,
       itemId: { type: 'string', description: 'The review item\'s id, or check:<check id> for a break: the decisionId of an entry in get_nav_breaks.' },
-      decision: { type: 'string', enum: ['ACCEPT', 'ADJUST', 'QUERY', 'EXPLAIN'] },
+      decision: { type: 'string', enum: ['ACCEPT', 'ADJUST', 'QUERY', 'EXPLAIN', 'VERIFIED'] },
       note: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The note the decision would be recorded with. For QUERY, the question to the administrator. For EXPLAIN, the explanation for the file.' },
       why: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The write-up: what the two figures are, the cause of the difference, the evidence on file and what settles it. Plain sentences, at most 2,000 bytes.' },
       confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source confirms the suggestion.' },
@@ -173,6 +184,37 @@ const suggestDecision: ToolDefinition = {
       fundId: fund(args), periodEnd: periodEnd(args), itemId: String(args.itemId || ''), decision: String(args.decision || '').toUpperCase() as never,
       note: args.note ? String(args.note) : '', why: String(args.why || ''), confidence: args.confidence ? String(args.confidence) : null,
       // A workflow signs madeBy with the run; called any other way it is the assistant's.
+      by: args.madeBy ? String(args.madeBy) : 'The assistant',
+    }),
+};
+
+const raiseFinding: ToolDefinition = {
+  name: 'raise_rec_finding',
+  description:
+    'Raise a finding on a fund close: something the checks and review items do not carry (a mark unchanged since an old valuation date, fee terms past a step-down date, two sides from the same file), or the one cause behind several breaks and items. A finding stands between the period and certification until a person decides it on the reconciliation page, so a finding is never left in the notes alone. It decides nothing itself. key is a short stable name (raising the same key again replaces the write-up). title is the finding in one line; why the write-up: the cause, the evidence on file (name the document and page) and what settles it; amount the dollars of NAV at stake when it is an amount. suggested is what the person should do: QUERY (note is the question to the administrator), ADJUST, ACCEPT (noted, nothing changes) or FIX when the cause is in our own load. covers lists the decisionIds (get_nav_breaks entries) this one cause explains: they are then worked under the finding, and with FIX they are held so none is adjusted one by one and the finding closes itself when they clear. Refused on a certified period.',
+  category: 'reconciliation',
+  writeUp: true,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      ...period,
+      key: { type: 'string', description: 'A short stable name for the finding, for example stale-mark or fee-step-down.' },
+      title: { type: 'string', description: 'The finding in one line, as the person will read it in their queue.' },
+      why: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The write-up: the cause, the evidence on file and what settles it. Plain sentences, at most 2,000 bytes.' },
+      suggested: { type: 'string', enum: ['QUERY', 'ADJUST', 'ACCEPT', 'FIX'] },
+      note: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The note the decision would be recorded with. For QUERY, the question to the administrator, worded so it can be sent as it is. For FIX, what to fix and reload.' },
+      amount: { type: 'number', description: 'Dollars of NAV at stake. Leave out when it is not an amount; the finding is then treated as material.' },
+      covers: { type: 'array', items: { type: 'string' }, description: 'The breaks (check:<check id>) and review items this one cause explains, by decisionId.' },
+      confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source confirms it.' },
+      madeBy: { type: 'string', description: 'Filled in by the platform with who raised it and in which run. Leave it out.' },
+    },
+    required: ['fundId', 'key', 'title', 'why', 'suggested'],
+  },
+  execute: async (args, supabase) =>
+    raiseRecFinding(supabase, {
+      fundId: fund(args), periodEnd: periodEnd(args), key: String(args.key || ''), title: String(args.title || ''), why: String(args.why || ''),
+      suggested: String(args.suggested || ''), note: args.note ? String(args.note) : '', amount: args.amount == null || args.amount === '' ? null : Number(args.amount),
+      covers: Array.isArray(args.covers) ? args.covers.map(String) : [], confidence: args.confidence ? String(args.confidence) : null,
       by: args.madeBy ? String(args.madeBy) : 'The assistant',
     }),
 };
@@ -238,6 +280,7 @@ export function registerRecTools(registry: ToolRegistry) {
   registry.registerTool(getCashReconciliation);
   registry.registerTool(recordDecision);
   registry.registerTool(suggestDecision);
+  registry.registerTool(raiseFinding);
   registry.registerTool(approveMatch);
   registry.registerTool(postAdjustment);
   registry.registerTool(saveNotes);

@@ -3,14 +3,15 @@
  * One fund and one period at a time, or every fund on the close board.
  */
 
-import { recStages, type RecStage } from './rec-stages';
+import { currentStage, recStages, type RecStage, type StageKey } from './rec-stages';
+import { summarizeBreaks } from './nav-breaks';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   asOfDate, flag, knowledgeInstant, links, loadEntities, numeric, read, text, valuesFor,
   type Def, type ValueRow,
 } from './fund-surface';
 import {
-  buildReview, cashflowBucket, periodEndOnOrBefore, priorPeriodEnd,
+  buildReview, cashflowBucket, FINDING_PREFIX, periodEndOnOrBefore, priorPeriodEnd,
   type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecInput, type RecSuggestion,
   type RecLine, type RecPosition, type RecReview, type RecRoll, type RecSourceCheck, type StepState,
 } from './fund-rec';
@@ -50,7 +51,9 @@ const CODES = [
   'EVIDENCE_KIND', 'EVIDENCE_DATE', 'EVIDENCE_AMOUNT',
   'FACILITY_COMMITMENT', 'FACILITY_SPREAD_BPS', 'FACILITY_UNUSED_FEE_BPS', 'FACILITY_BENCHMARK',
   'CLOSE_PERIOD_END', 'CLOSE_SIGNOFF', 'CLOSE_CERTIFIED_AT', 'CLOSE_CERTIFIED_BY', 'CLOSE_CERTIFIED_NAV',
-  'CLOSE_REC_NOTES', 'CLOSE_REC_OUTCOME',
+  'CLOSE_REC_NOTES', 'CLOSE_REC_OUTCOME', 'CLOSE_SUBMITTED_BY', 'CLOSE_SUBMITTED_AT',
+  'FUND_CONTROLLER', 'FUND_NAV_APPROVER', 'FUND_CLOSE_TWO_PERSON',
+  'DISPOSITION_TITLE', 'DISPOSITION_AMOUNT', 'DISPOSITION_COVERS',
   'DISPOSITION_ITEM', 'DISPOSITION_DECISION', 'DISPOSITION_NOTE', 'DISPOSITION_EFFECT',
   'DISPOSITION_SUGGESTED', 'DISPOSITION_SUGGESTED_NOTE', 'DISPOSITION_SUGGESTED_WHY', 'DISPOSITION_SUGGESTED_CONFIDENCE', 'DISPOSITION_SUGGESTED_BY',
   'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT',
@@ -577,7 +580,10 @@ export async function loadFundRecInput(
       const suggested = facts.str(id, 'DISPOSITION_SUGGESTED');
       const confidence = facts.str(id, 'DISPOSITION_SUGGESTED_CONFIDENCE').toUpperCase();
       // A suggestion is kept beside the decision, never as it: the item stays open until a person records one.
-      const suggestion = DECISIONS.has(suggested)
+      const isFinding = item.startsWith(FINDING_PREFIX);
+      // VERIFIED stands on a check that ties; FIX on a finding whose cause is our own load.
+      const suggestable = DECISIONS.has(suggested) || (suggested === 'VERIFIED' && !isFinding) || (suggested === 'FIX' && isFinding);
+      const suggestion = suggestable
         ? {
           decision: suggested as RecSuggestion['decision'],
           note: facts.str(id, 'DISPOSITION_SUGGESTED_NOTE'),
@@ -587,13 +593,18 @@ export async function loadFundRecInput(
           sources: ['DISPOSITION_SUGGESTED', 'DISPOSITION_SUGGESTED_WHY', 'DISPOSITION_SUGGESTED_NOTE'].map((code) => ({ entityId: id, entityName: item, domainCode: 'REC_DISPOSITION', code, name: code, dataType: 'STRING' })),
         }
         : null;
-      if (!DECISIONS.has(decision) && !suggestion) continue;
+      const title = facts.str(id, 'DISPOSITION_TITLE');
+      if (isFinding && !title) continue;
+      if (!DECISIONS.has(decision) && !suggestion && !isFinding) continue;
       dispositions[item] = {
         id,
         decision: DECISIONS.has(decision) ? (decision as RecDisposition['decision']) : null,
         note: facts.str(id, 'DISPOSITION_NOTE'),
         effect: facts.num(id, 'DISPOSITION_EFFECT'),
         suggestion,
+        finding: isFinding
+          ? { title, amount: facts.num(id, 'DISPOSITION_AMOUNT'), covers: facts.str(id, 'DISPOSITION_COVERS').split(',').map((entry) => entry.trim()).filter(Boolean) }
+          : null,
       };
     }
   }
@@ -636,6 +647,9 @@ export async function loadFundRecInput(
       mgmtFeeStepDownBasis: (facts.str(fund.id, 'FUND_MGMT_FEE_STEPDOWN_BASIS') || null) as MgmtFeeBasis | null,
       incomeTolerancePct: facts.num(fund.id, 'FUND_INCOME_TOLERANCE_PCT'),
       materialityBps: facts.num(fund.id, 'FUND_REC_MATERIALITY_BPS'),
+      controller: facts.str(fund.id, 'FUND_CONTROLLER') || null,
+      approver: facts.str(fund.id, 'FUND_NAV_APPROVER') || null,
+      twoPerson: facts.bool(fund.id, 'FUND_CLOSE_TWO_PERSON'),
     },
     periodEnd,
     priorAsOf: previous,
@@ -677,6 +691,9 @@ export async function loadFundRecInput(
         certifiedAt: certifiedAt || null,
         certifiedBy: facts.str(closeId, 'CLOSE_CERTIFIED_BY') || null,
         certifiedNav: facts.num(closeId, 'CLOSE_CERTIFIED_NAV'),
+        submittedBy: facts.str(closeId, 'CLOSE_SUBMITTED_BY') || null,
+        submittedAt: dateOnly(facts.str(closeId, 'CLOSE_SUBMITTED_AT')) || null,
+        agentReviewed: Boolean(facts.str(closeId, 'CLOSE_REC_NOTES')),
       }
       : null,
     dispositions,
@@ -752,8 +769,27 @@ export interface FundRecSummary {
   stepsTotal: number;
   overdueSteps: number;
   nextStep: string | null;
-  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, sign-off. */
-  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail'>>;
+  /** Where the close stands at each of the four sign-off points, in order: pack in, agent review, controller review, certify. */
+  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail' | 'owner' | 'due' | 'overdue'>>;
+  /** The point the close is at now. */
+  point: StageKey;
+  /** Who is accountable for the close and who certifies it, as the fund names them. Null when it names none. */
+  controller: string | null;
+  approver: string | null;
+  twoPerson: boolean;
+  /** Who submitted the review, while the submission stands. */
+  submittedBy: string | null;
+  /** How many entries are in each lane, and what the agent looked behind. */
+  lanes: { needs: number; confirm: number; waiting: number; verified: number; findings: number };
+  agentReviewed: boolean;
+  /** Who has the close now: the controller, the approver, the administrator, the agent, or nobody once certified. */
+  holder: 'controller' | 'approver' | 'admin' | 'agent' | 'none';
+  /** The one thing to do next, in words, and the tab it is done on. */
+  action: { label: string; tab: string };
+  /** The largest thing a person has to decide: its title and the dollars of NAV at stake. Null when nothing needs a person. */
+  top: { title: string; exposure: number; kind: string } | null;
+  /** Dollars of NAV at stake across what needs a person. */
+  atStake: number;
   nextDue: string | null;
   itemsOpen: number;
   itemsTotal: number;
@@ -770,11 +806,41 @@ export interface FundRecBoard {
   totals: {
     funds: number; certified: number; inReview: number; blocked: number; awaitingPack: number;
     atRisk: number; breaks: number; openItems: number; withAdmin: number; notReady: number;
+    /** Across the funds: entries in each lane, ties the agent looked behind, and funds whose next act is a person's. */
+    needs: number; confirm: number; waiting: number; verified: number; findings: number;
+    toSubmit: number; toCertify: number;
   };
+  /** The signed-in person's email, lower case, so the page can show their funds first. Null when unknown. */
+  viewer: string | null;
+  /** Funds that name the viewer as controller or approver. */
+  mine: number;
 }
 
 export function summarize(review: RecReview, extra: { fundCode: string; priorOpen: boolean }): FundRecSummary {
   const next = review.steps.find((step) => step.state !== 'Done') ?? null;
+  const breaks = summarizeBreaks(review);
+  const stages = recStages(review, breaks);
+  const point = currentStage(stages);
+  const needing = breaks.entries.filter((entry) => entry.lane === 'needs' && !entry.group);
+  const top = [...needing].sort((left, right) => right.exposure - left.exposure)[0] ?? null;
+  const { counts } = breaks;
+  const hasPack = Boolean(review.statementId);
+  const holder: FundRecSummary['holder'] = review.certified ? 'none'
+    : !hasPack ? 'admin'
+      : !review.agentReviewed && !counts.needs && !counts.confirm ? 'agent'
+        : counts.needs || counts.confirm || review.gate.canSubmit ? 'controller'
+          : counts.waiting ? 'admin'
+            : review.canCertify ? 'approver' : 'controller';
+  const packLate = Boolean(review.steps.find((step) => step.key === 'pack')?.overdue);
+  const action: FundRecSummary['action'] = review.certified ? { label: 'Open', tab: 'close' }
+    : !hasPack ? { label: packLate ? 'Chase the pack' : 'Awaiting the pack', tab: 'inputs' }
+      : counts.needs ? { label: `Decide ${counts.needs}`, tab: 'breaks' }
+        : counts.confirm ? { label: `Confirm ${counts.confirm}`, tab: 'breaks' }
+          : review.gate.canSubmit ? { label: 'Submit the review', tab: 'close' }
+            : review.canCertify ? { label: 'Certify', tab: 'close' }
+              : counts.waiting ? { label: 'With the administrator', tab: 'breaks' }
+                : !review.agentReviewed ? { label: 'Awaiting the agent', tab: 'agent' }
+                  : { label: 'Open', tab: point.tabs[0] };
   return {
     fundId: review.fundId,
     fundCode: extra.fundCode,
@@ -798,7 +864,18 @@ export function summarize(review: RecReview, extra: { fundCode: string; priorOpe
     stepsTotal: review.steps.length,
     overdueSteps: review.steps.filter((step) => step.overdue).length,
     nextStep: next?.name ?? null,
-    stages: recStages(review).map(({ key, number, label, state, open, detail }) => ({ key, number, label, state, open, detail })),
+    stages: stages.map(({ key, number, label, state, open, detail, owner, due, overdue }) => ({ key, number, label, state, open, detail, owner, due, overdue })),
+    point: point.key,
+    controller: review.gate.controller,
+    approver: review.gate.approver,
+    twoPerson: review.gate.twoPerson,
+    submittedBy: review.gate.submitted?.by ?? null,
+    lanes: { needs: counts.needs, confirm: counts.confirm, waiting: counts.waiting, verified: counts.verified, findings: counts.findings },
+    agentReviewed: review.agentReviewed,
+    holder,
+    action,
+    top: top ? { title: top.title, exposure: top.exposure, kind: top.kind } : null,
+    atStake: needing.reduce((total, entry) => total + entry.exposure, 0),
     nextDue: next?.due ?? null,
     itemsOpen: review.items.filter((item) => item.decision == null).length,
     itemsTotal: review.items.length,
@@ -810,10 +887,30 @@ export function summarize(review: RecReview, extra: { fundCode: string; priorOpe
   };
 }
 
+/** Whether the fund names this person (a sign-in email) as its controller or its approver. */
+export function accountableFor(row: Pick<FundRecSummary, 'controller' | 'approver'>, email: string): boolean {
+  const who = email.trim().toLowerCase();
+  return Boolean(who) && [row.controller, row.approver].some((name) => name?.trim().toLowerCase() === who);
+}
+
+/**
+ * The work queue's order: funds a person has to act on first (most NAV at stake first), then funds waiting on the
+ * administrator, then the agent, then certified. A fund past its date leads its group.
+ */
+export function sortQueue(rows: FundRecSummary[]): FundRecSummary[] {
+  const rank: Record<FundRecSummary['holder'], number> = { controller: 0, approver: 0, admin: 1, agent: 2, none: 3 };
+  return rows.sort((left, right) => (rank[left.holder] - rank[right.holder])
+    || (Number(right.atRisk) - Number(left.atRisk))
+    || (right.atStake - left.atStake)
+    || left.targetDate.localeCompare(right.targetDate)
+    || left.fundName.localeCompare(right.fundName));
+}
+
 export async function loadFundRecBoard(
   supabase: SupabaseClient,
   todayInput: unknown,
   knowledgeInput?: unknown,
+  viewerEmail?: string | null,
 ): Promise<FundRecBoard> {
   const today = asOfDate(todayInput);
   const knowledge = knowledgeInstant(knowledgeInput);
@@ -824,8 +921,9 @@ export async function loadFundRecBoard(
   const rows = loads
     .filter((entry): entry is { fund: Named; loaded: FundRecLoad } => entry.loaded != null)
     .map(({ fund, loaded }) => summarize(buildReview(loaded.input), { fundCode: fund.entity_code, priorOpen: loaded.priorOpen }));
-  const rank: Record<string, number> = { BLOCKED: 0, AWAITING_PACK: 1, IN_REVIEW: 2, CERTIFIED: 3 };
-  rows.sort((left, right) => (Number(right.atRisk) - Number(left.atRisk)) || (rank[left.health] - rank[right.health]) || left.targetDate.localeCompare(right.targetDate) || left.fundName.localeCompare(right.fundName));
+  sortQueue(rows);
+  const viewer = viewerEmail?.trim().toLowerCase() || null;
+  const sum = (pick: (row: FundRecSummary) => number) => rows.reduce((total, row) => total + pick(row), 0);
   const count = (health: string) => rows.filter((row) => row.health === health).length;
   return {
     asOfDate: today,
@@ -841,7 +939,16 @@ export async function loadFundRecBoard(
       openItems: rows.reduce((total, row) => total + row.itemsOpen, 0),
       withAdmin: rows.reduce((total, row) => total + row.queries, 0),
       notReady: rows.filter((row) => !row.readyForRec).length,
+      needs: sum((row) => row.lanes.needs),
+      confirm: sum((row) => row.lanes.confirm),
+      waiting: sum((row) => row.lanes.waiting),
+      verified: sum((row) => row.lanes.verified),
+      findings: sum((row) => row.lanes.findings),
+      toSubmit: rows.filter((row) => row.action.label === 'Submit the review').length,
+      toCertify: rows.filter((row) => row.action.label === 'Certify').length,
     },
+    viewer,
+    mine: viewer ? rows.filter((row) => accountableFor(row, viewer)).length : 0,
   };
 }
 

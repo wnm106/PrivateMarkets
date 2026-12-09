@@ -1,22 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
-  CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, loadInsights, recFigures, recordDecision, recordSubjectDecision, reopen,
-  setSignoff,
-  type RecInsight,
+  CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, recFigures, recordSubjectDecision, reopen, submitReview, withdrawReview,
 } from '../lib/data';
-import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions, stepTone } from '../lib/format';
+import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions } from '../lib/format';
 import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
 import type { BreakEntry, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
 import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
 import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
+import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
-const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready to certify', open: 'To settle', blocked: 'With admin', waiting: 'Not on file' };
-
-const SIGNOFF = [['NOT_STARTED', 'Not started'], ['IN_PROGRESS', 'In progress'], ['BLOCKED', 'Blocked'], ['DONE', 'Done']] as const;
+const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready', open: 'To do', blocked: 'With admin', waiting: 'Waiting' };
 
 /** Green when the movement is up, red when it is down. Blank when the cell prints as a dash. */
 function moveTone(value: number | null | undefined, money = true): string {
@@ -24,7 +21,6 @@ function moveTone(value: number | null | undefined, money = true): string {
   if (money && Math.abs(value) / 1e6 < 0.005) return '';
   return value > 0 ? 'up' : 'dn';
 }
-const SIGNOFF_BY_LABEL: Record<string, string> = { 'Not started': 'NOT_STARTED', 'In progress': 'IN_PROGRESS', Blocked: 'BLOCKED', Done: 'DONE' };
 
 const head = <T,>(rows: T[], limit: number) => rows.slice(0, limit);
 
@@ -36,7 +32,7 @@ export function FundRecWorkspace({ fundId }: { fundId: string }) {
   const host = useSurfaceHost();
   const [version, setVersion] = useState(0);
   const open = (id: string) => {
-    if (id !== fundId) host.navigate(`${host.basePath}?fund=${encodeURIComponent(id)}&tab=breaks`);
+    if (id !== fundId) host.navigate(`${host.basePath}?fund=${encodeURIComponent(id)}`);
   };
   return (
     <div className="rec-shell">
@@ -63,13 +59,8 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   const pick = setItemParam;
   // Until the person picks a stage, the page follows the close to its first stage with something to settle.
   const [stageKey, setStageKey] = useState<StageKey | null>(null);
-  const [allItems, setAllItems] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [insights, setInsights] = useState<RecInsight[] | null>(null);
-  const [insightError, setInsightError] = useState<string | null>(null);
-  const [insightTry, setInsightTry] = useState(0);
   const rec = close?.rec ?? null;
 
   // A certified close reads at its certification: the As Of date and the
@@ -93,23 +84,6 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
 
   useEffect(() => { void load(); }, [load]);
 
-  const insightStamp = rec ? `${rec.fundId}|${rec.periodEnd}|${asOfDate}|${dates.knowledgeDate}|${threshold}|${rec.drift.map((row) => `${row.id}:${row.flagged}`).join(',')}|${insightTry}` : '';
-  useEffect(() => {
-    if (!rec) return;
-    const controller = new AbortController();
-    setInsights(null);
-    setInsightError(null);
-    loadInsights(host, { fundId: rec.fundId, periodEnd: rec.periodEnd, asOfDate, knowledgeDate: dates.knowledgeDate, driftThresholdPct: threshold }, controller.signal)
-      .then((points) => { if (!controller.signal.aborted) setInsights(points); })
-      .catch((caught) => {
-        if (controller.signal.aborted) return;
-        setInsightError(caught instanceof Error ? caught.message : 'Could not read this period');
-        setInsights([]);
-      });
-    return () => controller.abort();
-    // The stamp already names the period, the dates and the drift the model should see.
-  }, [insightStamp]);
-
   host.useCrumbs(rec
     ? [{ label: 'Reconciliation', href: host.basePath }, { label: rec.fundName }, { label: `${rec.periodLabel} close` }]
     : [{ label: 'Reconciliation', href: host.basePath }]);
@@ -125,8 +99,8 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
   const publishedTabs = useMemo(
-    () => (close && scope.ready ? recTabs({ close, insights, certification, view: scope.view, reopened }) : pendingRecTabs()),
-    [close, scope.ready, insights, certification, scope.view, reopened],
+    () => (close && scope.ready ? recTabs({ close, certification, view: scope.view, reopened }) : pendingRecTabs()),
+    [close, scope.ready, certification, scope.view, reopened],
   );
   host.usePublishTabs(publishedTabs);
   host.usePublishFocus(rec ? {
@@ -146,8 +120,22 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   const unpinned = rec.certified && scope.ready && !scope.error && !certification && !reopened;
   // The prior period's certification this close compared against, so a later re-certification of it shows here.
   const dependsOn = rec.priorCertification ? [rec.priorCertification.id] : [];
+  const viewer = close?.viewer ?? null;
+  const secondPerson = certifyBlockFor(rec, viewer);
+  const onSubmit = () => run(() => submitReview(ctx));
+  const onWithdraw = () => run(() => withdrawReview(ctx));
+  // Each entry of the batch is its own decision, recorded as the signed-in person, in the order shown.
+  const onConfirmBatch = (entries: BreakEntry[]) => run(async () => {
+    for (const chosen of entries) {
+      const subject = subjectOf(chosen, rec);
+      const suggested = chosen.suggestion;
+      if (!subject || !suggested || (suggested.decision !== 'ACCEPT' && suggested.decision !== 'EXPLAIN')) continue;
+      await recordSubjectDecision(ctx, subject, suggested.decision, suggested.note || suggested.why);
+    }
+  });
   const onCertify = () => run(async () => {
     if (scope.blockedBy) throw new Error(scope.blockedBy);
+    if (secondPerson) throw new Error(secondPerson);
     // What the person saw is what is certified. The records are marked first,
     // so the instant the certification stamps already knows the close is certified.
     const seen = recFigures(rec);
@@ -165,7 +153,8 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   });
   const tabCount = (key: TabKey) => (key === 'val' || key === 'fees' || key === 'drift' || key === 'positions'
     ? rec.items.filter((item) => item.tab === (key === 'positions' ? 'pos' : key) && item.decision == null).length
-    : key === 'breaks' ? (breaks ? breaks.counts.breaks + breaks.counts.items : 0)
+    : key === 'breaks' ? (breaks ? breaks.counts.needs + breaks.counts.confirm : 0)
+    : key === 'agent' ? (breaks?.counts.findings ?? 0)
     : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
     : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : 0);
 
@@ -179,29 +168,27 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
     setStageKey(next.key);
     const tabs = next.tabs as TabKey[];
     setTab(tabs.find((key) => tabCount(key) > 0) ?? tabs[0]);
-    setAllItems(false);
   };
   const openTab = (key: TabKey) => { setStageKey(stageOfTab(key)); setTab(key); };
   const before = stages[stage.number - 2] ?? null;
   const after = stages[stage.number] ?? null;
-  // The review queue shows the stage's items; sign-off and the stages without items show every item.
-  const queueAll = allItems || !stage.itemTabs.length;
-  const materialAt = breaks?.materiality.threshold ?? 0;
-  const queue = (queueAll ? rec.items : rec.items.filter((item) => stage.itemTabs.includes(item.tab)))
-    .slice().sort((left, right) => Number(left.decision != null) - Number(right.decision != null) || Math.abs(right.effect) - Math.abs(left.effect));
-  const queueOpen = queue.filter((item) => item.decision == null).length;
   const stageSources = (entry: RecStage): RecBind[] => joinSources(
-    ...rec.items.filter((item) => entry.itemTabs.includes(item.tab)).flatMap((item) => [item.adminSources, item.oursSources]),
-    ...rec.steps.filter((step) => entry.tabs.includes(step.tab ?? '') || (entry.key === 'signoff' && (step.key === 'signoff' || step.key === 'certify'))).map((step) => step.sources),
-    ...rec.checks.filter((check) => entry.key !== 'signoff' && entry.key !== 'inputs' && close!.checkStages[check.id] === entry.key).flatMap((check) => [check.aSources, check.bSources]),
-    ...(entry.key === 'inputs' ? rec.readiness.map((item) => item.sources) : []),
-    ...(entry.key === 'positions' ? [rec.holdings.totalSources.admin, rec.holdings.totalSources.ours] : []),
-    ...(entry.key === 'signoff' ? [rec.sources.progress, rec.sources.certified] : []),
+    ...rec.steps.filter((step) => (entry.key === 'pack' && step.key === 'pack') || (entry.key === 'certify' && (step.key === 'signoff' || step.key === 'certify'))).map((step) => step.sources),
+    ...(entry.key === 'pack' ? rec.readiness.map((item) => item.sources) : []),
+    ...(entry.key === 'agent' ? [...rec.findings.map((finding) => finding.sources), ...rec.checks.map((check) => check.verified?.sources)] : []),
+    ...(entry.key === 'review' ? [
+      ...rec.items.flatMap((item) => [item.adminSources, item.oursSources]),
+      ...rec.checks.filter((check) => check.result !== 'Ties').flatMap((check) => [check.aSources, check.bSources]),
+    ] : []),
+    ...(entry.key === 'certify' ? [rec.sources.progress, rec.sources.certified] : []),
+    // Every point reads the period it is for, so a point with nothing behind it yet still answers right-click.
+    rec.sources.period,
   );
+  const pointsDone = stages.filter((entry) => entry.state === 'done').length;
 
-  // The Breaks tab's work list: what can be cleared here, in the summary's order (largest first). With nothing
-  // picked, the first still open is shown, so arriving from the tree goes straight to work.
-  const toClear = (breaks?.entries ?? []).filter((candidate) => clearable(candidate) && candidate.kind !== 'explained' && candidate.decision !== 'QUERY');
+  // The decision desk's work list: what a person decides here, findings first and then the largest. With nothing
+  // picked, the first is shown, so arriving from the queue goes straight to work.
+  const toClear = (breaks?.entries ?? []).filter((candidate) => clearable(candidate) && !candidate.held && (candidate.lane === 'needs' || candidate.lane === 'confirm'));
   const entry: BreakEntry | null = (breaks?.entries ?? []).find((candidate) => candidate.id === picked) ?? toClear[0] ?? null;
 
   const proposed = millions(rec.navProposed);
@@ -213,7 +200,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
         <div className="da-title">
           <RecBit className={`da-st ${healthTone(rec.health, rec.atRisk)}`} sources={rec.sources.health} display={HEALTH_LABEL[rec.health]}>{HEALTH_LABEL[rec.health]}</RecBit>
           <h1>{rec.fundName}</h1>
-          <p>NAV review for <RecBit sources={rec.sources.period} display={longDate(rec.periodEnd)}>{longDate(rec.periodEnd)}</RecBit>. {rec.healthNote}.</p>
+          <p>NAV close for <RecBit sources={rec.sources.period} display={longDate(rec.periodEnd)}>{longDate(rec.periodEnd)}</RecBit>. {rec.healthNote}.</p>
         </div>
         <div className="da-facts five">
           <RecFact className="da-fact big" sources={rec.sources.navReported} display={reported}><span>NAV as reported</span><strong>{reported}M</strong></RecFact>
@@ -222,17 +209,26 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
           <RecFact className="da-fact" sources={rec.sources.netIrr} display={rec.netIrr == null ? '—' : percent(rec.netIrr)}><span>Net IRR</span><strong>{rec.netIrr == null ? '—' : percent(rec.netIrr)}</strong></RecFact>
           <RecFact className="da-fact" sources={rec.sources.target} display={shortDate(rec.targetDate)}><span>Certify by</span><strong>{shortDate(rec.targetDate)}</strong><small>{rec.certified ? 'Certified' : rec.daysToTarget >= 0 ? `${rec.daysToTarget} days left` : `${-rec.daysToTarget} days late`}</small></RecFact>
         </div>
-        <RecFact className="da-holdbox" sources={rec.sources.progress} display={`${rec.stepsDone} of ${rec.steps.length}`}>
-          <div className="da-holdtop"><span>Close progress</span><b>{rec.stepsDone} of {rec.steps.length}</b></div>
-          <div className="da-bar"><i style={{ width: `${(rec.stepsDone / rec.steps.length) * 100}%` }} /></div>
-          <p>{rec.certified ? `NAV certified ${rec.certifiedAt ? longDate(rec.certifiedAt) : ''}.` : rec.certifyBlock || 'Every check ties and every item is decided.'}</p>
+        <RecFact className="da-holdbox" sources={rec.sources.progress} display={`${pointsDone} of ${stages.length}`}>
+          <div className="da-holdtop"><span>Sign-off points</span><b>{pointsDone} of {stages.length}</b></div>
+          <div className="da-bar"><i style={{ width: `${(pointsDone / stages.length) * 100}%` }} /></div>
+          <p>
+            {rec.certified ? `NAV certified ${rec.certifiedAt ? longDate(rec.certifiedAt) : ''}.`
+              : rec.canCertify ? secondPerson ?? `Submitted by ${rec.gate.submitted?.by ?? 'the reviewer'}. Ready to certify.`
+                : rec.gate.canSubmit ? 'Nothing is left to settle.'
+                  : `Cannot be certified yet: ${rec.certifyBlock ?? 'not ready'}.`}
+          </p>
           {rec.certified
             ? <host.ReopenButton disabled={busy || !scope.ready} onReopen={onReopen} />
-            : <button type="button" className="btn btn-primary" disabled={busy || !rec.canCertify || !scope.ready} onClick={onCertify}>
-              {reopened
-                ? `Re-certify as of ${longDate(reopened.asOfDate)}`
-                : rec.adjustments ? 'Certify with proposed adjustments' : 'Certify NAV'}
-            </button>}
+            : rec.gate.canSubmit
+              ? <button type="button" className="btn btn-primary" disabled={busy} onClick={onSubmit}>Submit for certification</button>
+              : (
+                <button type="button" className="btn btn-primary" disabled={busy || !rec.canCertify || !scope.ready || Boolean(secondPerson)} onClick={onCertify}>
+                  {reopened
+                    ? `Re-certify as of ${longDate(reopened.asOfDate)}`
+                    : rec.adjustments ? 'Certify with proposed adjustments' : 'Certify NAV'}
+                </button>
+              )}
         </RecFact>
       </header>
 
@@ -242,7 +238,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
             {rec.periods.map((end) => <option key={end} value={end}>{longDate(end)}</option>)}
           </select>
         </RecLabel>
-        <SurfaceLink href={host.basePath} className="btn">Close board</SurfaceLink>
+        <SurfaceLink href={host.basePath} className="btn">Work queue</SurfaceLink>
         <SurfaceLink href={`/funds/${rec.fundId}/overview?view=fund`} className="btn">Fund record</SurfaceLink>
       </div>
       {error && <div className="xp-error">{error}</div>}
@@ -254,7 +250,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
         </div>
       )}
 
-      <nav className="rec-stages" aria-label="Close stages">
+      <nav className="rec-stages" aria-label="Sign-off points">
         <ol>
           {stages.map((entry) => (
             <li key={entry.key}>
@@ -269,6 +265,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
                 <span className="rec-stage-text">
                   <b>{entry.label}</b>
                   <span className={`da-st ${STAGE_TONE[entry.state]}`}>{entry.open && entry.state !== 'waiting' ? `${entry.open} ${STAGE_WORD[entry.state].toLowerCase()}` : STAGE_WORD[entry.state]}</span>
+                  <small>{entry.owner} · due {shortDate(entry.due)}{entry.overdue ? ', late' : ''}</small>
                 </span>
               </RecPress>
             </li>
@@ -276,9 +273,9 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
         </ol>
       </nav>
 
-      <section className="rec-stagehead" aria-label={`Stage ${stage.number}: ${stage.label}`}>
+      <section className="rec-stagehead" aria-label={`Point ${stage.number}: ${stage.label}`}>
         <div>
-          <span className="rec-stagekicker">Step {stage.number} of {stages.length}{stage.key === current.key ? ' \u00b7 start here' : ''}</span>
+          <span className="rec-stagekicker">Point {stage.number} of {stages.length} · {stage.who === 'Agent' ? 'done by the agent' : `a person: ${stage.owner}`}{stage.key === current.key ? ' · the close is here' : ''}</span>
           <h2>{stage.question}</h2>
           <p>{stage.guide}</p>
           <RecBit className="rec-stagedetail" sources={stageSources(stage)} display={stage.detail}>
@@ -302,10 +299,11 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
         })}
       </div>
 
-      <div className="da-main">
+      <div className={`da-main${shownTab === 'breaks' ? '' : ' solo'}`}>
         <div>
-          {shownTab === 'close' && <CloseTab rec={rec} onOpen={openTab} onSignoff={(label) => run(() => setSignoff(ctx, SIGNOFF_BY_LABEL[label]))} />}
-          {shownTab === 'breaks' && breaks && <BreaksTab summary={breaks} rec={rec} selected={entry?.id ?? null} onSelect={pick} />}
+          {shownTab === 'close' && breaks && <CertifyTab rec={rec} summary={breaks} viewer={viewer} busy={busy} ready={scope.ready} onSubmit={onSubmit} onWithdraw={onWithdraw} onCertify={onCertify} onOpen={openTab} />}
+          {shownTab === 'agent' && breaks && <AgentTab rec={rec} summary={breaks} onPick={(id) => { setStageKey('review'); host.navigate(`${host.basePath}?fund=${encodeURIComponent(rec.fundId)}&tab=breaks&item=${encodeURIComponent(id)}`); }} />}
+          {shownTab === 'breaks' && breaks && <BreaksTab summary={breaks} rec={rec} selected={entry?.id ?? null} busy={busy} onSelect={pick} onConfirmBatch={onConfirmBatch} />}
           {shownTab === 'pack' && <NavPackTab pack={rec.pack} checks={rec.checks} />}
           {shownTab === 'stmt' && <StatementTab rec={rec} />}
           {shownTab === 'roll' && <RollTab rec={rec} />}
@@ -336,178 +334,9 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
             }}
           />
         )}
-        {shownTab !== 'breaks' && <aside className="da-panel" aria-label="Review queue">
-          <section>
-            <h2>{queueAll ? 'Review queue' : `${stage.label} review queue`}</h2>
-            <p className="da-note">
-              {queue.length - queueOpen} of {queue.length} items decided, largest NAV effect first. Material is at or above ${millions(materialAt, 3)}M. Accept, propose an adjustment, or query the admin.{' '}
-              {stage.itemTabs.length > 0 && (
-                <button type="button" className="cr-link" onClick={() => setAllItems((value) => !value)}>
-                  {queueAll ? `Show ${stage.label.toLowerCase()} items only` : `Show all ${rec.items.length}`}
-                </button>
-              )}
-            </p>
-            <div className="da-bar"><i style={{ width: `${queue.length ? ((queue.length - queueOpen) / queue.length) * 100 : 100}%` }} /></div>
-            {queue.map((item) => {
-              const note = notes[item.id] ?? item.note;
-              const adminText = item.unit === 'POINTS' ? item.admin.toFixed(1) : millions(item.admin);
-              const oursText = item.unit === 'POINTS' ? item.ours.toFixed(1) : millions(item.ours);
-              const effectText = item.effect ? signedMillions(item.effect) : '—';
-              const decisionSources = item.decisionSources.length ? item.decisionSources : item.adminSources;
-              const noteSources = item.noteSources.length ? item.noteSources : item.adminSources;
-              return (
-                <div key={item.id} className="da-q">
-                  <div className="da-qhead">
-                    <RecBit sources={item.adminSources} display={item.title}><b>{item.title}</b></RecBit>
-                    {item.decision == null
-                      ? <RecBit sources={item.effectSources} display={Math.abs(item.effect) >= materialAt ? 'Above materiality' : 'Below materiality'}><span className={`da-st ${Math.abs(item.effect) >= materialAt ? 'near' : 'na'}`}>{Math.abs(item.effect) >= materialAt ? 'Material' : 'Minor'}</span></RecBit>
-                      : <span className="da-st ok">Decided</span>}
-                  </div>
-                  <div className="da-qg">
-                    <span>Admin<RecBit sources={item.adminSources} display={adminText}><b>{adminText}</b></RecBit></span>
-                    <span>{item.drift ? 'Prior' : 'Ours'}<RecBit sources={item.oursSources} display={oursText}><b>{oursText}</b></RecBit></span>
-                    <span>NAV effect<RecBit sources={item.effectSources} display={effectText}><b>{effectText}</b></RecBit></span>
-                  </div>
-                  <p>{item.why}</p>
-                  {item.next ? <p className="rec-next"><b>Next:</b> {item.next}</p> : null}
-                  <div className="da-decide">
-                    {([['ACCEPT', 'Accept'], ['ADJUST', 'Adjust'], ['QUERY', 'Query admin']] as const).map(([value, label]) => (
-                      <RecPress
-                        key={value}
-                        disabled={busy || rec.certified}
-                        className={`${item.decision === value ? 'on' : ''} ${value.toLowerCase()}`}
-                        sources={decisionSources}
-                        display={label}
-                        onClick={() => run(() => recordDecision(ctx, item, item.decision === value ? '' : value, note))}
-                      >{label}</RecPress>
-                    ))}
-                  </div>
-                  <RecNote
-                    sources={noteSources}
-                    display={note}
-                    value={note}
-                    disabled={rec.certified}
-                    onChange={(value) => setNotes((current) => ({ ...current, [item.id]: value }))}
-                    onBlur={() => {
-                      if (item.dispositionId && item.decision && note !== item.note) void run(() => recordDecision(ctx, item, item.decision!, note));
-                    }}
-                  />
-                </div>
-              );
-            })}
-            {!queue.length && rec.items.length > 0 && <p className="da-note">Nothing to decide in this stage.</p>}
-            {!rec.items.length && <p className="da-note">{rec.steps[0].state === 'Done' ? 'Nothing to review for this period.' : 'The review queue fills when the administrator pack is loaded.'}</p>}
-          </section>
-          <section className="da-ai">
-            <h3>From the model</h3>
-            <p className="da-note">Written from this period&apos;s reconciliation. These points do not decide the close.</p>
-            {insights == null && !insightError && <p className="da-note">Reading this period…</p>}
-            {insightError && (
-              <div className="da-note">
-                <p>{insightError}</p>
-                <button type="button" className="btn btn-sm" onClick={() => setInsightTry((tryCount) => tryCount + 1)}>Try again</button>
-              </div>
-            )}
-            {insights?.map((point) => (
-              <div key={point.title} className="da-q">
-                <div className="da-qhead">
-                  <b>{point.title}</b>
-                  <span className={`da-st ${point.severity === 'break' ? 'breach' : point.severity === 'watch' ? 'near' : 'ok'}`}>
-                    {point.severity === 'break' ? 'Break' : point.severity === 'watch' ? 'Watch' : 'Note'}
-                  </span>
-                </div>
-                <p>{point.detail}</p>
-              </div>
-            ))}
-            {insights?.length === 0 && !insightError && <p className="da-note">Nothing further beyond the rules.</p>}
-          </section>
-        </aside>}
       </div>
     </div>
     </RecInspectProvider>
-  );
-}
-
-function RecNote({
-  sources, display, value, disabled, onChange, onBlur,
-}: {
-  sources: RecBind[];
-  display: string;
-  value: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-}) {
-  return (
-    <RecBit className="da-qnote-wrap" sources={sources} display={display || 'Note for the file'}>
-      <input
-        className="da-qnote"
-        placeholder="Note for the file"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-      />
-    </RecBit>
-  );
-}
-
-/** The notes a reconciliation workflow kept on this close. Read-only here: a new run replaces them. */
-function RecNotes({ notes, outcome }: { notes: string; outcome: string }) {
-  const host = useSurfaceHost();
-  const text = useMemo(() => notes.replace(/^#{4,}\s/gm, '### '), [notes]);
-  return (
-    <section className="da-sec">
-      <div className="da-sechead">
-        <h2>Reconciliation notes</h2>
-        {outcome ? <p>When these were saved: {outcome}</p> : null}
-      </div>
-      <host.Markdown className="rec-notes" text={text} />
-    </section>
-  );
-}
-
-function CloseTab({ rec, onOpen, onSignoff }: { rec: FundRec; onOpen: (tab: TabKey) => void; onSignoff: (label: string) => void }) {
-  const next = rec.steps.find((step) => step.state !== 'Done');
-  const tabOf: Record<string, TabKey> = { integrity: 'integrity', positions: 'positions', roll: 'roll', val: 'val', fees: 'fees', drift: 'drift' };
-  return (
-    <>
-    <section className="da-sec">
-      <div className="da-sechead">
-        <h2>Status to close</h2>
-        <p>{rec.stepsDone} of {rec.steps.length} steps complete. Certification target {shortDate(rec.targetDate)}. {next ? `Next up: ${next.name.toLowerCase()}.` : 'Ready to certify.'}</p>
-      </div>
-      <div className="da-gridwrap">
-        <table className="da-grid">
-          <thead><tr><th>Step</th><th>Owner</th><th>Due</th><th>Status</th><th>Detail</th><th /></tr></thead>
-          <tbody>
-            {rec.steps.map((step) => (
-              <tr key={step.key}>
-                <RecCell sources={step.sources} display={step.name}>{step.name}</RecCell>
-                <td>{step.owner}</td>
-                <RecCell sources={step.dueSources} display={shortDate(step.due)}>{shortDate(step.due)}</RecCell>
-                <RecCell sources={step.sources} display={step.state}>
-                  <span className={`da-st ${stepTone(step.state)}`}>{step.state}</span>
-                  {step.overdue ? <span className="da-st breach da-gap">Overdue</span> : null}
-                </RecCell>
-                <RecCell sources={step.sources} display={step.detail}>{step.detail}</RecCell>
-                <td>
-                  {step.manual
-                    ? (
-                      <RecBit sources={step.sources} display={step.state}>
-                        <select value={step.state} disabled={rec.certified} onChange={(event) => onSignoff(event.target.value)}>{SIGNOFF.map(([, label]) => <option key={label}>{label}</option>)}</select>
-                      </RecBit>
-                    )
-                    : step.tab ? <button type="button" className="btn" onClick={() => onOpen(tabOf[step.tab!] ?? 'integrity')}>Open</button> : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-    {rec.closeNotes?.notes ? <RecNotes notes={rec.closeNotes.notes} outcome={rec.closeNotes.outcome} /> : null}
-    </>
   );
 }
 

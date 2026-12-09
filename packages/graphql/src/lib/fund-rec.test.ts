@@ -10,13 +10,16 @@ import {
   stepDue,
   sumCashflows,
   targetDate,
+  type RecDisposition,
   type RecInput,
   type RecItem,
   type RecLine,
   type RecPosition,
 } from './fund-rec';
 import { NOTES_LIMIT_BYTES, summarizeBreaks } from './nav-breaks';
-import { currentStage, recStages, stageOfCheck, stageOfTab } from './rec-stages';
+import { currentStage, recStages, stageOfTab } from './rec-stages';
+
+const CLOSE = { id: 'C1', signoff: 'Not started' as const, certifiedAt: null, certifiedBy: null, certifiedNav: null };
 import { emptyPack, type PackCapitalAccount } from './nav-pack';
 
 const M = 1e6;
@@ -311,8 +314,14 @@ describe('review items', () => {
     const base = buildReview(input());
     const decisions = Object.fromEntries(base.items.map((item) => [item.id, { id: null, decision: 'ACCEPT' as const, note: '' }]));
     expect(base.canCertify).toBe(false);
+    // Decided, the review can be submitted; it can be certified only once it is.
     const done = buildReview(input({ dispositions: decisions }));
-    expect(done.canCertify).toBe(true);
+    expect(done.gate.canSubmit).toBe(true);
+    expect(done.canCertify).toBe(false);
+    expect(done.certifyBlock).toMatch(/not been submitted/);
+    const submitted = buildReview(input({ dispositions: decisions, close: { ...CLOSE, submittedBy: 'ana@example.com', submittedAt: '2026-11-02' } }));
+    expect(submitted.canCertify).toBe(true);
+    expect(submitted.healthNote).toBe('Ready to certify');
     const queried = buildReview(input({ dispositions: { ...decisions, fee: { id: null, decision: 'QUERY' as const, note: '' } } }));
     expect(queried.canCertify).toBe(false);
     expect(queried.health).toBe('BLOCKED');
@@ -394,36 +403,117 @@ describe('positions against the administrator', () => {
 });
 
 describe('close stages', () => {
-  it('walks the close in order and starts on the first stage with something to settle', () => {
+  it('walks the four sign-off points in order and starts on the first with something to settle', () => {
     const review = buildReview(input());
     const stages = recStages(review);
-    expect(stages.map((stage) => stage.key)).toEqual(['inputs', 'nav', 'positions', 'roll', 'signoff']);
-    expect(stages.find((stage) => stage.key === 'inputs')?.state).toBe('done');
-    // The fee items are NAV items, the two marks are position items, unexplained drift is roll-forward.
-    expect(stages.find((stage) => stage.key === 'nav')?.state).toBe('open');
-    expect(stages.find((stage) => stage.key === 'positions')?.open).toBe(3);
-    expect(currentStage(stages).key).toBe('nav');
-    expect(stages.find((stage) => stage.key === 'signoff')).toMatchObject({ state: 'open', open: stages.slice(0, -1).reduce((total, stage) => total + stage.open, 0) });
-    expect(stageOfTab('val')).toBe('positions');
+    expect(stages.map((stage) => stage.key)).toEqual(['pack', 'agent', 'review', 'certify']);
+    expect(stages.find((stage) => stage.key === 'pack')?.state).toBe('done');
+    // Nothing from the agent is on file, so its point is open and says so.
+    expect(stages.find((stage) => stage.key === 'agent')).toMatchObject({ state: 'open', detail: 'The agent has not been over this period' });
+    expect(stages.find((stage) => stage.key === 'review')).toMatchObject({ state: 'open', open: review.items.length, owner: 'Fund controller' });
+    expect(stages.find((stage) => stage.key === 'certify')?.state).toBe('waiting');
+    expect(currentStage(stages).key).toBe('agent');
+    expect(stageOfTab('val')).toBe('review');
+    expect(stageOfTab('close')).toBe('certify');
   });
 
-  it('is ready to certify once every item is decided, and waits on the pack when none is loaded', () => {
+  it('is ready to submit once every item is decided, ready to certify once submitted, and waits on the pack when none is loaded', () => {
     const base = buildReview(input());
     const decisions = Object.fromEntries(base.items.map((item) => [item.id, { id: null, decision: 'ACCEPT' as const, note: '' }]));
-    const done = recStages(buildReview(input({ dispositions: decisions })));
-    expect(done.slice(0, -1).every((stage) => stage.state === 'done')).toBe(true);
-    expect(done[done.length - 1].state).toBe('ready');
+    const decided = recStages(buildReview(input({ dispositions: decisions, close: { ...CLOSE, agentReviewed: true } })));
+    expect(decided.map((stage) => stage.state)).toEqual(['done', 'done', 'ready', 'waiting']);
+    const done = recStages(buildReview(input({ dispositions: decisions, close: { ...CLOSE, agentReviewed: true, submittedBy: 'ana@example.com' } })));
+    expect(done.map((stage) => stage.state)).toEqual(['done', 'done', 'done', 'ready']);
     const waiting = recStages(buildReview(input({ statement: null, lines: [], positions: [], evidence: { bank: null, lender: null } })));
-    expect(currentStage(waiting).key).toBe('inputs');
+    expect(currentStage(waiting).key).toBe('pack');
     expect(waiting.every((stage) => stage.state === 'waiting')).toBe(true);
   });
 
-  it('settles the cash checks in the NAV stage: bank matching is not part of the close', () => {
-    expect(stageOfCheck('bank')).toBe('nav');
-    expect(stageOfCheck('cashCf')).toBe('nav');
+  it('names the fund\'s controller and approver as the owners of their points', () => {
+    const named = input();
+    named.fund = { ...named.fund, controller: 'ana@example.com', approver: 'raj@example.com', twoPerson: true };
+    const stages = recStages(buildReview(named));
+    expect(stages.find((stage) => stage.key === 'review')?.owner).toBe('ana@example.com');
+    expect(stages.find((stage) => stage.key === 'certify')?.owner).toBe('raj@example.com');
   });
 });
 
+describe('agent findings and the certification gate', () => {
+  const allAccepted = () => Object.fromEntries(buildReview(input()).items.map((item) => [item.id, { id: null, decision: 'ACCEPT' as const, note: '' }]));
+  const finding = (over: Partial<RecDisposition> = {}): RecDisposition => ({
+    id: 'D9', decision: null, note: '',
+    suggestion: { decision: 'QUERY', note: 'Why is the mark unchanged since March?', why: 'The mark has not moved in three quarters.', confidence: 'MEDIUM', by: 'Reconciler', sources: [] },
+    finding: { title: 'Stale mark on Atlas', amount: 2 * M, covers: [] },
+    ...over,
+  });
+
+  it('holds certification while a finding is undecided, though every check ties and every item is decided', () => {
+    const review = buildReview(input({ dispositions: { ...allAccepted(), 'finding:stale-mark': finding() }, close: { ...CLOSE, submittedBy: 'ana@example.com' } }));
+    expect(review.findings).toHaveLength(1);
+    expect(review.findings[0]).toMatchObject({ state: 'open', material: true, suggested: 'QUERY' });
+    expect(review.canCertify).toBe(false);
+    expect(review.certifyBlock).toBe('1 agent finding to decide');
+    // A submission made before the finding was raised no longer stands.
+    expect(review.gate.submitted).toBeNull();
+    expect(review.healthNote).toBe('1 agent finding to decide');
+    expect(review.gate.criteria.find((item) => item.key === 'findings')).toMatchObject({ met: false, blocks: true });
+  });
+
+  it('keeps blocking while a queried finding waits on an answer, and clears once a person accepts or adjusts it', () => {
+    const queried = buildReview(input({ dispositions: { ...allAccepted(), 'finding:stale-mark': finding({ decision: 'QUERY', note: 'Asked the administrator.' }) } }));
+    expect(queried.findings[0].state).toBe('waiting');
+    expect(queried.health).toBe('BLOCKED');
+    expect(queried.certifyBlock).toMatch(/waiting on an answer/);
+    const settled = buildReview(input({ dispositions: { ...allAccepted(), 'finding:stale-mark': finding({ decision: 'ACCEPT', note: 'Valuation memo dated September supports the mark.' }) } }));
+    expect(settled.findings[0].state).toBe('resolved');
+    expect(settled.gate.canSubmit).toBe(true);
+  });
+
+  it('holds the items a fix covers, and closes the fix once they have cleared', () => {
+    const fix = finding({ suggestion: { decision: 'FIX', note: 'Reload the schedule in dollars.', why: 'The schedule loaded in thousands.', confidence: 'HIGH', by: 'Reconciler', sources: [] }, finding: { title: 'Schedule loaded in thousands', amount: null, covers: ['int', 'fee'] } });
+    const held = buildReview(input({ dispositions: { 'finding:units': fix } }));
+    expect(held.items.find((item) => item.id === 'int')?.heldBy).toBe('finding:units');
+    expect(held.findings[0]).toMatchObject({ state: 'open', coversOpen: ['int', 'fee'] });
+    const summary = summarizeBreaks(held);
+    expect(summary.entries[0]).toMatchObject({ kind: 'finding', lane: 'needs' });
+    expect(summary.entries.find((entry) => entry.id === 'int')).toMatchObject({ group: 'finding:units', held: true });
+    // Held items are not in the NAV bridge: adjusting each would book the load error into NAV.
+    expect(summary.bridge.steps.some((step) => step.id === 'int' || step.id === 'fee')).toBe(false);
+    const cleared = buildReview(input({ dispositions: { ...allAccepted(), 'finding:units': fix } }));
+    expect(cleared.findings[0].state).toBe('resolved');
+    expect(cleared.gate.canSubmit).toBe(true);
+  });
+
+  it('shows a tie the agent looked behind as verified, and only while it ties', () => {
+    const verified: RecDisposition = { id: 'D7', decision: null, note: '', suggestion: { decision: 'VERIFIED', note: '', why: 'Agrees with the bank statement, page 2.', confidence: 'HIGH', by: 'Reconciler', sources: [] } };
+    const review = buildReview(input({ dispositions: { 'check:bank': verified } }));
+    expect(review.checks.find((check) => check.id === 'bank')?.verified).toMatchObject({ why: 'Agrees with the bank statement, page 2.' });
+    expect(review.verified).toBe(1);
+    expect(review.agentReviewed).toBe(true);
+    const broken = buildReview(input({ evidence: { bank: 21.0 * M, lender: 110 * M }, dispositions: { 'check:bank': verified } }));
+    expect(broken.checks.find((check) => check.id === 'bank')?.verified).toBeUndefined();
+    expect(broken.verified).toBe(0);
+  });
+
+  it('puts a below-materiality accept the agent confirmed in the batch lane, and everything else with the person', () => {
+    const base = buildReview(input());
+    const small = [...base.items].sort((left, right) => Math.abs(left.effect) - Math.abs(right.effect))[0];
+    const suggestion = (confidence: 'HIGH' | 'MEDIUM') => ({ decision: 'ACCEPT' as const, note: '', why: 'Rounding in the administrator schedule.', confidence, by: 'Reconciler', sources: [] });
+    const lanes = (confidence: 'HIGH' | 'MEDIUM') => {
+      const review = buildReview(input({ fund: { ...input().fund, materialityBps: 100 }, dispositions: { [small.id]: { id: 'D1', decision: null, note: '', suggestion: suggestion(confidence) } } }));
+      return summarizeBreaks(review);
+    };
+    expect(lanes('HIGH').entries.find((entry) => entry.id === small.id)?.lane).toBe('confirm');
+    expect(lanes('HIGH').counts.confirm).toBe(1);
+    expect(lanes('MEDIUM').entries.find((entry) => entry.id === small.id)?.lane).toBe('needs');
+  });
+
+  it('shows one entry, with the administrator, when the pack is not in', () => {
+    const summary = summarizeBreaks(buildReview(input({ statement: null, lines: [], positions: [], evidence: { bank: null, lender: null } })));
+    expect(summary.entries).toHaveLength(1);
+    expect(summary.entries[0]).toMatchObject({ id: 'gap:statement', lane: 'waiting' });
+  });
+});
 describe('close health', () => {
   it('waits on the pack when no statement is loaded and calls it late after the due date', () => {
     const review = buildReview(input({ statement: null, lines: [], positions: [], evidence: { bank: null, lender: null } }));

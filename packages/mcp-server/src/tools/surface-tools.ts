@@ -179,7 +179,7 @@ registerReadableSurface(fundRecManifest.code, {
     // The server's own result: tsc checks it against the shapes the surface reads.
     const close = await loadFundRecClose(supabase, fundId, null, asOfDate ?? null, knowledgeDate ?? null);
     const { certification, reopened } = await closeCertification(run, close.rec);
-    return recTabs({ close, insights: null, certification, view: 'current', reopened });
+    return recTabs({ close, certification, view: 'current', reopened });
   },
 });
 
