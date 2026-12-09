@@ -8,6 +8,7 @@
 import { bookStatements } from './statements';
 import { priorPeriodStory, type PriorPeriodRead } from './prior-period';
 import { manualJournalsStory, type ManualJournalsRead } from './manual-journals';
+import { fundBookStory, type AdminBookRead } from './fund-book';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
@@ -159,10 +160,10 @@ export const ACCOUNTING_TAB_INFO = {
   ledger: {
     label: 'Ledger',
     purpose:
-      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it).",
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the fund book (fundBook: who keeps each part of the fund's books, the NAV proof of our net assets against the administrator's with each account that differs, the administrator files loaded and its newest journals).",
     howToRead:
       ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead
-      + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment.",
+      + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment. In fundBook, a part of the fund's books (cash, capital, fees and expenses, allocation, carry) is Kept here, kept by The administrator (its journals are loaded and post to our books as written) or Off; investments are always kept here. The proof: investmentBook is the net assets on accounts kept here, fundAccounts the net assets on accounts the administrator keeps as its journals posted them, clearing what is left in the administrator clearing account, and ourNav their sum. administratorNav is the administrator's own journals added up. difference is administratorNav less ourNav, and it can only sit on accounts kept here or in clearing: breaks lists each, the administrator's balance less ours, and they add to the difference (unexplained is zero). notPosted lists administrator accounts whose journals are loaded and not yet in a run. Amounts are debit positive, so a liability reads negative. A journal line is Posted to our books or Kept beside ours (an account we keep: our own events book it).",
   },
 } as const;
 
@@ -181,7 +182,7 @@ export const ACCOUNTING_TAB_MOVED: Record<string, { tab: AccountingTabKey; part?
   lots: { tab: 'ledger', part: 'lots' },
 };
 export const BOOK_POSITION_PARTS = { balances: 'Balances', rollforward: 'Roll-forward', lots: 'Lots', income: 'Income' } as const;
-export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals' } as const;
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', fundBook: 'Fund book' } as const;
 
 export interface AccountingRunView {
   id: string;
@@ -234,6 +235,8 @@ export interface AccountingBookView {
   adjustments?: PriorPeriodRead | null;
   /** The book's manual journals with who entered, approved or voided each (accounting_manual_journals). Null on a database without it. */
   manualJournals?: ManualJournalsRead | null;
+  /** Who keeps each part of the fund's books and the administrator's side to the end day (accounting_admin_book). Null on a database without it. */
+  adminBook?: AdminBookRead | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -980,7 +983,7 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
           })
         : null,
     },
-    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null) } : null },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), fundBook: fundBookStory(view?.adminBook, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing }))) } : null },
   };
 }
 

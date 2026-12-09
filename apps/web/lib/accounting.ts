@@ -173,6 +173,21 @@ export const postManualJournal = (bookId: string, date: string, description: str
   change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null });
 export const decideManualJournal = (bookId: string, key: string, approve: boolean, note: string | null) => change(MANUAL_DECIDE, 'decideManualJournal', { bookId, key, approve, note });
 export const voidManualJournal = (bookId: string, key: string, reason: string) => change(MANUAL_VOID, 'voidManualJournal', { bookId, key, reason });
+const FUND_BOOK_SET = `mutation($bookId: ID!, $parts: JSON!, $startsOn: Date!, $note: String) { setFundBook(bookId: $bookId, parts: $parts, startsOn: $startsOn, note: $note) { ${RESULT} } }`;
+const ADMIN_MAP = `mutation($bookId: ID!, $adminAccount: String!, $account: String!, $everyBook: Boolean) { mapAdminAccount(bookId: $bookId, adminAccount: $adminAccount, account: $account, everyBook: $everyBook) { ${RESULT} } }`;
+const ADMIN_LOAD = `mutation($bookId: ID!, $file: JSON!, $entries: JSON!, $checkOnly: Boolean) { loadAdminEntries(bookId: $bookId, file: $file, entries: $entries, checkOnly: $checkOnly) { ${RESULT} } }`;
+/** What a load (or a check of one) answers: while anything is unmapped or wrong, nothing is written. */
+export interface AdminLoadResult {
+  loaded: boolean; entries: number; firstDate: string | null; lastDate: string | null;
+  unmapped: Array<{ adminAccount: string; lines: number; debits: number; credits: number }>;
+  problems: string[]; problemCount: number; posts?: number; keptBeside?: number; new?: number; changed?: number; same?: number;
+}
+export const setFundBook = (bookId: string, parts: Record<string, string>, startsOn: string, note: string | null) => change(FUND_BOOK_SET, 'setFundBook', { bookId, parts, startsOn, note });
+export const mapAdminAccount = (bookId: string, adminAccount: string, account: string) => change(ADMIN_MAP, 'mapAdminAccount', { bookId, adminAccount, account, everyBook: true });
+export const loadAdminEntries = async (bookId: string, file: { name: string }, entries: unknown[], checkOnly: boolean) => {
+  const result = await change(ADMIN_LOAD, 'loadAdminEntries', { bookId, file, entries, checkOnly });
+  return { data: result.data as AdminLoadResult | null, error: result.error };
+};
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

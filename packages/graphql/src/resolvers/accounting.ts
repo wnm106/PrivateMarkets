@@ -193,6 +193,12 @@ export const accountingResolvers = {
       change(context, 'accounting_decide_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_approve: args.approve, p_note: args.note || null }),
     voidManualJournal: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
       change(context, 'accounting_void_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
+    setFundBook: (_: unknown, args: { bookId: string; parts: unknown; startsOn: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_set_fund_book', { p_book_id: args.bookId, p_parts: args.parts, p_starts_on: args.startsOn, p_note: args.note || null }),
+    mapAdminAccount: (_: unknown, args: { bookId: string; adminAccount: string; account: string; everyBook?: boolean | null }, context: Context) =>
+      change(context, 'accounting_map_admin_account', { p_book_id: args.bookId, p_admin_account: args.adminAccount, p_account_code: args.account, p_every_book: args.everyBook !== false }),
+    loadAdminEntries: (_: unknown, args: { bookId: string; file: unknown; entries: unknown; checkOnly?: boolean | null }, context: Context) =>
+      change(context, 'accounting_load_admin_entries', { p_book_id: args.bookId, p_file: args.file, p_entries: args.entries, p_check_only: Boolean(args.checkOnly) }),
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

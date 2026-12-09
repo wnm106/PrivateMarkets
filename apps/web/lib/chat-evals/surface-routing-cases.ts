@@ -262,6 +262,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
+    // The fund book: who keeps each part, and our NAV proved against the administrator's ledger.
+    name: 'accounting fund book nav proof',
+    question: 'In Accounting, does our NAV for Halyard Senior Credit Fund II tie to the administrator\'s, and which accounts hold the difference?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Journals booked by hand and where each stands.
+    name: 'accounting manual journals',
+    question: 'In Accounting, which manual journals on Halyard Senior Credit Fund II are waiting for approval, and who entered them?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
     name: 'accounting trial balance and roll-forward',
     question: 'In Accounting, does the trial balance for Halyard Senior Credit Fund II balance this month, and how did its investments roll from opening to closing fair value?',

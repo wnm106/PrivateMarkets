@@ -310,6 +310,8 @@ Each tab is built by one builder, published to the assistant and readable with `
 
 ## Phases
 
+Built so far (2026-12-09): F0's parts and fund-level chart rows, and F1 for general ledger detail with the account-level NAV proof. Who keeps each part is its own table, `accounting.fund_parts`, not a column on `accounting.coverage` (coverage is per basis; a part is not). See INVESTMENT_ACCOUNTING.md, "Fund book, administrator-fed".
+
 The audit's other findings run beside these as their own changes: the UX fixes and navigation, the close (section 10) and the reports that need no fund book (exports, statements from the investment book, as reported against as known).
 
 | Phase | Delivers | Lets a manager |

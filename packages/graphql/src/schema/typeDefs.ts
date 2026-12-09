@@ -5619,6 +5619,12 @@ type Mutation {
   decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
   """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""
   voidManualJournal(bookId: ID!, key: String!, reason: String!): AccountingResult!
+  """Sets who keeps each part of a book's fund accounting from a day. parts: { CASH, CAPITAL, FEES, ALLOCATION, CARRY: OURS | ADMINISTRATOR | OFF }. Investments are always kept here. Needs accounting.manage."""
+  setFundBook(bookId: ID!, parts: JSON!, startsOn: Date!, note: String): AccountingResult!
+  """Maps an administrator's account to one of our accounts, for every book of the client (everyBook, the default) or this book only. Needs accounting.manage."""
+  mapAdminAccount(bookId: ID!, adminAccount: String!, account: String!, everyBook: Boolean): AccountingResult!
+  """Loads an administrator's journals onto a book. file: { name, hash }. entries: [{ ref, date, description, lines: [{ account, amount }] }], the administrator's account names, debit positive. data says whether it loaded, and lists unmapped accounts and problems: while there are any, nothing is written. checkOnly reads the file and writes nothing. Needs accounting.manage."""
+  loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""

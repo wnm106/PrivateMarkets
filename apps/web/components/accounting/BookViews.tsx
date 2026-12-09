@@ -5,8 +5,9 @@ import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
+import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, setFundBook, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1047,6 +1048,271 @@ function ManualJournals({ story, view, name, onChanged }: { story: Data<'ledger'
   );
 }
 
+/** The fund book: who keeps each part, the NAV proof against the administrator, and its ledger loaded onto ours. */
+function FundBook({ story, view, name, onChanged }: { story: Data<'ledger'>['fundBook']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const [parts, setParts] = useState<Record<string, FundKeeper> | null>(null);
+  const [from, setFrom] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [file, setFile] = useState<{ name: string; entries: AdminFileEntry[]; lines: number; problems: string[] } | null>(null);
+  const [check, setCheck] = useState<AdminLoadResult | null>(null);
+  const [mapTo, setMapTo] = useState<Record<string, string>>({});
+  const [loadMessage, setLoadMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The fund book is not read yet.</p>;
+  const now = Object.fromEntries(story.parts.map((row) => [row.part, row.keptBy])) as Record<string, FundKeeper>;
+  const chosen = parts || now;
+  const changed = story.parts.some((row) => chosen[row.part] !== row.keptBy);
+  const preset = (Object.keys(FUND_BOOK_PRESETS) as FundBookPreset[]).find((key) => Object.entries(FUND_BOOK_PRESETS[key].parts).every(([part, keeper]) => chosen[part] === keeper)) || '';
+  const startDay = from || story.parts.find((row) => row.since)?.since || view.from;
+  const postable = view.setup.accounts.filter((account) => !account.isHeader);
+  const when = (at: string | null) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+
+  async function save() {
+    setBusy(true);
+    const { INVESTMENTS: _kept, ...rest } = chosen;
+    const result = await setFundBook(view.bookId, rest, startDay, null);
+    setBusy(false);
+    setMessage(result.error || 'The setting is saved. The next run reads it.');
+    if (!result.error) {
+      setParts(null);
+      await onChanged();
+    }
+  }
+
+  async function checkFile(picked: { name: string; entries: AdminFileEntry[] }) {
+    setBusy(true);
+    const result = await loadAdminEntries(view.bookId, { name: picked.name }, picked.entries, true);
+    setBusy(false);
+    setCheck(result.data);
+    setLoadMessage(result.error);
+  }
+
+  async function choose(event: React.ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    const parsed = parseAdminLedgerCsv(await picked.text());
+    const next = { name: picked.name, entries: parsed.entries, lines: parsed.lines, problems: parsed.problems };
+    setFile(next);
+    setCheck(null);
+    setLoadMessage('');
+    if (parsed.problems.length === 0 && parsed.entries.length > 0) await checkFile(next);
+  }
+
+  async function map(adminAccount: string) {
+    const account = mapTo[adminAccount];
+    if (!account || !file) return;
+    setBusy(true);
+    const result = await mapAdminAccount(view.bookId, adminAccount, account);
+    setBusy(false);
+    if (result.error) return setLoadMessage(result.error);
+    await checkFile(file);
+  }
+
+  async function load() {
+    if (!file) return;
+    setBusy(true);
+    const result = await loadAdminEntries(view.bookId, { name: file.name }, file.entries, false);
+    setBusy(false);
+    if (result.error || !result.data?.loaded) {
+      setCheck(result.data);
+      return setLoadMessage(result.error || 'The file was not loaded. See what stops it below.');
+    }
+    setLoadMessage(`${file.name}: ${result.data.new || 0} new, ${result.data.changed || 0} changed, ${result.data.same || 0} already loaded. Run the books to post them.`);
+    setFile(null);
+    setCheck(null);
+    await onChanged();
+  }
+
+  const proof = story.proof;
+  const ready = Boolean(file && check && !check.loaded && check.unmapped.length === 0 && check.problemCount === 0 && file.problems.length === 0);
+  return (
+    <>
+      <Section title={`Who keeps the fund's books · ${story.settingLabel}`}>
+        <p className="acct-muted">Each part of the fund's books is kept here, loaded from the administrator, or off. Investments are always kept here: they are what the fund book is built against.</p>
+        <div className="acct-tablewrap">
+          <table className="acct-table acct-fb-parts">
+            <thead><tr><th>Part</th><th>Kept by</th><th>Since</th></tr></thead>
+            <tbody>
+              {story.parts.map((row) => (
+                <tr key={row.part}>
+                  <td><Text name={`Fund book part, ${name}`} value={row.label} formula="A part of the fund's books. Each account in the chart belongs to one." /></td>
+                  <td>
+                    {story.canManage && row.part !== 'INVESTMENTS'
+                      ? (
+                        <select className="text-input" aria-label={`${row.label} kept by`} value={chosen[row.part]} onChange={(event) => setParts({ ...chosen, [row.part]: event.target.value as FundKeeper })}>
+                          {(Object.keys(FUND_KEEPER_LABELS) as FundKeeper[]).map((key) => <option key={key} value={key}>{FUND_KEEPER_LABELS[key]}</option>)}
+                        </select>
+                      )
+                      : <Text name={`${row.label} kept by, ${name}`} value={row.keeper} formula="Kept here: booked by our own events and workflows. The administrator: loaded from its ledger. Off: not on these books." />}
+                  </td>
+                  <td><Text name={`${row.label} since, ${name}`} value={row.since || 'As first set up'} formula="The day this setting applies from." /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {story.canManage && (
+          <div className="acct-form">
+            <label className="sup-field">
+              <span>Setting</span>
+              <select className="text-input" value={preset} onChange={(event) => { const key = event.target.value as FundBookPreset; if (key) setParts({ ...chosen, ...FUND_BOOK_PRESETS[key].parts }); }}>
+                <option value="">A setting of its own</option>
+                {(Object.keys(FUND_BOOK_PRESETS) as FundBookPreset[]).map((key) => <option key={key} value={key}>{FUND_BOOK_PRESETS[key].label}</option>)}
+              </select>
+            </label>
+            <label className="sup-field">
+              <span>From</span>
+              <input className="text-input" type="date" value={startDay} max={today()} onChange={(event) => setFrom(event.target.value)} />
+            </label>
+            <button type="button" className="btn btn-primary" disabled={busy || !changed} onClick={() => void save()}>Save setting</button>
+          </div>
+        )}
+        {message && <p className="resp-note" role="status">{message}</p>}
+      </Section>
+      <Section title={`NAV proof · to ${story.to}`}>
+        {!proof && <p className="resp-note">This fund keeps the investment book only, so no NAV is claimed. Choose Administrator-fed fund book above and load the administrator's ledger to build one.</p>}
+        {proof && (
+          <>
+            <p className="acct-muted"><span className={`acct-badge${proof.ties ? ' is-ok' : ' is-warn'}`}><Text name={`NAV proof status, ${name}`} value={proof.ties ? 'Ties' : 'Differs'} formula="Ties when the administrator's NAV equals ours." /></span> {proof.status}</p>
+            <div className="acct-tablewrap">
+              <table className="acct-table acct-statement acct-fb-proof">
+                <tbody>
+                  <tr className="is-line"><td>Investment book, kept here</td><td className="num"><Fig name={`Investment book net assets, ${name}`} value={proof.investmentBook} formula="Assets less liabilities on the accounts kept here, from our trial balance. Clearing is shown apart." /></td></tr>
+                  <tr className="is-line"><td>+ Fund accounts, from the administrator's journals</td><td className="num"><Fig name={`Fund accounts net assets, ${name}`} value={proof.fundAccounts} formula="Assets less liabilities on the accounts the administrator keeps, as its journals posted to our books." /></td></tr>
+                  <tr className="is-line"><td>+ Left in clearing</td><td className="num"><Fig name={`Clearing, ${name}`} value={proof.clearing} formula="The administrator clearing account's balance: cash the administrator booked that our events have not matched, or the reverse. Nothing when every receipt is on both sides." /></td></tr>
+                  <tr className="is-total"><td>= Our NAV</td><td className="num"><Fig strong name={`Our NAV, ${name}`} value={proof.ourNav} formula="Investment book plus fund accounts plus what is left in clearing." rows={[mRow('Investment book', proof.investmentBook), mRow('+ Fund accounts', proof.fundAccounts), mRow('+ Clearing', proof.clearing), mRow('= Our NAV', proof.ourNav)]} /></td></tr>
+                  <tr className="is-line"><td>Administrator's NAV</td><td className="num"><Fig name={`Administrator NAV, ${name}`} value={proof.administratorNav} formula="Assets less liabilities from every journal the administrator's ledger holds to this day, on its own figures." /></td></tr>
+                  <tr className="is-total"><td>Difference</td><td className="num"><Fig strong name={`NAV difference, ${name}`} value={proof.difference} formula="The administrator's NAV less ours. It can only sit on the accounts kept here, or in clearing." rows={[mRow("Administrator's NAV", proof.administratorNav), mRow('− Our NAV', proof.ourNav), mRow('= Difference', proof.difference)]} /></td></tr>
+                </tbody>
+              </table>
+            </div>
+            {proof.breaks.length > 0 && (
+              <div className="acct-tablewrap">
+                <table className="acct-table">
+                  <thead><tr><th>Where the difference sits</th><th>Part</th><th className="num">Administrator</th><th className="num">Ours</th><th className="num">Difference</th></tr></thead>
+                  <tbody>
+                    {proof.breaks.map((row) => (
+                      <tr key={row.account}>
+                        <td><Text name={`Break account, ${name}`} value={`${row.account} ${row.name}`} formula={row.kind === 'CLEARING' ? 'What is left in clearing: a receipt on one side and not the other.' : 'An account kept here that the administrator also books.'} /></td>
+                        <td><Text name={`Break part, ${row.account}, ${name}`} value={row.part} formula="The part of the fund's books the account belongs to." /></td>
+                        <td className="num"><Fig name={`Administrator ${row.account}, ${name}`} value={row.administrator} formula="The administrator's journals on this account, added up to the day." /></td>
+                        <td className="num"><Fig name={`Ours ${row.account}, ${name}`} work={{ kind: 'account', account: row.account, at: 'closing' }} value={row.ours} formula="The account's closing balance in our trial balance." /></td>
+                        <td className="num"><Fig strong name={`Break ${row.account}, ${name}`} value={row.difference} formula={row.kind === 'CLEARING' ? 'Clearing, with its sign turned: what our NAV carries that the administrator\'s does not.' : 'The administrator\'s balance less ours.'} rows={[mRow('Administrator', row.administrator), mRow('− Ours', row.ours), mRow('= Difference', row.difference)]} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {proof.notPosted.length > 0 && <p className="resp-note">Loaded and not yet posted on {proof.notPosted.map((row) => `${row.account} ${row.name}`).join(', ')}. Run the books on the Close tab.</p>}
+            {proof.unexplained !== 0 && <p className="resp-note">Not explained by the accounts above: <Fig name={`Unexplained, ${name}`} value={proof.unexplained} formula="The difference less the accounts listed. It should be nothing." />.</p>}
+          </>
+        )}
+      </Section>
+      <Section title={`Administrator's ledger · ${story.loads.length ? `${story.loads.length} ${story.loads.length === 1 ? 'file' : 'files'} loaded` : 'nothing loaded'}`}>
+        {story.canManage && (
+          <div className="acct-fb-load">
+            <label className="sup-field">
+              <span>General ledger detail (CSV)</span>
+              <input className="text-input" type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => void choose(event)} />
+            </label>
+            <p className="acct-muted">Columns: a date, an account, Debit and Credit (or one Amount), and a journal reference. Rows with the same reference are one journal.</p>
+            {file && (
+              <div className="acct-fb-file">
+                <p><strong>{file.name}</strong>: {file.entries.length} {file.entries.length === 1 ? 'journal' : 'journals'}, {file.lines} lines{check?.firstDate ? `, ${check.firstDate} to ${check.lastDate}` : ''}.{check && check.unmapped.length === 0 && check.problemCount === 0 ? ` ${formatMoney(check.posts || 0)} of debits post to our books; ${formatMoney(check.keptBeside || 0)} are on accounts kept here and stay beside ours.` : ''}</p>
+                {[...file.problems, ...(check?.problems || [])].map((problem) => <p key={problem} className="resp-note">{problem}</p>)}
+                {check && check.problemCount > check.problems.length && <p className="resp-note">{check.problemCount - check.problems.length} more problems are not listed.</p>}
+                {check && check.unmapped.length > 0 && (
+                  <div className="acct-tablewrap">
+                    <table className="acct-table">
+                      <thead><tr><th>Administrator account with no mapping</th><th className="num">Lines</th><th className="num">Debits</th><th className="num">Credits</th><th>Our account</th><th aria-label="Map" /></tr></thead>
+                      <tbody>
+                        {check.unmapped.map((row) => (
+                          <tr key={row.adminAccount}>
+                            <td><Text name={`Unmapped account, ${name}`} value={row.adminAccount} formula="An account in the file with no mapping to ours. The load waits for it." /></td>
+                            <td className="num"><Text name={`Unmapped lines, ${row.adminAccount}`} value={row.lines} formula="Lines in the file on this account." /></td>
+                            <td className="num"><Fig name={`Unmapped debits, ${row.adminAccount}`} value={row.debits} formula="The file's debits on this account." /></td>
+                            <td className="num"><Fig name={`Unmapped credits, ${row.adminAccount}`} value={row.credits} formula="The file's credits on this account." /></td>
+                            <td>
+                              <select className="text-input" aria-label={`Our account for ${row.adminAccount}`} value={mapTo[row.adminAccount] || ''} onChange={(event) => setMapTo({ ...mapTo, [row.adminAccount]: event.target.value })}>
+                                <option value="">Choose an account</option>
+                                {postable.map((account) => <option key={account.code} value={account.code}>{account.code} {account.name}</option>)}
+                              </select>
+                            </td>
+                            <td><button type="button" className="btn btn-sm" disabled={busy || !mapTo[row.adminAccount]} onClick={() => void map(row.adminAccount)}>Map</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="acct-actions">
+                  <button type="button" className="btn btn-primary" disabled={busy || !ready} onClick={() => void load()}>Load journals</button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => { setFile(null); setCheck(null); setLoadMessage(''); }}>Clear</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {loadMessage && <p className="resp-note" role="status">{loadMessage}</p>}
+        {story.loads.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>File</th><th>Loaded</th><th>By</th><th>Days</th><th className="num">Journals</th><th className="num">New</th><th className="num">Changed</th><th className="num">Already loaded</th></tr></thead>
+              <tbody>
+                {story.loads.map((row) => (
+                  <tr key={row.id}>
+                    <td><Text name={`Administrator file, ${name}`} value={row.file} formula="The file as it was named when loaded." /></td>
+                    <td><Text name={`Loaded at, ${row.file}`} value={when(row.loadedAt)} formula="When the file was loaded." /></td>
+                    <td><Text name={`Loaded by, ${row.file}`} value={row.loadedByName || '—'} formula="Who loaded the file." /></td>
+                    <td><Text name={`Days, ${row.file}`} value={row.firstDate ? `${row.firstDate} to ${row.lastDate}` : '—'} formula="The first and last day of the file's journals." /></td>
+                    <td className="num"><Text name={`Journals, ${row.file}`} value={row.entries} formula="Journals in the file." /></td>
+                    <td className="num"><Text name={`New, ${row.file}`} value={row.new} formula="Journals this file added." /></td>
+                    <td className="num"><Text name={`Changed, ${row.file}`} value={row.changed} formula="Journals this file changed: each is a new version, the one before it kept." /></td>
+                    <td className="num"><Text name={`Already loaded, ${row.file}`} value={row.same} formula="Journals already on the books as this file has them: nothing was written." /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+      <Section title={`Administrator journals · ${story.entryCount} to ${story.to}`}>
+        {story.entries.length === 0 && <p className="resp-note">No administrator journal is loaded to this day.</p>}
+        {story.entries.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Administrator account</th><th>Our account</th><th className="num">Debit</th><th className="num">Credit</th><th>Treatment</th></tr></thead>
+              {story.entries.map((entry) => (
+                <tbody key={entry.ref} className="acct-mj-journal">
+                  {entry.lines.map((line, index) => (
+                    <tr key={index}>
+                      {index === 0 && (
+                        <>
+                          <td rowSpan={entry.lines.length}><Text name={`Administrator journal date, ${entry.ref}`} value={entry.date} formula="The day the administrator booked the journal." /></td>
+                          <td rowSpan={entry.lines.length}><Text name={`Administrator reference, ${name}`} value={entry.ref} formula="The administrator's own reference. Loading it again writes nothing; a change is a new version." rows={[tRow('Version', entry.version)]} /></td>
+                          <td rowSpan={entry.lines.length}><Text name={`Administrator description, ${entry.ref}`} value={entry.description} formula="The journal's description in the file." /></td>
+                        </>
+                      )}
+                      <td><Text name={`Administrator account, ${entry.ref}`} value={line.adminAccount} formula="The account as the administrator names it." /></td>
+                      <td><Text name={`Our account, ${entry.ref}`} value={line.account} formula="The account of ours it is mapped to." /></td>
+                      <td className="num">{line.amount > 0 ? <Fig name={`Debit, ${entry.ref} ${line.adminAccount}`} value={line.amount} formula="The line's debit in the file." /> : ''}</td>
+                      <td className="num">{line.amount < 0 ? <Fig name={`Credit, ${entry.ref} ${line.adminAccount}`} value={-line.amount} formula="The line's credit in the file." /> : ''}</td>
+                      <td><Text name={`Treatment, ${entry.ref} ${line.adminAccount}`} value={line.treatment} formula="Posted to our books: an account the administrator keeps. Kept beside ours: an account kept here, which our own events book; it is the administrator's side of the NAV proof." /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+            </table>
+          </div>
+        )}
+        {story.entriesLeftOut > 0 && <p className="resp-note">{story.entriesLeftOut} earlier journals are not listed. The proof counts them.</p>}
+      </Section>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Ledger
 
@@ -1091,6 +1357,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'journal'}><JournalTab tabs={parts} /></div>
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
+      <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

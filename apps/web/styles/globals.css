@@ -16038,6 +16038,12 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-statement tr.is-total td { font-weight: 600; border-top: 1px solid var(--ink-3); }
 .acct-statement-actions { align-items: center; margin-bottom: 10px; }
 /* The month-end close on a book's Close tab: the note for a step over the table of months. */
+.acct-fb-parts { max-width: 720px; }
+.acct-fb-parts select.text-input { min-width: 200px; }
+.acct-fb-proof { max-width: 720px; }
+.acct-fb-load, .acct-fb-file { display: grid; gap: 10px; }
+.acct-fb-load > p, .acct-fb-file > p { margin: 0; }
+.acct-fb-load .sup-field { max-width: 420px; }
 .acct-mj-form { display: grid; gap: 12px; max-width: 880px; }
 .acct-mj-form > p { margin: 0; }
 .acct-mj-lines select.text-input { width: 100%; min-width: 260px; }

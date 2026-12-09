@@ -1470,7 +1470,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments and Manual journals.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals and Fund book.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1556,6 +1556,18 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Closed months restated lists each month corrected after the fact: its P&L as closed, what was Adjusted after close, and its P&L as known now. Adjusted before close was already in the closed figure.',
           'Schedule lists the adjustments by Month corrected and the month they were Booked in, and says whether each was Recorded after the close. Entries lists each adjustment with the day it was booked on and the day it corrects.',
           'The whole history of the book is read here, not only the period above the tabs. To read the full books as they were closed, right-click Closed by on the Close tab for the time, and set Known in the top bar to it.',
+        ],
+      },
+      {
+        title: 'Build a NAV from the administrator\'s ledger',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Fund book.',
+          'Under Who keeps the fund\'s books, choose a Setting: Investment book only, Administrator-fed fund book or Full fund book, or set each part (Cash and financing, Capital, Fees and expenses, Allocation to owners, Carry) to Kept here, The administrator or Off. Set From and choose Save setting. Investments are always kept here.',
+          'Under Administrator\'s ledger, choose the administrator\'s general ledger detail as a CSV file: a date, an account, Debit and Credit (or one Amount) and a journal reference. The file is checked and nothing is written yet.',
+          'Each administrator account with no mapping is listed. Choose Our account for it and choose Map; the mapping is kept for every fund. When nothing is unmapped and no problem is listed, choose Load journals, then Run the books on the Close tab.',
+          'Lines on accounts the administrator keeps post to our books as written. Lines on accounts kept here do not post: our own events book them, and the journal shows them as Kept beside ours.',
+          'NAV proof reads Investment book plus Fund accounts plus Left in clearing as Our NAV, against the Administrator\'s NAV. Where the difference sits lists each account kept here that the administrator has at another balance; they add up to the Difference. Right-click any figure for how it is worked out.',
+          'Loading the same file again writes nothing. A corrected file changes only the journals that differ, and keeps the versions before.',
         ],
       },
       {
