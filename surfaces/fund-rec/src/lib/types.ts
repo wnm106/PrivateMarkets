@@ -124,7 +124,7 @@ export interface RecCheck {
 export interface RecItem {
   id: string;
   /** fees, val (marks), drift, or pos: a position whose value differs from the administrator's schedule. */
-  tab: 'fees' | 'val' | 'drift' | 'pos';
+  tab: 'fees' | 'val' | 'drift' | 'pos' | 'roll';
   title: string;
   admin: number;
   ours: number;
@@ -302,6 +302,12 @@ export interface RecReview {
   statements: Array<{ kind: string; title: string; lines: RecStatementLine[] }>;
   drift: RecDriftRow[];
   roll: RecRollResult;
+  /** Our roll-forward from the transactions on file beside the administrator's as presented, column by column. */
+  rollCompare: RecRollCompare;
+  /** The rows each write-up rests on, by decision desk entry (a finding's id, an item's id, check:<id>). */
+  evidence: Record<string, RecEvidence[]>;
+  /** What has been said about each row of data, by row key: position:<id>, line:<id>, check:<id>, item:<id>. */
+  rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
@@ -350,6 +356,71 @@ export interface RecRollResult {
   ties: Array<{ line: string; rollforward: number; statement: number | null; result: 'Ties' | 'Break' | 'Missing'; rollSources: RecBind[]; statementSources: RecBind[] }>;
   tied: boolean;
   present: boolean;
+}
+
+export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+
+/** A transaction on a position: a loaded record, dated in the period, whichever ledger supplied it. */
+export interface RecTxn {
+  id: string;
+  name: string;
+  date: string;
+  type: string;
+  bucket: string | null;
+  amount: number;
+  /** The roll-forward column it lands in. Null: a type the roll-forward does not know. */
+  column: string | null;
+  sources: RecBind[];
+}
+
+export interface RecRollCompareRow {
+  id: string;
+  name: string;
+  group: string;
+  state: RollCompareState;
+  ours: Array<number | null>;
+  admin: Array<number | null>;
+  diff: Array<number | null>;
+  oursSources: RecBind[][];
+  adminSources: RecBind[][];
+  worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
+  bookEnding: number | null;
+  bookEndingSources: RecBind[];
+  unexplained: number | null;
+  unrealizedFromBalances: boolean;
+  transactions: RecTxn[];
+  unmapped: number;
+}
+
+export interface RecRollCompare {
+  present: boolean;
+  columns: Array<{ key: string; label: string; group: string }>;
+  rows: RecRollCompareRow[];
+  total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
+  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  tolerance: number;
+  note: string;
+}
+
+/** A row a write-up rests on, resolved against the period's data. */
+export interface RecEvidence {
+  ref: string;
+  kind: 'position' | 'transaction' | 'line' | 'check' | 'item' | 'other';
+  label: string;
+  says: string;
+  figures: Array<{ label: string; value: number; unit: 'USD' | 'POINTS'; sources: RecBind[] }>;
+  tab: 'positions' | 'roll' | 'stmt' | 'integrity' | 'fees' | 'val' | 'drift' | null;
+  row: string | null;
+  found: boolean;
+}
+
+/** Something said about a row of data: an open item, a finding that cites it, a break, or a tie the agent verified. */
+export interface RecRowFlag {
+  kind: 'finding' | 'item' | 'break' | 'verified';
+  id: string;
+  title: string;
+  state: 'open' | 'waiting' | 'settled' | 'verified';
+  says: string;
 }
 
 export type PackComponentKey =

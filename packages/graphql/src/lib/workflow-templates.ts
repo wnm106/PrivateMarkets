@@ -272,6 +272,10 @@ Look behind the ties, whether or not anything breaks. Go through "Ties that hide
 
 For each check that ties and that you looked behind and found sound, propose one suggest_rec_decision on check:<id> with decision VERIFIED, and why saying what you compared it with (the second source, the lineage, the prior period). This asks nothing of the person: it shows them what was checked and how, so they do not check it again. Mark VERIFIED only what you looked behind; a tie you did not look behind is left as it is.
 
+Cite the rows. Every finding and every suggestion carries evidence: the rows the conclusion rests on, each with what it shows (position:<id>, transaction:<id>, line:<statement line label>, check:<id>, item:<id>; a document page in words). The person audits the write-up by opening those rows, and each is marked on the tab that holds it, so cite the rows that carry the conclusion and not every row you read.
+
+Read the roll-forward both ways. get_position_reconciliation gives fromTransactions: our roll-forward built from the transactions loaded on each position, beside the administrator's as presented, with the difference in every column. A position that differs is a review item (roll:<position id>): read its transactions, name the one that is missing, in another period or classed differently, and cite it. A position with no transactions is a gap in what was loaded, never a tie: say so in the notes. A transaction in no column is of a type the roll-forward does not know: say which, so the load can be fixed.
+
 ${PACK_RULE}
 
 standard in get_nav_reconciliation gives the fund's materiality (standard.materiality.threshold) and where the close stands against each criterion of done.

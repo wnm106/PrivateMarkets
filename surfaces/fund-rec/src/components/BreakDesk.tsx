@@ -3,6 +3,7 @@ import type { DecisionSubject } from '../lib/data';
 import { longDate, millions, percent, signedMillions } from '../lib/format';
 import type { TabKey } from '../lib/publish';
 import type { BreakEntry, BreakSummary, FundRec, Lane, RecBind } from '../lib/types';
+import { EvidenceList } from './DataAudit';
 import { RecBit, RecCell, RecFact, RecPress, joinSources } from './RecInspect';
 
 /**
@@ -13,7 +14,7 @@ import { RecBit, RecCell, RecFact, RecPress, joinSources } from './RecInspect';
  */
 
 export const BREAK_KIND: Record<BreakEntry['kind'], string> = { break: 'Break', item: 'Review item', missing: 'Figure missing', gap: 'Not on file', explained: 'Explained', finding: 'Agent finding' };
-export const ITEM_TAB: Record<string, TabKey> = { fees: 'fees', pos: 'positions', val: 'val', drift: 'drift' };
+export const ITEM_TAB: Record<string, TabKey> = { fees: 'fees', pos: 'positions', val: 'val', drift: 'drift', roll: 'roll' };
 
 export const DECISION_WORD: Record<string, string> = { ACCEPT: 'Accept', ADJUST: 'Adjust', QUERY: 'Query admin', EXPLAIN: 'Explain', FIX: 'Fix our load', VERIFIED: 'Verified' };
 
@@ -374,6 +375,7 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
         {suggestion ? (
           <>
             <RecBit className="rec-writeup" sources={joinSources(suggestion.sources, both)} display={suggestion.why}><p>{suggestion.why}</p></RecBit>
+            <EvidenceList rec={rec} id={entry.decisionId ?? entry.id} onOpen={onOpen} />
             <p className="rec-suggest">
               <b>Suggests:</b> {DECISION_WORD[suggestion.decision] ?? suggestion.decision}
               {suggestion.confidence ? <span className={`da-st ${suggestion.confidence === 'HIGH' ? 'ok' : 'na'}`}>{suggestion.confidence.toLowerCase()} confidence</span> : null}

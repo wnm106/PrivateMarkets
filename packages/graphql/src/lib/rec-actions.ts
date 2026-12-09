@@ -12,7 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadCashRec } from './cash-rec-store';
 import type { AdjustmentSide, CashRec, CashRule, CashRuleKind } from './cash-rec';
-import { checkItemId, FINDING_PREFIX, findingItemId, type CheckDecision, type Decision } from './fund-rec';
+import { checkItemId, CITATION_LIMIT, FINDING_PREFIX, findingItemId, type CheckDecision, type Decision } from './fund-rec';
 import { loadFundRec } from './fund-rec-store';
 import { NOTES_LIMIT_BYTES } from './nav-breaks';
 import { recOutcome } from './rec-digest';
@@ -371,6 +371,8 @@ export interface SuggestionInput extends PeriodRef {
   confidence?: string | null;
   /** Who suggests it: the agent and the run. */
   by?: string | null;
+  /** The rows the write-up rests on, and what each shows. */
+  evidence?: Array<{ ref?: unknown; says?: unknown }> | null;
 }
 
 /** The longest write-up or note a suggestion keeps: one value of the decision record stays well under the index limit. */
@@ -404,6 +406,7 @@ export async function suggestRecDecision(supabase: SupabaseClient, input: Sugges
     DISPOSITION_SUGGESTED_WHY: why,
     DISPOSITION_SUGGESTED_CONFIDENCE: ['HIGH', 'MEDIUM', 'LOW'].includes(confidence) ? confidence : '',
     DISPOSITION_SUGGESTED_BY: String(input.by || '').trim(),
+    ...(input.evidence ? { DISPOSITION_EVIDENCE: citationsFor(rec, input.evidence) } : {}),
   }, asOf);
   return { fund: rec.fundName, period: rec.periodLabel, item: subject.title, suggested: input.decision, decided: subject.decision, dispositionId };
 }
@@ -415,6 +418,34 @@ function tiedSubject(rec: Pick<FundRec, 'checks' | 'periodLabel'>, itemId: strin
   if (!check) throw new Error(`"${itemId}" is not a check of ${rec.periodLabel}. Its checks: ${rec.checks.map((candidate) => checkItemId(candidate.id)).join(', ')}.`);
   if (check.result !== 'Ties') throw new Error(`${check.label} does not tie (${check.result}). VERIFIED is for a tie you looked behind; write a break up with EXPLAIN or QUERY.`);
   return { key: checkItemId(check.id), title: check.label, effect: null, dispositionId: check.dispositionId ?? null, kind: 'check', decision: null };
+}
+
+const CITATION_KINDS = ['position', 'transaction', 'line', 'check', 'item'];
+
+/**
+ * The rows a write-up rests on, checked against the period: a citation that names a kind of row has to name one the
+ * reconciliation holds, so the evidence a person opens is really there. Anything else is kept as words.
+ */
+function citationsFor(rec: FundRec, raw: Array<{ ref?: unknown; says?: unknown }> | null | undefined): string {
+  const cites = (raw ?? [])
+    .map((entry) => ({ ref: String(entry?.ref ?? '').trim(), says: String(entry?.says ?? '').trim() }))
+    .filter((entry) => entry.ref);
+  if (cites.length > CITATION_LIMIT) throw new Error(`Cite at most ${CITATION_LIMIT} rows: the ones the conclusion rests on, not every row read.`);
+  const same = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
+  for (const cite of cites) {
+    const at = cite.ref.indexOf(':');
+    const kind = at > 0 ? cite.ref.slice(0, at).trim().toLowerCase() : '';
+    if (!CITATION_KINDS.includes(kind)) continue;
+    const key = cite.ref.slice(at + 1).trim();
+    const found = kind === 'position' ? rec.holdings.rows.some((row) => row.id === key || same(row.name, key)) || rec.rollCompare.rows.some((row) => row.id === key || same(row.name, key)) || rec.roll.rows.some((row) => !row.header && (row.id === key || same(row.name, key)))
+      : kind === 'transaction' ? rec.rollCompare.rows.some((row) => row.transactions.some((txn) => txn.id === key))
+        : kind === 'line' ? rec.statements.some((statement) => statement.lines.some((line) => line.id === key || same(line.label, key)))
+          : kind === 'check' ? rec.checks.some((check) => check.id === key)
+            : rec.items.some((item) => item.id === key);
+    if (!found) throw new Error(`"${cite.ref}" is not a ${kind} of ${rec.periodLabel}. Cite a row the reconciliation holds, or describe a document page in words (for example "NAV pack, page 13").`);
+    if (!cite.says) throw new Error(`Say what "${cite.ref}" shows: the figure or fact on that row the conclusion rests on.`);
+  }
+  return cites.length ? JSON.stringify(cites) : '';
 }
 
 const FINDING_SUGGESTIONS: readonly string[] = ['QUERY', 'ADJUST', 'ACCEPT', 'FIX'];
@@ -434,6 +465,8 @@ export interface FindingInput extends PeriodRef {
   amount?: number | null;
   /** The breaks (check:<id>) and review items this one cause explains. */
   covers?: string[] | null;
+  /** The rows the finding rests on, and what each shows. */
+  evidence?: Array<{ ref?: unknown; says?: unknown }> | null;
   confidence?: string | null;
   by?: string | null;
 }
@@ -478,6 +511,7 @@ export async function raiseRecFinding(supabase: SupabaseClient, input: FindingIn
     DISPOSITION_TITLE: title,
     DISPOSITION_AMOUNT: amount == null ? '' : String(amount),
     DISPOSITION_COVERS: covers.join(','),
+    ...(input.evidence ? { DISPOSITION_EVIDENCE: citationsFor(rec, input.evidence) } : {}),
     DISPOSITION_SUGGESTED: suggested,
     DISPOSITION_SUGGESTED_NOTE: note,
     DISPOSITION_SUGGESTED_WHY: why,

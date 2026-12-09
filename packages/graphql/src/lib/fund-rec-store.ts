@@ -11,9 +11,9 @@ import {
   type Def, type ValueRow,
 } from './fund-surface';
 import {
-  buildReview, cashflowBucket, FINDING_PREFIX, periodEndOnOrBefore, priorPeriodEnd,
+  buildReview, cashflowBucket, FINDING_PREFIX, parseCitations, periodEndOnOrBefore, priorPeriodEnd,
   type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecInput, type RecSuggestion,
-  type RecLine, type RecPosition, type RecReview, type RecRoll, type RecSourceCheck, type StepState,
+  type RecLine, type RecPosition, type RecReview, type RecRoll, type RecTxn, type RecSourceCheck, type StepState,
 } from './fund-rec';
 import {
   FUND_ADMIN_SOURCE, INTERNAL_SOURCE, loadNavLineAttributes, readSourceAmounts, sourceAmount, sourceText,
@@ -53,7 +53,7 @@ const CODES = [
   'CLOSE_PERIOD_END', 'CLOSE_SIGNOFF', 'CLOSE_CERTIFIED_AT', 'CLOSE_CERTIFIED_BY', 'CLOSE_CERTIFIED_NAV',
   'CLOSE_REC_NOTES', 'CLOSE_REC_OUTCOME', 'CLOSE_SUBMITTED_BY', 'CLOSE_SUBMITTED_AT',
   'FUND_CONTROLLER', 'FUND_NAV_APPROVER', 'FUND_CLOSE_TWO_PERSON',
-  'DISPOSITION_TITLE', 'DISPOSITION_AMOUNT', 'DISPOSITION_COVERS',
+  'DISPOSITION_TITLE', 'DISPOSITION_AMOUNT', 'DISPOSITION_COVERS', 'DISPOSITION_EVIDENCE',
   'DISPOSITION_ITEM', 'DISPOSITION_DECISION', 'DISPOSITION_NOTE', 'DISPOSITION_EFFECT',
   'DISPOSITION_SUGGESTED', 'DISPOSITION_SUGGESTED_NOTE', 'DISPOSITION_SUGGESTED_WHY', 'DISPOSITION_SUGGESTED_CONFIDENCE', 'DISPOSITION_SUGGESTED_BY',
   'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT',
@@ -320,11 +320,19 @@ export async function loadFundRecInput(
   const cashEntities = await loadEntities(supabase, cashIds);
   const cashName = new Map(cashEntities.map((entity) => [entity.id, entity.entity_name]));
   const flowsByPosition = new Map<string, Array<{ id: string; name: string; bucket: FlowBucket; amount: number; date: string }>>();
+  const txnsByPosition = new Map<string, RecTxn[]>();
   for (const rel of cashRels) {
     const date = dateOnly(facts.str(rel.child_entity_id, 'CASHFLOW_DATE'));
     const bucket = cashflowBucket(facts.str(rel.child_entity_id, 'CASHFLOW_TYPE'));
     const amount = facts.num(rel.child_entity_id, 'AMOUNT');
-    if (!date || date <= previous || date > periodEnd || bucket == null || amount == null) continue;
+    if (!date || date <= previous || date > periodEnd || amount == null) continue;
+    // Every transaction in the period is kept for our side of the roll-forward, whichever ledger loaded it and
+    // whatever it calls its type. One of a type the roll-forward does not know is shown and lands in no column.
+    const kept = txnsByPosition.get(rel.parent_entity_id) ?? [];
+    const type = facts.str(rel.child_entity_id, 'CASHFLOW_TYPE');
+    kept.push({ id: rel.child_entity_id, name: cashName.get(rel.child_entity_id) || type, date, type, bucket, amount });
+    txnsByPosition.set(rel.parent_entity_id, kept);
+    if (bucket == null) continue;
     const list = flowsByPosition.get(rel.parent_entity_id) ?? [];
     list.push({ id: rel.child_entity_id, name: cashName.get(rel.child_entity_id) || facts.str(rel.child_entity_id, 'CASHFLOW_TYPE'), bucket, amount, date });
     flowsByPosition.set(rel.parent_entity_id, list);
@@ -377,6 +385,8 @@ export async function loadFundRecInput(
       const hits = flowsByPosition.get(entity.id) ?? [];
       const accruedNow = booked(positionNow, entity.id, 'ACCRUED_CASH_INTEREST_AMOUNT');
       let roll = rollId ? toRoll(rollId) : null;
+      const adminRoll = rollId ? toRoll(rollId) : null;
+      const unrealizedNow = booked(positionNow, entity.id, 'UNREALIZED_GAIN_LOSS');
       const flowSources: Partial<Record<FlowBucket, RecBind[]>> = {};
       if (hits.length) {
         roll = roll ?? {
@@ -398,6 +408,11 @@ export async function loadFundRecInput(
         roll.beginAccrued = priorAccrued.amount ?? 0;
         roll.beginUnrealized = priorUnrealized.amount ?? 0;
       }
+      if (adminRoll) {
+        adminRoll.begin = priorBook.amount ?? 0;
+        adminRoll.beginAccrued = priorAccrued.amount ?? 0;
+        adminRoll.beginUnrealized = priorUnrealized.amount ?? 0;
+      }
       return {
         id: entity.id,
         code: entity.entity_code,
@@ -409,6 +424,10 @@ export async function loadFundRecInput(
         bookSource: nowBook.source,
         priorBookSource: priorBook.source,
         roll,
+        adminRoll,
+        txns: txnsByPosition.get(entity.id) ?? [],
+        ourEndAccrued: accruedNow.amount,
+        ourUnrealized: { now: unrealizedNow.amount, prior: priorUnrealized.amount },
         flowSources: Object.keys(flowSources).length ? flowSources : undefined,
         rollId: rollId ?? null,
         rollName: rollId ? (rollName.get(rollId) || entity.entity_name) : null,
@@ -605,6 +624,7 @@ export async function loadFundRecInput(
         finding: isFinding
           ? { title, amount: facts.num(id, 'DISPOSITION_AMOUNT'), covers: facts.str(id, 'DISPOSITION_COVERS').split(',').map((entry) => entry.trim()).filter(Boolean) }
           : null,
+        cites: parseCitations(facts.str(id, 'DISPOSITION_EVIDENCE')),
       };
     }
   }

@@ -6,7 +6,7 @@
  */
 import type { SurfaceCertification, SurfaceCertificationView, SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import { HEALTH_LABEL } from './format';
-import type { FundRecBoardView, FundRecClose, RecItem } from './types';
+import type { FundRec, FundRecBoardView, FundRecClose, RecItem } from './types';
 
 export type TabKey = 'close' | 'agent' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
@@ -77,8 +77,8 @@ export const REC_TAB_INFO = {
   },
   roll: {
     label: 'Position roll-forward',
-    purpose: 'Whether the position roll-forward from the prior period ties to the NAV statement.',
-    howToRead: 'rows are positions and columns are the movements. ties compares each rolled-forward line with the statement: Ties, Break or Missing.',
+    purpose: 'Each position rolled forward from the prior period twice, built from the transactions on file and as the administrator presents it, with the difference in every column, and whether the roll-forward ties to the NAV statement.',
+    howToRead: 'fromTransactions compares the two build-ups: ours is the opening value at the prior certification plus the period\'s transactions on the position by kind, whichever ledger loaded them; administrator is their roll-forward as presented; difference is ours less theirs, in dollars. state is Ties (every column within tolerance), Differs (furthestApart names the column), No transactions (nothing of ours to compare: a gap, never a tie) or No administrator roll-forward. unexplained is what our transactions leave of our own book\'s ending value: a transaction never loaded. A transaction with column null is of a type the roll-forward does not know. flags on a position are what has been said about it. rows, total, statement and ties are the roll-forward the statement ties are run on: Ties, Break or Missing per line.',
   },
   integrity: {
     label: 'Statement integrity',
@@ -110,6 +110,36 @@ export const REC_TAB_INFO = {
 /** Every tab with data: null, for while the close is still loading. */
 export function pendingRecTabs(): Record<string, SurfaceTabPayload> {
   return Object.fromEntries(Object.entries(REC_TAB_INFO).map(([key, tab]) => [key, { ...tab, data: null }]));
+}
+
+/** The rows a write-up rests on, as the assistant reads them: the row, what it shows and its figures. */
+function evidenceData(rec: FundRec, id: string) {
+  return (rec.evidence?.[id] ?? []).map((row) => ({
+    row: row.label, kind: row.kind, says: row.says, onTab: row.tab ? TAB_LABEL[row.tab as TabKey] : null, found: row.found,
+    figures: row.figures.map((figure) => ({ label: figure.label, value: figure.value, unit: figure.unit })),
+  }));
+}
+
+/** The two roll-forwards, positions that differ first, each with the transactions ours is built from. */
+function rollCompareData(rec: FundRec) {
+  const compare = rec.rollCompare;
+  if (!compare?.present) return { onFile: false, note: compare?.note ?? null };
+  const keys = compare.columns.map((column) => column.key);
+  const named = (values: Array<number | null>) => Object.fromEntries(keys.map((key, index) => [key, values[index]]));
+  return {
+    onFile: true, note: compare.note, counts: compare.counts, tolerance: compare.tolerance,
+    columns: compare.columns.map((column) => ({ key: column.key, label: column.label })),
+    positions: head(compare.rows, 60).map((row) => ({
+      name: row.name, group: row.group, state: row.state,
+      furthestApart: row.worst ? { column: row.worst.label, ours: row.worst.ours, administrator: row.worst.admin, difference: row.worst.difference } : null,
+      ours: named(row.ours), administrator: named(row.admin), difference: named(row.diff),
+      ourBookEnding: row.bookEnding, unexplained: row.unexplained, unrealizedFromBalances: row.unrealizedFromBalances,
+      transactionCount: row.transactions.length, unmapped: row.unmapped,
+      transactions: row.state === 'Ties' ? undefined : head(row.transactions, 30).map((txn) => ({ date: txn.date, name: txn.name, type: txn.type, column: txn.column, amount: txn.amount })),
+      flags: (rec.rowFlags?.[`position:${row.id}`] ?? []).map((flag) => ({ kind: flag.kind, title: flag.title, state: flag.state })),
+    })),
+    total: { ours: named(compare.total.ours), administrator: named(compare.total.admin), difference: named(compare.total.diff) },
+  };
 }
 
 /**
@@ -173,9 +203,10 @@ export function recTabs(input: {
         findings: rec.findings.map((finding) => ({
           title: finding.title, why: finding.why, amount: finding.amount, material: finding.material, suggested: finding.suggested, suggestedNote: finding.suggestedNote,
           confidence: finding.confidence, state: finding.state, decision: finding.decision, note: finding.note, covers: finding.covers.length, coversOpen: finding.coversOpen.length,
+          evidence: evidenceData(rec, finding.id),
         })),
         suggestions: head(breaks.entries.filter((entry) => entry.kind !== 'finding' && entry.kind !== 'explained' && entry.suggestion && entry.lane !== 'done'), 60)
-          .map((entry) => ({ title: entry.title, kind: entry.kind, lane: entry.lane, held: Boolean(entry.held), underFinding: Boolean(entry.group), exposure: entry.exposure, suggests: entry.suggestion!.decision, confidence: entry.suggestion!.confidence, why: entry.suggestion!.why })),
+          .map((entry) => ({ title: entry.title, kind: entry.kind, lane: entry.lane, held: Boolean(entry.held), underFinding: Boolean(entry.group), exposure: entry.exposure, suggests: entry.suggestion!.decision, confidence: entry.suggestion!.confidence, why: entry.suggestion!.why, evidence: evidenceData(rec, entry.decisionId ?? entry.id) })),
         verified: rec.checks.filter((check) => check.verified).map((check) => ({ check: check.label, a: check.a, b: check.b, comparedWith: check.verified!.why })),
         notes: rec.closeNotes?.notes ?? null, notesOutcome: rec.closeNotes?.outcome ?? null,
       },
@@ -185,7 +216,7 @@ export function recTabs(input: {
       data: {
         verdict: breaks.verdict, headline: breaks.headline, period: breaks.periodLabel, periodEnd: breaks.periodEnd, comparedWith: breaks.comparedWith, spanMonths: breaks.spanMonths,
         materiality: breaks.materiality, nav: breaks.nav, counts: breaks.counts, agentReviewed: breaks.agentReviewed, bridge: breaks.bridge,
-        entries: head(breaks.entries, 60).map(({ id: _id, ...entry }) => entry),
+        entries: head(breaks.entries, 60).map(({ id, ...entry }) => ({ ...entry, evidence: evidenceData(rec, entry.decisionId ?? id) })),
         tied: head(breaks.tied, 40),
         pack: breaks.pack,
       },
@@ -228,7 +259,10 @@ export function recTabs(input: {
     },
     roll: {
       ...REC_TAB_INFO.roll,
-      data: { present: rec.roll.present, tied: rec.roll.tied, columns: rec.roll.columns, rows: head(rec.roll.rows, 120), total: rec.roll.total, statement: rec.roll.statement, ties: rec.roll.ties },
+      data: {
+        present: rec.roll.present, tied: rec.roll.tied, columns: rec.roll.columns, rows: head(rec.roll.rows, 120), total: rec.roll.total, statement: rec.roll.statement, ties: rec.roll.ties,
+        fromTransactions: rollCompareData(rec),
+      },
     },
     integrity: {
       ...REC_TAB_INFO.integrity,

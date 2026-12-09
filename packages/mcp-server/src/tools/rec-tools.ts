@@ -124,7 +124,7 @@ const getNavReconciliation: ToolDefinition = {
 const getPositionReconciliation: ToolDefinition = {
   name: 'get_position_reconciliation',
   description:
-    'The position reconciliation of one fund for one period: the roll-forward of every position from opening to closing fair value, whether its totals tie to the administrator statements line by line, each position\'s administrator mark against the agent mark, and accrued interest against our own accrual. Amounts are whole dollars; marks are in points.',
+    'The position reconciliation of one fund for one period: the roll-forward of every position from opening to closing fair value, whether its totals tie to the administrator statements line by line, our own roll-forward built from each position\'s transactions beside the administrator\'s with the difference in every column (fromTransactions, with the transactions of each position that differs), each position\'s administrator mark against the agent mark, and accrued interest against our own accrual. Amounts are whole dollars; marks are in points.',
   category: 'reconciliation',
   inputSchema: { type: 'object', properties: { ...period, ...paging }, required: ['fundId'] },
   execute: async (args, supabase) =>
@@ -175,6 +175,11 @@ const suggestDecision: ToolDefinition = {
       note: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The note the decision would be recorded with. For QUERY, the question to the administrator. For EXPLAIN, the explanation for the file.' },
       why: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The write-up: what the two figures are, the cause of the difference, the evidence on file and what settles it. Plain sentences, at most 2,000 bytes.' },
       confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source confirms the suggestion.' },
+      evidence: {
+        type: 'array', maxItems: 12,
+        description: 'The rows the write-up rests on, so a person can open them: each { ref, says }. ref is position:<position id or name>, transaction:<transaction id from get_position_reconciliation>, line:<statement line label>, check:<check id> or item:<item id>; a document page is written in words ("NAV pack, page 13"). says is the figure or fact on that row. Cite the rows the conclusion rests on, not every row read.',
+        items: { type: 'object', properties: { ref: { type: 'string' }, says: { type: 'string' } }, required: ['ref'] },
+      },
       madeBy: { type: 'string', description: 'Filled in by the platform with who made the suggestion and in which run. Leave it out.' },
     },
     required: ['fundId', 'itemId', 'decision', 'why'],
@@ -185,6 +190,7 @@ const suggestDecision: ToolDefinition = {
       note: args.note ? String(args.note) : '', why: String(args.why || ''), confidence: args.confidence ? String(args.confidence) : null,
       // A workflow signs madeBy with the run; called any other way it is the assistant's.
       by: args.madeBy ? String(args.madeBy) : 'The assistant',
+      evidence: Array.isArray(args.evidence) ? (args.evidence as Array<{ ref?: unknown; says?: unknown }>) : null,
     }),
 };
 
@@ -205,6 +211,11 @@ const raiseFinding: ToolDefinition = {
       note: { type: 'string', maxLength: SUGGESTION_LIMIT_BYTES, description: 'The note the decision would be recorded with. For QUERY, the question to the administrator, worded so it can be sent as it is. For FIX, what to fix and reload.' },
       amount: { type: 'number', description: 'Dollars of NAV at stake. Leave out when it is not an amount; the finding is then treated as material.' },
       covers: { type: 'array', items: { type: 'string' }, description: 'The breaks (check:<check id>) and review items this one cause explains, by decisionId.' },
+      evidence: {
+        type: 'array', maxItems: 12,
+        description: 'The rows the write-up rests on, so a person can open them: each { ref, says }. ref is position:<position id or name>, transaction:<transaction id from get_position_reconciliation>, line:<statement line label>, check:<check id> or item:<item id>; a document page is written in words ("NAV pack, page 13"). says is the figure or fact on that row. Cite the rows the conclusion rests on, not every row read.',
+        items: { type: 'object', properties: { ref: { type: 'string' }, says: { type: 'string' } }, required: ['ref'] },
+      },
       confidence: { type: 'string', enum: ['HIGH', 'MEDIUM', 'LOW'], description: 'HIGH only when a second source confirms it.' },
       madeBy: { type: 'string', description: 'Filled in by the platform with who raised it and in which run. Leave it out.' },
     },
@@ -215,6 +226,7 @@ const raiseFinding: ToolDefinition = {
       fundId: fund(args), periodEnd: periodEnd(args), key: String(args.key || ''), title: String(args.title || ''), why: String(args.why || ''),
       suggested: String(args.suggested || ''), note: args.note ? String(args.note) : '', amount: args.amount == null || args.amount === '' ? null : Number(args.amount),
       covers: Array.isArray(args.covers) ? args.covers.map(String) : [], confidence: args.confidence ? String(args.confidence) : null,
+      evidence: Array.isArray(args.evidence) ? (args.evidence as Array<{ ref?: unknown; says?: unknown }>) : null,
       by: args.madeBy ? String(args.madeBy) : 'The assistant',
     }),
 };

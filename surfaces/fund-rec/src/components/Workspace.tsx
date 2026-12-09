@@ -10,6 +10,7 @@ import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
 import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
 import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
+import { RollCompareSection, RowFlags } from './DataAudit';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
@@ -156,7 +157,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
     : key === 'breaks' ? (breaks ? breaks.counts.needs + breaks.counts.confirm : 0)
     : key === 'agent' ? (breaks?.counts.findings ?? 0)
     : key === 'pack' ? rec.pack.components.filter((part) => part.status === 'Breaks' || (part.required && part.status === 'Not on file')).length
-    : key === 'integrity' ? rec.breaks : key === 'roll' && rec.roll.present && !rec.roll.tied ? 1 : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : 0);
+    : key === 'integrity' ? rec.breaks : key === 'roll' ? (rec.roll.present && !rec.roll.tied ? 1 : 0) + (rec.rollCompare?.counts.differs ?? 0) : key === 'inputs' ? rec.readiness.filter((item) => item.required && !item.ok).length : 0);
 
   const current = stages.find((entry) => entry.key === close!.current) ?? stages[stages.length - 1];
   const stageOfTab = (key: TabKey): StageKey | null => stages.find((entry) => entry.tabs.includes(key))?.key ?? null;
@@ -305,13 +306,13 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
           {shownTab === 'agent' && breaks && <AgentTab rec={rec} summary={breaks} onPick={(id) => { setStageKey('review'); host.navigate(`${host.basePath}?fund=${encodeURIComponent(rec.fundId)}&tab=breaks&item=${encodeURIComponent(id)}`); }} />}
           {shownTab === 'breaks' && breaks && <BreaksTab summary={breaks} rec={rec} selected={entry?.id ?? null} busy={busy} onSelect={pick} onConfirmBatch={onConfirmBatch} />}
           {shownTab === 'pack' && <NavPackTab pack={rec.pack} checks={rec.checks} />}
-          {shownTab === 'stmt' && <StatementTab rec={rec} />}
-          {shownTab === 'roll' && <RollTab rec={rec} />}
-          {shownTab === 'integrity' && <IntegrityTab rec={rec} />}
+          {shownTab === 'stmt' && <StatementTab rec={rec} onOpen={openTab} />}
+          {shownTab === 'roll' && <RollTab rec={rec} onOpen={openTab} />}
+          {shownTab === 'integrity' && <IntegrityTab rec={rec} onOpen={openTab} />}
           {shownTab === 'fees' && <FeesTab rec={rec} />}
-          {shownTab === 'val' && <MarksTab rec={rec} />}
+          {shownTab === 'val' && <MarksTab rec={rec} onOpen={openTab} />}
           {shownTab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
-          {shownTab === 'positions' && <PositionsTab rec={rec} />}
+          {shownTab === 'positions' && <PositionsTab rec={rec} onOpen={openTab} />}
           {shownTab === 'inputs' && <InputsTab rec={rec} />}
         </div>
 
@@ -348,7 +349,7 @@ function lineAmount(value: number | null, unit?: string): string {
   return millions(value);
 }
 
-function StatementTab({ rec }: { rec: FundRec }) {
+function StatementTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   if (!rec.statements.length) return <div className="xp-empty">No administrator statement for this period yet.</div>;
   return (
     <>
@@ -373,7 +374,7 @@ function StatementTab({ rec }: { rec: FundRec }) {
                   const pctText = line.changePct == null ? '' : percent(line.changePct, 1, true);
                   return (
                     <tr key={line.id} className={`${cls} ${line.flagged || line.varianceFlagged ? 'flag' : ''}`}>
-                      <RecCell sources={both.length ? both : line.currentSources} display={line.label}>{line.label}{line.flagged ? <span className="da-st near da-gap">Unexplained drift</span> : null}{line.varianceFlagged ? <span className="da-st near da-gap">Source variance</span> : null}</RecCell>
+                      <RecCell sources={both.length ? both : line.currentSources} display={line.label}>{line.label}<RowFlags rec={rec} row={`line:${line.id}`} onOpen={onOpen} />{line.flagged ? <span className="da-st near da-gap">Unexplained drift</span> : null}{line.varianceFlagged ? <span className="da-st near da-gap">Source variance</span> : null}</RecCell>
                       <RecCell className="num" sources={line.currentSources} display={adminText}>{adminText}</RecCell>
                       <RecCell className="num" sources={line.internalSources} display={internalText}>{internalText}</RecCell>
                       <RecCell className={`num ${moveTone(line.variance)}`} sources={joinSources(line.currentSources, line.internalSources)} display={varianceText}>{varianceText}</RecCell>
@@ -392,9 +393,9 @@ function StatementTab({ rec }: { rec: FundRec }) {
   );
 }
 
-function RollTab({ rec }: { rec: FundRec }) {
+function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   const { roll } = rec;
-  if (!roll.present) return <div className="xp-empty">No position cash flows are loaded for this period. Each purchase, repayment, sale, interest, fee, and PIK flow rolls into its bucket.</div>;
+  if (!roll.present) return <RollCompareSection rec={rec} onOpen={onOpen} />;
   const groups: Array<{ label: string; span: number }> = [];
   for (const column of roll.columns) {
     const last = groups[groups.length - 1];
@@ -404,10 +405,11 @@ function RollTab({ rec }: { rec: FundRec }) {
   const diffIndex = roll.columns.findIndex((column) => column.key === 'diff');
   return (
     <>
+      <RollCompareSection rec={rec} onOpen={onOpen} />
       <section className="da-sec">
         <div className="da-sechead">
-          <h2>Position roll-forward</h2>
-          <p>Opening value plus cash flows plus every P&amp;L driver equals ending value, $M. Value is fair value plus accrued interest.</p>
+          <h2>Roll-forward to the statements</h2>
+          <p>The roll-forward the statement ties are run on, $M: opening value plus cash flows plus every P&amp;L driver equals ending value. Value is fair value plus accrued interest.</p>
         </div>
         <p><RecBit className={`da-st ${bad || !roll.tied ? 'breach' : 'ok'}`} sources={joinSources(roll.totalSources[diffIndex], roll.statementSources[diffIndex])} display={bad || !roll.tied ? 'Does not tie' : 'Ties to statements'}>{bad || !roll.tied ? 'Does not tie' : 'Ties to statements'}</RecBit></p>
         <div className="da-gridwrap">
@@ -431,7 +433,13 @@ function RollTab({ rec }: { rec: FundRec }) {
                         formula: `The sum of the ${members.length} position${members.length === 1 ? '' : 's'} in ${row.name}.`,
                         rows: members.map((member) => ({ label: member.name, value: millions(member.values[index]) })),
                       };
-                    } : undefined;
+                    } : () => ({
+                      // A figure with no record behind it (an opening value read before the position had one on file) still says what it is.
+                      title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
+                      value: text,
+                      formula: index === 0 ? 'Fair value plus accrued interest at the prior certification. No value of the position\'s own was on file on that date.' : 'No record of the position carries this figure for the period.',
+                      rows: [],
+                    });
                     return <RecCell key={index} className={`num ${value < 0 ? 'neg' : ''}`} sources={row.sources[index]} display={text} how={how}>{text}</RecCell>;
                   })}
                 </tr>
@@ -440,7 +448,14 @@ function RollTab({ rec }: { rec: FundRec }) {
                 <td>Total fund</td>
                 {roll.total.map((value, index) => {
                   const text = Math.abs(value) < 5000 ? '—' : millions(value);
-                  return <RecCell key={index} className="num" sources={roll.totalSources[index]} display={text}>{text}</RecCell>;
+                  return (
+                    <RecCell
+                      key={index} className="num" sources={roll.totalSources[index]} display={text}
+                      how={() => ({ title: `Total fund: ${roll.columns[index]?.label ?? ''}`, value: text, formula: 'The sum of every position in the roll-forward.', rows: roll.rows.filter((row) => row.header).map((row) => ({ label: row.name, value: millions(row.values[index]) })) })}
+                    >
+                      {text}
+                    </RecCell>
+                  );
                 })}
               </tr>
               <tr className="sub">
@@ -480,7 +495,7 @@ function RollTab({ rec }: { rec: FundRec }) {
                 return (
                   <tr key={tie.line}>
                     <RecCell sources={both} display={tie.line}>{tie.line}</RecCell>
-                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)}>{millions(tie.rollforward)}</RecCell>
+                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)} how={() => ({ title: `${tie.line}: roll-forward`, value: millions(tie.rollforward), formula: 'The roll-forward\'s total for this line, added up over every position.', rows: [] })}>{millions(tie.rollforward)}</RecCell>
                     <RecCell className="num" sources={tie.statementSources} display={millions(tie.statement)}>{millions(tie.statement)}</RecCell>
                     <RecCell className="num" sources={both} display={result}><span className={`da-st ${tie.result === 'Ties' ? 'ok' : tie.result === 'Break' ? 'breach' : 'na'}`}>{result}</span></RecCell>
                   </tr>
@@ -494,7 +509,7 @@ function RollTab({ rec }: { rec: FundRec }) {
   );
 }
 
-function IntegrityTab({ rec }: { rec: FundRec }) {
+function IntegrityTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   return (
     <section className="da-sec">
       <div className="da-sechead"><h2>Statement integrity</h2><p>Every statement must agree with the others and with outside evidence before any judgement is needed.</p></div>
@@ -513,7 +528,7 @@ function IntegrityTab({ rec }: { rec: FundRec }) {
               const diff = check.difference == null || Math.abs(check.difference) < 0.5 ? '—' : millions(check.difference);
               return (
                 <tr key={check.id} className={check.result === 'Break' ? 'flag' : ''}>
-                  <RecCell sources={both} display={check.note ? `${check.label}. ${check.note}` : check.label}>{check.label}{check.note ? <small className="rec-checknote">{check.note}</small> : null}</RecCell>
+                  <RecCell sources={both} display={check.note ? `${check.label}. ${check.note}` : check.label}>{check.label}<RowFlags rec={rec} row={`check:${check.id}`} onOpen={onOpen} />{check.note ? <small className="rec-checknote">{check.note}</small> : null}</RecCell>
                   <RecCell sources={both} display={check.compared}>{check.compared}</RecCell>
                   <RecCell className="num" sources={aSources} display={millions(check.a)}>{millions(check.a)}</RecCell>
                   <RecCell className="num" sources={bSources} display={millions(check.b)}>{millions(check.b)}</RecCell>
@@ -573,7 +588,7 @@ function FeesTab({ rec }: { rec: FundRec }) {
   );
 }
 
-function MarksTab({ rec }: { rec: FundRec }) {
+function MarksTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   return (
     <>
       <section className="da-sec">
@@ -590,7 +605,7 @@ function MarksTab({ rec }: { rec: FundRec }) {
               const result = mark.flagged ? 'Review' : 'Within';
               return (
                 <tr key={mark.id} className={mark.flagged ? 'flag' : ''}>
-                  <RecCell sources={both} display={mark.name}>{mark.name}</RecCell>
+                  <RecCell sources={both} display={mark.name}>{mark.name}<RowFlags rec={rec} row={`position:${mark.id}`} onOpen={onOpen} /></RecCell>
                   <RecCell className="num" sources={mark.adminSources} display={admin}>{admin}</RecCell>
                   <RecCell className="num" sources={mark.agentSources} display={agent}>{agent}</RecCell>
                   <RecCell className={`num ${moveTone(mark.difference, false)}`} sources={both} display={diff}>{diff}</RecCell>
@@ -752,7 +767,7 @@ function DriftTab({ rec, threshold, onThreshold }: { rec: FundRec; threshold: nu
 }
 
 /** Our book against the administrator's schedule of investments, position by position. */
-function PositionsTab({ rec }: { rec: FundRec }) {
+function PositionsTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   const { holdings } = rec;
   const [differencesOnly, setDifferencesOnly] = useState(holdings.bookOnFile && holdings.totals.ties < holdings.totals.count);
   if (!holdings.present) {
@@ -813,7 +828,7 @@ function PositionsTab({ rec }: { rec: FundRec }) {
                 const decisionSources = item?.decisionSources.length ? item.decisionSources : pair;
                 return (
                   <tr key={row.id} className={row.result === 'Ties' ? '' : 'flag'}>
-                    <RecCell sources={pair} display={row.name}>{row.name}</RecCell>
+                    <RecCell sources={pair} display={row.name}>{row.name}<RowFlags rec={rec} row={`position:${row.id}`} onOpen={onOpen} /></RecCell>
                     <RecCell sources={pair} display={row.group}>{row.group}</RecCell>
                     <RecCell className="num" sources={row.adminSources} display={said(row.admin)}>{said(row.admin)}</RecCell>
                     <RecCell className="num" sources={row.oursSources} display={said(row.ours)}>{said(row.ours)}</RecCell>

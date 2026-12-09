@@ -205,7 +205,7 @@ const REPORT_GUIDANCE: Guidance = {
   owner: 'Fund administrator',
 };
 
-const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer', pos: 'Portfolio accountant' };
+const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer', pos: 'Portfolio accountant', roll: 'Portfolio accountant' };
 
 /** Who gets each input on file. */
 const GAP_OWNER: Record<string, string> = {
@@ -281,19 +281,21 @@ function splitOwner(next: string): { action: string; owner: string | null } {
 function itemEntry(item: RecItem): BreakEntry {
   const next = item.next ? splitOwner(item.next) : null;
   const usd = item.unit === 'USD' || item.unit === 'POINTS';
+  const activity = item.tab === 'roll';
   return {
     kind: 'item',
     id: item.id,
     title: item.title,
     reported: item.admin,
     expected: item.ours,
-    difference: item.unit === 'POINTS' ? item.admin - item.ours : item.effect,
+    // A period-activity item moves no NAV of its own (the ending value is a separate entry): its difference is the two figures apart.
+    difference: item.unit === 'POINTS' ? item.admin - item.ours : activity ? item.ours - item.admin : item.effect,
     unit: item.unit,
     cause: item.why,
     action: item.decision === 'QUERY' ? `With the administrator: ${item.note || 'query sent'}` : next?.action || 'Decide it on the reconciliation page: accept, adjust or query the administrator.',
     owner: next?.owner || ITEM_OWNER[item.tab],
     blocking: item.decision !== 'ACCEPT' && item.decision !== 'ADJUST',
-    exposure: usd ? Math.abs(item.effect || 0) : 0,
+    exposure: activity ? Math.abs(item.ours - item.admin) : usd ? Math.abs(item.effect || 0) : 0,
     navEffect: usd ? item.effect || 0 : null,
     material: false,
     reportedSources: item.adminSources ?? [],

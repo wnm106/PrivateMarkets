@@ -51,6 +51,24 @@ export const manifest: SurfaceManifest = {
         ],
       },
       {
+        title: 'Audit a finding or a suggestion from the data',
+        steps: [
+          'On the Decision desk pick the entry. Under the Write-up, Evidence: the rows this rests on lists each row the agent cited, what it shows and its figures. Right-click a figure for its sources; choose the row\'s name to open the tab that holds it.',
+          'On the evidence tabs, a row carries a marker where something was said about it: Finding, Item, Break or Verified by the agent. Hover for what was said; choose it to go to the Decision desk, or to Agent review for a verified tie.',
+          'So you can also start from the data: read Positions vs administrator, NAV statement, Statement integrity or Marks and accruals top to bottom and see what the agent and reviewers said on each row.',
+        ],
+      },
+      {
+        title: 'Compare our roll-forward with the administrator\'s',
+        steps: [
+          'Open Position roll-forward. Built from our transactions lists every position with its Result: Ties, Differs, No transactions or No administrator roll-forward, and the column Furthest apart.',
+          'Choose a position. Below, both build-ups are shown column by column (From our transactions, Administrator, as presented, and Ours less the administrator\'s), then the transactions on file for the period.',
+          'Our side is built only from the transactions loaded on the position, whichever ledger they came from. A position with No transactions has nothing of ours to compare: load the period\'s transactions. A transaction marked In no column is of a type the roll-forward does not know.',
+          'Not reached in our book is what our transactions leave of our own ending value: a transaction that was never loaded.',
+          'A position that Differs is a review item on the Decision desk, named for the position with "period activity".',
+        ],
+      },
+      {
         title: 'Confirm the agent\'s suggestions in a batch',
         steps: ['On the Decision desk choose Confirm in a batch. It lists entries below materiality whose suggestion a second source confirms and that move nothing in NAV.', 'Open any one to decide it yourself instead.', 'Choose Confirm as suggested (the button says how many). Each is recorded as its own decision, in your name.'],
       },

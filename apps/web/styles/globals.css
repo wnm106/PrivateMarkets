@@ -13715,6 +13715,21 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-queue td small { display: block; }
 /* The decision desk: the batch bar, and entries placed under the finding that explains them. */
 .rec-batch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--da-line); border-left: 4px solid #1b6f46; border-radius: 8px; background: #eef7f1; font-size: 13px; }
+/* Auditing from the data up: what has been said about a row, the rows a write-up rests on, and the roll-forward built from transactions. */
+.rec-flags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.rec-flag { border: 0; cursor: pointer; font: inherit; font-size: 12px; line-height: 1.4; }
+.rec-flag:hover { filter: brightness(0.95); }
+.rec-evidence { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--da-line); border-left: 4px solid var(--accent-2); border-radius: 8px; background: #f6f8fb; font-size: 13px; }
+.rec-evidence > strong { display: block; margin-bottom: 6px; font-size: 13px; }
+.rec-evidence ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.rec-evidence-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.rec-evidence-fig { color: var(--da-muted); white-space: nowrap; }
+.rec-evidence-fig b { color: var(--da-ink, inherit); font-weight: 600; }
+.rec-evidence-says { display: block; margin-top: 2px; color: var(--da-muted); }
+.rec-subhead { margin: 18px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent-2); background: #f1f4f8; font-size: 13px; font-weight: 700; }
+.rec-note { margin: 0 0 10px; font-size: 13px; color: var(--da-muted); }
+.rec-rollpick tbody tr.on td { background: #eef4fa; }
+.rec-rollpick tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 .rec-worklist tbody tr.rec-under td:first-child { padding-left: 28px; box-shadow: inset 3px 0 0 var(--da-line); }
 .rec-worklist tbody tr.rec-under.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 /* Submit and certify, with the reason beside them when either cannot be pressed. */

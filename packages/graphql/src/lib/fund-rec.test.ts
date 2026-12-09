@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildReview,
+  compareRollForward,
   cashflowBucket,
   monthSpan,
   visibleLines,
@@ -15,8 +16,11 @@ import {
   type RecItem,
   type RecLine,
   type RecPosition,
+  type RecRoll,
+  type RecTxn,
 } from './fund-rec';
 import { NOTES_LIMIT_BYTES, summarizeBreaks } from './nav-breaks';
+import { plantedPack } from './rec-eval-packs';
 import { currentStage, recStages, stageOfTab } from './rec-stages';
 
 const CLOSE = { id: 'C1', signoff: 'Not started' as const, certifiedAt: null, certifiedBy: null, certifiedNav: null };
@@ -891,5 +895,100 @@ describe('the NAV pack in the reconciliation', () => {
     expect(required.readiness.find((item) => item.key === 'pack')).toMatchObject({ required: true, ok: false });
     expect(required.readyForRec).toBe(false);
     expect(summarizeBreaks(required).entries.find((entry) => entry.id === 'pack:TRIAL_BALANCE')).toMatchObject({ kind: 'gap', blocking: true, owner: 'Fund administrator' });
+  });
+});
+
+describe('roll-forward from transactions against the administrator\'s', () => {
+  const roll = (over: Partial<RecRoll> = {}): RecRoll => ({
+    begin: 10_000_000, purchases: 2_000_000, repayments: 1_000_000, sales: 0, pik: 50_000, amort: 0, unrealizedChg: 100_000, realized: 0,
+    interest: 300_000, fees: 0, beginUnrealized: 0, beginAccrued: 100_000, endAccrued: 120_000, endFv: 11_150_000, ourAccrued: null, ...over,
+  });
+  const txn = (id: string, type: string, amount: number): RecTxn => ({ id, name: type, date: '2026-08-15', type, bucket: cashflowBucket(type), amount });
+  const position = (over: Partial<RecPosition> = {}): RecPosition => ({
+    id: 'p1', code: 'P1', name: 'Alpha term loan', group: 'Senior', mark: null, agentMark: null, marketValue: 11_150_000,
+    roll: roll(), adminRoll: roll(), ourEndAccrued: 120_000, ourUnrealized: { now: 100_000, prior: 0 },
+    openingFromHistory: { fairValue: true, accrued: true, unrealized: true },
+    txns: [txn('t1', 'PURCHASE', 2_000_000), txn('t2', 'REPAYMENT', 1_000_000), txn('t3', 'PIK', 50_000), txn('t4', 'INTEREST', 300_000)],
+    ...over,
+  });
+
+  it('builds our side from the transactions alone and ties to the administrator\'s', () => {
+    const result = compareRollForward([position()], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.state).toBe('Ties');
+    // open 10.1M + purchases 2.0M - repayments 1.0M - cash received 0.28M + P&L 0.45M
+    expect(row.ours[11]).toBe(11_270_000);
+    expect(row.admin[11]).toBe(11_270_000);
+    expect(row.unrealizedFromBalances).toBe(true);
+    expect(row.unexplained).toBe(0);
+    expect(row.oursSources[1].map((bind) => bind.entityId)).toEqual(['t1']);
+  });
+
+  it('names the column furthest apart when a transaction is missing on our side', () => {
+    const result = compareRollForward([position({ txns: [txn('t1', 'PURCHASE', 2_000_000), txn('t3', 'PIK', 50_000), txn('t4', 'INTEREST', 300_000)] })], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.state).toBe('Differs');
+    expect(row.worst?.key).toBe('proceeds');
+    expect(row.worst?.difference).toBe(1_000_000);
+    // our own book's ending value is not reached either: the repayment was never loaded
+    expect(row.unexplained).toBe(-1_000_000);
+    expect(result.counts.differs).toBe(1);
+  });
+
+  it('calls a position with no transactions a gap, never a tie', () => {
+    const result = compareRollForward([position({ txns: [] })], '2026-06-30', null);
+    expect(result.rows[0].state).toBe('No transactions');
+    expect(result.rows[0].ours.every((value) => value == null)).toBe(true);
+    expect(result.counts.ties).toBe(0);
+  });
+
+  it('keeps a transaction of an unknown type in view and in no column', () => {
+    const result = compareRollForward([position({ txns: [...position().txns!, txn('t9', 'Ledger reclass', 75_000)] })], '2026-06-30', null);
+    expect(result.rows[0].unmapped).toBe(1);
+    expect(result.rows[0].transactions.find((item) => item.id === 't9')?.column).toBeNull();
+    expect(result.rows[0].state).toBe('Ties');
+  });
+
+  it('has no administrator side when no roll-forward was sent', () => {
+    const result = compareRollForward([position({ adminRoll: null })], '2026-06-30', null);
+    expect(result.rows[0].state).toBe('No administrator roll-forward');
+    expect(result.rows[0].ours[11]).toBe(11_270_000);
+  });
+});
+
+describe('evidence rows and row flags', () => {
+  it('resolves what a finding cites and marks the rows it touches', () => {
+    const { input } = plantedPack('staleMark').build();
+    const position = input.positions.find((item) => item.roll)!;
+    const review = buildReview({
+      ...input,
+      dispositions: {
+        ...input.dispositions,
+        'finding:stale-mark': {
+          id: 'd1', decision: null, note: '',
+          suggestion: { decision: 'QUERY', note: 'Send support.', why: 'The mark has not moved.', confidence: 'MEDIUM', by: 'Reconciler', sources: [] },
+          finding: { title: 'Mark unchanged', amount: 810_000, covers: [] },
+          cites: [{ ref: `position:${position.name}`, says: 'Same mark as last quarter.' }, { ref: 'NAV pack, page 13', says: 'A memo rolled forward.' }, { ref: 'position:nobody', says: 'Gone.' }],
+        },
+      },
+    });
+    const rows = review.evidence['finding:stale-mark'];
+    expect(rows.map((row) => [row.kind, row.found])).toEqual([['position', true], ['other', false], ['position', false]]);
+    expect(rows[0].row).toBe(`position:${position.id}`);
+    expect(rows[0].figures.length).toBeGreaterThan(0);
+    expect(review.rowFlags[`position:${position.id}`]).toEqual([expect.objectContaining({ kind: 'finding', id: 'finding:stale-mark', state: 'open' })]);
+  });
+
+  it('raises a period activity item when our transactions and the administrator differ', () => {
+    const { input } = plantedPack('clean').build();
+    const position = input.positions.find((item) => item.roll && item.roll.interest)!;
+    position.adminRoll = { ...position.roll! };
+    position.ourEndAccrued = position.roll!.endAccrued;
+    position.txns = [{ id: 't1', name: 'Interest', date: input.periodEnd, type: 'INTEREST', bucket: 'interest', amount: position.roll!.interest - 250_000 }];
+    const review = buildReview(input);
+    const item = review.items.find((candidate) => candidate.id === `roll:${position.id}`);
+    expect(item?.tab).toBe('roll');
+    expect(item?.effect).toBe(0);
+    expect(review.rowFlags[`position:${position.id}`].some((flag) => flag.kind === 'item' && flag.id === item!.id)).toBe(true);
   });
 });

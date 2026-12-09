@@ -38,6 +38,8 @@ To mark one as applied without running it: `npx supabase migration repair --stat
 
 `20270102100000_rec_findings_and_close_gate`: the REC_DECISION values VERIFIED and FIX, three finding attributes on a decision record, `CLOSE_SUBMITTED_BY` and `CLOSE_SUBMITTED_AT` on a close, and `FUND_CONTROLLER`, `FUND_NAV_APPROVER` and `FUND_CLOSE_TWO_PERSON` on a fund (docs/NAV_REPORTS.md, "Clearing breaks"). Metadata only. Apply it with the seed `supabase/seed/reconciler_charter.sql` (which adds `raise_rec_finding` to the Reconciler) before the code that reads it is deployed: until then a review cannot be submitted, so a close cannot be certified.
 
+`20270104100000_rec_decision_evidence`: `DISPOSITION_EVIDENCE` on a decision record, the rows an agent's finding or suggestion rests on. Metadata only.
+
 `20261222100000_heavy_work_limits` and `20261222110000_caller_scope` (docs/SCALING.md 2.1 and 3.2): not applied. The second replaces the value, record and link read policies, so run `npm run perf -- --pending` against hosted first.
 
 ## Applying a new migration

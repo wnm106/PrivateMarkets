@@ -206,6 +206,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
+    // The Position roll-forward tab: our build-up from the transactions on file beside the administrator's, column by column.
+    name: 'fund reconciliation roll-forward from transactions',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, does our position roll-forward built from the transactions agree with the administrator\'s? Which positions differ, in which column, and which have no transactions on file?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     // A standalone page: a fund set up in Accounting is covered, listed under alsoOn. Needs Halyard set up there.
     name: 'accounting',
     question: 'What is the daily P&L on Halyard Senior Credit Fund II this month in Accounting, and is its ledger locked up to date?',
