@@ -30,7 +30,8 @@ export default function InvestorsPage() {
         <div className="page-actions">
           <button className="btn">Export</button>
           <button className="btn">Bulk Edit</button>
-          <Link href="/investors/new" className="btn btn-primary">+ New Record</Link>
+          <Link href="/investors/new" className="btn">Blank form</Link>
+          <Link href="/onboarding?tab=investor" className="btn btn-primary">+ New investor</Link>
         </div>
       </div>
 

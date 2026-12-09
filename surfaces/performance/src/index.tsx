@@ -6,18 +6,21 @@ import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { PERF_CSS } from './styles';
 import { loadBook, loadFundIds, type Book } from './lib/data';
-import { contextFor, dealRows, familyRows, investorRows, positionRows } from './lib/view';
+import { contextFor } from './lib/view';
 import { buildTabs } from './lib/publish';
-import { TAB_INFO, TABS, type TabKey } from './lib/tab-info';
+import { TAB_INFO, TAB_MOVED, TABS, type TabKey } from './lib/tab-info';
 import { fmtDay } from './lib/format';
+import { heldOutFundIds } from './lib/signals';
+import { fundsStory, investorStory, overviewStory, portfolioStory, type PortfolioGroupBy } from './lib/stories';
 import { BusyBar, ErrorPanel, Loading, Spinner } from './components/common';
-import { Ribbon } from './components/Ribbon';
-import { FundsTab } from './components/FundsTab';
-import { PositionsTab } from './components/PositionsTab';
-import { DealsTab } from './components/DealsTab';
+import { OverviewTab } from './components/OverviewTab';
+import { DealView, PortfolioTab, type DealLayout } from './components/PortfolioTab';
+import { FundsTab, VehicleView, type FundsFilter } from './components/FundsTab';
 import { InvestorsTab } from './components/InvestorsTab';
-import { AdhocTab } from './components/AdhocTab';
-import { DEFAULT_SPEC, isDefaultSpec, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
+import { ExploreTab } from './components/ExploreTab';
+import { DEFAULT_SPEC, isDefaultSpec, queryKey, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
+
+const PERIOD_SHORT: Record<string, string> = { ITD: 'Inception', LTM: 'LTM', YTD: 'YTD', QTD: 'QTD' };
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -32,10 +35,21 @@ function Performance() {
   const host = useSurfaceHost();
   const [tabParam, setTabParam] = useUrlState('tab');
   const [periodParam, setPeriodParam] = useUrlState('period');
-  const tab: TabKey = (TABS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'funds';
+  const [dealParam, setDealParam] = useUrlState('deal');
+  const [fundParam, setFundParam] = useUrlState('fund');
+  const [groupParam, setGroupParam] = useUrlState('group');
+  const [layoutParam, setLayoutParam] = useUrlState('layout');
+  const [showParam, setShowParam] = useUrlState('show');
+  const [lpParam, setLpParam] = useUrlState('lp');
+  const moved = tabParam ? TAB_MOVED[tabParam] : undefined;
+  const tab: TabKey = moved ?? ((TABS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'overview');
+  const groupBy: PortfolioGroupBy = groupParam === 'fund' || groupParam === 'sector' ? groupParam : 'deal';
+  const layout: DealLayout = layoutParam === 'fund' || layoutParam === 'matrix' ? layoutParam : 'tranche';
+  const fundsFilter = (showParam || 'all') as FundsFilter;
 
   const [fundIds, setFundIds] = useState<string[] | null>(null);
   const [book, setBook] = useState<Book | null>(null);
+  const [netBook, setNetBook] = useState<Book | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,7 +59,6 @@ function Performance() {
   const [adhocLoading, setAdhocLoading] = useState(false);
   const [adhocError, setAdhocError] = useState<string | null>(null);
   const run = useRef(0);
-
   const bookRun = useRef(0);
 
   /** Only the latest load lands: an earlier date that answers late neither shows nor ends the wait. */
@@ -62,16 +75,24 @@ function Performance() {
     setLoading(false);
     if (r.error || !r.book) { setError(r.error || 'Nothing came back.'); return; }
     setBook(r.book);
+    // A family whose net TVPI is implausible is held out of pooled net: measure the firm again without it.
+    const first = r.book.windows[0];
+    const held = first ? heldOutFundIds(contextFor(r.book, first)) : [];
+    setNetBook(null);
+    if (held.length) {
+      const ex = await loadBook(host, funds.ids, null, { excludeFundIds: held });
+      if (ticket === bookRun.current && ex.book) setNetBook(ex.book);
+    }
   }, [host]);
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate]);
 
-  /** The ad hoc selection. With nothing chosen it is the firm-wide book already loaded. */
+  /** The Explore selection. With nothing chosen it is the firm-wide book already loaded. */
   const measure = useCallback(async (next: AdhocSpec) => {
     const ticket = ++run.current;
     setApplied(next);
     setAdhocError(null);
-    if (isDefaultSpec(next) || !fundIds || !book) { setAdhocBook(null); return; }
+    if (isDefaultSpec(next) || !fundIds || !book) { setAdhocBook(null); setAdhocLoading(false); return; }
     setAdhocLoading(true);
     const { filter, windows } = specRequest(next, book.asOfDate);
     const r = await loadBook(host, fundIds, windows, filter);
@@ -81,77 +102,106 @@ function Performance() {
     setAdhocBook(r.book);
   }, [host, fundIds, book]);
 
+  // Figures follow the view: a changed selection is measured shortly after the last change.
+  useEffect(() => {
+    if (queryKey(spec) === queryKey(applied)) { if (spec !== applied) setApplied(spec); return; }
+    const timer = setTimeout(() => { if (spec.periods.length + spec.custom.length > 0) void measure(spec); }, 500);
+    return () => clearTimeout(timer);
+  }, [spec]);
   // A new As Of or Knowledge date measures the applied selection again.
   useEffect(() => { if (book && !isDefaultSpec(applied)) void measure(applied); }, [book]);
 
   const adhocResult = isDefaultSpec(applied) ? book : adhocBook;
   const window = book?.windows.find((w) => w.key === periodParam) ?? book?.windows[0] ?? null;
   const ctx = useMemo(() => (book && window ? contextFor(book, window) : null), [book, window]);
+  const netWindow = netBook?.windows.find((w) => w.key === window?.key);
+  const netCtx = useMemo(() => (netBook && netWindow ? contextFor(netBook, netWindow) : null), [netBook, netWindow]);
+  const heldOut = useMemo(() => (ctx ? fundsStory(ctx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : []), [ctx]);
+  const scope = useMemo(() => ({ ctx: netCtx, heldOut }), [netCtx, heldOut]);
+  const heldFunds = useMemo(() => (ctx ? heldOutFundIds(ctx) : []), [ctx]);
 
-  host.useCrumbs([{ label: 'Performance', href: host.basePath }, ...(tab !== 'funds' ? [{ label: TAB_INFO[tab].label }] : [])]);
+  const dealId = tab === 'portfolio' && dealParam && ctx?.group('DEAL', dealParam) ? dealParam : null;
+  const fundId = tab === 'funds' && fundParam && ctx && (ctx.group('FUND', fundParam) || ctx.group('FAMILY', fundParam)) ? fundParam : null;
+  const openTab = (t: TabKey) => { setDealParam(null); setFundParam(null); setTabParam(t === 'overview' ? null : t); };
+  const openDeal = (id: string) => { setFundParam(null); setTabParam('portfolio'); setDealParam(id); };
+  const openFund = (id: string) => { setDealParam(null); setTabParam('funds'); setFundParam(id); };
+
+  const sub = dealId ? ctx?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
+  host.useCrumbs([
+    { label: 'Performance', href: host.basePath },
+    ...(tab !== 'overview' ? [{ label: TAB_INFO[tab].label, href: sub ? `${host.basePath}?tab=${tab}` : undefined }] : []),
+    ...(sub ? [{ label: sub }] : []),
+  ]);
   host.usePublishFocus(null);
-  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', adhoc: { book: adhocResult, spec: applied, stale: JSON.stringify(spec) !== JSON.stringify(applied) } }), [book, window, adhocResult, applied, spec]);
+  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec]);
   host.usePublishTabs(tabs);
 
-  const counts: Partial<Record<TabKey, number>> = ctx ? {
-    funds: familyRows(ctx).length,
-    positions: positionRows(ctx).length,
-    deals: dealRows(ctx).length,
-    investors: investorRows(ctx).length,
-  } : {};
-
+  const exclude = lpParam === 'ex' && Boolean(netCtx);
   let body;
-  if (loading && !book) body = <Loading text="Measuring every fund, position, deal and investor…" />;
+  if (loading && !book) body = <Loading text="Measuring every fund, deal and investor…" />;
   else if (error && !book) body = <ErrorPanel message={`Could not load performance: ${error}`} onRetry={() => void load()} />;
   else if (!book || !ctx) body = <ErrorPanel message="Nothing came back." onRetry={() => void load()} />;
   else {
+    const investorCtx = exclude && netCtx ? netCtx : ctx;
     body = (
       <>
-        <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}><Ribbon ctx={ctx} /></div>
-        <div className="da-tabs x-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === 'funds' ? null : t)}>
-              {TAB_INFO[t].label}
-              {counts[t] != null && <span className="x-count">{counts[t]}</span>}
-            </button>
-          ))}
-        </div>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
         <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}>
-          {tab === 'funds' && <FundsTab ctx={ctx} />}
-          {tab === 'positions' && <PositionsTab ctx={ctx} />}
-          {tab === 'deals' && <DealsTab ctx={ctx} />}
-          {tab === 'investors' && <InvestorsTab ctx={ctx} />}
+          {tab === 'overview' && <OverviewTab ctx={ctx} netCtx={netCtx} story={overviewStory(ctx, scope)} onTab={openTab} onDeal={openDeal} />}
+          {tab === 'portfolio' && (dealId
+            ? <DealView ctx={ctx} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} />
+            : <PortfolioTab ctx={ctx} story={portfolioStory(ctx)} groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
+          {tab === 'funds' && (fundId
+            ? <VehicleView ctx={ctx} fundId={fundId} onDeal={openDeal} />
+            : <FundsTab ctx={ctx} netCtx={netCtx} story={fundsStory(ctx, scope)} filter={fundsFilter} onFilter={(f) => setShowParam(f === 'all' ? null : f)} onFund={openFund} />)}
+          {tab === 'investors' && <InvestorsTab ctx={investorCtx} story={investorStory(investorCtx, new Set(exclude ? [] : heldFunds), heldOut)} exclude={exclude} onExclude={(on) => setLpParam(on ? 'ex' : null)} />}
         </div>
-        {tab === 'adhoc' && (
-          <AdhocTab base={book} result={adhocResult} loading={adhocLoading} error={adhocError} spec={spec} applied={applied}
-            onChange={setSpec} onRun={() => void measure(spec)} onReset={() => { setSpec(DEFAULT_SPEC); void measure(DEFAULT_SPEC); }} />
+        {tab === 'explore' && (
+          <ExploreTab base={book} result={adhocResult} loading={adhocLoading} error={adhocError} spec={spec} applied={applied} heldOut={{ names: heldOut, fundIds: heldFunds }}
+            onChange={setSpec}
+            onRetry={() => void measure(spec)}
+            onReset={() => { setSpec(DEFAULT_SPEC); }}
+            onExcludeHeldOut={() => setSpec({ ...spec, funds: { mode: 'except', values: [...new Set([...(spec.funds.mode === 'except' ? spec.funds.values : []), ...heldFunds])] } })} />
         )}
       </>
     );
   }
 
+  const title = tab === 'overview' ? 'Firm-wide' : TAB_INFO[tab].label;
+  const statementEnd = ctx ? overviewNetEnd(ctx) : null;
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>
       <header className="page-header x-head">
         <div className="page-title-block">
           <span className="page-title">Performance</span>{' '}
-          <span className="page-meta">· Firm-wide{book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}</span>
+          <span className="page-meta">· {title}{book ? ` · gross as of ${fmtDay(window?.endDate ?? book.asOfDate)}` : ''}{statementEnd ? ` · net from LP statements to ${fmtDay(statementEnd)}` : ''}</span>
         </div>
-        {tab !== 'adhoc' && (
-          <div className="x-period-seg" role="group" aria-label="Period">
+        {tab !== 'explore' && (
+          <div className="acct-presets" role="group" aria-label="Period">
             {STANDARD_PERIODS.map((p) => (
-              <button key={p.key} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{p.label}</button>
+              <button key={p.key} type="button" className={(window?.key ?? 'ITD') === p.key ? 'is-on' : undefined} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{PERIOD_SHORT[p.key]}</button>
             ))}
           </div>
         )}
         {loading && book && <span className="x-refreshing" role="status"><Spinner />Measuring again{host.asOfDate ? ` as of ${fmtDay(host.asOfDate)}` : ''}…</span>}
       </header>
+      <div className="da-tabs x-tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t} type="button" className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => openTab(t)}>{TAB_INFO[t].label}</button>
+        ))}
+      </div>
       <BusyBar on={loading || adhocLoading} />
       {body}
     </div>
   );
+}
+
+/** The latest LP statement the firm's net runs to. */
+function overviewNetEnd(ctx: ReturnType<typeof contextFor>): string | null {
+  let latest: string | null = null;
+  for (const a of ctx.book.accounts) for (const s of a.statements) if (s.periodEnd <= ctx.window.endDate && (!latest || s.periodEnd > latest)) latest = s.periodEnd;
+  return latest;
 }
 
 export default defineSurface({ manifest, Component: Performance });

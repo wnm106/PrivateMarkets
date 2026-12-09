@@ -40,6 +40,7 @@ import { agentUsageResolvers } from './agent-usage';
 import { responsibilityResolvers } from './responsibilities';
 import { supportResolvers } from './support';
 import { accountingResolvers } from './accounting';
+import { onboardingResolvers } from './onboarding';
 import { agentResolvers } from './agents';
 import { dqReviewerResolvers } from './dq-reviewer';
 import { covenantResolvers } from './covenants';
@@ -107,6 +108,7 @@ export const resolvers = {
     ...responsibilityResolvers.Query,
     ...supportResolvers.Query,
     ...accountingResolvers.Query,
+    ...onboardingResolvers.Query,
     ...agentResolvers.Query,
     ...dqReviewerResolvers.Query,
     ...covenantResolvers.Query,
@@ -169,6 +171,7 @@ export const resolvers = {
     ...responsibilityResolvers.Mutation,
     ...supportResolvers.Mutation,
     ...accountingResolvers.Mutation,
+    ...onboardingResolvers.Mutation,
     ...agentResolvers.Mutation,
     ...dqReviewerResolvers.Mutation,
     ...covenantResolvers.Mutation,

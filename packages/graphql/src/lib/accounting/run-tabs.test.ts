@@ -4,7 +4,8 @@ import { computeRun, coverageOn, eventsToRecord, type RunInputs, type Setup } fr
 import {
   STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES,
 } from './standard-setup';
-import { accountingBooksTab, accountingTabs, ACCOUNTING_TAB_KEYS, type AccountingBookView } from './tabs';
+import { money } from './money';
+import { accountingBooksTab, accountingTabs, ACCOUNTING_TAB_KEYS, bookParts, type AccountingBookView } from './tabs';
 import type { LedgerLine } from './reports';
 
 const setup: Setup = {
@@ -105,18 +106,29 @@ describe('the Accounting tabs', () => {
   });
 
   it('tells the story of the period', () => {
-    const tabs = accountingTabs(view());
-    expect(Object.keys(tabs)).toEqual(ACCOUNTING_TAB_KEYS);
+    const published = accountingTabs(view());
+    expect(Object.keys(published)).toEqual(ACCOUNTING_TAB_KEYS);
+    const tabs = bookParts(published);
     expect(tabs.pnl.data!.total).toBe(17); // gain 10 on the paydown, interest 7
     expect(tabs.pnl.data!.byCause).toEqual({ 'Interest income': 7, 'Realized gain': 10 });
     expect(tabs.trialBalance.data!.balances).toBe(true);
     expect(tabs.trialBalance.data!.accounts.find((row) => row.account === '1200')?.closing).toBe(490);
     expect(tabs.trialBalance.data!.accounts.find((row) => row.account === '12')).toMatchObject({ heading: true, closing: 490 });
-    expect(accountingTabs(view(), { account: '1200' }).trialBalance.data!.ledger).toMatchObject({ account: '1200', closing: 490 });
+    expect(bookParts(accountingTabs(view(), { account: '1200' })).trialBalance.data!.ledger).toMatchObject({ account: '1200', closing: 490 });
     expect(tabs.lots.data!.positions[0]).toMatchObject({ position: 'Term loan A', face: 500, cost: 490, realizedGain: 10 });
     expect(tabs.today.data!.nextStep).toBe('Ready to lock through 2026-02-01 or later.');
     expect(tabs.journal.data!.computed).toBe(2);
     expect(tabs.coverage.data!.rows[0]).toMatchObject({ position: 'Whole book', mode: 'Shadow' });
+    // The stories: NAV from the trial balance, the cash bridge tied to cash, the checklist.
+    // With no roll-forward read the Overview waits for it; the ledger's stories still tell.
+    expect(published.overview.data).toBeNull();
+    const overview = accountingTabs({ ...view(), rollforward: { basis: 'CASH', from: '2026-02-01', to: '2026-02-28', opening: [], moves: [], faceOpening: [], faceMoves: [], books: [] } } as AccountingBookView).overview.data!;
+    expect(overview.measures.nav).toBe(money(overview.balanceSheet.assets - overview.balanceSheet.borrowings - overview.balanceSheet.payables));
+    expect(overview.navBridge.closing).toBe(overview.measures.nav);
+    expect(money(overview.navBridge.opening + overview.navBridge.steps.reduce((sum, step) => sum + step.amount, 0))).toBe(overview.navBridge.closing);
+    expect(published.activity.data).toBeNull(); // no transactions read
+    expect(published.close.data!.checklist.find((row) => row.key === 'trial')?.pass).toBe(true);
+    expect(published.ledger.data!.ties.every((row) => row.difference === 0)).toBe(true);
   });
 
   it('the books tab counts what is accounted for', () => {

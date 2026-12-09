@@ -4,7 +4,10 @@ import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, load
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
-import { bookWorkflow, loadHoldings, loadWorkflowsView, planWorkflow, rollBackTransaction, rollBackWorkflow } from '../lib/accounting/workflow-store';
+import {
+  approveWorkflow, bookWorkflow, discardWorkflowDraft, loadHoldings, loadWorkflowsView, planWorkflow, reopenWorkflow, requestWorkflowApproval,
+  rollBackTransaction, rollBackWorkflow, saveWorkflowDraft, sendBackWorkflow, setWorkflowApproval,
+} from '../lib/accounting/workflow-store';
 import { WORKFLOW_KINDS, type WorkflowInput } from '../lib/accounting/workflows';
 
 /**
@@ -35,9 +38,19 @@ async function change(context: Context, fn: string, args: Record<string, unknown
 function workflowInput(kind: string, input: unknown): WorkflowInput {
   if (!(WORKFLOW_KINDS as readonly string[]).includes(kind)) throw Object.assign(new Error(`There is no workflow ${kind}.`), { code: '22023' });
   if (!input || typeof input !== 'object') throw Object.assign(new Error('Give the workflow its input.'), { code: '22023' });
-  const list = { CONTRACT_ROLL: 'rolls', CROSS_TRANSFER: 'items', RESTRUCTURING: 'tranches' }[kind as 'CONTRACT_ROLL'];
+  const list = { CONTRACT_ROLL: 'rolls', CROSS_TRANSFER: 'items', RESTRUCTURING: 'tranches', NEW_LOAN: 'pricing' }[kind as 'CONTRACT_ROLL'];
   if (list && !Array.isArray((input as Record<string, unknown>)[list])) throw Object.assign(new Error(`Give the workflow its ${list}.`), { code: '22023' });
   return { kind, input } as WorkflowInput;
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+/** A change's result as the page reads it: ok with data, or the error. */
+async function attempt(run: () => Promise<unknown>) {
+  try {
+    return { ok: true, data: await run(), errors: [] };
+  } catch (error) {
+    return { ok: false, data: null, errors: [mutationError(error)] };
+  }
 }
 
 export const accountingResolvers = {
@@ -106,6 +119,26 @@ export const accountingResolvers = {
         return { ok: false, data: batch ? { batch } : null, errors: [mutationError(error)] };
       }
     },
+    saveAccountingWorkflowDraft: (_: unknown, args: { kind: string; input: unknown; batchId?: string | null }, context: Context) =>
+      attempt(async () => ({ batch: await saveWorkflowDraft(context.supabase, workflowInput(args.kind, args.input), { batchId: args.batchId, today: todayIso() }) })),
+    requestAccountingWorkflowApproval: (_: unknown, args: { kind: string; input: unknown; batchId?: string | null; approverId?: string | null; note?: string | null }, context: Context) =>
+      attempt(async () => ({ batch: await requestWorkflowApproval(context.supabase, workflowInput(args.kind, args.input), { batchId: args.batchId, approverId: args.approverId, note: args.note, today: todayIso() }) })),
+    approveAccountingWorkflow: async (_: unknown, args: { batchId: string }, context: Context) => {
+      try {
+        return { ok: true, data: await approveWorkflow(context.supabase, args.batchId, { userId: context.user?.id || null, today: todayIso() }), errors: [] };
+      } catch (error) {
+        const batch = error && typeof error === 'object' && 'batch' in error ? (error as { batch: unknown }).batch : null;
+        return { ok: false, data: batch ? { batch } : null, errors: [mutationError(error)] };
+      }
+    },
+    sendBackAccountingWorkflow: (_: unknown, args: { batchId: string; note?: string | null }, context: Context) =>
+      attempt(async () => ({ batch: await sendBackWorkflow(context.supabase, args.batchId, args.note || null) })),
+    discardAccountingWorkflowDraft: (_: unknown, args: { batchId: string }, context: Context) =>
+      attempt(async () => ({ batch: await discardWorkflowDraft(context.supabase, args.batchId) })),
+    reopenAccountingWorkflow: (_: unknown, args: { batchId: string }, context: Context) =>
+      attempt(async () => ({ batch: await reopenWorkflow(context.supabase, args.batchId) })),
+    setAccountingWorkflowApproval: (_: unknown, args: { clientId: string; required: boolean }, context: Context) =>
+      attempt(() => setWorkflowApproval(context.supabase, args.clientId, args.required)),
     rollBackAccountingWorkflow: async (_: unknown, args: { batchId: string; reason: string }, context: Context) => {
       try {
         return { ok: true, data: { batch: await rollBackWorkflow(context.supabase, args.batchId, args.reason, new Date().toISOString().slice(0, 10)) }, errors: [] };
