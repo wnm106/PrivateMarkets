@@ -14,7 +14,7 @@ import { blankBook, blankFlow, toInput, type BookRow, type FormRecord } from '@/
 import { createOnboarding, loadOnboardingCatalog, previewOnboarding, type CreatedRecord, type FlowKey, type OnboardingCatalog, type OnboardingPlan } from '@/lib/onboarding';
 import { usePublishTabs } from '@/lib/view-context';
 import { FLOW_KEYS, FLOWS, flowOfSlug } from '@tapestrai/graphql/src/lib/onboarding/flows';
-import { COVERAGE_MODES, planSummary } from '@tapestrai/graphql/src/lib/onboarding/plan';
+import { COVERAGE_MODES, catalogFlow, planSummary } from '@tapestrai/graphql/src/lib/onboarding/plan';
 import { onboardingTabs } from '@tapestrai/graphql/src/lib/onboarding/tabs';
 import { NewRecord, RowsSection, Told } from './RecordForm';
 
@@ -96,7 +96,8 @@ function Stepper({ step, reachable, onStep }: { step: Step; reachable: Record<St
 }
 
 function FlowPanel({ flow, catalog, onPlan }: { flow: FlowKey; catalog: OnboardingCatalog | null; onPlan: (plan: OnboardingPlan | null) => void }) {
-  const definition = FLOWS[flow];
+  // The shared flow with the client's own steps (a Harbor Lite fund's allocation targets).
+  const definition = useMemo(() => catalogFlow(flow, catalog), [flow, catalog]);
   const root = definition.root;
   const [record, setRecord] = useState<FormRecord>(() => blankFlow(root));
   const [valuesFrom, setValuesFrom] = useState(today());
