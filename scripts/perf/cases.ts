@@ -194,6 +194,14 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.fundIds.length > 0,
   },
   {
+    name: 'shape_facts_fund',
+    why: 'Shape facts read on every fund page open, to pick the fund home and its levels (20270120100000); a Knowledge date two minutes back takes the live path, not the kept answer',
+    signedIn: true,
+    sql: `SELECT public.shape_facts($1::uuid, 'FUND', $2::date, $3::timestamptz - interval '2 minutes') IS NOT NULL`,
+    params: (f) => [f.anchorFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.anchorFundId,
+  },
+  {
     name: 'deal_capacity_observations',
     why: 'Deal capacity across eligible funds, the second costliest app call',
     signedIn: true,
