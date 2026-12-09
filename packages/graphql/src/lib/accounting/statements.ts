@@ -197,3 +197,50 @@ export function statementFileName(book: string, statement: Statement, to: string
   const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `${slug(book)}-${slug(statement.title)}-${to}.csv`;
 }
+
+export interface StatementPackHeading { book: string; basis: string; standing: string }
+
+/** A sheet name Excel takes: 31 characters, none of \ / ? * [ ] :. */
+const sheetName = (title: string) => title.replace(/^Statement of /, '').replace(/[\\/?*[\]:]/g, ' ').replace(/^./, (first) => first.toUpperCase()).slice(0, 31);
+
+/**
+ * The statement pack as sheets of plain cells: one sheet per statement, a title block, the column
+ * headings, then a row per line with amounts as numbers (percentages as fractions). `headerRows`
+ * is how many rows stand above the first line, so the writer knows which cells are amounts.
+ */
+export function statementPackSheets(statements: Record<StatementKey, Statement>, heading: StatementPackHeading) {
+  return STATEMENT_KEYS.map((key) => {
+    const statement = statements[key];
+    const top: Array<Array<string | number | null>> = [[heading.book], [statement.title], [statement.period], [`Basis: ${heading.basis}`], [heading.standing], [], ['', ...statement.columns.map((column) => column.label)]];
+    const body = statement.rows.map((row) => [`${'  '.repeat(row.level)}${row.label}`, ...row.amounts.map((amount, index) => (amount == null ? null : statement.columns[index]?.percent ? amount / 100 : amount))]);
+    return {
+      key,
+      name: sheetName(statement.title),
+      headerRows: top.length,
+      percentColumns: statement.columns.map((column) => Boolean(column.percent)),
+      widths: [Math.min(60, Math.max(28, ...statement.rows.map((row) => row.label.length + row.level * 2))), ...statement.columns.map(() => 18)],
+      rows: [...top, ...body, [], [statement.note]],
+    };
+  });
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+const packAmount = (amount: number | null, percent: boolean) =>
+  amount == null ? '' : percent ? `${amount.toFixed(1)}%` : amount < 0 ? `(${Math.abs(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** The statement pack as one printable page set: each statement on its own page, for the browser's Save as PDF. */
+export function statementPackHtml(statements: Record<StatementKey, Statement>, heading: StatementPackHeading): string {
+  const pages = STATEMENT_KEYS.map((key) => {
+    const statement = statements[key];
+    const rows = statement.rows.map((row) => `<tr class="${row.kind}"><td style="padding-left:${row.level * 16}px">${escapeHtml(row.label)}</td>${row.amounts.map((amount, index) => `<td class="num">${packAmount(amount, Boolean(statement.columns[index]?.percent))}</td>`).join('')}</tr>`).join('');
+    return `<section><header><h1>${escapeHtml(heading.book)}</h1><h2>${escapeHtml(statement.title)}</h2><p>${escapeHtml(statement.period)} · Basis: ${escapeHtml(heading.basis)}</p><p class="standing">${escapeHtml(heading.standing)}</p></header><table><thead><tr><th></th>${statement.columns.map((column) => `<th class="num">${escapeHtml(column.label)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table><p class="note">${escapeHtml(statement.note)}</p></section>`;
+  }).join('');
+  const css = 'body{font:12px/1.45 Helvetica,Arial,sans-serif;color:#111;margin:32px}section{page-break-after:always}section:last-child{page-break-after:auto}h1{font-size:16px;margin:0}h2{font-size:14px;margin:2px 0}header p{margin:2px 0;color:#444}header{text-align:center;margin-bottom:18px}table{width:100%;border-collapse:collapse}th,td{padding:3px 6px;text-align:left}th{border-bottom:1px solid #111;font-weight:600}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}tr.heading td{font-weight:600;padding-top:10px}tr.total td{font-weight:600;border-top:1px solid #111}.note{margin-top:16px;color:#444;font-size:12px}@page{margin:18mm}';
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(heading.book)} · financial statements</title><style>${css}</style></head><body>${pages}</body></html>`;
+}
+
+/** A file name for the whole pack. */
+export function statementPackFileName(book: string, to: string, extension: string): string {
+  const slug = book.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${slug}-financial-statements-${to}.${extension}`;
+}

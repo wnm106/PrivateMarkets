@@ -1544,6 +1544,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree, the Basis and the From day, then the Statements tab. The period runs through the As Of date in the top bar.',
           'Choose Statement of assets and liabilities, Statement of operations, Statement of changes in net assets or Schedule of investments. The Period tile says whether the period is Closed, Locked, not closed or Open.',
           'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
+          'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
           'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
           'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
         ],

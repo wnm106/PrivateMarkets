@@ -3,7 +3,7 @@
 import { ChartFrame } from '@tapestrai/ui';
 import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
-import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
+import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { useState } from 'react';
 import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
@@ -358,6 +358,37 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
+/** Saves the four statements as one Excel workbook, a sheet each, amounts as numbers. */
+async function downloadPack(statements: Record<StatementKey, Statement>, heading: { book: string; basis: string; standing: string }, to: string) {
+  const XLSX = await import('xlsx');
+  const book = XLSX.utils.book_new();
+  for (const sheet of statementPackSheets(statements, heading)) {
+    const ws = XLSX.utils.aoa_to_sheet(sheet.rows);
+    ws['!cols'] = sheet.widths.map((wch) => ({ wch }));
+    sheet.rows.forEach((row, r) => row.forEach((value, c) => {
+      if (r < sheet.headerRows || c === 0 || typeof value !== 'number') return;
+      const cell = ws[XLSX.utils.encode_cell({ r, c })];
+      if (cell) cell.z = sheet.percentColumns[c - 1] ? '0.0%' : '#,##0.00;(#,##0.00)';
+    }));
+    XLSX.utils.book_append_sheet(book, ws, sheet.name);
+  }
+  XLSX.writeFile(book, statementPackFileName(heading.book, to, 'xlsx'));
+}
+
+/** Opens the four statements as a print view, a page each: the browser's print dialog saves it as a PDF. */
+function printPack(statements: Record<StatementKey, Statement>, heading: { book: string; basis: string; standing: string }) {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  frame.srcdoc = statementPackHtml(statements, heading);
+  frame.onload = () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    window.setTimeout(() => frame.remove(), 60_000);
+  };
+  document.body.appendChild(frame);
+}
+
 /** The statement suite: one statement at a time, chosen in the sub-tabs, each with its download. */
 function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
   const name = view.bookName;
@@ -381,6 +412,8 @@ function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Da
         <div className="acct-actions acct-statement-actions">
           <button type="button" className="btn" onClick={() => download(statementFileName(data.book, statement, data.period.to), statementCsv(statement, heading))}>Download CSV</button>
           <button type="button" className="btn" onClick={() => STATEMENT_KEYS.forEach((key) => download(statementFileName(data.book, data.statements[key], data.period.to), statementCsv(data.statements[key], heading)))}>Download all four</button>
+          <button type="button" className="btn" onClick={() => void downloadPack(data.statements, heading, data.period.to)}>Download Excel pack</button>
+          <button type="button" className="btn" onClick={() => printPack(data.statements, heading)}>Print or save as PDF</button>
           <span className="acct-muted">{data.standing}</span>
         </div>
         <div className="acct-tablewrap">

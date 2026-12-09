@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookStatements, statementCsv, statementFileName, statementStanding, type StatementAccount } from './statements';
+import { bookStatements, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, statementStanding, type StatementAccount } from './statements';
 
 const account = (code: string, name: string, type: string, opening: number, closing: number, heading = false): StatementAccount => ({ account: code, name, type, level: heading ? 0 : 1, heading, opening, closing });
 const input = {
@@ -67,5 +67,28 @@ describe('bookStatements', () => {
     expect(lines[6]).toBe(',Par,Amortized cost,Fair value,% of net assets');
     expect(lines[8]).toBe('"  Loan B, ""second lien""",340,335,330,38.6');
     expect(statementFileName(built.book, s.scheduleOfInvestments, '2026-11-30')).toBe('fund-one-l-p-schedule-of-investments-2026-11-30.csv');
+  });
+
+  it('builds the pack as one sheet per statement with amounts as numbers', () => {
+    const heading = { book: built.book, basis: built.basis, standing: built.standing };
+    const sheets = statementPackSheets(s, heading);
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['Assets and liabilities', 'Operations', 'Changes in net assets', 'Schedule of investments']);
+    for (const sheet of sheets) expect(sheet.name.length).toBeLessThanOrEqual(31);
+    const soi = sheets[3];
+    expect(soi.rows[soi.headerRows - 1]).toEqual(['', 'Par', 'Amortized cost', 'Fair value', '% of net assets']);
+    // A percentage is a fraction, so Excel's percent format shows it as written on the page.
+    expect(soi.rows[soi.headerRows][1]).toBe(600);
+    expect(soi.rows[soi.headerRows][4]).toBeCloseTo(0.6959, 6);
+    expect(soi.percentColumns).toEqual([false, false, false, true]);
+    expect(statementPackFileName(built.book, '2026-11-30', 'xlsx')).toBe('fund-one-l-p-financial-statements-2026-11-30.xlsx');
+  });
+
+  it('builds a printable pack with a page per statement and escaped text', () => {
+    const html = statementPackHtml(s, { book: 'A & B <Fund>', basis: built.basis, standing: built.standing });
+    expect(html.match(/<section>/g)?.length).toBe(4);
+    expect(html).toContain('A &amp; B &lt;Fund&gt;');
+    expect(html).toContain('Loan B, &quot;second lien&quot;');
+    expect(html).toContain('<td class="num">69.6%</td>');
+    expect(html).not.toContain('<Fund>');
   });
 });
