@@ -109,7 +109,9 @@ registerReadableSurface(bdcManifest.code, {
  * asked for by `surface`. The book is the one the surface's performanceBook query returns,
  * measured over the fund's family (its parent, or itself, and every vehicle under it), so the
  * family's row pools the same records as the page's. Its tabs are built by the surface's own
- * builder for the page's default period (inception to date) and the default ad hoc selection.
+ * builder for the page's default period (inception to date), with the fund chosen on Funds and the
+ * default Explore selection. Pooled net is not measured again without held-out families here; the
+ * tabs say it is withheld.
  */
 registerReadableSurface(performanceManifest.code, {
   name: performanceManifest.title,
@@ -125,6 +127,8 @@ registerReadableSurface(performanceManifest.code, {
     return buildPerformanceTabs({
       book,
       windowKey: 'ITD',
+      // The fund is the vehicle chosen on Funds, so its deals and tranches are read too.
+      fundId,
       adhoc: { book, spec: PERFORMANCE_DEFAULT_SPEC, stale: false },
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
     });

@@ -3672,7 +3672,8 @@ type PerformanceMetrics {
 }
 
 type PerformanceGroup {
-  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # A TRANCHE pools every fund that holds the deal tranche; a TRANCHE_FUND is one fund's share of it.
   dimension: String!
   key: String!
   label: String!
@@ -3765,6 +3766,12 @@ type PerformanceDeal {
   sector: String
 }
 
+type PerformanceTranche {
+  id: ID!
+  name: String!
+  dealId: ID!
+}
+
 type PerformanceInvestor {
   id: ID!
   name: String!
@@ -3798,6 +3805,7 @@ type PerformanceBook {
   funds: [PerformanceFund!]!
   positions: [PerformancePosition!]!
   deals: [PerformanceDeal!]!
+  tranches: [PerformanceTranche!]!
   investors: [PerformanceInvestor!]!
   accounts: [PerformanceAccount!]!
   sectors: [String!]!
