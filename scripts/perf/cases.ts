@@ -37,6 +37,7 @@ export interface Fixtures {
   accountingBook?: { id: string; basis: string; from: string; to: string; positionId?: string | null } | null;
   /** Whether the database has accounting_transactions yet (checked each run, never saved). */
   hasAccountingTransactions?: boolean;
+  hasAccountingPeriods?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -301,6 +302,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_book($1::uuid, $2, $3::date, $4::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook,
+  },
+  {
+    name: 'accounting_periods',
+    why: "Accounting page, Close tab: a book's ended months with each one's close status, history and certification, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_periods($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
   },
   {
     name: 'accounting_transactions',

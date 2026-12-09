@@ -1,4 +1,5 @@
 import type { Context } from '../context';
+import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
 import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
@@ -169,6 +170,23 @@ export const accountingResolvers = {
       change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null }),
     lockAccountingDay: (_: unknown, args: { bookId: string; basis: string; through: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_lock_day', { p_book_id: args.bookId, p_basis_code: args.basis, p_through: args.through, p_note: args.note || null }),
+    // The figures a close certifies are read here, from the month's own books, never taken from the page.
+    closeAccountingPeriod: async (_: unknown, args: { bookId: string; basis: string; periodEnd: string; action: string; note?: string | null }, context: Context) => {
+      const action = String(args.action || '').toUpperCase();
+      let figures: Record<string, unknown> = {};
+      if (action === 'SUBMIT' || action === 'CLOSE') {
+        try {
+          const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, `${args.periodEnd.slice(0, 8)}01`, args.periodEnd);
+          const overview = accountingTabs(view).overview.data as { measures?: Parameters<typeof closeFigures>[0] } | null;
+          figures = closeFigures(overview?.measures, { flags: Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags.length : 0, entries: view.lastRun?.entries ?? null });
+        } catch (error) {
+          return { ok: false, data: null, errors: [mutationError(error as { message: string; code?: string })] };
+        }
+      }
+      return change(context, 'accounting_close_period', {
+        p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_action: action, p_note: args.note || null, p_figures: figures,
+      });
+    },
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

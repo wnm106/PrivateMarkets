@@ -2,8 +2,9 @@
 
 import { ChartFrame } from '@tapestrai/ui';
 import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
+import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
 import { useState } from 'react';
-import { formatMoney, loadAccountingBook, lockAccountingDay, runAccounting, setAccountingCoverage, today, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, formatMoney, loadAccountingBook, lockAccountingDay, runAccounting, setAccountingCoverage, today, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -240,6 +241,23 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
     }
   }
 
+  const closeStory = data.monthEnd || null;
+  const [stepNote, setStepNote] = useState('');
+  const [stepMessage, setStepMessage] = useState('');
+
+  async function step(periodEnd: string, month: string, action: PeriodAction) {
+    if ((action === 'RETURN' || action === 'REOPEN') && !stepNote.trim()) return setStepMessage(`Enter a note first: say why ${month} is ${action === 'RETURN' ? 'sent back' : 'reopened'}.`);
+    setBusy(true);
+    setStepMessage('');
+    const result = await closeAccountingPeriod(view.bookId, view.basis, periodEnd, action, stepNote.trim() || null);
+    setBusy(false);
+    setStepMessage(result.error || { SUBMIT: `${month} was submitted for review.`, RETURN: `${month} was sent back.`, CLOSE: `${month} is closed and certified.`, REOPEN: `${month} is reopened. Its days stay locked: book the correction, run the books and close it again.` }[action]);
+    if (!result.error) {
+      setStepNote('');
+      await onChanged();
+    }
+  }
+
   const m = data.measures;
   return (
     <div className="acct-tab">
@@ -251,13 +269,14 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
         <Tile label="Changed since run" sub={data.eventsChangedSinceLastRun ? 'Run before you lock' : 'Run is current'}><Text name={`Changed since run, ${name}`} value={`${data.eventsChangedSinceLastRun} events`} formula="Events recorded or changed since the last run." rows={[tRow('Last run finished', data.lastRun ? new Date(data.lastRun.finishedAt).toLocaleString() : 'Never'), tRow('Events recorded or changed since', data.eventsChangedSinceLastRun)]} /></Tile>
         <Tile label="Flags" sub={`${data.flags.blocking} blocking · ${data.flagGroups.length} ${data.flagGroups.length === 1 ? 'kind' : 'kinds'}`}><Text name={`Flags, ${name}`} value={data.flags.total} formula="Flags the last run raised." rows={[...data.flagGroups.map((group) => tRow(group.title, `${group.count} on ${group.positions} ${group.positions === 1 ? 'position' : 'positions'}`, group.blocking ? 'Blocking' : group.meaning || undefined)), tRow('= Flags', data.flags.total, `${data.flags.blocking} blocking`)]} /></Tile>
       </div>
-      {data.timeline && (
-        <Section title="Where the year stands">
-          <YearTimeline timeline={data.timeline} name={name} />
+      {(data.timeline || closeStory) && (
+        <Section title={closeStory ? `Month-end close · ${closeStory.closedThrough ? `closed through ${monthLabel(closeStory.closedThrough)}` : 'no month closed yet'}` : 'Where the year stands'}>
+          {data.timeline && <YearTimeline timeline={data.timeline} name={name} />}
           <p className="acct-muted acct-chart-note">
             {suggested ? <>Suggested lock: through <Text name={`Suggested lock, ${name}`} value={suggested} formula="The last month end before the end day, offered when no flag blocks and nothing changed since the run." />. </> : 'No lock suggested: a flag blocks, the run is not current, or the last month end is locked. '}
             {data.nextStep}
           </p>
+          {closeStory && <MonthEndClose story={closeStory} name={name} busy={busy} note={stepNote} onNote={setStepNote} message={stepMessage} onStep={(periodEnd, month, action) => void step(periodEnd, month, action)} />}
           {data.restatedBy && <p className="resp-note">The last run restated <Fig name={`P&L restated, ${name}`} value={data.restatedBy.pnlMoved} formula="The P&L the last run moved on days the run before had computed." rows={data.restatedBy ? [mRow('P&L moved', data.restatedBy.pnlMoved), tRow('Days moved', data.restatedBy.daysMoved)] : undefined} /> of P&L on {data.restatedBy.daysMoved} {data.restatedBy.daysMoved === 1 ? 'day' : 'days'}.</p>}
         </Section>
       )}
@@ -320,6 +339,61 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
         </table>
         {view.canManage && onCoverage && <div className="acct-actions"><button type="button" className="btn" onClick={() => onCoverage(current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined)}>Change coverage</button></div>}
       </Section>
+    </div>
+  );
+}
+
+type MonthEnd = NonNullable<Data<'close'>['monthEnd']>;
+
+/** Each ended month of the book: where its close stands, who submitted and closed it, and the step open to the reader. */
+function MonthEndClose({ story, name, busy, note, onNote, message, onStep }: { story: MonthEnd; name: string; busy: boolean; note: string; onNote: (value: string) => void; message: string; onStep: (periodEnd: string, month: string, action: PeriodAction) => void }) {
+  const when = (at: string | null) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  const canAct = story.rows.some((row) => row.actions.length > 0);
+  return (
+    <div className="acct-monthend">
+      <p className="acct-muted">
+        {story.next ? story.next.step : 'Every ended month is closed.'}{' '}
+        {story.approvalRequired ? 'Maker-checker is on: one person submits a month and a second person closes it.' : 'Maker-checker is off: one person can close a month. Turn it on in Workflows.'}
+      </p>
+      {story.rows.length === 0 ? <p className="resp-note">No month has ended since the books started{story.startsOn ? ` on ${story.startsOn}` : ''}.</p> : (
+        <>
+          {canAct && (
+            <label className="sup-field acct-monthend-note">
+              <span>Note for the step</span>
+              <input className="text-input" type="text" value={note} onChange={(event) => onNote(event.target.value)} placeholder="Needed to send back or reopen; optional otherwise" />
+            </label>
+          )}
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Month</th><th>Status</th><th>Days</th><th>Submitted by</th><th>Closed by</th><th className="acct-num">Net assets at close</th><th>Last step</th><th>Step</th></tr></thead>
+              <tbody>
+                {story.rows.map((row) => {
+                  const net = row.figures.find((figure) => figure.key === 'netAssets');
+                  const trail = row.history.map((item) => tRow(`${item.label}${item.byName ? ` by ${item.byName}` : ''}`, when(item.at), item.note || undefined));
+                  return (
+                    <tr key={row.periodEnd}>
+                      <td><Text name={`Month, ${name}`} value={row.month} formula="A month of the book, ending on its last day." rows={[tRow('Month end', row.periodEnd)]} /></td>
+                      <td><span className={`acct-badge${row.status === 'CLOSED' ? ' is-ok' : row.status === 'OPEN' ? '' : ' is-warn'}`}><Text name={`Close status, ${row.month}, ${name}`} value={`${row.statusLabel}${row.version && row.version > 1 ? ` · v${row.version}` : ''}`} formula="The latest step of the month's close: Open (nothing yet, or sent back), In review (submitted), Closed (certified) or Reopened." rows={trail.length ? trail : [tRow('Steps', 'None yet')]} /></span></td>
+                      <td><Text name={`Days, ${row.month}, ${name}`} value={row.locked ? 'Locked' : 'Open'} formula="Locked days are posted and never change. Closing a month locks its days first. A reopened month stays locked: a correction is a prior-day adjustment." /></td>
+                      <td><Text name={`Submitted by, ${row.month}, ${name}`} value={row.preparedBy || '—'} formula="Who submitted the month for review." rows={row.preparedAt ? [tRow('Submitted', when(row.preparedAt))] : undefined} /></td>
+                      <td><Text name={`Closed by, ${row.month}, ${name}`} value={row.closedBy ? `${row.closedBy} · ${when(row.closedAt)}` : '—'} formula="Who closed the month, and when. The close certifies the book for the month end." rows={row.closedKnowledgeAt ? [tRow('Closed', when(row.closedAt)), tRow('Certified with knowledge of', when(row.closedKnowledgeAt), 'Set Known to this time to read the books as they were closed.'), tRow('Version', row.version ?? 1)] : undefined} /></td>
+                      <td className="acct-num">{net && typeof net.value === 'number' ? <Fig name={`Net assets at close, ${row.month}, ${name}`} value={net.value} formula="The investment book's net assets for the month end, as certified at the close. The live figure can differ after a prior-day adjustment." rows={row.figures.map((figure) => (typeof figure.value === 'number' && !['flags', 'entries'].includes(figure.key) ? mRow(figure.label, figure.value) : tRow(figure.label, String(figure.value ?? '—'))))} /> : '—'}</td>
+                      <td>{row.lastStep ? <Text name={`Last step, ${row.month}, ${name}`} value={`${row.lastStep.label}${row.lastStep.byName ? ` by ${row.lastStep.byName}` : ''}${row.lastStep.note ? `: ${row.lastStep.note}` : ''}`} formula="The latest step of the month's close and its note." rows={trail} /> : '—'}</td>
+                      <td>
+                        {row.actions.length > 0 && <span className="acct-monthend-steps">{row.actions.map((action) => <button key={action} type="button" className={`btn btn-sm${action === 'CLOSE' || (action === 'SUBMIT' && story.approvalRequired) ? ' btn-primary' : ''}`} disabled={busy} onClick={() => onStep(row.periodEnd, row.month, action)}>{PERIOD_ACTION_LABELS[action]}</button>)}</span>}
+                        {row.waitingOn && <span className="acct-muted">{row.waitingOn}</span>}
+                        {row.actions.length === 0 && !row.waitingOn && '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {story.rowsLeftOut > 0 && <tr><td colSpan={8} className="resp-note">{story.rowsLeftOut} earlier {story.rowsLeftOut === 1 ? 'month' : 'months'} not shown.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {message && <p className="resp-note" role="status">{message}</p>}
     </div>
   );
 }

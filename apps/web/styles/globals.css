@@ -16033,6 +16033,12 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .acct-grow { flex: 1 1 220px; }
+/* The month-end close on a book's Close tab: the note for a step over the table of months. */
+.acct-monthend { display: grid; gap: 10px; margin-top: 12px; }
+.acct-monthend > p { margin: 0; }
+.acct-monthend-note { max-width: 560px; }
+.acct-monthend-steps { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-right: 8px; }
+.acct-monthend .btn.btn-sm { height: 24px; min-height: 0; padding: 0 10px; font-size: 12px; line-height: 22px; white-space: nowrap; }
 .acct-wide { flex-basis: 100%; margin: 0; }
 .acct-dialog > .sup-field, .acct-dialog > .resp-note, .acct-dialog > .acct-form { margin: 12px 20px; }
 .acct-section > h4 { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

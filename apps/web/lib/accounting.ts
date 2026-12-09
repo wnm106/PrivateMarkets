@@ -43,6 +43,9 @@ const RUN = `mutation RunAccounting($bookId: ID!, $basis: String) { runAccountin
 const LOCK = `mutation LockAccountingDay($bookId: ID!, $basis: String!, $through: Date!, $note: String) {
   lockAccountingDay(bookId: $bookId, basis: $basis, through: $through, note: $note) { ${RESULT} }
 }`;
+const CLOSE_PERIOD = `mutation CloseAccountingPeriod($bookId: ID!, $basis: String!, $periodEnd: Date!, $action: String!, $note: String) {
+  closeAccountingPeriod(bookId: $bookId, basis: $basis, periodEnd: $periodEnd, action: $action, note: $note) { ${RESULT} }
+}`;
 
 const SET_POLICY = `mutation SetAccountingPolicy($basis: String!, $key: String!, $value: String!, $bookId: ID, $positionId: ID, $validFrom: Date, $securityId: ID) {
   setAccountingPolicy(basis: $basis, key: $key, value: $value, bookId: $bookId, positionId: $positionId, validFrom: $validFrom, securityId: $securityId) { ${RESULT} }
@@ -153,6 +156,9 @@ async function change(query: string, field: string, variables: Record<string, un
 export const setAccountingCoverage = (variables: { bookId: string; basis: string; mode: string; startsOn: string; positionId?: string | null; note?: string | null }) =>
   change(SET_COVERAGE, 'setAccountingCoverage', variables);
 export const runAccounting = (bookId: string, basis: string | null) => change(RUN, 'runAccounting', { bookId, basis });
+/** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
+export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
+  change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

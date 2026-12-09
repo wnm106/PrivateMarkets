@@ -5,6 +5,7 @@
  * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
  */
 
+import { periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
 import { dayBefore, nextDay } from './days';
@@ -108,10 +109,12 @@ export const ACCOUNTING_TAB_INFO = {
   close: {
     label: 'Close',
     purpose:
-      "Run, check and lock the books: the day they are locked through, the days open and those with new entries, the last run and what changed since; the year as a timeline with a suggested lock; the checklist before locking (blocking flags, run current, trial balance, positions and borrowings tie, warnings, borrowing terms); the flags from the last run grouped by kind; and which bases the engine keeps (coverage).",
+      "Run, check, lock and close the books: the day they are locked through, the days open and those with new entries, the last run and what changed since; the month-end close (monthEnd: each ended month with its status Open, In review, Closed or Reopened, who submitted it and who closed it, the figures certified at the close, and the step open now) over the year as a timeline; the checklist before locking (blocking flags, run current, trial balance, positions and borrowings tie, warnings, borrowing terms); the flags from the last run grouped by kind; and which bases the engine keeps (coverage).",
     howToRead:
       ACCOUNTING_PART_INFO.today.howToRead
-      + ' The suggested lock is the last month end before the end day, offered when nothing blocks and the run is current. ' + ACCOUNTING_PART_INFO.coverage.howToRead,
+      + ' The suggested lock is the last month end before the end day, offered when nothing blocks and the run is current. '
+      + "Locking a day and closing a month are different steps. A lock posts the days. Closing a month locks its days if they are not locked yet and certifies the book for the month end, with the name of who closed it and the figures as they stood; months close in order. With maker-checker on (approvalRequired) a month is submitted for review first and the person who submitted it cannot close it. Reopening a closed month needs a reason and withdraws the certification; its days stay locked, so a correction is booked as a prior-day adjustment and the month is closed again as a new version. closedKnowledgeAt is the moment the close was certified: set Known to it to read the books as they were closed. "
+      + ACCOUNTING_PART_INFO.coverage.howToRead,
   },
   positions: {
     label: 'Positions',
@@ -214,6 +217,8 @@ export interface AccountingBookView {
   restated?: RestatedRead | null;
   /** Read with a past Known: the as-known run read, worked out from what was on record at knowledgeAt. */
   asKnown?: { runId: string; knowledgeAt: string; finishedAt: string } | null;
+  /** The book's ended months and where each one's close stands (accounting_periods). Null on a database without the month-end close. */
+  periods?: AccountingPeriods | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -834,6 +839,8 @@ function accountingParts(view: AccountingBookView | null, options: AccountingTab
     notTakenByReason: countBy(view.lastRun?.skipped || [], (item) => item.reason),
     restatedBy: restatedBy(view),
     nextStep: nextStep(view, figures),
+    // The month-end close: each ended month, who submitted and closed it, and the step open now.
+    monthEnd: periodCloseStory(view.periods),
     // Read with a past Known: the books as worked out from what was on record then, not the live books.
     asKnownAt: view.asKnown?.knowledgeAt || null,
   };

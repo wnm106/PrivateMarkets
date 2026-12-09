@@ -1459,7 +1459,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
           'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
-          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
+          'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
           'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
@@ -1511,11 +1511,22 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Where the year stands draws the year with the day locked through and a suggested lock.',
+          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Month-end close draws the year with the day locked through and a suggested lock, and lists each ended month.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
           'Read Before you lock: each check says whether it passes. When the open days are right, enter a day in Lock through (the suggested lock is filled in when nothing blocks) and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',
-          'After a run, the note under Where the year stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+          'After a run, the note under Month-end close says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+        ],
+      },
+      {
+        title: 'Close a month, send it back or reopen it',
+        steps: [
+          'Choose the book in the tree, then the Close tab. Month-end close lists each ended month, newest first, with its Status (Open, In review, Closed or Reopened), whether its Days are locked, who it was Submitted by and Closed by, and the Net assets at close.',
+          'Months close in order. Run the books and clear any blocking flag first; the Step column says what a month is waiting on.',
+          'Choose Close month to lock the month\'s days, if they are not locked yet, and certify the book for the month end under your name. Choose Submit for review instead to hand the month to a second person.',
+          'With maker-checker on (the switch on Workflows), Submit for review comes first and the person who submitted the month cannot close it. The reviewer chooses Close month, or enters a reason in Note for the step and chooses Send back.',
+          'To change a closed month, enter the reason in Note for the step and choose Reopen on the latest closed month. Its days stay locked, so book the correction, choose Run the books (it lands as a prior-day adjustment), then close the month again. The Status shows the new version.',
+          'Right-click Closed by for the time the close was certified. Set Known in the top bar to that time to read the books as they were closed.',
         ],
       },
       {

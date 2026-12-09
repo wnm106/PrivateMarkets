@@ -16,6 +16,7 @@
     "accounting.commitment_segments": "client",
     "accounting.coverage": "client",
     "accounting.day_locks": "client",
+    "accounting.period_closes": "client",
     "accounting.event_types": "client",
     "accounting.events": "client",
     "accounting.face_moves": "client",
