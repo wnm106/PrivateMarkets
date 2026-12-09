@@ -18,6 +18,7 @@ import type { Setup } from './run';
 import type { PolicyRow } from './types';
 import { setupTabs, type AccountingSetupView } from './setup-tabs';
 import type { AccountingPeriods } from './period-close';
+import type { PriorPeriodRead } from './prior-period';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,7 +71,7 @@ export async function loadAccountingBook(
 ): Promise<AccountingBookView> {
   // An as-known run's id reads that run's rows; none reads the live books.
   const run = runId ? { p_run_id: runId } : {};
-  const [book, roll, transactions, borrowings, restated, periods] = await Promise.all([
+  const [book, roll, transactions, borrowings, restated, periods, adjustments] = await Promise.all([
     supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }),
     from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId, ...run }) : Promise.resolve({ data: null, error: null }),
     from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
@@ -78,6 +79,8 @@ export async function loadAccountingBook(
     supabase.rpc('accounting_restated', { p_book_id: bookId, p_basis_code: basis, ...run }),
     // The month-end close is where the books stand now, whatever Known is read.
     supabase.rpc('accounting_periods', { p_book_id: bookId, p_basis_code: basis }),
+    // The prior-period schedule is the live books' whole history, whatever period or Known is read.
+    supabase.rpc('accounting_prior_period_adjustments', { p_book_id: bookId, p_basis_code: basis }),
   ]);
   if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
   // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
@@ -88,6 +91,7 @@ export async function loadAccountingBook(
     borrowings: borrowings.error ? null : (borrowings.data as BorrowingsRead | null),
     restated: restated.error ? null : ((restated.data as { restated?: RestatedRead } | null)?.restated ?? null),
     periods: periods.error ? null : ((periods.data as AccountingPeriods | null) ?? null),
+    adjustments: adjustments.error ? null : ((adjustments.data as PriorPeriodRead | null) ?? null),
   };
   const ids = new Set<string>();
   for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);

@@ -193,5 +193,27 @@ BEGIN
     v_json := public.accounting_close_period(v_book, 'CASH', v_m2, 'CLOSE', NULL, v_figures);
     IF v_json ->> 'status' <> 'CLOSED' THEN RAISE EXCEPTION 'closed again: %', v_json; END IF;
     IF (SELECT version FROM golden_master.certifications WHERE id = (v_json ->> 'certificationId')::UUID) <> 2 THEN RAISE EXCEPTION 'the second close is not version 2'; END IF;
+
+    -- A correction to the first month, booked in the open month after the second close: the schedule
+    -- puts it against the month it corrects, in the month it was booked, as recorded after that close.
+    PERFORM pg_temp.act_as_worker();
+    PERFORM public.accounting_write_run(v_book, 'CASH', v_m2, jsonb_build_object('eventCount', 2, 'entries', jsonb_build_array(
+        jsonb_build_object('key', 'adj:late', 'accountingDate', v_m2 + 3, 'adjustsDate', v_m1 - 2, 'kind', 'PRIOR_DAY', 'description', 'Late interest',
+            'lines', jsonb_build_array(
+                jsonb_build_object('account', '1000', 'role', 'CASH', 'amount', 40, 'cause', 'INTEREST_INCOME'),
+                jsonb_build_object('account', '4000', 'role', 'INTEREST_INCOME', 'amount', -40, 'cause', 'INTEREST_INCOME'))))));
+    -- One transaction has one clock: move the entry's record time past the close, as it would be.
+    -- (The journal's own guard refuses any change to an entry, so it is stepped around for this one line.)
+    PERFORM set_config('session_replication_role', 'replica', TRUE);
+    UPDATE accounting.journal_entries SET created_at = created_at + INTERVAL '1 hour' WHERE book_id = v_book AND entry_key = 'adj:late';
+    PERFORM set_config('session_replication_role', 'origin', TRUE);
+    PERFORM pg_temp.act_as(v_viewer);
+    v_json := public.accounting_prior_period_adjustments(v_book, 'CASH');
+    IF (v_json ->> 'entryCount')::INT <> 1 OR jsonb_array_length(v_json -> 'schedule') <> 1
+       OR v_json -> 'schedule' -> 0 ->> 'correctsMonth' <> v_m1::TEXT OR v_json -> 'schedule' -> 0 ->> 'bookedMonth' <> v_m3::TEXT
+       OR NOT (v_json -> 'schedule' -> 0 ->> 'afterClose')::BOOLEAN OR (v_json -> 'schedule' -> 0 ->> 'pnl')::NUMERIC <> 40
+       OR (v_json -> 'schedule' -> 0 ->> 'netAssets')::NUMERIC <> 40 OR v_json -> 'entries' -> 0 ->> 'description' <> 'Late interest' THEN
+        RAISE EXCEPTION 'prior-period schedule: %', v_json;
+    END IF;
 END $$;
 ROLLBACK;

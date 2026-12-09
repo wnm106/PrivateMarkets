@@ -1470,7 +1470,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots and Prior-period adjustments.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1536,6 +1536,15 @@ export const PAGE_GUIDES: PageGuide[] = [
           'With maker-checker on (the switch on Workflows), Submit for review comes first and the person who submitted the month cannot close it. The reviewer chooses Close month, or enters a reason in Note for the step and chooses Send back.',
           'To change a closed month, enter the reason in Note for the step and choose Reopen on the latest closed month. Its days stay locked, so book the correction, choose Run the books (it lands as a prior-day adjustment), then close the month again. The Status shows the new version.',
           'Right-click Closed by for the time the close was certified. Set Known in the top bar to that time to read the books as they were closed.',
+        ],
+      },
+      {
+        title: 'See what changed a closed month',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Prior-period adjustments.',
+          'Closed months restated lists each month corrected after the fact: its P&L as closed, what was Adjusted after close, and its P&L as known now. Adjusted before close was already in the closed figure.',
+          'Schedule lists the adjustments by Month corrected and the month they were Booked in, and says whether each was Recorded after the close. Entries lists each adjustment with the day it was booked on and the day it corrects.',
+          'The whole history of the book is read here, not only the period above the tabs. To read the full books as they were closed, right-click Closed by on the Close tab for the time, and set Known in the top bar to it.',
         ],
       },
       {

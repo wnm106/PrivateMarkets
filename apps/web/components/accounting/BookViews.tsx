@@ -343,6 +343,80 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
   );
 }
 
+/** What has been booked against each month after the fact, and what a closed month reads now against what it read when closed. */
+function PriorPeriod({ story, name }: { story: Data<'ledger'>['priorPeriod']; name: string }) {
+  const when = (at: string | null) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  if (!story) return <p className="resp-note" role="status">The prior-period adjustments are not read yet.</p>;
+  if (story.totals.entries === 0) return <p className="resp-note">No prior-day adjustment has been booked on this book. A change that reaches a locked day is booked in the first open day and listed here against the month it corrects.</p>;
+  const t = story.totals;
+  return (
+    <>
+      <Section title={`Closed months restated · ${t.closedMonthsRestated} of ${t.monthsCorrected} corrected`}>
+        <p className="acct-muted">A month's P&L as it was closed, what was recorded against it after its close, and what it reads now. An adjustment recorded before the close is already in the closed figure.</p>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Month corrected</th><th>Close</th><th className="num">P&L as closed</th><th className="num">Adjusted after close</th><th className="num">P&L as known now</th><th className="num">Adjusted before close</th><th className="num">Net assets moved</th><th>Booked in</th></tr></thead>
+            <tbody>
+              {story.months.map((row) => (
+                <tr key={row.month}>
+                  <td><Text name={`Month corrected, ${name}`} value={row.label} formula="The month the adjustments correct: the month of the day each one names." rows={[tRow('Month end', row.month)]} /></td>
+                  <td><Text name={`Close, ${row.label}, ${name}`} value={row.status || 'Before the months listed'} formula="Where the month's close stands now." rows={row.closedAt ? [tRow('Close certified', when(row.closedAt))] : undefined} /></td>
+                  <td className="num">{row.pnlAsClosed == null ? <Text name={`P&L as closed, ${row.label}, ${name}`} value="Not closed" formula="The month has no close in force, so there is no certified figure to restate." /> : <Fig name={`P&L as closed, ${row.label}, ${name}`} value={row.pnlAsClosed} formula="The month's P&L certified at its close." rows={[tRow('Close certified', when(row.closedAt)), mRow('P&L as closed', row.pnlAsClosed)]} />}</td>
+                  <td className="num"><Fig name={`Adjusted after close, ${row.label}, ${name}`} value={row.adjustedAfterClose} formula="The P&L of prior-day adjustments that correct this month and were recorded after its close was certified." rows={[tRow('Entries', row.entriesAfterClose), mRow('= Adjusted after close', row.adjustedAfterClose)]} /></td>
+                  <td className="num">{row.pnlAsKnownNow == null ? '—' : <Fig strong name={`P&L as known now, ${row.label}, ${name}`} value={row.pnlAsKnownNow} formula="P&L as closed plus what was adjusted after the close." rows={[mRow('P&L as closed', row.pnlAsClosed), mRow('+ Adjusted after close', row.adjustedAfterClose), mRow('= P&L as known now', row.pnlAsKnownNow)]} />}</td>
+                  <td className="num"><Fig name={`Adjusted before close, ${row.label}, ${name}`} value={row.adjustedBeforeClose} formula="Adjustments that correct this month and were recorded before its close (already in the closed figure), or while the month is not closed." rows={[tRow('Entries', row.entriesBeforeClose), mRow('= Adjusted before close', row.adjustedBeforeClose)]} /></td>
+                  <td className="num"><Fig name={`Net assets moved, ${row.label}, ${name}`} value={row.netAssetsMoved} formula="What every adjustment correcting this month moved in assets less liabilities." /></td>
+                  <td><Text name={`Booked in, ${row.label}, ${name}`} value={row.bookedIn.join(', ')} formula="The months the adjustments were booked in: the first open day when each was learned." /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title={`Schedule · by month corrected and month booked`}>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Month corrected</th><th>Booked in</th><th>Recorded</th><th className="num">Entries</th><th className="num">P&L</th><th className="num">Net assets</th></tr></thead>
+            <tbody>
+              {story.schedule.map((row, index) => (
+                <tr key={index}>
+                  <td><Text name={`Schedule month corrected, ${name}`} value={row.corrects} formula="The month the adjustments correct." /></td>
+                  <td><Text name={`Schedule month booked, ${name}`} value={row.booked} formula="The month the adjustments were booked in." /></td>
+                  <td><span className={`acct-badge${row.timing === 'AFTER_CLOSE' ? ' is-warn' : ''}`}><Text name={`Recorded, ${row.corrects} in ${row.booked}, ${name}`} value={row.timingLabel} formula="After the close: recorded after the corrected month's close was certified, so not in the closed figures. Before the close: already in them. Month not closed: nothing certified to restate." /></span></td>
+                  <td className="num"><Text name={`Schedule entries, ${row.corrects} in ${row.booked}, ${name}`} value={row.entries} formula="Prior-day adjustment entries in this row." /></td>
+                  <td className="num"><Fig name={`Schedule P&L, ${row.corrects} in ${row.booked}, ${name}`} value={row.pnl} formula="The entries' income and expense lines: a positive amount raises the corrected month's P&L." /></td>
+                  <td className="num"><Fig name={`Schedule net assets, ${row.corrects} in ${row.booked}, ${name}`} value={row.netAssets} formula="The entries' asset and liability lines." /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title={`Entries · ${t.entries}`}>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Booked on</th><th>Corrects</th><th>What</th><th>Recorded</th><th>Status</th><th className="num">P&L</th><th className="num">Net assets</th></tr></thead>
+            <tbody>
+              {story.entries.map((row) => (
+                <tr key={row.entryId}>
+                  <td><Text name={`Booked on, ${name}`} value={row.bookedOn} formula="The open day the adjustment was booked in." rows={[tRow('Recorded', when(row.recordedAt))]} /></td>
+                  <td><Text name={`Corrects, ${name}`} value={row.corrects} formula="The locked day the adjustment corrects. Balances count it on this day." /></td>
+                  <td><Text name={`Adjustment, ${row.bookedOn}, ${name}`} value={row.description} formula="The entry's description from the journal." /></td>
+                  <td><Text name={`Recorded, ${row.bookedOn} for ${row.corrects}, ${name}`} value={row.timingLabel} formula="Whether it was recorded after the corrected month's close." rows={[tRow('Recorded', when(row.recordedAt))]} /></td>
+                  <td><Text name={`Entry status, ${row.bookedOn}, ${name}`} value={row.status} formula="Computed until its day is locked, then posted." /></td>
+                  <td className="num"><Fig name={`Entry P&L, ${row.bookedOn} for ${row.corrects}, ${name}`} value={row.pnl} formula="The entry's income and expense lines." /></td>
+                  <td className="num"><Fig name={`Entry net assets, ${row.bookedOn} for ${row.corrects}, ${name}`} value={row.netAssets} formula="The entry's asset and liability lines." /></td>
+                </tr>
+              ))}
+              {story.entriesLeftOut > 0 && <tr><td colSpan={7} className="resp-note">{story.entriesLeftOut} earlier {story.entriesLeftOut === 1 ? 'entry' : 'entries'} not listed. The schedule above counts them.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </>
+  );
+}
+
 type MonthEnd = NonNullable<Data<'close'>['monthEnd']>;
 
 /** Each ended month of the book: where its close stands, who submitted and closed it, and the step open to the reader. */
@@ -756,6 +830,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       </div>
       <div hidden={chosen !== 'journal'}><JournalTab tabs={parts} /></div>
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
+      <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
     </div>
   );
 }

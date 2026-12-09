@@ -312,6 +312,14 @@ export const CASES: PerfCase[] = [
     needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
   },
   {
+    name: 'accounting_prior_period_adjustments',
+    why: "Accounting page, Ledger > Prior-period adjustments: every prior-day adjustment of a book by the month it corrects, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_prior_period_adjustments($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
     name: 'accounting_transactions',
     why: "Accounting page, Transactions tab: every entry in a month by role, accruals and amortization by position and month, reliefs",
     signedIn: true,

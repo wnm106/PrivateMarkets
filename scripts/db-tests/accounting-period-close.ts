@@ -22,11 +22,12 @@ async function main() {
   client.on('notice', (notice) => console.log(`${notice.severity}: ${notice.message}`));
   await client.connect();
   try {
-    const { rows } = await client.query(`SELECT to_regclass('accounting.period_closes') IS NOT NULL AS applied, EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_books' AND prosrc LIKE '%closedThrough%') AS board`);
+    const { rows } = await client.query(`SELECT to_regclass('accounting.period_closes') IS NOT NULL AS applied, EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_books' AND prosrc LIKE '%closedThrough%') AS board, to_regprocedure('public.accounting_prior_period_adjustments(uuid,text,integer)') IS NOT NULL AS schedule`);
     const applied = Boolean(rows[0]?.applied);
     const setup = [
       applied ? '' : readFileSync(join(root, 'supabase/migrations/20270110100000_accounting_period_close.sql'), 'utf8'),
       rows[0]?.board ? '' : readFileSync(join(root, 'supabase/migrations/20270110110000_accounting_close_board.sql'), 'utf8'),
+      rows[0]?.schedule ? '' : readFileSync(join(root, 'supabase/migrations/20270110120000_accounting_prior_period_adjustments.sql'), 'utf8'),
       (await accountingSeed(client)).sql,
     ].join('\n');
     const checks = readFileSync(join(__dirname, 'accounting-period-close.sql'), 'utf8').replace('-- @setup', () => setup);
