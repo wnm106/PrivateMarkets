@@ -868,7 +868,7 @@ What is in place, and what of phase 1 is still to do.
   - The shared Cash and GAAP bases, event types, chart, map and posting rules are in `supabase/seed/accounting_standard.sql`.
   - `scripts/db-tests/accounting-core.ts` checks it all. It runs the migration inside its rolled-back transaction when the database lacks it.
 - **Job.** `accounting.process` (client scope, schedulable) runs every covered book, or one book and basis.
-- **Page.** `/accounting` (Tools > Accounting, `TOOL_FEATURES`):
+- **Page.** `/accounting` (Fund accounting > Accounting since 2026-12-09, before that Tools > Accounting; `TOOL_FEATURES`):
   - A tree of books by coverage.
   - Tabs: Today (run, lock, flags, cash flows not taken), Daily P&L, Trial balance, Journal, Holdings and lots, and Coverage.
   - Set up a book.

@@ -6,6 +6,8 @@ export interface SurfaceNavLink {
   href: string;
   label: string;
   icon: string;
+  /** The sidebar section the link sits in. Without one it is a link of its own under Home. */
+  area?: 'finance';
 }
 
 const ICONS: Record<string, string> = {
@@ -14,6 +16,13 @@ const ICONS: Record<string, string> = {
   'fund-rec': 'chart',
   investors: 'users',
   performance: 'chart',
+};
+
+/** Surfaces that sit in the Fund accounting section of the sidebar, beside Accounting. */
+const AREAS: Record<string, SurfaceNavLink['area']> = {
+  'fund-rec': 'finance',
+  investors: 'finance',
+  performance: 'finance',
 };
 
 export type SurfaceNavUser = {
@@ -42,6 +51,7 @@ export function surfaceNavLinks(manifests: readonly SurfaceManifest[], user: Sur
     href: `/s/${manifest.code}`,
     label: manifest.title,
     icon: ICONS[manifest.code] ?? 'layers',
+    ...(AREAS[manifest.code] ? { area: AREAS[manifest.code] } : {}),
   }));
 }
 

@@ -33,6 +33,8 @@ interface DomainLink {
 
 // One list of tools for the sidebar and for the switches on Admin, Clients, Users & Roles.
 const TOOLS = TOOL_FEATURES.filter((tool) => tool.place === 'tools');
+// The Fund accounting section: the books first, then the surfaces that read them.
+const FINANCE = TOOL_FEATURES.filter((tool) => tool.place === 'finance');
 
 const ADMIN = [
   { href: '/admin/entities', label: 'Entity Management', icon: 'domains' },
@@ -64,14 +66,16 @@ const COLLAPSED_KEY = 'tapestr-nav-collapsed';
 const TOOLS_KEY = 'tapestr-nav-tools';
 const DOMAINS_KEY = 'tapestr-nav-domains';
 const ADMIN_KEY = 'tapestr-nav-admin';
+const FINANCE_KEY = 'tapestr-nav-finance';
 
-type NavSection = 'domains' | 'tools' | 'admin';
+type NavSection = 'domains' | 'finance' | 'tools' | 'admin';
 
 function writeOpenSection(section: NavSection | null) {
   try {
     localStorage.setItem(DOMAINS_KEY, section === 'domains' ? '1' : '0');
     localStorage.setItem(TOOLS_KEY, section === 'tools' ? '1' : '0');
     localStorage.setItem(ADMIN_KEY, section === 'admin' ? '1' : '0');
+    localStorage.setItem(FINANCE_KEY, section === 'finance' ? '1' : '0');
   } catch {
     /* Storage can be unavailable in private modes. */
   }
@@ -81,7 +85,9 @@ function readOpenSection(): NavSection | null {
   const domains = localStorage.getItem(DOMAINS_KEY) !== '0';
   const tools = localStorage.getItem(TOOLS_KEY) !== '0';
   const admin = localStorage.getItem(ADMIN_KEY) === '1';
+  const finance = localStorage.getItem(FINANCE_KEY) === '1';
   const open: NavSection[] = [];
+  if (finance) open.push('finance');
   if (domains) open.push('domains');
   if (tools) open.push('tools');
   if (admin) open.push('admin');
@@ -242,6 +248,19 @@ export function AppSidebar({
     const allowed = new Set(filterByTools(visible, { restricted: true, surfaces: [], tools: enabledToolHrefs }).map((tool) => tool.href));
     return visible.filter((tool) => tool.alwaysOn || allowed.has(tool.href));
   }, [surfaceLinks, enabledToolHrefs]);
+  // Fund accounting: the finance tools the client has, then the finance surfaces. A surface that has
+  // taken over a tool's page (Reconciliation) shows once, as the surface.
+  const financeSurfaces = useMemo(() => surfaceLinks.filter((surface) => surface.area === 'finance'), [surfaceLinks]);
+  const topSurfaces = useMemo(() => surfaceLinks.filter((surface) => !surface.area), [surfaceLinks]);
+  const financeTools = useMemo(() => {
+    const visible = omitSurfacesFromTools(FINANCE, surfaceLinks);
+    if (!enabledToolHrefs) return visible;
+    return visible.filter((tool) => enabledToolHrefs.includes(tool.href));
+  }, [surfaceLinks, enabledToolHrefs]);
+  const financeLinks = useMemo(() => [
+    ...financeTools.map((tool) => ({ key: tool.href, href: tool.href, label: tool.label, icon: tool.icon, active: (pathname: string) => toolActive(pathname, tool.href) })),
+    ...financeSurfaces.map((surface) => ({ key: surface.code, href: surface.href, label: surface.label, icon: surface.icon, active: (pathname: string) => surfaceLinkActive(pathname, surface) })),
+  ], [financeTools, financeSurfaces]);
   const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
   const [openSection, setOpenSection] = useState<NavSection | null>('domains');
@@ -343,8 +362,12 @@ export function AppSidebar({
     if (pathname.startsWith('/admin')) {
       setOpenSection('admin');
       writeOpenSection('admin');
+    } else if (financeLinks.some((link) => link.active(pathname))) {
+      // A page of the section opened from a link or a reload shows where it sits.
+      setOpenSection('finance');
+      writeOpenSection('finance');
     }
-  }, [pathname]);
+  }, [pathname, financeLinks]);
 
   const toggleCollapsed = () => {
     setCollapsed((current) => {
@@ -422,7 +445,7 @@ export function AppSidebar({
           {!collapsed && <span className="sidebar-label">Home</span>}
         </Link>
 
-        {surfaceLinks.map((surface) => (
+        {topSurfaces.map((surface) => (
           <Link
             key={surface.code}
             href={surface.href}
@@ -434,6 +457,42 @@ export function AppSidebar({
             {!collapsed && <span className="sidebar-label">{surface.label}</span>}
           </Link>
         ))}
+
+        {financeLinks.length > 0 && (
+          <>
+            <button
+              type="button"
+              className={`sidebar-link sidebar-section ${openSection === 'finance' && !collapsed ? 'open' : ''} ${collapsed && financeLinks.some((link) => link.active(pathname)) ? 'active' : ''}`}
+              onClick={() => toggleSection('finance')}
+              aria-expanded={!collapsed && openSection === 'finance'}
+              title="Fund accounting"
+            >
+              <NavIcon name="chart" />
+              {!collapsed && <span className="sidebar-label">Fund accounting</span>}
+              {!collapsed && (
+                <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              )}
+            </button>
+            {!collapsed && openSection === 'finance' && (
+              <div className="sidebar-sub">
+                {financeLinks.map((link) => (
+                  <Link
+                    key={link.key}
+                    href={link.href}
+                    className={`sidebar-sublink ${link.active(pathname) ? 'active' : ''}`}
+                    title={link.label}
+                    aria-current={link.active(pathname) ? 'page' : undefined}
+                  >
+                    <NavIcon name={link.icon} />
+                    <span className="sidebar-label">{link.label}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </>
+        )}
 
         <button
           type="button"
