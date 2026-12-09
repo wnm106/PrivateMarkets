@@ -159,6 +159,20 @@ export const runAccounting = (bookId: string, basis: string | null) => change(RU
 /** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
 export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
   change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
+const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID) {
+  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId) { ${RESULT} }
+}`;
+const MANUAL_DECIDE = `mutation($bookId: ID!, $key: String!, $approve: Boolean!, $note: String) {
+  decideManualJournal(bookId: $bookId, key: $key, approve: $approve, note: $note) { ${RESULT} }
+}`;
+const MANUAL_VOID = `mutation($bookId: ID!, $key: String!, $reason: String!) {
+  voidManualJournal(bookId: $bookId, key: $key, reason: $reason) { ${RESULT} }
+}`;
+/** Books a manual journal: lines are { account, amount }, debits positive, adding to zero. */
+export const postManualJournal = (bookId: string, date: string, description: string, lines: Array<{ account: string; amount: number }>) =>
+  change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null });
+export const decideManualJournal = (bookId: string, key: string, approve: boolean, note: string | null) => change(MANUAL_DECIDE, 'decideManualJournal', { bookId, key, approve, note });
+export const voidManualJournal = (bookId: string, key: string, reason: string) => change(MANUAL_VOID, 'voidManualJournal', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

@@ -4,8 +4,9 @@ import { ChartFrame } from '@tapestrai/ui';
 import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
+import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { useState } from 'react';
-import { closeAccountingPeriod, formatMoney, loadAccountingBook, lockAccountingDay, runAccounting, setAccountingCoverage, today, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -856,10 +857,167 @@ function FinancingTab({ view, tabs, data }: BookPanelProps & { data: Data<'finan
   );
 }
 
+/** Journals booked by hand: the form, and each journal with where it stands and what the reader may do. */
+function ManualJournals({ story, view, name, onChanged }: { story: Data<'ledger'>['manualJournals']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const blank = () => [{ account: '', debit: '', credit: '' }, { account: '', debit: '', credit: '' }];
+  const [date, setDate] = useState('');
+  const [description, setDescription] = useState('');
+  const [lines, setLines] = useState(blank);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [listMessage, setListMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The manual journals are not read yet.</p>;
+  const accounts = view.setup.accounts.filter((account) => !account.isHeader && !account.isControl);
+  const draft = manualJournalDraft(lines, view.setup.accounts);
+  const day = date || view.to || today();
+  const lockedDay = Boolean(view.lockedThrough) && day <= (view.lockedThrough as string);
+  const when = (at: string | null) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  const setLine = (index: number, change: Partial<{ account: string; debit: string; credit: string }>) => setLines((rows) => rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
+
+  async function book(event: React.FormEvent) {
+    event.preventDefault();
+    if (draft.problem) return setMessage(draft.problem);
+    if (!description.trim()) return setMessage('Enter a description: say what the journal is for.');
+    setBusy(true);
+    const result = await postManualJournal(view.bookId, day, description.trim(), draft.lines);
+    setBusy(false);
+    setMessage(result.error || (story?.approvalRequired ? 'The journal waits for a second person to approve it.' : 'The journal is booked. The next run posts it.'));
+    if (!result.error) {
+      setDescription('');
+      setLines(blank());
+      await onChanged();
+    }
+  }
+
+  async function act(key: string, action: ManualJournalAction) {
+    if (action !== 'APPROVE' && !reason.trim()) return setListMessage(`Enter a reason first: say why the journal is ${action === 'REJECT' ? 'rejected' : 'voided'}.`);
+    setBusy(true);
+    setListMessage('');
+    const result = action === 'VOID' ? await voidManualJournal(view.bookId, key, reason.trim()) : await decideManualJournal(view.bookId, key, action === 'APPROVE', reason.trim() || null);
+    setBusy(false);
+    setListMessage(result.error || { APPROVE: 'The journal is approved. The next run posts it.', REJECT: 'The journal is rejected.', VOID: 'The journal is voided. The next run takes it out of the books.' }[action]);
+    if (!result.error) {
+      setReason('');
+      await onChanged();
+    }
+  }
+
+  const c = story.counts;
+  return (
+    <>
+      {story.canManage && (
+        <Section title="New journal">
+          <form className="acct-mj-form" onSubmit={(event) => void book(event)}>
+            <div className="acct-form">
+              <label className="sup-field">
+                <span>Date</span>
+                <input className="text-input" type="date" value={day} max={today()} onChange={(event) => setDate(event.target.value)} />
+              </label>
+              <label className="sup-field acct-grow">
+                <span>Description</span>
+                <input className="text-input" type="text" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What the journal is for" />
+              </label>
+            </div>
+            <div className="acct-tablewrap">
+              <table className="acct-table acct-mj-lines">
+                <thead><tr><th>Account</th><th className="num">Debit</th><th className="num">Credit</th><th aria-label="Remove" /></tr></thead>
+                <tbody>
+                  {lines.map((line, index) => (
+                    <tr key={index}>
+                      <td>
+                        <select className="text-input" aria-label={`Line ${index + 1} account`} value={line.account} onChange={(event) => setLine(index, { account: event.target.value })}>
+                          <option value="">Choose an account</option>
+                          {accounts.map((account) => <option key={account.code} value={account.code}>{account.code} {account.name}</option>)}
+                        </select>
+                      </td>
+                      <td className="num"><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} debit`} value={line.debit} onChange={(event) => setLine(index, { debit: event.target.value, credit: event.target.value ? '' : line.credit })} /></td>
+                      <td className="num"><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} credit`} value={line.credit} onChange={(event) => setLine(index, { credit: event.target.value, debit: event.target.value ? '' : line.debit })} /></td>
+                      <td>{lines.length > 2 && <button type="button" className="acct-linkbtn" onClick={() => setLines((rows) => rows.filter((_, at) => at !== index))}>Remove</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td><button type="button" className="acct-linkbtn" onClick={() => setLines((rows) => [...rows, { account: '', debit: '', credit: '' }])}>Add a line</button></td>
+                    <td className="num"><Fig strong name={`New journal debits, ${name}`} value={draft.debits} formula="The debit amounts entered on the lines above, added up." /></td>
+                    <td className="num"><Fig strong name={`New journal credits, ${name}`} value={draft.credits} formula="The credit amounts entered on the lines above, added up." /></td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p className="acct-muted">
+              Difference <Fig name={`New journal difference, ${name}`} value={draft.difference} formula="Debits less credits. A journal books only at zero." rows={[mRow('Debits', draft.debits), mRow('− Credits', draft.credits), mRow('= Difference', draft.difference)]} />.{' '}
+              {lockedDay ? `${day} is locked, so the run books this in the first open day as a prior-day adjustment that names ${day}. ` : ''}
+              {story.approvalRequired ? 'Maker-checker is on: a second person approves the journal before it reaches the books.' : 'The next run posts the journal as written.'}
+            </p>
+            <div className="acct-actions"><button type="submit" className="btn btn-primary" disabled={busy || Boolean(draft.problem) || !description.trim()}>Book journal</button></div>
+            {(message || draft.lines.length > 0) && (message || draft.problem) && <p className="resp-note" role="status">{message || draft.problem}</p>}
+          </form>
+        </Section>
+      )}
+      <Section title={`Manual journals · ${c.booked} booked${c.waiting ? ` · ${c.waiting} waiting for approval` : ''}${c.voided ? ` · ${c.voided} voided or rejected` : ''}`}>
+        {story.rows.length === 0 && <p className="resp-note">No journal has been booked by hand on this book.</p>}
+        {story.rows.length > 0 && (
+          <>
+            {story.rows.some((row) => row.actions.length > 0) && (
+              <label className="sup-field acct-monthend-note">
+                <span>Reason (needed to reject or void)</span>
+                <input className="text-input" type="text" value={reason} onChange={(event) => setReason(event.target.value)} />
+              </label>
+            )}
+            {listMessage && <p className="resp-note" role="status">{listMessage}</p>}
+            <div className="acct-tablewrap">
+              <table className="acct-table">
+                <thead><tr><th>Date</th><th>Description</th><th>Account</th><th className="num">Debit</th><th className="num">Credit</th><th>Status</th><th>Entered</th><th>Decided</th><th>Steps</th></tr></thead>
+                {story.rows.map((row) => (
+                  <tbody key={row.key} className="acct-mj-journal">
+                    {row.lines.map((line, index) => (
+                      <tr key={index}>
+                        {index === 0 && (
+                          <>
+                            <td rowSpan={row.lines.length}><Text name={`Journal date, ${row.description}, ${name}`} value={row.date} formula={row.onLockedDay ? 'The day the journal belongs to. That day is locked, so the run books it in the first open day as a prior-day adjustment.' : 'The day the journal is booked on.'} /></td>
+                            <td rowSpan={row.lines.length}><Text name={`Journal description, ${row.date}, ${name}`} value={row.description} formula="What the person who entered the journal said it is for." /></td>
+                          </>
+                        )}
+                        <td><Text name={`Journal account, ${row.description}, ${name}`} value={`${line.account} ${line.name === line.account ? '' : line.name}`.trim()} formula="The account the line posts to, as entered." /></td>
+                        <td className="num">{line.debit == null ? '' : <Fig name={`Debit ${line.account}, ${row.description}, ${name}`} value={line.debit} formula="The line's debit, as entered." />}</td>
+                        <td className="num">{line.credit == null ? '' : <Fig name={`Credit ${line.account}, ${row.description}, ${name}`} value={line.credit} formula="The line's credit, as entered." />}</td>
+                        {index === 0 && (
+                          <>
+                            <td rowSpan={row.lines.length}>
+                              <span className={`acct-badge${row.standing === 'WAITING' ? ' is-warn' : ''}`}><Text name={`Journal status, ${row.description}, ${name}`} value={row.status} formula="Waiting for approval: in no balance yet. Booked: the run posts it as written. Voided or Rejected: out of the books." rows={row.note ? [tRow('Reason', row.note)] : undefined} /></span>
+                              {row.note && <div className="acct-muted">{row.note}</div>}
+                            </td>
+                            <td rowSpan={row.lines.length}><Text name={`Journal entered by, ${row.description}, ${name}`} value={row.enteredBy || '—'} formula="Who entered the journal, and when." rows={[tRow('Entered', when(row.enteredAt))]} /><div className="acct-muted">{when(row.enteredAt)}</div></td>
+                            <td rowSpan={row.lines.length}><Text name={`Journal decided by, ${row.description}, ${name}`} value={row.voidedBy || row.decidedBy || '—'} formula="Who approved, rejected or voided the journal." rows={[tRow('Approved or rejected by', row.decidedBy || '—'), tRow('Voided by', row.voidedBy || '—')]} /></td>
+                            <td rowSpan={row.lines.length}>
+                              <span className="acct-monthend-steps">
+                                {row.actions.map((action) => <button key={action} type="button" className={`btn btn-sm${action === 'APPROVE' ? ' btn-primary' : ''}`} disabled={busy} onClick={() => void act(row.key, action)}>{{ APPROVE: 'Approve', REJECT: 'Reject', VOID: 'Void' }[action]}</button>)}
+                              </span>
+                              {row.waitingOn && <span className="acct-muted">{row.waitingOn}</span>}
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table>
+            </div>
+            {story.rowsLeftOut > 0 && <p className="resp-note">{story.rowsLeftOut} older journals are not listed.</p>}
+          </>
+        )}
+      </Section>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Ledger
 
-function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, onTab }: BookPanelProps & { data: Data<'ledger'> }) {
+function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, onTab, onChanged }: BookPanelProps & { data: Data<'ledger'> }) {
   const parts = bookParts(tabs);
   const name = view.bookName;
   const chosen = (LEDGER_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_LEDGER_PARTS) : 'trialBalance';
@@ -900,6 +1058,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'journal'}><JournalTab tabs={parts} /></div>
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
+      <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );
 }

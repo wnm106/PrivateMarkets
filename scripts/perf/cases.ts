@@ -38,6 +38,7 @@ export interface Fixtures {
   /** Whether the database has accounting_transactions yet (checked each run, never saved). */
   hasAccountingTransactions?: boolean;
   hasAccountingPeriods?: boolean;
+  hasManualJournals?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -318,6 +319,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_prior_period_adjustments($1::uuid, $2)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
     needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
+    name: 'accounting_manual_journals',
+    why: "Accounting page, Ledger > Manual journals: a book's journals booked by hand with who entered and decided each, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_manual_journals($1::uuid)::text)`,
+    params: (f) => [f.accountingBook!.id],
+    needs: (f) => !!f.accountingBook && !!f.hasManualJournals,
   },
   {
     name: 'accounting_transactions',

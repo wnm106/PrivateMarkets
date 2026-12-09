@@ -187,6 +187,12 @@ export const accountingResolvers = {
         p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_action: action, p_note: args.note || null, p_figures: figures,
       });
     },
+    postManualJournal: (_: unknown, args: { bookId: string; date: string; description: string; lines: unknown; positionId?: string | null }, context: Context) =>
+      change(context, 'accounting_post_manual_journal', { p_book_id: args.bookId, p_date: args.date, p_description: args.description, p_lines: args.lines, p_position_id: args.positionId || null }),
+    decideManualJournal: (_: unknown, args: { bookId: string; key: string; approve: boolean; note?: string | null }, context: Context) =>
+      change(context, 'accounting_decide_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_approve: args.approve, p_note: args.note || null }),
+    voidManualJournal: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
+      change(context, 'accounting_void_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

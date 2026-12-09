@@ -1470,7 +1470,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots and Prior-period adjustments.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments and Manual journals.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1555,6 +1555,16 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Closed months restated lists each month corrected after the fact: its P&L as closed, what was Adjusted after close, and its P&L as known now. Adjusted before close was already in the closed figure.',
           'Schedule lists the adjustments by Month corrected and the month they were Booked in, and says whether each was Recorded after the close. Entries lists each adjustment with the day it was booked on and the day it corrects.',
           'The whole history of the book is read here, not only the period above the tabs. To read the full books as they were closed, right-click Closed by on the Close tab for the time, and set Known in the top bar to it.',
+        ],
+      },
+      {
+        title: 'Book a journal by hand, approve it or void it',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Manual journals.',
+          'Under New journal, set the Date and a Description, choose an Account on each line and enter a Debit or a Credit. Add a line adds one. Headings and control accounts are not offered: only the subledger posts to a control account.',
+          'Difference must read zero. Choose Book journal. With maker-checker off the next run posts it as written; with it on, the journal shows Waiting for approval and is in no balance until a second person chooses Approve. The person who entered it cannot approve it.',
+          'To take a journal out, enter a Reason and choose Reject (a waiting journal) or Void (a booked one, or your own waiting one). A voided journal stays in the list with who voided it and why.',
+          'A journal dated on a locked day is booked in the first open day as a prior-day adjustment that names its day, and is listed under Prior-period adjustments.',
         ],
       },
       {
