@@ -111,8 +111,8 @@ The client is chosen at sign-in and applies to everything Excel does. A formula,
 - **What applies it.** `tenancy.client_session_ok`, the one check of whether a session may act in a client. `current_client_ids` and `has_permission` both read it, so row security narrows every read and write: `=TAP`, the builder's searches, synced tables and manual entries.
 - **Once per sign-in.** `tenancy.choose_session_client` refuses a second, different choice. To work in another client, sign out in the pane and sign in again.
 - **All open workbooks follow it.** They share one Excel session, so they all read the same client. A workbook built in one client and opened while signed in to another reads the other client's records wherever the codes match. The pane says which client Excel is signed in to.
-- **The app in a browser is not narrowed.** It is a different session, with no choice recorded, and works in all the person's clients as before.
-- **Staff in support mode** see the client they have open, as in the app. Support mode is per person, not per session.
+- **The app in a browser is a different session.** It enters its own client (`tenancy.enter_client`), so a switch in the browser never moves Excel, and choosing in Excel never moves the browser.
+- **Staff are no exception.** The list holds only clients the person has their own account in. Support mode, which let staff view any client, is retired (`20270130100000_enter_client_by_membership`).
 
 A session that chose a client reads nothing if the person later leaves that client. They sign in again to choose another.
 

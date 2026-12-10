@@ -7889,11 +7889,6 @@ button.sidebar-logo:hover {
   padding: 6px;
 }
 
-/* Collapsed, the client line is hidden, so a ring on the avatar marks support mode. */
-.sidebar.collapsed .user-chip-sidebar.is-support .avatar {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #9a3412;
-}
-
 .user-chip-sidebar:hover {
   background: var(--bg);
 }
@@ -7943,10 +7938,6 @@ button.sidebar-logo:hover {
   text-align: left;
 }
 
-.user-chip-client.is-support {
-  color: #9a3412;
-}
-
 .user-menu-client {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);
@@ -7961,14 +7952,6 @@ button.sidebar-logo:hover {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
-}
-
-.user-menu-client-tag {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #ffedd5;
-  color: #9a3412;
-  font-size: 11px;
 }
 
 .user-menu-client-list {
@@ -8012,11 +7995,6 @@ button.sidebar-logo:hover {
   white-space: nowrap;
 }
 
-.user-menu-client-leave {
-  margin-top: 4px;
-  color: #9a3412;
-}
-
 .user-menu-client-note {
   padding: 4px 8px;
   font-size: 13px;
@@ -8047,7 +8025,6 @@ button.sidebar-logo:hover {
 }
 .client-choice-text { flex: 1 1 420px; min-width: 0; }
 .client-choice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.client-choice-note { color: var(--ink-2); font-size: 12px; }
 .client-choice-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
 
 /* One row when the page area is wide: crumbs, search, then the controls. Every

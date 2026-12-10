@@ -122,8 +122,10 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Switch client',
       steps: [
         'Open your name at the bottom of the sidebar.',
-        'Choose a client under Client. Your home page and saved views are kept per client.',
-        'If you belong to more than one client and none is chosen, for example after support mode runs out, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
+        'Choose a client under Client. Only clients you have your own account in are listed. Switching signs you in to that client afresh and opens its home page; your home page and saved views are kept per client.',
+        'To work in a client that is not listed, ask its administrator to add you as a user (Members & Roles, Invite a user). There is no other way in, for platform staff too.',
+        'If a client requires a second factor and you signed in with a password only, the switch is refused. Sign out, then sign in again with your authenticator code.',
+        'When you sign in you go back to the client you last worked in. If you have accounts in more than one client and none was chosen yet, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
         'While both are shown, screens made for one client, the switch between a record and its surface, follows and your brief are off.',
       ],
     },

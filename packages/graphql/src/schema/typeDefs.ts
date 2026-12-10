@@ -2915,7 +2915,7 @@ type DeleteIntersectionResult {
 }
 
 # File: tenancy.graphql
-# Multi-tenant client/user management: tenants, membership, RBAC, entity ACLs, impersonation
+# Multi-tenant client/user management: tenants, membership, RBAC, entity ACLs, entering a client
 
 type Client {
   id: ID!
@@ -3008,18 +3008,32 @@ type EntityGrant {
   createdAt: DateTime!
 }
 
-type ImpersonationSession {
-  id: ID!
+# A client the signed-in person has their own account in (tenancy.my_clients).
+type ClientMembership {
   clientId: ID!
-  clientName: String
-  reason: String
-  startedAt: DateTime!
+  clientCode: String!
+  clientName: String!
+  # True for the client this sign-in is in.
+  isCurrent: Boolean!
+  lastEnteredAt: DateTime
+}
+
+type WorkingClient {
+  clientId: ID!
+  clientCode: String!
+  clientName: String!
 }
 
 type ResumeClientResult {
   success: Boolean!
-  # True when a new support session was started for the last client.
+  # True when this sign-in entered the client last entered (or the person's only client).
   resumed: Boolean!
+  clientId: ID
+  errors: [MutationError!]!
+}
+
+type EnterClientResult {
+  success: Boolean!
   clientId: ID
   errors: [MutationError!]!
 }
@@ -3038,7 +3052,10 @@ type Me {
   # True when the caller may assign which roles can open an entity.
   canManageEntityAccess: Boolean!
   clients: [Client!]!
-  impersonating: ImpersonationSession
+  # Every active client the person has their own account in. A client is entered only through one of these.
+  memberships: [ClientMembership!]!
+  # The client this sign-in is in, or null when it has entered none.
+  workingClient: WorkingClient
 }
 
 "A record's code, name and type."
@@ -5422,9 +5439,9 @@ type Mutation {
   grantEntityAccess(input: GrantEntityAccessInput!): MutationResult!
   revokeEntityAccess(id: ID!): MutationResult!
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
-  startImpersonation(clientId: ID!, reason: String): MutationResult!
-  stopImpersonation: MutationResult!
-  # Called once per sign-in: returns platform staff to the client whose support session ran out.
+  # Enter one of your own clients, as a fresh sign-in into it (tenancy.enter_client).
+  enterClient(clientId: ID!): EnterClientResult!
+  # Called once per sign-in: enters the client last entered, or the only one (tenancy.enter_last_client).
   resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!

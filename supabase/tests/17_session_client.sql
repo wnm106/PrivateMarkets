@@ -107,5 +107,56 @@ SELECT tests.expect_value('The client B analyst is offered client B only',
 SELECT tests.owner();
 SELECT tests.check('Each session that chose has one row',
     (SELECT count(*) FROM tenancy.session_clients) = 3);
+
+-- ---------------------------------------------------------------- entering a client in the browser (20270130100000)
+-- The browser's switch: a sign-in moves between the person's own clients, and
+-- each move is recorded. It never reaches a client they have no account in.
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000010"}');
+SELECT tests.expect_value('At sign-in with no past entry and two clients, nothing is entered',
+    $$SELECT tenancy.enter_last_client()$$, NULL);
+SELECT tests.expect_rows('The person sees both of their clients to switch between',
+    $$SELECT 1 FROM tenancy.my_clients() WHERE NOT is_current$$, 2);
+SELECT tests.expect_value('The person enters client B',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The sign-in works in client B only',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The switch still lists both clients, client B current',
+    $$SELECT string_agg(client_code || ':' || is_current::text, ',' ORDER BY client_code) FROM tenancy.my_clients()$$,
+    'CLIENT_A:false,CLIENT_B:true');
+SELECT tests.expect_value('The person switches to client A',
+    $$SELECT tenancy.enter_client('aaaaaaaa-0000-0000-0000-000000000001')$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The sign-in now works in client A only',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_error('A client with no account in it cannot be entered',
+    $$SELECT tenancy.enter_client('dddddddd-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_value('A refused switch leaves the sign-in where it was',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_denied('Entries cannot be read from the table',
+    $$SELECT 1 FROM tenancy.client_entries$$);
+
+-- The next sign-in goes back to the client last entered.
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_value('The next sign-in enters the client last entered',
+    $$SELECT tenancy.enter_last_client()$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_value('Asking again once entered does nothing',
+    $$SELECT tenancy.enter_last_client()$$, NULL);
+
+-- A client that requires a second factor refuses a password-only switch.
+SELECT tests.owner();
+INSERT INTO tenancy.client_auth_requirements (client_id, mfa_required)
+VALUES ('bbbbbbbb-0000-0000-0000-000000000001', TRUE)
+ON CONFLICT (client_id) DO UPDATE SET mfa_required = TRUE;
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_error('A password-only sign-in cannot enter a client that requires a second factor',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_value('It stays in client A',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal2', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_value('With a second factor it enters client B',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+
+SELECT tests.owner();
+SELECT tests.check('Every entry was recorded',
+    (SELECT count(*) FROM tenancy.client_entries WHERE user_id = 'a0000000-0000-0000-0000-00000000000a') = 4);
 SELECT tests.done();
 ROLLBACK;

@@ -16,7 +16,7 @@ import { SUPPORT_KIND_LABELS, SUPPORT_PRIORITY_LABELS } from '@tapestrai/graphql
  * As Of and Knowledge dates the person had, so support sees what they saw.
  */
 
-const MY_CLIENTS_QUERY = `query SupportClients { me { clients { id clientName isActive } impersonating { clientId clientName } } }`;
+const MY_CLIENTS_QUERY = `query SupportClients { me { memberships { clientId clientName } workingClient { clientId clientName } } }`;
 
 interface ClientChoice {
   id: string;
@@ -48,15 +48,15 @@ export function GetHelpDialog({ pathname, onClose, onFiled }: { pathname: string
   }, [onClose]);
 
   useEffect(() => {
-    void graphqlQuery<{ me: { clients: Array<{ id: string; clientName: string; isActive: boolean | null }>; impersonating: { clientId: string; clientName: string | null } | null } | null }>(
+    void graphqlQuery<{ me: { memberships: Array<{ clientId: string; clientName: string }>; workingClient: { clientId: string; clientName: string } | null } | null }>(
       MY_CLIENTS_QUERY,
     ).then((result) => {
       const me = result.data?.me;
       if (!me) return setClients([]);
-      // In support mode the request belongs to the client being supported.
-      const list = me.impersonating
-        ? [{ id: me.impersonating.clientId, name: me.impersonating.clientName || 'This client' }]
-        : me.clients.filter((client) => client.isActive !== false).map((client) => ({ id: client.id, name: client.clientName }));
+      // A sign-in in one client asks for help in that client.
+      const list = me.workingClient
+        ? [{ id: me.workingClient.clientId, name: me.workingClient.clientName }]
+        : me.memberships.map((client) => ({ id: client.clientId, name: client.clientName }));
       setClients(list);
       if (list.length === 1) setClientId(list[0].id);
     });

@@ -13,14 +13,14 @@ interface MeData extends WorkingClientInput {
 }
 
 /**
- * Says so when the session works in no single client: a person in two clients
- * whose support session ran out sees both at once, and screens made for one
- * client, the record switch, follows and the brief are then off. Staff choose
- * the client here; Keep both hides the notice for the rest of this sign-in.
+ * Says so when the sign-in has entered no single client: a person with accounts
+ * in two clients, and no client entered before, sees both at once, and screens
+ * made for one client, the record switch, follows and the brief are then off.
+ * Choosing a client here enters it as a fresh sign-in and opens its home; Keep
+ * both hides the notice for the rest of this sign-in.
  */
 export function ChooseClientNotice() {
   const [choices, setChoices] = useState<ClientRef[]>([]);
-  const [canSwitch, setCanSwitch] = useState(false);
   const [marker, setMarker] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +37,6 @@ export function ChooseClientNotice() {
         /* Without storage the notice shows on every page until a client is chosen. */
       }
       setMarker(mark);
-      setCanSwitch(me.isTenantAdmin === true);
       setChoices(clientsToChoose(me));
     });
     return () => {
@@ -70,25 +69,21 @@ export function ChooseClientNotice() {
     <div className="client-choice" role="status">
       <div className="client-choice-text">
         <strong>No client chosen.</strong>{' '}
-        You belong to {choices.map((client) => client.clientName).join(' and ')}, and this sign-in shows both at once.
+        You have accounts in {choices.map((client) => client.clientName).join(' and ')}, and this sign-in shows both at once.
         Screens made for one client, the switch between a record and its surface, follows and your brief are off until you work in one.
       </div>
       <div className="client-choice-actions">
-        {canSwitch ? (
-          choices.map((client) => (
-            <button
-              key={client.id}
-              type="button"
-              className="btn btn-primary"
-              disabled={switching !== null}
-              onClick={() => { void choose(client.id); }}
-            >
-              {switching === client.id ? 'Opening…' : `Work in ${client.clientName}`}
-            </button>
-          ))
-        ) : (
-          <span className="client-choice-note">Ask a tapestr.ai administrator to work in one client at a time.</span>
-        )}
+        {choices.map((client) => (
+          <button
+            key={client.id}
+            type="button"
+            className="btn btn-primary"
+            disabled={switching !== null}
+            onClick={() => { void choose(client.id); }}
+          >
+            {switching === client.id ? 'Opening…' : `Work in ${client.clientName}`}
+          </button>
+        ))}
         <button type="button" className="btn" disabled={switching !== null} onClick={keepBoth}>Keep both</button>
       </div>
       {error && <div className="client-choice-error" role="alert">{error}</div>}

@@ -5,10 +5,10 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserSessionIsActive } from '@/lib/auth-token';
 import { changeClient } from '@/lib/change-client';
-import { CLIENTS_QUERY, graphqlClient, ME_QUERY } from '@/lib/graphql';
+import { graphqlClient, ME_QUERY } from '@/lib/graphql';
 import { loginPath } from '@/lib/safe-next-path';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
-import { switchableClients, workingClient, type ClientRef } from '@/lib/working-client';
+import { switchableClients, workingClient, type Membership } from '@/lib/working-client';
 import { ChatGlyph } from './ChatIcon';
 
 interface MeData {
@@ -16,8 +16,8 @@ interface MeData {
   email: string | null;
   displayName: string | null;
   isTenantAdmin: boolean;
-  clients: ClientRef[];
-  impersonating: { clientId: string; clientName: string | null } | null;
+  memberships: Membership[];
+  workingClient: { clientId: string; clientName: string } | null;
 }
 
 export function initialsFor(name: string | null | undefined, email: string | null | undefined) {
@@ -68,8 +68,6 @@ export function UserMenu({
   const [me, setMe] = useState<MeData | null>(null);
   const [pending, setPending] = useState(true);
   const [open, setOpen] = useState(false);
-  // Every client, for platform staff, who reach a client through support mode.
-  const [staffClients, setStaffClients] = useState<ClientRef[] | null>(null);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -118,22 +116,7 @@ export function UserMenu({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [open, handleClickOutside]);
 
-  const isStaff = me?.isTenantAdmin === true;
-  useEffect(() => {
-    if (!open || !isStaff || staffClients) return;
-    let cancelled = false;
-    void graphqlClient
-      .query(CLIENTS_QUERY, {}, { requestPolicy: 'network-only' })
-      .toPromise()
-      .then((result) => {
-        if (!cancelled) setStaffClients(switchableClients(result.data?.clients ?? []));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, isStaff, staffClients]);
-
-  const switchClient = async (clientId: string | null) => {
+  const switchClient = async (clientId: string) => {
     setSwitching(true);
     setSwitchError(null);
     const refused = await changeClient(clientId);
@@ -165,7 +148,8 @@ export function UserMenu({
 
   const label = me.displayName || me.email || 'Account';
   const working = workingClient(me);
-  const clientLine = working.supportMode ? `${working.label} (support mode)` : working.label;
+  const clientLine = working.label;
+  const ownClients = switchableClients(me.memberships);
   const itemStyle: React.CSSProperties = {
     display: 'block',
     width: '100%',
@@ -189,7 +173,7 @@ export function UserMenu({
   return (
     <div ref={ref} className={`user-menu ${variant === 'sidebar' ? 'user-menu-sidebar' : ''}`}>
       <button
-        className={`user-chip ${variant === 'sidebar' ? 'user-chip-sidebar' : ''}${working.supportMode ? ' is-support' : ''}`}
+        className={`user-chip ${variant === 'sidebar' ? 'user-chip-sidebar' : ''}`}
         onClick={() => setOpen(!open)}
         type="button"
         aria-haspopup="menu"
@@ -203,7 +187,7 @@ export function UserMenu({
             {variant === 'sidebar' && me.email && me.displayName && (
               <span className="user-chip-email">{me.email}</span>
             )}
-            <span className={`user-chip-client${working.supportMode ? ' is-support' : ''}`}>{clientLine}</span>
+            <span className="user-chip-client">{clientLine}</span>
           </span>
         )}
       </button>
@@ -234,44 +218,36 @@ export function UserMenu({
           <div className="user-menu-client">
             <div className="user-menu-client-head">
               <span>Client</span>
-              {working.supportMode && <span className="user-menu-client-tag">Support mode</span>}
             </div>
-            {isStaff ? (
-              <>
-                <div className="user-menu-client-list" role="group" aria-label="Change client">
-                  {staffClients === null && <div className="user-menu-client-note">Loading clients...</div>}
-                  {(staffClients || []).map((client) => {
-                    const current = working.supportMode && working.clientId === client.id;
-                    return (
-                      <button
-                        key={client.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={current}
-                        className={`user-menu-client-item${current ? ' is-current' : ''}`}
-                        disabled={switching || current}
-                        onClick={() => { void switchClient(client.id); }}
-                      >
-                        <span className="user-menu-client-name">{client.clientName}</span>
-                        {current && <ChatGlyph name="check" size={14} />}
-                      </button>
-                    );
-                  })}
-                </div>
-                {working.supportMode && (
-                  <button
-                    type="button"
-                    className="user-menu-client-item user-menu-client-leave"
-                    disabled={switching}
-                    onClick={() => { void switchClient(null); }}
-                  >
-                    Leave support mode
-                  </button>
-                )}
-              </>
+            {ownClients.length > 1 ? (
+              <div className="user-menu-client-list" role="group" aria-label="Switch client">
+                {ownClients.map((client) => {
+                  const current = working.clientId === client.id && me.workingClient !== null;
+                  return (
+                    <button
+                      key={client.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={current}
+                      className={`user-menu-client-item${current ? ' is-current' : ''}`}
+                      disabled={switching || current}
+                      title={current ? undefined : `Sign in to ${client.clientName} and open its home`}
+                      onClick={() => { void switchClient(client.id); }}
+                    >
+                      <span className="user-menu-client-name">{client.clientName}</span>
+                      {current && <ChatGlyph name="check" size={14} />}
+                    </button>
+                  );
+                })}
+              </div>
             ) : (
               <div className="user-menu-client-note">{working.label}</div>
             )}
+            <div className="user-menu-client-note">
+              {ownClients.length > 1
+                ? 'Switching opens that client\'s home as a fresh sign-in.'
+                : 'To work in another client, ask its administrator for an account there.'}
+            </div>
             {switchError && <div className="user-menu-client-error" role="alert">{switchError}</div>}
           </div>
           <Link href="/profile" onClick={() => setOpen(false)} style={itemStyle}>
