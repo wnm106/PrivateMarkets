@@ -445,3 +445,21 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'EQUITY_IN_EARNINGS', '4400'),
     (NULL, NULL, NULL, 'AFFILIATE_UNREALIZED', '4650')
 ON CONFLICT DO NOTHING;
+
+-- The owners' capital (docs/FUND_ACCOUNTING.md, section 4): the accounts a capital event books to where
+-- the capital part of a fund's books is kept here. Needs migration 20270110160000_accounting_capital.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('CALL_RECEIVABLE', 'Capital contributions receivable', 'What owners owe on capital calls made and not yet received.'),
+    ('CONTRIBUTED_CAPITAL', 'Capital contributions', 'Capital called from the owners, from the day of the call.'),
+    ('CAPITAL_DISTRIBUTIONS', 'Distributions', 'Distributions declared to the owners, from the day they are declared.'),
+    ('DISTRIBUTION_PAYABLE', 'Distributions payable', 'Distributions declared to owners and not yet paid.'),
+    ('MANAGEMENT_FEE_EXPENSE', 'Management fees', 'The management fee the fund bears. It is charged to the owners who bear it at their own rates, not shared like other results.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'CALL_RECEIVABLE', '1400'),
+    (NULL, NULL, NULL, 'CONTRIBUTED_CAPITAL', '3100'),
+    (NULL, NULL, NULL, 'CAPITAL_DISTRIBUTIONS', '3200'),
+    (NULL, NULL, NULL, 'DISTRIBUTION_PAYABLE', '2400'),
+    (NULL, NULL, NULL, 'MANAGEMENT_FEE_EXPENSE', '5200')
+ON CONFLICT DO NOTHING;

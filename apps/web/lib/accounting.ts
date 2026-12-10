@@ -194,6 +194,18 @@ const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $
 export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
 /** Books the period's pickup from an entity the book holds. */
 export const postEntityPickup = (bookId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) => change(PICKUP_POST, 'postEntityPickup', { bookId, investeeId, basis, from, to, capital });
+const FUND_CLASS_SET = `mutation($bookId: ID!, $input: JSON!) { setFundClass(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const FUND_INTEREST_SET = `mutation($bookId: ID!, $input: JSON!) { setFundInterest(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const CAPITAL_POST = `mutation($bookId: ID!, $kind: String!, $date: Date!, $amount: Float, $lines: JSON, $detail: JSON, $key: String) { postCapitalEvent(bookId: $bookId, kind: $kind, date: $date, amount: $amount, lines: $lines, detail: $detail, key: $key) { ${RESULT} } }`;
+const CAPITAL_CANCEL = `mutation($bookId: ID!, $key: String!, $reason: String!) { cancelCapitalEvent(bookId: $bookId, key: $key, reason: $reason) { ${RESULT} } }`;
+/** Records or changes a class of a fund's owners. */
+export const setFundClass = (bookId: string, input: Record<string, unknown>) => change(FUND_CLASS_SET, 'setFundClass', { bookId, input });
+/** Records or changes one owner's interest in a class. */
+export const setFundInterest = (bookId: string, input: Record<string, unknown>) => change(FUND_INTEREST_SET, 'setFundInterest', { bookId, input });
+/** Records a capital event; a call or distribution given as one amount is shared among the owners on the server. */
+export const postCapitalEvent = (bookId: string, variables: { kind: string; date: string; amount?: number | null; lines?: Array<{ interest: string; amount: number }> | null; detail?: Record<string, unknown> | null; key?: string | null }) => change(CAPITAL_POST, 'postCapitalEvent', { bookId, ...variables });
+/** Cancels a capital event with a reason. */
+export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

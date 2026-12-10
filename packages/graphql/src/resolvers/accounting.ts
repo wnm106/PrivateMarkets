@@ -1,5 +1,6 @@
 import type { Context } from '../context';
 import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
+import { capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
@@ -218,6 +219,36 @@ export const accountingResolvers = {
         p_detail: { investee: (await loadEntityStates(context.supabase, [args.investeeId]))[0]?.entity_name || null, income: worked.income, capital: worked.capital, carryingAfter: worked.carryingAfter, steps: worked.steps },
       });
     },
+    setFundClass: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_fund_class', { p_book_id: args.bookId, p_class: args.input }),
+    setFundInterest: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_interest', { p_book_id: args.bookId, p_interest: args.input }),
+    // A capital event is checked here against the owners' records as they stand, and a call or distribution
+    // given as one amount is shared among the owners here, never on the page.
+    postCapitalEvent: async (_: unknown, args: { bookId: string; kind: string; date: string; amount?: number | null; lines?: Array<{ interest: string; amount: number }> | null; detail?: Record<string, unknown> | null; key?: string | null }, context: Context) => {
+      const kind = String(args.kind || '').toUpperCase() as CapitalEventKind;
+      const today = new Date().toISOString().slice(0, 10);
+      const { data, error } = await context.supabase.rpc('accounting_capital', { p_book_id: args.bookId, p_basis_code: 'GAAP', p_from: today, p_to: today });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const read = data as CapitalRead;
+      // Replacing an event: judge the new one against the records without the old.
+      const story = capitalStory({ ...read, events: read.events.filter((event) => event.key !== args.key) });
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The owners of this book could not be read.', code: 'P0002' }] };
+      const detail = { ...(args.detail || {}) } as Record<string, unknown> & { outsideCommitment?: boolean; classCodes?: string[] | null };
+      let lines = (args.lines || []).map((line) => ({ interest: String(line.interest).toUpperCase(), amount: Number(line.amount) || 0 })).filter((line) => line.amount !== 0);
+      if (!lines.length && (kind === 'CALL' || kind === 'DISTRIBUTION') && Number(args.amount) > 0) {
+        const shared = shareCapitalEvent(kind, Number(args.amount), story, { classCodes: detail.classCodes || null, outsideCommitment: Boolean(detail.outsideCommitment) });
+        if (shared.short > 0) return { ok: false, data: null, errors: [{ field: 'amount', message: `That is ${shared.short.toFixed(2)} more than the owners have left to call. Call less, or mark it as outside commitment.`, code: '22023' }] };
+        if (!shared.lines.length) return { ok: false, data: null, errors: [{ field: 'amount', message: 'No owner with a commitment takes part in this, so there is nobody to share it among.', code: '22023' }] };
+        lines = shared.lines.map((line) => ({ interest: line.interest, amount: line.amount }));
+        detail.sharedBy = 'Commitment in force';
+      }
+      const refusal = capitalEventRefusal(kind, lines, story, detail as { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number });
+      if (refusal) return { ok: false, data: null, errors: [{ field: null, message: refusal, code: '22023' }] };
+      return change(context, 'accounting_post_capital_event', { p_book_id: args.bookId, p_kind: kind, p_date: args.date, p_lines: lines, p_detail: detail, p_key: args.key || null });
+    },
+    cancelCapitalEvent: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
+      change(context, 'accounting_cancel_capital_event', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

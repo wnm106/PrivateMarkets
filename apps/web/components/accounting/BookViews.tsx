@@ -7,8 +7,9 @@ import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, stat
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
+import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, postCapitalEvent, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1314,6 +1315,281 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'ledger'>['fun
   );
 }
 
+const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer between owners', OWNER: 'Owner', CLASS: 'Class' } as const;
+type CapitalForm = keyof typeof CAPITAL_FORMS;
+
+/** The fund's owners: each interest's capital account, the classes and their terms, the capital events, and the form that records them. */
+function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capital']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const [form, setForm] = useState<CapitalForm>('CALL');
+  const [f, setF] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [eventMessage, setEventMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The owners are not read yet. Set a period above the tabs.</p>;
+  const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((now) => ({ ...now, [key]: event.target.value }));
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  const owners = story.interests.filter((row) => row.status === 'ACTIVE');
+  const classes = story.classes.filter((row) => row.status === 'ACTIVE');
+  const period = `${story.period.from} to ${story.period.to}`;
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    const amount = Number((f.amount || '').replace(/,/g, ''));
+    const date = f.date || today();
+    let result: { error?: string | null };
+    let done = '';
+    if (form === 'CLASS') {
+      if (!f.code || !f.name) return setMessage('A class needs a code and a name.');
+      const fee = (f.fee || '').trim() === '' ? null : Number(f.fee) / 100;
+      if (fee !== null && (!Number.isFinite(fee) || fee < 0 || fee > 1)) return setMessage('Management fee is a yearly percentage, or empty for a class that pays none.');
+      setBusy(true);
+      result = await setFundClass(view.bookId, { code: f.code, name: f.name, feeRate: fee, feeBase: f.feeBase || 'COMMITMENT', carry: f.carry || 'PAYS' });
+      done = `Class ${f.code.toUpperCase()} is saved.`;
+    } else if (form === 'OWNER') {
+      if (!f.code || !f.name) return setMessage('An owner needs a code and a name.');
+      if (!(f.classCode || classes[0]?.code)) return setMessage('Add a class first.');
+      const side = (f.sideFee || '').trim();
+      const sideRate = side === '' ? null : Number(side) / 100;
+      if (f.sideLetter === 'yes' && sideRate !== null && (!Number.isFinite(sideRate) || sideRate < 0 || sideRate > 1)) return setMessage('The side letter fee is a yearly percentage, or empty for no fee.');
+      setBusy(true);
+      result = await setFundInterest(view.bookId, { code: f.code, ownerName: f.name, ownerKind: f.kind || 'INVESTOR', classCode: f.classCode || classes[0].code, feeOverride: f.sideLetter === 'yes', feeRate: f.sideLetter === 'yes' ? sideRate : null, admittedOn: date });
+      done = `${f.name} is saved.`;
+    } else if (form === 'TRANSFER') {
+      setBusy(true);
+      result = await postCapitalEvent(view.bookId, { kind: 'TRANSFER', date, detail: { from: f.from || '', to: f.to || '', fraction: Number(f.percent) / 100, note: f.note || null } });
+      done = 'The transfer is recorded.';
+    } else if (form === 'CALL' || form === 'DISTRIBUTION') {
+      if (!(amount > 0)) return setMessage('Give the total amount.');
+      setBusy(true);
+      result = await postCapitalEvent(view.bookId, {
+        kind: form, date, amount,
+        detail: { classCodes: f.classCode ? [f.classCode] : null, note: f.note || null, ...(form === 'CALL' ? { purpose: f.purpose || 'Investment', dueDate: f.due || null, outsideCommitment: f.flag === 'yes' } : { character: f.purpose || 'Return of capital', recallable: f.flag === 'yes' }) },
+      });
+      done = `The ${form === 'CALL' ? 'call' : 'distribution'} is recorded and shared among the owners by commitment.`;
+    } else {
+      const everyone = !f.owner && form !== 'COMMITMENT';
+      const lines = everyone
+        ? owners.map((row) => ({ interest: row.code, amount: form === 'RECEIPT' ? row.receivable : row.payable })).filter((line) => line.amount > 0)
+        : [{ interest: f.owner || '', amount }];
+      if (!everyone && (!f.owner || !Number.isFinite(amount) || amount === 0)) return setMessage('Choose the owner and give the amount.');
+      if (everyone && !lines.length) return setMessage(form === 'RECEIPT' ? 'No owner owes anything on calls.' : 'No distribution is waiting to be paid.');
+      setBusy(true);
+      result = await postCapitalEvent(view.bookId, { kind: form, date, lines, detail: { note: f.note || null } });
+      done = `${CAPITAL_FORMS[form]} is recorded.`;
+    }
+    setBusy(false);
+    setMessage(result.error || `${done} ${story!.keptBy === 'OURS' && !['CLASS', 'OWNER', 'COMMITMENT', 'TRANSFER'].includes(form) ? 'The next run posts it to the ledger.' : ''}`.trim());
+    if (!result.error) {
+      setF({});
+      await onChanged();
+    }
+  }
+
+  async function cancel(key: string, label: string) {
+    const reason = (f[`why:${key}`] || '').trim();
+    if (!reason) return setEventMessage('Give the reason beside the event, then choose Cancel event.');
+    setBusy(true);
+    const result = await cancelCapitalEvent(view.bookId, key, reason);
+    setBusy(false);
+    setEventMessage(result.error || `${label} is cancelled. Every version is kept.`);
+    if (!result.error) await onChanged();
+  }
+
+  const money = (label: string, owner: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${owner}, ${name}`} value={value} formula={formula} rows={rows} />;
+  return (
+    <>
+      <Section title={`Owners · ${story.totals.interests} ${story.totals.interests === 1 ? 'interest' : 'interests'} · ${pct(story.totals.calledPercent)} of commitments called`}>
+        <p className="acct-muted">{story.keeper}</p>
+        {story.interests.length === 0 && <p className="resp-note">No owner is recorded for this fund. Add a class, then its owners, below: an investor, a feeder fund, the general partner.</p>}
+        {story.interests.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Owner</th><th>Class</th><th className="num">Commitment</th><th className="num">Called</th><th className="num">Unfunded</th><th className="num">Receivable</th><th className="num">Distributed</th><th className="num">Payable</th><th className="num">Net contributed</th><th className="num">Fee, period</th><th className="num">Result, period</th></tr></thead>
+              <tbody>
+                {story.interests.map((row) => (
+                  <tr key={row.code}>
+                    <td><Text name={`Owner, ${row.code}, ${name}`} value={row.owner} formula="One owner's interest in one class of the fund." rows={[tRow('Interest', row.code), tRow('Kind', row.ownerKindLabel), tRow('Admitted', row.admittedOn || 'Not given'), tRow('Standing', row.status === 'ACTIVE' ? 'Active' : 'Ended')]} /><div className="acct-muted">{row.ownerKindLabel}</div></td>
+                    <td><Text name={`Class, ${row.owner}, ${name}`} value={row.className} formula="The class whose terms the interest shares. A side letter rate on the interest outranks the class's." rows={[tRow('Management fee', row.feePercent === null ? 'None' : `${pct(row.feePercent)} a year${row.feeFromSideLetter ? ', by side letter' : ''}`)]} /></td>
+                    <td className="num">{money('Commitment', row.owner, row.commitment, 'What the owner has agreed to put in: its commitment events added up.', [tRow('Share of all commitments', pct(row.commitmentShare))])}</td>
+                    <td className="num">{money('Called', row.owner, row.called, 'Capital called from the owner so far. It is contributed capital from the day of each call.', [mRow('Inside commitment', row.called - row.calledOutsideCommitment), mRow('Outside commitment', row.calledOutsideCommitment)])}</td>
+                    <td className="num">{money('Unfunded', row.owner, row.unfunded, 'Commitment, less calls inside commitment, plus recallable distributions.', [mRow('Commitment', row.commitment), mRow('− Called inside commitment', row.called - row.calledOutsideCommitment), mRow('+ Recallable distributions', row.recallable)])}</td>
+                    <td className="num">{money('Receivable', row.owner, row.receivable, 'Called and not yet received.', [mRow('Called', row.called), mRow('− Received', row.received)])}</td>
+                    <td className="num">{money('Distributed', row.owner, row.distributed, 'Distributions declared to the owner so far.', [mRow('Of which recallable', row.recallable)])}</td>
+                    <td className="num">{money('Payable', row.owner, row.payable, 'Distributed and not yet paid.', [mRow('Distributed', row.distributed), mRow('− Paid', row.paid)])}</td>
+                    <td className="num">{money('Net contributed', row.owner, row.netContributed, 'Called less distributed, before any share of results.', [mRow('Called', row.called), mRow('− Distributed', row.distributed)])}</td>
+                    <td className="num">{money('Management fee for the period', row.owner, row.periodFee, `The owner's fee rate on its fee base for the ${story.allocation.days} days of ${period}. Worked out, not booked to the owner yet.`, [tRow('Rate', row.feePercent === null ? 'None' : `${pct(row.feePercent)} a year`)])}</td>
+                    <td className="num">{money('Share of the result for the period', row.owner, row.periodResult, `The owner's share of each class of the fund's income and expense for ${period}, apart from the management fee. Shared by: ${story.allocation.key}. Worked out, not booked to the owner yet.`, [mRow("The fund's result, before the fee", story.allocation.result), mRow('After its fee', row.periodTotal)])}</td>
+                  </tr>
+                ))}
+                <tr className="acct-total-row">
+                  <td><Text name={`All owners, ${name}`} value="All owners" formula="Every interest in the fund added up." rows={[tRow('Interests', String(story.interests.length))]} /></td><td />
+                  <td className="num">{money('Commitment', 'all owners', story.totals.commitment, 'Every owner\'s commitment added up.')}</td>
+                  <td className="num">{money('Called', 'all owners', story.totals.called, 'Every owner\'s calls added up.')}</td>
+                  <td className="num">{money('Unfunded', 'all owners', story.totals.unfunded, 'Every owner\'s unfunded commitment added up.')}</td>
+                  <td className="num">{money('Receivable', 'all owners', story.totals.receivable, 'Called and not yet received, every owner.')}</td>
+                  <td className="num">{money('Distributed', 'all owners', story.totals.distributed, 'Every owner\'s distributions added up.')}</td>
+                  <td className="num">{money('Payable', 'all owners', story.totals.payable, 'Distributed and not yet paid, every owner.')}</td>
+                  <td className="num">{money('Net contributed', 'all owners', story.totals.netContributed, 'Called less distributed, every owner.')}</td>
+                  <td className="num">{money('Management fee for the period', 'all owners', story.totals.periodFee, 'Each owner\'s fee at its own rate, added up.', [mRow('By the terms', story.allocation.feeByTerms), mRow('In the ledger for the period', story.allocation.feeBooked)])}</td>
+                  <td className="num">{money('Result for the period', 'all owners', story.totals.periodResult, 'The fund\'s result for the period apart from the management fee. The shares add to it to the cent.', [tRow('Shares add up', story.allocation.exact ? 'Yes' : 'No')])}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        {story.interests.length > 0 && <p className="acct-muted">{story.allocation.note}</p>}
+        {story.interests.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table acct-fb-proof">
+              <thead><tr><th>Agrees to the ledger</th><th className="num">Owners&apos; records</th><th className="num">Ledger</th><th className="num">Difference</th><th>Status</th></tr></thead>
+              <tbody>
+                {story.ties.map((row) => (
+                  <tr key={row.role}>
+                    <td><Text name={`Capital tie, ${row.label}, ${name}`} value={`${row.account ? `${row.account} ` : ''}${row.label}`} formula="The ledger account the owners' records must agree to." rows={[tRow('Account', row.account || 'Not mapped')]} /></td>
+                    <td className="num">{money(`${row.label}, owners' records`, 'all owners', row.owners, 'The owners\' records added up.')}</td>
+                    <td className="num">{money(`${row.label}, ledger`, 'the fund', row.ledger, `The account's balance on this basis at ${story.period.to}, shown positive.`)}</td>
+                    <td className="num">{money(`${row.label}, difference`, 'the fund', row.difference, 'Owners\' records less the ledger.', diffRows('Owners\' records', row.owners, 'Ledger', row.ledger))}</td>
+                    <td className={row.agrees ? 'acct-pos' : story.keptBy === 'OFF' ? 'acct-muted' : 'acct-neg'}><Text name={`${row.label}, agreement, ${name}`} value={row.agrees ? 'Agrees' : story.keptBy === 'OFF' ? 'Not in the books' : 'Check'} formula="Agrees: the owners' records and the ledger account are the same to the cent. Check: they differ. Not in the books: capital is not part of this fund's books, so the ledger holds nothing to compare." rows={[mRow("Owners' records", row.owners), mRow('Ledger', row.ledger)]} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
+      </Section>
+      <Section title={`Classes · ${story.classes.length}`}>
+        {story.classes.length === 0 && <p className="resp-note">No class yet. A fund usually has one for its fee-paying investors and one, with no fee and no carry, for the general partner&apos;s own commitment.</p>}
+        {story.classes.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Class</th><th>Management fee</th><th>Carry</th><th>Takes part in</th><th className="num">Owners</th><th className="num">Commitment</th><th className="num">Called</th></tr></thead>
+              <tbody>
+                {story.classes.map((row) => (
+                  <tr key={row.code}>
+                    <td><Text name={`Class, ${row.code}, ${name}`} value={`${row.code} · ${row.name}`} formula="A class of the fund's owners: the terms its interests share." rows={[tRow('Ownership measured by', row.measure === 'UNITS' ? 'Units' : 'Capital'), tRow('Standing', row.status === 'ACTIVE' ? 'Active' : 'Ended')]} /></td>
+                    <td><Text name={`Class fee, ${row.code}, ${name}`} value={row.fee} formula="The yearly management fee the class's interests bear, and what it is charged on. A class with none is charged nothing; nothing is refunded." /></td>
+                    <td><Text name={`Class carry, ${row.code}, ${name}`} value={row.carryLabel} formula="Whether the class pays carried interest, pays none, or is the class that receives it." /></td>
+                    <td><Text name={`Class investments, ${row.code}, ${name}`} value={row.tracks === null ? 'Every investment' : `${row.tracks} named`} formula="A tracking class shares only in the investments it names." /></td>
+                    <td className="num"><Text name={`Class owners, ${row.code}, ${name}`} value={String(row.interests)} formula="Interests in the class." /></td>
+                    <td className="num">{money('Class commitment', row.name, row.commitment, 'The commitments of the class\'s interests added up.')}</td>
+                    <td className="num">{money('Class called', row.name, row.called, 'Capital called from the class\'s interests.')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+      <Section title={`Capital events · ${story.eventCount}`}>
+        {story.events.length === 0 && <p className="resp-note">No capital event to {story.period.to}.</p>}
+        {story.events.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Day</th><th>Event</th><th>About</th><th className="num">Amount</th><th>Ledger</th><th>Standing</th>{story.canManage && <th>Steps</th>}</tr></thead>
+              <tbody>
+                {story.events.map((row) => (
+                  <tr key={row.key} className={row.status === 'CANCELLED' ? 'acct-cap-cancelled' : undefined}>
+                    <td><Text name={`Capital event day, ${row.key}, ${name}`} value={row.date} formula="The day the event takes effect in the owners' records." rows={row.dueDate ? [tRow('Due', row.dueDate)] : []} /></td>
+                    <td><Text name={`Capital event, ${row.key}, ${name}`} value={row.kindLabel} formula="A capital event: the only input to the owners' records." rows={[tRow('Entered by', row.by || 'Not recorded'), tRow('Version', String(row.version)), ...(row.dueDate ? [tRow('Due', row.dueDate)] : [])]} /></td>
+                    <td><Text name={`Capital event about, ${row.key}, ${name}`} value={row.what || `${row.lines.length} ${row.lines.length === 1 ? 'owner' : 'owners'}`} formula="What the event is for, and the owners it touches." rows={row.lines.slice(0, 12).map((line) => mRow(line.owner, line.amount))} /></td>
+                    <td className="num">{row.amount === null ? '' : <Fig name={`${row.kindLabel} on ${row.date}, ${name}`} value={row.amount} formula="The event's amount: its lines by owner added up." rows={row.lines.slice(0, 12).map((line) => mRow(line.owner, line.amount))} />}</td>
+                    <td><Text name={`Capital event ledger, ${row.key}, ${name}`} value={row.posts ? 'Booked' : 'Record only'} formula="Booked: the event has a ledger event, which the run posts. Record only: it changes the owners' records and books nothing (a commitment, a transfer, or capital not kept here)." /></td>
+                    <td><span className={`acct-badge${row.status === 'ACTIVE' ? ' is-ok' : ''}`}><Text name={`Capital event standing, ${row.key}, ${name}`} value={row.status === 'ACTIVE' ? 'Live' : 'Cancelled'} formula="Live: the event counts in the owners' records. Cancelled: it was taken back with a reason and counts for nothing; every version is kept." rows={row.cancelReason ? [tRow('Reason', row.cancelReason)] : []} /></span>{row.cancelReason && <div className="acct-muted">{row.cancelReason}</div>}</td>
+                    {story.canManage && (
+                      <td>
+                        {row.status === 'ACTIVE' && (
+                          <span className="acct-monthend-steps">
+                            <input className="text-input" aria-label={`Reason to cancel ${row.kindLabel} on ${row.date}`} placeholder="Reason" value={f[`why:${row.key}`] || ''} onChange={set(`why:${row.key}`)} />
+                            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(row.key, `${row.kindLabel} on ${row.date}`)}>Cancel event</button>
+                          </span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {eventMessage && <p className="resp-note" role="status">{eventMessage}</p>}
+      </Section>
+      {story.canManage && (
+        <Section title="Record a class, an owner or a capital event">
+          <form className="acct-form" onSubmit={(event) => void save(event)}>
+            <label className="sup-field">
+              <span>Record</span>
+              <select className="text-input" value={form} onChange={(event) => { setForm(event.target.value as CapitalForm); setMessage(''); }}>
+                {(Object.keys(CAPITAL_FORMS) as CapitalForm[]).map((key) => <option key={key} value={key}>{CAPITAL_FORMS[key]}</option>)}
+              </select>
+            </label>
+            {(form === 'CLASS' || form === 'OWNER') && <label className="sup-field"><span>Code</span><input className="text-input" value={f.code || ''} onChange={set('code')} /></label>}
+            {(form === 'CLASS' || form === 'OWNER') && <label className="sup-field"><span>Name</span><input className="text-input" value={f.name || ''} onChange={set('name')} /></label>}
+            {form === 'CLASS' && <label className="sup-field"><span>Management fee (% a year)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder="None" value={f.fee || ''} onChange={set('fee')} /></label>}
+            {form === 'CLASS' && <label className="sup-field"><span>Fee charged on</span><select className="text-input" value={f.feeBase || 'COMMITMENT'} onChange={set('feeBase')}><option value="COMMITMENT">Commitment</option><option value="CAPITAL">Capital</option></select></label>}
+            {form === 'CLASS' && <label className="sup-field"><span>Carry</span><select className="text-input" value={f.carry || 'PAYS'} onChange={set('carry')}>{Object.entries(CARRY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
+            {form === 'OWNER' && <label className="sup-field"><span>Kind</span><select className="text-input" value={f.kind || 'INVESTOR'} onChange={set('kind')}>{Object.entries(OWNER_KIND_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
+            {(form === 'OWNER' || form === 'CALL' || form === 'DISTRIBUTION') && (
+              <label className="sup-field"><span>{form === 'OWNER' ? 'Class' : 'Classes'}</span>
+                <select className="text-input" value={f.classCode || ''} onChange={set('classCode')}>
+                  {form !== 'OWNER' && <option value="">Every class</option>}
+                  {classes.map((row) => <option key={row.code} value={row.code}>{row.name}</option>)}
+                </select>
+              </label>
+            )}
+            {form === 'OWNER' && <label className="sup-field"><span>Side letter fee</span><select className="text-input" value={f.sideLetter || 'no'} onChange={set('sideLetter')}><option value="no">The class&apos;s fee</option><option value="yes">Its own rate</option></select></label>}
+            {form === 'OWNER' && f.sideLetter === 'yes' && <label className="sup-field"><span>Own fee (% a year)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder="None" value={f.sideFee || ''} onChange={set('sideFee')} /></label>}
+            {(form === 'COMMITMENT' || form === 'RECEIPT' || form === 'PAYMENT') && (
+              <label className="sup-field"><span>Owner</span>
+                <select className="text-input" value={f.owner || ''} onChange={set('owner')}>
+                  <option value="">{form === 'COMMITMENT' ? 'Choose an owner' : form === 'RECEIPT' ? 'Every owner, all that is owed' : 'Every owner, all that is payable'}</option>
+                  {owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}
+                </select>
+              </label>
+            )}
+            {form === 'TRANSFER' && <label className="sup-field"><span>From</span><select className="text-input" value={f.from || ''} onChange={set('from')}><option value="">Choose an owner</option>{owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}</select></label>}
+            {form === 'TRANSFER' && <label className="sup-field"><span>To</span><select className="text-input" value={f.to || ''} onChange={set('to')}><option value="">Choose an owner</option>{owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}</select></label>}
+            {form === 'TRANSFER' && <label className="sup-field"><span>Part moved (%)</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.percent || ''} onChange={set('percent')} /></label>}
+            {!['CLASS', 'OWNER', 'TRANSFER'].includes(form) && !((form === 'RECEIPT' || form === 'PAYMENT') && !f.owner) && (
+              <label className="sup-field"><span>{form === 'COMMITMENT' ? 'Change in commitment' : form === 'CALL' || form === 'DISTRIBUTION' ? 'Total amount' : 'Amount'}</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.amount || ''} onChange={set('amount')} /></label>
+            )}
+            {(form === 'CALL' || form === 'DISTRIBUTION') && (
+              <label className="sup-field"><span>{form === 'CALL' ? 'Purpose' : 'Character'}</span>
+                <select className="text-input" value={f.purpose || ''} onChange={set('purpose')}>
+                  {(form === 'CALL' ? ['Investment', 'Management fee', 'Expenses'] : ['Return of capital', 'Income', 'Realized gain']).map((label) => <option key={label} value={label}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            {(form === 'CALL' || form === 'DISTRIBUTION') && (
+              <label className="sup-field"><span>{form === 'CALL' ? 'Against commitment' : 'Recallable'}</span>
+                <select className="text-input" value={f.flag || 'no'} onChange={set('flag')}>
+                  <option value="no">{form === 'CALL' ? 'Inside commitment' : 'Not recallable'}</option>
+                  <option value="yes">{form === 'CALL' ? 'Outside commitment' : 'Recallable'}</option>
+                </select>
+              </label>
+            )}
+            {form === 'CALL' && <label className="sup-field"><span>Due</span><input className="text-input" type="date" value={f.due || ''} onChange={set('due')} /></label>}
+            <label className="sup-field"><span>{form === 'OWNER' ? 'Admitted' : form === 'CLASS' ? 'From' : 'Day'}</span><input className="text-input" type="date" value={f.date || today()} max={today()} disabled={form === 'CLASS'} onChange={set('date')} /></label>
+            {!['CLASS', 'OWNER'].includes(form) && <label className="sup-field"><span>Note</span><input className="text-input" value={f.note || ''} onChange={set('note')} /></label>}
+            <button type="submit" className="btn btn-primary" disabled={busy}>Record</button>
+          </form>
+          <p className="acct-muted">
+            {form === 'CALL' && 'A call is shared among the owners by commitment, to the cent, and cannot pass an owner\'s unfunded commitment unless it is outside commitment. It is a receivable from each owner until its receipt is recorded.'}
+            {form === 'DISTRIBUTION' && 'A distribution is shared among the owners by commitment, to the cent. It is a payable to each owner until its payment is recorded. A recallable one restores unfunded commitment.'}
+            {form === 'COMMITMENT' && 'A commitment changes what the owner can be called for. Give a negative amount to reduce it. It books nothing.'}
+            {form === 'RECEIPT' && 'Cash received against calls, for one owner or for all that every owner owes.'}
+            {form === 'PAYMENT' && 'Cash paid against distributions, for one owner or for all that is payable.'}
+            {form === 'TRANSFER' && 'A transfer moves part of one owner\'s interest to another at carrying value: commitment, calls and distributions all move, and the fund books nothing.'}
+            {form === 'OWNER' && 'An owner is an investor, a feeder fund, the general partner or an affiliate, in one class. Saving a code the fund already has changes that owner.'}
+            {form === 'CLASS' && 'Leave the fee empty for a class that pays none, such as the general partner\'s own commitment. Saving a code the fund already has changes that class.'}
+          </p>
+          {message && <p className="resp-note" role="status">{message}</p>}
+        </Section>
+      )}
+    </>
+  );
+}
+
 /** The structure: what this fund holds in other entities, how each is accounted for, the period's pickup, and who holds this fund. */
 function Structure({ story, view, name, onChanged }: { story: Data<'ledger'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [investee, setInvestee] = useState('');
@@ -1519,6 +1795,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

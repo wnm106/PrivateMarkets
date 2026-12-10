@@ -108,13 +108,14 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 }
 
 /** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
-async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
       to_regprocedure('public.accounting_periods(uuid,text,integer)') IS NOT NULL AS periods,
       to_regprocedure('public.accounting_manual_journals(uuid,integer)') IS NOT NULL AS journals,
       to_regprocedure('public.accounting_admin_book(uuid,date,integer)') IS NOT NULL AS fundbook,
       to_regprocedure('public.accounting_structure(uuid,text,date,date)') IS NOT NULL AS structure,
+      to_regprocedure('public.accounting_capital(uuid,text,date,date)') IS NOT NULL AS capital,
       to_regclass('accounting.measures') IS NOT NULL AND COALESCE(to_regprocedure('accounting.write_position_figures(uuid,text,uuid[])'), to_regprocedure('accounting.write_position_figures(uuid,text)')) IS NOT NULL AS figures,
       to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch,
       to_regclass('compliance.dirty_scopes') IS NOT NULL AND to_regprocedure('public.job_run_compliance_watch()') IS NOT NULL AS cwatch`);
@@ -127,6 +128,7 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
     hasManualJournals: Boolean(has.journals),
     hasFundBook: Boolean(has.fundbook),
     hasStructure: Boolean(has.structure),
+    hasCapital: Boolean(has.capital),
     hasPositionFigures: Boolean(has.figures) && (await seeded('accounting.measures')),
     hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),
     hasComplianceWatch: Boolean(has.cwatch),

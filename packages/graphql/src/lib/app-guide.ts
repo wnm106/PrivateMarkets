@@ -1582,6 +1582,20 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: "Keep a fund's owners: classes, commitments, calls and distributions",
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Capital. Set From and As Of to the period.',
+          'Under Record a class, an owner or a capital event, set Record to Class and give a Code, a Name, the Management fee (% a year), what the Fee is charged on and Carry, then Record. Leave the fee empty for a class that pays none, such as the general partner\'s own commitment.',
+          'Set Record to Owner and give a Code, a Name, a Kind (Investor, Feeder fund, General partner, Affiliate or Other) and a Class. For a side letter, set Side letter fee to Its own rate and give Own fee (% a year).',
+          'Set Record to Commitment, choose the Owner and give the Change in commitment and the Day.',
+          'Set Record to Capital call and give the Total amount, the Purpose, whether it is Inside commitment or Outside commitment, and the Due day. It is shared among the owners by commitment, to the cent. Distribution works the same way, with its Character and whether it is Recallable.',
+          'Set Record to Call received or Distribution paid when the cash moves: one Owner and an Amount, or every owner for all that is owed or payable.',
+          'Transfer between owners moves the Part moved (%) of one owner\'s interest to another: commitment, calls and distributions all move.',
+          'Owners shows each owner\'s Commitment, Called, Unfunded, Receivable, Distributed, Payable and Net contributed, with its management fee and its share of the result for the period, and whether the owners\' records agree to the ledger. To take an event back, give a Reason beside it under Capital events and choose Cancel event.',
+          'Capital events book the ledger only where capital is kept here. Set that under Fund book; where the administrator keeps capital, the events are the owners\' record and the ledger comes from the administrator\'s entries.',
+        ],
+      },
+      {
         title: 'Book a journal by hand, approve it or void it',
         steps: [
           'Choose the book in the tree, then the Ledger tab and Manual journals.',
