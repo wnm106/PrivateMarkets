@@ -11,6 +11,7 @@ import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
 import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
 import { RollCompareSection, RowFlags } from './DataAudit';
+import { PackIntakeSection, usePackIntake, type PackIntakeState } from './PackIntake';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
@@ -99,9 +100,12 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
   const stages = useMemo(() => close?.stages ?? [], [close]);
   const certification = certFits ? scope.certification ?? null : null;
   const reopened = certFits ? scope.reopened : null;
+  // What a submitted pack starts and how the fund's review runs stand: read once Pack in is open, and the close is read again when a run ends.
+  const packOpen = Boolean(close) && (stageKey === 'pack' || tabParam === 'inputs' || (!stageKey && !askedTab && close?.current === 'pack'));
+  const packIntake = usePackIntake(fundId, packOpen, () => { void load(); onChanged(); });
   const publishedTabs = useMemo(
-    () => (close && scope.ready ? recTabs({ close, certification, view: scope.view, reopened }) : pendingRecTabs()),
-    [close, scope.ready, certification, scope.view, reopened],
+    () => (close && scope.ready ? recTabs({ close, certification, view: scope.view, reopened, intake: packIntake.intake }) : pendingRecTabs()),
+    [close, scope.ready, certification, scope.view, reopened, packIntake.intake],
   );
   host.usePublishTabs(publishedTabs);
   host.usePublishFocus(rec ? {
@@ -313,7 +317,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
           {shownTab === 'val' && <MarksTab rec={rec} onOpen={openTab} />}
           {shownTab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
           {shownTab === 'positions' && <PositionsTab rec={rec} onOpen={openTab} />}
-          {shownTab === 'inputs' && <InputsTab rec={rec} />}
+          {shownTab === 'inputs' && <InputsTab rec={rec} intake={packIntake} />}
         </div>
 
         {shownTab === 'breaks' && (
@@ -855,8 +859,10 @@ function PositionsTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
   );
 }
 
-function InputsTab({ rec }: { rec: FundRec }) {
+function InputsTab({ rec, intake }: { rec: FundRec; intake: PackIntakeState }) {
   return (
+    <>
+    <PackIntakeSection rec={rec} state={intake} />
     <section className="da-sec">
       <div className="da-sechead"><h2>Reconciliation inputs</h2><p>What this close reads for {rec.periodLabel}. Comparisons use the values on file at the prior certification.</p></div>
       <div className="da-gridwrap"><table className="da-grid">
@@ -875,5 +881,6 @@ function InputsTab({ rec }: { rec: FundRec }) {
         </tbody>
       </table></div>
     </section>
+    </>
   );
 }

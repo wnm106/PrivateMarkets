@@ -398,6 +398,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
+    // Rec inputs carries the pack intake: the workflow a submitted pack starts and the fund's review runs.
+    name: 'fund reconciliation pack intake',
+    question: 'On Reconciliation for Halyard Senior Credit Fund II, has the administrator pack been submitted, which workflow does submitting one start, and is a review run under way or waiting on a person?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     // The Workflows item, read with a book's id: the Inbox (rolls due, negative accruals, overlaps, flags), each
     // workflow's steps (Approve lists bookings awaiting approval and the maker's drafts) and History with what
     // each rollback reversed and who approved each booking.

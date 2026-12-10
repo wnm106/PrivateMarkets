@@ -41,6 +41,16 @@ export const manifest: SurfaceManifest = {
         ],
       },
       {
+        title: 'Submit the administrator\'s pack and start the review',
+        steps: [
+          'Open the fund and choose Pack in, which opens Rec inputs. Submit the administrator\'s pack is at the top.',
+          'Choose the file under Pack file (PDF, Excel, CSV, Word or web page, up to 20 MB). Period end is the period now closing; clear it to take the pack\'s own latest balance sheet date.',
+          'Choose Submit pack and start the review. The file is stored in Load data and the workflow named under the button starts on this fund: it reads the pack, loads it, reconciles it and hands it to the reconciling agent.',
+          'Where a report trigger starts that workflow on its own, the pack is stored and left to the trigger so it is not reviewed twice. If no run appears, choose Start the review now.',
+          'Review runs on this fund lists each run with its Status and Where it stands. Open the run shows every step; a run that Needs a person says Open the run to act. The reconciliation is read again when a run finishes.',
+        ],
+      },
+      {
         title: 'Decide what needs you',
         steps: [
           'On the Decision desk, Needs you lists what a person decides: what the agent raised first, then the largest NAV at stake. Entries one finding explains sit under it.',
