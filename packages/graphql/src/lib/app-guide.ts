@@ -1614,6 +1614,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Transfer between owners moves the Part moved (%) of one owner\'s interest to another: commitment, calls and distributions all move.',
           'Owners shows each owner\'s Commitment, Called, Unfunded, Receivable, Distributed, Payable and Net contributed, with its management fee and its share of the result for the period, and whether the owners\' records agree to the ledger. To take an event back, give a Reason beside it under Capital events and choose Cancel event.',
           'Capital events book the ledger only where capital is kept here. Set that under Fund book; where the administrator keeps capital, the events are the owners\' record and the ledger comes from the administrator\'s entries.',
+          'Capital events lists every event. On a call or a distribution, under Notices, choose Print for a notice a page per owner (save it as a PDF from the print dialog) or CSV for one row per owner. Each notice gives the owner\'s amount, its share of the total, and its unfunded commitment before and after.',
         ],
       },
       {

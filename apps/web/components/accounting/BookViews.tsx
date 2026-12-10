@@ -3,6 +3,7 @@
 import { ChartFrame } from '@tapestrai/ui';
 import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
+import { capitalNoticeCsv, capitalNoticeHtml } from '@tapestrai/graphql/src/lib/fund-accounting/notices';
 import { capitalAccountCsv } from '@tapestrai/graphql/src/lib/fund-accounting/capital-accounts';
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
@@ -386,10 +387,15 @@ async function downloadPack(statements: Record<StatementKey, Statement>, heading
 
 /** Opens the four statements as a print view, a page each: the browser's print dialog saves it as a PDF. */
 function printPack(statements: Record<StatementKey, Statement>, heading: { book: string; basis: string; standing: string }) {
+  printHtml(statementPackHtml(statements, heading));
+}
+
+/** Prints a page of our own making from a hidden frame. */
+function printHtml(html: string) {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  frame.srcdoc = statementPackHtml(statements, heading);
+  frame.srcdoc = html;
   frame.onload = () => {
     frame.contentWindow?.focus();
     frame.contentWindow?.print();
@@ -1517,7 +1523,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
         {story.events.length > 0 && (
           <div className="acct-tablewrap">
             <table className="acct-table">
-              <thead><tr><th>Day</th><th>Event</th><th>About</th><th className="num">Amount</th><th>Ledger</th><th>Standing</th>{story.canManage && <th>Steps</th>}</tr></thead>
+              <thead><tr><th>Day</th><th>Event</th><th>About</th><th className="num">Amount</th><th>Ledger</th><th>Standing</th><th>Notices</th>{story.canManage && <th>Steps</th>}</tr></thead>
               <tbody>
                 {story.events.map((row) => (
                   <tr key={row.key} className={row.status === 'CANCELLED' ? 'acct-cap-cancelled' : undefined}>
@@ -1527,6 +1533,14 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
                     <td className="num">{row.amount === null ? '' : <Fig name={`${row.kindLabel} on ${row.date}, ${name}`} value={row.amount} formula="The event's amount: its lines by owner added up." rows={row.lines.slice(0, 12).map((line) => mRow(line.owner, line.amount))} />}</td>
                     <td><Text name={`Capital event ledger, ${row.key}, ${name}`} value={row.posts ? 'Booked' : 'Record only'} formula="Booked: the event has a ledger event, which the run posts. Record only: it changes the owners' records and books nothing (a commitment, a transfer, or capital not kept here)." /></td>
                     <td><span className={`acct-badge${row.status === 'ACTIVE' ? ' is-ok' : ''}`}><Text name={`Capital event standing, ${row.key}, ${name}`} value={row.status === 'ACTIVE' ? 'Live' : 'Cancelled'} formula="Live: the event counts in the owners' records. Cancelled: it was taken back with a reason and counts for nothing; every version is kept." rows={row.cancelReason ? [tRow('Reason', row.cancelReason)] : []} /></span>{row.cancelReason && <div className="acct-muted">{row.cancelReason}</div>}</td>
+                    <td>
+                      {row.notice && row.notice.length > 0 && (
+                        <span className="acct-monthend-steps">
+                          <button type="button" className="btn btn-sm" aria-label={`Print notices for ${row.kindLabel} on ${row.date}`} onClick={() => printHtml(capitalNoticeHtml(row, name))}>Print</button>
+                          <button type="button" className="btn btn-sm" aria-label={`Download notices for ${row.kindLabel} on ${row.date} as CSV`} onClick={() => download(`${name} ${row.kindLabel} notices ${row.date}.csv`.replace(/[^\w. -]+/g, ''), capitalNoticeCsv(row, name))}>CSV</button>
+                        </span>
+                      )}
+                    </td>
                     {story.canManage && (
                       <td>
                         {row.status === 'ACTIVE' && (

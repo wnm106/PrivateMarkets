@@ -97,6 +97,26 @@ export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: strin
 
 const unfundedOf = (row: OwnerBalance) => round(row.commitment - (row.called - row.calledOutside) + row.recallable);
 
+/**
+ * What a live call or distribution tells each owner it touches: its amount, and its commitment and
+ * unfunded commitment just before and just after the event. Null for any other event.
+ */
+function noticeLines(events: ReadonlyArray<CapitalEventRead>, event: CapitalEventRead, ownerName: Map<string, string>) {
+  if (event.status !== 'ACTIVE' || (event.kind !== 'CALL' && event.kind !== 'DISTRIBUTION')) return null;
+  const earlier = events.filter((other) => other.key !== event.key && (other.date < event.date || (other.date === event.date && String(other.recordedAt) < String(event.recordedAt))));
+  const before = ownersLedger(earlier);
+  const after = ownersLedger([...earlier, event]);
+  return (event.lines || []).filter((line) => round(num(line.amount)) !== 0).map((line) => {
+    const was = before.get(line.interest) || empty();
+    const now = after.get(line.interest) || empty();
+    return {
+      interest: line.interest, owner: ownerName.get(line.interest) || line.interest, amount: round(num(line.amount)),
+      commitment: now.commitment, unfundedBefore: unfundedOf(was), unfundedAfter: unfundedOf(now),
+      calledToDate: now.called, distributedToDate: now.distributed,
+    };
+  });
+}
+
 /** A book's owners: classes, each interest's capital account, the tie to the ledger, the period's result shared, and the events. */
 export function capitalStory(read: CapitalRead | null | undefined) {
   if (!read) return null;
@@ -206,6 +226,7 @@ export function capitalStory(read: CapitalRead | null | undefined) {
       : [event.detail.purpose, event.detail.character, event.detail.outsideCommitment ? 'outside commitment' : null, event.detail.recallable ? 'recallable' : null, event.detail.note].filter(Boolean).join(' · ') || null,
     dueDate: event.detail.dueDate || null, by: event.detail.recordedByName || null, cancelReason: event.detail.cancelReason || null,
     lines: (event.lines || []).map((line) => ({ interest: line.interest, owner: ownerName.get(line.interest) || line.interest, amount: num(line.amount) })),
+    notice: noticeLines(read.events, event, ownerName),
   }));
 
   return {
