@@ -3,6 +3,7 @@ import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
 import { investorClose } from '../lib/fund-accounting/closes';
 import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
 import { capitalAccountsStory, type OwnerAllocationsRead } from '../lib/fund-accounting/capital-accounts';
+import { closeOrderStory, type CloseOrderRead } from '../lib/fund-accounting/close-order';
 import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
@@ -39,6 +40,22 @@ async function change(context: Context, fn: string, args: Record<string, unknown
   const { data, error } = await context.supabase.rpc(fn, args);
   if (error) return { ok: false, data: null, errors: [mutationError(error)] };
   return { ok: true, data: data ?? null, errors: [] };
+}
+
+/** Works out and books one holder's pickup from one entity it holds for a period: the lines come from the pickup interpreter, never from the page. */
+async function bookPickup(context: Context, holderId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) {
+  const { data, error } = await context.supabase.rpc('accounting_structure', { p_book_id: holderId, p_basis_code: basis, p_from: from, p_to: to });
+  if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+  const held = (data as StructureRead | null)?.holds.find((row) => row.investeeId === investeeId);
+  if (!held || !held.figures) return { ok: false, data: null, errors: [{ field: null, message: 'This book does not hold that entity, or you cannot see its books.', code: 'P0002' }] };
+  const share = Number(held.share) || 0;
+  const figures = { ...held.figures, result: (held.figures.result || []).map((row) => ({ ...row, amount: Number(row.amount) || 0 })) };
+  const worked = pickup({ method: held.method, share, figures, carryingBefore: Number(held.carryingBefore) || 0, capital: capital ?? Math.round((Number(figures.capital) || 0) * share * 100) / 100 });
+  return change(context, 'accounting_post_pickup', {
+    p_holder_book_id: holderId, p_investee_book_id: investeeId, p_basis_code: basis, p_from: from, p_period_end: to, p_method: held.method,
+    p_lines: worked.lines.map((line) => ({ role: line.role, amount: line.amount })),
+    p_detail: { investee: (await loadEntityStates(context.supabase, [investeeId]))[0]?.entity_name || null, income: worked.income, capital: worked.capital, carryingAfter: worked.carryingAfter, steps: worked.steps },
+  });
 }
 
 /** A workflow's kind and input from the API, checked for kind; the plan checks the rest. */
@@ -208,19 +225,26 @@ export const accountingResolvers = {
     setEntityHolding: (_: unknown, args: { bookId: string; investeeId: string; method: string; share: number; startsOn: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_set_holding', { p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_method: args.method, p_share: args.share, p_starts_on: args.startsOn, p_note: args.note || null }),
     // The pickup is worked out here, from the investee's own figures, never taken from the page.
-    postEntityPickup: async (_: unknown, args: { bookId: string; investeeId: string; basis: string; from: string; to: string; capital?: number | null }, context: Context) => {
-      const { data, error } = await context.supabase.rpc('accounting_structure', { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to });
+    postEntityPickup: (_: unknown, args: { bookId: string; investeeId: string; basis: string; from: string; to: string; capital?: number | null }, context: Context) =>
+      bookPickup(context, args.bookId, args.investeeId, args.basis, args.from, args.to, args.capital ?? null),
+    // Every pickup in the fund's family that is ready for the period: the investee is locked and the holder has not picked it up.
+    // Each is worked out and booked as postEntityPickup would; one that is refused is reported and does not stop the rest.
+    postReadyPickups: async (_: unknown, args: { bookId: string; basis: string; from: string; to: string }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_close_order', { p_book_id: args.bookId, p_basis_code: args.basis, p_to: args.to });
       if (error) return { ok: false, data: null, errors: [mutationError(error)] };
-      const held = (data as StructureRead | null)?.holds.find((row) => row.investeeId === args.investeeId);
-      if (!held || !held.figures) return { ok: false, data: null, errors: [{ field: null, message: 'This book does not hold that entity, or you cannot see its books.', code: 'P0002' }] };
-      const share = Number(held.share) || 0;
-      const figures = { ...held.figures, result: (held.figures.result || []).map((row) => ({ ...row, amount: Number(row.amount) || 0 })) };
-      const worked = pickup({ method: held.method, share, figures, carryingBefore: Number(held.carryingBefore) || 0, capital: args.capital ?? Math.round((Number(figures.capital) || 0) * share * 100) / 100 });
-      return change(context, 'accounting_post_pickup', {
-        p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_basis_code: args.basis, p_from: args.from, p_period_end: args.to, p_method: held.method,
-        p_lines: worked.lines.map((line) => ({ role: line.role, amount: line.amount })),
-        p_detail: { investee: (await loadEntityStates(context.supabase, [args.investeeId]))[0]?.entity_name || null, income: worked.income, capital: worked.capital, carryingAfter: worked.carryingAfter, steps: worked.steps },
-      });
+      const read = data as CloseOrderRead;
+      const names = new Map((await loadEntityStates(context.supabase, read.entities.filter((row) => row.canSee !== false).map((row) => row.id))).map((row) => [row.id, row.entity_name || row.entity_code]));
+      const story = closeOrderStory({ ...read, entities: read.entities.map((row) => ({ ...row, name: names.get(row.id) })) });
+      if (!story || !story.readyPickups.length) return { ok: false, data: null, errors: [{ field: null, message: 'No pickup is ready: each waits for the entity held to be locked through the end day, or is already booked.', code: '22023' }] };
+      const booked: Array<{ holder: string; investee: string }> = [];
+      const refused: Array<{ holder: string; investee: string; message: string }> = [];
+      for (const item of story.readyPickups) {
+        const result = await bookPickup(context, item.holderId, item.investeeId, args.basis, args.from, args.to, null);
+        if (result.ok) booked.push({ holder: item.holder, investee: item.investee });
+        else refused.push({ holder: item.holder, investee: item.investee, message: result.errors[0]?.message || 'It was refused.' });
+      }
+      if (!booked.length) return { ok: false, data: null, errors: [{ field: null, message: `${refused[0].holder} from ${refused[0].investee}: ${refused[0].message}`, code: '22023' }] };
+      return { ok: true, data: { booked, refused }, errors: [] };
     },
     setFundClass: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
       change(context, 'accounting_set_fund_class', { p_book_id: args.bookId, p_class: args.input }),

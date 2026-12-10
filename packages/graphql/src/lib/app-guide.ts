@@ -1587,7 +1587,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',
           'Close order lists every entity joined to the fund by holdings, the entities held first. Standing says Locked, Ready to lock, Waiting or Not kept here, and Waiting on says what must happen first.',
           'Start with the entities after Lock next. Choose an entity\'s name to open its Close tab, and lock it through the period\'s end.',
-          'When Waiting on says Book the pickup, open the holder, then the Fund tab and Structure, and choose Book pickup. Run the holder\'s books on its Close tab, then lock it.',
+          'When Waiting on says Book the pickup, choose Book the pickups that are ready: it books every pickup whose entity held is locked, across the structure, and says which were booked and which were refused. Run each holder\'s books on its Close tab, then lock it.',
           'Work up the list until the badge reads Every entity is locked. A holding at cost needs no pickup, and an entity whose books are not kept here holds nothing up.',
         ],
       },

@@ -193,6 +193,9 @@ const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $
 /** Records or changes what a book holds in another entity; share is a fraction. */
 export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
 /** Books the period's pickup from an entity the book holds. */
+const READY_PICKUPS_POST = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { postReadyPickups(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+/** Books every pickup in the fund's family that is ready for the period. */
+export const postReadyPickups = (bookId: string, basis: string, from: string, to: string) => change(READY_PICKUPS_POST, 'postReadyPickups', { bookId, basis, from, to });
 export const postEntityPickup = (bookId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) => change(PICKUP_POST, 'postEntityPickup', { bookId, investeeId, basis, from, to, capital });
 const FUND_CLASS_SET = `mutation($bookId: ID!, $input: JSON!) { setFundClass(bookId: $bookId, input: $input) { ${RESULT} } }`;
 const FUND_INTEREST_SET = `mutation($bookId: ID!, $input: JSON!) { setFundInterest(bookId: $bookId, input: $input) { ${RESULT} } }`;

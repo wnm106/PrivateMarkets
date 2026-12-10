@@ -12,7 +12,7 @@ import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminF
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -2179,9 +2179,22 @@ function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['stru
 
 /** The fund above its investments: its owners, what it holds and who holds it, and the parts of its books beyond the investment book. */
 /** The order the fund's family of entities closes in: the entities held first, each with what it waits on. */
-function CloseOrder({ story, name }: { story: Data<'fund'>['closeOrder']; name: string }) {
+function CloseOrder({ story, view, from, name, onChanged }: { story: Data<'fund'>['closeOrder']; view: BookPanelProps['view']; from: string | null; name: string; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
   if (!story) return <p className="resp-note" role="status">The close order needs a period: set As Of above the tabs.</p>;
   const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  async function bookReady() {
+    setBusy(true);
+    const result = await postReadyPickups(view.bookId, view.basis, from!, story!.to);
+    setBusy(false);
+    const done = result.data as { booked?: Array<{ holder: string; investee: string }>; refused?: Array<{ holder: string; investee: string; message: string }> } | null;
+    setMessage(result.error || [
+      `Booked ${done?.booked?.length || 0} (${(done?.booked || []).map((row) => `${row.holder} from ${row.investee}`).join('; ')}). Run each holder's books to post them.`,
+      ...(done?.refused || []).map((row) => `Not booked, ${row.holder} from ${row.investee}: ${row.message}`),
+    ].join(' '));
+    if (!result.error) await onChanged();
+  }
   return (
     <Section title={`Close order · period ending ${story.to}`}>
       {story.alone && <p className="resp-note">This fund holds no other entity and none holds it, so it closes on its own. Add a holding under Structure to join it to a feeder, a master or a blocker.</p>}
@@ -2214,7 +2227,14 @@ function CloseOrder({ story, name }: { story: Data<'fund'>['closeOrder']; name: 
               </tbody>
             </table>
           </div>
-          <p className="acct-muted">Lock an entity on its own Close tab. Book a pickup under Structure on the holder, then run the holder&apos;s books before locking it.</p>
+          {story.readyPickups.length > 0 && (
+            <div className="acct-actions">
+              <span>Pickups ready to book: <Text name={`Pickups ready, ${name}`} value={String(story.readyPickups.length)} formula="Holdings whose entity held is locked through the end day and whose holder has not booked the period's pickup." rows={story.readyPickups.slice(0, 12).map((row) => tRow(row.holder, `from ${row.investee}`))} /></span>
+              {view.canManage && from && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void bookReady()}>Book the pickups that are ready</button>}
+            </div>
+          )}
+          {message && <p className="resp-note" role="status">{message}</p>}
+          <p className="acct-muted">Lock an entity on its own Close tab. A pickup can also be booked one at a time under Structure on the holder. Run the holder&apos;s books after its pickups, before locking it.</p>
           {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
         </>
       )}
@@ -2232,7 +2252,7 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
       <div hidden={chosen !== 'capitalAccounts'}><CapitalAccounts story={data.capitalAccounts} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
-      <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} name={name} /></div>
+      <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} view={view} from={data.structure?.period.from || null} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

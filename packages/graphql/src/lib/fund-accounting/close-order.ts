@@ -67,6 +67,8 @@ export function closeOrderStory(read: CloseOrderRead | null | undefined) {
     alone: steps.length <= 1,
     steps,
     next: next.map((row) => ({ id: row.id, name: row.name })),
+    /** Pickups that can be booked now: the investee is locked through the end day and the holder has not picked it up. */
+    readyPickups: steps.flatMap((row) => row.holds.filter((item) => item.needsPickup && item.investeeLocked && !item.pickedUp).map((item) => ({ holderId: row.id, holder: row.name, investeeId: item.investeeId, investee: item.investee }))),
     totals: { entities: steps.length, locked: count('LOCKED'), ready: count('READY'), waiting: count('WAITING'), outside: count('OUTSIDE'), levels: steps.reduce((deepest, row) => Math.max(deepest, row.level), 0) + 1 },
     done: steps.every((row) => row.standing === 'LOCKED' || row.standing === 'OUTSIDE'),
     flags,

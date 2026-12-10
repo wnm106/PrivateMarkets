@@ -31,8 +31,10 @@ describe('closeOrderStory', () => {
     const base = read();
     base.entities[2].lockedThrough = '2026-11-30';
     expect(closeOrderStory(base)!.steps.find((row) => row.id === 'master')!.waitingOn).toEqual(['Book the pickup from Blocker Corp']);
+    expect(closeOrderStory(base)!.readyPickups).toEqual([{ holderId: 'master', holder: 'Master Fund', investeeId: 'blocker', investee: 'Blocker Corp' }]);
     base.holdings[1].pickedUp = true;
     const story = closeOrderStory(base)!;
+    expect(story.readyPickups).toEqual([]);
     expect(story.steps.find((row) => row.id === 'master')!.standing).toBe('READY');
     expect(story.steps.find((row) => row.id === 'feeder')!.waitingOn).toEqual(['Lock Master Fund through 2026-11-30']);
   });
