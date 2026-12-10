@@ -47,6 +47,7 @@ export interface Fixtures {
   hasCloseOrder?: boolean;
   hasConsolidation?: boolean;
   hasBookHoldings?: boolean;
+  hasGlFeed?: boolean;
   hasAdminBalances?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
@@ -392,6 +393,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_consolidation($1::uuid, $2, $3::date, $4::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasConsolidation,
+  },
+  {
+    name: 'accounting_gl_feed',
+    why: "Accounting page, Ledger > GL feed: each external ledger with the locked journal lines not yet in a batch by account, its mappings and its batches, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_gl_feed($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasGlFeed,
   },
   {
     name: 'accounting_book_holdings',

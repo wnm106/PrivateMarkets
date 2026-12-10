@@ -28,6 +28,7 @@ import type { OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import type { CloseOrderRead } from '../fund-accounting/close-order';
 import type { ConsolidationRead } from '../fund-accounting/consolidation';
 import type { BookHolding } from './book-tree';
+import type { GlFeedRead } from './gl-feed';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,7 +106,7 @@ export async function loadAccountingBook(
 ): Promise<AccountingBookView> {
   // An as-known run's id reads that run's rows; none reads the live books.
   const run = runId ? { p_run_id: runId } : {};
-  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry, ownerAllocations, closeOrder, consolidation] = await Promise.all([
+  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry, ownerAllocations, closeOrder, glFeed, consolidation] = await Promise.all([
     supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }),
     from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId, ...run }) : Promise.resolve({ data: null, error: null }),
     from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
@@ -129,6 +130,8 @@ export async function loadAccountingBook(
     from && to ? supabase.rpc('accounting_owner_allocations', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
     // The family of entities joined to this book by holdings, with each one's lock, for the close order.
     to ? supabase.rpc('accounting_close_order', { p_book_id: bookId, p_basis_code: basis, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    // The general ledger feed: the client's external ledgers, what waits for each and the batches built.
+    supabase.rpc('accounting_gl_feed', { p_book_id: bookId, p_basis_code: basis }),
     // The fund and every entity under it, each with its balances, for the consolidated view.
     from && to ? supabase.rpc('accounting_consolidation', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
   ]);
@@ -149,6 +152,7 @@ export async function loadAccountingBook(
     feesCarry: feesCarry.error ? null : ((feesCarry.data as FeesCarryRead | null) ?? null),
     ownerAllocations: ownerAllocations.error ? null : ((ownerAllocations.data as OwnerAllocationsRead | null) ?? null),
     closeOrder: closeOrder.error ? null : ((closeOrder.data as CloseOrderRead | null) ?? null),
+    glFeed: glFeed.error ? null : ((glFeed.data as GlFeedRead | null) ?? null),
     consolidation: consolidation.error ? null : ((consolidation.data as ConsolidationRead | null) ?? null),
   };
   const ids = new Set<string>();

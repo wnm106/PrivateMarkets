@@ -277,6 +277,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // GL feed: what waits to go to the general ledger kept elsewhere, what is not mapped, and each batch's standing.
+    name: 'accounting gl feed',
+    question: 'In Accounting, which accounts of Halyard Senior Credit Fund II are not mapped to our general ledger yet, and has the last journal batch been acknowledged?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
     name: 'accounting consolidated view',
     question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',

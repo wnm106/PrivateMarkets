@@ -85,6 +85,11 @@ export const accountingResolvers = {
       if (error) throw Object.assign(new Error(error.message), { code: error.code });
       return data;
     },
+    accountingGlBatch: async (_: unknown, args: { batchId: string }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_gl_batch', { p_batch_id: args.batchId });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    },
     accountingBooks: async (_: unknown, args: Dates, context: Context) => {
       const [listed, bases, holdings] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases'), loadBookHoldings(context.supabase)]);
       if (bases.error) throw new Error(bases.error.message);
@@ -231,6 +236,18 @@ export const accountingResolvers = {
       change(context, 'accounting_set_fund_book', { p_book_id: args.bookId, p_parts: args.parts, p_starts_on: args.startsOn, p_note: args.note || null }),
     mapAdminAccount: (_: unknown, args: { bookId: string; adminAccount: string; account: string; everyBook?: boolean | null }, context: Context) =>
       change(context, 'accounting_map_admin_account', { p_book_id: args.bookId, p_admin_account: args.adminAccount, p_account_code: args.account, p_every_book: args.everyBook !== false }),
+    setExternalLedger: (_: unknown, args: { bookId: string; code: string; name: string; grain?: string | null }, context: Context) =>
+      change(context, 'accounting_set_external_ledger', { p_book_id: args.bookId, p_code: args.code, p_name: args.name, p_grain: args.grain || 'SUMMARY' }),
+    loadExternalAccounts: (_: unknown, args: { bookId: string; ledgerId: string; accounts: unknown }, context: Context) =>
+      change(context, 'accounting_load_external_accounts', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_accounts: args.accounts }),
+    setGlEntity: (_: unknown, args: { bookId: string; ledgerId: string; entity: string }, context: Context) =>
+      change(context, 'accounting_set_gl_entity', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_their_entity: args.entity }),
+    setGlMapping: (_: unknown, args: { bookId: string; ledgerId: string; account: string; theirAccount: string; validFrom?: string | null; everyBook?: boolean | null }, context: Context) =>
+      change(context, 'accounting_set_gl_mapping', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_account_code: args.account, p_their_account: args.theirAccount, p_valid_from: args.validFrom || null, p_every_book: args.everyBook !== false }),
+    buildGlBatch: (_: unknown, args: { bookId: string; basis: string; ledgerId: string; through: string }, context: Context) =>
+      change(context, 'accounting_build_gl_batch', { p_book_id: args.bookId, p_basis_code: args.basis, p_ledger_id: args.ledgerId, p_through: args.through }),
+    markGlBatch: (_: unknown, args: { batchId: string; status: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_mark_gl_batch', { p_batch_id: args.batchId, p_status: args.status, p_note: args.note || null }),
     loadAdminEntries: (_: unknown, args: { bookId: string; file: unknown; entries: unknown; checkOnly?: boolean | null }, context: Context) =>
       change(context, 'accounting_load_admin_entries', { p_book_id: args.bookId, p_file: args.file, p_entries: args.entries, p_check_only: Boolean(args.checkOnly) }),
     setEntityHolding: (_: unknown, args: { bookId: string; investeeId: string; method: string; share: number; startsOn: string; note?: string | null }, context: Context) =>

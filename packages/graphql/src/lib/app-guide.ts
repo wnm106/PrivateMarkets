@@ -1602,6 +1602,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Feed a general ledger kept elsewhere',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and GL feed. Under The other ledger, give its Code and Name, choose what A batch holds (Every journal line, or Summed by account and day) and choose Save ledger.',
+          'Give This book\'s entity code there and choose Set entity code. To check mappings against their accounts, load Their chart of accounts (CSV): a file with a column named Account or Code and, if you have it, one named Name.',
+          'Waiting and mappings lists each of our accounts with locked journal lines not yet in a batch. Where Account in the ledger reads Not mapped, type their account and choose Map. To change a mapping from a day on, use Our account, Their account, From and Set mapping: earlier days keep the old mapping.',
+          'Lock the book through the day you want to send (its Close tab). When nothing stands in the way, choose Build the batch through that day. A batch carries locked days only, balances to zero and is never changed afterwards.',
+          'Under Batches, choose Download CSV and load the file in the other ledger. Then choose Mark sent, and Mark acknowledged when it is in. If it was refused, give the Reason and choose Reject: its days wait again for the next batch.',
+        ],
+      },
+      {
         title: 'Close a fund with feeders, a master or blockers in the right order',
         steps: [
           'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',

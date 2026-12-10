@@ -4952,6 +4952,7 @@ type Query {
   accountingBooks(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these."""
   accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!
+  accountingGlBatch(batchId: ID!): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
@@ -5625,6 +5626,12 @@ type Mutation {
   setFundBook(bookId: ID!, parts: JSON!, startsOn: Date!, note: String): AccountingResult!
   """Maps an administrator's account to one of our accounts, for every book of the client (everyBook, the default) or this book only. Needs accounting.manage."""
   mapAdminAccount(bookId: ID!, adminAccount: String!, account: String!, everyBook: Boolean): AccountingResult!
+  setExternalLedger(bookId: ID!, code: String!, name: String!, grain: String): AccountingResult!
+  loadExternalAccounts(bookId: ID!, ledgerId: ID!, accounts: JSON!): AccountingResult!
+  setGlEntity(bookId: ID!, ledgerId: ID!, entity: String!): AccountingResult!
+  setGlMapping(bookId: ID!, ledgerId: ID!, account: String!, theirAccount: String!, validFrom: Date, everyBook: Boolean): AccountingResult!
+  buildGlBatch(bookId: ID!, basis: String!, ledgerId: ID!, through: Date!): AccountingResult!
+  markGlBatch(batchId: ID!, status: String!, note: String): AccountingResult!
   """Loads an administrator's journals onto a book. file: { name, hash }. entries: [{ ref, date, description, lines: [{ account, amount }] }], the administrator's account names, debit positive. data says whether it loaded, and lists unmapped accounts and problems: while there are any, nothing is written. checkOnly reads the file and writes nothing. Needs accounting.manage."""
   loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
   """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""

@@ -9,12 +9,13 @@ import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, stat
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
+import { GL_BATCH_ACTION_LABELS, GL_GRAIN_LABELS, glBatchCsv, glBatchFileName, parseExternalChartCsv } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
 import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/consolidation';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { buildGlBatch, loadExternalAccounts, loadGlBatch, markGlBatch, setExternalLedger, setGlEntity, setGlMapping, closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -2437,6 +2438,171 @@ function Consolidated({ story, view, name }: { story: Data<'fund'>['consolidated
   );
 }
 
+/** The general ledger feed: what waits for each of the client's own ledgers, the mappings, and the batches built and delivered as files. */
+function GlFeed({ story, view, name, onChanged }: { story: Data<'ledger'>['glFeed']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const [picked, setPicked] = useState('');
+  const [f, setF] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [batchMessage, setBatchMessage] = useState('');
+  const [setupMessage, setSetupMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The general ledger feed is not read yet.</p>;
+  const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((now) => ({ ...now, [key]: event.target.value }));
+  const ledger = story.ledgers.find((row) => row.id === picked) || story.ledgers[0] || null;
+  const money = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+  const accounts = view.setup.accounts.filter((account) => !account.isHeader);
+
+  async function act(run: () => Promise<{ error: string }>, done: string, say: (text: string) => void, clear: string[] = []) {
+    setBusy(true);
+    const result = await run();
+    setBusy(false);
+    say(result.error || done);
+    if (!result.error) {
+      setF((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !clear.includes(key))));
+      await onChanged();
+    }
+  }
+  const map = (account: string, theirs: string, from: string | null, key: string) => {
+    if (!ledger || !theirs.trim()) return setMessage(`Give the account in ${ledger?.name || 'the other ledger'} first.`);
+    return act(() => setGlMapping(view.bookId, ledger.id, account, theirs.trim(), from), `${account} maps to ${theirs.trim()} in ${ledger.name}${from ? ` from ${from}` : ''}.`, setMessage, [key, 'mapFrom']);
+  };
+  async function fetchFile(batchId: string) {
+    setBusy(true);
+    const result = await loadGlBatch(batchId);
+    setBusy(false);
+    if (result.error || !result.batch) return setBatchMessage(result.error || 'The batch could not be read.');
+    download(glBatchFileName(result.batch), glBatchCsv(result.batch));
+    setBatchMessage(`${result.batch.key} is downloaded. Mark it sent once it is loaded into the other ledger.`);
+  }
+  async function chooseChart(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !ledger) return;
+    const chart = parseExternalChartCsv(await file.text());
+    if (chart.problems.length) return setSetupMessage(chart.problems[0]);
+    await act(() => loadExternalAccounts(view.bookId, ledger.id, chart.accounts), `${chart.accounts.length} accounts of ${ledger.name} are loaded from ${file.name}.`, setSetupMessage);
+  }
+
+  return (
+    <>
+      <Section title={ledger ? `GL feed · ${ledger.name}` : 'GL feed'}>
+        {!ledger && <p className="resp-note">No general ledger outside the platform is set up for this client. {story.canManage ? 'Record one under The other ledger below, then map the accounts and build a batch.' : 'A person who manages the books can record one here.'}</p>}
+        {ledger && (
+          <>
+            <div className="acct-actions">
+              {story.ledgers.length > 1 && (
+                <label className="sup-field"><span>Ledger</span>
+                  <select className="text-input" value={ledger.id} onChange={(event) => { setPicked(event.target.value); setMessage(''); }}>{story.ledgers.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
+                </label>
+              )}
+              <span className={`acct-badge${ledger.upToDate ? ' is-ok' : ''}`}><Text name={`GL feed standing, ${ledger.name}, ${name}`} value={ledger.upToDate ? 'Up to date' : ledger.blockers.length ? 'Held back' : `${ledger.waitingLines} journal lines waiting`} formula="Up to date: every locked day is in a batch. Held back: something below must be done before a batch can be built. Otherwise the journal lines of locked days not yet in a batch." rows={[tRow('Journal lines waiting', String(ledger.waitingLines)), tRow('Accounts with no mapping', String(ledger.unmapped))]} /></span>
+              <span>Sent through: <Text name={`GL feed sent through, ${ledger.name}, ${name}`} value={ledger.sentThrough || 'Nothing yet'} formula="The last day in a batch that still stands for this ledger. A rejected batch does not count." /></span>
+              <span>Locked through: <Text name={`GL feed locked through, ${name}`} value={story.lockedThrough || 'No day'} formula="The last day of the book that can no longer move. A batch carries locked days only." /></span>
+              <span>Entity there: <Text name={`GL feed entity, ${ledger.name}, ${name}`} value={ledger.entity || 'Not set'} formula="This book's legal entity or company code in the other ledger, written on every row of a batch." /></span>
+              <span>Sends: <Text name={`GL feed grain, ${ledger.name}, ${name}`} value={ledger.grainLabel} formula="What a batch for this ledger holds: every journal line, or one row for each of its accounts on each day." /></span>
+              {ledger.canBuild && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act(() => buildGlBatch(view.bookId, view.basis, ledger.id, ledger.buildThrough!), `The batch through ${ledger.buildThrough} is built. Download it under Batches.`, setMessage)}>Build the batch through {ledger.buildThrough}</button>}
+            </div>
+            {ledger.blockers.map((item) => <p key={item} className="resp-note acct-cap-flag" role="status">{item}</p>)}
+            {message && <p className="resp-note" role="status">{message}</p>}
+            <p className="acct-muted">A batch is a file a person loads into {ledger.name}. Nothing is sent from here, and a batch is never changed once built: a correction goes out in a later batch.</p>
+          </>
+        )}
+      </Section>
+      {ledger && (
+        <Section title="Waiting and mappings">
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Our account</th><th className="num">Lines waiting</th><th className="num">Amount waiting</th><th>Days</th><th>Account in {ledger.name}</th></tr></thead>
+              <tbody>
+                {ledger.waiting.length === 0 && <tr><td colSpan={5} className="resp-note">Nothing is waiting: every locked day is in a batch.</td></tr>}
+                {ledger.waiting.map((row) => (
+                  <tr key={row.account}>
+                    <td><Text name={`GL feed waiting account ${row.account}, ${name}`} value={`${row.account} ${row.name}`} formula="An account of our chart with journal lines on locked days not yet in a batch." /></td>
+                    <td className="num"><Text name={`GL feed lines waiting on ${row.account}, ${name}`} value={String(row.lines)} formula="Journal lines on this account on locked days after the last standing batch." rows={[tRow('With no mapping on their day', String(row.unmappedLines))]} /></td>
+                    <td className="num">{money(`GL feed amount waiting on ${row.account}`, row.amount, 'The waiting lines on this account added up. Debits are positive.')}</td>
+                    <td><Text name={`GL feed days waiting on ${row.account}, ${name}`} value={row.firstDay === row.lastDay ? row.firstDay : `${row.firstDay} to ${row.lastDay}`} formula="The first and last day of the waiting lines on this account." /></td>
+                    <td>{row.mapped
+                      ? <Text name={`GL feed mapping of ${row.account}, ${ledger.name}, ${name}`} value={row.theirAccount || ''} formula="The account in the other ledger these lines go to, by the mapping in force on each line's day." />
+                      : story.canManage
+                        ? <span className="acct-actions"><input className="text-input" aria-label={`Account in ${ledger.name} for ${row.account}`} placeholder="Not mapped" value={f[`map:${row.account}`] || ''} onChange={set(`map:${row.account}`)} /><button type="button" className="btn btn-sm" disabled={busy} onClick={() => void map(row.account, f[`map:${row.account}`] || '', null, `map:${row.account}`)}>Map</button></span>
+                        : <Text name={`GL feed mapping of ${row.account}, ${ledger.name}, ${name}`} value="Not mapped" formula="No mapping is in force for these lines, so no batch can be built." />}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {story.canManage && (
+            <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void map(f.mapAccount || '', f.mapTheirs || '', f.mapFrom || null, 'mapTheirs'); }}>
+              <label className="sup-field"><span>Our account</span>
+                <select className="text-input" value={f.mapAccount || ''} onChange={set('mapAccount')}><option value="">Choose an account</option>{accounts.map((account) => <option key={account.code} value={account.code}>{account.code} {account.name}</option>)}</select>
+              </label>
+              <label className="sup-field"><span>Their account</span><input className="text-input" value={f.mapTheirs || ''} onChange={set('mapTheirs')} /></label>
+              <label className="sup-field"><span>From</span><input className="text-input" type="date" value={f.mapFrom || ''} onChange={set('mapFrom')} /></label>
+              <button type="submit" className="btn" disabled={busy || !f.mapAccount}>Set mapping</button>
+            </form>
+          )}
+          <p className="acct-muted">
+            <Text name={`GL feed mappings in force, ${ledger.name}, ${name}`} value={`${ledger.mappings.length} ${ledger.mappings.length === 1 ? 'account is' : 'accounts are'} mapped`} formula="Our accounts with a mapping to this ledger in force today, for every book of the client or this book." rows={ledger.mappings.slice(0, 14).map((row) => tRow(row.account, `${row.theirAccount}, from ${row.validFrom <= '1900-01-01' ? 'the start' : row.validFrom}`))} />.
+            {' '}Leave From empty to map an account from the start. A mapping with a day applies to lines from that day and leaves batches already built as they are.
+          </p>
+        </Section>
+      )}
+      {story.batches.length > 0 && (
+        <Section title="Batches">
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Batch</th><th>Ledger</th><th>Days</th><th className="num">Rows</th><th className="num">Debits</th><th>Standing</th><th>Built</th><th>Steps</th></tr></thead>
+              <tbody>
+                {story.batches.map((row) => (
+                  <tr key={row.id}>
+                    <td><Text name={`GL batch ${row.key}, ${name}`} value={row.key} formula="The batch's key: the ledger, the entity, the basis and the last day, with a tail that makes it one of a kind. The other ledger can refuse a key it has seen." rows={[tRow('Entity', row.entity)]} /></td>
+                    <td><Text name={`Ledger of batch ${row.key}, ${name}`} value={row.ledger} formula="The ledger the batch was built for." rows={[tRow('Holds', GL_GRAIN_LABELS[row.grain] || row.grain)]} /></td>
+                    <td><Text name={`Days of batch ${row.key}, ${name}`} value={row.from ? `${row.from} to ${row.to}` : `Through ${row.to}`} formula="The locked days whose journal lines the batch carries." /></td>
+                    <td className="num"><Text name={`Rows of batch ${row.key}, ${name}`} value={String(row.lines)} formula="The rows in the file: journal lines, or accounts by day on a summed batch." /></td>
+                    <td className="num">{money(`Debits of batch ${row.key}`, row.debits, 'The debit rows of the batch added up. Credits are the same, so the batch adds to zero.')}</td>
+                    <td><span className={`acct-badge${row.status === 'ACKNOWLEDGED' ? ' is-ok' : ''}`}><Text name={`Standing of batch ${row.key}, ${name}`} value={row.statusLabel} formula="Built, not sent: the file has not been marked as loaded. Sent: a person loaded it. Acknowledged: the other ledger took it. Rejected: it was refused, and its days wait again." rows={[...(row.note ? [tRow('Note', row.note)] : []), ...(row.statusAt ? [tRow('Marked', row.statusAt.slice(0, 16).replace('T', ' '))] : [])]} /></span></td>
+                    <td><Text name={`Built, batch ${row.key}, ${name}`} value={`${row.builtAt.slice(0, 10)}${row.builtByName ? ` by ${row.builtByName}` : ''}`} formula="When the batch was built and who built it." /></td>
+                    <td>
+                      <span className="acct-actions">
+                        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void fetchFile(row.id)}>Download CSV</button>
+                        {row.actions.filter((action) => action !== 'REJECTED').map((action) => <button key={action} type="button" className="btn btn-sm" disabled={busy} onClick={() => void act(() => markGlBatch(row.id, action, null), `${row.key} is marked ${action === 'SENT' ? 'sent' : 'acknowledged'}.`, setBatchMessage)}>{GL_BATCH_ACTION_LABELS[action]}</button>)}
+                        {row.actions.includes('REJECTED') && <><input className="text-input" aria-label={`Why ${row.key} is rejected`} placeholder="Reason" value={f[`why:${row.id}`] || ''} onChange={set(`why:${row.id}`)} /><button type="button" className="btn btn-sm" disabled={busy} onClick={() => ((f[`why:${row.id}`] || '').trim() ? void act(() => markGlBatch(row.id, 'REJECTED', f[`why:${row.id}`].trim()), `${row.key} is rejected. Its days wait again.`, setBatchMessage, [`why:${row.id}`]) : setBatchMessage('Give the reason beside the batch, then choose Reject.'))}>{GL_BATCH_ACTION_LABELS.REJECTED}</button></>}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {batchMessage && <p className="resp-note" role="status">{batchMessage}</p>}
+        </Section>
+      )}
+      {story.canManage && (
+        <Section title="The other ledger">
+          <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void act(() => setExternalLedger(view.bookId, f.code || ledger?.code || '', f.ledgerName || ledger?.name || '', f.grain || ledger?.grain || 'SUMMARY'), 'The ledger is saved.', setSetupMessage, ['code', 'ledgerName', 'grain']); }}>
+            <label className="sup-field"><span>Code</span><input className="text-input" placeholder={ledger?.code || ''} value={f.code || ''} onChange={set('code')} /></label>
+            <label className="sup-field"><span>Name</span><input className="text-input" placeholder={ledger?.name || ''} value={f.ledgerName || ''} onChange={set('ledgerName')} /></label>
+            <label className="sup-field"><span>A batch holds</span><select className="text-input" value={f.grain || ledger?.grain || 'SUMMARY'} onChange={set('grain')}>{Object.entries(GL_GRAIN_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            <button type="submit" className="btn" disabled={busy || !(f.code || ledger)}>Save ledger</button>
+          </form>
+          {ledger && (
+            <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void act(() => setGlEntity(view.bookId, ledger.id, f.entity || ''), `This book is ${(f.entity || '').trim()} in ${ledger.name}.`, setSetupMessage, ['entity']); }}>
+              <label className="sup-field"><span>This book&apos;s entity code there</span><input className="text-input" placeholder={ledger.entity || ''} value={f.entity || ''} onChange={set('entity')} /></label>
+              <button type="submit" className="btn" disabled={busy || !(f.entity || '').trim()}>Set entity code</button>
+              <label className="sup-field"><span>Their chart of accounts (CSV)</span><input className="text-input" type="file" accept=".csv,text/csv" onChange={(event) => void chooseChart(event)} /></label>
+            </form>
+          )}
+          {setupMessage && <p className="resp-note" role="status">{setupMessage}</p>}
+          <p className="acct-muted">
+            {ledger ? <><Text name={`Chart loaded for ${ledger.name}, ${name}`} value={ledger.chartAccounts ? `${ledger.chartAccounts} accounts of ${ledger.name} are loaded` : `No chart is loaded for ${ledger.name}`} formula="The other ledger's chart of accounts as last loaded. While one is loaded, a mapping can only point at an account in it." />. </> : null}
+            Give a code the client already has to change that ledger; a new code records another ledger. The chart file needs an Account column and may have a Name column; loading one replaces the chart loaded before.
+          </p>
+        </Section>
+      )}
+    </>
+  );
+}
+
 function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { data: Data<'fund'> }) {
   const name = view.bookName;
   const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : 'capital';
@@ -2498,6 +2664,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'glFeed'}><GlFeed story={data.glFeed} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );
 }

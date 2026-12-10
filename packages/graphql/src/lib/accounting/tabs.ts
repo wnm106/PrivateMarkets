@@ -15,6 +15,7 @@ import { feesAndCarryStory, type FeesCarryRead } from '../fund-accounting/fees';
 import { capitalAccountsStory, type OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import { closeOrderStory, type CloseOrderRead } from '../fund-accounting/close-order';
 import { bookTree, type BookHolding } from './book-tree';
+import { glFeedStory, type GlFeedRead } from './gl-feed';
 import { consolidationStory, type ConsolidationRead } from '../fund-accounting/consolidation';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
@@ -174,9 +175,10 @@ export const ACCOUNTING_TAB_INFO = {
   ledger: {
     label: 'Ledger',
     purpose:
-      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it).",
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the general ledger feed (glFeed: each general ledger the client keeps outside the platform with this book's entity code there, the day the book is sent through, the journal lines waiting by account with those that have no mapping, what stands in the way of the next batch, the mappings in force, and each batch built with its days, lines, debits and whether it is built, sent, acknowledged or rejected).",
     howToRead:
       ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead
+      + " In glFeed, a batch carries the journal lines of locked days not yet in a standing batch, mapped to the other ledger's accounts by the mapping in force on each line's day; amounts are debit positive and a batch adds to zero. A mapping is never changed, only replaced from a day, so a batch already built keeps the accounts it was built with. A rejected batch's days wait again and go out in a new batch. A batch is delivered as a file a person downloads and marks sent; nothing is sent to the other ledger from here."
       + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment.",
   },
 } as const;
@@ -206,7 +208,7 @@ function fundTabData(view: AccountingBookView | null | undefined, balances: Arra
   return { fundBook, structure, closeOrder: closeOrderStory(view?.closeOrder), consolidated: consolidationStory(view?.consolidation), capital, capitalAccounts: capitalAccountsStory(view?.capital, view?.ownerAllocations), feesCarry: feesAndCarryStory(view?.feesCarry, view?.capital), inUse: inUse || Boolean(view?.feesCarry?.terms) };
 }
 
-export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals' } as const;
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', glFeed: 'GL feed' } as const;
 /** The parts of a book's Fund tab. */
 export const BOOK_FUND_PARTS = { capital: 'Capital', capitalAccounts: 'Capital accounts', feesCarry: 'Fees and carry', structure: 'Structure', closeOrder: 'Close order', consolidated: 'Consolidated', fundBook: 'Fund book' } as const;
 
@@ -275,6 +277,8 @@ export interface AccountingBookView {
   closeOrder?: CloseOrderRead | null;
   /** The book and every entity under it with balances by account (accounting_consolidation). Null on a database without it. */
   consolidation?: ConsolidationRead | null;
+  /** The general ledger feed: external ledgers, what waits for each and the batches built (accounting_gl_feed). Null on a database without it. */
+  glFeed?: GlFeedRead | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -1022,7 +1026,7 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
         : null,
     },
     fund: { ...ACCOUNTING_TAB_INFO.fund, data: s ? fundTabData(view, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing }))) : null },
-    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null) } : null },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), glFeed: glFeedStory(view?.glFeed) } : null },
   };
 }
 

@@ -8,6 +8,7 @@ import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionParts, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accounting/read';
+import type { GlBatchFile } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
 import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
@@ -66,6 +67,28 @@ export async function loadAccountingBooks(dates: AccountingDates): Promise<{ boo
   const result = await graphqlQuery<{ accountingBooks: { books: AccountingBookSummary[]; outside?: AccountingBookSummary[]; holdings?: BookHolding[]; bases: AccountingBasis[]; outsideScope?: number } }>(BOOKS, { ...dates }, 'network-only');
   const list = result.data?.accountingBooks;
   return { books: list?.books || [], outside: list?.outside || [], holdings: list?.holdings || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
+}
+
+const GL_LEDGER_SET = `mutation($bookId: ID!, $code: String!, $name: String!, $grain: String) { setExternalLedger(bookId: $bookId, code: $code, name: $name, grain: $grain) { ${RESULT} } }`;
+const GL_CHART_LOAD = `mutation($bookId: ID!, $ledgerId: ID!, $accounts: JSON!) { loadExternalAccounts(bookId: $bookId, ledgerId: $ledgerId, accounts: $accounts) { ${RESULT} } }`;
+const GL_ENTITY_SET = `mutation($bookId: ID!, $ledgerId: ID!, $entity: String!) { setGlEntity(bookId: $bookId, ledgerId: $ledgerId, entity: $entity) { ${RESULT} } }`;
+const GL_MAPPING_SET = `mutation($bookId: ID!, $ledgerId: ID!, $account: String!, $theirAccount: String!, $validFrom: Date, $everyBook: Boolean) { setGlMapping(bookId: $bookId, ledgerId: $ledgerId, account: $account, theirAccount: $theirAccount, validFrom: $validFrom, everyBook: $everyBook) { ${RESULT} } }`;
+const GL_BATCH_BUILD = `mutation($bookId: ID!, $basis: String!, $ledgerId: ID!, $through: Date!) { buildGlBatch(bookId: $bookId, basis: $basis, ledgerId: $ledgerId, through: $through) { ${RESULT} } }`;
+const GL_BATCH_MARK = `mutation($batchId: ID!, $status: String!, $note: String) { markGlBatch(batchId: $batchId, status: $status, note: $note) { ${RESULT} } }`;
+const GL_BATCH = `query AccountingGlBatch($batchId: ID!) { accountingGlBatch(batchId: $batchId) }`;
+/** Records or changes a general ledger the client keeps outside the platform. */
+export const setExternalLedger = (bookId: string, code: string, name: string, grain: string) => change(GL_LEDGER_SET, 'setExternalLedger', { bookId, code, name, grain });
+/** Loads the other ledger's chart of accounts, replacing the one loaded before. */
+export const loadExternalAccounts = (bookId: string, ledgerId: string, accounts: Array<{ code: string; name: string }>) => change(GL_CHART_LOAD, 'loadExternalAccounts', { bookId, ledgerId, accounts });
+export const setGlEntity = (bookId: string, ledgerId: string, entity: string) => change(GL_ENTITY_SET, 'setGlEntity', { bookId, ledgerId, entity });
+/** Maps one of our accounts to the other ledger's from a day; a new row, never a change. */
+export const setGlMapping = (bookId: string, ledgerId: string, account: string, theirAccount: string, validFrom: string | null) => change(GL_MAPPING_SET, 'setGlMapping', { bookId, ledgerId, account, theirAccount, validFrom, everyBook: true });
+export const buildGlBatch = (bookId: string, basis: string, ledgerId: string, through: string) => change(GL_BATCH_BUILD, 'buildGlBatch', { bookId, basis, ledgerId, through });
+export const markGlBatch = (batchId: string, status: string, note: string | null) => change(GL_BATCH_MARK, 'markGlBatch', { batchId, status, note });
+/** One batch with its lines, for the file. */
+export async function loadGlBatch(batchId: string): Promise<{ batch: GlBatchFile | null; error: string }> {
+  const result = await graphqlQuery<{ accountingGlBatch: GlBatchFile }>(GL_BATCH, { batchId }, 'network-only');
+  return { batch: result.data?.accountingGlBatch || null, error: problem(result.error) };
 }
 
 const ADMIN_BALANCES = `query AccountingAdminBalances($bookId: ID!, $to: Date!, $excludingRef: String) { accountingAdminBalances(bookId: $bookId, to: $to, excludingRef: $excludingRef) }`;
