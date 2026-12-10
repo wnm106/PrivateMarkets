@@ -16,6 +16,21 @@
 --   * A capital account statement (PCAP) for every one of those commitments for every quarter
 --     from the vehicle's first close to 30 June 2026. Each rolls from opening to closing.
 --
+-- Gross to net. Each statement's profit is the vehicle's own gross return less what an
+-- investor pays, so net is always below gross by the fees, expenses and carry:
+--   gross      the quarter's return on the vehicle's positions (market value at the start
+--              and end of the quarter and the cash flows between), as the Performance surface
+--              measures gross, applied to the investor's opening capital. A quarter with no
+--              positions to measure falls back to the schedule's gross_pct.
+--   fee        the management fee charged (CAPACCT_MGMT_FEE): the fee rate on commitment for
+--              the quarter. Larger investors pay 1.00% where the headline rate is above that.
+--   expenses   fund expenses at the vehicle's expense rate on opening capital.
+--   profit     CAPACCT_PNL = gross - fee - expenses, the profit allocated after fee and expenses.
+--   carry      CAPACCT_CARRY = the vehicle's carry share of a positive profit, as a negative.
+--   closing    opening + contributions - distributions + profit + carry.
+-- Contributions and distributions are dated at the quarter end, as the statement shows them,
+-- so they earn nothing in the quarter they arrive.
+--
 -- Two things are left out on purpose:
 --   * The 30 September 2026 statements. The fund reconciliation reads capital accounts dated
 --     at a fund's statement period end and checks that they add up to its net assets. The
@@ -40,8 +55,16 @@ DECLARE
     v_distributed numeric;
     v_contrib numeric;
     v_dist numeric;
+    v_gross numeric;
+    v_fee numeric;
+    v_fee_rate numeric;
+    v_expenses numeric;
     v_pnl numeric;
     v_carry numeric;
+    v_mv uuid;
+    v_flow_amount uuid;
+    v_flow_date uuid;
+    d date;
     v_closing numeric;
     v_code text;
     v_quarter text;
@@ -94,18 +117,19 @@ BEGIN
         ('HALY-FUND-POC-MAIN', 'MAIN_FUND', 'OPPORTUNISTIC_CREDIT',  '2025'),
         ('HALY-FUND-POC-OVS',  'FEEDER',    'OPPORTUNISTIC_CREDIT',  '2025');
 
-    -- short: used in record codes. fee and carry_share: the vehicle's terms as they reach an investor's statement.
-    CREATE TEMP TABLE t_veh (code text, short text, first_close date, total numeric, fee numeric, carry_share numeric) ON COMMIT DROP;
+    -- short: used in record codes. fee (percent a year on commitment), expense_pct (percent a year
+    -- on capital) and carry_share: the vehicle's terms as they reach an investor's statement.
+    CREATE TEMP TABLE t_veh (code text, short text, first_close date, total numeric, fee numeric, carry_share numeric, expense_pct numeric) ON COMMIT DROP;
     INSERT INTO t_veh VALUES
-        ('HALY-FUND-CCF-MAIN', 'CCFMAIN', DATE '2024-09-30', 600000000, 1.25, 0.10),
-        ('HALY-FUND-CCF-CO',   'CCFCO',   DATE '2024-09-30', 300000000, 0.25, 0.05),
-        ('HALY-FUND-MDL-ON',   'MDLON',   DATE '2024-06-28', 750000000, 1.25, 0.10),
-        ('HALY-FUND-MDL-SMA',  'MDLSMA',  DATE '2024-06-28', 200000000, 0.85, 0.05),
-        ('HALY-FUND-POC-OVS',  'POCOVS',  DATE '2025-03-31', 175000000, 1.25, 0.10);
+        ('HALY-FUND-CCF-MAIN', 'CCFMAIN', DATE '2024-09-30', 600000000, 1.25, 0.10, 0.20),
+        ('HALY-FUND-CCF-CO',   'CCFCO',   DATE '2024-09-30', 300000000, 0.25, 0.05, 0.10),
+        ('HALY-FUND-MDL-ON',   'MDLON',   DATE '2024-06-28', 750000000, 1.25, 0.10, 0.20),
+        ('HALY-FUND-MDL-SMA',  'MDLSMA',  DATE '2024-06-28', 200000000, 0.85, 0.05, 0.10),
+        ('HALY-FUND-POC-OVS',  'POCOVS',  DATE '2025-03-31', 175000000, 1.25, 0.10, 0.20);
 
     -- Each quarter: percent of commitment called, percent of commitment distributed, and the
-    -- quarter's net return on the capital at work.
-    CREATE TEMP TABLE t_sched (code text, period_end date, call_pct numeric, dist_pct numeric, ret_pct numeric) ON COMMIT DROP;
+    -- quarter's gross return, used only when the vehicle has no positions to measure it from.
+    CREATE TEMP TABLE t_sched (code text, period_end date, call_pct numeric, dist_pct numeric, gross_pct numeric) ON COMMIT DROP;
     INSERT INTO t_sched VALUES
         ('HALY-FUND-CCF-MAIN', DATE '2024-09-30', 20, 0,   0.4), ('HALY-FUND-CCF-MAIN', DATE '2024-12-31', 15, 0,   2.2),
         ('HALY-FUND-CCF-MAIN', DATE '2025-03-31', 14, 1.0, 2.6), ('HALY-FUND-CCF-MAIN', DATE '2025-06-30', 12, 1.5, 2.8),
@@ -128,6 +152,70 @@ BEGIN
         ('HALY-FUND-POC-OVS',  DATE '2025-03-31', 25, 0,   0.5), ('HALY-FUND-POC-OVS',  DATE '2025-06-30', 18, 0,   2.9),
         ('HALY-FUND-POC-OVS',  DATE '2025-09-30', 15, 1.0, 3.4), ('HALY-FUND-POC-OVS',  DATE '2025-12-31', 12, 1.5, -1.2),
         ('HALY-FUND-POC-OVS',  DATE '2026-03-31', 10, 2.0, 3.1), ('HALY-FUND-POC-OVS',  DATE '2026-06-30', 8,  2.5, 2.8);
+
+    -- ---------- each vehicle's gross return by quarter, from its own positions ----------
+    -- Read the way the Performance surface reads gross: the winning MARKET_VALUE of each
+    -- position on the day, and each cash flow's CASHFLOW_INVESTOR_AMOUNT (money out negative)
+    -- dated inside the quarter. The quarter's return is the gain over the capital at work, with
+    -- the flows counted for half the quarter: (end - start + flows) / (start - flows / 2).
+    SELECT id INTO v_mv FROM metadata_register.attribute_register WHERE attribute_code = 'MARKET_VALUE';
+    SELECT id INTO v_flow_amount FROM metadata_register.attribute_register WHERE attribute_code = 'CASHFLOW_INVESTOR_AMOUNT';
+    SELECT id INTO v_flow_date FROM metadata_register.attribute_register WHERE attribute_code = 'CASHFLOW_DATE';
+
+    CREATE TEMP TABLE t_pos ON COMMIT DROP AS
+    SELECT DISTINCT v.code, CASE WHEN r.child_entity_id = f.id THEN r.parent_entity_id ELSE r.child_entity_id END AS pid
+    FROM t_veh v
+    JOIN entity_instances.master_entities f ON f.entity_code = v.code AND f.client_id = v_client
+    JOIN entity_instances.entity_relationships r
+      ON r.relationship_code = 'POSITION_FUND' AND f.id IN (r.parent_entity_id, r.child_entity_id)
+     AND r.system_to > now() AND r.valid_to > current_date;
+
+    CREATE TEMP TABLE t_flow ON COMMIT DROP AS
+    WITH links AS (
+        SELECT p.code, r.child_entity_id AS fid
+        FROM t_pos p
+        JOIN entity_instances.entity_relationships r
+          ON r.parent_entity_id = p.pid AND r.relationship_code = 'POSITION_CASHFLOW' AND r.system_to > now()
+    ), won AS (
+        SELECT w.entity_id, w.attribute_id, w.golden_value, w.golden_value_numeric
+        FROM golden_master.winning_attribute_values(
+            (SELECT array_agg(DISTINCT fid) FROM links), ARRAY[v_flow_amount, v_flow_date], current_date, now()) w
+    )
+    SELECT l.code,
+           left(dt.golden_value, 10)::date AS day,
+           amt.golden_value_numeric AS amount
+    FROM links l
+    JOIN won amt ON amt.entity_id = l.fid AND amt.attribute_id = v_flow_amount AND amt.golden_value_numeric IS NOT NULL
+    JOIN won dt ON dt.entity_id = l.fid AND dt.attribute_id = v_flow_date AND dt.golden_value ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}';
+
+    -- Market value of each vehicle's positions at every quarter end the statements need.
+    CREATE TEMP TABLE t_mark (code text, day date, value numeric) ON COMMIT DROP;
+    FOR d IN
+        SELECT DISTINCT x.day FROM t_sched sc
+        CROSS JOIN LATERAL (VALUES (sc.period_end), ((date_trunc('month', sc.period_end) - INTERVAL '2 months' - INTERVAL '1 day')::date)) AS x(day)
+    LOOP
+        INSERT INTO t_mark
+        SELECT p.code, d, sum(w.golden_value_numeric)
+        FROM golden_master.winning_attribute_values((SELECT array_agg(DISTINCT pid) FROM t_pos), ARRAY[v_mv], d, now()) w
+        JOIN t_pos p ON p.pid = w.entity_id
+        GROUP BY p.code;
+    END LOOP;
+
+    -- start: the prior quarter end. A quarter whose start has no value, or no capital at work,
+    -- keeps the schedule's gross_pct.
+    CREATE TEMP TABLE t_gross ON COMMIT DROP AS
+    SELECT sc.code, sc.period_end,
+           COALESCE(
+               CASE WHEN m0.value - COALESCE(fl.total, 0) / 2 > 0
+                    THEN round((m1.value - m0.value + COALESCE(fl.total, 0)) / (m0.value - COALESCE(fl.total, 0) / 2) * 100, 4) END,
+               sc.gross_pct) AS gross_pct
+    FROM t_sched sc
+    LEFT JOIN t_mark m0 ON m0.code = sc.code AND m0.day = (date_trunc('month', sc.period_end) - INTERVAL '2 months' - INTERVAL '1 day')::date
+    LEFT JOIN t_mark m1 ON m1.code = sc.code AND m1.day = sc.period_end
+    LEFT JOIN LATERAL (
+        SELECT sum(f.amount) AS total FROM t_flow f
+        WHERE f.code = sc.code AND f.day > (date_trunc('month', sc.period_end) - INTERVAL '2 months' - INTERVAL '1 day')::date AND f.day <= sc.period_end
+    ) fl ON TRUE;
 
     -- On each vehicle the commitments add up to its total commitments.
     CREATE TEMP TABLE t_cmt (fund_code text, inv_code text, amount numeric) ON COMMIT DROP;
@@ -188,7 +276,7 @@ BEGIN
     WHERE me.client_id = v_client AND me.domain_code = 'INVESTOR_COMMITMENT' AND me.entity_code LIKE 'HSCF2-CMT-%';
 
     FOR c IN
-        SELECT x.fund_code, x.inv_code, x.amount, v.short, v.first_close, v.total, v.fee, v.carry_share,
+        SELECT x.fund_code, x.inv_code, x.amount, v.short, v.first_close, v.total, v.fee, v.carry_share, v.expense_pct,
                i.name AS inv_name, f.entity_name AS fund_name, split_part(x.inv_code, '-INV-', 2) AS inv_short
         FROM t_cmt x
         JOIN t_veh v ON v.code = x.fund_code
@@ -210,11 +298,20 @@ BEGIN
         v_opening := 0;
         v_contributed := 0;
         v_distributed := 0;
-        FOR s IN SELECT * FROM t_sched WHERE code = c.fund_code ORDER BY period_end LOOP
+        -- A larger investor pays a lower fee where the headline rate is above 1.00%.
+        v_fee_rate := CASE WHEN c.amount >= 100000000 AND c.fee > 1 THEN 1.00 ELSE c.fee END;
+        FOR s IN
+            SELECT t.*, g.gross_pct AS gross FROM t_sched t JOIN t_gross g ON g.code = t.code AND g.period_end = t.period_end
+            WHERE t.code = c.fund_code ORDER BY t.period_end
+        LOOP
             v_contrib := round(c.amount * s.call_pct / 100);
             v_dist := round(c.amount * s.dist_pct / 100);
-            -- A larger investor pays a lower fee, so keeps a little more of the quarter's return.
-            v_pnl := round((v_opening + v_contrib / 2) * (s.ret_pct + CASE WHEN c.amount >= 100000000 THEN 0.06 ELSE 0 END) / 100);
+            -- Gross to net: the vehicle's gross return on opening capital, less the fee, the
+            -- fund's expenses and carry. Money called at the quarter end earns from the next.
+            v_gross := round(v_opening * s.gross / 100);
+            v_fee := CASE WHEN v_opening + v_contrib > 0 THEN round(c.amount * v_fee_rate / 100 / 4) ELSE 0 END;
+            v_expenses := round(v_opening * c.expense_pct / 100 / 4);
+            v_pnl := v_gross - v_fee - v_expenses;
             v_carry := -round(greatest(v_pnl, 0) * c.carry_share);
             v_closing := v_opening + v_contrib - v_dist + v_pnl + v_carry;
             v_contributed := v_contributed + v_contrib;
@@ -230,8 +327,8 @@ BEGIN
                 (v_code, 'CAPACCT_CONTRIBUTIONS', v_contrib::text, s.period_end),
                 (v_code, 'CAPACCT_DISTRIBUTIONS', v_dist::text, s.period_end),
                 (v_code, 'CAPACCT_PNL', v_pnl::text, s.period_end),
-                (v_code, 'CAPACCT_MGMT_FEE', round(c.amount * (CASE WHEN c.amount >= 100000000 AND c.fee > 1 THEN 1.00 ELSE c.fee END) / 100 / 4)::text, s.period_end),
-                (v_code, 'CAPACCT_FEE_RATE_PCT', (CASE WHEN c.amount >= 100000000 AND c.fee > 1 THEN 1.00 ELSE c.fee END)::text, s.period_end),
+                (v_code, 'CAPACCT_MGMT_FEE', v_fee::text, s.period_end),
+                (v_code, 'CAPACCT_FEE_RATE_PCT', v_fee_rate::text, s.period_end),
                 (v_code, 'CAPACCT_CARRY', v_carry::text, s.period_end),
                 (v_code, 'CAPACCT_CLOSING', v_closing::text, s.period_end),
                 (v_code, 'CAPACCT_COMMITMENT', c.amount::text, s.period_end),
