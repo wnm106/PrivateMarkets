@@ -7,6 +7,9 @@
  * The run reads at one As Of date and one exact knowledge instant, both kept with
  * the run so it can be read again as it was.
  */
+import { loadAccountingBook } from './accounting/read';
+import { accountingTabs } from './accounting/tabs';
+import { ACCOUNTING_READERS, isAccountingReader, readerPeriodStart } from './accounting/report-readers';
 import { runGrid, specToGridRequest, MAX_ROW_LIMIT, type DataQuerySpec } from './data-query-engine';
 import { knowledgeInstant } from './temporal-attributes';
 import type { BoundData, DataRow } from './report-engine/bindings';
@@ -92,8 +95,31 @@ export async function bindReport(supabase: any, def: ReportDefinition, subjectId
     return rows;
   };
 
-  const top = def.queries.filter((q) => !q.per);
   const results: Record<string, DataRow[]> = {};
+  // Reader queries read the subject's books: one load of the book for each basis and period asked for, shared by its readers.
+  const readers = def.queries.filter((q) => q.reader && isAccountingReader(q.reader));
+  const books = new Map<string, Promise<ReturnType<typeof accountingTabs> | null>>();
+  await limited(readers, CONCURRENCY, async (q) => {
+    const basis = q.basis || 'GAAP';
+    const named = q.periodFrom && opts.params && typeof opts.params[q.periodFrom] === 'string' ? opts.params[q.periodFrom] : q.periodFrom;
+    const from = readerPeriodStart(asOfDate, named);
+    const key = `${basis}|${from}`;
+    if (!books.has(key)) {
+      reads.calls++;
+      books.set(key, loadAccountingBook(supabase, subject.entity_id, basis, from, asOfDate).then((view) => accountingTabs(view)).catch((e) => {
+        problems.push(`${q.key}: ${(e as Error).message}`);
+        return null;
+      }));
+    }
+    const tabs = await books.get(key)!;
+    const reader = ACCOUNTING_READERS[q.reader!];
+    const rows = tabs ? reader.rows(tabs).slice(0, Math.min(q.limit ?? MAX_QUERY_ROWS, MAX_QUERY_ROWS)) : [];
+    for (const field of reader.fields) attributeNames[field.code] = attributeNames[field.code] || field.name;
+    reads.rows += rows.length;
+    results[q.key] = rows;
+  });
+
+  const top = def.queries.filter((q) => !q.per && !q.reader);
   await limited(top, CONCURRENCY, async (q) => {
     results[q.key] = await read(q, subject.entity_id);
   });
