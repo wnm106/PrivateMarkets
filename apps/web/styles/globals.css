@@ -16070,7 +16070,14 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table.acct-narrow { width: auto; min-width: 420px; }
 .acct-table th.acct-group { text-align: center; border-left: 1px solid var(--line-strong); }
 .acct-contract { border-top: 1px solid var(--line); padding-top: 12px; }
-.resp-split.acct-split { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
+.resp-split.acct-split { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
+/* The accounting tree: top rows clear the selection edge, headings sit on one line with their counts, a fund is one line. */
+.acct-split .resp-tree > li > .resp-node > .resp-pick { padding-left: 12px; }
+.acct-split .resp-node.acct-tree-head { padding-left: 12px; align-items: baseline; gap: 6px; padding-top: 8px; padding-bottom: 6px; padding-right: 8px; }
+.acct-split .resp-node.acct-tree-head .acct-branch { padding: 0; }
+.acct-split .resp-node.acct-fund-node > .resp-pick { flex-wrap: nowrap; gap: 6px; padding-top: 7px; padding-bottom: 7px; }
+.acct-fund-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.acct-lock { display: inline-flex; flex: 0 0 auto; color: var(--ink-3); }
 @media (max-width: 1100px) { .resp-split.acct-split { grid-template-columns: minmax(0, 1fr); } }
 .acct-table td:first-child { min-width: 140px; }
 .acct-tablewrap .acct-table tbody td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }

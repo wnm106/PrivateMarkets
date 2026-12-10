@@ -45,6 +45,7 @@ import type { WorkflowBatch } from '@tapestrai/graphql/src/lib/accounting/workfl
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, TransactionsTab, TrialBalanceTab } from './LedgerViews';
 import { Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
+import { Derived } from '@/components/detail/DerivedValue';
 import { FacilityPanel } from './FacilityViews';
 import { FACILITY_LEDGER_PART_KEYS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import { SetupPanel } from './SetupViews';
@@ -662,7 +663,7 @@ export function AccountingWorkspace() {
             {loading && <li className="resp-tree-note">Loading books…</li>}
             {!loading && branches.map((branch) => branch.rows.length > 0 && (
               <li key={branch.mode} role="treeitem" aria-expanded aria-selected={false}>
-                <div className="resp-node resp-node-type">
+                <div className="resp-node resp-node-type acct-tree-head">
                   <span className="resp-node-name acct-branch">Funds</span>
                   <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
                 </div>
@@ -671,7 +672,7 @@ export function AccountingWorkspace() {
                     if (!item.row) {
                       return (
                         <li key={`strategy:${item.strategy}`} role="treeitem" aria-expanded aria-selected={false}>
-                          <div className="resp-node" style={{ paddingLeft: 24 }}>
+                          <div className="resp-node acct-tree-head" style={{ paddingLeft: 12 }}>
                             <span className="resp-node-name acct-branch">{item.strategy}</span>
                             <span className="resp-scope"><Text name={`Funds in ${item.strategy}`} value={item.funds} formula="The funds listed under this strategy: each fund whose own strategy this is, and the feeders and blockers joined to it by holdings." rows={placed.filter((other) => other.row && other.strategy === item.strategy).map((other) => ({ label: other.row!.bookName, sub: other.relation || undefined, value: '1' }))} /> {item.funds === 1 ? 'fund' : 'funds'}</span>
                           </div>
@@ -679,19 +680,20 @@ export function AccountingWorkspace() {
                       );
                     }
                     const row = item.row;
-                    const indent = (tree.byStrategy ? 12 : 0) + item.depth * 14;
+                    const indent = (tree.byStrategy ? 10 : 0) + item.depth * 12;
                     const active = row.bookId === bookId && !positionId && !facilityId && !setupOpen;
                     const open = row.bookId === bookId && !facilityId && !setupOpen;
                     const flags = (byBook.get(row.bookId) || []).reduce((acc, item) => acc + (item.lastRun?.flags || 0), 0);
                     return (
                       <li key={row.bookId} role="treeitem" aria-selected={active}>
-                        <div className={`resp-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 24 + indent }}>
+                        <div className={`resp-node acct-fund-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 12 + indent }}>
                           <button type="button" className="resp-pick" aria-current={active ? 'true' : undefined} onClick={() => choose(row.bookId)}>
-                            <span className="resp-node-name">{row.bookName}</span>
-                            {item.short && <span className="resp-tag" title={item.relation || undefined}>{item.short}</span>}
-                            <span className="resp-scope">{row.lockedThrough ? `Locked ${row.lockedThrough}` : 'Not locked'}</span>
-                            <span className="resp-tag">{COVERAGE_LABELS[row.mode]}</span>
-                            {flags > 0 && <span className="resp-tag">{flags} flagged</span>}
+                            <span className="resp-node-name acct-fund-name" title={[row.bookName, item.relation, row.lockedThrough ? `Locked through ${row.lockedThrough}` : 'Not locked', flags > 0 ? `${flags} flagged` : null].filter(Boolean).join(' · ')}>{row.bookName}</span>
+                            {row.lockedThrough && row.lockedThrough >= to && (
+                              <Derived className="acct-lock" name={`${row.bookName} locked`} how={() => ({ title: `${row.bookName} locked`, value: `Locked through ${row.lockedThrough}`, formula: 'The lock icon shows when the book is locked through the As Of date: nothing on or before that day can change without rolling the lock back.', rows: [{ label: 'Locked through', value: row.lockedThrough! }, { label: 'As Of', value: to }] })}>
+                                <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={`Locked through ${row.lockedThrough}`}><rect x="2.5" y="6" width="9" height="6.5" rx="1.2" fill="currentColor" /><path d="M4.5 6V4.5a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+                              </Derived>
+                            )}
                           </button>
                         </div>
                         {open && bookPositions.length > 0 && (
