@@ -13,7 +13,7 @@ Test: `scripts/db-tests/support-requests.sql` (in `npm run test:db`).
 |---|---|---|
 | The person who filed it | Their own requests | Reply, attach files, mark resolved, reopen |
 | Anyone in the client with `support.manage` (Client Administrator) | Every request in the client | The same, on any of them |
-| Platform staff (tenant admins, with a second factor) | Every client's requests; in support mode, that client's only | Reply as support, change status and priority, link a pull request |
+| Platform staff (tenant admins, with a second factor) | Every client's requests | Reply as support, change status and priority, link a pull request |
 | The client's support agent account | Every request in its client (`support.manage`) | Read only ([SUPPORT_AGENT.md](SUPPORT_AGENT.md)) |
 | Anyone else in the client | Nothing | Nothing |
 

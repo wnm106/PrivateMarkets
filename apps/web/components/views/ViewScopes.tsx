@@ -87,7 +87,10 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
     let client: string | null = mine.data?.myViewScope?.clientId ?? null;
     if (!client) {
       const me = await graphqlClient.query(ME_QUERY, {}, { requestPolicy: 'network-only' }).toPromise();
-      const choices = me.data?.me?.impersonating ? [] : switchableClients(me.data?.me?.clients ?? []);
+      const working = me.data?.me?.workingClient;
+      const choices = working
+        ? [{ id: working.clientId, clientName: working.clientName }]
+        : switchableClients(me.data?.me?.memberships ?? []);
       setClientChoices(choices);
       const asked = chosen ?? new URLSearchParams(window.location.search).get('client');
       client = choices.find((c) => c.id === asked)?.id ?? choices[0]?.id ?? null;
@@ -125,7 +128,7 @@ export function ViewScopes({ onError }: { onError: (message: string | null) => v
   if (!clientId) {
     return (
       <div className="vs-empty">
-        Scopes belong to a client, and you are not working in one. Open support mode for a client to manage its scopes.
+        Scopes belong to a client, and you are not working in one. Choose a client under your name to manage its scopes.
       </div>
     );
   }

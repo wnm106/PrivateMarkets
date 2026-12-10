@@ -15,7 +15,7 @@ export function asFeedCaller<T>(userId: string, clientId: string, fn: () => Prom
 }
 
 /**
- * The client this session is acting for, including support-mode impersonation,
+ * The client this session is acting for (the client this sign-in entered),
  * for naming it on a model call's receipt. Someone who belongs to more than one
  * client gets null: the receipt then names no client instead of a guessed one.
  */

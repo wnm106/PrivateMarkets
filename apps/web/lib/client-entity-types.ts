@@ -66,13 +66,13 @@ async function loadClientDomainCodes(only: string | null): Promise<Set<string>> 
   ]);
   if (me.error || types.error) throw new Error('Could not read the client\'s entity types.');
   const session = me.data?.me;
-  // Support mode works in one client; otherwise the session sees every client the person is in.
+  // A sign-in that entered a client works in it alone; otherwise it sees every client the person is in.
   const working = session ? workingClient(session) : null;
   const ids = only
     ? [only]
     : working?.clientId
       ? [working.clientId]
-      : (session?.clients ?? []).filter((client) => client.isActive !== false).map((client) => client.id);
+      : (session?.memberships ?? []).map((client) => client.clientId);
   const clients = await Promise.all(ids.map(async (id) => {
     const result = await graphqlQuery<{ clientFeatures: ClientFeatures }>(CLIENT_FEATURES_QUERY, { clientId: id }, 'network-only');
     return { id, features: result.data?.clientFeatures ?? null };

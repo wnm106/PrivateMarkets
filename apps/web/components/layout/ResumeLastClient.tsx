@@ -8,10 +8,11 @@ import { signInMarker } from '@/lib/working-client';
 const MARK_KEY = 'tapestr:client-resumed';
 
 /**
- * Once per sign-in, asks the server to put the person back in the client they
- * were last working in (resumeLastClient). The server decides; this only makes
- * sure it is asked once, so a support session that runs out in the middle of a
- * sign-in is not quietly started again.
+ * Once per sign-in, asks the server to enter the client the person last worked
+ * in, or their only client (resumeLastClient). Only clients they have their own
+ * account in are ever entered. The server decides; this only makes sure it is
+ * asked once per sign-in, and loads the page again when the sign-in narrowed
+ * from several clients to one.
  */
 export function ResumeLastClient() {
   useEffect(() => {

@@ -134,14 +134,15 @@ SELECT tests.expect_error('Even the service role cannot edit the access log',
 SELECT tests.expect_error('Even the service role cannot delete from the access log',
     $$DELETE FROM tenancy.audit_log WHERE TRUE$$, '42501');
 
--- Support mode is logged with the client being impersonated.
-SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2');
-SELECT tests.expect_ok('Staff starts support mode for client B',
-    $$SELECT tenancy.start_impersonation('bbbbbbbb-0000-0000-0000-000000000001', 'audit test')$$);
+-- Entering a client is logged with that client. Support mode is retired, so a
+-- client is entered only through one's own account in it (20270130100000).
+SELECT tests.login('b0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e550000-0000-0000-0000-0000000000b7"}');
+SELECT tests.expect_value('B analyst enters client B',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
 SELECT tests.owner();
-SELECT tests.expect_rows('The support session is in the access log',
-    $$SELECT 1 FROM tenancy.audit_log WHERE table_name = 'impersonation_sessions' AND operation = 'INSERT'
-        AND actor_user_id = 'c0000000-0000-0000-0000-00000000000c' AND client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 1);
+SELECT tests.expect_rows('The entry is in the access log',
+    $$SELECT 1 FROM tenancy.audit_log WHERE table_name = 'client_entries' AND operation = 'INSERT'
+        AND actor_user_id = 'b0000000-0000-0000-0000-00000000000a' AND client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 1);
 
 SELECT tests.owner();
 SELECT tests.done();

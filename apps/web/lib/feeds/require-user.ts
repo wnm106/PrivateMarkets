@@ -24,8 +24,8 @@ export async function requireFeedUser() {
 }
 
 /**
- * The client this session reads the load queue of, including support-mode
- * impersonation. Someone who belongs to several clients reads the first by id,
+ * The client this session reads the load queue of: the client this sign-in
+ * entered. Someone who belongs to several clients reads the first by id,
  * always the same one. For anything that writes, use requireFeedWriter or
  * feedWriteClientId: they refuse a session with more than one client.
  */

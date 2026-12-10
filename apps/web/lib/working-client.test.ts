@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 
 import { clientsToChoose, signInMarker, switchableClients, workingClient } from './working-client';
 
-const A = { id: 'a', clientName: 'Alpha' };
-const B = { id: 'b', clientName: 'Beta' };
+const A = { clientId: 'a', clientName: 'Alpha', isCurrent: false };
+const B = { clientId: 'b', clientName: 'Beta', isCurrent: false };
 
 function token(payload: Record<string, unknown>): string {
   const body = btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -12,33 +12,29 @@ function token(payload: Record<string, unknown>): string {
 }
 
 describe('workingClient', () => {
-  it('shows the one client a member belongs to', () => {
-    assert.deepEqual(workingClient({ clients: [A], impersonating: null }), { label: 'Alpha', clientId: 'a', supportMode: false });
+  it('shows the one client a member has an account in', () => {
+    assert.deepEqual(workingClient({ memberships: [A], workingClient: null }), { label: 'Alpha', clientId: 'a' });
   });
 
-  it('shows the client being viewed in support mode, not the staff member\'s own', () => {
-    assert.deepEqual(workingClient({ clients: [A], impersonating: { clientId: 'b', clientName: 'Beta' } }), {
-      label: 'Beta',
-      clientId: 'b',
-      supportMode: true,
-    });
+  it('shows the client this sign-in entered', () => {
+    assert.deepEqual(
+      workingClient({ memberships: [A, { ...B, isCurrent: true }], workingClient: { clientId: 'b', clientName: 'Beta' } }),
+      { label: 'Beta', clientId: 'b' },
+    );
   });
 
-  it('names every client when a member is in several, and scopes to none', () => {
-    assert.deepEqual(workingClient({ clients: [A, B], impersonating: null }), { label: 'Alpha, Beta', clientId: null, supportMode: false });
+  it('names every client when a member is in several and has entered none', () => {
+    assert.deepEqual(workingClient({ memberships: [A, B], workingClient: null }), { label: 'Alpha, Beta', clientId: null });
   });
 
   it('says so when there is no client', () => {
-    assert.deepEqual(workingClient({ clients: [], impersonating: null }), { label: 'No client', clientId: null, supportMode: false });
+    assert.deepEqual(workingClient({ memberships: [], workingClient: null }), { label: 'No client', clientId: null });
   });
 });
 
 describe('switchableClients', () => {
-  it('lists active clients by name', () => {
-    assert.deepEqual(
-      switchableClients([{ ...B, isActive: true }, { id: 'c', clientName: 'Closed', isActive: false }, A]).map((c) => c.id),
-      ['a', 'b'],
-    );
+  it('lists the person\'s own clients by name', () => {
+    assert.deepEqual(switchableClients([B, A]).map((c) => c.id), ['a', 'b']);
   });
 });
 
@@ -59,19 +55,18 @@ describe('signInMarker', () => {
 });
 
 describe('clientsToChoose', () => {
-  it('asks a person in two clients to choose, by name', () => {
-    assert.deepEqual(clientsToChoose({ clients: [B, A], impersonating: null }), [A, B]);
+  it('asks a person with two accounts to choose, by name', () => {
+    assert.deepEqual(clientsToChoose({ memberships: [B, A], workingClient: null }), [
+      { id: 'a', clientName: 'Alpha' },
+      { id: 'b', clientName: 'Beta' },
+    ]);
   });
 
-  it('asks nothing of a person in one client', () => {
-    assert.deepEqual(clientsToChoose({ clients: [A], impersonating: null }), []);
+  it('asks nothing of a person with one account', () => {
+    assert.deepEqual(clientsToChoose({ memberships: [A], workingClient: null }), []);
   });
 
-  it('asks nothing while support mode holds the session to one client', () => {
-    assert.deepEqual(clientsToChoose({ clients: [A, B], impersonating: { clientId: 'a', clientName: 'Alpha' } }), []);
-  });
-
-  it('leaves out an inactive client, so one open client needs no choice', () => {
-    assert.deepEqual(clientsToChoose({ clients: [A, { ...B, isActive: false }], impersonating: null }), []);
+  it('asks nothing once the sign-in has entered a client', () => {
+    assert.deepEqual(clientsToChoose({ memberships: [{ ...A, isCurrent: true }, B], workingClient: { clientId: 'a', clientName: 'Alpha' } }), []);
   });
 });

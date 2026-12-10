@@ -65,14 +65,6 @@ export function SchemaScopeField({
       const me = meResult.data?.me;
       if (!me || cancelled) return;
 
-      if (me.impersonating?.clientId) {
-        setLockedLabel(me.impersonating.clientName || 'This client');
-        setShowGlobal(false);
-        onChange(me.impersonating.clientId);
-        setReady(true);
-        return;
-      }
-
       if (me.isTenantAdmin) {
         const clientsResult = await graphqlClient.query(CLIENTS_QUERY, {}).toPromise();
         const clients = (clientsResult.data?.clients || []).filter((client: { isActive?: boolean }) => client.isActive !== false);
