@@ -1,6 +1,7 @@
 import type { Context } from '../context';
 import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
 import { investorClose } from '../lib/fund-accounting/closes';
+import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
 import { capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
@@ -265,6 +266,25 @@ export const accountingResolvers = {
         p_book_id: args.bookId, p_date: args.date,
         p_events: close.events.map((event) => ({ kind: event.kind, lines: event.lines, detail: event.detail })),
         p_detail: { rate: close.rate, interestTo: close.interestTo, commitmentAfter: close.totals.commitmentAfter, interest: close.totals.interest, feeCatchUp: close.totals.feeCatchUp },
+      });
+    },
+    setCarryTerms: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_carry_terms', { p_book_id: args.bookId, p_terms: args.input }),
+    // The accrual is worked out here from the owners' records and the fund's terms, never taken from the page.
+    postFundAccrual: async (_: unknown, args: { bookId: string; kind: string; basis: string; from: string; to: string }, context: Context) => {
+      const period = { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to };
+      const [capital, fees] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_fees_and_carry', period)]);
+      if (capital.error || fees.error) return { ok: false, data: null, errors: [mutationError((capital.error || fees.error)!)] };
+      const story = feesAndCarryStory(fees.data as FeesCarryRead, capital.data as CapitalRead);
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The fund\'s fees and carry could not be read.', code: 'P0002' }] };
+      const carry = String(args.kind).toUpperCase() === 'CARRY';
+      if (carry && !story.carry.worked) return { ok: false, data: null, errors: [{ field: null, message: story.carry.waitingOn || 'There is no carry to accrue.', code: '22023' }] };
+      return change(context, 'accounting_post_fund_accrual', {
+        p_book_id: args.bookId, p_kind: carry ? 'CARRY' : 'MANAGEMENT_FEE', p_from: args.from, p_period_end: args.to,
+        p_amount: carry ? story.carry.change : story.fee.byTerms,
+        p_detail: carry
+          ? { basis: args.basis, earned: story.carry.worked!.earned, accruedBefore: story.carry.accruedBefore, payingNetAssets: story.carry.payingNetAssets, tiers: story.carry.worked!.tiers }
+          : { basis: args.basis, owners: story.fee.owners.map((row) => ({ interest: row.code, fee: row.fee })) },
       });
     },
     cancelCapitalEvent: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>

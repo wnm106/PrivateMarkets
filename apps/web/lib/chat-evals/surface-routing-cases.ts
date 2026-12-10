@@ -262,6 +262,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
+    // Fees and carry: the period's management fee by owner and the carry accrued on the waterfall.
+    name: 'accounting fees and carry',
+    question: 'In Accounting, what carried interest has Halyard Senior Credit Fund II accrued, and which waterfall tier does it come from?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The owners: each investor's commitment, called, unfunded and what is receivable or payable.
     name: 'accounting capital accounts',
     question: 'In Accounting, how much of each investor\'s commitment to Halyard Senior Credit Fund II has been called, and what is still unfunded or receivable?',

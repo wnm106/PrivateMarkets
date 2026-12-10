@@ -24,6 +24,7 @@
     "accounting.fund_classes": "client",
     "accounting.interests": "client",
     "accounting.capital_events": "client",
+    "accounting.carry_terms": "client",
     "accounting.period_closes": "client",
     "accounting.event_types": "client",
     "accounting.events": "client",

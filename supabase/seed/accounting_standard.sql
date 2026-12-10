@@ -463,3 +463,17 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'DISTRIBUTION_PAYABLE', '2400'),
     (NULL, NULL, NULL, 'MANAGEMENT_FEE_EXPENSE', '5200')
 ON CONFLICT DO NOTHING;
+
+-- Fees and carry (docs/FUND_ACCOUNTING.md, sections 7 and 8): where a fund's management fee and carried
+-- interest accruals book. Needs migration 20270110180000_accounting_fees_and_carry.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('MANAGEMENT_FEE_PAYABLE', 'Management fee payable', 'Management fees accrued and not yet paid to the manager.'),
+    ('CARRY_EXPENSE', 'Carried interest', 'The period''s change in carried interest accrued: what the carry receiver would get on a liquidation at net assets, less what was accrued before.'),
+    ('CARRY_PAYABLE', 'Carried interest payable', 'Carried interest accrued and not yet paid.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'MANAGEMENT_FEE_PAYABLE', '2300'),
+    (NULL, NULL, NULL, 'CARRY_EXPENSE', '5400'),
+    (NULL, NULL, NULL, 'CARRY_PAYABLE', '2350')
+ON CONFLICT DO NOTHING;

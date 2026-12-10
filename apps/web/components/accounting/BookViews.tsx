@@ -10,7 +10,7 @@ import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminF
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1660,6 +1660,149 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
   );
 }
 
+/** Fees and carry: the period's management fee by owner, the carry accrued on the fund's waterfall, the terms, and what has been booked. */
+function FeesCarry({ story, view, name, onChanged }: { story: Data<'fund'>['feesCarry']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const [f, setF] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [termsMessage, setTermsMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">Fees and carry need the fund&apos;s owners. Add a class and its owners under Capital, and set a period above the tabs.</p>;
+  const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((now) => ({ ...now, [key]: event.target.value }));
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  const period = `${story.period.from} to ${story.period.to}`;
+  const { fee, carry } = story;
+  const money = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+
+  async function book(kind: 'MANAGEMENT_FEE' | 'CARRY') {
+    setBusy(true);
+    const result = await postFundAccrual(view.bookId, kind, view.basis, story!.period.from, story!.period.to);
+    setBusy(false);
+    setMessage(result.error || `${kind === 'CARRY' ? 'The carry accrual' : 'The management fee'} for ${period} is booked. The next run posts it.`);
+    if (!result.error) await onChanged();
+  }
+
+  async function saveTerms(event: React.FormEvent) {
+    event.preventDefault();
+    const value = (key: string, fallback: number | null) => ((f[key] ?? '').trim() === '' ? fallback : Number(f[key]) / 100);
+    const input = { carryRate: value('carry', carry.terms ? carry.terms.carryRate : null), preferredRate: value('pref', carry.terms ? carry.terms.preferredRate : 0), catchUpShare: value('catchUp', carry.terms ? carry.terms.catchUpShare : 1), compounding: f.compounding || carry.terms?.compounding || 'COMPOUND' };
+    if (input.carryRate === null || [input.carryRate, input.preferredRate, input.catchUpShare].some((rate) => rate === null || !Number.isFinite(rate) || rate < 0 || rate > 1)) return setTermsMessage('Give each rate as a percentage from 0 to 100.');
+    setBusy(true);
+    const result = await setCarryTerms(view.bookId, input);
+    setBusy(false);
+    setTermsMessage(result.error || 'The carry terms are saved.');
+    if (!result.error) { setF({}); await onChanged(); }
+  }
+
+  return (
+    <>
+      <Section title={`Management fee · ${period}`}>
+        <p className="acct-muted">{fee.keeper}</p>
+        {fee.owners.length === 0 && <p className="resp-note">No owner bears a management fee. Give a class a fee under Capital.</p>}
+        {fee.owners.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table acct-fb-proof">
+              <thead><tr><th>Owner</th><th>Class</th><th className="num">Rate a year</th><th className="num">Commitment</th><th className="num">Fee for the period</th></tr></thead>
+              <tbody>
+                {fee.owners.map((row) => (
+                  <tr key={row.code}>
+                    <td><Text name={`Fee owner, ${row.code}, ${name}`} value={row.owner} formula="An owner of the fund and the management fee it bears." rows={[tRow('Interest', row.code)]} /></td>
+                    <td><Text name={`Fee class, ${row.owner}, ${name}`} value={row.className} formula="The class whose fee terms the owner shares, unless a side letter gives it its own rate." /></td>
+                    <td className="num"><Text name={`Fee rate, ${row.owner}, ${name}`} value={row.feePercent === null ? 'None' : pct(row.feePercent)} formula="The owner's yearly management fee rate. None means it bears no fee." rows={[tRow('From', row.fromSideLetter ? 'A side letter' : 'Its class')]} /></td>
+                    <td className="num">{money(`Commitment, ${row.owner}`, row.commitment, "The owner's commitment in force.")}</td>
+                    <td className="num">{money(`Management fee, ${row.owner}`, row.fee, `The owner's rate on its fee base for the ${fee.days} days of the period.`, [tRow('Rate', row.feePercent === null ? 'None' : `${pct(row.feePercent)} a year`), tRow('Days', String(fee.days))])}</td>
+                  </tr>
+                ))}
+                <tr className="acct-total-row">
+                  <td><Text name={`Fee, all owners, ${name}`} value="All owners" formula="Every owner that bears a fee." rows={fee.exempt.map((owner) => tRow('Bears none', owner))} /></td><td /><td /><td />
+                  <td className="num">{money('Management fee by the terms', fee.byTerms, "Each owner's fee at its own rate, added up.", [mRow('Booked for this period', fee.booked ?? 0), mRow('In the ledger for the period', fee.inLedger), mRow('Fee payable at the end day', fee.payable)])}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="acct-actions">
+          <span className={`acct-badge${fee.booked !== null && fee.toBook === 0 ? ' is-ok' : ''}`}><Text name={`Fee standing, ${name}`} value={fee.booked !== null && fee.toBook === 0 ? 'Booked' : fee.booked !== null ? 'Booked, and changed since' : 'Not booked'} formula="Whether this period's management fee accrual is on the books at the amount the terms give." rows={[mRow('By the terms', fee.byTerms), mRow('Booked', fee.booked ?? 0), mRow('Still to book', fee.toBook)]} /></span>
+          {fee.canBook && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void book('MANAGEMENT_FEE')}>{fee.booked !== null ? 'Book the fee again' : 'Book the fee'}</button>}
+        </div>
+      </Section>
+      <Section title={`Carried interest · accrued at ${story.period.to}`}>
+        <p className="acct-muted">{carry.keeper}</p>
+        {carry.waitingOn && <p className="resp-note">{carry.waitingOn}</p>}
+        {carry.worked && (
+          <>
+            <p className="acct-muted">
+              Net assets before carry {money('Net assets before carry', carry.netAssetsBeforeCarry, "The ledger's net assets with the carry already accrued added back.", [mRow('Net assets', carry.netAssets), mRow('+ Carry accrued in the ledger', carry.accruedInLedger)])}, of which the {carry.payingOwners} {carry.payingOwners === 1 ? 'owner' : 'owners'} paying carry hold <Text name={`Paying share, ${name}`} value={pct(carry.payingShare)} formula={story.note} />: {money('Net assets of the owners paying carry', carry.payingNetAssets, 'Net assets before carry times the paying owners\' share.')} is run through the tiers as if paid out today.
+            </p>
+            <div className="acct-tablewrap">
+              <table className="acct-table acct-fb-proof">
+                <thead><tr><th>Tier</th><th className="num">Through the tier</th><th className="num">To the owners</th><th className="num">To the carry receiver</th></tr></thead>
+                <tbody>
+                  {carry.worked.tiers.map((tier) => (
+                    <tr key={tier.key}>
+                      <td><Text name={`Waterfall tier, ${tier.key}, ${name}`} value={tier.label} formula="A tier of the fund's waterfall. Each takes what the tiers before it left." rows={tier.key === 'capital' ? [mRow('Capital not yet returned', carry.worked!.unreturnedCapital)] : tier.key === 'pref' ? [mRow('Preferred return outstanding', carry.worked!.preferredOutstanding), tRow('Rate', carry.terms ? `${pct(carry.terms.preferredPercent)} a year, ${carry.terms.compounding === 'COMPOUND' ? 'compounded' : 'simple'}` : '')] : tier.key === 'catchUp' ? [tRow("Receiver's share of the tier", carry.terms ? pct(carry.terms.catchUpPercent) : '')] : [tRow("Receiver's share", carry.terms ? pct(carry.terms.carryPercent) : '')]} /></td>
+                      <td className="num">{money(`${tier.label}, total`, tier.total, 'What passes through the tier.')}</td>
+                      <td className="num">{money(`${tier.label}, to the owners`, tier.lp, "The owners' part of the tier.")}</td>
+                      <td className="num">{money(`${tier.label}, to the carry receiver`, tier.gp, "The carry receiver's part of the tier.")}</td>
+                    </tr>
+                  ))}
+                  <tr className="acct-total-row">
+                    <td><Text name={`Waterfall total, ${name}`} value="Carry earned on a liquidation today" formula="The carry receiver's part of every tier added up." rows={carry.receivers.map((owner) => tRow('Carry class owner', owner))} /></td>
+                    <td className="num">{money('Liquidation, total', carry.payingNetAssets, 'The net assets run through the tiers.')}</td>
+                    <td className="num">{money('Liquidation, to the owners', carry.worked.toOwners, 'What the owners would receive.')}</td>
+                    <td className="num">{money('Carry earned', carry.worked.earned, 'What the carry receiver would get if the fund paid out its net assets today.')}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="acct-actions">
+              <span>This period&apos;s accrual {money('Carry accrual for the period', carry.change, 'Carry earned on a liquidation today, less what earlier periods accrued. Negative when carry has fallen.', [mRow('Earned today', carry.worked.earned), mRow('− Accrued by earlier periods', carry.accruedBefore), mRow('Booked for this period', carry.booked ?? 0), mRow('Accrued in the ledger', carry.accruedInLedger)])}</span>
+              <span className={`acct-badge${carry.booked !== null && carry.toBook === 0 ? ' is-ok' : ''}`}><Text name={`Carry standing, ${name}`} value={carry.booked !== null && carry.toBook === 0 ? 'Booked' : carry.booked !== null ? 'Booked, and changed since' : 'Not booked'} formula="Whether this period's carry accrual is on the books at the amount worked out." rows={[mRow('Worked out', carry.change), mRow('Booked', carry.booked ?? 0), mRow('Still to book', carry.toBook)]} /></span>
+              {carry.canBook && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void book('CARRY')}>{carry.booked !== null ? 'Book the carry again' : 'Book the carry'}</button>}
+            </div>
+          </>
+        )}
+        {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
+        {message && <p className="resp-note" role="status">{message}</p>}
+      </Section>
+      <Section title="Carry terms">
+        {carry.terms
+          ? <p className="acct-muted">Carry <Text name={`Carry rate, ${name}`} value={pct(carry.terms.carryPercent)} formula="The carry receiver's share of profit." />, preferred return <Text name={`Preferred return, ${name}`} value={`${pct(carry.terms.preferredPercent)} a year, ${carry.terms.compounding === 'COMPOUND' ? 'compounded' : 'simple'}`} formula="What the owners earn on their capital before any carry. A distribution pays it before it returns capital." />, catch-up <Text name={`Catch-up, ${name}`} value={carry.terms.catchUpPercent === 0 ? 'none' : pct(carry.terms.catchUpPercent)} formula="The carry receiver's share of the catch-up tier: 100% is a full catch-up, none means carry is taken only on profit above the preferred return." />.</p>
+          : <p className="resp-note">No carry terms yet. A fund with no carry needs none.</p>}
+        {story.canManage && (
+          <form className="acct-form" onSubmit={(event) => void saveTerms(event)}>
+            <label className="sup-field"><span>Carry (%)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder={carry.terms ? String(carry.terms.carryPercent) : '20'} value={f.carry || ''} onChange={set('carry')} /></label>
+            <label className="sup-field"><span>Preferred return (% a year)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder={carry.terms ? String(carry.terms.preferredPercent) : '0'} value={f.pref || ''} onChange={set('pref')} /></label>
+            <label className="sup-field"><span>Preferred return accrues</span><select className="text-input" value={f.compounding || carry.terms?.compounding || 'COMPOUND'} onChange={set('compounding')}><option value="COMPOUND">Compounded</option><option value="SIMPLE">Simple</option></select></label>
+            <label className="sup-field"><span>Catch-up (%)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder={carry.terms ? String(carry.terms.catchUpPercent) : '100'} value={f.catchUp || ''} onChange={set('catchUp')} /></label>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Save terms</button>
+          </form>
+        )}
+        {termsMessage && <p className="resp-note" role="status">{termsMessage}</p>}
+      </Section>
+      <Section title={`Accruals booked · ${story.accruals.length}`}>
+        {story.accruals.length === 0 && <p className="resp-note">No fee or carry accrual is booked to {story.period.to}.</p>}
+        {story.accruals.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table acct-fb-proof">
+              <thead><tr><th>Period end</th><th>Accrual</th><th className="num">Amount</th><th>Version</th></tr></thead>
+              <tbody>
+                {story.accruals.map((row) => (
+                  <tr key={`${row.kind}|${row.periodEnd}`}>
+                    <td><Text name={`Accrual period, ${row.kind}, ${row.periodEnd}, ${name}`} value={row.periodEnd} formula="The end day of the period the accrual is for." rows={[tRow('From', row.from || 'Not recorded')]} /></td>
+                    <td><Text name={`Accrual kind, ${row.kind}, ${row.periodEnd}, ${name}`} value={row.kindLabel} formula="A management fee accrual is the period's charge. A carry accrual is the change in carry accrued." /></td>
+                    <td className="num">{money(`${row.kindLabel} accrual, ${row.periodEnd}`, row.amount, 'What the accrual booked: the expense, with the payable on the other side.')}</td>
+                    <td><Text name={`Accrual version, ${row.kind}, ${row.periodEnd}, ${name}`} value={String(row.version)} formula="Booking a period again with another amount makes a new version; the earlier ones are kept." rows={[tRow('Booked', String(row.bookedAt).slice(0, 10))]} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+    </>
+  );
+}
+
 /** The structure: what this fund holds in other entities, how each is accounted for, the period's pickup, and who holds this fund. */
 function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [investee, setInvestee] = useState('');
@@ -1830,6 +1973,7 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
     <div className="acct-tab">
       <Tabs keys={FUND_PART_KEYS} labels={asLabels(BOOK_FUND_PARTS)} tab={chosen} onTab={onPart} />
       <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
     </div>

@@ -207,6 +207,12 @@ export const postCapitalEvent = (bookId: string, variables: { kind: string; date
 const INVESTOR_CLOSE = `mutation($bookId: ID!, $date: Date!, $admissions: JSON!, $rate: Float, $interestTo: String, $feeCatchUp: Boolean) { postInvestorClose(bookId: $bookId, date: $date, admissions: $admissions, rate: $rate, interestTo: $interestTo, feeCatchUp: $feeCatchUp) { ${RESULT} } }`;
 /** Books an investor close; the server works out the rebalancing, equalisation and fee catch-up. */
 export const postInvestorClose = (bookId: string, variables: { date: string; admissions: Array<{ interest: string; amount: number }>; rate: number; interestTo: string; feeCatchUp: boolean }) => change(INVESTOR_CLOSE, 'postInvestorClose', { bookId, ...variables });
+const CARRY_TERMS_SET = `mutation($bookId: ID!, $input: JSON!) { setCarryTerms(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const FUND_ACCRUAL_POST = `mutation($bookId: ID!, $kind: String!, $basis: String!, $from: Date!, $to: Date!) { postFundAccrual(bookId: $bookId, kind: $kind, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+/** Records or changes a fund's waterfall terms; rates are fractions. */
+export const setCarryTerms = (bookId: string, input: Record<string, unknown>) => change(CARRY_TERMS_SET, 'setCarryTerms', { bookId, input });
+/** Books the period's management fee or carry accrual; the server works the amount out. */
+export const postFundAccrual = (bookId: string, kind: 'MANAGEMENT_FEE' | 'CARRY', basis: string, from: string, to: string) => change(FUND_ACCRUAL_POST, 'postFundAccrual', { bookId, kind, basis, from, to });
 /** Cancels a capital event with a reason. */
 export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });

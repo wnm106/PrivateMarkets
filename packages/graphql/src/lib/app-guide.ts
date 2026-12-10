@@ -1582,6 +1582,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Accrue the management fee and carried interest',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Fees and carry. Set From and As Of to the period, usually a month.',
+          'Management fee lists each owner with its Rate a year and its Fee for the period. An owner whose class has no fee, such as the general partner, bears none. Choose Book the fee to book the period\'s expense and payable.',
+          'Under Carry terms, give Carry (%), Preferred return (% a year), whether it accrues Compounded or Simple, and Catch-up (%), then Save terms. 100 is a full catch-up; 0 is none.',
+          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
+          'Accruals book only where fees and carry are kept here, set under Fund book. Where the administrator keeps them, the figures are a check against the administrator\'s. Accruals booked lists each one; booking a period again replaces it.',
+        ],
+      },
+      {
         title: "Keep a fund's owners: classes, commitments, calls and distributions",
         steps: [
           'Choose the fund in the tree, then the Fund tab and Capital. Set From and As Of to the period.',
