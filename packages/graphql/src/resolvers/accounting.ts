@@ -80,6 +80,11 @@ async function attempt(run: () => Promise<unknown>) {
 export const accountingResolvers = {
   Query: {
     // The list of books follows the caller's view scope (the FUND conditions, or My Follows); a book's own figures never do.
+    accountingAdminBalances: async (_: unknown, args: { bookId: string; to: string; excludingRef?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_admin_balances', { p_book_id: args.bookId, p_to: args.to, p_excluding_ref: args.excludingRef || null });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    },
     accountingBooks: async (_: unknown, args: Dates, context: Context) => {
       const [all, bases] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases')]);
       if (bases.error) throw new Error(bases.error.message);

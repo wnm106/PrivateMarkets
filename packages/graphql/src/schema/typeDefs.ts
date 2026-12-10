@@ -4950,6 +4950,8 @@ type Query {
   supportUnreadCount: Int!
   """Books set up in Accounting that the caller can see, narrowed by their view scope (matched as of asOfDate and knowledgeDate): basis, coverage, locked through and the last run, and how many books the scope leaves out. See docs/INVESTMENT_ACCOUNTING.md."""
   accountingBooks(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these."""
+  accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""

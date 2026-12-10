@@ -67,6 +67,13 @@ export async function loadAccountingBooks(dates: AccountingDates): Promise<{ boo
   return { books: list?.books || [], outside: list?.outside || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
 }
 
+const ADMIN_BALANCES = `query AccountingAdminBalances($bookId: ID!, $to: Date!, $excludingRef: String) { accountingAdminBalances(bookId: $bookId, to: $to, excludingRef: $excludingRef) }`;
+/** What is loaded from the administrator on each of its accounts to a day, leaving one journal out. */
+export async function loadAdminBalances(bookId: string, to: string, excludingRef: string | null): Promise<{ balances: Array<{ adminAccount: string; balance: number }>; laterJournals: number; error: string }> {
+  const result = await graphqlQuery<{ accountingAdminBalances: { balances: Array<{ adminAccount: string; balance: number }>; laterJournals: number } }>(ADMIN_BALANCES, { bookId, to, excludingRef }, 'network-only');
+  return { balances: result.data?.accountingAdminBalances?.balances || [], laterJournals: Number(result.data?.accountingAdminBalances?.laterJournals) || 0, error: problem(result.error) };
+}
+
 /** Where the books as known at a past Known stand: the live books, worked out, or being worked out. */
 export type KnownBooks =
   | { status: 'LIVE' }

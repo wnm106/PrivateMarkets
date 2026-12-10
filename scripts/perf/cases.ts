@@ -45,6 +45,7 @@ export interface Fixtures {
   hasFeesCarry?: boolean;
   hasOwnerAllocations?: boolean;
   hasCloseOrder?: boolean;
+  hasAdminBalances?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -381,6 +382,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_close_order($1::uuid, $2, $3::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasCloseOrder,
+  },
+  {
+    name: 'accounting_admin_balances',
+    why: "Accounting page, Fund > Fund book, loading a trial balance: the administrator's balance on each of its accounts from the journals loaded",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_admin_balances($1::uuid, $2::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasAdminBalances,
   },
   {
     name: 'accounting_transactions',

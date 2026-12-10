@@ -248,3 +248,69 @@ export function parseAdminLedgerCsv(text: string): { entries: AdminFileEntry[]; 
   });
   return { entries: [...byRef.values()], lines, columns, problems };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Reading an administrator's trial balance, where it sends no ledger detail
+
+const BALANCE_HEADING = /^(ending|closing|period[ _-]*end|net|ytd)?[ _-]*(balance|bal)([ _-]*\(?(base|local|usd)\)?)?$/i;
+
+/** The reference a trial balance's journal is loaded under: one a day, so the same day loaded again replaces it. */
+export const trialBalanceRef = (date: string) => `TB ${date}`;
+
+/**
+ * An administrator's trial balance, as CSV, into balances by account, debit positive. It needs an
+ * account column and a Balance column, or Debit and Credit columns. A total row is left out. A
+ * trial balance adds to zero; one that does not is a problem, not something to plug.
+ */
+export function parseAdminTrialBalanceCsv(text: string): { rows: Array<{ account: string; balance: number }>; total: number; columns: Record<string, string>; problems: string[] } {
+  const rows = csvRows(text);
+  const problems: string[] = [];
+  if (rows.length < 2) return { rows: [], total: 0, columns: {}, problems: ['The file has no rows under its headings.'] };
+  const head = rows[0].map((cell) => cell.trim());
+  const find = (pattern: RegExp, not: number[] = []) => head.findIndex((cell, index) => pattern.test(cell) && !not.includes(index));
+  const account = find(HEADINGS.account);
+  const accountName = find(HEADINGS.accountName, [account]);
+  const debit = find(HEADINGS.debit);
+  const credit = find(HEADINGS.credit);
+  const balance = find(BALANCE_HEADING) >= 0 ? find(BALANCE_HEADING) : find(HEADINGS.amount);
+  const columns: Record<string, string> = {};
+  for (const [key, index] of Object.entries({ account, accountName, debit, credit, balance })) if (index >= 0) columns[key] = head[index];
+  if (account < 0 && accountName < 0) problems.push('No account column was found. Name one Account.');
+  if (balance < 0 && (debit < 0 || credit < 0)) problems.push('No balances were found. The file needs a Balance column, or Debit and Credit columns.');
+  if (problems.length) return { rows: [], total: 0, columns, problems };
+  const by = new Map<string, number>();
+  rows.slice(1).forEach((row, index) => {
+    const name = [account >= 0 ? (row[account] || '').trim() : '', accountName >= 0 ? (row[accountName] || '').trim() : ''].filter(Boolean).join(' ');
+    if (!name || /^(grand[ _-]*)?totals?\b/i.test(name)) return;
+    const dr = debit >= 0 ? numberOf(row[debit]) : 0;
+    const cr = credit >= 0 ? numberOf(row[credit]) : 0;
+    const value = balance >= 0 && (debit < 0 || credit < 0) ? numberOf(row[balance]) : dr == null || cr == null ? null : dr - cr;
+    if (value == null) { if (problems.length < 20) problems.push(`Row ${index + 2} has a balance that is not a number.`); return; }
+    by.set(name, money((by.get(name) || 0) + value));
+  });
+  const out = [...by].map(([name, value]) => ({ account: name, balance: value }));
+  const total = money(out.reduce((sum, row) => sum + row.balance, 0));
+  if (!out.length) problems.push('The file has no account with a balance.');
+  else if (total !== 0) problems.push(`The trial balance does not add to zero: debits less credits come to ${total.toFixed(2)}.`);
+  return { rows: out, total, columns, problems };
+}
+
+/**
+ * A trial balance at a day as one journal: each account's balance less what is already loaded for
+ * it to that day. An account loaded before and absent from the trial balance is taken as nil and
+ * reversed. Null when nothing moved.
+ */
+export function trialBalanceJournal(rows: ReadonlyArray<{ account: string; balance: number }>, loaded: ReadonlyArray<{ adminAccount: string; balance: number }>, date: string) {
+  const before = new Map(loaded.map((row) => [row.adminAccount, money(Number(row.balance) || 0)]));
+  const lines: AdminFileEntry['lines'] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    seen.add(row.account);
+    const moved = money(row.balance - (before.get(row.account) || 0));
+    if (moved !== 0) lines.push({ account: row.account, amount: moved });
+  }
+  const absent: string[] = [];
+  for (const [account, value] of before) if (!seen.has(account) && value !== 0) { lines.push({ account, amount: money(-value) }); absent.push(account); }
+  const entry: AdminFileEntry | null = lines.length ? { ref: trialBalanceRef(date), date, description: `Trial balance at ${date}: movement since what was loaded`, lines } : null;
+  return { entry, accounts: rows.length, moved: lines.length, absent, debits: money(lines.reduce((sum, line) => sum + Math.max(0, line.amount), 0)) };
+}

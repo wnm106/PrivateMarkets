@@ -8,11 +8,11 @@ import { capitalAccountCsv } from '@tapestrai/graphql/src/lib/fund-accounting/ca
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
-import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
+import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1068,7 +1068,9 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
   const [from, setFrom] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [file, setFile] = useState<{ name: string; entries: AdminFileEntry[]; lines: number; problems: string[] } | null>(null);
+  const [file, setFile] = useState<{ name: string; entries: AdminFileEntry[]; lines: number; problems: string[]; note?: string } | null>(null);
+  const [fileKind, setFileKind] = useState<'GL' | 'TB'>('GL');
+  const [tbDay, setTbDay] = useState('');
   const [check, setCheck] = useState<AdminLoadResult | null>(null);
   const [mapTo, setMapTo] = useState<Record<string, string>>({});
   const [loadMessage, setLoadMessage] = useState('');
@@ -1105,7 +1107,33 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
     const picked = event.target.files?.[0];
     event.target.value = '';
     if (!picked) return;
-    const parsed = parseAdminLedgerCsv(await picked.text());
+    const text = await picked.text();
+    if (fileKind === 'TB') {
+      const tb = parseAdminTrialBalanceCsv(text);
+      const day = tbDay || view.to || today();
+      let entries: AdminFileEntry[] = [];
+      const problems = [...tb.problems];
+      let note = '';
+      if (!problems.length) {
+        setBusy(true);
+        const loaded = await loadAdminBalances(view.bookId, day, trialBalanceRef(day));
+        setBusy(false);
+        if (loaded.error) problems.push(loaded.error);
+        else if (loaded.laterJournals > 0) problems.push(`${loaded.laterJournals} ${loaded.laterJournals === 1 ? 'journal is' : 'journals are'} already loaded after ${day}. Load trial balances in date order: a later one already counts this day's movement.`);
+        else {
+          const worked = trialBalanceJournal(tb.rows, loaded.balances, day);
+          if (worked.entry) entries = [worked.entry]; else problems.push(`Every balance already agrees with what is loaded to ${day}, so there is nothing to load.`);
+          note = `Trial balance at ${day}: ${worked.accounts} accounts, ${worked.moved} moved since what was loaded${worked.absent.length ? `; ${worked.absent.length} loaded before and not in the file ${worked.absent.length === 1 ? 'is' : 'are'} taken as nil (${worked.absent.slice(0, 5).join(', ')})` : ''}.`;
+        }
+      }
+      const next = { name: picked.name, entries, lines: entries[0]?.lines.length || 0, problems, note };
+      setFile(next);
+      setCheck(null);
+      setLoadMessage('');
+      if (!problems.length && entries.length) await checkFile(next);
+      return;
+    }
+    const parsed = parseAdminLedgerCsv(text);
     const next = { name: picked.name, entries: parsed.entries, lines: parsed.lines, problems: parsed.problems };
     setFile(next);
     setCheck(null);
@@ -1228,12 +1256,23 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
         {story.canManage && (
           <div className="acct-fb-load">
             <label className="sup-field">
-              <span>General ledger detail (CSV)</span>
+              <span>The file is</span>
+              <select className="text-input" value={fileKind} disabled={busy} onChange={(event) => { setFileKind(event.target.value as 'GL' | 'TB'); setFile(null); setCheck(null); setLoadMessage(''); }}>
+                <option value="GL">General ledger detail</option>
+                <option value="TB">A trial balance</option>
+              </select>
+            </label>
+            {fileKind === 'TB' && <label className="sup-field"><span>Trial balance as of</span><input className="text-input" type="date" value={tbDay || view.to || today()} max={today()} disabled={busy} onChange={(event) => setTbDay(event.target.value)} /></label>}
+            <label className="sup-field">
+              <span>{fileKind === 'TB' ? 'Trial balance (CSV)' : 'General ledger detail (CSV)'}</span>
               <input className="text-input" type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => void choose(event)} />
             </label>
-            <p className="acct-muted">Columns: a date, an account, Debit and Credit (or one Amount), and a journal reference. Rows with the same reference are one journal.</p>
+            <p className="acct-muted">{fileKind === 'TB'
+              ? 'Columns: an account and a Balance (or Debit and Credit). It must add to zero. It is loaded as one journal: each account\'s balance less what is already loaded to that day. Load trial balances in date order.'
+              : 'Columns: a date, an account, Debit and Credit (or one Amount), and a journal reference. Rows with the same reference are one journal.'}</p>
             {file && (
               <div className="acct-fb-file">
+                {file.note && <p className="acct-muted">{file.note}</p>}
                 <p><strong>{file.name}</strong>: {file.entries.length} {file.entries.length === 1 ? 'journal' : 'journals'}, {file.lines} lines{check?.firstDate ? `, ${check.firstDate} to ${check.lastDate}` : ''}.{check && check.unmapped.length === 0 && check.problemCount === 0 ? ` ${formatMoney(check.posts || 0)} of debits post to our books; ${formatMoney(check.keptBeside || 0)} are on accounts kept here and stay beside ours.` : ''}</p>
                 {[...file.problems, ...(check?.problems || [])].map((problem) => <p key={problem} className="resp-note">{problem}</p>)}
                 {check && check.problemCount > check.problems.length && <p className="resp-note">{check.problemCount - check.problems.length} more problems are not listed.</p>}
