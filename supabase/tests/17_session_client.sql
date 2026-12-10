@@ -111,6 +111,9 @@ SELECT tests.check('Each session that chose has one row',
 -- ---------------------------------------------------------------- entering a client in the browser (20270130100000)
 -- The browser's switch: a sign-in moves between the person's own clients, and
 -- each move is recorded. It never reaches a client they have no account in.
+-- The Excel choices above were entries too; start this person's history afresh.
+SELECT tests.owner();
+DELETE FROM tenancy.client_entries WHERE user_id = 'a0000000-0000-0000-0000-00000000000a';
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000010"}');
 SELECT tests.expect_value('At sign-in with no past entry and two clients, nothing is entered',
     $$SELECT tenancy.enter_last_client()$$, NULL);
@@ -134,7 +137,11 @@ SELECT tests.expect_value('A refused switch leaves the sign-in where it was',
 SELECT tests.expect_denied('Entries cannot be read from the table',
     $$SELECT 1 FROM tenancy.client_entries$$);
 
--- The next sign-in goes back to the client last entered.
+-- The next sign-in goes back to the client last entered. Entries in one
+-- transaction share a time, so date the earlier one back.
+SELECT tests.owner();
+UPDATE tenancy.client_entries SET entered_at = entered_at - INTERVAL '1 minute'
+WHERE user_id = 'a0000000-0000-0000-0000-00000000000a' AND client_id = 'bbbbbbbb-0000-0000-0000-000000000001';
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
 SELECT tests.expect_value('The next sign-in enters the client last entered',
     $$SELECT tenancy.enter_last_client()$$, 'aaaaaaaa-0000-0000-0000-000000000001');

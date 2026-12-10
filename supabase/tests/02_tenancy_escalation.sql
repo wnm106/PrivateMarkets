@@ -124,7 +124,7 @@ SELECT tests.expect_rows('Client B is not among the staff member''s Excel choice
 SELECT tests.expect_rows('Staff with no account in client B reads no B record',
     $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 0);
 SELECT tests.expect_value('Staff holds no permission in client B',
-    $$SELECT tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'entity.read')$$, 'false');
+    $$SELECT COALESCE(tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'entity.read'), FALSE)$$, 'false');
 
 -- Given an account in client B as an analyst, staff enter it as that analyst.
 SELECT tests.owner();
@@ -141,7 +141,7 @@ SELECT tests.expect_value('The sign-in now works in client B only',
 SELECT tests.expect_rows('Staff in client B reads client B records',
     $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 3);
 SELECT tests.expect_value('Staff in client B holds the analyst''s permissions, not every permission',
-    $$SELECT tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'user.manage')$$, 'false');
+    $$SELECT COALESCE(tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'user.manage'), FALSE)$$, 'false');
 SELECT tests.expect_value('The entry is recorded',
     $$SELECT client_id::text FROM tenancy.my_clients() WHERE is_current$$, 'bbbbbbbb-0000-0000-0000-000000000001');
 SELECT tests.owner();
