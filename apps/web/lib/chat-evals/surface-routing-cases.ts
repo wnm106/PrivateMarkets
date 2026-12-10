@@ -270,6 +270,13 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // Funds list: each fund's strategy and the family (master, feeders, blockers) it belongs to.
+    name: 'accounting funds by strategy and family',
+    question: 'In Accounting, which funds are in the direct lending strategy, and which feeders and blockers belong with Halyard Senior Credit Fund II?',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
     name: 'accounting consolidated view',
     question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',

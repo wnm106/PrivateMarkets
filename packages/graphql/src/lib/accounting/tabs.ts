@@ -14,6 +14,7 @@ import { capitalStory, type CapitalRead } from '../fund-accounting/capital';
 import { feesAndCarryStory, type FeesCarryRead } from '../fund-accounting/fees';
 import { capitalAccountsStory, type OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import { closeOrderStory, type CloseOrderRead } from '../fund-accounting/close-order';
+import { bookTree, type BookHolding } from './book-tree';
 import { consolidationStory, type ConsolidationRead } from '../fund-accounting/consolidation';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
@@ -1083,14 +1084,16 @@ function bookOverview(
 /** The All books panel: every book with coverage the caller can see, and where it stands. */
 export const ACCOUNTING_BOOKS_TAB = {
   label: 'Funds',
-  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
-  howToRead: 'A fund here is its investment book. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
+  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. Each fund also carries its strategy, the family it belongs to (a master with its feeders and blockers, named for the fund the others are joined to) and its place in that family. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
+  howToRead: 'A fund here is its investment book. strategy is the fund\'s own, or No strategy set; a fund in a family is listed in the tree under the strategy of the family\'s head. family is null for a fund joined to no other by a holding. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
 } as const;
 
 export interface AccountingBookSummary {
   bookId: string;
   bookCode: string;
   bookName: string;
+  /** The fund's strategy as its record says it on the day read; null when none is set. */
+  strategy?: string | null;
   basis: string;
   mode: CoverageMode;
   startsOn: string;
@@ -1111,7 +1114,13 @@ export function bookClose(book: AccountingBookSummary, today: string) {
   return { ...standing, label: CLOSE_STANDING_LABELS[standing.standing], closedThroughMonth: standing.closedThrough ? monthLabel(standing.closedThrough) : null, nextMonth: standing.next ? monthLabel(standing.next) : null };
 }
 
-export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10)) {
+export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10), holdings: BookHolding[] = []) {
+  // The same grouping the tree draws: one row a fund, whatever its bases.
+  const tree = bookTree([...new Map((books || []).map((book) => [book.bookId, book])).values()], holdings);
+  const placeOf = new Map<string, { strategy: string; family: string | null; relation: string | null }>();
+  for (const strategy of tree.strategies) for (const family of strategy.families) for (const member of family.members) {
+    placeOf.set(member.bookId, { strategy: strategy.label, family: family.members.length > 1 ? (books || []).find((book) => book.bookId === family.headId)?.bookName || null : null, relation: member.relation });
+  }
   const closes = (books || []).map((book) => bookClose(book, today));
   const count = (standing: string) => closes.filter((close) => close.standing === standing).length;
   return {
@@ -1122,6 +1131,9 @@ export function accountingBooksTab(books: AccountingBookSummary[] | null, outsid
           close: { closed: count('CURRENT'), inReview: count('IN_REVIEW'), reopened: count('REOPENED'), toClose: count('BEHIND'), monthsToClose: closes.reduce((sum, close) => sum + close.monthsToClose, 0) },
           books: books.map((book, index) => ({
             book: book.bookName,
+            strategy: placeOf.get(book.bookId)?.strategy || null,
+            family: placeOf.get(book.bookId)?.family || null,
+            placeInFamily: placeOf.get(book.bookId)?.relation || null,
             basis: book.basis,
             coverage: COVERAGE_LABELS[book.mode],
             close: { standing: closes[index].label, closedThrough: closes[index].closedThroughMonth, monthToWorkOn: closes[index].nextMonth, monthsToClose: closes[index].monthsToClose, line: closes[index].line },

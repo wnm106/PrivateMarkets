@@ -27,6 +27,7 @@ import type { FeesCarryRead } from '../fund-accounting/fees';
 import type { OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import type { CloseOrderRead } from '../fund-accounting/close-order';
 import type { ConsolidationRead } from '../fund-accounting/consolidation';
+import type { BookHolding } from './book-tree';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -67,6 +68,31 @@ export async function loadAccountingBooks(supabase: SupabaseClient): Promise<Acc
   const { data, error } = await supabase.rpc('accounting_books');
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return (Array.isArray(data) ? data : []) as AccountingBookSummary[];
+}
+
+/** The holdings between the books the reader can see, for the tree's families. None on a database without the read. */
+export async function loadBookHoldings(supabase: SupabaseClient): Promise<BookHolding[]> {
+  const { data, error } = await supabase.rpc('accounting_book_holdings');
+  return error || !Array.isArray(data) ? [] : (data as BookHolding[]);
+}
+
+/** Each fund's strategy as its record says it on a day, read through the shared value reader. A fund with none set is left out. */
+export async function loadBookStrategies(supabase: SupabaseClient, bookIds: string[], asOf: string, knowledge: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!bookIds.length) return out;
+  try {
+    const { data, error } = await supabase.from('attribute_register').select('id, attribute_code').eq('attribute_code', 'FUND_STRATEGY');
+    if (error || !data?.length) return out;
+    const defs = new Map(data.map((row: { id: string; attribute_code: string }) => [row.attribute_code, { id: row.id, code: row.attribute_code }]));
+    const values = await valuesFor(supabase, [...new Set(bookIds)], defs, asOf, knowledge, { concurrency: 4 });
+    for (const id of bookIds) {
+      const value = text(read(values, id, defs.get('FUND_STRATEGY')));
+      if (value) out.set(id, value);
+    }
+  } catch {
+    // The tree still lists every fund without its strategy.
+  }
+  return out;
 }
 
 export async function loadAccountingBook(

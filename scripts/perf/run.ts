@@ -108,7 +108,7 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 }
 
 /** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
-async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasFeesCarry' | 'hasOwnerAllocations' | 'hasCloseOrder' | 'hasConsolidation' | 'hasAdminBalances' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasFeesCarry' | 'hasOwnerAllocations' | 'hasCloseOrder' | 'hasConsolidation' | 'hasBookHoldings' | 'hasAdminBalances' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
       to_regprocedure('public.accounting_periods(uuid,text,integer)') IS NOT NULL AS periods,
@@ -120,6 +120,7 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
       to_regprocedure('public.accounting_owner_allocations(uuid,text,date,date)') IS NOT NULL AS ownerallocations,
       to_regprocedure('public.accounting_close_order(uuid,text,date)') IS NOT NULL AS closeorder,
       to_regprocedure('public.accounting_consolidation(uuid,text,date,date)') IS NOT NULL AS consolidation,
+      to_regprocedure('public.accounting_book_holdings()') IS NOT NULL AS bookholdings,
       to_regprocedure('public.accounting_admin_balances(uuid,date,text)') IS NOT NULL AS adminbalances,
       to_regclass('accounting.measures') IS NOT NULL AND COALESCE(to_regprocedure('accounting.write_position_figures(uuid,text,uuid[])'), to_regprocedure('accounting.write_position_figures(uuid,text)')) IS NOT NULL AS figures,
       to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch,
@@ -138,6 +139,7 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
     hasOwnerAllocations: Boolean(has.ownerallocations),
     hasCloseOrder: Boolean(has.closeorder),
     hasConsolidation: Boolean(has.consolidation),
+    hasBookHoldings: Boolean(has.bookholdings),
     hasAdminBalances: Boolean(has.adminbalances),
     hasPositionFigures: Boolean(has.figures) && (await seeded('accounting.measures')),
     hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),

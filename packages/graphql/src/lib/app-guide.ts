@@ -1584,6 +1584,14 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Find a fund in the tree by strategy and family',
+        steps: [
+          'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
+          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy. The tag reads Holds 40% on a fund that holds the one above it, and 80% held on a fund the one above holds.',
+          'Choose a fund to open its books. Holdings are recorded on the Fund tab under Structure.',
+        ],
+      },
+      {
         title: 'See a fund and the entities it controls as one set of figures',
         steps: [
           'Choose the fund in the tree, then the Fund tab and Consolidated. Set the period above the tabs.',

@@ -1,5 +1,6 @@
 'use client';
 
+import { bookTree, type BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -109,6 +110,7 @@ export function AccountingWorkspace() {
   const [books, setBooks] = useState<AccountingBookSummary[]>([]);
   // Books the view scope leaves out of the tree: a link to one still opens it.
   const [outsideBooks, setOutsideBooks] = useState<AccountingBookSummary[]>([]);
+  const [holdings, setHoldings] = useState<BookHolding[]>([]);
   const [allBases, setAllBases] = useState<Array<{ code: string; label: string; engineReady: boolean }>>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState('');
@@ -190,6 +192,7 @@ export function AccountingWorkspace() {
     const result = await loadAccountingBooks(dates);
     setBooks(result.books);
     setOutsideBooks(result.outside);
+    setHoldings(result.holdings);
     setAllBases(result.bases);
     setOutsideScope(result.outsideScope);
     setListError(result.error);
@@ -494,12 +497,16 @@ export function AccountingWorkspace() {
   // One branch of funds by name. Each row is the fund's strongest coverage across its bases, shown as a tag:
   // coverage says how a fund is kept, not where a person looks for it.
   const strongest = (rows: AccountingBookSummary[]) => rows.find((row) => row.mode === MODE_ORDER.find((candidate) => rows.some((item) => item.mode === candidate))) || rows[0];
-  const branches = [{
-    mode: 'ALL',
-    rows: [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName)),
-  }];
+  const fundRows = [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName));
+  // Funds by strategy, a master kept with its feeders and blockers: the order and indent of the fund rows.
+  const tree = bookTree(fundRows, holdings);
+  const placed = tree.strategies.flatMap((strategy) => [
+    ...(tree.byStrategy ? [{ strategy: strategy.label, funds: strategy.funds, row: null, depth: 0, relation: null as string | null, short: null as string | null }] : []),
+    ...strategy.families.flatMap((family) => family.members.map((member) => ({ strategy: strategy.label, funds: 0, row: fundRows.find((row) => row.bookId === member.bookId) || null, depth: member.depth, relation: member.relation, short: member.short }))),
+  ]);
+  const branches = [{ mode: 'ALL', rows: fundRows }];
 
-  const booksTab = accountingBooksTab(loading ? null : books, outsideScope, today());
+  const booksTab = accountingBooksTab(loading ? null : books, outsideScope, today(), holdings);
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
@@ -660,15 +667,28 @@ export function AccountingWorkspace() {
                   <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
                 </div>
                 <ul role="group">
-                  {branch.rows.map((row) => {
+                  {placed.map((item) => {
+                    if (!item.row) {
+                      return (
+                        <li key={`strategy:${item.strategy}`} role="treeitem" aria-expanded aria-selected={false}>
+                          <div className="resp-node" style={{ paddingLeft: 24 }}>
+                            <span className="resp-node-name acct-branch">{item.strategy}</span>
+                            <span className="resp-scope"><Text name={`Funds in ${item.strategy}`} value={item.funds} formula="The funds listed under this strategy: each fund whose own strategy this is, and the feeders and blockers joined to it by holdings." rows={placed.filter((other) => other.row && other.strategy === item.strategy).map((other) => ({ label: other.row!.bookName, sub: other.relation || undefined, value: '1' }))} /> {item.funds === 1 ? 'fund' : 'funds'}</span>
+                          </div>
+                        </li>
+                      );
+                    }
+                    const row = item.row;
+                    const indent = (tree.byStrategy ? 12 : 0) + item.depth * 14;
                     const active = row.bookId === bookId && !positionId && !facilityId && !setupOpen;
                     const open = row.bookId === bookId && !facilityId && !setupOpen;
                     const flags = (byBook.get(row.bookId) || []).reduce((acc, item) => acc + (item.lastRun?.flags || 0), 0);
                     return (
                       <li key={row.bookId} role="treeitem" aria-selected={active}>
-                        <div className={`resp-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 24 }}>
+                        <div className={`resp-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 24 + indent }}>
                           <button type="button" className="resp-pick" aria-current={active ? 'true' : undefined} onClick={() => choose(row.bookId)}>
                             <span className="resp-node-name">{row.bookName}</span>
+                            {item.short && <span className="resp-tag" title={item.relation || undefined}>{item.short}</span>}
                             <span className="resp-scope">{row.lockedThrough ? `Locked ${row.lockedThrough}` : 'Not locked'}</span>
                             <span className="resp-tag">{COVERAGE_LABELS[row.mode]}</span>
                             {flags > 0 && <span className="resp-tag">{flags} flagged</span>}
@@ -681,7 +701,7 @@ export function AccountingWorkspace() {
                               const on = open && !lotId;
                               return (
                                 <li key={position.id} role="treeitem" aria-selected={on}>
-                                  <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 }}>
+                                  <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 + indent }}>
                                     <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => choosePosition(row.bookId, position.id)}>
                                       <span className="resp-node-name">{position.name}</span>
                                       {position.detail && <span className="acct-held">{position.detail}</span>}
@@ -693,7 +713,7 @@ export function AccountingWorkspace() {
                                         const picked = lot.id === lotId;
                                         return (
                                           <li key={lot.id} role="treeitem" aria-selected={picked}>
-                                            <div className={`resp-node${picked ? ' is-selected' : ''}`} style={{ paddingLeft: 56 }}>
+                                            <div className={`resp-node${picked ? ' is-selected' : ''}`} style={{ paddingLeft: 56 + indent }}>
                                               <button type="button" className="resp-pick" aria-current={picked ? 'true' : undefined} onClick={() => chooseLot(row.bookId, position.id, lot.id)}>
                                                 <span className="resp-node-name">{lotLabel(lot)}</span>
                                                 <span className="resp-scope">{Number(lot.face) > 0 ? <Fig name={`${lotLabel(lot)}, face held`} rows={[{ label: 'Original face', value: formatMoney(Number(lot.originalFace)) }, { label: 'PIK capitalized less relieved', value: formatMoney(Number(lot.face) - Number(lot.originalFace)) }, { label: '= Face held', value: formatMoney(Number(lot.face)) }]} value={Number(lot.face)} formula="Face the lot holds now: its original face plus PIK capitalized, less every relief (accounting.lots)." /> : 'Closed'}</span>
@@ -790,7 +810,7 @@ export function AccountingWorkspace() {
               )}
             </>
           ) : !bookId ? (
-            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={(id, open) => choose(id, open)} />
+            <BooksPanel books={books} holdings={holdings} loading={loading} outsideScope={outsideScope} onChoose={(id, open) => choose(id, open)} />
           ) : lotId && positionId && summary ? (
             <>
               <h2 className="resp-detail-title">{chosenLot ? lotLabel(chosenLot) : positionView ? 'Tax lot' : 'Loading…'}<small className="acct-sub">{positionName} · {summary.bookName} · {chosenBasis}</small></h2>
@@ -908,9 +928,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string, tab?: AccountingTabKey) => void }) {
+export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; holdings?: BookHolding[]; loading: boolean; outsideScope: number; onChoose: (id: string, tab?: AccountingTabKey) => void }) {
   const day = today();
-  const tab = accountingBooksTab(loading ? null : books, outsideScope, day);
+  const tab = accountingBooksTab(loading ? null : books, outsideScope, day, holdings);
   const close = tab.data?.close;
   const tone: Record<string, string> = { CURRENT: ' is-ok', IN_REVIEW: ' is-warn', REOPENED: ' is-warn', BEHIND: ' is-marks' };
   return (

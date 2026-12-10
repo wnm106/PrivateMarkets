@@ -8,6 +8,7 @@ import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionParts, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accounting/read';
+import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
@@ -61,10 +62,10 @@ function problem(error: unknown): string {
 
 export interface AccountingBasis { code: string; label: string; kind: string; engineReady: boolean }
 
-export async function loadAccountingBooks(dates: AccountingDates): Promise<{ books: AccountingBookSummary[]; outside: AccountingBookSummary[]; bases: AccountingBasis[]; outsideScope: number; error: string }> {
-  const result = await graphqlQuery<{ accountingBooks: { books: AccountingBookSummary[]; outside?: AccountingBookSummary[]; bases: AccountingBasis[]; outsideScope?: number } }>(BOOKS, { ...dates }, 'network-only');
+export async function loadAccountingBooks(dates: AccountingDates): Promise<{ books: AccountingBookSummary[]; outside: AccountingBookSummary[]; holdings: BookHolding[]; bases: AccountingBasis[]; outsideScope: number; error: string }> {
+  const result = await graphqlQuery<{ accountingBooks: { books: AccountingBookSummary[]; outside?: AccountingBookSummary[]; holdings?: BookHolding[]; bases: AccountingBasis[]; outsideScope?: number } }>(BOOKS, { ...dates }, 'network-only');
   const list = result.data?.accountingBooks;
-  return { books: list?.books || [], outside: list?.outside || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
+  return { books: list?.books || [], outside: list?.outside || [], holdings: list?.holdings || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
 }
 
 const ADMIN_BALANCES = `query AccountingAdminBalances($bookId: ID!, $to: Date!, $excludingRef: String) { accountingAdminBalances(bookId: $bookId, to: $to, excludingRef: $excludingRef) }`;

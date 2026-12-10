@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -86,14 +86,17 @@ export const accountingResolvers = {
       return data;
     },
     accountingBooks: async (_: unknown, args: Dates, context: Context) => {
-      const [all, bases] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases')]);
+      const [listed, bases, holdings] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases'), loadBookHoldings(context.supabase)]);
       if (bases.error) throw new Error(bases.error.message);
+      // Each fund's strategy on the day read, so the tree can group by it.
+      const strategies = await loadBookStrategies(context.supabase, listed.map((book) => book.bookId), todayOf(args), knownOf(args) || new Date().toISOString());
+      const all = listed.map((book) => ({ ...book, strategy: strategies.get(book.bookId) || null }));
       const kept = await idsInViewScope(context, 'FUND', all.map((book) => book.bookId), { asOfDate: todayOf(args), knowledgeDate: knownOf(args) });
       const books = kept ? all.filter((book) => kept.has(book.bookId)) : all;
       const outsideScope = new Set(all.map((book) => book.bookId)).size - new Set(books.map((book) => book.bookId)).size;
       // The books the scope leaves out are not listed, but a link still opens one: the scope narrows lists, not a record's own page.
       const outside = kept ? all.filter((book) => !kept.has(book.bookId)) : [];
-      return { books, outside, bases: bases.data || [], outsideScope, tab: accountingBooksTab(books, outsideScope) };
+      return { books, outside, holdings, bases: bases.data || [], outsideScope, tab: accountingBooksTab(books, outsideScope, undefined, holdings) };
     },
     accountingBook: async (_: unknown, args: { bookId: string; basis: string; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
