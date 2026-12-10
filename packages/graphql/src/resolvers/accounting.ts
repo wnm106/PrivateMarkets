@@ -3,7 +3,7 @@ import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
 import { investorClose } from '../lib/fund-accounting/closes';
 import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
 import { capitalAccountsStory, type OwnerAllocationsRead } from '../lib/fund-accounting/capital-accounts';
-import { closeOrderStory, type CloseOrderRead } from '../lib/fund-accounting/close-order';
+import { closeOrderStory, holderCloseRefusal, type CloseOrderRead } from '../lib/fund-accounting/close-order';
 import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
@@ -207,6 +207,9 @@ export const accountingResolvers = {
           const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, `${args.periodEnd.slice(0, 8)}01`, args.periodEnd);
           const overview = accountingTabs(view).overview.data as { measures?: Parameters<typeof closeFigures>[0] } | null;
           figures = closeFigures(overview?.measures, { flags: Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags.length : 0, entries: view.lastRun?.entries ?? null });
+          // A holder's month waits for what it holds: each investee locked through the month end and its pickup booked.
+          const waits = holderCloseRefusal(closeOrderStory(view.closeOrder), args.note);
+          if (waits) return { ok: false, data: null, errors: [{ field: 'note', message: waits, code: '22023' }] };
         } catch (error) {
           return { ok: false, data: null, errors: [mutationError(error as { message: string; code?: string })] };
         }

@@ -75,3 +75,15 @@ export function closeOrderStory(read: CloseOrderRead | null | undefined) {
   };
 }
 export type CloseOrderStory = NonNullable<ReturnType<typeof closeOrderStory>>;
+
+/**
+ * Why a book's month cannot be submitted or closed yet: something it holds is not locked through
+ * the month end, or its pickup is not booked. A note on the step lets it go ahead, and is kept
+ * with the step as the reason.
+ */
+export function holderCloseRefusal(story: CloseOrderStory | null | undefined, note: string | null | undefined): string | null {
+  if (!story || story.alone || (note || '').trim()) return null;
+  const waiting = story.steps.find((row) => row.isThisFund)?.holds.map((item) => item.waitingOn).filter((item): item is string => Boolean(item)) || [];
+  if (!waiting.length) return null;
+  return `This book holds ${waiting.length === 1 ? 'an entity that is' : 'entities that are'} not ready for ${story.to}: ${waiting.join('; ')}. Do that first (Fund, Close order shows the order), or give a note saying why this month goes ahead without it.`;
+}

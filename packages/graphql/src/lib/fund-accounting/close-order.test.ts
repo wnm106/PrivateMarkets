@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeOrderStory, type CloseOrderRead } from './close-order';
+import { closeOrderStory, holderCloseRefusal, type CloseOrderRead } from './close-order';
 
 const read = (more: Partial<CloseOrderRead> = {}): CloseOrderRead => ({
   to: '2026-11-30', bookId: 'master',
@@ -56,5 +56,21 @@ describe('closeOrderStory', () => {
     expect(closeOrderStory(hidden)!.steps.find((row) => row.id === 'feeder')!.name).toBe('An entity you cannot see');
     const loop = read({ holdings: [{ holderId: 'master', investeeId: 'blocker', method: 'COST', share: 1, pickedUp: false }, { holderId: 'blocker', investeeId: 'master', method: 'COST', share: 1, pickedUp: false }] });
     expect(closeOrderStory(loop)!.steps).toHaveLength(4);
+  });
+});
+
+describe('holderCloseRefusal', () => {
+  it('holds a month back while something the book holds is not ready, unless a note says why', () => {
+    const story = closeOrderStory(read());
+    expect(holderCloseRefusal(story, null)).toContain('Lock Blocker Corp through 2026-11-30');
+    expect(holderCloseRefusal(story, '  ')).toContain('not ready for 2026-11-30');
+    expect(holderCloseRefusal(story, 'Blocker is dormant')).toBeNull();
+  });
+  it('lets a month through when what the book holds is locked and picked up, or nothing is held', () => {
+    const ready = read({ holdings: [{ holderId: 'master', investeeId: 'blocker', method: 'FAIR_VALUE', share: 1, pickedUp: true }] });
+    ready.entities = ready.entities.map((row) => (row.id === 'blocker' ? { ...row, lockedThrough: '2026-11-30' } : row));
+    expect(holderCloseRefusal(closeOrderStory(ready), null)).toBeNull();
+    expect(holderCloseRefusal(closeOrderStory(read({ entities: [read().entities[1]], holdings: [] })), null)).toBeNull();
+    expect(holderCloseRefusal(null, null)).toBeNull();
   });
 });
