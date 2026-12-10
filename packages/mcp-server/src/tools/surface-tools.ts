@@ -15,6 +15,10 @@ import { manifest as performanceManifest } from '../../../../surfaces/performanc
 import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
 import type { Book as BdcBook, Portfolio as BdcPortfolio } from '../../../../surfaces/bdc/src/lib/data';
 import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
+import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
+import { buildTabs as buildSecurityTabs, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
+import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../../surfaces/security/src/lib/data';
+import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -102,6 +106,25 @@ registerReadableSurface(bdcManifest.code, {
     return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
   },
 });
+
+/**
+ * The security surfaces (loan, bond, equity, interest in a fund), read on the server. A security
+ * opens on the one its asset class picks (the SECURITY_SURFACE handoffs in the database). Every tab
+ * is built by the surface's own builder from the same securityBook load the page makes, for the
+ * same asset class, so the assistant reads the figures the page draws at the same dates.
+ */
+for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BOND'], [equityManifest, 'EQUITY'], [fundInterestManifest, 'FUND']] as const) {
+  const info = SECURITY_TAB_INFO[assetClass as SecurityAssetClass];
+  registerReadableSurface(manifest.code, {
+    name: manifest.title,
+    tabs: Object.fromEntries(SECURITY_TABS[assetClass].map((key) => [key, info[key]])),
+    read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
+      const book = await loadSecurityBook(supabase, { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+      // The book is the JSON the surface's securityBook query returns.
+      return buildSecurityTabs(assetClass, book as unknown as SecurityBook);
+    },
+  });
+}
 
 /**
  * The Performance surface, read on the server for one fund. No surface rule opens a record on it

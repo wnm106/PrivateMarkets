@@ -427,6 +427,38 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
+    name: 'security loan',
+    question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',
+    recordName: 'Atlas Industrial Controls first lien term loan',
+    expectSurface: true,
+    surfaceName: 'Loan',
+  },
+  {
+    // The bond surface (sample records, supabase/seed/security_surface_sample.sql): yield and duration on its Risk tab.
+    name: 'security bond',
+    question: 'What is the yield to maturity and modified duration of the Northbridge Energy 8.125% Notes 2029, and how much would our holding lose on a one basis point move?',
+    recordName: 'Northbridge Energy 8.125% Notes 2029',
+    expectSurface: true,
+    surfaceName: 'Bond',
+  },
+  {
+    // The equity surface (sample records): volatility, drawdown and ownership on its Risk tab.
+    name: 'security equity',
+    question: 'How volatile has Lumenfield Software common stock been, and what share of the company do our funds own?',
+    recordName: 'Lumenfield Software common stock',
+    expectSurface: true,
+    surfaceName: 'Equity',
+  },
+  {
+    // The fund interest surface (sample records): NAV statements, look-through and NAV carried to today.
+    name: 'security fund interest',
+    question: 'Does the latest Granite Peak Partners Fund VII statement add up, what is our interest worth today, and what does the fund own underneath?',
+    recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
+    expectSurface: true,
+    surfaceName: 'Fund interest',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

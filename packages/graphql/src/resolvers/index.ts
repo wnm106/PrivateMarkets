@@ -28,6 +28,7 @@ import { investorSurfaceResolvers } from './investor-surface';
 import { fundRecResolvers } from './fund-rec';
 import { cloResolvers } from './clo';
 import { bdcResolvers } from './bdc';
+import { securityBookResolvers } from './security-book';
 import { operationsResolvers } from './operations';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
@@ -98,6 +99,7 @@ export const resolvers = {
     ...fundRecResolvers.Query,
     ...cloResolvers.Query,
     ...bdcResolvers.Query,
+    ...securityBookResolvers.Query,
     ...operationsResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
