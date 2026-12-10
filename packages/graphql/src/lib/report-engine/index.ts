@@ -13,7 +13,7 @@ export { Evaluator, truthy, type Scope, type Result, type Value } from './formul
 export { layoutDocument, withoutEmptyColumns, type Column, type Row, type RowKind, type DocBlock, type DocSpec, type BarItem, type ChartBlock, type ChartPoint, type ChartSeries, type SlideSpec, Tables } from './layout';
 export { niceTicks, tickLabels } from './chart-layout';
 export { layoutDeck, deckTheme } from './deck-layout';
-export { buildWorkbook, type Workbook, type WbSheet, type WbCell, type CellStyle } from './workbook-model';
+export { buildWorkbook, stampWorkbook, type Workbook, type WbSheet, type WbCell, type CellStyle } from './workbook-model';
 export { layoutWorkbook, SHEET_PAGE } from './workbook-layout';
 export { toExcelFormula, colLetter, cellRef } from './excel-formula';
 export { officeNumberFormat, excelNumberFormat } from './office-format';

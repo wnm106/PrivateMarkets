@@ -39,7 +39,7 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
     for (const cell of sheet.cells) {
       const x = ws.getCell(cell.r, cell.c);
       // =TAPESTRY.TAP goes into the file under the name Excel itself saves it as, so Excel ties it to the add-in on open.
-      const formula = cell.f?.split(`${QUALIFIED_FUNCTION}(`).join(`${STORED_FUNCTION}(`);
+      const formula = cell.f?.split(`${QUALIFIED_FUNCTION}(`).join(`${STORED_FUNCTION}(`).replace(/\bTAPESTRY\.(ROWS|FIELD|COUNT)\(/g, '_xldudf_TAPESTRY_$1(');
       x.value = formula ? ({ formula, result: cell.v instanceof Date ? cell.v : (cell.v ?? cell.display) } as ExcelJS.CellFormulaValue) : (cell.v as ExcelJS.CellValue);
       if (cell.numFmt) x.numFmt = cell.numFmt;
       x.font = fontFor(cell.style);

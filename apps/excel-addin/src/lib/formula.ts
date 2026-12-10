@@ -16,7 +16,7 @@ export function tapCellsToReenter(
   const out: Array<{ row: number; column: number; formula: string }> = [];
   formulas.forEach((row, r) => row.forEach((formula, c) => {
     if (typeof formula !== 'string' || !formula.startsWith('=')) return;
-    const next = reenteredTapFormula(formula, useShortName);
+    const next = reenteredTapFormula(formula, useShortName) ?? reenteredTableFormula(formula);
     if (!next) return;
     const value = values[r]?.[c];
     const unread = typeof value === 'string' && value.startsWith('#NAME');
@@ -24,4 +24,16 @@ export function tapCellsToReenter(
     if (unread || storedForm) out.push({ row: r, column: c, formula: next });
   }));
   return out;
+}
+
+/**
+ * A table function (TAPESTRY.ROWS, FIELD, COUNT) as Excel read it from a file written
+ * outside Excel: the stored _xldudf_ name back to TAPESTRY.X, and no implicit "@" before it.
+ * Null when the formula calls none of them.
+ */
+export function reenteredTableFormula(formula: string): string | null {
+  if (!/(_xldudf_TAPESTRY_|TAPESTRY\.)(ROWS|FIELD|COUNT)\s*\(/i.test(formula)) return null;
+  return formula
+    .replace(/_xldudf_TAPESTRY_(ROWS|FIELD|COUNT)\b/gi, (_, name: string) => `TAPESTRY.${name.toUpperCase()}`)
+    .replace(/@\s*(?=TAPESTRY\.(ROWS|FIELD|COUNT)\b)/gi, '');
 }

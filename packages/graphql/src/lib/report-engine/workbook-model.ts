@@ -11,6 +11,7 @@
  * =TAPESTRY.TAP(attribute, record, as of), so the add-in can refresh it.
  */
 import type { Binding } from './bindings';
+import { SETTINGS_SHEET_NAME, SHEET_SEPARATOR, STAMP_LABELS } from '../report-workbook-stamp';
 import type { ChartBlock } from './chart-layout';
 import type { ChartDef, ColumnDef, ReportDefinition, TableDef } from './definition';
 import { atPointer } from './interpret';
@@ -19,6 +20,7 @@ import { excelKeepsValue, excelNumberFormat } from './office-format';
 import { toNumber } from './format';
 import type { DocBlock, Row, SheetSpec } from './layout';
 import { LiveCells } from './workbook-live';
+import { Follow, type RowAt } from './workbook-follow';
 import type { Align } from './model';
 
 export type CellStyle = 'title' | 'h2' | 'body' | 'muted' | 'note' | 'head' | 'cell' | 'group' | 'subtotal' | 'total' | 'kpiLabel' | 'kpiValue' | 'label';
@@ -39,6 +41,8 @@ export interface WbCell {
   bind?: string;
   origin?: string;
   block?: string;
+  /** A row kept for records with more rows (followRecord): blank in this run, so the PDF leaves it out. */
+  spare?: boolean;
 }
 
 /**
@@ -94,8 +98,13 @@ export interface Workbook {
 }
 
 /** The sheet a live workbook keeps its As Of date in, and the cell every =TAP reads it from. */
-export const SETTINGS_SHEET = 'Live settings';
+export const SETTINGS_SHEET = SETTINGS_SHEET_NAME;
 export const AS_OF_REF = `'${SETTINGS_SHEET}'!$B$4`;
+/** The record a workbook that follows its record reads (followRecord), and the template whose queries it reads. */
+export const RECORD_REF = `'${SETTINGS_SHEET}'!$B$5`;
+export const TEMPLATE_REF = `'${SETTINGS_SHEET}'!$B$11`;
+/** Rows a followed table keeps when its query has no limit and the template sets no reserve. */
+export const DEFAULT_RESERVE = 10;
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
 const CHAR_PT = 5.5;
@@ -110,16 +119,26 @@ function sheetName(raw: string, taken: Set<string>): string {
   return name;
 }
 
-export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindings: Record<string, Binding>, dates: { asOfDate: string }): Workbook {
+export function buildWorkbook(
+  def: ReportDefinition,
+  sheets: SheetSpec[],
+  bindings: Record<string, Binding>,
+  dates: { asOfDate: string },
+  data?: { results: Record<string, Array<Record<string, any>>>; subject: { name: string } },
+): Workbook {
   const taken = new Set<string>();
   let formulas = 0;
   let tapped = 0;
   const [ay, am, ad] = dates.asOfDate.split('-').map(Number);
   // Every =TAP reads its date from one cell, so changing it rolls the whole workbook to another date.
   if (def.tap) taken.add(SETTINGS_SHEET.toLowerCase());
+  // Following the record: every query figure reads the Record cell on Live settings.
+  const follow = def.tap && def.followRecord && data ? new Follow(def, data.results, { record: RECORD_REF, asOf: AS_OF_REF, template: TEMPLATE_REF }) : null;
+  /** Each followed table's data rows, by sheet, so a chart over them covers the rows kept for more records. */
+  const followedBlocks: Array<{ sheet: number; r1: number; r2: number; printed: [number, number] }> = [];
 
   /** A bound figure's cell content: its raw value in Excel's terms, its format, and =TAP when asked. */
-  const valueOf = (bind: string | undefined, display: string, format: string | undefined): Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> => {
+  const valueOf = (bind: string | undefined, display: string, format: string | undefined, query?: string | false): Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> => {
     const b = bind ? bindings[bind] : undefined;
     const raw = b?.value;
     let v: WbCell['v'] = display;
@@ -130,6 +149,12 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     }
     if (raw === null || raw === undefined) v = display === 'n/a' ? null : display;
     const out: Pick<WbCell, 'v' | 'f' | 'numFmt' | 'display'> = { v, display, numFmt: typeof v === 'number' || v instanceof Date ? excelNumberFormat(format) : undefined };
+    const at = follow && query !== false ? follow.locate(b, query || undefined) : null;
+    if (follow && at) {
+      out.f = follow.cell(at.query, at.field, at.n, format);
+      tapped++;
+      return out;
+    }
     // A field printed as words or a quarter stays as printed: =TAP would bring back its raw code or date.
     if (def.tap && excelKeepsValue(format) && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
       const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
@@ -139,7 +164,7 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
     return out;
   };
 
-  const built = sheets.map((sheet): WbSheet => {
+  const built = sheets.map((sheet, sheetIndex): WbSheet => {
     const cells: WbCell[] = [];
     const merges: WbSheet['merges'] = [];
     const heights: Record<number, number> = {};
@@ -160,6 +185,18 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
       return r;
     };
 
+    /** A heading or text with fields in it, written as an Excel text formula over the Record cell when following. */
+    const liveText = (row: number, b: DocBlock) => {
+      if (!follow || !b.at) return;
+      const source = atPointer(def, b.at) as { text?: unknown } | undefined;
+      const f = typeof source?.text === 'string' ? follow.text(source.text) : null;
+      const cell = f ? cells.find((x) => x.r === row && x.c === 1) : undefined;
+      if (cell && f) {
+        cell.f = f;
+        formulas++;
+      }
+    };
+
     // Lay every table's widths first, so text above a table spans it.
     for (const b of sheet.blocks) {
       if (b.kind === 'table' && b.columns.length) b.columns.forEach((col, j) => widen(j + 1, col.width ? col.width / CHAR_PT : j === 0 ? 44 : 18));
@@ -174,6 +211,7 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
         case 'heading': {
           // A heading spans the sheet, as text does, rather than squeezing into column A.
           const row = textRow(b.text, b.level === 1 ? 'title' : 'h2', b, { bind: b.bind, origin: b.origin });
+          liveText(row, b);
           merges.push([row, 1, row, span()]);
           if (b.level === 1) heights[row] = 26;
           r += b.level === 1 ? 2 : 1;
@@ -182,6 +220,7 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
         case 'paragraph': {
           const style: CellStyle = b.tone === 'muted' ? 'muted' : b.tone === 'note' ? 'note' : 'body';
           const row = textRow(b.text, style, b, { bind: b.bind, origin: b.origin });
+          liveText(row, b);
           const w = span();
           merges.push([row, 1, row, w]);
           const chars = widths.slice(0, w).reduce((s, x) => s + x, 0) || 60;
@@ -245,6 +284,50 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
           });
           let groupStart = firstData;
           let hasSubtotals = false;
+          // Following the record: the table reads its query's rows by number, and keeps room for more rows.
+          const tdef = t?.kind === 'table' ? (t as TableDef) : undefined;
+          const spec = tdef ? def.queries.find((x) => x.key === tdef.from && !x.per) : undefined;
+          const plain = !b.rows.some((x) => x.kind === 'group' || x.kind === 'subtotal');
+          let query: string | undefined = follow && spec ? spec.key : undefined;
+          const ns = query
+            ? b.rows.filter((x) => x.kind === 'data').map((row) => {
+                for (const k of row.bind ?? []) {
+                  const at = follow!.locate(k ? bindings[k] : undefined, query);
+                  if (at && at.query === query) return at.n;
+                }
+                return 0;
+              })
+            : [];
+          const printed = ns.length;
+          const direct = printed > 0 && ns.every((n, i) => n === i + 1);
+          const reversed = !direct && printed > 0 && ns.every((n, i) => n === printed - i);
+          // Groups, subtotals, a filter or limit of the table's own, or another order than the query's cannot be read by
+          // row number: such a table keeps the run's records.
+          const stays = !!query && (!!tdef?.where || !!tdef?.limit || !(plain && (direct || reversed)));
+          if (stays) query = undefined;
+          const reserve = query ? Math.max(printed, tdef?.reserve ?? spec?.limit ?? DEFAULT_RESERVE) : printed;
+          const live = (f: string | null) => (f && query ? `IFERROR(${f},"")` : f);
+          /** A row past this record's last: each field read by number, worked-out columns over them, blank until a record has that many rows. */
+          const padRow = (n: number) => {
+            const rowNow = r;
+            b.columns.forEach((col, j) => {
+              const d = defs[j];
+              const value = d?.value?.trim() ?? '';
+              let f: string | null = null;
+              if (/^[A-Za-z_][\w.]*$/.test(value) && columnOf.get(value) === j + 1) f = follow!.cell(query!, value, n, d.format);
+              else if (value) f = live(toExcelFormula(value, { ref: (name) => (columnOf.has(name) && columnOf.get(name) !== j + 1 ? cellRef(rowNow, columnOf.get(name)!) : null) }));
+              if (f) formulas++;
+              const numFmt = d?.format && !/^(quarter|words|text)/.test(d.format) ? excelNumberFormat(d.format) : undefined;
+              put({ c: j + 1, v: '', display: '', ...(f ? { f } : {}), ...(numFmt ? { numFmt } : {}), style: 'cell', align: col.align, block: b.at, spare: true });
+            });
+            r++;
+          };
+          const pad = reserve - printed;
+          if (pad > 0 && reversed) for (let n = reserve; n > printed; n--) padRow(n);
+          const padAfter = () => {
+            if (pad > 0 && direct) for (let n = printed + 1; n <= reserve; n++) padRow(n);
+          };
+          let padded = false;
           const writeTotal = (row: Row, from: number, to: number) => {
             b.columns.forEach((col, j) => {
               const cellText = row.cells[j] ?? '';
@@ -281,16 +364,37 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
             } else if (row.kind === 'subtotal') {
               writeTotal(row, groupStart, r - 1);
               hasSubtotals = true;
-            } else if (row.kind === 'total') writeTotal(row, firstData, r - 1);
-            else
+            } else if (row.kind === 'total') {
+              if (!padded) padAfter();
+              padded = true;
+              writeTotal(row, firstData, r - 1);
+            } else
               b.columns.forEach((col, j) => {
-                const content = valueOf(row.bind?.[j], row.cells[j] ?? '', defs[j]?.format);
+                const content = valueOf(row.bind?.[j], row.cells[j] ?? '', defs[j]?.format, stays ? false : query);
                 const rowNow = r;
-                const f = defs[j]?.value ? toExcelFormula(defs[j].value, { ref: (name) => (columnOf.has(name) && columnOf.get(name) !== j + 1 ? cellRef(rowNow, columnOf.get(name)!) : null) }) : null;
+                const f = live(defs[j]?.value ? toExcelFormula(defs[j].value, { ref: (name) => (columnOf.has(name) && columnOf.get(name) !== j + 1 ? cellRef(rowNow, columnOf.get(name)!) : null) }) : null);
                 if (f && !content.f) formulas++;
                 put({ c: j + 1, ...content, ...(f && !content.f ? { f } : {}), style: 'cell', align: col.align, bind: row.bind?.[j], origin: row.origin?.[j], block: b.at });
               });
             r++;
+          }
+          if (!padded) padAfter();
+          if (stays) {
+            const text = `This table shows ${data?.subject.name ?? 'the record'} as the report ran and does not follow the Record cell. Run the report again for another record.`;
+            put({ c: 1, v: text, display: text, style: 'note', block: b.at });
+            r++;
+          }
+          if (query && pad > 0) {
+            const first = reversed ? firstData + pad : firstData;
+            followedBlocks.push({ sheet: sheetIndex, r1: firstData, r2: firstData + reserve - 1, printed: [first, first + printed - 1] });
+            // Past the rows kept: say so, rather than leave rows out without a word.
+            if (!spec?.limit) {
+              const count = follow!.count(query);
+              const f = `IF(IFERROR(${count},0)>${reserve},"Showing ${reserve} of "&${count}&" rows. Raise the table's reserve in the template to show more.","")`;
+              put({ c: 1, v: '', display: '', f, style: 'note', block: b.at, spare: true });
+              formulas++;
+              r++;
+            }
           }
           if (!autoFilter && !hasSubtotals && !b.rows.some((x) => x.kind === 'group')) autoFilter = `A${headerRow}:${colLetter(b.columns.length)}${r - 1 - (b.rows[b.rows.length - 1]?.kind === 'total' ? 1 : 0)}`;
           r++;
@@ -361,11 +465,18 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
         { r: 3, c: 2, v: def.name, display: def.name, style: 'cell' },
         { r: 4, c: 1, v: 'As of', display: 'As of', style: 'label' },
         { r: 4, c: 2, v: asOf, display: dates.asOfDate, numFmt: 'd mmm yyyy', style: 'cell' },
-        note(6, 'Figures read from Tapestry are =TAP formulas whose last argument is this As of cell (\'Live settings\'!$B$4). Change As of and click Refresh TAP formulas in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run.'),
+        ...(follow && data
+          ? [
+              { r: 5, c: 1, v: STAMP_LABELS.record, display: STAMP_LABELS.record, style: 'label' as CellStyle },
+              { r: 5, c: 2, v: data.subject.name, display: data.subject.name, style: 'cell' as CellStyle },
+              note(8, "This workbook follows its Record: type another record's name or code in Record (B5), and every figure, table and chart reads that record. Tables keep room for more rows than this record has; rows past its last stay blank."),
+            ]
+          : []),
+        note(6, 'Figures read from Tapestry are =TAP formulas whose last argument is this As of cell (\'Live settings\'!$B$4). Change As of and click Refresh TAP formulas in the Tapestry add-in to read every figure at another date; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run for another record in the add-in.'),
         note(7, 'Open the Tapestry add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
       ],
-      heights: { 6: 48, 7: 32 },
-      merges: [[6, 1, 6, 3], [7, 1, 7, 3]],
+      heights: follow ? { 6: 48, 7: 32, 8: 32 } : { 6: 48, 7: 32 },
+      merges: follow ? [[6, 1, 6, 3], [7, 1, 7, 3], [8, 1, 8, 3]] : [[6, 1, 6, 3], [7, 1, 7, 3]],
       charts: [],
       rows: 7,
       settings: true,
@@ -374,8 +485,69 @@ export function buildWorkbook(def: ReportDefinition, sheets: SheetSpec[], bindin
 
   // Worked-out figures become formulas over the cells they came from, wherever in the workbook those are.
   const live = new LiveCells(def, built, bindings);
+  // Following: a card or figure worked out from query rows reads them for the Record cell directly.
+  if (follow) {
+    for (const sheet of built) {
+      for (const cell of sheet.cells) {
+        const b = cell.bind ? bindings[cell.bind] : undefined;
+        if (cell.f || b?.kind !== 'derived' || typeof cell.v !== 'number') continue;
+        const f = follow.formula(b.formula);
+        if (f) {
+          cell.f = f;
+          formulas++;
+        }
+      }
+    }
+  }
   formulas += live.liven();
   for (const sheet of built) for (const chart of sheet.charts) live.linkChart(chart);
+  // A chart over a followed table covers the rows kept for more records, so it grows with the record.
+  for (const block of followedBlocks) {
+    const name = `'${built[block.sheet].name.replace(/'/g, "''")}'!`;
+    const widen = (ref: string | undefined) => {
+      const m = ref ? /^(.*!)?\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(ref) : null;
+      if (!m || m[1] !== name || Number(m[3]) !== block.printed[0] || Number(m[5]) !== block.printed[1]) return ref;
+      return `${name}$${m[2]}$${block.r1}:$${m[4]}$${block.r2}`;
+    };
+    for (const other of built) {
+      for (const chart of other.charts) {
+        chart.categoryRef = widen(chart.categoryRef);
+        if (chart.seriesRefs) chart.seriesRefs = chart.seriesRefs.map((x) => (x ? widen(x) ?? x : x));
+      }
+    }
+  }
   return { code: def.code, sheets: built, formulas, tapped, names };
+}
+
+const STAMP_NOTE = 'The Tapestry add-in reads these rows to build this report again for another record. Leave them as they are.';
+
+/**
+ * Record on the Live settings sheet which template and record the workbook was built
+ * from, so the Tapestry add-in can build it again for another record
+ * (lib/report-workbook-stamp.ts). A workbook without a settings sheet is left as it is.
+ */
+export function stampWorkbook(book: Workbook, run: { templateId: string; subject: { id: string; name: string; domain: string } }): void {
+  const settings = book.sheets.find((s) => s.settings);
+  if (!settings) return;
+  const label = (r: number, text: string): WbCell => ({ r, c: 1, v: text, display: text, style: 'label' });
+  const value = (r: number, text: string, style: CellStyle = 'cell'): WbCell => ({ r, c: 2, v: text, display: text, style });
+  const sheets = [...book.sheets.filter((s) => !s.settings).map((s) => s.name), settings.name].join(SHEET_SEPARATOR);
+  // A workbook that follows its record already has Record, as the cell every figure reads.
+  if (!settings.cells.some((x) => x.r === 5)) settings.cells.push(label(5, STAMP_LABELS.record), value(5, run.subject.name));
+  settings.cells.push(
+    { r: 9, c: 1, v: 'Run for another record', display: 'Run for another record', style: 'label' },
+    { r: 10, c: 1, v: STAMP_NOTE, display: STAMP_NOTE, style: 'note', wrap: true },
+    label(11, STAMP_LABELS.templateId),
+    value(11, run.templateId, 'note'),
+    label(12, STAMP_LABELS.recordId),
+    value(12, run.subject.id, 'note'),
+    label(13, STAMP_LABELS.recordType),
+    value(13, run.subject.domain, 'note'),
+    label(14, STAMP_LABELS.sheets),
+    value(14, sheets, 'note'),
+  );
+  settings.heights[10] = 32;
+  settings.merges.push([10, 1, 10, 3]);
+  settings.rows = 14;
 }
 

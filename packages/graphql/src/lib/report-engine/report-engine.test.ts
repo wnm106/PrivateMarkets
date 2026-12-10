@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder, niceTicks, themeFor, moveBand, insertBand, newBand, BLOCK_PALETTE, addTreeField, fieldFormula, outline, deckTheme, blankDeck, newFrame, addFrame, slideOf } from './index';
+import { buildDocument, renderDocument, validateDefinition, type BoundData, type ReportDefinition, HOUSE_THEME, PAGE_SIZES, TypeSetter, formatValue, Evaluator, Binder, niceTicks, themeFor, moveBand, insertBand, newBand, BLOCK_PALETTE, addTreeField, fieldFormula, outline, deckTheme, blankDeck, newFrame, addFrame, slideOf, stampWorkbook } from './index';
+import { readReportStamp } from '../report-workbook-stamp';
 import investorReport from './templates/FUND_INVESTOR_REPORT.json';
 import icDeck from './templates/IC_DECK.json';
 import JSZip from 'jszip';
@@ -652,6 +653,8 @@ describe('the company tear sheet', () => {
   };
   const out = renderDocument(def, data, ts, HOUSE_THEME);
   const wb = out.workbook!;
+  // The same template fixed to its record, as a workbook without followRecord is: =TAP on each record, figures worked out over the cells.
+  const fixed = renderDocument({ ...def, followRecord: false }, data, ts, HOUSE_THEME).workbook!;
   const pageTitles = out.report.pages.map((p) => (p.boxes.find((b) => b.kind === 'text') as any).source as string);
 
   it('is a valid workbook on the company record type, offered as a starter', () => {
@@ -678,21 +681,65 @@ describe('the company tear sheet', () => {
     expect(out.checks.map((c) => [c.key, c.ties])).toEqual([['hold_within_facility', true], ['ltm_quarters', true]]);
   });
 
-  it('reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
+  it('follows its Record cell: each figure reads a query row by number for the record named on Live settings', async () => {
+    const F = (query: string, field: string, n: number) => `TAPESTRY.FIELD("${query}","${field}",${n},'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`;
+    const tear = wb.sheets[0];
+    const at = (sheet: typeof tear, r: number, c: number) => sheet.cells.find((x) => x.r === r && x.c === c)!;
+    // The record the workbook reads, and the template whose queries it names, where the formulas point.
+    const settings = structuredClone(wb);
+    stampWorkbook(settings, { templateId: '11111111-2222-3333-4444-555555555555', subject: { id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', name: 'Example Software', domain: 'ISSUER' } });
+    const live = settings.sheets.find((x) => x.name === 'Live settings')!;
+    expect([at(live, 5, 1).v, at(live, 5, 2).v, at(live, 11, 1).v, at(live, 11, 2).v]).toEqual(['Record', 'Example Software', 'Template id', '11111111-2222-3333-4444-555555555555']);
+    expect(at(tear, 1, 1).f).toBe(`'Live settings'!$B$5`);
+    // Facilities: this record's two rows, then four kept blank for a record with more; the total covers all six.
+    const facility = tear.cells.filter((x) => x.c === 1 && x.f?.includes('"tranches","entity_name"'));
+    expect(facility.map((x) => x.f)).toEqual([1, 2, 3, 4, 5, 6].map((n) => F('tranches', 'entity_name', n)));
+    expect(facility.map((x) => !!x.spare)).toEqual([false, false, true, true, true, true]);
+    const first = facility[0].r;
+    expect(at(tear, first + 2, 6).f).toBe(`IFERROR((E${first + 2}/D${first + 2}),"")`);
+    expect(at(tear, first + 6, 4).f).toBe(`SUBTOTAL(9,D${first}:D${first + 5})`);
+    expect(at(tear, first + 7, 1).f).toMatch(/^IF\(IFERROR\(TAPESTRY\.COUNT\("tranches",.*\)>6,"Showing 6 of "/);
+    // Cards and the Statement read the record's rows directly.
+    const card = (label: string) => {
+      const head = tear.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
+      return tear.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!;
+    };
+    expect(card('LTM revenue').f).toBe(`SUM(TAPESTRY.ROWS("ltm","STATEMENT_REVENUE",'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11))`);
+    expect(card('Net leverage').f).toBe(F('financials', 'STATEMENT_COV_NET_LEVERAGE', 1));
+    expect(tear.cells.find((x) => x.style === 'cell' && x.v === 'Project Example')!.f).toBe(F('deal', 'entity_name', 1));
+    // Quarters run oldest first, so the latest quarter is the query's first row, at the bottom.
     const fin = wb.sheets[1];
+    const quarters = fin.cells.filter((x) => x.c === 2 && x.f?.includes('"STATEMENT_REVENUE"') && x.style === 'cell').slice(0, 8);
+    expect(quarters.map((x) => x.f)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((n) => F('financials', 'STATEMENT_REVENUE', n)));
+    expect(at(fin, quarters[0].r, 1).f).toMatch(/^IF\(TAPESTRY\.FIELD\("financials","STATEMENT_END",8,.*"Q"&INT\(\(MONTH\(/);
+    expect(at(fin, 1, 1).f).toMatch(/^"Quarterly results to "&IF\(MAX\(TAPESTRY\.ROWS\("financials","STATEMENT_END"/);
+    // A table with its own filter, or with groups, keeps the run's records and says so.
+    const notes = wb.sheets.flatMap((x) => x.cells).filter((x) => x.style === 'note' && String(x.v).includes('does not follow the Record cell'));
+    expect(notes.length).toBe(2);
+    expect(wb.sheets[2].cells.find((x) => x.c === 2 && x.style === 'cell')!.f).toMatch(/^TAPESTRY\.TAP\(/);
+    // In the file, each function is stored under the name Excel saves it as.
+    const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const sheet1 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
+    expect(sheet1).toContain('_xldudf_TAPESTRY_FIELD(&quot;tranches&quot;');
+    expect(sheet1).toContain('SUM(_xldudf_TAPESTRY_ROWS(');
+    expect(sheet1).not.toMatch(/TAPESTRY\.(FIELD|ROWS|COUNT)/);
+  });
+
+  it('without followRecord, reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
+    const fin = fixed.sheets[1];
     const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
     expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
     // Revenue is read from the record live through the add-in; gross profit is worked out over that cell.
     expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",'Live settings'!$B$4)`);
-    expect(wb.tapped).toBeGreaterThan(100);
+    expect(fixed.tapped).toBeGreaterThan(100);
     const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
     expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
     expect(ebitda.v).toBeCloseTo(quarters[7].STATEMENT_REVENUE * 0.7 - 12_000_000, 2);
     // Covenant tests start at the first quarter with limits.
     expect(fin.cells.filter((c) => c.c === 4 && c.style === 'cell' && /^\(1-/.test(c.f ?? '')).length).toBe(5);
-    const total = wb.sheets[2].cells.find((c) => c.style === 'total' && c.c === 4)!;
+    const total = fixed.sheets[2].cells.find((c) => c.style === 'total' && c.c === 4)!;
     expect(total.f).toMatch(/^SUBTOTAL\(9,D\d+:D\d+\)$/);
-    const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const bytes = await writeXlsx(fixed, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions', 'Live settings']);
@@ -702,9 +749,34 @@ describe('the company tear sheet', () => {
     expect(sheet2).not.toContain('TAPESTRY.TAP');
   });
 
-  it('keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {
-    for (const sheet of wb.sheets) expect(sheet.cells.filter((c) => typeof c.v === 'number' && !c.f).map((c) => `${sheet.name}!${c.r},${c.c} ${c.display}`)).toEqual([]);
-    const tear = wb.sheets[0];
+  it('records its template and record on Live settings, so the add-in can run it for another record', async () => {
+    const copy: typeof wb = structuredClone(wb);
+    stampWorkbook(copy, { templateId: '11111111-2222-3333-4444-555555555555', subject: { id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', name: 'Example Software', domain: 'ISSUER' } });
+    const bytes = await writeXlsx(copy, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
+    const read = new ExcelJS.Workbook();
+    await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const settings = read.getWorksheet('Live settings')!;
+    const values: unknown[][] = [];
+    for (let r = 1; r <= 40; r++) values.push([settings.getCell(r, 1).value, settings.getCell(r, 2).value]);
+    // ExcelJS reads the As of back as a Date; Excel hands the add-in a serial number.
+    values[3][1] = 46356;
+    expect(readReportStamp(values)).toEqual({
+      reportName: 'Company tear sheet',
+      templateId: '11111111-2222-3333-4444-555555555555',
+      recordId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      recordName: 'Example Software',
+      recordType: 'ISSUER',
+      sheets: ['Tear sheet', 'Financials', 'Positions', 'Live settings'],
+      asOf: '2026-11-30',
+    });
+    // The As of cell every =TAP reads has not moved.
+    expect(settings.getCell('A4').value).toBe('As of');
+    expect(readReportStamp([['Template id', 'not an id']])).toBeNull();
+  });
+
+  it('without followRecord, keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {
+    for (const sheet of fixed.sheets) expect(sheet.cells.filter((c) => typeof c.v === 'number' && !c.f).map((c) => `${sheet.name}!${c.r},${c.c} ${c.display}`)).toEqual([]);
+    const tear = fixed.sheets[0];
     const card = (label: string) => {
       const head = tear.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
       return tear.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!;
@@ -715,7 +787,7 @@ describe('the company tear sheet', () => {
     expect(card('Net debt').f).toMatch(/^\('Financials'!B\d+-'Financials'!C\d+\)$/);
     expect(card('Leverage cushion').f).toMatch(/^\(1-\('Financials'!B\d+\/'Financials'!C\d+\)\)$/);
     // A share of a named total reads the row's cell over the total's cells.
-    const share = wb.sheets[2].cells.find((c) => c.c === 5 && c.style === 'cell')!;
+    const share = fixed.sheets[2].cells.find((c) => c.c === 5 && c.style === 'cell')!;
     expect(share.f).toMatch(new RegExp(`^\\(D${share.r}\\/\\(SUM\\(D`));
   });
 

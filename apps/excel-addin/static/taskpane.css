@@ -146,3 +146,6 @@ label.inline input { width: auto; }
 .filter-line select, .filter-line input { flex: 1 1 0; min-width: 0; }
 .filter-line button { flex: none; padding: 4px 8px; }
 .filter-row input:disabled { opacity: 0.5; }
+.report { border-top: 1px solid var(--line); padding-top: 12px; }
+.report[hidden] { display: none; }
+.report-now { margin: 4px 0 8px; }

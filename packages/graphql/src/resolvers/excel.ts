@@ -2,6 +2,7 @@ import { Context } from '../context';
 import { fetchAttributeSearch } from '../lib/attribute-search';
 import type { AttributeSearchHit } from '../lib/semantic-aliases';
 import { resolveTapRequests, type TapRequest } from '../lib/tap';
+import { resolveTapRows, type TapRowsRequest } from '../lib/tap-rows';
 import { planTapOverrides, submitTapOverrides, type TapOverrideRequest } from '../lib/tap-override';
 
 /** Queries the Excel add-in calls (docs/EXCEL_ADDIN.md). Every read runs as the signed-in caller. */
@@ -46,6 +47,11 @@ export const excelResolvers = {
     ) => {
       requireUser(context);
       return resolveTapRequests(context.supabase as never, args.requests || [], args.knowledgeDate);
+    },
+
+    tapRows: async (_: unknown, args: { requests: TapRowsRequest[]; knowledgeDate?: string | null }, context: Context) => {
+      requireUser(context);
+      return resolveTapRows(context.supabase, args.requests || [], args.knowledgeDate);
     },
 
     tapOverridePreview: async (_: unknown, args: { overrides: TapOverrideRequest[] }, context: Context) => {

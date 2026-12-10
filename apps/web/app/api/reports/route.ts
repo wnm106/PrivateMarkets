@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate } from '@/lib/chat-server';
-import { previewReport, runReport, ReportAccessError } from '@tapestrai/graphql/src/lib/report-service';
+import { buildReportWorkbook, previewReport, runReport, ReportAccessError } from '@tapestrai/graphql/src/lib/report-service';
 import type { ReportDefinition } from '@tapestrai/graphql/src/lib/report-engine';
 
 /**
@@ -10,6 +10,9 @@ import type { ReportDefinition } from '@tapestrai/graphql/src/lib/report-engine'
  *        designer, each probe formula worked out for the record (the expression builder's trial).
  *   POST { action: 'run', templateId, entityId, asOfDate, knowledgeDate? }
  *     -> runs the published definition, stores the PDF and the figures it printed.
+ *   POST { action: 'workbook', templateId, entityId, asOfDate, knowledgeDate? }
+ *     -> a workbook template built for the record as a live .xlsx (base64), nothing kept: the
+ *        Tapestry add-in's Run for another record (docs/EXCEL_ADDIN.md).
  * Every read is the caller's own: the request carries their access token.
  */
 export const maxDuration = 120;
@@ -48,7 +51,11 @@ export async function POST(request: NextRequest) {
       const run = await runReport(auth.supabase, { templateId, entityId, asOfDate, knowledgeDate: knowledgeDate ?? null, params: body.params ?? undefined });
       return NextResponse.json(run);
     }
-    return fail('action must be preview or run.');
+    if (action === 'workbook') {
+      const file = await buildReportWorkbook(auth.supabase, { templateId, entityId, asOfDate, knowledgeDate: knowledgeDate ?? null, params: body.params ?? undefined });
+      return NextResponse.json(file);
+    }
+    return fail('action must be preview, run or workbook.');
   } catch (e) {
     if (e instanceof ReportAccessError) return fail(e.message, 403);
     return fail((e as Error).message || 'The report could not be prepared.', 500);

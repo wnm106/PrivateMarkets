@@ -1,7 +1,9 @@
 import { browserStore, ExcelAuth, SESSION_KEY } from './lib/auth';
 import { FUNCTION_ID } from './lib/formula';
 import { GraphQLClient } from './lib/graphql';
+import { ReportsClient } from './lib/report-run';
 import { TapClient } from './lib/tap-client';
+import { TapRowsClient, type MatrixResult } from './lib/tap-rows';
 import { TableSync } from './office/table-sync';
 import { ensureShortName, recalculateAll, reenterTapCells } from './office/workbook';
 import { mountPane } from './ui/pane';
@@ -48,7 +50,9 @@ const store = browserStore();
 const auth = new ExcelAuth(store);
 const graphql = new GraphQLClient(`${window.location.origin}/api/graphql`, auth);
 const tap = new TapClient(graphql);
+const tapRows = new TapRowsClient(graphql);
 const tables = new TableSync(graphql, auth);
+const reports = new ReportsClient(`${window.location.origin}/api/reports`, auth);
 
 // Another workbook's add-in signed in, refreshed or signed out.
 window.addEventListener('storage', (event) => {
@@ -66,8 +70,44 @@ async function tapFunction(attribute: unknown, entity: unknown, asOf?: unknown):
   throw new CustomFunctions.Error(code, result.message.slice(0, 250));
 }
 
+type Answer = { ok: true; value: unknown } | { ok: false; error: 'value' | 'na'; message: string };
+function answer<T>(result: Answer): T {
+  if (result.ok) return result.value as T;
+  const code = result.error === 'value' ? CustomFunctions.ErrorCode.invalidValue : CustomFunctions.ErrorCode.notAvailable;
+  throw new CustomFunctions.Error(code, result.message.slice(0, 250));
+}
+
+/**
+ * =TAPESTRY.ROWS(query, field, record, as_of, template, [across]): every row's field, spilled.
+ * @customfunction ROWS
+ */
+async function rowsFunction(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across?: unknown): Promise<Array<Array<number | string | boolean>>> {
+  return answer((await tapRows.rows(query, field, record, asOf, template, across)) as MatrixResult);
+}
+
+/**
+ * =TAPESTRY.FIELD(query, field, n, record, as_of, template): the nth row's field.
+ * @customfunction FIELD
+ */
+async function fieldFunction(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
+  return answer(await tapRows.field(query, field, n, record, asOf, template));
+}
+
+/**
+ * =TAPESTRY.COUNT(query, record, as_of, template): how many rows.
+ * @customfunction COUNT
+ */
+async function countFunction(query: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
+  return answer(await tapRows.count(query, record, asOf, template));
+}
+
 try {
-  if (typeof CustomFunctions !== 'undefined') CustomFunctions.associate(FUNCTION_ID, tapFunction);
+  if (typeof CustomFunctions !== 'undefined') {
+    CustomFunctions.associate(FUNCTION_ID, tapFunction);
+    CustomFunctions.associate('ROWS', rowsFunction);
+    CustomFunctions.associate('FIELD', fieldFunction);
+    CustomFunctions.associate('COUNT', countFunction);
+  }
 } catch (error) {
   console.error('TAP could not be registered:', error);
 }
@@ -76,7 +116,7 @@ function start(): void {
   const root = document.getElementById('app');
   if (root && !mounted) {
     try {
-      mountPane(root, { auth, graphql, tap, persistentSignIn: store.persistent, tables });
+      mountPane(root, { auth, graphql, tap, persistentSignIn: store.persistent, tables, reports });
       mounted = true;
     } catch (error) {
       showStartupProblem(describe(error));

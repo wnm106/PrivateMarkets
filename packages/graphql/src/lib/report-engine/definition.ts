@@ -78,6 +78,8 @@ export interface TableDef {
   total?: { label: string };
   empty: string;
   hideEmptyColumns?: boolean;
+  /** Workbooks that follow their record: rows to keep for records with more rows than this one. */
+  reserve?: number;
 }
 
 export interface BarsDef {
@@ -251,6 +253,12 @@ export interface ReportDefinition {
   canvas: 'document' | 'deck' | 'workbook';
   /** Workbooks: write each figure read from a record as =TAP(attribute, record, as of), so the add-in can refresh it. */
   tap?: boolean;
+  /**
+   * Workbooks with tap: every figure read from a query row is written as =TAPESTRY.FIELD over
+   * the Record cell on Live settings, so typing another record there runs the workbook for it.
+   * Tables keep room for `reserve` rows (or the query's limit) and blank the rows a record lacks.
+   */
+  followRecord?: boolean;
   /** Fonts, colours and text styles: the house theme with these changes. */
   theme?: ThemeDef;
   page: { width: number; height: number; margin: { top: number; right: number; bottom: number; left: number } };

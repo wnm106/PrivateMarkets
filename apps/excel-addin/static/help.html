@@ -18,6 +18,14 @@
       <p>Matching ignores case but is otherwise exact. When two records share a name, the one whose entity type has the attribute is used; if that still leaves more than one, the cell shows <code>#N/A</code> and lists the codes to use instead.</p>
       <p>Numbers come back as numbers, true/false as TRUE/FALSE, and dates as text in YYYY-MM-DD, which Excel can still use in date arithmetic.</p>
       <p><code>=TAP</code> is a workbook name the add-in adds, which calls <code>=TAPESTRY.TAP</code>. Both work while the add-in is installed.</p>
+      <h2>Tables that follow a record</h2>
+      <p>A report workbook that follows its record reads the record named in <strong>Record</strong> on its Live settings sheet. Type another record's name or code there and every figure and table reads that record.</p>
+      <ul>
+        <li><code>=TAPESTRY.FIELD(query, field, n, record, as_of, template)</code>: the nth row of a report template's query for the record. Blank past the last row.</li>
+        <li><code>=TAPESTRY.ROWS(query, field, record, as_of, template, [across])</code>: every row's field, spilled down, or across with TRUE.</li>
+        <li><code>=TAPESTRY.COUNT(query, record, as_of, template)</code>: how many rows the query has.</li>
+      </ul>
+      <p><strong>template</strong> is the Template id cell on Live settings; <strong>query</strong> is one of that template's queries, such as <code>"tranches"</code>.</p>
       <h2>Overriding a value</h2>
       <p>Select cells with TAP formulas, open the Tapestry pane and choose <strong>Override selected cells</strong>. Type new values, choose <strong>Check</strong>, give a reason, then <strong>Save</strong>. Each value is saved as a manual entry, as on the record screen: it wins over every other source from its date until it is cleared in Tapestry. Values that have not changed are skipped. A formula never writes; only the pane does, when you save.</p>
       <h2>Sign-in</h2>
