@@ -204,6 +204,9 @@ export const setFundClass = (bookId: string, input: Record<string, unknown>) => 
 export const setFundInterest = (bookId: string, input: Record<string, unknown>) => change(FUND_INTEREST_SET, 'setFundInterest', { bookId, input });
 /** Records a capital event; a call or distribution given as one amount is shared among the owners on the server. */
 export const postCapitalEvent = (bookId: string, variables: { kind: string; date: string; amount?: number | null; lines?: Array<{ interest: string; amount: number }> | null; detail?: Record<string, unknown> | null; key?: string | null }) => change(CAPITAL_POST, 'postCapitalEvent', { bookId, ...variables });
+const INVESTOR_CLOSE = `mutation($bookId: ID!, $date: Date!, $admissions: JSON!, $rate: Float, $interestTo: String, $feeCatchUp: Boolean) { postInvestorClose(bookId: $bookId, date: $date, admissions: $admissions, rate: $rate, interestTo: $interestTo, feeCatchUp: $feeCatchUp) { ${RESULT} } }`;
+/** Books an investor close; the server works out the rebalancing, equalisation and fee catch-up. */
+export const postInvestorClose = (bookId: string, variables: { date: string; admissions: Array<{ interest: string; amount: number }>; rate: number; interestTo: string; feeCatchUp: boolean }) => change(INVESTOR_CLOSE, 'postInvestorClose', { bookId, ...variables });
 /** Cancels a capital event with a reason. */
 export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });

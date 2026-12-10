@@ -1,6 +1,6 @@
 /**
  * Database test for a fund's owners: classes, interests and capital events.
- * See supabase/migrations/20270110160000_accounting_capital.sql.
+ * See supabase/migrations/20270110160000_accounting_capital.sql and 20270110170000_accounting_investor_close.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/accounting-capital.ts
  *
@@ -24,8 +24,10 @@ async function main() {
   try {
     const { rows } = await client.query(`SELECT to_regprocedure('public.accounting_capital(uuid,text,date,date)') IS NOT NULL AS applied`);
     const applied = Boolean(rows[0]?.applied);
+    const closeApplied = Boolean((await client.query(`SELECT to_regprocedure('public.accounting_post_investor_close(uuid,date,jsonb,jsonb,text)') IS NOT NULL AS applied`)).rows[0]?.applied);
     const setup = [
       applied ? '' : readFileSync(join(root, 'supabase/migrations/20270110160000_accounting_capital.sql'), 'utf8'),
+      closeApplied ? '' : readFileSync(join(root, 'supabase/migrations/20270110170000_accounting_investor_close.sql'), 'utf8'),
       (await accountingSeed(client)).sql,
     ].join('\n');
     const checks = readFileSync(join(__dirname, 'accounting-capital.sql'), 'utf8').replace('-- @setup', () => setup);
@@ -35,7 +37,7 @@ async function main() {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
     }
-    console.log(`Accounting capital: every check passed${applied ? '' : ' (migration not applied yet: checked inside the transaction and rolled back)'}.`);
+    console.log(`Accounting capital: every check passed${applied && closeApplied ? '' : ' (migration not applied yet: checked inside the transaction and rolled back)'}.`);
   } finally {
     await client.end();
   }

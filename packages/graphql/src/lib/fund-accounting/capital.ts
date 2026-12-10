@@ -10,14 +10,16 @@
  *   RECEIPT       cash received against calls.
  *   DISTRIBUTION  declared to owners: a payable. A recallable one restores unfunded commitment.
  *   PAYMENT       cash paid against distributions.
+ *   EQUALISATION  what later owners pay earlier ones at an investor close: owed by the payers and
+ *                 to the receivers through the fund, cleared by receipts and payments. Not capital.
  *   TRANSFER      a fraction of one interest moves to another at carrying value: every balance moves.
  */
 import { allocatePeriod, share, type FundClassTerms, type FundInterest } from './allocate';
 
-export const CAPITAL_EVENT_KINDS = ['COMMITMENT', 'CALL', 'RECEIPT', 'DISTRIBUTION', 'PAYMENT', 'TRANSFER'] as const;
+export const CAPITAL_EVENT_KINDS = ['COMMITMENT', 'CALL', 'RECEIPT', 'DISTRIBUTION', 'PAYMENT', 'TRANSFER', 'EQUALISATION'] as const;
 export type CapitalEventKind = (typeof CAPITAL_EVENT_KINDS)[number];
 export const CAPITAL_EVENT_LABELS: Record<CapitalEventKind, string> = {
-  COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer',
+  COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer', EQUALISATION: 'Equalisation interest',
 };
 export const OWNER_KIND_LABELS: Record<string, string> = { INVESTOR: 'Investor', FEEDER: 'Feeder fund', GENERAL_PARTNER: 'General partner', AFFILIATE: 'Affiliate', OTHER: 'Other' };
 export const CARRY_LABELS: Record<string, string> = { PAYS: 'Pays carry', NONE: 'No carry', RECEIVES: 'Receives carry' };
@@ -42,10 +44,12 @@ export interface CapitalRead {
 
 export interface OwnerBalance {
   commitment: number; called: number; calledOutside: number; received: number; distributed: number; recallable: number; paid: number;
+  /** Equalisation the owner owes other owners, and is owed by them. */
+  equalisationOwed: number; equalisationDue: number;
   /** Calls and distributions by day, for weighting capital by the days it was in. */
   flows: Array<{ date: string; amount: number }>;
 }
-const empty = (): OwnerBalance => ({ commitment: 0, called: 0, calledOutside: 0, received: 0, distributed: 0, recallable: 0, paid: 0, flows: [] });
+const empty = (): OwnerBalance => ({ commitment: 0, called: 0, calledOutside: 0, received: 0, distributed: 0, recallable: 0, paid: 0, equalisationOwed: 0, equalisationDue: 0, flows: [] });
 
 /** Each interest's balances from the live events to a day, in the order they happened. */
 export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: string): Map<string, OwnerBalance> {
@@ -58,7 +62,7 @@ export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: strin
       const from = of(String(event.detail.from));
       const target = of(String(event.detail.to));
       const fraction = Math.min(1, Math.max(0, num(event.detail.fraction)));
-      for (const field of ['commitment', 'called', 'calledOutside', 'received', 'distributed', 'recallable', 'paid'] as const) {
+      for (const field of ['commitment', 'called', 'calledOutside', 'received', 'distributed', 'recallable', 'paid', 'equalisationOwed', 'equalisationDue'] as const) {
         const moved = round(from[field] * fraction);
         from[field] = round(from[field] - moved);
         target[field] = round(target[field] + moved);
@@ -82,6 +86,10 @@ export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: strin
         if (event.detail.recallable) row.recallable = round(row.recallable + amount);
         row.flows.push({ date: event.date, amount: -amount });
       } else if (event.kind === 'PAYMENT') row.paid = round(row.paid + amount);
+      else if (event.kind === 'EQUALISATION') {
+        if (amount > 0) row.equalisationOwed = round(row.equalisationOwed + amount);
+        else row.equalisationDue = round(row.equalisationDue - amount);
+      }
     }
   }
   return out;
@@ -137,8 +145,11 @@ export function capitalStory(read: CapitalRead | null | undefined) {
       commitmentShare: totalCommitment > 0 ? round((Math.max(0, now.commitment) / totalCommitment) * 100) : 0,
       called: now.called, calledOutsideCommitment: now.calledOutside,
       unfunded: unfundedOf(now),
-      received: now.received, receivable: round(now.called - now.received),
-      distributed: now.distributed, recallable: now.recallable, paid: now.paid, payable: round(now.distributed - now.paid),
+      received: now.received, receivable: round(now.called + now.equalisationOwed - now.received),
+      equalisationOwed: now.equalisationOwed, equalisationDue: now.equalisationDue,
+      /** Called inside commitment less recallable returns: what stands against the commitment. */
+      calledInside: round(now.called - now.calledOutside - now.recallable),
+      distributed: now.distributed, recallable: now.recallable, paid: now.paid, payable: round(now.distributed + now.equalisationDue - now.paid),
       /** Capital put in less taken out, before any share of results. */
       netContributed: round(now.called - now.distributed),
       periodFee: share ? share.fee + 0 : 0,
@@ -220,6 +231,9 @@ export function capitalStory(read: CapitalRead | null | undefined) {
       result: allocation.totals.result, feeByTerms, feeBooked, exact: allocation.exact, days: allocation.period.days,
       note: 'Capital here is what each owner put in less took out. Shares of earlier results join the weights once allocations are kept at each close.',
     },
+    /** What an investor close needs: the fund's calls inside commitment by day, and the first close's day. */
+    calls: read.events.filter((event) => event.status === 'ACTIVE' && event.kind === 'CALL' && !event.detail.outsideCommitment && event.detail.purpose !== 'Rebalancing').map((event) => ({ date: event.date, amount: num(event.amount) })),
+    firstClose: read.events.filter((event) => event.status === 'ACTIVE' && event.kind === 'COMMITMENT').map((event) => event.date).sort()[0] || null,
     netAssets: read.figures ? num(read.figures.closingNetAssets) : null,
     events,
     eventCount: events.filter((event) => event.status === 'ACTIVE').length,
@@ -248,6 +262,7 @@ export function shareCapitalEvent(kind: 'CALL' | 'DISTRIBUTION', amount: number,
 /** Why an event cannot be recorded against the owners' records as they stand, or null. */
 export function capitalEventRefusal(kind: CapitalEventKind, lines: ReadonlyArray<{ interest: string; amount: number }>, story: Pick<CapitalStory, 'interests'>, detail: { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number } = {}): string | null {
   const of = new Map(story.interests.map((row) => [row.code, row]));
+  if (kind === 'EQUALISATION') return Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) === 0 && lines.every((line) => of.has(line.interest)) ? null : 'Equalisation moves between owners of the fund and must add to zero.';
   if (kind === 'TRANSFER') {
     if (!detail.from || !detail.to || detail.from === detail.to) return 'Choose the interest the transfer comes from and a different one it goes to.';
     if (!of.has(detail.from) || !of.has(detail.to)) return 'The fund has no such interest.';

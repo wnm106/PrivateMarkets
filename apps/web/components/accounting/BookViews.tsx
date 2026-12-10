@@ -7,9 +7,10 @@ import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, stat
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
+import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, postCapitalEvent, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1315,7 +1316,7 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'ledger'>['fun
   );
 }
 
-const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer between owners', OWNER: 'Owner', CLASS: 'Class' } as const;
+const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer between owners', CLOSE: 'Investor close', OWNER: 'Owner', CLASS: 'Class' } as const;
 type CapitalForm = keyof typeof CAPITAL_FORMS;
 
 /** The fund's owners: each interest's capital account, the classes and their terms, the capital events, and the form that records them. */
@@ -1325,6 +1326,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [eventMessage, setEventMessage] = useState('');
+  const [admit, setAdmit] = useState<Array<{ interest: string; amount: number }>>([]);
   if (!story) return <p className="resp-note" role="status">The owners are not read yet. Set a period above the tabs.</p>;
   const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((now) => ({ ...now, [key]: event.target.value }));
   const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
@@ -1332,13 +1334,37 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
   const classes = story.classes.filter((row) => row.status === 'ACTIVE');
   const period = `${story.period.from} to ${story.period.to}`;
 
+  const closeRate = Number(f.rate || 0) / 100;
+  const closing = form === 'CLOSE' && admit.length
+    ? investorClose({
+        date: f.date || today(), rate: Number.isFinite(closeRate) && closeRate > 0 ? closeRate : 0, interestTo: f.interestTo === 'FUND' ? 'FUND' : 'EARLIER_OWNERS', feeCatchUp: f.catchUp === 'yes',
+        owners: owners.map((row) => ({ code: row.code, owner: row.owner, commitment: row.commitment, calledInside: row.calledInside, feeRate: row.feeRate })),
+        admissions: admit, calls: story.calls, firstClose: story.firstClose,
+      })
+    : null;
+
+  function addToClose() {
+    const amount = Number((f.amount || '').replace(/,/g, ''));
+    if (!f.owner || !(amount > 0)) return setMessage('Choose the owner and give the commitment it adds.');
+    setAdmit((now) => [...now.filter((row) => row.interest !== f.owner), { interest: f.owner, amount }]);
+    setF((now) => ({ ...now, owner: '', amount: '' }));
+    setMessage('');
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     const amount = Number((f.amount || '').replace(/,/g, ''));
     const date = f.date || today();
     let result: { error?: string | null };
     let done = '';
-    if (form === 'CLASS') {
+    if (form === 'CLOSE') {
+      if (!closing) return setMessage('Add at least one owner to the close.');
+      if (!closing.canBook) return setMessage(closing.problems[0] || 'The close books nothing.');
+      setBusy(true);
+      result = await postInvestorClose(view.bookId, { date, admissions: admit, rate: closing.rate, interestTo: closing.interestTo, feeCatchUp: f.catchUp === 'yes' });
+      done = `The close is booked as ${closing.events.length} capital events.`;
+      if (!result.error) setAdmit([]);
+    } else if (form === 'CLASS') {
       if (!f.code || !f.name) return setMessage('A class needs a code and a name.');
       const fee = (f.fee || '').trim() === '' ? null : Number(f.fee) / 100;
       if (fee !== null && (!Number.isFinite(fee) || fee < 0 || fee > 1)) return setMessage('Management fee is a yearly percentage, or empty for a class that pays none.');
@@ -1539,10 +1565,10 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
             )}
             {form === 'OWNER' && <label className="sup-field"><span>Side letter fee</span><select className="text-input" value={f.sideLetter || 'no'} onChange={set('sideLetter')}><option value="no">The class&apos;s fee</option><option value="yes">Its own rate</option></select></label>}
             {form === 'OWNER' && f.sideLetter === 'yes' && <label className="sup-field"><span>Own fee (% a year)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder="None" value={f.sideFee || ''} onChange={set('sideFee')} /></label>}
-            {(form === 'COMMITMENT' || form === 'RECEIPT' || form === 'PAYMENT') && (
+            {(form === 'COMMITMENT' || form === 'RECEIPT' || form === 'PAYMENT' || form === 'CLOSE') && (
               <label className="sup-field"><span>Owner</span>
                 <select className="text-input" value={f.owner || ''} onChange={set('owner')}>
-                  <option value="">{form === 'COMMITMENT' ? 'Choose an owner' : form === 'RECEIPT' ? 'Every owner, all that is owed' : 'Every owner, all that is payable'}</option>
+                  <option value="">{form === 'COMMITMENT' || form === 'CLOSE' ? 'Choose an owner' : form === 'RECEIPT' ? 'Every owner, all that is owed' : 'Every owner, all that is payable'}</option>
                   {owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}
                 </select>
               </label>
@@ -1551,7 +1577,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
             {form === 'TRANSFER' && <label className="sup-field"><span>To</span><select className="text-input" value={f.to || ''} onChange={set('to')}><option value="">Choose an owner</option>{owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}</select></label>}
             {form === 'TRANSFER' && <label className="sup-field"><span>Part moved (%)</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.percent || ''} onChange={set('percent')} /></label>}
             {!['CLASS', 'OWNER', 'TRANSFER'].includes(form) && !((form === 'RECEIPT' || form === 'PAYMENT') && !f.owner) && (
-              <label className="sup-field"><span>{form === 'COMMITMENT' ? 'Change in commitment' : form === 'CALL' || form === 'DISTRIBUTION' ? 'Total amount' : 'Amount'}</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.amount || ''} onChange={set('amount')} /></label>
+              <label className="sup-field"><span>{form === 'CLOSE' ? 'Commitment added' : form === 'COMMITMENT' ? 'Change in commitment' : form === 'CALL' || form === 'DISTRIBUTION' ? 'Total amount' : 'Amount'}</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.amount || ''} onChange={set('amount')} /></label>
             )}
             {(form === 'CALL' || form === 'DISTRIBUTION') && (
               <label className="sup-field"><span>{form === 'CALL' ? 'Purpose' : 'Character'}</span>
@@ -1568,11 +1594,50 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
                 </select>
               </label>
             )}
+            {form === 'CLOSE' && <button type="button" className="btn" onClick={addToClose}>Add to the close</button>}
+            {form === 'CLOSE' && <label className="sup-field"><span>Equalisation rate (% a year)</span><input className="text-input acct-mj-amount" inputMode="decimal" placeholder="None" value={f.rate || ''} onChange={set('rate')} /></label>}
+            {form === 'CLOSE' && <label className="sup-field"><span>Interest goes to</span><select className="text-input" value={f.interestTo || 'EARLIER_OWNERS'} onChange={set('interestTo')}><option value="EARLIER_OWNERS">The earlier owners</option><option value="FUND">The fund</option></select></label>}
+            {form === 'CLOSE' && <label className="sup-field"><span>Management fee catch-up</span><select className="text-input" value={f.catchUp || 'no'} onChange={set('catchUp')}><option value="no">Leave it out</option><option value="yes">Call it now</option></select></label>}
             {form === 'CALL' && <label className="sup-field"><span>Due</span><input className="text-input" type="date" value={f.due || ''} onChange={set('due')} /></label>}
             <label className="sup-field"><span>{form === 'OWNER' ? 'Admitted' : form === 'CLASS' ? 'From' : 'Day'}</span><input className="text-input" type="date" value={f.date || today()} max={today()} disabled={form === 'CLASS'} onChange={set('date')} /></label>
-            {!['CLASS', 'OWNER'].includes(form) && <label className="sup-field"><span>Note</span><input className="text-input" value={f.note || ''} onChange={set('note')} /></label>}
-            <button type="submit" className="btn btn-primary" disabled={busy}>Record</button>
+            {!['CLASS', 'OWNER', 'CLOSE'].includes(form) && <label className="sup-field"><span>Note</span><input className="text-input" value={f.note || ''} onChange={set('note')} /></label>}
+            <button type="submit" className="btn btn-primary" disabled={busy || (form === 'CLOSE' && !closing?.canBook)}>{form === 'CLOSE' ? 'Book the close' : 'Record'}</button>
           </form>
+          {closing && (
+            <div className="acct-tablewrap">
+              <table className="acct-table">
+                <thead><tr><th>What the close books</th><th className="num">Commitment after</th><th className="num">Share after</th><th className="num">Called before</th><th className="num">Called after</th><th className="num">Pays in</th><th className="num">Paid back</th><th className="num">Interest paid</th><th className="num">Interest received</th><th className="num">Fee catch-up</th></tr></thead>
+                <tbody>
+                  {closing.owners.map((row) => (
+                    <tr key={row.code}>
+                      <td><Text name={`Investor close, ${row.owner}, ${name}`} value={row.owner} formula="An owner of the fund at the close. Admitted owners are those whose commitment the close adds." rows={[tRow('In this close', row.admitted ? 'Admitted or increased' : 'Earlier owner'), mRow('Commitment before', row.commitmentBefore), mRow('Commitment added', row.commitmentAdded)]} />{row.admitted && <div className="acct-muted">Admitted · <button type="button" className="acct-linkbtn" onClick={() => setAdmit((now) => now.filter((item) => item.interest !== row.code))}>Remove</button></div>}</td>
+                      <td className="num">{money('Commitment after the close', row.owner, row.commitment, 'Commitment before plus what the close adds.', [mRow('Before', row.commitmentBefore), mRow('+ Added', row.commitmentAdded)])}</td>
+                      <td className="num"><Text name={`Share after the close, ${row.owner}, ${name}`} value={pct(row.shareAfter)} formula="The owner's commitment over every owner's, after the close." rows={[tRow('Share before', pct(row.shareBefore))]} /></td>
+                      <td className="num">{money('Called before the close', row.owner, row.calledBefore, 'Capital called inside commitment, less recallable returns, before the close.')}</td>
+                      <td className="num">{money('Called after the close', row.owner, row.calledAfter, "The fund's called capital times the owner's share after the close, to the cent.", [mRow("The fund's called capital", closing.totals.called), tRow('× Share after', pct(row.shareAfter))])}</td>
+                      <td className="num">{money('Pays in at the close', row.owner, row.paysIn, 'Called after less called before, where it is higher: a rebalancing call.', [mRow('Called after', row.calledAfter), mRow('− Called before', row.calledBefore)])}</td>
+                      <td className="num">{money('Paid back at the close', row.owner, row.paidBack, 'Called before less called after, where it is lower: a recallable return of capital, which restores unfunded commitment.', [mRow('Called before', row.calledBefore), mRow('− Called after', row.calledAfter)])}</td>
+                      <td className="num">{money('Equalisation interest paid', row.owner, row.interestPaid, `For each earlier call: the call, times the share of commitments the owner adds now, times ${pct(closing.rate * 100)} a year, for the days from the call to the close.`, story.calls.slice(0, 8).map((call) => mRow(`Call on ${call.date}`, call.amount)))}</td>
+                      <td className="num">{money('Equalisation interest received', row.owner, row.interestReceived, 'The interest later owners pay, shared among earlier owners by what each is paid back.', [mRow('Interest in the close', closing.totals.interest), mRow('Paid back to this owner', row.paidBack), mRow('Paid back to all', closing.totals.paidBack)])}</td>
+                      <td className="num">{money('Management fee catch-up', row.owner, row.feeCatchUp, "The commitment added, times the owner's fee rate, for the days from the first close to this one. Called on top of commitment.", [mRow('Commitment added', row.commitmentAdded), tRow('First close', story.firstClose || 'Not known')])}</td>
+                    </tr>
+                  ))}
+                  <tr className="acct-total-row">
+                    <td><Text name={`Investor close, all owners, ${name}`} value="All owners" formula="Every owner at the close." rows={[tRow('Called of commitments, before', pct(closing.totals.calledPercentBefore)), tRow('Called of commitments, after', pct(closing.totals.calledPercentAfter))]} /></td>
+                    <td className="num">{money('Commitment after the close', 'all owners', closing.totals.commitmentAfter, 'Every commitment after the close.', [mRow('Before', closing.totals.commitmentBefore)])}</td>
+                    <td /><td className="num">{money('Called before the close', 'all owners', closing.totals.called, "The fund's called capital. A close moves it between owners and does not change it.")}</td>
+                    <td className="num">{money('Called after the close', 'all owners', closing.totals.called, "The fund's called capital. A close moves it between owners and does not change it.")}</td>
+                    <td className="num">{money('Pays in at the close', 'all owners', closing.totals.paysIn, 'What later owners pay in. It equals what earlier owners are paid back.')}</td>
+                    <td className="num">{money('Paid back at the close', 'all owners', closing.totals.paidBack, 'What earlier owners are paid back.')}</td>
+                    <td className="num">{money('Equalisation interest paid', 'all owners', closing.totals.interest, 'The interest later owners pay.')}</td>
+                    <td className="num">{money('Equalisation interest received', 'all owners', closing.interestTo === 'FUND' ? 0 : closing.totals.interest, 'The interest earlier owners receive. Nothing when it goes to the fund.')}</td>
+                    <td className="num">{money('Management fee catch-up', 'all owners', closing.totals.feeCatchUp, 'The fee later owners are called for from the first close.')}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {closing && closing.problems.map((problem) => <p key={problem} className="resp-note acct-cap-flag" role="status">{problem}</p>)}
           <p className="acct-muted">
             {form === 'CALL' && 'A call is shared among the owners by commitment, to the cent, and cannot pass an owner\'s unfunded commitment unless it is outside commitment. It is a receivable from each owner until its receipt is recorded.'}
             {form === 'DISTRIBUTION' && 'A distribution is shared among the owners by commitment, to the cent. It is a payable to each owner until its payment is recorded. A recallable one restores unfunded commitment.'}
@@ -1580,6 +1645,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
             {form === 'RECEIPT' && 'Cash received against calls, for one owner or for all that every owner owes.'}
             {form === 'PAYMENT' && 'Cash paid against distributions, for one owner or for all that is payable.'}
             {form === 'TRANSFER' && 'A transfer moves part of one owner\'s interest to another at carrying value: commitment, calls and distributions all move, and the fund books nothing.'}
+            {form === 'CLOSE' && 'A close after the first puts a later owner where it would have been at the first close. Record the owner first (Record: Owner), add each owner with the commitment it adds, and check What the close books. Called capital is reset to the new shares; results to date stay where they are, so the later owner buys in at cost.'}
             {form === 'OWNER' && 'An owner is an investor, a feeder fund, the general partner or an affiliate, in one class. Saving a code the fund already has changes that owner.'}
             {form === 'CLASS' && 'Leave the fee empty for a class that pays none, such as the general partner\'s own commitment. Saving a code the fund already has changes that class.'}
           </p>

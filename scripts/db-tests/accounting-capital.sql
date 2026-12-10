@@ -134,6 +134,25 @@ BEGIN
     IF (SELECT status FROM accounting.events WHERE book_id = v_fund AND event_key = 'capital:pay-1' AND superseded_at IS NULL) <> 'CANCELLED' THEN RAISE EXCEPTION 'the ledger event of a cancelled payment is still live'; END IF;
     IF (SELECT e ->> 'status' FROM jsonb_array_elements(public.accounting_capital(v_fund, 'GAAP', CURRENT_DATE - 30, CURRENT_DATE) -> 'events') e WHERE e ->> 'key' = 'pay-1') <> 'CANCELLED' THEN RAISE EXCEPTION 'the cancelled event does not read as cancelled'; END IF;
 
+    -- An investor close books its events together: equalisation must add to zero, and one refused event takes the close with it.
+    PERFORM public.accounting_set_interest(v_fund, '{"code":"LP3","ownerName":"Later LP","classCode":"A"}');
+    IF pg_temp.refused(format('SELECT public.accounting_post_capital_event(%L, %L, CURRENT_DATE - 2, %L::JSONB)', v_fund, 'EQUALISATION', '[{"interest":"LP3","amount":5},{"interest":"LP1","amount":-4}]')) IS DISTINCT FROM '22023' THEN RAISE EXCEPTION 'equalisation that does not add to zero was taken'; END IF;
+    SELECT COUNT(*) INTO v_n FROM accounting.capital_events WHERE book_id = v_fund;
+    IF pg_temp.refused(format('SELECT public.accounting_post_investor_close(%L, CURRENT_DATE - 2, %L::JSONB)', v_fund,
+        '[{"kind":"COMMITMENT","lines":[{"interest":"LP3","amount":100}]},{"kind":"CALL","lines":[{"interest":"NOPE","amount":10}]}]')) IS DISTINCT FROM '22023' THEN RAISE EXCEPTION 'a close with a bad event was booked'; END IF;
+    IF (SELECT COUNT(*) FROM accounting.capital_events WHERE book_id = v_fund) <> v_n THEN RAISE EXCEPTION 'a refused close left events behind'; END IF;
+    PERFORM pg_temp.act_as(v_viewer);
+    IF pg_temp.refused(format('SELECT public.accounting_post_investor_close(%L, CURRENT_DATE - 2, %L::JSONB)', v_fund, '[{"kind":"COMMITMENT","lines":[{"interest":"LP3","amount":100}]}]')) IS DISTINCT FROM '42501' THEN RAISE EXCEPTION 'a viewer booked a close'; END IF;
+    PERFORM pg_temp.act_as(v_user);
+    v_json := public.accounting_post_investor_close(v_fund, CURRENT_DATE - 2,
+        '[{"kind":"COMMITMENT","lines":[{"interest":"LP3","amount":100}]},{"kind":"CALL","lines":[{"interest":"LP3","amount":18}],"detail":{"purpose":"Rebalancing"}},{"kind":"DISTRIBUTION","lines":[{"interest":"LP1","amount":18}],"detail":{"recallable":true}},{"kind":"EQUALISATION","lines":[{"interest":"LP3","amount":1.25},{"interest":"LP1","amount":-1.25}]}]',
+        '{"rate":0.08}', 'close-2');
+    IF jsonb_array_length(v_json -> 'events') <> 4 THEN RAISE EXCEPTION 'the close did not book four events: %', v_json; END IF;
+    IF (SELECT COUNT(*) FROM accounting.capital_events WHERE book_id = v_fund AND superseded_at IS NULL AND detail ->> 'closeKey' = 'close-2') <> 4 THEN RAISE EXCEPTION 'the close''s events do not carry its key'; END IF;
+    IF (SELECT detail -> 'lines' FROM accounting.events WHERE book_id = v_fund AND event_key = 'capital:close-2:4' AND superseded_at IS NULL)
+       IS DISTINCT FROM '[{"role":"CALL_RECEIVABLE","amount":1.25},{"role":"DISTRIBUTION_PAYABLE","amount":-1.25}]'::JSONB THEN RAISE EXCEPTION 'equalisation did not book a receivable and a payable'; END IF;
+    IF pg_temp.refused(format('SELECT public.accounting_post_investor_close(%L, CURRENT_DATE - 2, %L::JSONB, %L::JSONB, %L)', v_fund, '[{"kind":"COMMITMENT","lines":[{"interest":"LP3","amount":100}]}]', '{}', 'close-2')) IS DISTINCT FROM '22023' THEN RAISE EXCEPTION 'a close was booked twice'; END IF;
+
     -- Another client's user sees nothing of it.
     PERFORM pg_temp.act_as(gen_random_uuid());
     IF pg_temp.refused(format('SELECT public.accounting_capital(%L, %L, CURRENT_DATE - 30, CURRENT_DATE)', v_fund, 'GAAP')) IS DISTINCT FROM 'P0002' THEN RAISE EXCEPTION 'a stranger read the owners'; END IF;

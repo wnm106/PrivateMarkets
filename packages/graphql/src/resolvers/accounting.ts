@@ -1,5 +1,6 @@
 import type { Context } from '../context';
 import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
+import { investorClose } from '../lib/fund-accounting/closes';
 import { capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
@@ -246,6 +247,25 @@ export const accountingResolvers = {
       const refusal = capitalEventRefusal(kind, lines, story, detail as { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number });
       if (refusal) return { ok: false, data: null, errors: [{ field: null, message: refusal, code: '22023' }] };
       return change(context, 'accounting_post_capital_event', { p_book_id: args.bookId, p_kind: kind, p_date: args.date, p_lines: lines, p_detail: detail, p_key: args.key || null });
+    },
+    // An investor close is worked out here from the owners' records, never taken from the page, and booked whole.
+    postInvestorClose: async (_: unknown, args: { bookId: string; date: string; admissions: Array<{ interest: string; amount: number }>; rate?: number | null; interestTo?: string | null; feeCatchUp?: boolean | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_capital', { p_book_id: args.bookId, p_basis_code: 'GAAP', p_from: args.date, p_to: args.date });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const story = capitalStory(data as CapitalRead);
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The owners of this book could not be read.', code: 'P0002' }] };
+      const close = investorClose({
+        date: args.date, rate: Math.max(0, Number(args.rate) || 0), interestTo: args.interestTo === 'FUND' ? 'FUND' : 'EARLIER_OWNERS', feeCatchUp: Boolean(args.feeCatchUp),
+        owners: story.interests.filter((row) => row.status === 'ACTIVE').map((row) => ({ code: row.code, owner: row.owner, commitment: row.commitment, calledInside: row.calledInside, feeRate: row.feeRate })),
+        admissions: (args.admissions || []).map((row) => ({ interest: String(row.interest).toUpperCase(), amount: Number(row.amount) || 0 })),
+        calls: story.calls, firstClose: story.firstClose,
+      });
+      if (!close.canBook) return { ok: false, data: null, errors: [{ field: null, message: close.problems[0] || 'The close books nothing.', code: '22023' }] };
+      return change(context, 'accounting_post_investor_close', {
+        p_book_id: args.bookId, p_date: args.date,
+        p_events: close.events.map((event) => ({ kind: event.kind, lines: event.lines, detail: event.detail })),
+        p_detail: { rate: close.rate, interestTo: close.interestTo, commitmentAfter: close.totals.commitmentAfter, interest: close.totals.interest, feeCatchUp: close.totals.feeCatchUp },
+      });
     },
     cancelCapitalEvent: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
       change(context, 'accounting_cancel_capital_event', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
