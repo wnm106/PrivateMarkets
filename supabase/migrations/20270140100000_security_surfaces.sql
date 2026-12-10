@@ -153,7 +153,7 @@ INSERT INTO public.surface_definitions (surface_code, surface_name, domain_code,
 VALUES ('SECURITY_SURFACE', 'Security', 'SECURITY',
         'A security''s page. Its handoffs open a loan, bond, equity or interest in a fund on the surface for that asset class.',
         TRUE, TRUE)
-ON CONFLICT (surface_code) DO UPDATE SET
+ON CONFLICT (surface_code) WHERE client_id IS NULL DO UPDATE SET
     surface_name = EXCLUDED.surface_name,
     description = EXCLUDED.description,
     is_active = TRUE,
