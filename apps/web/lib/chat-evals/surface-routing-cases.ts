@@ -246,12 +246,36 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
+    name: 'accounting fund statements',
+    question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
     name: 'accounting position stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',
     recordName: 'Bluewater Marine',
     expectSurface: true,
     surfaceName: 'Accounting: position',
+  },
+  {
+    // The fund book: who keeps each part, and our NAV proved against the administrator's ledger.
+    name: 'accounting fund book nav proof',
+    question: 'In Accounting, does our NAV for Halyard Senior Credit Fund II tie to the administrator\'s, and which accounts hold the difference?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Journals booked by hand and where each stands.
+    name: 'accounting manual journals',
+    question: 'In Accounting, which manual journals on Halyard Senior Credit Fund II are waiting for approval, and who entered them?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
   },
   {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.

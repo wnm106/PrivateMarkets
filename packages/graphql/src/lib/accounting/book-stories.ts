@@ -1,5 +1,5 @@
 /**
- * The stories a book's tabs tell (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"): Overview,
+ * The stories a book's tabs tell (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"): Overview,
  * Close, Positions, Activity, P&L, Financing and Ledger. Pure: built from the figures accountingTabs
  * already works out (trial balance, roll-forward, transactions, borrowings, lots, flags), so the
  * page and read_surface tell the same story. No React here.
@@ -19,6 +19,43 @@ export interface BookIssue {
 }
 
 /** What each engine flag means, for the Close tab's flag groups. */
+/** A flag kind in plain words, for headings and lists. The code stays on the flag for right-click and the assistant. */
+export const FLAG_TITLES: Record<LedgerFlag['kind'], string> = {
+  FACE_ASSUMED_PAR: 'Face taken as par',
+  NO_LOTS: 'No lot to relieve',
+  OVER_RELIEVED: 'More relieved than held',
+  NO_POSTING_RULE: 'No posting rule',
+  NO_ACCOUNT: 'No account for a posting',
+  UNBALANCED: 'Entry out of balance',
+  UNKNOWN_TYPE: 'Unknown event type',
+  NO_RATE: 'No rate, nothing accrues',
+  NO_TERMS: 'No terms, nothing accrues',
+  MARKED_AT_ZERO: 'Marked at zero',
+  NO_MATURITY: 'No maturity',
+  PIK_BY_ENGINE: 'PIK capitalized by the engine',
+  PIK_DIFFERS: 'PIK booked differs from accrued',
+  PIK_NOT_SETTLED: 'PIK never capitalized',
+  DRAW_OVER_COMMITMENT: 'Drawn over commitment',
+  COMMITMENT_BELOW_FUNDED: 'Commitment below funded',
+  UNDRAWN_DIFFERS: 'Undrawn differs from on file',
+  NO_FEE_RATE: 'No fee rate',
+  NO_FX_RATE: 'No exchange rate',
+  FX_RATE_STALE: 'Exchange rate out of date',
+  FEE_DEFERRED: 'Fee waiting for its loan',
+  BORROWING_NO_RATE: 'Borrowing with no rate',
+  BORROWING_NO_TERMS: 'Borrowing with no terms',
+  BORROWING_OVER_COMMITMENT: 'Borrowed over commitment',
+  BORROWING_BELOW_ZERO: 'Borrowing below zero',
+  BORROWING_PAST_MATURITY: 'Borrowing past maturity',
+  ACCRUED_INTEREST_BY_ENGINE: 'Accrued interest worked out by the engine',
+  ACCRUED_INTEREST_DIFFERS: 'Accrued interest differs from the schedule',
+  CARRY_MISSING: 'Transfer in with nothing sent',
+  CARRY_OVER_SHARED: 'Transfers in exceed what was sent',
+};
+
+/** The plain title of a flag kind; an unknown kind reads as its code in words. */
+export const flagTitle = (kind: string): string => (FLAG_TITLES as Record<string, string>)[kind] || kind.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
 export const FLAG_MEANINGS: Partial<Record<LedgerFlag['kind'], string>> = {
   FACE_ASSUMED_PAR: 'An opening balance or purchase gave no face, so the engine took face = par. Fixing the source clears them together.',
   NO_LOTS: 'A sale or paydown found no open lot to relieve.',
@@ -190,6 +227,7 @@ export function bookStories(input: BookStoryInput) {
   const flagGroups = [...groups.entries()]
     .map(([kind, flags]) => ({
       kind,
+      title: flagTitle(kind),
       blocking: BLOCKING_FLAG_KINDS.includes(kind as LedgerFlag['kind']),
       meaning: FLAG_MEANINGS[kind as LedgerFlag['kind']] || null,
       count: flags.length,
@@ -223,7 +261,7 @@ export function bookStories(input: BookStoryInput) {
   else if (input.lockedThrough && daysIn(input.lockedThrough, input.to) > 45) issues.push({ key: 'stale-lock', tab: 'close', title: `Locked only through ${input.lockedThrough}.`, detail: `${plural(daysOpen, 'day')} are still open and can move on the next run.` });
   if (blocking) issues.push({ key: 'blocking', tab: 'close', title: `${plural(blocking, 'blocking flag')}.`, detail: 'Those events are left unposted and the lock refuses until they clear.' });
   const biggest = flagGroups.find((group) => !group.blocking);
-  if (biggest) issues.push({ key: `flag:${biggest.kind}`, tab: 'close', title: `${plural(biggest.count, 'flag')} of one kind: ${biggest.kind}.`, detail: `${biggest.meaning || 'See Close for each.'} Across ${plural(biggest.positions, 'position')}.` });
+  if (biggest) issues.push({ key: `flag:${biggest.kind}`, tab: 'close', title: `${biggest.title}: ${plural(biggest.count, 'flag')}.`, detail: `${biggest.meaning || 'See Close for each.'} Across ${plural(biggest.positions, 'position')}.` });
   if (unpricedFacilities.length && !navBridge.hasExpenseAccounts) issues.push({ key: 'no-expense', tab: 'ledger', title: 'The chart has no expense accounts.', detail: 'Interest expense, management fees and fund costs have nowhere to post, so NAV shows no expense.' });
   if (input.entries.computed) issues.push({ key: 'unposted', tab: 'ledger', title: `${plural(input.entries.computed, 'entry', 'entries')} computed, ${input.entries.posted} posted.`, detail: 'They post when their days are locked on Close.' });
   if (input.basisKind === 'CASH' && cents(income) === 0 && cents(move(input.total, 'interestReceivable', 'accrued')) === 0) issues.push({ key: 'cash-quiet', tab: 'pnl', title: 'No income on the Cash basis this period.', detail: 'Cash income counts only when received; switch Basis to GAAP to see what accrued.' });

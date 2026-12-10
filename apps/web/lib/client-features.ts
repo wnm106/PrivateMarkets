@@ -10,8 +10,8 @@ import type { SurfaceManifest } from '@tapestrai/surface-sdk';
 
 export type FeatureKind = 'domain' | 'surface' | 'workflow' | 'tool';
 
-/** Where a tool's link sits in the sidebar. */
-export type ToolPlace = 'main' | 'tools' | 'admin';
+/** Where a tool's link sits in the sidebar. 'finance' is the Fund accounting section: the books, the close and what is reported from them. */
+export type ToolPlace = 'main' | 'finance' | 'tools' | 'admin';
 
 export interface ToolFeature {
   href: string;
@@ -31,9 +31,9 @@ export const TOOL_FEATURES: readonly ToolFeature[] = [
   { href: '/fund-surface', label: 'Fund surface', icon: 'chart', place: 'tools', description: 'Holdings, limits and compliance for one fund.' },
   // A surface (surfaces/fund-rec): it reads the client's NAV statement lines. Its sidebar link shows as
   // a surface once the client has it; this switch is the Tools link to the same page.
-  { href: '/s/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'tools', description: 'Each fund\'s close against the administrator.' },
+  { href: '/s/fund-rec', label: 'Reconciliation', icon: 'chart', place: 'finance', description: 'Each fund\'s close against the administrator.' },
   { href: '/compliance', label: 'Compliance', icon: 'list', place: 'tools', description: 'Compliance results, the rule book, and the targets each fund, deal or other entity applies.' },
-  { href: '/accounting', label: 'Accounting', icon: 'list', place: 'tools', description: 'The investment ledger: daily P&L, trial balance, journal, tax lots and the day lock.' },
+  { href: '/accounting', label: 'Accounting', icon: 'list', place: 'finance', description: 'The investment ledger: daily P&L, trial balance, journal, tax lots and the day lock.' },
   { href: '/merge', label: 'Entity Resolution', icon: 'nodes', place: 'tools', description: 'Match and merge duplicate records.' },
   { href: '/reconcile', label: 'Record reviews', icon: 'chart', place: 'tools', description: 'Compare sources line by line.' },
   // Views, population filters and scope filters are built here for every entity type, so no client goes without it.

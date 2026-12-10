@@ -37,6 +37,9 @@ export interface Fixtures {
   accountingBook?: { id: string; basis: string; from: string; to: string; positionId?: string | null } | null;
   /** Whether the database has accounting_transactions yet (checked each run, never saved). */
   hasAccountingTransactions?: boolean;
+  hasAccountingPeriods?: boolean;
+  hasManualJournals?: boolean;
+  hasFundBook?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -301,6 +304,38 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_book($1::uuid, $2, $3::date, $4::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook,
+  },
+  {
+    name: 'accounting_periods',
+    why: "Accounting page, Close tab: a book's ended months with each one's close status, history and certification, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_periods($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
+    name: 'accounting_prior_period_adjustments',
+    why: "Accounting page, Ledger > Prior-period adjustments: every prior-day adjustment of a book by the month it corrects, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_prior_period_adjustments($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
+    name: 'accounting_manual_journals',
+    why: "Accounting page, Ledger > Manual journals: a book's journals booked by hand with who entered and decided each, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_manual_journals($1::uuid)::text)`,
+    params: (f) => [f.accountingBook!.id],
+    needs: (f) => !!f.accountingBook && !!f.hasManualJournals,
+  },
+  {
+    name: 'accounting_admin_book',
+    why: "Accounting page, Ledger > Fund book: who keeps each part and the administrator's balance on every account to a day, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_admin_book($1::uuid, $2::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasFundBook,
   },
   {
     name: 'accounting_transactions',

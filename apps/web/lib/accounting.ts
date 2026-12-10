@@ -43,6 +43,9 @@ const RUN = `mutation RunAccounting($bookId: ID!, $basis: String) { runAccountin
 const LOCK = `mutation LockAccountingDay($bookId: ID!, $basis: String!, $through: Date!, $note: String) {
   lockAccountingDay(bookId: $bookId, basis: $basis, through: $through, note: $note) { ${RESULT} }
 }`;
+const CLOSE_PERIOD = `mutation CloseAccountingPeriod($bookId: ID!, $basis: String!, $periodEnd: Date!, $action: String!, $note: String) {
+  closeAccountingPeriod(bookId: $bookId, basis: $basis, periodEnd: $periodEnd, action: $action, note: $note) { ${RESULT} }
+}`;
 
 const SET_POLICY = `mutation SetAccountingPolicy($basis: String!, $key: String!, $value: String!, $bookId: ID, $positionId: ID, $validFrom: Date, $securityId: ID) {
   setAccountingPolicy(basis: $basis, key: $key, value: $value, bookId: $bookId, positionId: $positionId, validFrom: $validFrom, securityId: $securityId) { ${RESULT} }
@@ -153,6 +156,38 @@ async function change(query: string, field: string, variables: Record<string, un
 export const setAccountingCoverage = (variables: { bookId: string; basis: string; mode: string; startsOn: string; positionId?: string | null; note?: string | null }) =>
   change(SET_COVERAGE, 'setAccountingCoverage', variables);
 export const runAccounting = (bookId: string, basis: string | null) => change(RUN, 'runAccounting', { bookId, basis });
+/** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
+export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
+  change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
+const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID) {
+  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId) { ${RESULT} }
+}`;
+const MANUAL_DECIDE = `mutation($bookId: ID!, $key: String!, $approve: Boolean!, $note: String) {
+  decideManualJournal(bookId: $bookId, key: $key, approve: $approve, note: $note) { ${RESULT} }
+}`;
+const MANUAL_VOID = `mutation($bookId: ID!, $key: String!, $reason: String!) {
+  voidManualJournal(bookId: $bookId, key: $key, reason: $reason) { ${RESULT} }
+}`;
+/** Books a manual journal: lines are { account, amount }, debits positive, adding to zero. */
+export const postManualJournal = (bookId: string, date: string, description: string, lines: Array<{ account: string; amount: number }>) =>
+  change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null });
+export const decideManualJournal = (bookId: string, key: string, approve: boolean, note: string | null) => change(MANUAL_DECIDE, 'decideManualJournal', { bookId, key, approve, note });
+export const voidManualJournal = (bookId: string, key: string, reason: string) => change(MANUAL_VOID, 'voidManualJournal', { bookId, key, reason });
+const FUND_BOOK_SET = `mutation($bookId: ID!, $parts: JSON!, $startsOn: Date!, $note: String) { setFundBook(bookId: $bookId, parts: $parts, startsOn: $startsOn, note: $note) { ${RESULT} } }`;
+const ADMIN_MAP = `mutation($bookId: ID!, $adminAccount: String!, $account: String!, $everyBook: Boolean) { mapAdminAccount(bookId: $bookId, adminAccount: $adminAccount, account: $account, everyBook: $everyBook) { ${RESULT} } }`;
+const ADMIN_LOAD = `mutation($bookId: ID!, $file: JSON!, $entries: JSON!, $checkOnly: Boolean) { loadAdminEntries(bookId: $bookId, file: $file, entries: $entries, checkOnly: $checkOnly) { ${RESULT} } }`;
+/** What a load (or a check of one) answers: while anything is unmapped or wrong, nothing is written. */
+export interface AdminLoadResult {
+  loaded: boolean; entries: number; firstDate: string | null; lastDate: string | null;
+  unmapped: Array<{ adminAccount: string; lines: number; debits: number; credits: number }>;
+  problems: string[]; problemCount: number; posts?: number; keptBeside?: number; new?: number; changed?: number; same?: number;
+}
+export const setFundBook = (bookId: string, parts: Record<string, string>, startsOn: string, note: string | null) => change(FUND_BOOK_SET, 'setFundBook', { bookId, parts, startsOn, note });
+export const mapAdminAccount = (bookId: string, adminAccount: string, account: string) => change(ADMIN_MAP, 'mapAdminAccount', { bookId, adminAccount, account, everyBook: true });
+export const loadAdminEntries = async (bookId: string, file: { name: string }, entries: unknown[], checkOnly: boolean) => {
+  const result = await change(ADMIN_LOAD, 'loadAdminEntries', { bookId, file, entries, checkOnly });
+  return { data: result.data as AdminLoadResult | null, error: result.error };
+};
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

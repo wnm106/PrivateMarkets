@@ -35,7 +35,8 @@ test('an Admin link with no switch is always shown', () => {
 test('Compliance is a business tool with its Results and Rules tabs on one page, and reconciliation is its surface', () => {
   const place = (href: string) => TOOL_FEATURES.find((tool) => tool.href === href)?.place;
   assert.equal(place('/compliance'), 'tools');
-  assert.equal(place('/s/fund-rec'), 'tools');
+  assert.equal(place('/s/fund-rec'), 'finance');
+  assert.equal(place('/accounting'), 'finance');
   assert.equal(TOOL_FEATURES.find((tool) => tool.href === '/compliance')?.alsoCovers, undefined);
   assert.ok(!TOOL_FEATURES.some((tool) => tool.href.startsWith('/admin/compliance') || tool.href === '/fund-rec'));
 });

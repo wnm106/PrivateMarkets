@@ -1460,14 +1460,23 @@ export const PAGE_GUIDES: PageGuide[] = [
       'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
       {
+        title: 'See where every fund\'s close stands',
+        steps: [
+          'Choose All funds at the top of the tree. The tiles count the funds Closed through the last ended month, In review, Reopened and To close.',
+          'The table lists each fund with its Close status, the month it is Closed through and Where it stands: the month to work on and how many ended months are not closed.',
+          'Choose the line under Where it stands to open that fund on its Close tab, where the month is submitted, closed, sent back or reopened. Choose the fund\'s name to open its Overview.',
+          'This is the accounting close of each fund\'s investment book. The NAV close against the administrator is on Reconciliation, linked above the table.',
+        ],
+      },
+      {
         title: 'Read a fund\'s story',
         steps: [
-          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing, Statements and Ledger follow.',
           'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
-          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind, and Coverage.',
+          'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals and Fund book.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1517,11 +1526,64 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Where the year stands draws the year with the day locked through and a suggested lock.',
+          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Month-end close draws the year with the day locked through and a suggested lock, and lists each ended month.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
           'Read Before you lock: each check says whether it passes. When the open days are right, enter a day in Lock through (the suggested lock is filled in when nothing blocks) and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',
-          'After a run, the note under Where the year stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+          'After a run, the note under Month-end close says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+        ],
+      },
+      {
+        title: 'Close a month, send it back or reopen it',
+        steps: [
+          'Choose the book in the tree, then the Close tab. Month-end close lists each ended month, newest first, with its Status (Open, In review, Closed or Reopened), whether its Days are locked, who it was Submitted by and Closed by, and the Net assets at close.',
+          'Months close in order. Run the books and clear any blocking flag first; the Step column says what a month is waiting on.',
+          'Choose Close month to lock the month\'s days, if they are not locked yet, and certify the book for the month end under your name. Choose Submit for review instead to hand the month to a second person.',
+          'With maker-checker on (the switch on Workflows), Submit for review comes first and the person who submitted the month cannot close it. The reviewer chooses Close month, or enters a reason in Note for the step and chooses Send back.',
+          'To change a closed month, enter the reason in Note for the step and choose Reopen on the latest closed month. Its days stay locked, so book the correction, choose Run the books (it lands as a prior-day adjustment), then close the month again. The Status shows the new version.',
+          'Right-click Closed by for the time the close was certified. Set Known in the top bar to that time to read the books as they were closed.',
+        ],
+      },
+      {
+        title: 'Read and download a fund\'s statements',
+        steps: [
+          'Choose the book in the tree, the Basis and the From day, then the Statements tab. The period runs through the As Of date in the top bar.',
+          'Choose Statement of assets and liabilities, Statement of operations, Statement of changes in net assets or Schedule of investments. The Period tile says whether the period is Closed, Locked, not closed or Open.',
+          'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
+          'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
+          'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
+          'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
+        ],
+      },
+      {
+        title: 'See what changed a closed month',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Prior-period adjustments.',
+          'Closed months restated lists each month corrected after the fact: its P&L as closed, what was Adjusted after close, and its P&L as known now. Adjusted before close was already in the closed figure.',
+          'Schedule lists the adjustments by Month corrected and the month they were Booked in, and says whether each was Recorded after the close. Entries lists each adjustment with the day it was booked on and the day it corrects.',
+          'The whole history of the book is read here, not only the period above the tabs. To read the full books as they were closed, right-click Closed by on the Close tab for the time, and set Known in the top bar to it.',
+        ],
+      },
+      {
+        title: 'Build a NAV from the administrator\'s ledger',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Fund book.',
+          'Under Who keeps the fund\'s books, choose a Setting: Investment book only, Administrator-fed fund book or Full fund book, or set each part (Cash and financing, Capital, Fees and expenses, Allocation to owners, Carry) to Kept here, The administrator or Off. Set From and choose Save setting. Investments are always kept here.',
+          'Under Administrator\'s ledger, choose the administrator\'s general ledger detail as a CSV file: a date, an account, Debit and Credit (or one Amount) and a journal reference. The file is checked and nothing is written yet.',
+          'Each administrator account with no mapping is listed. Choose Our account for it and choose Map; the mapping is kept for every fund. When nothing is unmapped and no problem is listed, choose Load journals, then Run the books on the Close tab.',
+          'Lines on accounts the administrator keeps post to our books as written. Lines on accounts kept here do not post: our own events book them, and the journal shows them as Kept beside ours.',
+          'NAV proof reads Investment book plus Fund accounts plus Left in clearing as Our NAV, against the Administrator\'s NAV. Where the difference sits lists each account kept here that the administrator has at another balance; they add up to the Difference. Right-click any figure for how it is worked out.',
+          'Loading the same file again writes nothing. A corrected file changes only the journals that differ, and keeps the versions before.',
+        ],
+      },
+      {
+        title: 'Book a journal by hand, approve it or void it',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Manual journals.',
+          'Under New journal, set the Date and a Description, choose an Account on each line and enter a Debit or a Credit. Add a line adds one. Headings and control accounts are not offered: only the subledger posts to a control account.',
+          'Difference must read zero. Choose Book journal. With maker-checker off the next run posts it as written; with it on, the journal shows Waiting for approval and is in no balance until a second person chooses Approve. The person who entered it cannot approve it.',
+          'To take a journal out, enter a Reason and choose Reject (a waiting journal) or Void (a booked one, or your own waiting one). A voided journal stays in the list with who voided it and why.',
+          'A journal dated on a locked day is booked in the first open day as a prior-day adjustment that names its day, and is listed under Prior-period adjustments.',
         ],
       },
       {
@@ -1746,7 +1808,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Change what is accounted for',
         steps: [
           'Open the book and choose the Close tab. Coverage is the last section.',
-          'Under the coverage table, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
+          'Under the coverage table choose Change coverage. In the dialog choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
           'Once a day is locked the start day cannot move; the coverage can still change.',
         ],
       },

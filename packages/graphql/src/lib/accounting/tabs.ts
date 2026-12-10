@@ -5,6 +5,11 @@
  * See docs/INVESTMENT_ACCOUNTING.md and docs/SURFACE_TABS.md.
  */
 
+import { bookStatements } from './statements';
+import { priorPeriodStory, type PriorPeriodRead } from './prior-period';
+import { manualJournalsStory, type ManualJournalsRead } from './manual-journals';
+import { fundBookStory, type AdminBookRead } from './fund-book';
+import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
 import { dayBefore, nextDay } from './days';
@@ -95,23 +100,25 @@ export const ACCOUNTING_PART_INFO = {
 export type AccountingPartKey = keyof typeof ACCOUNTING_PART_INFO;
 export const ACCOUNTING_PART_KEYS = Object.keys(ACCOUNTING_PART_INFO) as AccountingPartKey[];
 
-/** A book's seven tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's seven tabs"), told by book-stories.ts. */
+/** A book's eight tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"), told by book-stories.ts and statements.ts. */
 export const ACCOUNTING_TAB_INFO = {
   overview: {
     label: 'Overview',
     purpose:
       "The fund at a glance: the things that change its numbers first (borrowings with no rate, days not locked, flags, entries not posted, a chart with no expense accounts), then NAV, GAV, cash, borrowings, income and P&L; the NAV bridge from opening to closing NAV by income, gains, expenses and capital; the balance sheet; the GAV story with each position's contribution; and the portfolio with each position's par, cost, fair value, share, par less cost, lots, what moved it and its flags.",
     howToRead:
-      "NAV is total assets less liabilities from the trial balance. GAV is fair value plus interest, PIK and fee receivable (investments only; cash and borrowings are not in it). The NAV bridge reads the income and expense accounts over the period; Capital calls and distributions is what moved NAV that no income or expense account explains. Par less cost is discount not yet accreted, or PIK face with no cost on the Cash basis. A position's flags are the kinds the last run raised on it. "
+      "NAV is total assets less liabilities from the trial balance. It is the investment book's net assets: management fees, fund expenses and investor capital are not booked here, so it is not the fund's NAV and the administrator's will differ by those. GAV is fair value plus interest, PIK and fee receivable (investments only; cash and borrowings are not in it). The NAV bridge reads the income and expense accounts over the period; Capital calls and distributions is what moved NAV that no income or expense account explains. Par less cost is discount not yet accreted, or PIK face with no cost on the Cash basis. A position's flags are the kinds the last run raised on it. "
       + BOOK_OVERVIEW_INFO.howToRead,
   },
   close: {
     label: 'Close',
     purpose:
-      "Run, check and lock the books: the day they are locked through, the days open and those with new entries, the last run and what changed since; the year as a timeline with a suggested lock; the checklist before locking (blocking flags, run current, trial balance, positions and borrowings tie, warnings, borrowing terms); the flags from the last run grouped by kind; and which bases the engine keeps (coverage).",
+      "Run, check, lock and close the books: the day they are locked through, the days open and those with new entries, the last run and what changed since; the month-end close (monthEnd: each ended month with its status Open, In review, Closed or Reopened, who submitted it and who closed it, the figures certified at the close, and the step open now) over the year as a timeline; the checklist before locking (blocking flags, run current, trial balance, positions and borrowings tie, warnings, borrowing terms); the flags from the last run grouped by kind; and which bases the engine keeps (coverage).",
     howToRead:
       ACCOUNTING_PART_INFO.today.howToRead
-      + ' The suggested lock is the last month end before the end day, offered when nothing blocks and the run is current. ' + ACCOUNTING_PART_INFO.coverage.howToRead,
+      + ' The suggested lock is the last month end before the end day, offered when nothing blocks and the run is current. '
+      + "Locking a day and closing a month are different steps. A lock posts the days. Closing a month locks its days if they are not locked yet and certifies the book for the month end, with the name of who closed it and the figures as they stood; months close in order. With maker-checker on (approvalRequired) a month is submitted for review first and the person who submitted it cannot close it. Reopening a closed month needs a reason and withdraws the certification; its days stay locked, so a correction is booked as a prior-day adjustment and the month is closed again as a new version. closedKnowledgeAt is the moment the close was certified: set Known to it to read the books as they were closed. "
+      + ACCOUNTING_PART_INFO.coverage.howToRead,
   },
   positions: {
     label: 'Positions',
@@ -143,12 +150,20 @@ export const ACCOUNTING_TAB_INFO = {
       ACCOUNTING_PART_INFO.borrowings.howToRead
       + ' What missing terms are worth is an illustration only: what is drawn at the end day at each all-in rate shown, for every day of the period, Act/360, with no unused fee.',
   },
+  statements: {
+    label: 'Statements',
+    purpose:
+      "The book's statement suite for the period, each ready to download: the statement of assets and liabilities (each asset and liability account at the end day and the day before the period, with net assets), the statement of operations (what each income and expense account moved in the period, and the net increase from operations), the statement of changes in net assets (opening, operations, capital and other movements, closing) and the schedule of investments (each position held with par, amortized cost, fair value and its share of net assets). standing says whether the period is closed, locked or still open.",
+    howToRead:
+      "Each statement is rows of amounts under its columns; a total row adds the lines above it. Liabilities and income are shown as positive amounts, expenses as positive amounts taken off. Net assets is total assets less total liabilities and ties to the trial balance on Ledger. Capital and other movements is what moved net assets that no income or expense account explains. These are the investment book's statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV. Closed means the end day is in a certified month; Locked means its days are posted but the month is not certified; Open means days after the lock can still move on the next run. Set Known in the top bar to a close's time to read the statements as they were closed.",
+  },
   ledger: {
     label: 'Ledger',
     purpose:
-      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, and the tax lots.",
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the fund book (fundBook: who keeps each part of the fund's books, the NAV proof of our net assets against the administrator's with each account that differs, the administrator files loaded and its newest journals).",
     howToRead:
-      ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead,
+      ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead
+      + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment. In fundBook, a part of the fund's books (cash, capital, fees and expenses, allocation, carry) is Kept here, kept by The administrator (its journals are loaded and post to our books as written) or Off; investments are always kept here. The proof: investmentBook is the net assets on accounts kept here, fundAccounts the net assets on accounts the administrator keeps as its journals posted them, clearing what is left in the administrator clearing account, and ourNav their sum. administratorNav is the administrator's own journals added up. difference is administratorNav less ourNav, and it can only sit on accounts kept here or in clearing: breaks lists each, the administrator's balance less ours, and they add to the difference (unexplained is zero). notPosted lists administrator accounts whose journals are loaded and not yet in a run. Amounts are debit positive, so a liability reads negative. A journal line is Posted to our books or Kept beside ours (an account we keep: our own events book it).",
   },
 } as const;
 
@@ -167,7 +182,7 @@ export const ACCOUNTING_TAB_MOVED: Record<string, { tab: AccountingTabKey; part?
   lots: { tab: 'ledger', part: 'lots' },
 };
 export const BOOK_POSITION_PARTS = { balances: 'Balances', rollforward: 'Roll-forward', lots: 'Lots', income: 'Income' } as const;
-export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots' } as const;
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', fundBook: 'Fund book' } as const;
 
 export interface AccountingRunView {
   id: string;
@@ -214,6 +229,14 @@ export interface AccountingBookView {
   restated?: RestatedRead | null;
   /** Read with a past Known: the as-known run read, worked out from what was on record at knowledgeAt. */
   asKnown?: { runId: string; knowledgeAt: string; finishedAt: string } | null;
+  /** The book's ended months and where each one's close stands (accounting_periods). Null on a database without the month-end close. */
+  periods?: AccountingPeriods | null;
+  /** The book's prior-day adjustments by the month they correct (accounting_prior_period_adjustments). Null on a database without it. */
+  adjustments?: PriorPeriodRead | null;
+  /** The book's manual journals with who entered, approved or voided each (accounting_manual_journals). Null on a database without it. */
+  manualJournals?: ManualJournalsRead | null;
+  /** Who keeps each part of the fund's books and the administrator's side to the end day (accounting_admin_book). Null on a database without it. */
+  adminBook?: AdminBookRead | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -834,6 +857,8 @@ function accountingParts(view: AccountingBookView | null, options: AccountingTab
     notTakenByReason: countBy(view.lastRun?.skipped || [], (item) => item.reason),
     restatedBy: restatedBy(view),
     nextStep: nextStep(view, figures),
+    // The month-end close: each ended month, who submitted and closed it, and the step open now.
+    monthEnd: periodCloseStory(view.periods),
     // Read with a past Known: the books as worked out from what was on record then, not the live books.
     asKnownAt: view.asKnown?.knowledgeAt || null,
   };
@@ -928,7 +953,7 @@ export function accountingTabs(view: AccountingBookView | null, options: Account
     if (status) (empty.close as { data: unknown }).data = status;
     return empty as unknown as BookTabs;
   }
-  return bookTabsOf(built.parts as BookParts, built.stories);
+  return bookTabsOf(built.parts as BookParts, built.stories, view);
 }
 
 type BookParts = Extract<ReturnType<typeof accountingParts>, { parts: unknown }>['parts'];
@@ -936,7 +961,7 @@ type BookStories = ReturnType<typeof bookStories>;
 
 const NO_CLOSE_STORY: Pick<BookStories['close'], 'checklist' | 'flagGroups'> & { measures: null; timeline: null } = { measures: null, timeline: null, checklist: [], flagGroups: [] };
 
-function bookTabsOf(parts: BookParts, stories: BookStories | null) {
+function bookTabsOf(parts: BookParts, stories: BookStories | null, view: AccountingBookView | null) {
   const data = <T>(value: T | null | undefined) => (value == null ? null : value);
   const s = stories;
   return {
@@ -946,7 +971,19 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null) {
     activity: { ...ACCOUNTING_TAB_INFO.activity, data: parts.transactions.data && s ? { ...parts.transactions.data, ...s.activity } : null },
     pnl: { ...ACCOUNTING_TAB_INFO.pnl, data: s ? { ...parts.pnl.data, ...s.pnl } : null },
     financing: { ...ACCOUNTING_TAB_INFO.financing, data: s ? { ...(parts.borrowings.data || { facilities: [], totals: null, tie: [], segments: [], segmentsLeftOut: 0, facilitiesThatDoNotTie: [] }), ...s.financing, kept: !!parts.borrowings.data } : null },
-    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data } : null },
+    statements: {
+      ...ACCOUNTING_TAB_INFO.statements,
+      data: view && parts.trialBalance.data && parts.overview.data && s
+        ? bookStatements({
+            book: view.bookName, basis: view.basis, from: view.from, to: view.to,
+            accounts: parts.trialBalance.data.accounts,
+            portfolio: s.overview.portfolio,
+            lockedThrough: view.lockedThrough,
+            closedThrough: periodCloseStory(view.periods)?.closedThrough ?? null,
+          })
+        : null,
+    },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), fundBook: fundBookStory(view?.adminBook, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing }))) } : null },
   };
 }
 
@@ -1007,9 +1044,9 @@ function bookOverview(
 
 /** The All books panel: every book with coverage the caller can see, and where it stands. */
 export const ACCOUNTING_BOOKS_TAB = {
-  label: 'Books',
-  purpose: 'Every book the client has set up in Accounting: the basis, whether it is accounted for or reported only, the day it is locked through, and the last run.',
-  howToRead: 'Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
+  label: 'Funds',
+  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
+  howToRead: 'A fund here is its investment book. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
 } as const;
 
 export interface AccountingBookSummary {
@@ -1024,17 +1061,32 @@ export interface AccountingBookSummary {
   lastRun: { finishedAt: string; events: number; entries: number; adjustments: number; flags: number } | null;
   eventsSinceRun: number;
   canManage: boolean;
+  /** The month-end close: the latest closed month, the month in review and a reopened month (absent before the close migration). */
+  closedThrough?: string | null;
+  inReview?: { periodEnd: string; byName: string | null; at: string } | null;
+  reopened?: string | null;
 }
 
-export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0) {
+/** Where a book's month-end close stands on a day. */
+export function bookClose(book: AccountingBookSummary, today: string) {
+  const standing = closeStanding({ startsOn: book.startsOn, reportedOnly: book.mode === 'REPORTING_ONLY', closedThrough: book.closedThrough, inReview: book.inReview, reopened: book.reopened }, today);
+  return { ...standing, label: CLOSE_STANDING_LABELS[standing.standing], closedThroughMonth: standing.closedThrough ? monthLabel(standing.closedThrough) : null, nextMonth: standing.next ? monthLabel(standing.next) : null };
+}
+
+export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10)) {
+  const closes = (books || []).map((book) => bookClose(book, today));
+  const count = (standing: string) => closes.filter((close) => close.standing === standing).length;
   return {
     ...ACCOUNTING_BOOKS_TAB,
     data: books
       ? {
-          books: books.map((book) => ({
+          lastEndedMonth: monthLabel(lastEndedMonth(today)),
+          close: { closed: count('CURRENT'), inReview: count('IN_REVIEW'), reopened: count('REOPENED'), toClose: count('BEHIND'), monthsToClose: closes.reduce((sum, close) => sum + close.monthsToClose, 0) },
+          books: books.map((book, index) => ({
             book: book.bookName,
             basis: book.basis,
             coverage: COVERAGE_LABELS[book.mode],
+            close: { standing: closes[index].label, closedThrough: closes[index].closedThroughMonth, monthToWorkOn: closes[index].nextMonth, monthsToClose: closes[index].monthsToClose, line: closes[index].line },
             startsOn: book.startsOn,
             lockedThrough: book.lockedThrough,
             lastRun: book.lastRun?.finishedAt || null,

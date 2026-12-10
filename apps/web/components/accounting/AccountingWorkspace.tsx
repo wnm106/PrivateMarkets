@@ -69,6 +69,7 @@ import {
   ACCOUNTING_TAB_KEYS,
   ACCOUNTING_TAB_MOVED,
   accountingBooksTab,
+  bookClose,
   accountingTabs,
   COVERAGE_LABELS,
   type AccountingBookSummary,
@@ -132,7 +133,7 @@ export function AccountingWorkspace() {
   const [view, setView] = useState<AccountingBookView | null>(null);
   const [tabs, setTabs] = useState<AccountingTabs | null>(null);
   const [bookError, setBookError] = useState('');
-  const [settingUp, setSettingUp] = useState(false);
+  const [settingUp, setSettingUp] = useState<false | true | { bookId: string; bookName: string; initial?: { basis: string; mode: string; startsOn: string } }>(false);
   const [positionId, setPositionId] = useState<string | null>(searchParams.get('position'));
   const [facilityId, setFacilityId] = useState<string | null>(searchParams.get('facility'));
   const positionMoved = askedTab ? POSITION_TAB_MOVED[askedTab] : undefined;
@@ -280,7 +281,7 @@ export function AccountingWorkspace() {
     await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows()]);
   }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows]);
 
-  const choose = (id: string | null) => {
+  const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
     setBasis(null);
     setPositionId(null);
@@ -289,8 +290,8 @@ export function AccountingWorkspace() {
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null });
-    setTabState('overview');
+    writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: open && open !== 'overview' ? open : null });
+    setTabState(open || 'overview');
   };
   const chooseSetup = () => {
     setSetupOpen(true);
@@ -488,14 +489,15 @@ export function AccountingWorkspace() {
     return out;
   }, [books]);
   // A book sits under its strongest coverage across its bases.
-  const branches = MODE_ORDER.map((mode) => ({
-    mode,
-    rows: [...byBook.values()]
-      .filter((rows) => MODE_ORDER.find((candidate) => rows.some((row) => row.mode === candidate)) === mode)
-      .map((rows) => rows[0]),
-  }));
+  // One branch of funds by name. Each row is the fund's strongest coverage across its bases, shown as a tag:
+  // coverage says how a fund is kept, not where a person looks for it.
+  const strongest = (rows: AccountingBookSummary[]) => rows.find((row) => row.mode === MODE_ORDER.find((candidate) => rows.some((item) => item.mode === candidate))) || rows[0];
+  const branches = [{
+    mode: 'ALL',
+    rows: [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName)),
+  }];
 
-  const booksTab = accountingBooksTab(loading ? null : books, outsideScope);
+  const booksTab = accountingBooksTab(loading ? null : books, outsideScope, today());
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
@@ -612,21 +614,21 @@ export function AccountingWorkspace() {
           <div style={{ width: '4px', height: '48px', background: 'var(--accent)' }}></div>
           <div>
             <div className="page-title">Accounting</div>
-            <div className="page-meta">The investment ledger built from the position up. A book opens on its GAV story and each position's contribution; a position on its value, P&amp;L, accrual terms, activity and trial balance; a facility on its economics, key activity and P&amp;L across its holders.</div>
+            <div className="page-meta">Each fund&apos;s investment books: what it holds, what it earned, and where its close stands.</div>
           </div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setSettingUp(true)}>Set up a book</button>
+        <button type="button" className="btn" onClick={() => setSettingUp(true)}>Set up a book</button>
       </div>
 
       {listError && <div role="alert" className="resp-note resp-error">{listError}</div>}
 
       <div className="resp-split acct-split">
         <div className="resp-pane">
-          <ul className="resp-tree" role="tree" aria-label="Books by coverage">
+          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, workflows and setup">
             <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow}>
               <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
                 <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
-                  <span className="resp-node-name">All books</span>
+                  <span className="resp-node-name">All funds</span>
                   <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
               </div>
@@ -652,8 +654,8 @@ export function AccountingWorkspace() {
             {!loading && branches.map((branch) => branch.rows.length > 0 && (
               <li key={branch.mode} role="treeitem" aria-expanded aria-selected={false}>
                 <div className="resp-node resp-node-type">
-                  <span className="resp-node-name acct-branch">{COVERAGE_LABELS[branch.mode]}</span>
-                  <span className="resp-scope"><Text name={`${COVERAGE_LABELS[branch.mode]} books`} rows={[...branch.rows.map((row) => ({ label: row.bookName, value: '1' })), { label: '= Books', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The number of books kept this way." /></span>
+                  <span className="resp-node-name acct-branch">Funds</span>
+                  <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
                 </div>
                 <ul role="group">
                   {branch.rows.map((row) => {
@@ -666,6 +668,7 @@ export function AccountingWorkspace() {
                           <button type="button" className="resp-pick" aria-current={active ? 'true' : undefined} onClick={() => choose(row.bookId)}>
                             <span className="resp-node-name">{row.bookName}</span>
                             <span className="resp-scope">{row.lockedThrough ? `Locked ${row.lockedThrough}` : 'Not locked'}</span>
+                            <span className="resp-tag">{COVERAGE_LABELS[row.mode]}</span>
                             {flags > 0 && <span className="resp-tag">{flags} flagged</span>}
                           </button>
                         </div>
@@ -785,7 +788,7 @@ export function AccountingWorkspace() {
               )}
             </>
           ) : !bookId ? (
-            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={choose} />
+            <BooksPanel books={books} loading={loading} outsideScope={outsideScope} onChoose={(id, open) => choose(id, open)} />
           ) : lotId && positionId && summary ? (
             <>
               <h2 className="resp-detail-title">{chosenLot ? lotLabel(chosenLot) : positionView ? 'Tax lot' : 'Loading…'}<small className="acct-sub">{positionName} · {summary.bookName} · {chosenBasis}</small></h2>
@@ -839,7 +842,7 @@ export function AccountingWorkspace() {
               ) : !view || !bookTabs ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the ledger…'}</div>
               ) : (
-                <BookPanel view={view} tabs={bookTabs} tab={tab} onTab={setTab} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
+                <BookPanel view={view} tabs={bookTabs} tab={tab} onTab={setTab} onCoverage={view.canManage ? (initial) => setSettingUp({ bookId: view.bookId, bookName: view.bookName, initial }) : undefined} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
                   onOpen={(id) => choosePosition(view.bookId, id)} onLot={(position, lot) => chooseLot(view.bookId, position, lot)} onRollBack={view.canManage && !view.asKnown ? setRollingBack : undefined} />
               )}
             </>
@@ -851,11 +854,14 @@ export function AccountingWorkspace() {
       {settingUp && (
         <SetUpDialog
           bases={allBases}
+          book={settingUp === true ? undefined : settingUp}
           onClose={() => setSettingUp(false)}
           onDone={async (id) => {
+            const changed = settingUp !== true;
             setSettingUp(false);
             await loadList();
-            choose(id);
+            if (changed) await refresh();
+            else choose(id);
           }}
         />
       )}
@@ -900,63 +906,86 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string) => void }) {
-  const tab = accountingBooksTab(loading ? null : books, outsideScope);
+export function BooksPanel({ books, loading, outsideScope, onChoose }: { books: AccountingBookSummary[]; loading: boolean; outsideScope: number; onChoose: (id: string, tab?: AccountingTabKey) => void }) {
+  const day = today();
+  const tab = accountingBooksTab(loading ? null : books, outsideScope, day);
+  const close = tab.data?.close;
+  const tone: Record<string, string> = { CURRENT: ' is-ok', IN_REVIEW: ' is-warn', REOPENED: ' is-warn', BEHIND: ' is-marks' };
   return (
     <>
-      <h2 className="resp-detail-title">All books</h2>
-      {outsideScope > 0 && <p className="resp-note"><Text name="Books outside the view scope" value={outsideScope} formula="Books the client keeps that the view scope picked in the top bar leaves out of this list." /> {outsideScope === 1 ? 'book is' : 'books are'} outside the view scope and not listed.</p>}
+      <h2 className="resp-detail-title">All funds</h2>
+      {outsideScope > 0 && <p className="resp-note"><Text name="Funds outside the view scope" value={outsideScope} formula="Funds the client keeps that the view scope picked in the top bar leaves out of this list." /> {outsideScope === 1 ? 'fund is' : 'funds are'} outside the view scope and not listed.</p>}
       {loading ? (
         <div className="resp-note">Loading…</div>
       ) : books.length === 0 ? (
-        <div className="resp-note">No book is set up yet. Choose Set up a book to account for a fund on the Cash basis.</div>
+        <div className="resp-note">No fund is set up yet. Choose Set up a book to account for a fund on the Cash basis.</div>
       ) : (
-        <div className="acct-tablewrap">
-          <table className="acct-table">
-            <thead>
-              <tr><th>Book</th><th>Basis</th><th>Coverage</th><th>Starts</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
-            </thead>
-            <tbody>
-              {books.map((book) => (
-                <tr key={`${book.bookId}:${book.basis}`} className="acct-link" onClick={() => onChoose(book.bookId)}>
-                  <td><button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button></td>
-                  <td>{book.basis}</td>
-                  <td>{COVERAGE_LABELS[book.mode]}</td>
-                  <td>{book.startsOn}</td>
-                  <td>{book.lockedThrough || 'Not locked'}</td>
-                  <td>{book.lastRun ? new Date(book.lastRun.finishedAt).toLocaleString() : 'Never'}</td>
-                  <td className="num"><Text name={`${book.bookName} flags`} value={book.lastRun?.flags ?? 0} formula="What the last run flagged on this basis." /></td>
-                  <td className="num"><Text name={`${book.bookName} events since run`} value={book.eventsSinceRun} formula="Events recorded or changed since the last run finished." /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {close && tab.data && (
+            <div className="acct-tiles">
+              <div className="acct-tile"><span className="acct-tile-label">Closed through {tab.data.lastEndedMonth}</span><strong className="acct-tile-value"><Text name="Funds closed" value={close.closed} formula="Funds whose month-end close is certified through the last ended month." rows={[{ label: 'Funds listed', value: String(books.length) }, { label: 'Closed', value: String(close.closed) }]} /></strong><span className="acct-tile-sub">of {books.length} listed</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">In review</span><strong className="acct-tile-value"><Text name="Funds in review" value={close.inReview} formula="Funds whose next month is submitted and waiting for a second person to close it or send it back." /></strong><span className="acct-tile-sub">waiting on a reviewer</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">Reopened</span><strong className="acct-tile-value"><Text name="Funds reopened" value={close.reopened} formula="Funds with a closed month reopened and not closed again." /></strong><span className="acct-tile-sub">to close again</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">To close</span><strong className="acct-tile-value"><Text name="Funds to close" value={close.toClose} formula="Funds with an ended month that is open: not submitted and not closed." /></strong><span className="acct-tile-sub">{close.monthsToClose} {close.monthsToClose === 1 ? 'month' : 'months'} across all funds</span></div>
+            </div>
+          )}
+          <p className="acct-muted acct-chart-note">This is the accounting close of each fund's investment book. The NAV close against the administrator is on <a className="acct-linkbtn" href="/s/fund-rec">Reconciliation</a>.</p>
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead>
+                <tr><th>Fund</th><th>Basis</th><th>Coverage</th><th>Close</th><th>Closed through</th><th>Where it stands</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
+              </thead>
+              <tbody>
+                {books.map((book) => {
+                  const standing = bookClose(book, day);
+                  return (
+                    <tr key={`${book.bookId}:${book.basis}`}>
+                      <td><button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button></td>
+                      <td><Text name={`${book.bookName} basis`} value={book.basis} formula="The basis this ledger is kept on." /></td>
+                      <td><Text name={`${book.bookName} coverage`} value={COVERAGE_LABELS[book.mode]} formula="Whether the engine keeps this ledger, beside your own books or as the book of record, or only reports on it." rows={[{ label: 'Accounting starts', value: book.startsOn }]} /></td>
+                      <td><span className={`acct-badge${tone[standing.standing] || ''}`}><Text name={`${book.bookName} close`} value={standing.label} formula="Closed: certified through the last ended month. In review: the next month is submitted. Reopened: a closed month is open again. To close: an ended month is open." rows={[{ label: 'Closed through', value: standing.closedThroughMonth || 'No month yet' }, { label: 'Month to work on', value: standing.nextMonth || 'None' }, { label: 'Ended months not closed', value: String(standing.monthsToClose) }]} /></span></td>
+                      <td><Text name={`${book.bookName} closed through`} value={standing.closedThroughMonth || '—'} formula="The latest month whose close is certified." /></td>
+                      <td>{standing.standing === 'NOT_KEPT' || standing.standing === 'NOT_STARTED' || standing.standing === 'CURRENT' ? <span className="acct-muted">{standing.line}</span> : <button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId, 'close')}>{standing.line}</button>}</td>
+                      <td><Text name={`${book.bookName} locked through`} value={book.lockedThrough || 'Not locked'} formula="The last posted day. Days up to it never change." /></td>
+                      <td><Text name={`${book.bookName} last run`} value={book.lastRun ? new Date(book.lastRun.finishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'} formula="When the last run of this ledger finished." rows={book.lastRun ? [{ label: 'Events read', value: String(book.lastRun.events) }, { label: 'Entries computed', value: String(book.lastRun.entries) }] : undefined} /></td>
+                      <td className="num"><Text name={`${book.bookName} flags`} value={book.lastRun?.flags ?? 0} formula="What the last run flagged on this basis." /></td>
+                      <td className="num"><Text name={`${book.bookName} events since run`} value={book.eventsSinceRun} formula="Events recorded or changed since the last run finished." /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </>
   );
 }
 
-function SetUpDialog({ bases, onClose, onDone }: { bases: Array<{ code: string; label: string; engineReady: boolean }>; onClose: () => void; onDone: (bookId: string) => Promise<void> }) {
+/** Sets coverage: for a fund chosen here (a new book), or for the book given (a change to its coverage). */
+function SetUpDialog({ bases, book, onClose, onDone }: { bases: Array<{ code: string; label: string; engineReady: boolean }>; book?: { bookId: string; bookName: string; initial?: { basis: string; mode: string; startsOn: string } }; onClose: () => void; onDone: (bookId: string) => Promise<void> }) {
   const [funds, setFunds] = useState<Array<{ id: string; code: string; name: string }> | null>(null);
-  const [fundId, setFundId] = useState('');
-  useEffect(() => { void loadFunds().then(setFunds); }, []);
+  const [fundId, setFundId] = useState(book?.bookId || '');
+  useEffect(() => { if (!book) void loadFunds().then(setFunds); }, [book]);
+  const title = book ? `Coverage of ${book.bookName}` : 'Set up a book';
   return (
     <div className="rd-backdrop" role="presentation" onClick={onClose}>
-      <div className="sup-dialog acct-dialog" role="dialog" aria-modal="true" aria-label="Set up a book" onClick={(event) => event.stopPropagation()}>
+      <div className="sup-dialog acct-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
         <div className="sup-dialog-head">
-          <h2>Set up a book</h2>
+          <h2>{title}</h2>
           <button type="button" className="btn btn-sm" onClick={onClose}>Close</button>
         </div>
         
-        <label className="sup-field">
-          <span>Fund</span>
-          <select className="text-input" value={fundId} onChange={(event) => setFundId(event.target.value)}>
-            <option value="">{funds ? 'Choose a fund' : 'Loading funds…'}</option>
-            {(funds || []).map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
-          </select>
-        </label>
-        {fundId && <CoverageForm bookId={fundId} bases={bases} onSaved={() => onDone(fundId)} />}
+        {!book && (
+          <label className="sup-field">
+            <span>Fund</span>
+            <select className="text-input" value={fundId} onChange={(event) => setFundId(event.target.value)}>
+              <option value="">{funds ? 'Choose a fund' : 'Loading funds…'}</option>
+              {(funds || []).map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
+            </select>
+          </label>
+        )}
+        {fundId && <CoverageForm bookId={fundId} bases={bases} initial={book?.initial} onSaved={() => onDone(fundId)} />}
       </div>
     </div>
   );
