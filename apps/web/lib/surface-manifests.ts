@@ -5,6 +5,7 @@
  */
 import type { SurfaceManifest } from '@tapestrai/surface-sdk';
 import { manifest as bdc } from '@surfaces/bdc/src/manifest';
+import { manifest as fundHome } from '@surfaces/fund-home/src/manifest';
 import { manifest as clo } from '@surfaces/clo/src/manifest';
 import { manifest as dealPipeline } from '@surfaces/deal-pipeline/src/manifest';
 import { manifest as fundIndex } from '@surfaces/fund-index/src/manifest';
@@ -15,4 +16,4 @@ import { pipelineManifest as ocioPipeline } from '@surfaces/ocio/src/pipeline-ma
 import { manifest as operations } from '@surfaces/operations/src/manifest';
 import { manifest as performance } from '@surfaces/performance/src/manifest';
 
-export const SURFACE_MANIFESTS = { bdc, clo, dealPipeline, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance } as const satisfies Record<string, SurfaceManifest>;
+export const SURFACE_MANIFESTS = { bdc, clo, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance } as const satisfies Record<string, SurfaceManifest>;

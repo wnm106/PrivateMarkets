@@ -15,6 +15,10 @@ import { manifest as performanceManifest } from '../../../../surfaces/performanc
 import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
 import type { Book as BdcBook, Portfolio as BdcPortfolio } from '../../../../surfaces/bdc/src/lib/data';
 import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
+import { loadFundHome } from '@tapestrai/graphql/src/lib/fund-home-store';
+import { buildTabs as buildFundHomeTabs, TAB_INFO as FUND_HOME_TAB_INFO } from '../../../../surfaces/fund-home/src/lib/publish';
+import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/lib/data';
+import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -100,6 +104,22 @@ registerReadableSurface(bdcManifest.code, {
     ]);
     // The book is the JSON the surface's bdcBook query returns; the portfolio is the fundSurface subset it asks for.
     return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
+  },
+});
+
+/**
+ * The fund home, read on the server. It is the surface a fund that holds positions opens on (the
+ * fund surface rules hand the fund to it, supabase/seed/shape_facts.sql). Every tab is built by
+ * the surface's own builder from the same fundHome load the page makes, for the fund level, so the
+ * assistant reads the same figures and the same levels (no strategy level for a one-strategy fund).
+ */
+registerReadableSurface(fundHomeManifest.code, {
+  name: fundHomeManifest.title,
+  tabs: FUND_HOME_TAB_INFO,
+  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
+    const home = await loadFundHome(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+    // The book is the JSON the surface's fundHome query returns.
+    return buildFundHomeTabs({ home: home as unknown as FundHomeBook, node: null });
   },
 });
 

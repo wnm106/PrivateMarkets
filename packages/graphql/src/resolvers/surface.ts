@@ -1,5 +1,6 @@
 import { Context } from '../context';
 import { activeSurfaceClientId } from './schema-scope';
+import { isMissingFunction } from '../lib/missing-function';
 import {
   mergeClientComponents,
   panelKeyForSlot,
@@ -14,6 +15,7 @@ import {
   CatalogVariant,
   mergeFacts,
   normalizeFacts,
+  withShapeFacts,
   resolveSurfaceComposition,
   resolveHandoffs,
   type CatalogHandoff,
@@ -296,6 +298,20 @@ function attributeValue(raw: unknown): string | number | boolean | null {
   return String(raw);
 }
 
+/**
+ * What a record holds, as facts its surface rules can test (public.shape_facts: a fund's strategy
+ * count, a deal's position count). Kept by the database until anything it read changes. A database
+ * without the function yet answers with none.
+ */
+async function loadShapeFacts(context: Context, entityId: string, domainCode: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await context.supabase.rpc('shape_facts', { p_entity_id: entityId, p_domain_code: domainCode });
+  if (error) {
+    if (isMissingFunction(error)) return null;
+    throw new Error(`Failed to work out what the record holds: ${error.message}`);
+  }
+  return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : null;
+}
+
 async function loadEntityFacts(
   context: Context,
   entityId?: string | null,
@@ -310,16 +326,15 @@ async function loadEntityFacts(
   if (error) throw new Error(`Failed to load entity: ${error.message}`);
   if (!data) return null;
 
-  let templateCode: string | null = null;
-  if (data.template_id) {
-    const { data: template, error: templateError } = await context.supabase
-      .from('domain_templates')
-      .select('template_code')
-      .eq('id', data.template_id)
-      .maybeSingle();
-    if (templateError) throw new Error(`Failed to load template: ${templateError.message}`);
-    templateCode = template?.template_code ?? null;
-  }
+  // The template and what the record holds do not depend on each other: read them together.
+  const [templateRead, shape] = await Promise.all([
+    data.template_id
+      ? context.supabase.from('domain_templates').select('template_code').eq('id', data.template_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    loadShapeFacts(context, data.entity_id, data.domain_code),
+  ]);
+  if (templateRead.error) throw new Error(`Failed to load template: ${templateRead.error.message}`);
+  const templateCode: string | null = (templateRead.data as { template_code?: string } | null)?.template_code ?? null;
 
   const attributes: Record<string, string | number | boolean> = {};
   const sourceAttributes = data.attributes && typeof data.attributes === 'object' ? data.attributes as Record<string, unknown> : {};
@@ -340,7 +355,7 @@ async function loadEntityFacts(
     if (record.relationship_type) relationships.add(record.relationship_type);
   }
 
-  const facts = normalizeFacts({ attributes, relationships: [...relationships] }, templateCode);
+  const facts = withShapeFacts(normalizeFacts({ attributes, relationships: [...relationships] }, templateCode), shape);
   const name = data.entity_name || data.entity_code;
   if (name && facts.map.ENTITY_NAME == null) {
     facts.map.ENTITY_NAME = name;

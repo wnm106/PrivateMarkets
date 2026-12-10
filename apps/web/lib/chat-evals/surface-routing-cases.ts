@@ -14,6 +14,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
+    // The fund home: a fund that holds positions opens on it (supabase/seed/shape_facts.sql). Strategy mix is on its Overview tab.
+    name: 'fund home strategies',
+    question: 'How is Halcyon Multi-Strategy Credit Fund I split across its strategies, and how levered are its corporate borrowers?',
+    recordName: 'Halcyon Multi-Strategy Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'Fund home',
+  },
+  {
     name: 'clo',
     question: 'Anything worrying on Granite Peak CLO 2023-1?',
     recordName: 'Granite Peak CLO 2023-1',

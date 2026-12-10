@@ -12,7 +12,8 @@
 
 export type FactValue = string | number | boolean | null;
 
-export type FactSource = 'ATTRIBUTE' | 'RELATIONSHIP' | 'TEMPLATE';
+/** SHAPE: worked out from what the record holds (public.shape_facts), such as how many strategies a fund holds. */
+export type FactSource = 'ATTRIBUTE' | 'RELATIONSHIP' | 'TEMPLATE' | 'SHAPE';
 
 export type ApplicabilityOperator =
   | 'equals'
@@ -480,6 +481,26 @@ export function normalizeFacts(
     labeled.push({ key: 'TEMPLATE_CODE', value: templateCode, source: 'TEMPLATE' });
   }
 
+  return { map, labeled };
+}
+
+/**
+ * Add shape facts (what the record holds, worked out by public.shape_facts) to a record's facts.
+ * The record's own attributes and links win: a shape fact never hides a stored value.
+ */
+export function withShapeFacts(
+  base: { map: Record<string, FactValue>; labeled: SurfaceFact[] },
+  shape: Record<string, unknown> | null | undefined,
+): { map: Record<string, FactValue>; labeled: SurfaceFact[] } {
+  if (!shape) return base;
+  const map = { ...base.map };
+  const labeled = [...base.labeled];
+  for (const [key, raw] of Object.entries(shape)) {
+    if (hasOwn(map, key)) continue;
+    if (typeof raw !== 'number' && typeof raw !== 'boolean' && typeof raw !== 'string') continue;
+    map[key] = raw;
+    labeled.push({ key, value: displayValue(raw), source: 'SHAPE' });
+  }
   return { map, labeled };
 }
 
