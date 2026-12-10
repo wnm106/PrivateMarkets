@@ -262,6 +262,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
+    // The structure: what a fund holds in other entities, by which method, and the period's pickup.
+    name: 'accounting structure and pickup',
+    question: 'In Accounting, which entities does Halyard Senior Credit Fund II hold, by what method, and what equity pickup is still to book this month?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The fund book: who keeps each part, and our NAV proved against the administrator's ledger.
     name: 'accounting fund book nav proof',
     question: 'In Accounting, does our NAV for Halyard Senior Credit Fund II tie to the administrator\'s, and which accounts hold the difference?',

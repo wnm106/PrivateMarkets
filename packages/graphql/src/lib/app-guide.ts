@@ -1470,7 +1470,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals and Fund book.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals, Fund book and Structure.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1568,6 +1568,17 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Lines on accounts the administrator keeps post to our books as written. Lines on accounts kept here do not post: our own events book them, and the journal shows them as Kept beside ours.',
           'NAV proof reads Investment book plus Fund accounts plus Left in clearing as Our NAV, against the Administrator\'s NAV. Where the difference sits lists each account kept here that the administrator has at another balance; they add up to the Difference. Right-click any figure for how it is worked out.',
           'Loading the same file again writes nothing. A corrected file changes only the journals that differ, and keeps the versions before.',
+        ],
+      },
+      {
+        title: 'See the fund structure and book an equity pickup',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Structure. Set From and As Of to the period, usually a month.',
+          'Entities this fund holds lists each entity held with its Method, Share held, Its net assets, what is Carried here and the period\'s Pickup. Entities that hold this fund lists the feeders, GP vehicles and other entities above it.',
+          'Under Add or change a holding, choose the Entity held, a Method (Fair value, Equity pickup, Pass-through or Cost), the Share held (%) and From, then Save holding. A feeder holds its master; a fund holds a blocker or holding company. A holding that would make a loop is refused.',
+          'Choose an entity\'s name to see What the pickup books: each line with its debit or credit. Equity pickup books the share of the net result as one line; Pass-through books the share of each class of income and expense on its own account; Fair value books the change in the share of net assets.',
+          'Lock the entity held through the period\'s end first (its Close tab). Then choose Book pickup, and Run the books on this fund\'s Close tab. Book again after a change replaces the period\'s pickup with a new version.',
+          'End holding closes a holding from today. What was booked stays booked.',
         ],
       },
       {

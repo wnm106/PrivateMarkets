@@ -188,6 +188,12 @@ export const loadAdminEntries = async (bookId: string, file: { name: string }, e
   const result = await change(ADMIN_LOAD, 'loadAdminEntries', { bookId, file, entries, checkOnly });
   return { data: result.data as AdminLoadResult | null, error: result.error };
 };
+const HOLDING_SET = `mutation($bookId: ID!, $investeeId: ID!, $method: String!, $share: Float!, $startsOn: Date!, $note: String) { setEntityHolding(bookId: $bookId, investeeId: $investeeId, method: $method, share: $share, startsOn: $startsOn, note: $note) { ${RESULT} } }`;
+const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $from: Date!, $to: Date!, $capital: Float) { postEntityPickup(bookId: $bookId, investeeId: $investeeId, basis: $basis, from: $from, to: $to, capital: $capital) { ${RESULT} } }`;
+/** Records or changes what a book holds in another entity; share is a fraction. */
+export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
+/** Books the period's pickup from an entity the book holds. */
+export const postEntityPickup = (bookId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) => change(PICKUP_POST, 'postEntityPickup', { bookId, investeeId, basis, from, to, capital });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

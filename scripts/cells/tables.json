@@ -20,6 +20,7 @@
     "accounting.admin_account_map": "client",
     "accounting.admin_loads": "client",
     "accounting.admin_entries": "client",
+    "accounting.holdings": "client",
     "accounting.period_closes": "client",
     "accounting.event_types": "client",
     "accounting.events": "client",

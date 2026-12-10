@@ -21,6 +21,7 @@ import type { AccountingPeriods } from './period-close';
 import type { PriorPeriodRead } from './prior-period';
 import type { ManualJournalsRead } from './manual-journals';
 import type { AdminBookRead } from './fund-book';
+import type { StructureRead } from '../fund-accounting/holdings';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -73,7 +74,7 @@ export async function loadAccountingBook(
 ): Promise<AccountingBookView> {
   // An as-known run's id reads that run's rows; none reads the live books.
   const run = runId ? { p_run_id: runId } : {};
-  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook] = await Promise.all([
+  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure] = await Promise.all([
     supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }),
     from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId, ...run }) : Promise.resolve({ data: null, error: null }),
     from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
@@ -87,6 +88,8 @@ export async function loadAccountingBook(
     supabase.rpc('accounting_manual_journals', { p_book_id: bookId }),
     // The fund book: who keeps each part, and the administrator's side to the end day.
     supabase.rpc('accounting_admin_book', { p_book_id: bookId, p_to: to }),
+    // The structure: what the book holds and who holds it, with each investee's figures for the period.
+    from && to ? supabase.rpc('accounting_structure', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
   ]);
   if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
   // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
@@ -100,6 +103,7 @@ export async function loadAccountingBook(
     adjustments: adjustments.error ? null : ((adjustments.data as PriorPeriodRead | null) ?? null),
     manualJournals: manual.error ? null : ((manual.data as ManualJournalsRead | null) ?? null),
     adminBook: adminBook.error ? null : ((adminBook.data as AdminBookRead | null) ?? null),
+    structure: structure.error ? null : ((structure.data as StructureRead | null) ?? null),
   };
   const ids = new Set<string>();
   for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);
@@ -110,6 +114,10 @@ export async function loadAccountingBook(
   for (const row of view.transactions?.entries || []) if (row.positionId) ids.add(row.positionId);
   for (const row of view.transactions?.accruals || []) if (row.positionId) ids.add(row.positionId);
   for (const id of facilityIdsOf(view)) ids.add(id);
+  // The structure names its entities here, through the shared record reader.
+  for (const row of view.structure?.holds || []) ids.add(row.investeeId);
+  for (const row of view.structure?.heldBy || []) if (row.canSee !== false) ids.add(row.holderId);
+  for (const row of view.structure?.entities || []) ids.add(row.id);
   for (const event of view.restated?.events || []) if (event.positionId) ids.add(event.positionId);
   const flags = Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags : [];
   for (const flag of flags) if (flag.positionId) ids.add(flag.positionId);
@@ -121,6 +129,16 @@ export async function loadAccountingBook(
     const named = held.get(row.id);
     const own = row.entity_name || row.entity_code;
     positions[row.id] = named ? { code: row.entity_code, ...heldName({ positionName: own, securityName: named.name, attributes: named.attributes }) } : { code: row.entity_code, name: own };
+  }
+  if (view.structure) {
+    const nameOf = (id: string) => positions[id]?.name || null;
+    view.structure = {
+      ...view.structure,
+      holds: view.structure.holds.map((row) => ({ ...row, investee: nameOf(row.investeeId) || 'An entity' })),
+      heldBy: view.structure.heldBy.map((row) => ({ ...row, holder: row.canSee === false ? 'An entity you cannot see' : nameOf(row.holderId) || 'An entity' })),
+      entities: view.structure.entities.map((row) => ({ ...row, name: nameOf(row.id) || row.id })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+    for (const row of [...view.structure.holds.map((item) => item.investeeId), ...view.structure.heldBy.map((item) => item.holderId), ...view.structure.entities.map((item) => item.id)]) delete positions[row];
   }
   // The book's own elections, as known at the books' knowledge, in front of the client's policies.
   const setup = view.setup && {

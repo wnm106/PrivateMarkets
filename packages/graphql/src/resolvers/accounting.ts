@@ -1,4 +1,6 @@
 import type { Context } from '../context';
+import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
+import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
 import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
@@ -199,6 +201,23 @@ export const accountingResolvers = {
       change(context, 'accounting_map_admin_account', { p_book_id: args.bookId, p_admin_account: args.adminAccount, p_account_code: args.account, p_every_book: args.everyBook !== false }),
     loadAdminEntries: (_: unknown, args: { bookId: string; file: unknown; entries: unknown; checkOnly?: boolean | null }, context: Context) =>
       change(context, 'accounting_load_admin_entries', { p_book_id: args.bookId, p_file: args.file, p_entries: args.entries, p_check_only: Boolean(args.checkOnly) }),
+    setEntityHolding: (_: unknown, args: { bookId: string; investeeId: string; method: string; share: number; startsOn: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_set_holding', { p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_method: args.method, p_share: args.share, p_starts_on: args.startsOn, p_note: args.note || null }),
+    // The pickup is worked out here, from the investee's own figures, never taken from the page.
+    postEntityPickup: async (_: unknown, args: { bookId: string; investeeId: string; basis: string; from: string; to: string; capital?: number | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_structure', { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const held = (data as StructureRead | null)?.holds.find((row) => row.investeeId === args.investeeId);
+      if (!held || !held.figures) return { ok: false, data: null, errors: [{ field: null, message: 'This book does not hold that entity, or you cannot see its books.', code: 'P0002' }] };
+      const share = Number(held.share) || 0;
+      const figures = { ...held.figures, result: (held.figures.result || []).map((row) => ({ ...row, amount: Number(row.amount) || 0 })) };
+      const worked = pickup({ method: held.method, share, figures, carryingBefore: Number(held.carryingBefore) || 0, capital: args.capital ?? Math.round((Number(figures.capital) || 0) * share * 100) / 100 });
+      return change(context, 'accounting_post_pickup', {
+        p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_basis_code: args.basis, p_from: args.from, p_period_end: args.to, p_method: held.method,
+        p_lines: worked.lines.map((line) => ({ role: line.role, amount: line.amount })),
+        p_detail: { investee: (await loadEntityStates(context.supabase, [args.investeeId]))[0]?.entity_name || null, income: worked.income, capital: worked.capital, carryingAfter: worked.carryingAfter, steps: worked.steps },
+      });
+    },
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

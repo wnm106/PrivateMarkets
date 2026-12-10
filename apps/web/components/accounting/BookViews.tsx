@@ -5,9 +5,10 @@ import { flagTitle } from '@tapestrai/graphql/src/lib/accounting/book-stories';
 import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/graphql/src/lib/accounting/period-close';
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
+import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { useState } from 'react';
-import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, setFundBook, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -1313,6 +1314,165 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'ledger'>['fun
   );
 }
 
+/** The structure: what this fund holds in other entities, how each is accounted for, the period's pickup, and who holds this fund. */
+function Structure({ story, view, name, onChanged }: { story: Data<'ledger'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+  const [investee, setInvestee] = useState('');
+  const [method, setMethod] = useState<HoldingMethod>('EQUITY_PICKUP');
+  const [percent, setPercent] = useState('');
+  const [since, setSince] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [pickupMessage, setPickupMessage] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  if (!story) return <p className="resp-note" role="status">The structure is not read yet. Set a period above the tabs.</p>;
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  const shown = story.holds.find((row) => row.investeeId === open) || story.holds[0] || null;
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    const share = Number(percent) / 100;
+    if (!investee) return setMessage('Choose the entity held.');
+    if (!Number.isFinite(share) || share <= 0 || share > 1) return setMessage('Share held is a percentage above 0, up to 100.');
+    setBusy(true);
+    const result = await setEntityHolding(view.bookId, investee, method, share, since || view.from, null);
+    setBusy(false);
+    setMessage(result.error || 'The holding is saved.');
+    if (!result.error) {
+      setInvestee('');
+      setPercent('');
+      await onChanged();
+    }
+  }
+
+  async function end(investeeId: string, label: string) {
+    setBusy(true);
+    const result = await setEntityHolding(view.bookId, investeeId, 'ENDED', 0, today(), null);
+    setBusy(false);
+    setMessage(result.error || `The holding in ${label} is ended. What was booked stays booked.`);
+    if (!result.error) await onChanged();
+  }
+
+  async function book(investeeId: string, label: string) {
+    setBusy(true);
+    setPickupMessage('');
+    const result = await postEntityPickup(view.bookId, investeeId, view.basis, story!.period.from, story!.period.to, null);
+    setBusy(false);
+    setPickupMessage(result.error || `The pickup from ${label} is booked for ${story!.period.to}. The next run posts it.`);
+    if (!result.error) await onChanged();
+  }
+
+  return (
+    <>
+      <Section title={`Entities this fund holds · ${story.holds.length}`}>
+        {story.holds.length === 0 && <p className="resp-note">This fund holds no other entity. Add one below: a feeder holds its master, a fund holds a blocker or a holding company, a GP vehicle holds its fund interest.</p>}
+        {story.holds.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Entity held</th><th>Method</th><th className="num">Share held</th><th className="num">Its net assets</th><th className="num">Carried here</th><th className="num">Pickup, {story.period.from} to {story.period.to}</th><th>Standing</th><th>Steps</th></tr></thead>
+              <tbody>
+                {story.holds.map((row) => (
+                  <tr key={row.investeeId} className={shown?.investeeId === row.investeeId ? 'is-chosen' : undefined}>
+                    <td><button type="button" className="acct-linkbtn" onClick={() => setOpen(row.investeeId)}>{row.investee}</button></td>
+                    <td><Text name={`Holding method, ${row.investee}, ${name}`} value={row.methodLabel} formula={HOLDING_METHOD_MEANING[row.method]} rows={[tRow('Since', row.since)]} /></td>
+                    <td className="num"><Text name={`Share held, ${row.investee}, ${name}`} value={pct(row.sharePercent)} formula="The fraction of the entity this fund owns." rows={[tRow('Since', row.since)]} /></td>
+                    <td className="num">{row.investeeNetAssets == null ? '—' : <Fig name={`Net assets, ${row.investee}`} value={row.investeeNetAssets} formula={`${row.investee}'s assets less liabilities at ${story.period.to}, from its own ledger on this basis.`} rows={[tRow('Locked through', row.investeeLockedThrough || 'Not locked')]} />}</td>
+                    <td className="num"><Fig name={`Carried here, ${row.investee}, ${name}`} value={row.carrying} formula="What this fund's pickups have booked to its investment in the entity, to the end day." rows={row.pickups.slice(0, 8).map((item) => tRow(`Pickup to ${item.periodEnd}`, formatMoney(Number(item.amount) || 0)))} /></td>
+                    <td className="num">{row.pickup ? <Fig strong name={`Pickup, ${row.investee}, ${name}`} value={row.pickup.income} formula={`${row.methodLabel}: ${HOLDING_METHOD_MEANING[row.method]}`} rows={row.pickup.steps.map((step) => (step.label.startsWith('×') ? tRow(step.label, pct(step.value * 100)) : mRow(step.label, step.value)))} /> : '—'}</td>
+                    <td>
+                      <span className={`acct-badge${row.booked ? ' is-ok' : row.waitingOn ? ' is-warn' : ''}`}><Text name={`Pickup standing, ${row.investee}, ${name}`} value={row.booked ? 'Booked' : row.waitingOn ? 'Waiting' : 'Ready to book'} formula="Booked: this period's pickup is on the books. Waiting: something stops it. Ready to book: the investee is locked through the period's end." rows={row.booked ? [tRow('Booked', new Date(row.booked.bookedAt).toLocaleString()), tRow('Version', row.booked.version)] : undefined} /></span>
+                      {row.waitingOn && <div className="acct-muted">{row.waitingOn}</div>}
+                    </td>
+                    <td>
+                      <span className="acct-monthend-steps">
+                        {row.canBook && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void book(row.investeeId, row.investee)}>{row.booked ? 'Book again' : 'Book pickup'}</button>}
+                        {story.canManage && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void end(row.investeeId, row.investee)}>End holding</button>}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {pickupMessage && <p className="resp-note" role="status">{pickupMessage}</p>}
+      </Section>
+      {shown?.pickup && (
+        <Section title={`What the pickup books · ${shown.investee} · ${shown.methodLabel}`}>
+          <p className="acct-muted">{HOLDING_METHOD_MEANING[shown.method]} Capital put in less taken out is taken as this fund's share of what the entity's owners moved in the period, <Fig name={`Assumed capital, ${shown.investee}`} value={shown.assumedCapital} formula="Share held times what the entity's owners put in less took out in the period." />, and settles through a clearing account until the cash is booked.</p>
+          {shown.pickup.lines.length === 0 && <p className="resp-note">Nothing to book for this period.</p>}
+          {shown.pickup.lines.length > 0 && (
+            <div className="acct-tablewrap">
+              <table className="acct-table acct-fb-proof">
+                <thead><tr><th>Line</th><th className="num">Debit</th><th className="num">Credit</th></tr></thead>
+                <tbody>
+                  {shown.pickup.lines.map((line) => (
+                    <tr key={line.role}>
+                      <td><Text name={`Pickup line, ${shown.investee}`} value={line.label} formula="A line the pickup books in this fund's ledger. A pass-through line goes to the same account the entity earned it on." rows={[tRow('Role or account', line.role)]} /></td>
+                      <td className="num">{line.amount > 0 ? <Fig name={`Pickup debit, ${line.label}, ${shown.investee}`} value={line.amount} formula="The line's debit." /> : ''}</td>
+                      <td className="num">{line.amount < 0 ? <Fig name={`Pickup credit, ${line.label}, ${shown.investee}`} value={-line.amount} formula="The line's credit." /> : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="acct-muted">Carried before <Fig name={`Carrying before, ${shown.investee}`} value={shown.pickup.carryingBefore} formula="What earlier pickups booked to the investment, before this period." />, after <Fig name={`Carrying after, ${shown.investee}`} value={shown.pickup.carryingAfter} formula="Carried before, plus this pickup's result and capital." rows={[mRow('Carried before', shown.pickup.carryingBefore), mRow('+ Picked up', shown.pickup.income), mRow('+ Capital', shown.pickup.capital), mRow('= Carried after', shown.pickup.carryingAfter)]} />. This fund's share of the entity's net assets is <Fig name={`Share of net assets, ${shown.investee}`} value={shown.pickup.shareOfNetAssets} formula="Share held times the entity's net assets at the end day." />.</p>
+        </Section>
+      )}
+      <Section title={`Entities that hold this fund · ${story.heldBy.length ? `${pct(story.heldByOthers)} held by them` : 'none recorded'}`}>
+        {story.heldBy.length === 0 && <p className="resp-note">No entity kept here holds this fund. A feeder's or GP vehicle's holding is recorded on that entity's own Structure.</p>}
+        {story.heldBy.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table acct-fb-parts">
+              <thead><tr><th>Holder</th><th>Its method</th><th className="num">Share held</th><th>Since</th></tr></thead>
+              <tbody>
+                {story.heldBy.map((row) => (
+                  <tr key={row.holderId}>
+                    <td><Text name={`Holder, ${name}`} value={row.holder} formula="An entity that holds this fund. It picks up from this fund once this fund's period is locked." /></td>
+                    <td><Text name={`Holder method, ${row.holder}`} value={row.methodLabel} formula={HOLDING_METHOD_MEANING[row.method]} /></td>
+                    <td className="num"><Text name={`Holder share, ${row.holder}`} value={pct(row.sharePercent)} formula="The fraction of this fund the holder owns." /></td>
+                    <td><Text name={`Holder since, ${row.holder}`} value={row.startsOn} formula="The day the holding starts." /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+      {story.canManage && (
+        <Section title="Add or change a holding">
+          <form className="acct-form" onSubmit={(event) => void save(event)}>
+            <label className="sup-field">
+              <span>Entity held</span>
+              <select className="text-input" value={investee} onChange={(event) => setInvestee(event.target.value)}>
+                <option value="">Choose an entity</option>
+                {story.entities.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </label>
+            <label className="sup-field">
+              <span>Method</span>
+              <select className="text-input" value={method} onChange={(event) => setMethod(event.target.value as HoldingMethod)}>
+                {HOLDING_METHODS.map((key) => <option key={key} value={key}>{HOLDING_METHOD_LABELS[key]}</option>)}
+              </select>
+            </label>
+            <label className="sup-field">
+              <span>Share held (%)</span>
+              <input className="text-input acct-mj-amount" inputMode="decimal" value={percent} onChange={(event) => setPercent(event.target.value)} />
+            </label>
+            <label className="sup-field">
+              <span>From</span>
+              <input className="text-input" type="date" value={since || view.from} max={today()} onChange={(event) => setSince(event.target.value)} />
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Save holding</button>
+          </form>
+          <p className="acct-muted">{HOLDING_METHOD_MEANING[method]} Saving a holding the fund already has changes its share or method from now on. A holding that would make a loop is refused.</p>
+          {message && <p className="resp-note" role="status">{message}</p>}
+        </Section>
+      )}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Ledger
 
@@ -1358,6 +1518,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

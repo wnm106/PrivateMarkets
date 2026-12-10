@@ -40,6 +40,7 @@ export interface Fixtures {
   hasAccountingPeriods?: boolean;
   hasManualJournals?: boolean;
   hasFundBook?: boolean;
+  hasStructure?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -336,6 +337,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_admin_book($1::uuid, $2::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasFundBook,
+  },
+  {
+    name: 'accounting_structure',
+    why: "Accounting page, Ledger > Structure: what a book holds and who holds it, with each investee's figures for the period from its journal, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_structure($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasStructure,
   },
   {
     name: 'accounting_transactions',
