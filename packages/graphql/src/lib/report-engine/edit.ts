@@ -5,6 +5,7 @@
  * Bands are addressed by JSON pointers (/body/3, /body/5/then/0), the same pointers
  * the layout tags every box with, so a box on the page selects its band.
  */
+import { queryFields } from '../accounting/report-readers';
 import type { DataQueryHop, DataQueryLookup, DataQuerySpec } from '../data-query-engine';
 import { EXPRESSION_FUNCTIONS } from '../expression-library';
 import { BUILT_INS, SLIDE_SIZES, type BandDef, type BlockDef, type ChartType, type FrameBlockDef, type FrameDef, type ReportDefinition, type SlideDef } from './definition';
@@ -233,7 +234,7 @@ function fieldWords(q: DataQuerySpec | undefined, field: string): string {
 }
 
 const firstSelect = (q: DataQuerySpec | undefined, numeric = false) => {
-  const fields = (q?.select ?? []).filter((f) => !f.endsWith('entity_id'));
+  const fields = queryFields(q).filter((f) => !f.endsWith('entity_id'));
   return numeric ? fields.find((f) => /AMOUNT|VALUE|NAV|COST|BALANCE|COMMITMENT|PAID|TOTAL/.test(f)) : fields.find((f) => /name/i.test(f)) ?? fields[0];
 };
 
@@ -459,7 +460,7 @@ export interface FieldChoice {
 export function fieldChoices(def: ReportDefinition, attributeNames: Record<string, string> = {}): FieldChoice[] {
   const out: FieldChoice[] = [];
   for (const q of def.queries) {
-    for (const field of q.select ?? []) {
+    for (const field of queryFields(q)) {
       if (field.endsWith('entity_id')) continue;
       const code = field.includes('.') ? field.slice(field.indexOf('.') + 1) : field;
       const alias = field.includes('.') ? field.slice(0, field.indexOf('.')) : null;

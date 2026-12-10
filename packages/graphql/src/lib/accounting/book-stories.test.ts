@@ -58,8 +58,8 @@ const view = (overrides: Partial<AccountingBookView> = {}): AccountingBookView =
 };
 
 describe("a book's stories", () => {
-  it('publishes eight tabs, and old tab keys land on the tab that tells their story', () => {
-    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'statements', 'ledger']);
+  it('publishes eight tabs and Fund, and old tab keys land on the tab that tells their story', () => {
+    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'statements', 'fund', 'ledger']);
     for (const target of Object.values(ACCOUNTING_TAB_MOVED)) expect(ACCOUNTING_TAB_KEYS).toContain(target.tab);
   });
 

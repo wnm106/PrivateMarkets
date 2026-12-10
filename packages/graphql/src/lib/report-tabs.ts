@@ -4,6 +4,7 @@
  * read_surface builds them on the server from the same preview, so the story is
  * the same with or without the page open. No React here.
  */
+import { ACCOUNTING_READERS, isAccountingReader, queryFields } from './accounting/report-readers';
 import type { SurfaceTab } from './fund-surface-tabs';
 import { outline, KIND_LABEL } from './report-engine/edit';
 import type { ReportDefinition } from './report-engine/definition';
@@ -91,7 +92,7 @@ export function designStory(def: ReportDefinition | null | undefined, preview: P
     byKind: counts,
     outline: nodes.slice(0, 40).map((n) => `${'  '.repeat(n.depth)}${KIND_LABEL[n.kind]}: ${n.label}`),
     charts,
-    queries: def.queries.map((q) => ({ key: q.key, label: q.label ?? null, reads: (q.path ?? []).map((h) => `${h.direction} ${h.relationshipCode ?? ''} to ${h.domainCode ?? 'any'}`).join(', ') || 'the record itself', perRowOf: q.per ?? null, fields: (q.select ?? []).length })),
+    queries: def.queries.map((q) => ({ key: q.key, label: q.label ?? null, reads: (q.path ?? []).map((h) => `${h.direction} ${h.relationshipCode ?? ''} to ${h.domainCode ?? 'any'}`).join(', ') || (q.reader && isAccountingReader(q.reader) ? `the record's books: ${ACCOUNTING_READERS[q.reader].label}` : 'the record itself'), perRowOf: q.per ?? null, fields: queryFields(q).length })),
     namedFormulas: (def.names ?? []).map((n) => n.name),
     checks: (def.checks ?? []).map((c) => c.label),
     page: { widthPt: def.page.width, heightPt: def.page.height, margins: def.page.margin },

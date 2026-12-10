@@ -9,6 +9,14 @@ import { bookStatements } from './statements';
 import { priorPeriodStory, type PriorPeriodRead } from './prior-period';
 import { manualJournalsStory, type ManualJournalsRead } from './manual-journals';
 import { fundBookStory, type AdminBookRead } from './fund-book';
+import { structureStory, type StructureRead } from '../fund-accounting/holdings';
+import { capitalStory, type CapitalRead } from '../fund-accounting/capital';
+import { feesAndCarryStory, type FeesCarryRead } from '../fund-accounting/fees';
+import { capitalAccountsStory, type OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
+import { closeOrderStory, type CloseOrderRead } from '../fund-accounting/close-order';
+import { bookTree, type BookHolding } from './book-tree';
+import { glFeedStory, type GlFeedRead } from './gl-feed';
+import { consolidationStory, type ConsolidationRead } from '../fund-accounting/consolidation';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
 import type { BorrowingSegment, BorrowingSweep } from './borrowings';
@@ -100,7 +108,7 @@ export const ACCOUNTING_PART_INFO = {
 export type AccountingPartKey = keyof typeof ACCOUNTING_PART_INFO;
 export const ACCOUNTING_PART_KEYS = Object.keys(ACCOUNTING_PART_INFO) as AccountingPartKey[];
 
-/** A book's eight tabs (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"), told by book-stories.ts and statements.ts. */
+/** A book's tabs: eight, and Fund on a fund that uses it (docs/INVESTMENT_ACCOUNTING.md, "A book's eight tabs"), told by book-stories.ts and statements.ts. */
 export const ACCOUNTING_TAB_INFO = {
   overview: {
     label: 'Overview',
@@ -157,13 +165,21 @@ export const ACCOUNTING_TAB_INFO = {
     howToRead:
       "Each statement is rows of amounts under its columns; a total row adds the lines above it. Liabilities and income are shown as positive amounts, expenses as positive amounts taken off. Net assets is total assets less total liabilities and ties to the trial balance on Ledger. Capital and other movements is what moved net assets that no income or expense account explains. These are the investment book's statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV. Closed means the end day is in a certified month; Locked means its days are posted but the month is not certified; Open means days after the lock can still move on the next run. Set Known in the top bar to a close's time to read the statements as they were closed.",
   },
+  fund: {
+    label: 'Fund',
+    purpose:
+      "The fund above its investments: who owns it, what it holds in other entities, and the parts of its books beyond the investment book. The fund book (fundBook: who keeps each part of the fund's books, the NAV proof of our net assets against the administrator's with each account that differs, the administrator files loaded and its newest journals). The structure (structure: each entity this fund holds with the share, the method it is accounted for by, the period's pickup worked out line by line and whether it is booked, and each entity that holds this fund). The owners' capital (capital: the fund's classes with their fee and carry terms, each owner's interest with its commitment, called, unfunded, receivable, distributions and payable, the tie of those to the ledger, the period's result and management fee shared among the owners, and every capital event). Consolidated (consolidated: the fund and each entity it controls added up account by account at the end day and for the period, with what is eliminated on each account, net assets and net result, the part belonging to outside owners of each entity, the entities held and left out with the reason, and the tie of the fund's owners' part to the fund's own net assets; it books nothing). The close order (closeOrder: every entity joined to this fund by holdings, any number of levels up or down, in the order they close for the period ending at the end day, each with the day it is locked through, its standing, what it holds and what it waits on). Capital accounts (capitalAccounts: each owner's capital account rolled from its opening balance through contributions, distributions, its share of net income and gains, the management fee and carried interest it bears, and transfers, to its closing balance, for the period and since inception; the tie of the accounts to the ledger's net assets; the period's allocation that can be kept and what it waits on; and each period kept). Fees and carry (feesCarry: the management fee for the period by owner at each owner's own rate against what is booked, the carried interest accrued at the end day as a liquidation at net assets run through the fund's waterfall tiers against what is accrued, the carry terms, and each accrual booked). inUse says whether the fund uses any of it; an investment-only book does not.",
+    howToRead:
+      "In fundBook, a part of the fund's books (cash, capital, fees and expenses, allocation, carry) is Kept here, kept by The administrator (its journals are loaded and post to our books as written) or Off; investments are always kept here. The proof: investmentBook is the net assets on accounts kept here, fundAccounts the net assets on accounts the administrator keeps as its journals posted them, clearing what is left in the administrator clearing account, and ourNav their sum. administratorNav is the administrator's own journals added up. difference is administratorNav less ourNav, and it can only sit on accounts kept here or in clearing: breaks lists each, the administrator's balance less ours, and they add to the difference (unexplained is zero). notPosted lists administrator accounts whose journals are loaded and not yet in a run. Amounts are debit positive, so a liability reads negative. A journal line is Posted to our books or Kept beside ours (an account we keep: our own events book it). In consolidated, an entity is added in when a member holds more than half of it and its books are kept here; anything else stays as its holder carries it and is listed in outside with the reason. position amounts are debit positive (a liability reads negative) so they add to net assets; result amounts are income positive and expense negative for the period. eliminations take out what each holder's pickups booked for an entity now added in line by line. ownedPercent is the fund's part of an entity through every level; outsideOwners is the rest of each entity's own net assets and result. tie.difference is the fund's owners' part less the fund's own net assets: zero when each stake is carried at its share of the entity's net assets, and otherwise the stake is carried at something else (equity pickup, cost, or a pickup not yet booked). In structure, share is the fraction of the investee held. Fair value carries the stake at share times the investee's net assets and books the change, after capital, as change in value. Equity pickup books share times the investee's net result as one line, equity in earnings. Pass-through books share times each class of the investee's income and expense on that class's own account. Cost books only capital. pickup.lines are debit positive and add to zero; income is what the pickup adds to this fund's result. assumedCapital is share times what the investee's owners put in less took out, used unless the person gives the holder's own figure. A pickup can be booked only once the investee is locked through the period's end (waitingOn says so). booked is the pickup already on the books for this period end. In closeOrder, an entity held closes before its holder, because the holder's pickup carries the investee's locked figures: level 0 holds nothing, and each level above holds something on the level below. Locked means locked through the end day; Ready to lock means everything it holds is locked and picked up; Waiting lists what must happen first (lock an investee, or book its pickup); Not kept here means the entity's books are not on this basis here, so nothing waits on it. A holding at cost needs no pickup. next names the entities that can be locked now. readyPickups lists the pickups that can be booked now (the entity held is locked and the holder has not picked it up); the screen books them all in one step. A flag marks an entity locked before what it holds was ready. In capital, an interest is one owner's holding in one class. commitment is what it has agreed to put in; called is capital called so far (contributed capital from the day of the call); unfunded is commitment less calls inside commitment plus recallable distributions; receivable is called and not yet received; payable is distributed and not yet paid; netContributed is called less distributed, before any share of results. A class with no fee rate pays no management fee (the general partner's own commitment, affiliates); a side letter rate on an interest outranks its class's. keptBy says whether capital events book the ledger (OURS) or are the owners' record only (ADMINISTRATOR: the administrator's entries carry the ledger; OFF: capital is not in the fund's books). ties compares the owners' records with the ledger account for each; a difference is flagged. periodFee is the management fee for the period at each owner's own rate, periodResult the owner's share of every other class of income by capital weighted for days (by commitment until capital is called), and periodTotal the two together; they are worked out for the period above the tabs and are not booked to owners yet. In feesCarry, fee.byTerms is the period's management fee at each owner's own rate (an owner with no rate is exempt), fee.booked what this period's accrual booked, and fee.toBook the difference. Carry is accrued as a hypothetical liquidation: carry.payingNetAssets (net assets before carry times the share of the owners whose class pays carry) runs through the tiers in order: return of capital, the preferred return outstanding, the catch-up, then the split; worked.earned is what the carry receiver would get. carry.change is earned less what earlier periods accrued, and is what this period books; it is negative when carry falls. An accrual books an expense and a payable only where that part of the fund's books is kept here; otherwise it is a check against the administrator's figure. A class is measured by capital or by units. An owner in a unit class holds units: a subscription (a call with a price a unit) issues the amount divided by the price, a redemption (a distribution with a price a unit) cancels them, and a transfer moves them. capitalAccounts.unitClasses gives each unit class's units outstanding, its net assets (its owners' closing capital accounts) and navPerUnit, the value of a unit. A live call or distribution carries notice: for each owner it touches, its amount, its commitment, its unfunded commitment just before and just after the event, and what has been called from or distributed to it to date; the screen prints these a page per owner or downloads them as CSV. In capitalAccounts, an account's closing balance is what the owner put in less took out plus its share of every result. A period's result is shared among the owners when the period is kept (kept), which needs the book locked through the period's end; kept periods never move unless the newest is taken back. Days after the last period kept are worked out the same way and not kept (standing says which): the management fee in the ledger goes to the owners who bear one in proportion to their own terms, carried interest to the owners whose class pays carry, and every other account's result by capital weighted for the days it was in, where capital includes the results kept so far. distributions is shown as a positive amount taken off. transfers is what moved between owners. tie compares the accounts' total with the ledger's net assets; a difference means a result not yet allocated or a period kept from a day after the fund began. toKeep.waitingOn says why the period cannot be kept yet. Keeping an allocation books nothing: it is the owners' record. An investor close after the first resets every owner's called capital to its new share of commitments: later owners are called (purpose Rebalancing) and earlier owners get a recallable return of capital. Equalisation interest is what later owners pay earlier ones for the time their capital was not in; it passes through the fund as a receivable and a payable and is not fund income or capital. calls and firstClose are what a close is worked out from.",
+  },
   ledger: {
     label: 'Ledger',
     purpose:
-      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the fund book (fundBook: who keeps each part of the fund's books, the NAV proof of our net assets against the administrator's with each account that differs, the administrator files loaded and its newest journals).",
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the general ledger feed (glFeed: each general ledger the client keeps outside the platform with this book's entity code there, the day the book is sent through, the journal lines waiting by account with those that have no mapping, what stands in the way of the next batch, the mappings in force, and each batch built with its days, lines, debits and whether it is built, sent, acknowledged or rejected).",
     howToRead:
       ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead
-      + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment. In fundBook, a part of the fund's books (cash, capital, fees and expenses, allocation, carry) is Kept here, kept by The administrator (its journals are loaded and post to our books as written) or Off; investments are always kept here. The proof: investmentBook is the net assets on accounts kept here, fundAccounts the net assets on accounts the administrator keeps as its journals posted them, clearing what is left in the administrator clearing account, and ourNav their sum. administratorNav is the administrator's own journals added up. difference is administratorNav less ourNav, and it can only sit on accounts kept here or in clearing: breaks lists each, the administrator's balance less ours, and they add to the difference (unexplained is zero). notPosted lists administrator accounts whose journals are loaded and not yet in a run. Amounts are debit positive, so a liability reads negative. A journal line is Posted to our books or Kept beside ours (an account we keep: our own events book it).",
+      + " In glFeed, a batch carries the journal lines of locked days not yet in a standing batch, mapped to the other ledger's accounts by the mapping in force on each line's day; amounts are debit positive and a batch adds to zero. A mapping is never changed, only replaced from a day, so a batch already built keeps the accounts it was built with. A rejected batch's days wait again and go out in a new batch. A batch is delivered as a file a person downloads and marks sent; nothing is sent to the other ledger from here."
+      + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment.",
   },
 } as const;
 
@@ -182,7 +198,19 @@ export const ACCOUNTING_TAB_MOVED: Record<string, { tab: AccountingTabKey; part?
   lots: { tab: 'ledger', part: 'lots' },
 };
 export const BOOK_POSITION_PARTS = { balances: 'Balances', rollforward: 'Roll-forward', lots: 'Lots', income: 'Income' } as const;
-export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', fundBook: 'Fund book' } as const;
+/** The Fund tab's story: the owners, the structure and the fund book, and whether the fund uses any of them. */
+function fundTabData(view: AccountingBookView | null | undefined, balances: Array<{ account: string; balance: number }>) {
+  const fundBook = fundBookStory(view?.adminBook, balances);
+  const structure = structureStory(view?.structure);
+  const capital = capitalStory(view?.capital);
+  const partsSet = (view?.adminBook?.parts || []).some((row) => (row.part === 'CASH' ? row.keptBy !== 'OURS' : row.part !== 'INVESTMENTS' && row.keptBy !== 'OFF'));
+  const inUse = partsSet || Boolean(structure && (structure.holds.length || structure.heldBy.length)) || Boolean(capital && (capital.classes.length || capital.interests.length));
+  return { fundBook, structure, closeOrder: closeOrderStory(view?.closeOrder), consolidated: consolidationStory(view?.consolidation), capital, capitalAccounts: capitalAccountsStory(view?.capital, view?.ownerAllocations), feesCarry: feesAndCarryStory(view?.feesCarry, view?.capital), inUse: inUse || Boolean(view?.feesCarry?.terms) };
+}
+
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', glFeed: 'GL feed' } as const;
+/** The parts of a book's Fund tab. */
+export const BOOK_FUND_PARTS = { capital: 'Capital', capitalAccounts: 'Capital accounts', feesCarry: 'Fees and carry', structure: 'Structure', closeOrder: 'Close order', consolidated: 'Consolidated', fundBook: 'Fund book' } as const;
 
 export interface AccountingRunView {
   id: string;
@@ -237,6 +265,20 @@ export interface AccountingBookView {
   manualJournals?: ManualJournalsRead | null;
   /** Who keeps each part of the fund's books and the administrator's side to the end day (accounting_admin_book). Null on a database without it. */
   adminBook?: AdminBookRead | null;
+  /** What the book holds in other entities and who holds it (accounting_structure). Null on a database without it. */
+  structure?: StructureRead | null;
+  /** The book's owners: classes, interests and capital events (accounting_capital). Null on a database without it. */
+  capital?: CapitalRead | null;
+  /** The fund's carry terms and fee and carry accruals (accounting_fees_and_carry). Null on a database without it. */
+  feesCarry?: FeesCarryRead | null;
+  /** The allocations kept at each close (accounting_owner_allocations). Null on a database without it. */
+  ownerAllocations?: OwnerAllocationsRead | null;
+  /** The family of entities joined to the book by holdings, with their locks (accounting_close_order). Null on a database without it. */
+  closeOrder?: CloseOrderRead | null;
+  /** The book and every entity under it with balances by account (accounting_consolidation). Null on a database without it. */
+  consolidation?: ConsolidationRead | null;
+  /** The general ledger feed: external ledgers, what waits for each and the batches built (accounting_gl_feed). Null on a database without it. */
+  glFeed?: GlFeedRead | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -983,7 +1025,8 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
           })
         : null,
     },
-    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), fundBook: fundBookStory(view?.adminBook, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing }))) } : null },
+    fund: { ...ACCOUNTING_TAB_INFO.fund, data: s ? fundTabData(view, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing }))) : null },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), glFeed: glFeedStory(view?.glFeed) } : null },
   };
 }
 
@@ -1045,14 +1088,16 @@ function bookOverview(
 /** The All books panel: every book with coverage the caller can see, and where it stands. */
 export const ACCOUNTING_BOOKS_TAB = {
   label: 'Funds',
-  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
-  howToRead: 'A fund here is its investment book. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
+  purpose: "The close board: every fund the client has set up in Accounting with where its month-end close stands (the month it is closed through, the month to work on and whether that month is open, in review or reopened, and how many ended months are not closed), the basis, whether it is accounted for or reported only, the day it is locked through, and the last run. Each fund also carries its strategy, the family it belongs to (a master with its feeders and blockers, named for the fund the others are joined to) and its place in that family. close counts the funds closed through the last ended month, in review, reopened and with months to close.",
+  howToRead: 'A fund here is its investment book. strategy is the fund\'s own, or No strategy set; a fund in a family is listed in the tree under the strategy of the family\'s head. family is null for a fund joined to no other by a holding. Closed means closed through the last ended month (lastEndedMonth). To close counts ended months not closed yet; months close in order, on the fund\'s Close tab. This is the accounting close of the investment book; the NAV close against the administrator is on Reconciliation. Locked through is the last posted day. Events since run counts changes not yet in the books. A book reported on only is not kept by the engine. The list follows the view scope picked in the top bar (its fund conditions, or My Follows): outsideScope counts the books it leaves out. The scope narrows the list only, never the figures of a book.',
 } as const;
 
 export interface AccountingBookSummary {
   bookId: string;
   bookCode: string;
   bookName: string;
+  /** The fund's strategy as its record says it on the day read; null when none is set. */
+  strategy?: string | null;
   basis: string;
   mode: CoverageMode;
   startsOn: string;
@@ -1073,7 +1118,13 @@ export function bookClose(book: AccountingBookSummary, today: string) {
   return { ...standing, label: CLOSE_STANDING_LABELS[standing.standing], closedThroughMonth: standing.closedThrough ? monthLabel(standing.closedThrough) : null, nextMonth: standing.next ? monthLabel(standing.next) : null };
 }
 
-export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10)) {
+export function accountingBooksTab(books: AccountingBookSummary[] | null, outsideScope = 0, today: string = new Date().toISOString().slice(0, 10), holdings: BookHolding[] = []) {
+  // The same grouping the tree draws: one row a fund, whatever its bases.
+  const tree = bookTree([...new Map((books || []).map((book) => [book.bookId, book])).values()], holdings);
+  const placeOf = new Map<string, { strategy: string; family: string | null; relation: string | null }>();
+  for (const strategy of tree.strategies) for (const family of strategy.families) for (const member of family.members) {
+    placeOf.set(member.bookId, { strategy: strategy.label, family: family.members.length > 1 ? (books || []).find((book) => book.bookId === family.headId)?.bookName || null : null, relation: member.relation });
+  }
   const closes = (books || []).map((book) => bookClose(book, today));
   const count = (standing: string) => closes.filter((close) => close.standing === standing).length;
   return {
@@ -1084,6 +1135,9 @@ export function accountingBooksTab(books: AccountingBookSummary[] | null, outsid
           close: { closed: count('CURRENT'), inReview: count('IN_REVIEW'), reopened: count('REOPENED'), toClose: count('BEHIND'), monthsToClose: closes.reduce((sum, close) => sum + close.monthsToClose, 0) },
           books: books.map((book, index) => ({
             book: book.bookName,
+            strategy: placeOf.get(book.bookId)?.strategy || null,
+            family: placeOf.get(book.bookId)?.family || null,
+            placeInFamily: placeOf.get(book.bookId)?.relation || null,
             basis: book.basis,
             coverage: COVERAGE_LABELS[book.mode],
             close: { standing: closes[index].label, closedThrough: closes[index].closedThroughMonth, monthToWorkOn: closes[index].nextMonth, monthsToClose: closes[index].monthsToClose, line: closes[index].line },

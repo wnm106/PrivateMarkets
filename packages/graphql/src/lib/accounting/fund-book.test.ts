@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FUND_BOOK_ACCOUNTS, fundBookSetting, fundBookStory, parseAdminLedgerCsv, type AdminBookRead } from './fund-book';
+import { FUND_BOOK_ACCOUNTS, fundBookSetting, fundBookStory, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, type AdminBookRead } from './fund-book';
 import { computeRun, type RunInputs, type Setup } from './run';
 import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES } from './standard-setup';
 
@@ -141,5 +141,35 @@ describe('the engine on an administrator-fed book', () => {
     const run = computeRun({ ...inputs, events: inputs.events.filter((event) => event.id !== 'adm:JE-3') });
     const clearing = run.entries.flatMap((entry) => entry.lines).filter((line) => line.account === '1195').reduce((total, line) => total + line.amount, 0);
     expect(clearing).toBe(4_000);
+  });
+});
+
+describe('an administrator trial balance', () => {
+  const csv = ['Account,Account Name,Debit,Credit', '1000,Cash,"1,250,000.00",', '1400,Investments at cost,"8,000,000.00",', '2100,Accrued expenses,,"50,000.00"', '3000,Partners capital,,"9,000,000.00"', '4000,Interest income,,"260,000.00"', '5300,Professional fees,"60,000.00",', 'Total,,"9,310,000.00","9,310,000.00"'].join('\n');
+  it('reads balances by account and leaves the total row out', () => {
+    const parsed = parseAdminTrialBalanceCsv(csv);
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.rows).toHaveLength(6);
+    expect(parsed.rows[0]).toEqual({ account: '1000 Cash', balance: 1_250_000 });
+    expect(parsed.rows[2]).toEqual({ account: '2100 Accrued expenses', balance: -50_000 });
+    expect(parsed.total).toBe(0);
+  });
+  it('reads one signed Balance column, and refuses a trial balance that does not add to zero', () => {
+    expect(parseAdminTrialBalanceCsv('Account,Ending Balance\nCash,100\nCapital,(100)').rows).toEqual([{ account: 'Cash', balance: 100 }, { account: 'Capital', balance: -100 }]);
+    expect(parseAdminTrialBalanceCsv('Account,Balance\nCash,100\nCapital,-90').problems[0]).toMatch(/does not add to zero.*10\.00/);
+    expect(parseAdminTrialBalanceCsv('Date,Memo\n2026-01-01,x').problems).toHaveLength(2);
+  });
+  it('turns the trial balance into the movement since what was loaded', () => {
+    const rows = parseAdminTrialBalanceCsv(csv).rows;
+    const first = trialBalanceJournal(rows, [], '2026-11-30');
+    expect(first.entry).toMatchObject({ ref: 'TB 2026-11-30', date: '2026-11-30' });
+    expect(first.entry!.lines).toHaveLength(6);
+    expect(first.entry!.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(0);
+    const loaded = [{ adminAccount: '1000 Cash', balance: 1_000_000 }, { adminAccount: '1400 Investments at cost', balance: 8_000_000 }, { adminAccount: '3000 Partners capital', balance: -9_000_000 }, { adminAccount: '1450 Prepaid', balance: 12_000 }, { adminAccount: '2100 Accrued expenses', balance: -12_000 }];
+    const next = trialBalanceJournal(rows, loaded, '2026-12-31');
+    expect(next.entry!.lines).toEqual([{ account: '1000 Cash', amount: 250_000 }, { account: '2100 Accrued expenses', amount: -38_000 }, { account: '4000 Interest income', amount: -260_000 }, { account: '5300 Professional fees', amount: 60_000 }, { account: '1450 Prepaid', amount: -12_000 }]);
+    expect(next.absent).toEqual(['1450 Prepaid']);
+    expect(next.entry!.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(0);
+    expect(trialBalanceJournal(rows, rows.map((row) => ({ adminAccount: row.account, balance: row.balance })), '2026-12-31').entry).toBeNull();
   });
 });

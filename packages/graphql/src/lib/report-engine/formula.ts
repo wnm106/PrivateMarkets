@@ -6,6 +6,7 @@
  * IF, comparisons and logic, and the list of bindings every result was worked out
  * from, so each figure opens its formula and inputs.
  */
+import { queryFields } from '../accounting/report-readers';
 import { evalExpression, type Expression, type ExprValue } from '../expression-library';
 import { Binder, type BoundData, type DataRow } from './bindings';
 import { BUILT_INS, compileFormula, type ReportDefinition } from './definition';
@@ -220,7 +221,7 @@ export class Evaluator {
   private selects(query: string): Set<string> {
     let s = this.selected.get(query);
     if (!s) {
-      s = new Set(this.def.queries.find((q) => q.key === query)?.select ?? []);
+      s = new Set(queryFields(this.def.queries.find((q) => q.key === query)));
       this.selected.set(query, s);
     }
     return s;
@@ -286,7 +287,7 @@ export class Evaluator {
         return this.data.subject.id;
     }
     // A field the row or query simply has no value for reads as blank; an unknown name is a problem.
-    if (this.def.queries.some((q) => (q.select ?? []).includes(name))) return null;
+    if (this.def.queries.some((q) => queryFields(q).includes(name))) return null;
     throw new Error(`Unknown name ${name}`);
   }
 }
