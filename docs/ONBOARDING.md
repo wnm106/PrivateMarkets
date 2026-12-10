@@ -35,6 +35,20 @@ A link is written when either end is new; a record picked on file is linked to, 
 
 Each tab publishes its records (how each is filled in, its template, required and up-front fields, how many More fields, the links its type must have) and its last Check, from `onboardingTabs` in `tabs.ts`. `read_surface` reads the same builder as `ONBOARDING` (New records), for a record that could be picked in a flow.
 
+## Per-client steps
+
+A client's flow can differ from the shared one. The difference is stored by client in `metadata_register.client_onboarding_steps`, never coded per client. `loadOnboardingCatalog` reads the client's rows for the flow and returns them as `catalog.steps`; `flowWithSteps` in `flows.ts` applies them, and the planner, the page and the assistant's tabs all use that one result (`catalogFlow`).
+
+| action | What it does | Columns it uses |
+|---|---|---|
+| `ADD` | Rows of new records of another type under a node (`under_key`, the root when empty), each linked by `relationship_code`. `record_end` says which end the new record is (`PARENT` when it is the parent_entity_id). | `label`, `help`, `domain_code`, `relationship_code`, `record_end`, `is_many`, `is_optional`, `fields` (up front), `needs`, `default_name` |
+| `FIELDS` | More fields up front on the node `step_key`; `needs` are also must-fill. | `fields`, `needs` |
+| `HIDE` | Leaves out the node `step_key`, only if the flow can do without it (an optional related record or a row node). | |
+
+A row that does not fit (an unknown node, a key already in use, an ADD with no type or link) is skipped, never half applied. An added record takes its type's default template, so its required fields and required links come from the catalog as for any other record.
+
+Harbor Lite's rows are in `supabase/seed/onboarding_steps_harbor_lite.sql`: New fund gets a **Targets** step (OCIO_TARGET records linked to the fund by OCIO_TARGET_FUND, the records Client Management edits), and New security shows the OCIO classification up front.
+
 ## Not built yet
 
-Per-client flow shapes (adding, hiding or reordering steps for one client, such as a targets step for Harbor Lite) and a per-template "show up front" flag. Today a client varies the fields through its templates only.
+A screen to edit a client's steps (today they are rows in the table, written by a seed or SQL). Reordering shared steps. A step that is a whole grid, such as the OCIO target tree from Client Management, rather than rows of records. A per-template "show up front" flag.

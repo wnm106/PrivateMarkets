@@ -3,7 +3,7 @@
  * from the catalog and the plan the tab draws, for the page and for read_surface alike.
  */
 import { FLOW_KEYS, FLOWS, flowNodes, type FlowKey, type FlowNode } from './flows';
-import { nodeLayout, planSummary, type OnboardingCatalog, type OnboardingPlan } from './plan';
+import { catalogFlow, nodeLayout, planSummary, type OnboardingCatalog, type OnboardingPlan } from './plan';
 
 export interface OnboardingTabView {
   catalog: OnboardingCatalog;
@@ -54,9 +54,10 @@ export function checkStory(plan: OnboardingPlan) {
 }
 
 export function onboardingTab(key: FlowKey, view: OnboardingTabView | null) {
-  const flow = FLOWS[key];
-  const info = ONBOARDING_TAB_INFO[flow.slug];
+  const info = ONBOARDING_TAB_INFO[FLOWS[key].slug];
   if (!view) return { ...info, data: null };
+  // The client's own steps are part of the flow the tab shows.
+  const flow = catalogFlow(key, view.catalog);
   const nodes = flowNodes(flow);
   const guide = nodes.map(({ node, path }) => {
     const under = path.length > 1 ? nodes.find((row) => row.path.join('/') === path.slice(0, -1).join('/'))?.node || null : null;
