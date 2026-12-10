@@ -1582,6 +1582,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Close a fund with feeders, a master or blockers in the right order',
+        steps: [
+          'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',
+          'Close order lists every entity joined to the fund by holdings, the entities held first. Standing says Locked, Ready to lock, Waiting or Not kept here, and Waiting on says what must happen first.',
+          'Start with the entities after Lock next. Choose an entity\'s name to open its Close tab, and lock it through the period\'s end.',
+          'When Waiting on says Book the pickup, open the holder, then the Fund tab and Structure, and choose Book pickup. Run the holder\'s books on its Close tab, then lock it.',
+          'Work up the list until the badge reads Every entity is locked. A holding at cost needs no pickup, and an entity whose books are not kept here holds nothing up.',
+        ],
+      },
+      {
         title: "Keep each owner's capital account and share a period's result",
         steps: [
           'Choose the fund in the tree, then the Fund tab and Capital accounts. Set From and As Of to the period, usually a month.',

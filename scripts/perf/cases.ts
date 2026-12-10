@@ -44,6 +44,7 @@ export interface Fixtures {
   hasCapital?: boolean;
   hasFeesCarry?: boolean;
   hasOwnerAllocations?: boolean;
+  hasCloseOrder?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -372,6 +373,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_owner_allocations($1::uuid, $2, $3::date, $4::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasOwnerAllocations,
+  },
+  {
+    name: 'accounting_close_order',
+    why: "Accounting page, Fund > Close order: the family of entities joined to a book by holdings, each one's lock and each holding's pickup, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_close_order($1::uuid, $2, $3::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasCloseOrder,
   },
   {
     name: 'accounting_transactions',

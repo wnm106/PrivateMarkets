@@ -2178,6 +2178,50 @@ function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['stru
 // Fund
 
 /** The fund above its investments: its owners, what it holds and who holds it, and the parts of its books beyond the investment book. */
+/** The order the fund's family of entities closes in: the entities held first, each with what it waits on. */
+function CloseOrder({ story, name }: { story: Data<'fund'>['closeOrder']; name: string }) {
+  if (!story) return <p className="resp-note" role="status">The close order needs a period: set As Of above the tabs.</p>;
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  return (
+    <Section title={`Close order · period ending ${story.to}`}>
+      {story.alone && <p className="resp-note">This fund holds no other entity and none holds it, so it closes on its own. Add a holding under Structure to join it to a feeder, a master or a blocker.</p>}
+      {!story.alone && (
+        <>
+          <div className="acct-actions">
+            <span className={`acct-badge${story.done ? ' is-ok' : ''}`}><Text name={`Close order standing, ${name}`} value={story.done ? 'Every entity is locked' : `${story.totals.locked} of ${story.totals.entities - story.totals.outside} locked`} formula="The entities of the family whose books are kept here, and how many are locked through the end day." rows={[tRow('Entities', String(story.totals.entities)), tRow('Locked', String(story.totals.locked)), tRow('Ready to lock', String(story.totals.ready)), tRow('Waiting', String(story.totals.waiting)), tRow('Not kept here', String(story.totals.outside)), tRow('Levels', String(story.totals.levels))]} /></span>
+            {story.next.length > 0 && <span>Lock next: <Text name={`Close order next, ${name}`} value={story.next.map((row) => row.name).join(', ')} formula="The entities that can be locked now: everything each holds is locked and picked up." /></span>}
+          </div>
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th className="num">Step</th><th>Entity</th><th>Locked through</th><th>Standing</th><th>Holds</th><th>Waiting on</th></tr></thead>
+              <tbody>
+                {story.steps.map((row) => (
+                  <tr key={row.id} className={row.isThisFund ? 'is-selected' : undefined}>
+                    <td className="num"><Text name={`Close step, ${row.name}, ${name}`} value={String(row.step)} formula="The entity's place in the order: entities held come before their holders." rows={[tRow('Level', String(row.level))]} /></td>
+                    <td>{row.canSeeBook && !row.isThisFund
+                      ? <a className="acct-linkbtn" href={`?book=${row.id}&tab=close`}><Text name={`Close order entity, ${row.id}, ${name}`} value={row.name} formula="An entity joined to this fund by holdings. Choose it to open its Close tab." rows={[tRow('Level', String(row.level))]} /></a>
+                      : <Text name={`Close order entity, ${row.id}, ${name}`} value={row.isThisFund ? `${row.name} (this fund)` : row.name} formula="An entity joined to this fund by holdings." rows={[tRow('Level', String(row.level))]} />}</td>
+                    <td><Text name={`Locked through, ${row.name}, ${name}`} value={row.lockedThrough || (row.standing === 'OUTSIDE' ? 'Not kept here' : row.canSee ? 'No day' : 'Not shown to you')} formula="The last day of the entity's books that is posted and can no longer move, on this basis." /></td>
+                    <td><span className={`acct-badge${row.standing === 'LOCKED' ? ' is-ok' : ''}`}><Text name={`Close standing, ${row.name}, ${name}`} value={row.standingLabel} formula="Locked: locked through the end day. Ready to lock: everything it holds is locked and picked up. Waiting: something it holds must be locked or picked up first. Not kept here: its books are not on this basis here." rows={row.lockedEarly ? [tRow('Note', 'Locked before what it holds was ready')] : []} /></span></td>
+                    <td>{row.holds.length === 0
+                      ? <Text name={`Holds nothing, ${row.name}, ${name}`} value="Nothing" formula="The entity holds no other entity, so nothing has to close before it." />
+                      : row.holds.map((item) => <div key={item.investeeId}><Text name={`Close order holding, ${row.name} in ${item.investee}, ${name}`} value={`${pct(item.sharePercent)} of ${item.investee}`} formula="A holding in force between two entities of the family." rows={[tRow('Method', item.methodLabel), tRow('Investee locked', item.investeeLocked ? 'Yes' : 'No'), tRow('Pickup for the period', !item.needsPickup ? 'None needed' : item.pickedUp ? 'Booked' : 'Not booked')]} /></div>)}</td>
+                    <td>{row.waitingOn.length === 0
+                      ? <Text name={`Waiting on nothing, ${row.name}, ${name}`} value={row.standing === 'READY' ? 'Nothing: lock it' : 'Nothing'} formula="Nothing this entity holds stands in the way of locking it." />
+                      : row.waitingOn.map((item) => <div key={item}><Text name={`Waiting on, ${row.name}, ${item}, ${name}`} value={item} formula="What must happen before this entity can be locked for the period." /></div>)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="acct-muted">Lock an entity on its own Close tab. Book a pickup under Structure on the holder, then run the holder&apos;s books before locking it.</p>
+          {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
+        </>
+      )}
+    </Section>
+  );
+}
+
 function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { data: Data<'fund'> }) {
   const name = view.bookName;
   const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : 'capital';
@@ -2188,6 +2232,7 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
       <div hidden={chosen !== 'capitalAccounts'}><CapitalAccounts story={data.capitalAccounts} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

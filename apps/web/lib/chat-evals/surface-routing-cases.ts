@@ -262,6 +262,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: position',
   },
   {
+    // Close order: the family of entities joined by holdings, the ones held first, and what each waits on.
+    name: 'accounting close order',
+    question: 'In Accounting, which entities do I have to lock before I can close Halyard Senior Credit Fund II this month, and what is each one waiting on?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Capital accounts: each owner's account rolled from opening to closing, and whether the period's allocation is kept.
     name: 'accounting capital account statement',
     question: 'In Accounting, what is each investor\'s closing capital account balance in Halyard Senior Credit Fund II, and has this month\'s result been allocated to them yet?',
