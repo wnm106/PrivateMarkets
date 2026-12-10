@@ -1582,6 +1582,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: "Keep each owner's capital account and share a period's result",
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Capital accounts. Set From and As Of to the period, usually a month.',
+          'Capital accounts lists each owner from Opening through Contributions, Distributions, Net income and gains, Management fee and Carried interest to Closing, with its Share of the fund. The badge says whether the accounts agree to the ledger\'s net assets.',
+          'Choose an owner\'s name to open its Statement: the period beside Since inception, and the period by class of income. Download CSV saves it.',
+          'Lock the book through the period\'s end first (its Close tab). Then, under Keep the period\'s allocation, choose Keep the allocation. It fixes each owner\'s share of the result for the days since the last period kept; it books nothing.',
+          'Periods kept lists each one. To redo the newest, give a Reason for taking back and choose Take back, then keep it again. Earlier periods can be taken back only after the later ones.',
+        ],
+      },
+      {
         title: 'Accrue the management fee and carried interest',
         steps: [
           'Choose the fund in the tree, then the Fund tab and Fees and carry. Set From and As Of to the period, usually a month.',

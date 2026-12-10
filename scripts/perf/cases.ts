@@ -43,6 +43,7 @@ export interface Fixtures {
   hasStructure?: boolean;
   hasCapital?: boolean;
   hasFeesCarry?: boolean;
+  hasOwnerAllocations?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -363,6 +364,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_fees_and_carry($1::uuid, $2, $3::date, $4::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasFeesCarry,
+  },
+  {
+    name: 'accounting_owner_allocations',
+    why: "Accounting page, Fund > Capital accounts: a book's kept allocations and the ledger's figures for the stretch not kept yet, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_owner_allocations($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasOwnerAllocations,
   },
   {
     name: 'accounting_transactions',

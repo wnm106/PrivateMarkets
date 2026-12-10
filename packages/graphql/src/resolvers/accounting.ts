@@ -2,6 +2,7 @@ import type { Context } from '../context';
 import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
 import { investorClose } from '../lib/fund-accounting/closes';
 import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
+import { capitalAccountsStory, type OwnerAllocationsRead } from '../lib/fund-accounting/capital-accounts';
 import { capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
@@ -287,6 +288,21 @@ export const accountingResolvers = {
           : { basis: args.basis, owners: story.fee.owners.map((row) => ({ interest: row.code, fee: row.fee })) },
       });
     },
+    // The shares are worked out here from the owners' records and the ledger, never taken from the page.
+    keepOwnerAllocation: async (_: unknown, args: { bookId: string; basis: string; from: string; to: string }, context: Context) => {
+      const period = { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to };
+      const [capital, kept] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_owner_allocations', period)]);
+      if (capital.error || kept.error) return { ok: false, data: null, errors: [mutationError((capital.error || kept.error)!)] };
+      const story = capitalAccountsStory(capital.data as CapitalRead, kept.data as OwnerAllocationsRead);
+      if (!story?.toKeep) return { ok: false, data: null, errors: [{ field: null, message: 'Every day of the period already has a kept allocation.', code: '22023' }] };
+      if (story.toKeep.waitingOn) return { ok: false, data: null, errors: [{ field: null, message: story.toKeep.waitingOn, code: '22023' }] };
+      return change(context, 'accounting_keep_owner_allocation', {
+        p_book_id: args.bookId, p_basis_code: args.basis, p_from: story.toKeep.from, p_period_end: story.toKeep.to, p_lines: story.toKeep.lines,
+        p_detail: { key: story.toKeep.key },
+      });
+    },
+    cancelOwnerAllocation: (_: unknown, args: { bookId: string; basis: string; periodEnd: string; reason: string }, context: Context) =>
+      change(context, 'accounting_cancel_owner_allocation', { p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_reason: args.reason }),
     cancelCapitalEvent: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
       change(context, 'accounting_cancel_capital_event', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
     setAccountingPolicy: (

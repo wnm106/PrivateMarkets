@@ -24,6 +24,7 @@ import type { AdminBookRead } from './fund-book';
 import type { StructureRead } from '../fund-accounting/holdings';
 import type { CapitalRead } from '../fund-accounting/capital';
 import type { FeesCarryRead } from '../fund-accounting/fees';
+import type { OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,7 +77,7 @@ export async function loadAccountingBook(
 ): Promise<AccountingBookView> {
   // An as-known run's id reads that run's rows; none reads the live books.
   const run = runId ? { p_run_id: runId } : {};
-  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry] = await Promise.all([
+  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry, ownerAllocations] = await Promise.all([
     supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }),
     from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId, ...run }) : Promise.resolve({ data: null, error: null }),
     from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
@@ -96,6 +97,8 @@ export async function loadAccountingBook(
     from && to ? supabase.rpc('accounting_capital', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
     // Fees and carry: the terms, the accruals booked and the accounts they must agree to.
     from && to ? supabase.rpc('accounting_fees_and_carry', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    // The allocations kept at each close, and the ledger's figures for the days after the last one kept.
+    from && to ? supabase.rpc('accounting_owner_allocations', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
   ]);
   if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
   // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
@@ -112,6 +115,7 @@ export async function loadAccountingBook(
     structure: structure.error ? null : ((structure.data as StructureRead | null) ?? null),
     capital: capital.error ? null : ((capital.data as CapitalRead | null) ?? null),
     feesCarry: feesCarry.error ? null : ((feesCarry.data as FeesCarryRead | null) ?? null),
+    ownerAllocations: ownerAllocations.error ? null : ((ownerAllocations.data as OwnerAllocationsRead | null) ?? null),
   };
   const ids = new Set<string>();
   for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);

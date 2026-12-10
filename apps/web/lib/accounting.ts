@@ -210,6 +210,11 @@ export const postInvestorClose = (bookId: string, variables: { date: string; adm
 const CARRY_TERMS_SET = `mutation($bookId: ID!, $input: JSON!) { setCarryTerms(bookId: $bookId, input: $input) { ${RESULT} } }`;
 const FUND_ACCRUAL_POST = `mutation($bookId: ID!, $kind: String!, $basis: String!, $from: Date!, $to: Date!) { postFundAccrual(bookId: $bookId, kind: $kind, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
 /** Records or changes a fund's waterfall terms; rates are fractions. */
+const OWNER_ALLOCATION_KEEP = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { keepOwnerAllocation(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+const OWNER_ALLOCATION_CANCEL = `mutation($bookId: ID!, $basis: String!, $periodEnd: Date!, $reason: String!) { cancelOwnerAllocation(bookId: $bookId, basis: $basis, periodEnd: $periodEnd, reason: $reason) { ${RESULT} } }`;
+/** Keeps the period's result as shared among the owners; the server works the shares out. */
+export const keepOwnerAllocation = (bookId: string, basis: string, from: string, to: string) => change(OWNER_ALLOCATION_KEEP, 'keepOwnerAllocation', { bookId, basis, from, to });
+export const cancelOwnerAllocation = (bookId: string, basis: string, periodEnd: string, reason: string) => change(OWNER_ALLOCATION_CANCEL, 'cancelOwnerAllocation', { bookId, basis, periodEnd, reason });
 export const setCarryTerms = (bookId: string, input: Record<string, unknown>) => change(CARRY_TERMS_SET, 'setCarryTerms', { bookId, input });
 /** Books the period's management fee or carry accrual; the server works the amount out. */
 export const postFundAccrual = (bookId: string, kind: 'MANAGEMENT_FEE' | 'CARRY', basis: string, from: string, to: string) => change(FUND_ACCRUAL_POST, 'postFundAccrual', { bookId, kind, basis, from, to });

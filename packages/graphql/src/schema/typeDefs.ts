@@ -5641,6 +5641,10 @@ type Mutation {
   setCarryTerms(bookId: ID!, input: JSON!): AccountingResult!
   """Books the period's accrual on a fund, worked out on the server: kind MANAGEMENT_FEE (each owner's own rate on its base for the period) or CARRY (the change in what a liquidation at net assets would give the carry receiver on the fund's waterfall terms). Books an expense and a payable, only where that part of the fund's books is kept here. Booking a period again replaces it. Needs accounting.manage."""
   postFundAccrual(bookId: ID!, kind: String!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Keeps the result of the days from the last kept allocation to the end day as shared among the fund's owners, worked out on the server: the management fee in the ledger to the owners who bear one, carried interest to the owners whose class pays it, every other account's result by capital weighted for days. The book must be locked through the end day, and every cent of the ledger's result must reach an owner. Books nothing. Needs accounting.manage."""
+  keepOwnerAllocation(bookId: ID!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Takes back the newest kept allocation of a fund on a basis, with a reason; the record is kept as cancelled. Needs accounting.manage."""
+  cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
   """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
   cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
