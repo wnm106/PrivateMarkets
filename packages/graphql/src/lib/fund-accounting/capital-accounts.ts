@@ -139,6 +139,7 @@ export function capitalAccountsStory(read: CapitalRead | null | undefined, alloc
     return [...by].filter(([, amount]) => amount !== 0).map(([cause, amount]) => ({ cause, amount })).sort((a, b) => a.cause.localeCompare(b.cause));
   };
 
+  const unitClass = new Set(read.classes.filter((row) => row.measure === 'UNITS').map((row) => row.code));
   const codes = read.interests.filter((row) => row.status === 'ACTIVE' || ledgerClosing.has(row.code) || allocatedClosing.has(row.code) || openParts.has(row.code));
   const accounts = codes.map((row) => {
     const start = ledgerOpening.get(row.code);
@@ -158,6 +159,8 @@ export function capitalAccountsStory(read: CapitalRead | null | undefined, alloc
     return {
       code: row.code, owner: row.ownerName, classCode: row.classCode, className: className.get(row.classCode) || row.classCode, status: row.status,
       commitment: end?.commitment || 0,
+      units: unitClass.has(row.classCode) ? end?.units || 0 : null as number | null,
+      navPerUnit: unitClass.has(row.classCode) && (end?.units || 0) > 0 ? Math.round((closing / end!.units) * 1e4) / 1e4 : null as number | null,
       unfunded: end ? round(end.commitment - (end.called - end.calledOutside) + end.recallable) : 0,
       period: column(read.from, opening),
       inception: column(null, 0),
@@ -198,6 +201,13 @@ export function capitalAccountsStory(read: CapitalRead | null | undefined, alloc
     standing,
     keptThrough: allocations.keptThrough, lockedThrough: locked,
     accounts, totals, tie, toKeep,
+    /** Each class measured by units: units outstanding, the class's net assets (its owners' closing balances) and the value of a unit. */
+    unitClasses: read.classes.filter((row) => row.measure === 'UNITS').map((row) => {
+      const members = accounts.filter((item) => item.classCode === row.code);
+      const units = Math.round(members.reduce((sum, item) => sum + (item.units || 0), 0) * 1e6) / 1e6;
+      const netAssets = round(members.reduce((sum, item) => sum + item.period.closing, 0));
+      return { code: row.code, name: row.name, owners: members.length, units, netAssets, navPerUnit: units > 0 ? Math.round((netAssets / units) * 1e4) / 1e4 : null };
+    }),
     kept: [...kept].reverse().map((row) => ({ from: row.from, periodEnd: row.periodEnd, version: row.version, total: row.total, owners: new Set(row.lines.map((line) => line.interest)).size, keptAt: row.keptAt, by: row.by, canTakeBack: Boolean(read.canManage && row.periodEnd === newest) })),
     flags,
   };

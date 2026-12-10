@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capitalEventRefusal, capitalStory, ownersLedger, shareCapitalEvent, type CapitalEventRead, type CapitalRead } from './capital';
+import { unitsDealt, capitalEventRefusal, capitalStory, ownersLedger, shareCapitalEvent, type CapitalEventRead, type CapitalRead } from './capital';
 
 const event = (key: string, kind: CapitalEventRead['kind'], date: string, lines: Array<[string, number]>, detail: CapitalEventRead['detail'] = {}): CapitalEventRead => ({
   key, version: 1, kind, date, amount: lines.reduce((sum, [, amount]) => sum + amount, 0), lines: lines.map(([interest, amount]) => ({ interest, amount })), detail, posts: true, status: 'ACTIVE', recordedAt: `${date}T10:00:00Z`,
@@ -117,5 +117,43 @@ describe('capitalEventRefusal', () => {
     expect(capitalEventRefusal('COMMITMENT', [{ interest: 'LP1', amount: -59_000_000 }], story)).toContain('already been called');
     expect(capitalEventRefusal('TRANSFER', [], story, { from: 'LP1', to: 'LP1', fraction: 1 })).toContain('different');
     expect(capitalEventRefusal('CALL', [{ interest: 'NOPE', amount: 1 }], story)).toContain('no interest');
+  });
+});
+
+describe('unit classes', () => {
+  const read = (): CapitalRead => {
+    const base = fixture();
+    base.classes.push({ code: 'U', name: 'Class U units', measure: 'UNITS', feeRate: null, feeBase: 'CAPITAL', carry: 'NONE', investments: null, status: 'ACTIVE' });
+    base.interests.push(interest('U1', 'Unit Holder', 'U'));
+    base.events.push(event('s1', 'CALL', '2026-03-01', [['U1', 100_000]], { outsideCommitment: true, unitPrice: 100, units: { U1: 1000 } }));
+    base.events.push(event('s2', 'DISTRIBUTION', '2026-05-01', [['U1', 26_250]], { unitPrice: 105, units: { U1: 250 } }));
+    return base;
+  };
+  it('issues units on a call and redeems them on a distribution', () => {
+    const story = capitalStory(read())!;
+    expect(story.interests.find((row) => row.code === 'U1')).toMatchObject({ measure: 'UNITS', units: 750, called: 100_000, distributed: 26_250 });
+    expect(story.classes.find((row) => row.code === 'U')!.units).toBe(750);
+    expect(story.interests.find((row) => row.code === 'LP1')).toMatchObject({ measure: 'CAPITAL', units: 0 });
+  });
+  it('works the units out from the price, for unit classes only', () => {
+    const story = capitalStory(read())!;
+    expect(unitsDealt([{ interest: 'U1', amount: 1000 }, { interest: 'LP1', amount: 1000 }], story, 3)).toEqual({ U1: 333.333333 });
+    expect(unitsDealt([{ interest: 'LP1', amount: 1000 }], story, 3)).toBeNull();
+    expect(unitsDealt([{ interest: 'U1', amount: 1000 }], story, 0)).toBeNull();
+  });
+  it('refuses a subscription with no price, units for a capital class and a redemption past the holding', () => {
+    const story = capitalStory(read())!;
+    expect(capitalEventRefusal('CALL', [{ interest: 'U1', amount: 500 }], story, { outsideCommitment: true })).toMatch(/price a unit/);
+    expect(capitalEventRefusal('CALL', [{ interest: 'U1', amount: 500 }], story, { outsideCommitment: true, units: { U1: 5 } })).toBeNull();
+    expect(capitalEventRefusal('DISTRIBUTION', [{ interest: 'LP1', amount: 500 }], story, { units: { LP1: 5 } })).toMatch(/not in a class measured by units/);
+    expect(capitalEventRefusal('DISTRIBUTION', [{ interest: 'U1', amount: 500 }], story, { units: { U1: 751 } })).toMatch(/holds 750 units/);
+    expect(capitalEventRefusal('DISTRIBUTION', [{ interest: 'U1', amount: 500 }], story, {})).toBeNull();
+  });
+  it('moves units with a transfer', () => {
+    const base = read();
+    base.interests.push(interest('U2', 'Second Holder', 'U'));
+    const ledger = ownersLedger([...base.events, event('t9', 'TRANSFER', '2026-06-10', [], { from: 'U1', to: 'U2', fraction: 0.4 })]);
+    expect(ledger.get('U1')!.units).toBe(450);
+    expect(ledger.get('U2')!.units).toBe(300);
   });
 });

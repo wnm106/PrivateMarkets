@@ -93,6 +93,16 @@ describe('capitalAccountsStory', () => {
     expect(lp2.period.transfers).toBe(-153_000);
     expect(story.totals.period.transfers).toBe(0);
   });
+  it('values a unit of each class measured by units', () => {
+    const read = fund();
+    read.classes.push({ code: 'U', name: 'Class U units', measure: 'UNITS', feeRate: null, feeBase: 'CAPITAL', carry: 'NONE', investments: null, status: 'ACTIVE' });
+    read.interests.push(interest('U1', 'Unit Holder', 'U'));
+    read.events.push(event('s1', 'CALL', '2026-06-01', [['U1', 100_000]], { outsideCommitment: true, unitPrice: 100, units: { U1: 1000 } }));
+    const story = capitalAccountsStory(read, allocations({ openFigures: result([]) }))!;
+    expect(story.unitClasses).toEqual([{ code: 'U', name: 'Class U units', owners: 1, units: 1000, netAssets: 100_000, navPerUnit: 100 }]);
+    expect(story.accounts.find((row) => row.code === 'U1')).toMatchObject({ units: 1000, navPerUnit: 100 });
+    expect(story.accounts.find((row) => row.code === 'LP1')).toMatchObject({ units: null, navPerUnit: null });
+  });
   it('writes one owner as CSV', () => {
     const story = capitalAccountsStory(fund(), allocations())!;
     const csv = capitalAccountCsv(story, 'GP1', 'Fund I');

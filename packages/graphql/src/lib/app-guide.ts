@@ -1615,6 +1615,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Owners shows each owner\'s Commitment, Called, Unfunded, Receivable, Distributed, Payable and Net contributed, with its management fee and its share of the result for the period, and whether the owners\' records agree to the ledger. To take an event back, give a Reason beside it under Capital events and choose Cancel event.',
           'Capital events book the ledger only where capital is kept here. Set that under Fund book; where the administrator keeps capital, the events are the owners\' record and the ledger comes from the administrator\'s entries.',
           'Capital events lists every event. On a call or a distribution, under Notices, choose Print for a notice a page per owner (save it as a PDF from the print dialog) or CSV for one row per owner. Each notice gives the owner\'s amount, its share of the total, and its unfunded commitment before and after.',
+          'For a class whose owners hold units, set Ownership measured by to Units when you record the Class. Then set Record to Subscription for units or Redemption of units, choose the Owner, and give the Amount and the Price a unit: the units are the amount divided by the price. Capital accounts shows each unit class\'s units, net assets and value of a unit.',
         ],
       },
       {

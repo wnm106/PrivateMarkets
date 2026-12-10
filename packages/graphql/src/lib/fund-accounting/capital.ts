@@ -32,7 +32,7 @@ export interface CapitalInterestRead { code: string; ownerId: string | null; own
 export interface CapitalEventRead {
   key: string; version: number; kind: CapitalEventKind; date: string; amount: number;
   lines: Array<{ interest: string; amount: number }>;
-  detail: { note?: string | null; purpose?: string | null; dueDate?: string | null; outsideCommitment?: boolean; recallable?: boolean; character?: string | null; from?: string; to?: string; fraction?: number; recordedByName?: string | null; cancelReason?: string | null; cancelledByName?: string | null };
+  detail: { note?: string | null; purpose?: string | null; dueDate?: string | null; outsideCommitment?: boolean; recallable?: boolean; character?: string | null; from?: string; to?: string; fraction?: number; /** Units issued (a call) or redeemed (a distribution) by interest, and the price a unit they were dealt at. */ units?: Record<string, number> | null; unitPrice?: number | null; recordedByName?: string | null; cancelReason?: string | null; cancelledByName?: string | null };
   posts: boolean; status: 'ACTIVE' | 'CANCELLED'; recordedAt: string;
 }
 export interface CapitalRead {
@@ -44,12 +44,15 @@ export interface CapitalRead {
 
 export interface OwnerBalance {
   commitment: number; called: number; calledOutside: number; received: number; distributed: number; recallable: number; paid: number;
+  /** Units held, for an interest in a class measured by units. */
+  units: number;
   /** Equalisation the owner owes other owners, and is owed by them. */
   equalisationOwed: number; equalisationDue: number;
   /** Calls and distributions by day, for weighting capital by the days it was in. */
   flows: Array<{ date: string; amount: number }>;
 }
-const empty = (): OwnerBalance => ({ commitment: 0, called: 0, calledOutside: 0, received: 0, distributed: 0, recallable: 0, paid: 0, equalisationOwed: 0, equalisationDue: 0, flows: [] });
+const units6 = (value: number) => Math.round((value + Number.EPSILON) * 1e6) / 1e6 + 0;
+const empty = (): OwnerBalance => ({ units: 0, commitment: 0, called: 0, calledOutside: 0, received: 0, distributed: 0, recallable: 0, paid: 0, equalisationOwed: 0, equalisationDue: 0, flows: [] });
 
 /** Each interest's balances from the live events to a day, in the order they happened. */
 export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: string): Map<string, OwnerBalance> {
@@ -67,6 +70,9 @@ export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: strin
         from[field] = round(from[field] - moved);
         target[field] = round(target[field] + moved);
       }
+      const unitsMoved = units6(from.units * fraction);
+      from.units = units6(from.units - unitsMoved);
+      target.units = units6(target.units + unitsMoved);
       // The capital that moves joins the new owner on the day of the transfer.
       const capital = round(from.flows.reduce((sum, flow) => sum + flow.amount, 0) * fraction);
       if (capital !== 0) { from.flows.push({ date: event.date, amount: -capital }); target.flows.push({ date: event.date, amount: capital }); }
@@ -78,11 +84,13 @@ export function ownersLedger(events: ReadonlyArray<CapitalEventRead>, to?: strin
       if (event.kind === 'COMMITMENT') row.commitment = round(row.commitment + amount);
       else if (event.kind === 'CALL') {
         row.called = round(row.called + amount);
+        row.units = units6(row.units + num(event.detail.units?.[line.interest]));
         if (event.detail.outsideCommitment) row.calledOutside = round(row.calledOutside + amount);
         row.flows.push({ date: event.date, amount });
       } else if (event.kind === 'RECEIPT') row.received = round(row.received + amount);
       else if (event.kind === 'DISTRIBUTION') {
         row.distributed = round(row.distributed + amount);
+        row.units = units6(row.units - num(event.detail.units?.[line.interest]));
         if (event.detail.recallable) row.recallable = round(row.recallable + amount);
         row.flows.push({ date: event.date, amount: -amount });
       } else if (event.kind === 'PAYMENT') row.paid = round(row.paid + amount);
@@ -159,7 +167,7 @@ export function capitalStory(read: CapitalRead | null | undefined) {
     const share = allocated.get(row.code);
     return {
       code: row.code, owner: row.ownerName, ownerId: row.ownerId, ownerKind: row.ownerKind, ownerKindLabel: OWNER_KIND_LABELS[row.ownerKind] || row.ownerKind,
-      classCode: row.classCode, className: terms?.name || row.classCode, status: row.status, admittedOn: row.admittedOn, note: row.note,
+      classCode: row.classCode, className: terms?.name || row.classCode, measure: terms?.measure || 'CAPITAL', units: now.units, status: row.status, admittedOn: row.admittedOn, note: row.note,
       feeRate, feePercent: feeRate === null ? null : round(feeRate * 100), feeFromSideLetter: Boolean(row.feeOverride), excused: (row.excused || []).length,
       commitment: now.commitment,
       commitmentShare: totalCommitment > 0 ? round((Math.max(0, now.commitment) / totalCommitment) * 100) : 0,
@@ -240,6 +248,7 @@ export function capitalStory(read: CapitalRead | null | undefined) {
         feeRate: row.feeRate, feePercent: row.feeRate === null ? null : round(row.feeRate * 100), feeBase: row.feeBase,
         fee: row.feeRate ? `${round(row.feeRate * 100)}% a year on ${row.feeBase === 'COMMITMENT' ? 'commitment' : 'capital'}` : 'No management fee',
         tracks: row.investments ? row.investments.length : null,
+        units: units6(members.reduce((total, item) => total + item.units, 0)),
         interests: members.length, commitment: round(members.reduce((total, item) => total + item.commitment, 0)), called: round(members.reduce((total, item) => total + item.called, 0)),
       };
     }),
@@ -280,8 +289,17 @@ export function shareCapitalEvent(kind: 'CALL' | 'DISTRIBUTION', amount: number,
   return { lines, total: round(lines.reduce((sum, line) => sum + line.amount, 0)), short };
 }
 
+/** The units a call issues or a distribution redeems at a price a unit, for the lines whose interest is in a class measured by units. Null when there are none. */
+export function unitsDealt(lines: ReadonlyArray<{ interest: string; amount: number }>, story: Pick<CapitalStory, 'interests'>, unitPrice: number): Record<string, number> | null {
+  if (!(unitPrice > 0)) return null;
+  const of = new Map(story.interests.map((row) => [row.code, row]));
+  const out: Record<string, number> = {};
+  for (const line of lines) if (of.get(line.interest)?.measure === 'UNITS' && line.amount > 0) out[line.interest] = units6(line.amount / unitPrice);
+  return Object.keys(out).length ? out : null;
+}
+
 /** Why an event cannot be recorded against the owners' records as they stand, or null. */
-export function capitalEventRefusal(kind: CapitalEventKind, lines: ReadonlyArray<{ interest: string; amount: number }>, story: Pick<CapitalStory, 'interests'>, detail: { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number } = {}): string | null {
+export function capitalEventRefusal(kind: CapitalEventKind, lines: ReadonlyArray<{ interest: string; amount: number }>, story: Pick<CapitalStory, 'interests'>, detail: { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number; units?: Record<string, number> | null } = {}): string | null {
   const of = new Map(story.interests.map((row) => [row.code, row]));
   if (kind === 'EQUALISATION') return Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) === 0 && lines.every((line) => of.has(line.interest)) ? null : 'Equalisation moves between owners of the fund and must add to zero.';
   if (kind === 'TRANSFER') {
@@ -296,6 +314,11 @@ export function capitalEventRefusal(kind: CapitalEventKind, lines: ReadonlyArray
     if (!row) return `The fund has no interest ${line.interest}.`;
     const amount = round(line.amount);
     if (kind !== 'COMMITMENT' && amount < 0) return 'Amounts are positive. To take an event back, cancel it.';
+    const dealt = num(detail.units?.[line.interest]);
+    if (dealt < 0) return 'Units are positive.';
+    if (dealt > 0 && (row.measure !== 'UNITS' || (kind !== 'CALL' && kind !== 'DISTRIBUTION'))) return `${row.owner} is not in a class measured by units, or this event deals in none.`;
+    if (kind === 'CALL' && row.measure === 'UNITS' && !(dealt > 0)) return `${row.owner} is in a class measured by units: give the price a unit, so the units issued can be worked out.`;
+    if (kind === 'DISTRIBUTION' && dealt > row.units) return `${row.owner} holds ${row.units} units; this redeems ${dealt}.`;
     if (kind === 'COMMITMENT' && round(row.commitment + amount) < round(row.called - row.calledOutsideCommitment - row.recallable)) return `${row.owner} has already been called more than that commitment would leave.`;
     if (kind === 'CALL' && !detail.outsideCommitment && amount > row.unfunded) return `${row.owner} has ${row.unfunded.toFixed(2)} of commitment left to call; this calls ${amount.toFixed(2)}. Mark the call as outside commitment if it is on top.`;
     if (kind === 'RECEIPT' && amount > row.receivable) return `${row.owner} owes ${row.receivable.toFixed(2)} on calls; this receives ${amount.toFixed(2)}.`;

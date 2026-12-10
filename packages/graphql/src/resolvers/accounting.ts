@@ -3,7 +3,7 @@ import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
 import { investorClose } from '../lib/fund-accounting/closes';
 import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
 import { capitalAccountsStory, type OwnerAllocationsRead } from '../lib/fund-accounting/capital-accounts';
-import { capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
+import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
@@ -246,7 +246,13 @@ export const accountingResolvers = {
         lines = shared.lines.map((line) => ({ interest: line.interest, amount: line.amount }));
         detail.sharedBy = 'Commitment in force';
       }
-      const refusal = capitalEventRefusal(kind, lines, story, detail as { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number });
+      // Units are worked out here from the price a unit, never taken from the page.
+      delete detail.units;
+      if (kind === 'CALL' || kind === 'DISTRIBUTION') {
+        const units = unitsDealt(lines, story, Number(detail.unitPrice) || 0);
+        if (units) detail.units = units; else delete detail.unitPrice;
+      }
+      const refusal = capitalEventRefusal(kind, lines, story, detail as { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number; units?: Record<string, number> | null });
       if (refusal) return { ok: false, data: null, errors: [{ field: null, message: refusal, code: '22023' }] };
       return change(context, 'accounting_post_capital_event', { p_book_id: args.bookId, p_kind: kind, p_date: args.date, p_lines: lines, p_detail: detail, p_key: args.key || null });
     },
