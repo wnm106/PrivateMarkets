@@ -39,7 +39,7 @@ A fund's close is done when every criterion is met. `closeStandard` reads each f
 
 Each criterion is `met`, `open` (work is left), `confirm` (a person has to look before signing) or `unchecked` (it could not be read, such as reported NAV not on file). The close is done when nothing is `open` or `unchecked`.
 
-The certification gate on the reconciliation page (`certifyBlock` in `fund-rec.ts`) is narrower: it stops certification on breaks, a roll-forward that does not tie, open queries and undecided items. The standard also asks for every required input, every figure, cash to the cent, and a look at what was accepted. The agent writes to the standard, and its notes say which criteria are not met.
+The certification gate (`gate` and `certifyBlock` in `fund-rec.ts`) stops certification on breaks, a roll-forward that does not tie, open queries, undecided items, an agent finding not yet decided or still waiting on an answer, and a review that has not been submitted for certification. The server checks it again at the moment of certifying (`certifyRecClose`), and where the fund sets Second Person Certifies it refuses the person who submitted the review. A required input not on file is shown to the certifier as To note and does not stop certification. The standard also asks for every figure, cash to the cent, and a look at what was accepted: the Certification tab shows what was accepted below materiality in total, and the agent's notes say which criteria are not met.
 
 ## Materiality
 
@@ -92,6 +92,21 @@ Confidence:
 
 Marked for a closer look (`needsReview`) always: every ADJUST, every ACCEPT at or above materiality, every ACCEPT of a difference as immaterial, every manual cash match, every cash adjustment, and anything that would change a figure an investor sees.
 
+### Citing the rows
+
+A write-up says what the agent concluded. A controller audits it by opening the rows it rests on, so every finding and suggestion carries its **evidence**: a list of rows, each with what it shows (`DISPOSITION_EVIDENCE` on the decision record, written by `suggest_rec_decision` and `raise_rec_finding`). A row is `position:<id>`, `transaction:<id>`, `line:<statement line label>`, `check:<id>` or `item:<id>`; a document page is written in words. A citation that names a kind of row has to name one the period holds, or the tool refuses it.
+
+The reconciliation resolves each citation against the period (`evidence` in `fund-rec.ts`), shows it under the write-up with its figures, and marks the row on the tab that holds it (`rowFlags`). The same marks carry open items, breaks and verified ties, so a data tab read top to bottom shows what was said about each row.
+
+### The roll-forward is built, not received
+
+The administrator's roll-forward adding up, and agreeing with their own statement, proves nothing about ours. The position roll-forward is therefore built twice (`compareRollForward` in `fund-rec.ts`):
+
+- **Ours**, from the transactions on file for each position and nothing else: the opening value is our book at the prior certification, each activity column is the period's transactions of that kind, and unrealized is the unrealized transactions when the ledger carries them, otherwise the change in our book's unrealized balance. The transactions are the records loaded on the position (`POSITION_CASHFLOW`), whichever ledger supplied them: ours, or an outside ledger a client feeds. Nothing is read from our accounting ledger, so a client who does not keep books here is reconciled the same way.
+- **The administrator's**, as presented: the roll-forward record, untouched.
+
+The two are compared column by column. A position that differs in an activity column by the tie or more is a review item (`roll:<position id>`); its ending value is the position's value against the administrator's, which the positions comparison already raises. A position with no transactions is a gap, never a tie. A transaction of a type the roll-forward does not know is shown and lands in no column. What our transactions leave of our own book's ending value is shown as not reached: a transaction that was never loaded.
+
 ## Breaks that are not what they seem
 
 A break can come from how the figures were loaded rather than from an error in the books. The agent rules these out first. **When the cause is in our load (units, a duplicate, a wrong mapping), the record is wrong, so the load is fixed: the difference is not accepted.**
@@ -125,7 +140,7 @@ These are the mistakes that reach investors, because nothing flags them. The age
 - **Terms.** The management fee ties to the administrator but both used the old rate after a step-down date, or the wrong basis. Read the terms the recalculation used.
 - **Something absent.** A call in the statements with no notice, a position in our book with none on the administrator's schedule, a part of the NAV pack the fund requires that is not on file.
 
-Each one found is a break, a query or a line in the notes. A tie the agent has looked behind and found sound is said to be sound, in one line.
+Each one found is a break, a query or a finding. A finding (`raise_rec_finding`) is kept as a decision record of its own and holds certification until a person decides it; a finding left only in the notes holds nothing, so it is never left there. A tie looked behind and found sound is marked verified (`suggest_rec_decision` with `VERIFIED`), with what it was compared with, so a person sees what was checked and does not check it again. A tie the agent has looked behind and found sound is said to be sound, in one line.
 
 ## What the agent does, and never does
 
@@ -204,5 +219,8 @@ A client that wants a stricter or looser charter copies the Reconciler under Adm
 
 ## Not yet built
 
+- **Transaction types as data.** A transaction lands in a roll-forward column by its type through one fixed list (`CASHFLOW_BUCKET`). A ledger that names its types differently shows them in no column until the list knows them; a per-client mapping kept as data is not built.
+- **The statement ties on our build-up.** The roll-forward tied to the statements still takes its activity from the administrator's record where a position has no transactions of ours. The comparison above shows where that is.
 - **Running the measure live.** The packs are scored from a run file. Running the Reconciler on each pack and saving its proposal is still done by hand: no harness serves the agent's read tools from a pack yet.
-- **The certification gate.** The page still lets a person certify with a required input missing or cash not tied. Holding the gate to the standard is a separate change to the page.
+- **Required inputs at the gate.** A required input not on file is shown to the certifier and does not stop certification. Stopping on it needs a way to waive one with a reason, which is not built.
+- **Who may submit and certify.** Any person who can write the close can submit the review or certify; the fund's controller and approver drive the queue and are shown, and only the second-person rule is enforced.

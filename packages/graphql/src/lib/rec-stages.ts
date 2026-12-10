@@ -1,147 +1,161 @@
 /**
- * The stages a fund's close goes through, in the order a reconciler works them:
- * inputs, NAV, positions, roll-forward, then sign-off. Matching bank transactions
- * to cash flows is an operations task, worked on the Operations hub; the close
- * checks only that closing cash ties to the bank statement (a NAV check).
+ * The four sign-off points a fund's close goes through: the pack is in, the agent
+ * has reviewed it, the controller has cleared what needs a person, and a person
+ * certifies. The agent prepares the first two and decides nothing; the last two
+ * are a person's. Each point has one owner, a state and a date it is due.
  *
- * Read from the reconciliation the pages draw (buildReview), never worked out
- * again. The close board and the fund's close page both call this, so a stage
- * reads the same on both.
+ * The tie-out checks, positions, roll-forward and drift are not points of their
+ * own: they are what the agent goes over at point 2 and the evidence a person
+ * opens at point 3. Matching bank transactions to cash flows is an operations
+ * task, worked on the Operations hub; the close checks only that closing cash
+ * ties to the bank statement.
+ *
+ * Read from the reconciliation the pages draw (buildReview) and its break
+ * summary, never worked out again. The work queue and the fund's close page both
+ * call this, so a point reads the same on both.
  */
 
-import { openBreak, type RecItem, type RecReview } from './fund-rec';
+import { addDays, type RecReview } from './fund-rec';
+import { summarizeBreaks, type BreakSummary } from './nav-breaks';
 
-export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'signoff';
+export type StageKey = 'pack' | 'agent' | 'review' | 'certify';
 
 /**
- * done: nothing left in the stage. open: something to settle. blocked: an item is with the administrator.
- * waiting: what the stage checks is not on file yet. ready: sign-off only, every stage is settled and the NAV can be certified.
+ * done: nothing left at the point. open: something to settle. blocked: it waits on the administrator.
+ * waiting: an earlier point has to finish first, or the pack is not on file. ready: the point's own act can be taken now
+ * (submit the review, certify the NAV).
  */
 export type StageState = 'done' | 'open' | 'blocked' | 'waiting' | 'ready';
 
 export interface StageDef {
   key: StageKey;
   label: string;
-  /** The question the stage answers. */
+  /** The question the point answers. */
   question: string;
-  /** What the reconciler does in the stage. */
+  /** What happens at the point, and who does it. */
   guide: string;
-  /** The page's tabs that belong to the stage, first one opens first. */
+  /** Who acts at the point: the agent, or a person's role. */
+  who: 'Agent' | 'Controller' | 'Approver';
+  /** The page's tabs that belong to the point, first one opens first. */
   tabs: string[];
-  /** The review items the stage settles. */
-  itemTabs: Array<RecItem['tab']>;
 }
 
 export interface RecStage extends StageDef {
   number: number;
   state: StageState;
-  /** Things left to settle in the stage: breaks, open review items, inputs not on file. */
+  /** Things left to settle at the point. */
   open: number;
   detail: string;
+  /** Who has the point: the person the fund names for it, or the role when it names none. */
+  owner: string;
+  due: string;
+  overdue: boolean;
 }
 
 export const STAGES: StageDef[] = [
   {
-    key: 'inputs', label: 'Inputs', question: 'Is everything the close needs on file?',
-    guide: 'Check the administrator pack, the prior certification, marks, roll-forward and bank statement are loaded. A gap here is a record to load, not a break.',
-    tabs: ['inputs'], itemTabs: [],
+    key: 'pack', label: 'Pack in', who: 'Agent',
+    question: 'Is everything the close needs on file?',
+    guide: 'The administrator\'s pack is read and loaded when it arrives, and each input the reconciliation reads is checked. A gap here is a record to load or a pack to chase, not a break.',
+    tabs: ['inputs'],
   },
   {
-    key: 'nav', label: 'NAV', question: 'Do the administrator\'s statements tie, and do fees agree with ours?',
-    guide: 'Compare the NAV statement line by line with our figures, clear every statement and pack check that breaks, and decide the fee items.',
-    tabs: ['stmt', 'integrity', 'pack', 'fees'], itemTabs: ['fees'],
+    key: 'agent', label: 'Agent review', who: 'Agent',
+    question: 'What did the agent find, and what did it check and find sound?',
+    guide: 'The reconciling agent goes over every check, position and line: it writes up each break and open item with a suggested decision, names one cause where several entries share it, looks behind the ties, and raises what the checks cannot see. It decides nothing.',
+    tabs: ['agent'],
   },
   {
-    key: 'positions', label: 'Positions', question: 'Does each position agree with the administrator?',
-    guide: 'Compare our book with the administrator\'s schedule of investments position by position, then review marks against the valuation agent and the interest accruals. Accept, adjust or query each difference.',
-    tabs: ['positions', 'val'], itemTabs: ['pos', 'val'],
+    key: 'review', label: 'Controller review', who: 'Controller',
+    question: 'What needs you, and what is with the administrator?',
+    guide: 'Decide what needs you, confirm the suggestions that are safe to confirm together, and send the queries. The evidence tabs hold the figures behind each entry. When nothing is left, submit the review for certification.',
+    tabs: ['breaks', 'stmt', 'integrity', 'pack', 'fees', 'positions', 'val', 'roll', 'drift'],
   },
   {
-    key: 'roll', label: 'Roll-forward', question: 'Does each position roll from last period to this one?',
-    guide: 'Walk opening value through cash flows and P&L to ending value, tie it to the statements, and explain each large move since the prior period.',
-    tabs: ['roll', 'drift'], itemTabs: ['drift'],
-  },
-  {
-    key: 'signoff', label: 'Sign-off', question: 'What is left, and can the NAV be certified?',
-    guide: 'Read everything still between the period and sign-off, record the reviewer sign-off, and certify the NAV.',
-    tabs: ['breaks', 'close'], itemTabs: [],
+    key: 'certify', label: 'Certify', who: 'Approver',
+    question: 'Can the NAV be certified?',
+    guide: 'Read what was decided: the material items, what was accepted in total, what the agent raised and how each was settled. Then certify the NAV.',
+    tabs: ['close'],
   },
 ];
 
-/** Which stage settles each statement check. Checks not named here (the cash checks among them), and every pack check, are NAV checks. */
-const CHECK_STAGE: Record<string, StageKey> = {
-  schedule: 'positions', positions: 'positions', invRoll: 'roll',
-};
-
-export function stageOfCheck(id: string): StageKey {
-  return CHECK_STAGE[id] ?? 'nav';
+/** Every statement and pack check is settled at the controller's review. */
+export function stageOfCheck(_id: string): StageKey {
+  return 'review';
 }
 
-/** The stage a page tab belongs to. */
+/** The point a page tab belongs to. */
 export function stageOfTab(tab: string): StageKey {
-  return STAGES.find((stage) => stage.tabs.includes(tab))?.key ?? 'signoff';
+  return STAGES.find((stage) => stage.tabs.includes(tab))?.key ?? 'review';
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export function recStages(review: RecReview): RecStage[] {
+/** The close step each point is due with, so the dates follow the fund's close lag as they always have. */
+const DUE_STEP: Record<StageKey, string> = { pack: 'pack', agent: 'statements', review: 'signoff', certify: 'certify' };
+
+export function recStages(review: RecReview, breaks: BreakSummary = summarizeBreaks(review)): RecStage[] {
   const hasPack = Boolean(review.statementId);
-  const checkBreaks = (stage: StageKey) => review.checks.filter((check) => openBreak(check) && stageOfCheck(check.id) === stage).length;
-  const unsettled = (tabs: Array<RecItem['tab']>) => review.items.filter((item) => tabs.includes(item.tab) && item.decision !== 'ACCEPT' && item.decision !== 'ADJUST');
-  const queried = (tabs: Array<RecItem['tab']>) => unsettled(tabs).filter((item) => item.decision === 'QUERY').length;
+  const today = addDays(review.targetDate, -review.daysToTarget);
+  const { counts } = breaks;
+  const gate = review.gate;
 
-  const settle = (def: StageDef, breaks: number, extra: string[] = []): Pick<RecStage, 'state' | 'open' | 'detail'> => {
-    if (!hasPack) return { state: 'waiting', open: 0, detail: 'Waiting on the administrator pack' };
-    const items = unsettled(def.itemTabs).length;
-    const asked = queried(def.itemTabs);
-    const open = breaks + items;
-    const said = [breaks ? plural(breaks, 'break') : '', items ? `${plural(items, 'item')} to decide` : '', ...extra].filter(Boolean);
-    return { state: asked ? 'blocked' : open ? 'open' : 'done', open, detail: said.length ? said.join(', ') : 'Nothing to settle' };
-  };
-
-  const out: RecStage[] = STAGES.map((def, index) => {
-    const base = { ...def, number: index + 1 };
-    switch (def.key) {
-      case 'inputs': {
+  const settle = (key: StageKey): Pick<RecStage, 'state' | 'open' | 'detail'> => {
+    switch (key) {
+      case 'pack': {
         const missing = review.readiness.filter((item) => item.required && !item.ok).length;
         const parts = review.pack.components.filter((part) => part.required && part.status === 'Not on file').length;
         const open = missing + parts;
-        if (!hasPack) return { ...base, state: 'waiting', open, detail: 'Waiting on the administrator pack' };
-        return { ...base, state: open ? 'open' : 'done', open, detail: open ? `${plural(open, 'input')} not on file` : 'Everything is on file' };
-      }
-      case 'nav':
-        return { ...base, ...settle(def, checkBreaks('nav')) };
-      case 'positions': {
-        const result = settle(def, checkBreaks('positions'));
-        if (!hasPack || result.open) return { ...base, ...result };
-        if (review.holdings.present && !review.holdings.bookOnFile) return { ...base, state: 'waiting', open: 0, detail: 'Our position book is not on file for the period' };
-        if (!review.holdings.present) return { ...base, ...result, detail: 'No administrator schedule of investments: positions agree in total on the statements' };
-        return { ...base, ...result, detail: review.holdings.note.replace(/\.$/, '') };
-      }
-      case 'roll': {
-        if (hasPack && !review.roll.present) {
-          const drift = settle(def, 0);
-          return { ...base, state: drift.open ? drift.state : 'waiting', open: drift.open, detail: drift.open ? `${drift.detail}; no roll-forward loaded` : 'No position roll-forward loaded' };
+        if (!hasPack) {
+          const late = review.steps.find((step) => step.key === 'pack')?.overdue;
+          return { state: 'waiting', open: 1, detail: late ? 'The administrator pack is late' : 'Waiting on the administrator pack' };
         }
-        const rollBreak = review.roll.present && review.steps.find((step) => step.key === 'roll')?.state === 'Blocked' ? 1 : 0;
-        return { ...base, ...settle(def, checkBreaks('roll') + rollBreak) };
+        return { state: open ? 'open' : 'done', open, detail: open ? `${plural(open, 'input')} not on file` : 'Everything is on file' };
       }
-      default:
-        return { ...base, state: 'done', open: 0, detail: '' };
+      case 'agent': {
+        if (!hasPack) return { state: 'waiting', open: 0, detail: 'Starts when the pack is loaded' };
+        if (!review.agentReviewed) return { state: 'open', open: 1, detail: 'The agent has not been over this period' };
+        const said = [
+          counts.verified ? `${plural(counts.verified, 'tie')} looked behind` : '',
+          review.findings.length ? `${plural(review.findings.length, 'finding')} raised` : '',
+          counts.suggested ? `${plural(counts.suggested, 'suggestion')} waiting` : '',
+        ].filter(Boolean);
+        return { state: 'done', open: 0, detail: said.length ? said.join(', ') : 'Reviewed: nothing raised beyond the checks' };
+      }
+      case 'review': {
+        if (!hasPack) return { state: 'waiting', open: 0, detail: 'Starts when the pack is loaded' };
+        if (review.certified) return { state: 'done', open: 0, detail: 'Reviewed and certified' };
+        const open = counts.needs + counts.confirm;
+        const said = [
+          counts.needs ? `${counts.needs} need${counts.needs === 1 ? 's' : ''} you` : '',
+          counts.confirm ? `${counts.confirm} to confirm` : '',
+          counts.waiting ? `${counts.waiting} with the administrator` : '',
+        ].filter(Boolean);
+        if (open) return { state: 'open', open, detail: said.join(', ') };
+        if (counts.waiting) return { state: 'blocked', open: counts.waiting, detail: said.join(', ') };
+        if (gate.submitted) return { state: 'done', open: 0, detail: `Submitted by ${gate.submitted.by}${gate.submitted.at ? ` on ${gate.submitted.at}` : ''}` };
+        if (gate.canSubmit) return { state: 'ready', open: 0, detail: 'Nothing is left: submit the review for certification' };
+        return { state: 'open', open: 1, detail: gate.submitBlock ?? 'Not ready to submit' };
+      }
+      default: {
+        if (review.certified) return { state: 'done', open: 0, detail: 'NAV certified' };
+        if (review.canCertify) return { state: 'ready', open: 0, detail: gate.twoPerson ? 'Ready to certify, by someone other than the reviewer' : 'Ready to certify' };
+        return { state: 'waiting', open: 0, detail: hasPack ? 'After the review is submitted' : 'Waiting on the administrator pack' };
+      }
     }
-  });
+  };
 
-  const signoff = out[out.length - 1];
-  const left = out.slice(0, -1).reduce((total, stage) => total + stage.open, 0);
-  if (review.certified) Object.assign(signoff, { state: 'done', open: 0, detail: 'NAV certified' });
-  else if (review.canCertify) Object.assign(signoff, { state: 'ready', open: 0, detail: 'Ready to certify' });
-  else if (!hasPack) Object.assign(signoff, { state: 'waiting', open: 0, detail: 'Waiting on the administrator pack' });
-  else Object.assign(signoff, { state: review.queries ? 'blocked' : 'open', open: left, detail: review.certifyBlock ?? 'Not ready to certify' });
-  return out;
+  return STAGES.map((def, index) => {
+    const result = settle(def.key);
+    const due = review.steps.find((step) => step.key === DUE_STEP[def.key])?.due ?? review.targetDate;
+    const owner = def.key === 'review' ? gate.controller ?? 'Fund controller'
+      : def.key === 'certify' ? gate.approver ?? (gate.twoPerson ? 'A second person' : 'Approver')
+        : 'Reconciling agent';
+    return { ...def, number: index + 1, ...result, owner, due, overdue: result.state !== 'done' && due < today };
+  });
 }
 
-/** The first stage with something to do: inputs while the pack is awaited, sign-off when every stage is settled. */
+/** The first point with something to do: the pack while it is awaited, certify when every point is settled. */
 export function currentStage(stages: RecStage[]): RecStage {
-  if (stages[0].state === 'waiting') return stages[0];
-  return stages.find((stage) => stage.state === 'open' || stage.state === 'blocked') ?? stages[stages.length - 1];
+  return stages.find((stage) => stage.state !== 'done') ?? stages[stages.length - 1];
 }

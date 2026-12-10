@@ -184,45 +184,51 @@ export async function recordDecision(
   await recordSubjectDecision(ctx, itemSubject(item), decision, note);
 }
 
-export async function setSignoff(ctx: WriteContext, value: string): Promise<void> {
-  const closeId = await ensureClose(ctx);
-  await update(ctx.host, closeId, { CLOSE_SIGNOFF: value }, ctx.asOfDate);
+const SUBMIT_REC_REVIEW = `
+  mutation SubmitRecReview($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    submitRecReview(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+const WITHDRAW_REC_REVIEW = `
+  mutation WithdrawRecReview($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    withdrawRecReview(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+const CERTIFY_REC_CLOSE = `
+  mutation CertifyRecClose($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    certifyRecClose(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+
+const periodOf = (ctx: WriteContext) => ({ fundId: ctx.rec.fundId, periodEnd: ctx.rec.periodEnd, asOfDate: ctx.asOfDate });
+
+/** Submits the review for certification, as the signed-in person. Refused by the server while anything is left to settle. */
+export async function submitReview(ctx: WriteContext): Promise<void> {
+  const result = await ctx.host.mutate<{ submitRecReview: unknown }>(SUBMIT_REC_REVIEW, periodOf(ctx));
+  if (result.error) throw new Error(result.error.message || 'The review could not be submitted.');
 }
 
-/** Marks the close certified on its records and returns the close record's id. The caller then records the certification. */
+/** Takes a submitted review back so it can be changed. */
+export async function withdrawReview(ctx: WriteContext): Promise<void> {
+  const result = await ctx.host.mutate<{ withdrawRecReview: unknown }>(WITHDRAW_REC_REVIEW, periodOf(ctx));
+  if (result.error) throw new Error(result.error.message || 'The submission could not be taken back.');
+}
+
+/**
+ * Marks the close certified on its records and returns the close record's id. The server reads the reconciliation
+ * again and refuses unless the gate is met (and a second person certifies, where the fund asks). The caller then
+ * records the certification.
+ */
 export async function certify(ctx: WriteContext): Promise<string> {
-  const closeId = await ensureClose(ctx);
-  await update(ctx.host, closeId, {
-    CLOSE_CERTIFIED_AT: ctx.asOfDate,
-    CLOSE_CERTIFIED_NAV: String(ctx.rec.navProposed ?? ctx.rec.navReported ?? ''),
-  }, ctx.asOfDate);
-  if (ctx.rec.statementId) await update(ctx.host, ctx.rec.statementId, { STATEMENT_CERTIFIED: 'true' }, ctx.asOfDate);
+  const result = await ctx.host.mutate<{ certifyRecClose: { closeId?: string } }>(CERTIFY_REC_CLOSE, periodOf(ctx));
+  const closeId = result.data?.certifyRecClose?.closeId;
+  if (result.error || !closeId) throw new Error(result.error?.message || 'The close could not be certified.');
   return closeId;
 }
 
 export async function reopen(ctx: WriteContext): Promise<void> {
   if (ctx.rec.closeEntityId) await update(ctx.host, ctx.rec.closeEntityId, { CLOSE_CERTIFIED_AT: '' }, ctx.asOfDate);
   if (ctx.rec.statementId) await update(ctx.host, ctx.rec.statementId, { STATEMENT_CERTIFIED: 'false' }, ctx.asOfDate);
-}
-
-// ---- The model's reading of a period ----
-
-export type InsightSeverity = 'info' | 'watch' | 'break';
-export interface RecInsight {
-  title: string;
-  detail: string;
-  severity: InsightSeverity;
-}
-
-/**
- * The model's further points on one period, beyond the rules (POST /api/fund-rec/insights). The
- * route reads the close itself, at these dates, so the model sees what the page shows.
- */
-export async function loadInsights(
-  host: SurfaceHost,
-  input: { fundId: string; periodEnd: string; asOfDate: string; knowledgeDate?: string | null; driftThresholdPct: number },
-  signal?: AbortSignal,
-): Promise<RecInsight[]> {
-  const body = await host.post<{ points?: RecInsight[] }>('/api/fund-rec/insights', input, { signal });
-  return Array.isArray(body.points) ? body.points : [];
+  // A reopened close is reviewed again: the old submission does not carry over.
+  if (ctx.rec.gate.submitted) await withdrawReview(ctx);
 }
