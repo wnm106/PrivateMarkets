@@ -1470,7 +1470,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
           'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals, Fund book and Structure.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals. A fund that keeps owners, holds other entities or keeps more than the investment book also has a Fund tab with Capital, Structure and Fund book; on any other fund, Set up the fund\'s books on the Close tab opens it.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1561,7 +1561,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Build a NAV from the administrator\'s ledger',
         steps: [
-          'Choose the fund in the tree, then the Ledger tab and Fund book.',
+          'Choose the fund in the tree, then the Fund tab and Fund book. On a fund with no Fund tab yet, choose Set up the fund\'s books on the Close tab.',
           'Under Who keeps the fund\'s books, choose a Setting: Investment book only, Administrator-fed fund book or Full fund book, or set each part (Cash and financing, Capital, Fees and expenses, Allocation to owners, Carry) to Kept here, The administrator or Off. Set From and choose Save setting. Investments are always kept here.',
           'Under Administrator\'s ledger, choose the administrator\'s general ledger detail as a CSV file: a date, an account, Debit and Credit (or one Amount) and a journal reference. The file is checked and nothing is written yet.',
           'Each administrator account with no mapping is listed. Choose Our account for it and choose Map; the mapping is kept for every fund. When nothing is unmapped and no problem is listed, choose Load journals, then Run the books on the Close tab.',
@@ -1573,7 +1573,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See the fund structure and book an equity pickup',
         steps: [
-          'Choose the fund in the tree, then the Ledger tab and Structure. Set From and As Of to the period, usually a month.',
+          'Choose the fund in the tree, then the Fund tab and Structure. Set From and As Of to the period, usually a month.',
           'Entities this fund holds lists each entity held with its Method, Share held, Its net assets, what is Carried here and the period\'s Pickup. Entities that hold this fund lists the feeders, GP vehicles and other entities above it.',
           'Under Add or change a holding, choose the Entity held, a Method (Fair value, Equity pickup, Pass-through or Cost), the Share held (%) and From, then Save holding. A feeder holds its master; a fund holds a blocker or holding company. A holding that would make a loop is refused.',
           'Choose an entity\'s name to see What the pickup books: each line with its debit or credit. Equity pickup books the share of the net result as one line; Pass-through books the share of each class of income and expense on its own account; Fair value books the change in the share of net assets.',
@@ -1584,7 +1584,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: "Keep a fund's owners: classes, commitments, calls and distributions",
         steps: [
-          'Choose the fund in the tree, then the Ledger tab and Capital. Set From and As Of to the period.',
+          'Choose the fund in the tree, then the Fund tab and Capital. Set From and As Of to the period.',
           'Under Record a class, an owner or a capital event, set Record to Class and give a Code, a Name, the Management fee (% a year), what the Fee is charged on and Carry, then Record. Leave the fee empty for a class that pays none, such as the general partner\'s own commitment.',
           'Set Record to Owner and give a Code, a Name, a Kind (Investor, Feeder fund, General partner, Affiliate or Other) and a Class. For a side letter, set Side letter fee to Its own rate and give Own fee (% a year).',
           'Set Record to Commitment, choose the Owner and give the Change in commitment and the Day.',

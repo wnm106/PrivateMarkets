@@ -15,6 +15,7 @@ import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
   ACCOUNTING_TAB_KEYS,
+  BOOK_FUND_PARTS,
   BOOK_LEDGER_PARTS,
   BOOK_POSITION_PARTS,
   bookParts,
@@ -39,7 +40,7 @@ const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)),
  */
 
 type Data<K extends AccountingTabKey> = NonNullable<BookTabs[K]['data']>;
-export type BookPart = keyof typeof BOOK_POSITION_PARTS | keyof typeof BOOK_LEDGER_PARTS;
+export type BookPart = keyof typeof BOOK_POSITION_PARTS | keyof typeof BOOK_LEDGER_PARTS | keyof typeof BOOK_FUND_PARTS;
 
 export interface BookPanelProps {
   view: AccountingBookView;
@@ -62,6 +63,7 @@ export interface BookPanelProps {
 
 const POSITION_PART_KEYS = Object.keys(BOOK_POSITION_PARTS) as Array<keyof typeof BOOK_POSITION_PARTS>;
 const LEDGER_PART_KEYS = Object.keys(BOOK_LEDGER_PARTS) as Array<keyof typeof BOOK_LEDGER_PARTS>;
+const FUND_PART_KEYS = Object.keys(BOOK_FUND_PARTS) as Array<keyof typeof BOOK_FUND_PARTS>;
 const asLabels = <K extends string>(labels: Record<K, string>) => Object.fromEntries(Object.entries(labels).map(([key, label]) => [key, { label }])) as Record<K, { label: string }>;
 
 export function BookPanel(props: BookPanelProps) {
@@ -70,7 +72,8 @@ export function BookPanel(props: BookPanelProps) {
   const source = useBookSource(props.view);
   return (
     <WorkingProvider source={source}>
-      <Tabs keys={ACCOUNTING_TAB_KEYS} labels={ACCOUNTING_TAB_INFO} tab={tab} onTab={onTab} />
+      {/* Fund is shown on a fund that uses it, and while it is open, so an investment-only book keeps eight tabs. */}
+      <Tabs keys={ACCOUNTING_TAB_KEYS.filter((key) => key !== 'fund' || tab === 'fund' || tabs.fund.data?.inUse)} labels={ACCOUNTING_TAB_INFO} tab={tab} onTab={onTab} />
       <div className="acct-book-tab" hidden={tab !== 'overview'}>{tabs.overview.data ? <OverviewTab {...props} data={tabs.overview.data} /> : loading('The book has no roll-forward yet. Run the books to build its story.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'close'}>{tabs.close.data ? <CloseTab {...props} data={tabs.close.data} /> : loading('Loading the close…')}</div>
       <div className="acct-book-tab" hidden={tab !== 'positions'}>{tabs.positions.data ? <PositionsStory {...props} data={tabs.positions.data} /> : loading('The position roll-forward is not available for this book yet. Run the books.')}</div>
@@ -78,6 +81,7 @@ export function BookPanel(props: BookPanelProps) {
       <div className="acct-book-tab" hidden={tab !== 'pnl'}>{tabs.pnl.data ? <PnlStory {...props} data={tabs.pnl.data} /> : loading('The P&L is not read yet.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'financing'}>{tabs.financing.data ? <FinancingTab {...props} data={tabs.financing.data} /> : loading('The borrowings are not read yet.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'statements'}>{tabs.statements.data ? <StatementsTab {...props} data={tabs.statements.data} /> : loading('The statements need the trial balance and the roll-forward. Run the books.')}</div>
+      <div className="acct-book-tab" hidden={tab !== 'fund'}>{tabs.fund.data ? <FundTab {...props} data={tabs.fund.data} /> : loading('The fund is not read yet.')}</div>
       <div className="acct-book-tab" hidden={tab !== 'ledger'}>{tabs.ledger.data ? <LedgerTab {...props} data={tabs.ledger.data} /> : loading('The ledger is not read yet.')}</div>
     </WorkingProvider>
   );
@@ -200,7 +204,7 @@ function OverviewTab({ data, onTab, onOpen }: BookPanelProps & { data: Data<'ove
 
 const MODES = ['REPORTING_ONLY', 'SHADOW', 'BOOK_OF_RECORD'] as const;
 
-function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps & { data: Data<'close'> }) {
+function CloseTab({ view, tabs, data, dates, onChanged, onCoverage, onTab }: BookPanelProps & { data: Data<'close'> }) {
   const name = view.bookName;
   const [through, setThrough] = useState('');
   const [note, setNote] = useState('');
@@ -344,7 +348,7 @@ function CloseTab({ view, data, dates, onChanged, onCoverage }: BookPanelProps &
             ))}
           </tbody>
         </table>
-        {view.canManage && onCoverage && <div className="acct-actions"><button type="button" className="btn" onClick={() => onCoverage(current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined)}>Change coverage</button></div>}
+        {view.canManage && onCoverage && <div className="acct-actions"><button type="button" className="btn" onClick={() => onCoverage(current ? { basis: current.basis, mode: current.mode, startsOn: current.startsOn } : undefined)}>Change coverage</button>{!tabs.fund.data?.inUse && <button type="button" className="btn" onClick={() => onTab('fund')}>Set up the fund&apos;s books</button>}</div>}
       </Section>
     </div>
   );
@@ -1052,7 +1056,7 @@ function ManualJournals({ story, view, name, onChanged }: { story: Data<'ledger'
 }
 
 /** The fund book: who keeps each part, the NAV proof against the administrator, and its ledger loaded onto ours. */
-function FundBook({ story, view, name, onChanged }: { story: Data<'ledger'>['fundBook']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundBook']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [parts, setParts] = useState<Record<string, FundKeeper> | null>(null);
   const [from, setFrom] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1320,7 +1324,7 @@ const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT:
 type CapitalForm = keyof typeof CAPITAL_FORMS;
 
 /** The fund's owners: each interest's capital account, the classes and their terms, the capital events, and the form that records them. */
-function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capital']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capital']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [form, setForm] = useState<CapitalForm>('CALL');
   const [f, setF] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -1657,7 +1661,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'ledger'>['capi
 }
 
 /** The structure: what this fund holds in other entities, how each is accounted for, the period's pickup, and who holds this fund. */
-function Structure({ story, view, name, onChanged }: { story: Data<'ledger'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [investee, setInvestee] = useState('');
   const [method, setMethod] = useState<HoldingMethod>('EQUITY_PICKUP');
   const [percent, setPercent] = useState('');
@@ -1816,6 +1820,22 @@ function Structure({ story, view, name, onChanged }: { story: Data<'ledger'>['st
 }
 
 // ---------------------------------------------------------------------------------------------
+// Fund
+
+/** The fund above its investments: its owners, what it holds and who holds it, and the parts of its books beyond the investment book. */
+function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { data: Data<'fund'> }) {
+  const name = view.bookName;
+  const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : 'capital';
+  return (
+    <div className="acct-tab">
+      <Tabs keys={FUND_PART_KEYS} labels={asLabels(BOOK_FUND_PARTS)} tab={chosen} onTab={onPart} />
+      <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
+    </div>
+  );
+}
+
 // Ledger
 
 function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, onTab, onChanged }: BookPanelProps & { data: Data<'ledger'> }) {
@@ -1859,9 +1879,6 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'journal'}><JournalTab tabs={parts} /></div>
       <div hidden={chosen !== 'lots'}><TaxLotsTab tabs={parts} onLot={onLot} /></div>
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
-      <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
-      <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
-      <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

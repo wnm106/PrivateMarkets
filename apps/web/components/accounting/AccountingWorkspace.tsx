@@ -118,7 +118,9 @@ export function AccountingWorkspace() {
   // A link to one of a book's or position's earlier tabs opens the tab (and part) that now tells its story.
   const bookMoved = askedTab ? ACCOUNTING_TAB_MOVED[askedTab] : undefined;
   const bookAsked = bookMoved?.tab || askedTab;
-  const [tab, setTabState] = useState<AccountingTabKey>(bookAsked && (ACCOUNTING_TAB_KEYS as string[]).includes(bookAsked) ? (bookAsked as AccountingTabKey) : 'overview');
+  // Fund book, Structure and Capital were parts of Ledger before the Fund tab: an older link still opens them.
+  const movedToFund = bookAsked === 'ledger' && ['fundBook', 'structure', 'capital'].includes(searchParams.get('part') || '');
+  const [tab, setTabState] = useState<AccountingTabKey>(movedToFund ? 'fund' : bookAsked && (ACCOUNTING_TAB_KEYS as string[]).includes(bookAsked) ? (bookAsked as AccountingTabKey) : 'overview');
   // The period ends at the top bar's As Of and starts at From (the month start of As Of unless chosen).
   const to = useTemporalStore((state) => state.asOfDate) || today();
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
