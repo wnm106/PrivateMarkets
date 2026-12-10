@@ -9,6 +9,7 @@ import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, stat
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
+import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/consolidation';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
@@ -2334,6 +2335,108 @@ function CloseOrder({ story, view, from, name, onChanged }: { story: Data<'fund'
   );
 }
 
+/** The fund and the entities it controls as one set of figures: what is added in, what is eliminated, and what belongs to outside owners. It books nothing. */
+function Consolidated({ story, view, name }: { story: Data<'fund'>['consolidated']; view: BookPanelProps['view']; name: string }) {
+  if (!story) return <p className="resp-note" role="status">The consolidated figures need a period: set As Of above the tabs.</p>;
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  const money = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+  const byMember = (amounts: Record<string, number>) => story.members.map((member) => mRow(member.name, amounts[member.id] || 0));
+  type Row = (typeof story.position)[number];
+  const table = (title: string, rows: Row[], totals: typeof story.netAssets, totalLabel: string, outside: number, outsideRows: typeof story.outsideOwners.netAssets, mine: number, what: string) => (
+    <div className="acct-tablewrap">
+      <table className="acct-table">
+        <thead><tr><th>Account</th>{story.members.map((member) => <th key={member.id} className="num">{member.name}</th>)}<th className="num">Eliminations</th><th className="num">Consolidated</th></tr></thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.account}>
+              <td><Text name={`${title} account ${row.account}, ${name}`} value={`${row.account} ${row.name}`} formula="An account of the chart, as it is named there." rows={[tRow('Type', row.type.charAt(0) + row.type.slice(1).toLowerCase())]} /></td>
+              {story.members.map((member) => <td key={member.id} className="num">{money(`${title}, ${row.account} ${row.name}, ${member.name}`, row.amounts[member.id] || 0, `${member.name}'s own ${what} on this account, from its journal.`)}</td>)}
+              <td className="num">{money(`${title}, eliminations on ${row.account} ${row.name}`, row.eliminations, 'What holders booked on this account for entities that are now added in line by line, taken out.', row.eliminated.map((item) => mRow(item.label, item.amount)))}</td>
+              <td className="num">{money(`${title}, consolidated ${row.account} ${row.name}`, row.consolidated, 'Every entity added up, plus eliminations.', [...byMember(row.amounts), mRow('+ Eliminations', row.eliminations)])}</td>
+            </tr>
+          ))}
+          <tr className="acct-total-row">
+            <td><Text name={`${title}, ${totalLabel}, ${name}`} value={totalLabel} formula={`Every account of the ${title.toLowerCase()} added up.`} /></td>
+            {story.members.map((member) => <td key={member.id} className="num">{money(`${totalLabel}, ${member.name}`, totals.amounts[member.id] || 0, `${member.name}'s own accounts added up.`)}</td>)}
+            <td className="num">{money(`${totalLabel}, eliminations`, totals.eliminations, 'Every elimination added up.')}</td>
+            <td className="num">{money(`${totalLabel}, consolidated`, totals.consolidated, 'Every entity added up, plus eliminations.', [...byMember(totals.amounts), mRow('+ Eliminations', totals.eliminations)])}</td>
+          </tr>
+          <tr>
+            <td colSpan={story.members.length + 2}><Text name={`${totalLabel} belonging to outside owners, label, ${name}`} value="Belonging to outside owners" formula="The part of each entity added in that the fund does not own, through every level." /></td>
+            <td className="num">{money(`${totalLabel} belonging to outside owners`, outside, "For each entity: its own figure after its eliminations, times the part the fund does not own.", outsideRows.map((item) => mRow(`${item.name}, ${pct(item.outsidePercent)} of ${formatMoney(item.base)}`, item.amount)))}</td>
+          </tr>
+          <tr className="acct-total-row">
+            <td colSpan={story.members.length + 2}><Text name={`${totalLabel} belonging to the fund's owners, label, ${name}`} value="Belonging to the fund's owners" formula="The consolidated figure less the part belonging to outside owners." /></td>
+            <td className="num">{money(`${totalLabel} belonging to the fund's owners`, mine, 'The consolidated figure less the part belonging to outside owners.', [mRow('Consolidated', totals.consolidated), mRow('− Outside owners', outside)])}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <>
+      <Section title={`Consolidated · at ${story.to}`}>
+        {story.alone && <p className="resp-note">This fund controls no entity whose books are kept here, so the figures below are its own. An entity is added in when the fund, or an entity already added in, holds more than half of it (Structure).</p>}
+        <div className="acct-actions">
+          {!story.alone && <span className={`acct-badge${story.tie.agrees ? ' is-ok' : ''}`}><Text name={`Consolidation tie, ${name}`} value={story.tie.agrees ? "Agrees to the fund's own net assets" : `Differs from the fund's own net assets by ${formatMoney(story.tie.difference)}`} formula="The fund's owners' part of consolidated net assets less the fund's own net assets. They agree when each stake is carried at its share of the entity's net assets; equity pickup, cost or a pickup not booked leaves a difference." rows={[mRow("Belonging to the fund's owners", story.tie.attributable), mRow("− The fund's own net assets", story.tie.fundOwn), mRow('= Difference', story.tie.difference)]} /></span>}
+          <span>Consolidated net assets: {money('Consolidated net assets', story.netAssets.consolidated, 'Every entity added up, plus eliminations.', [...byMember(story.netAssets.amounts), mRow('+ Eliminations', story.netAssets.eliminations)])}</span>
+          <span>Net result, {story.from} to {story.to}: {money('Consolidated net result', story.netResult.consolidated, 'Income less expense of every entity for the period, plus eliminations.', [...byMember(story.netResult.amounts), mRow('+ Eliminations', story.netResult.eliminations)])}</span>
+          <button type="button" className="btn" onClick={() => download(`${name} consolidated ${story.to}.csv`.replace(/[^\w. -]+/g, ''), consolidationCsv(story, { book: name, basis: view.basis }))}>Download CSV</button>
+        </div>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Entity added in</th><th className="num">Level</th><th className="num">The fund&apos;s part</th><th className="num">Outside owners</th><th>Locked through</th></tr></thead>
+            <tbody>
+              {story.members.map((member) => (
+                <tr key={member.id} className={member.isThisFund ? 'is-selected' : undefined}>
+                  <td><Text name={`Consolidated entity, ${member.id}, ${name}`} value={member.isThisFund ? `${member.name} (this fund)` : member.name} formula="An entity whose books are added in account by account: the fund, and each entity a member holds more than half of." /></td>
+                  <td className="num"><Text name={`Consolidated level, ${member.name}, ${name}`} value={String(member.level)} formula="How many holdings lie between the fund and the entity." /></td>
+                  <td className="num"><Text name={`The fund's part, ${member.name}, ${name}`} value={pct(member.ownedPercent)} formula="The share held at each level between the fund and the entity, multiplied together." /></td>
+                  <td className="num"><Text name={`Outside owners' part, ${member.name}, ${name}`} value={pct(member.outsidePercent)} formula="What the fund does not own of the entity: 100% less the fund's part." rows={[tRow("The fund's part", pct(member.ownedPercent))]} /></td>
+                  <td><Text name={`Consolidated locked through, ${member.name}, ${name}`} value={member.lockedThrough || 'No day'} formula="The last day of the entity's books that can no longer move. Figures of an entity not locked through the end day can still change." rows={[tRow('End day', story.to)]} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
+        <p className="acct-muted">This is worked out each time it is read and books nothing. Each entity keeps its own books; lock them in the order under Close order.</p>
+      </Section>
+      <Section title="Assets and liabilities">
+        {story.position.length === 0
+          ? <p className="resp-note">No entity has a balance at {story.to}.</p>
+          : table('Assets and liabilities', story.position, story.netAssets, 'Net assets', story.outsideOwners.netAssetsTotal, story.outsideOwners.netAssets, story.attributable.netAssets, 'balance at the end day')}
+        <p className="acct-muted">Debits are positive, so a liability reads negative and the accounts add to net assets.</p>
+      </Section>
+      <Section title={`Result · ${story.from} to ${story.to}`}>
+        {story.result.length === 0
+          ? <p className="resp-note">No entity has income or expense in the period.</p>
+          : table('Result', story.result, story.netResult, 'Net result', story.outsideOwners.resultTotal, story.outsideOwners.result, story.attributable.result, 'income (positive) or expense (negative) in the period')}
+      </Section>
+      {story.outside.length > 0 && (
+        <Section title="Held and left out">
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Entity</th><th>Held by</th><th className="num">Share</th><th>Method</th><th>Why it is not added in</th></tr></thead>
+              <tbody>
+                {story.outside.map((row) => (
+                  <tr key={`${row.holderId}:${row.investeeId}`}>
+                    <td><Text name={`Left out of consolidation, ${row.investeeId}, ${name}`} value={row.investee} formula="An entity a member holds that is not added in line by line. It stays in the figures as its holder carries it." /></td>
+                    <td><Text name={`Holder of ${row.investee}, ${row.holderId}, ${name}`} value={row.holder} formula="The member that holds it." /></td>
+                    <td className="num"><Text name={`Share of ${row.investee} held by ${row.holder}, ${name}`} value={pct(row.sharePercent)} formula="The fraction of the entity the holder holds (Structure)." /></td>
+                    <td><Text name={`Method for ${row.investee} held by ${row.holder}, ${name}`} value={row.methodLabel} formula="How the holder accounts for the holding (Structure)." /></td>
+                    <td><Text name={`Why ${row.investee} is left out, ${row.holder}, ${name}`} value={row.reason} formula="An entity is added in only when a member holds more than half of it, its books are kept here and you can see them." /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+    </>
+  );
+}
+
 function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { data: Data<'fund'> }) {
   const name = view.bookName;
   const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : 'capital';
@@ -2345,6 +2448,7 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
       <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} view={view} from={data.structure?.period.from || null} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'consolidated'}><Consolidated story={data.consolidated} view={view} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
     </div>
   );

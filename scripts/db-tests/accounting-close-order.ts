@@ -42,6 +42,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`Accounting fees and carry failed: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`Accounting close order failed: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 });

@@ -270,6 +270,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
+    name: 'accounting consolidated view',
+    question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Capital accounts: each owner's account rolled from opening to closing, and whether the period's allocation is kept.
     name: 'accounting capital account statement',
     question: 'In Accounting, what is each investor\'s closing capital account balance in Halyard Senior Credit Fund II, and has this month\'s result been allocated to them yet?',

@@ -45,6 +45,7 @@ export interface Fixtures {
   hasFeesCarry?: boolean;
   hasOwnerAllocations?: boolean;
   hasCloseOrder?: boolean;
+  hasConsolidation?: boolean;
   hasAdminBalances?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
@@ -382,6 +383,14 @@ export const CASES: PerfCase[] = [
     sql: `SELECT length(public.accounting_close_order($1::uuid, $2, $3::date)::text)`,
     params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.to],
     needs: (f) => !!f.accountingBook && !!f.hasCloseOrder,
+  },
+  {
+    name: 'accounting_consolidation',
+    why: "Accounting page, Fund > Consolidated: a book and every entity under it with balances by account from the journal, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_consolidation($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasConsolidation,
   },
   {
     name: 'accounting_admin_balances',

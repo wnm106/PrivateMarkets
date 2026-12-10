@@ -1584,6 +1584,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'See a fund and the entities it controls as one set of figures',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Consolidated. Set the period above the tabs.',
+          'Entity added in lists the fund and each entity it controls: one a member holds more than half of, whose books are kept here. Held and left out lists the rest with the reason.',
+          'Assets and liabilities and Result show each account with a column for each entity, Eliminations and Consolidated. Right-click a figure to see what was taken out and why.',
+          'Belonging to outside owners is the part of each entity the fund does not own. The badge says whether the fund\'s owners\' part agrees to the fund\'s own net assets.',
+          'Choose Download CSV for the figures as a file. Nothing here is booked: each entity keeps its own books.',
+        ],
+      },
+      {
         title: 'Close a fund with feeders, a master or blockers in the right order',
         steps: [
           'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',
