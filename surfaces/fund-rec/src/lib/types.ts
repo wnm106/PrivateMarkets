@@ -932,3 +932,35 @@ export interface FundRecClose {
 
 /** fundRecBoard, with the stages every close runs through. */
 export type FundRecBoardView = FundRecBoard & { process: Array<Pick<StageDef, 'key' | 'label' | 'question' | 'who'>> };
+
+/** One review run of a pack on a fund: the workflow run the pack started. */
+export interface PackRun {
+  id: string;
+  status: string;
+  open: boolean;
+  standing: string;
+  step: string | null;
+  fileId: string | null;
+  fileName: string | null;
+  periodEnd: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  startedBy: 'page' | 'trigger';
+}
+
+/** What a pack submitted on this fund starts, and how the fund's review runs stand. */
+export interface PackIntake {
+  workflow: { id: string; name: string; shared: boolean } | null;
+  problem: string | null;
+  triggers: Array<{ name: string; entityNames: string[] }>;
+  alsoTakeReports: string[];
+  runs: PackRun[];
+  running: boolean;
+}
+
+export interface SubmitPackResult {
+  outcome: 'started' | 'existing' | 'trigger';
+  runId: string | null;
+  message: string;
+  intake: PackIntake;
+}

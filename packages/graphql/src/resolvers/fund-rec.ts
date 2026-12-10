@@ -5,7 +5,9 @@ import { loadFundRec, loadFundRecBoard } from '../lib/fund-rec-store';
 import {
   approveCashMatch, certifyRecClose, postCashAdjustment, recordRecDecision, saveCashRules, submitRecReview, today, unmatchCash, withdrawRecReview,
 } from '../lib/rec-actions';
+import { loadPackIntake, submitNavPack } from '../lib/rec-pack-intake';
 import { STAGES } from '../lib/rec-stages';
+import { callerClientId } from './jobs';
 
 export const fundRecResolvers = {
   Query: {
@@ -23,6 +25,8 @@ export const fundRecResolvers = {
       // Who is reading, so the page can say when the second-person rule keeps them from certifying.
       viewer: context.user?.email?.toLowerCase() ?? null,
     }),
+    fundRecPackIntake: (_: unknown, args: { fundId: string; fileIds?: string[] | null }, context: Context) =>
+      loadPackIntake(context.supabase, args.fundId, args.fileIds ?? []),
     fundRec: async (
       _: unknown,
       args: { fundId: string; periodEnd?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; driftThresholdPct?: number | null },
@@ -53,6 +57,12 @@ export const fundRecResolvers = {
     // Reads the reconciliation again and refuses unless the gate is met and, where the fund asks, a second person certifies.
     certifyRecClose: async (_: unknown, args: { fundId: string; periodEnd: string; asOfDate?: string | null }, context: Context) =>
       certifyRecClose(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, by: context.user?.email ?? '' }, args.asOfDate || today()),
+    // Starts the client's own report workflow on the stored pack, as the signed-in person: the run start checks their right to run it.
+    submitNavPack: async (_: unknown, args: { fundId: string; fileId: string; periodEnd?: string | null; fileName?: string | null; startNow?: boolean | null }, context: Context) => {
+      const clientId = await callerClientId(context);
+      if (!clientId) throw new Error('Choose a client before submitting a pack.');
+      return submitNavPack(context.supabase, { clientId, fundId: args.fundId, fileId: args.fileId, periodEnd: args.periodEnd, fileName: args.fileName, startNow: args.startNow });
+    },
     // The Operations hub's cash reconciliation writes through the same actions as the assistant.
     approveCashMatch: async (
       _: unknown,

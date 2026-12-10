@@ -124,6 +124,18 @@ Records are optional. The fund comes from the report: the entity name it gives i
 
 No step decides a break, signs off or certifies.
 
+### Submitting a pack on the reconciliation page
+
+On `/s/fund-rec`, a fund's **Pack in** point opens Rec inputs, which starts with **Submit the administrator's pack**. The person picks the file and the period end and chooses **Submit pack and start the review**:
+
+1. The file is stored through the standard loader (`POST /api/feeds/position-file/upload`, the same checks and stored file as Load data; 20 MB at most).
+2. `submitNavPack` (`packages/graphql/src/lib/rec-pack-intake.ts`) starts the client's workflow that takes a stored report, with the run pinned to the fund: `{ filters: { domainCode: 'FUND', entityIds: [fund] }, importInstanceId, periodEnd }`. The fund the run was started on wins over the name in the report.
+3. **Review runs on this fund** lists each run with its status and the step it stands at, and links to the run. The page looks again every few seconds while a run is open and reads the reconciliation again when it ends.
+
+Which workflow: the one whose start inputs take a stored report (`importInstanceId`), found by what it does, never by its code. A client's own workflow wins over a shared one, then one a report trigger already starts. No such workflow shows the reason and a link to Workflows.
+
+One file is never reviewed twice. A file with an open run starts nothing more. Where an active report trigger starts the workflow on its own, the pack is stored and left to the trigger; **Start the review now** starts it by hand when the trigger does not cover the report.
+
 ## Clearing breaks
 
 The reconciliation surface (`/s/fund-rec`) is the close work queue, and `/s/fund-rec?fund=<fund id>` is where a person decides what the run wrote up. A close goes through four sign-off points, read from `recStages` (`rec-stages.ts`) on the queue and on the fund's page alike:

@@ -6,7 +6,7 @@
  */
 import type { SurfaceCertification, SurfaceCertificationView, SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import { HEALTH_LABEL } from './format';
-import type { FundRec, FundRecBoardView, FundRecClose, RecItem } from './types';
+import type { FundRec, FundRecBoardView, FundRecClose, PackIntake, RecItem } from './types';
 
 export type TabKey = 'close' | 'agent' | 'breaks' | 'pack' | 'stmt' | 'roll' | 'integrity' | 'fees' | 'positions' | 'val' | 'drift' | 'inputs';
 
@@ -102,8 +102,8 @@ export const REC_TAB_INFO = {
   },
   inputs: {
     label: 'Rec inputs',
-    purpose: 'Sign-off point 1, Pack in: whether the administrator\'s pack and everything else the reconciliation reads is on file for the period.',
-    howToRead: 'A required input with ok false is a record to load or a pack to chase, not a break; the checks that need it cannot run, and the certifier sees it noted. readyForRec is true when none is missing.',
+    purpose: 'Sign-off point 1, Pack in: submitting the administrator\'s pack to start the review, how the review runs on the fund stand, and whether everything the reconciliation reads is on file for the period.',
+    howToRead: 'A required input with ok false is a record to load or a pack to chase, not a break; the checks that need it cannot run, and the certifier sees it noted. readyForRec is true when none is missing. packIntake is the pack submitted on the page: startsWorkflow is the workflow a submitted pack starts (problem says why none can be), and runs are this fund\'s review runs, newest first, each with its status (QUEUED, RUNNING, WAITING for a person, SUCCEEDED, FAILED, CANCELLED) and where it stands in words. packIntake null means it has not been read yet.',
   },
 } satisfies Record<TabKey, Omit<SurfaceTabPayload, 'data'>>;
 
@@ -152,6 +152,8 @@ export function recTabs(input: {
   certification?: SurfaceCertification | null;
   view?: SurfaceCertificationView;
   reopened?: SurfaceCertification | null;
+  /** What a submitted pack starts and how the fund's review runs stand. Null until it has been read. */
+  intake?: PackIntake | null;
 }): Record<string, SurfaceTabPayload> {
   const { close, certification = null, view = 'current', reopened = null } = input;
   const { rec, breaks, stages } = close;
@@ -295,7 +297,17 @@ export function recTabs(input: {
     },
     inputs: {
       ...REC_TAB_INFO.inputs,
-      data: { readyForRec: rec.readyForRec, readiness: rec.readiness },
+      data: {
+        readyForRec: rec.readyForRec, readiness: rec.readiness,
+        // Read once Pack in has been opened on the page, and by the assistant when it reads the page itself.
+        packIntake: input.intake
+          ? {
+            startsWorkflow: input.intake.workflow?.name ?? null, problem: input.intake.problem, reviewUnderWay: input.intake.running,
+            alsoStartsOnItsOwn: input.intake.triggers.map((trigger) => trigger.name),
+            runs: input.intake.runs.map((run) => ({ started: run.startedAt, finished: run.finishedAt, pack: run.fileName, periodEnd: run.periodEnd, status: run.status, standing: run.standing, startedBy: run.startedBy })),
+          }
+          : null,
+      },
     },
   });
 }
