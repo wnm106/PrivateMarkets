@@ -10,6 +10,7 @@ import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
+import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useState } from 'react';
 import { closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
@@ -1366,7 +1367,7 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
   );
 }
 
-const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer between owners', SUBSCRIPTION: 'Subscription for units', REDEMPTION: 'Redemption of units', CLOSE: 'Investor close', OWNER: 'Owner', CLASS: 'Class' } as const;
+const CAPITAL_FORMS = { COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer between owners', SUBSCRIPTION: 'Subscription for units', REDEMPTION: 'Redemption of units', CLOSE: 'Investor close', FILE: 'Capital activity file', OWNER: 'Owner', CLASS: 'Class' } as const;
 type CapitalForm = keyof typeof CAPITAL_FORMS;
 
 /** The fund's owners: each interest's capital account, the classes and their terms, the capital events, and the form that records them. */
@@ -1377,6 +1378,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
   const [message, setMessage] = useState('');
   const [eventMessage, setEventMessage] = useState('');
   const [admit, setAdmit] = useState<Array<{ interest: string; amount: number }>>([]);
+  const [activity, setActivity] = useState<{ name: string; rows: number; events: CapitalActivityEvent[]; problems: string[] } | null>(null);
   if (!story) return <p className="resp-note" role="status">The owners are not read yet. Set a period above the tabs.</p>;
   const set = (key: string) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((now) => ({ ...now, [key]: event.target.value }));
   const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
@@ -1401,8 +1403,38 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     setMessage('');
   }
 
+  async function chooseActivity(event: React.ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    const parsed = parseCapitalActivityCsv(await picked.text());
+    const worked = capitalActivityEvents(parsed.rows, story!, picked.name);
+    setActivity({ name: picked.name, rows: worked.rows, events: worked.events, problems: [...parsed.problems, ...worked.problems] });
+    setMessage('');
+  }
+
+  /** Records the file's events oldest first, each checked on the server like any other; it stops at the first one refused. */
+  async function recordActivity() {
+    if (!activity || !activity.events.length || activity.problems.length) return setMessage('Choose a file that reads with no problem first.');
+    setBusy(true);
+    let recorded = 0;
+    let refused = '';
+    for (const item of activity.events) {
+      const result = await postCapitalEvent(view.bookId, { kind: item.kind, date: item.date, lines: item.lines.map((line) => ({ interest: line.interest, amount: line.amount })), detail: item.detail, key: item.key });
+      if (result.error) { refused = `${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date} was refused: ${result.error}`; break; }
+      recorded += 1;
+    }
+    setBusy(false);
+    setMessage(refused
+      ? `${recorded} of ${activity.events.length} events are recorded. ${refused} Nothing after it was recorded.`
+      : `${activity.name}: ${recorded} ${recorded === 1 ? 'event is' : 'events are'} recorded.${story!.keptBy === 'OURS' ? ' The next run posts them to the ledger.' : ''}`);
+    if (!refused) setActivity(null);
+    if (recorded) await onChanged();
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (form === 'FILE') return recordActivity();
     const amount = Number((f.amount || '').replace(/,/g, ''));
     const date = f.date || today();
     let result: { error?: string | null };
@@ -1653,7 +1685,8 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
             {form === 'TRANSFER' && <label className="sup-field"><span>From</span><select className="text-input" value={f.from || ''} onChange={set('from')}><option value="">Choose an owner</option>{owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}</select></label>}
             {form === 'TRANSFER' && <label className="sup-field"><span>To</span><select className="text-input" value={f.to || ''} onChange={set('to')}><option value="">Choose an owner</option>{owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}</select></label>}
             {form === 'TRANSFER' && <label className="sup-field"><span>Part moved (%)</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.percent || ''} onChange={set('percent')} /></label>}
-            {!['CLASS', 'OWNER', 'TRANSFER'].includes(form) && !((form === 'RECEIPT' || form === 'PAYMENT') && !f.owner) && (
+            {form === 'FILE' && <label className="sup-field"><span>File (CSV)</span><input className="text-input" type="file" accept=".csv,text/csv" onChange={(event) => void chooseActivity(event)} /></label>}
+            {!['CLASS', 'OWNER', 'TRANSFER', 'FILE'].includes(form) && !((form === 'RECEIPT' || form === 'PAYMENT') && !f.owner) && (
               <label className="sup-field"><span>{form === 'CLOSE' ? 'Commitment added' : form === 'COMMITMENT' ? 'Change in commitment' : form === 'CALL' || form === 'DISTRIBUTION' ? 'Total amount' : 'Amount'}</span><input className="text-input acct-mj-amount" inputMode="decimal" value={f.amount || ''} onChange={set('amount')} /></label>
             )}
             {(form === 'CALL' || form === 'DISTRIBUTION') && (
@@ -1676,10 +1709,29 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
             {form === 'CLOSE' && <label className="sup-field"><span>Interest goes to</span><select className="text-input" value={f.interestTo || 'EARLIER_OWNERS'} onChange={set('interestTo')}><option value="EARLIER_OWNERS">The earlier owners</option><option value="FUND">The fund</option></select></label>}
             {form === 'CLOSE' && <label className="sup-field"><span>Management fee catch-up</span><select className="text-input" value={f.catchUp || 'no'} onChange={set('catchUp')}><option value="no">Leave it out</option><option value="yes">Call it now</option></select></label>}
             {form === 'CALL' && <label className="sup-field"><span>Due</span><input className="text-input" type="date" value={f.due || ''} onChange={set('due')} /></label>}
-            <label className="sup-field"><span>{form === 'OWNER' ? 'Admitted' : form === 'CLASS' ? 'From' : 'Day'}</span><input className="text-input" type="date" value={f.date || today()} max={today()} disabled={form === 'CLASS'} onChange={set('date')} /></label>
-            {!['CLASS', 'OWNER', 'CLOSE'].includes(form) && <label className="sup-field"><span>Note</span><input className="text-input" value={f.note || ''} onChange={set('note')} /></label>}
-            <button type="submit" className="btn btn-primary" disabled={busy || (form === 'CLOSE' && !closing?.canBook)}>{form === 'CLOSE' ? 'Book the close' : 'Record'}</button>
+            {form !== 'FILE' && <label className="sup-field"><span>{form === 'OWNER' ? 'Admitted' : form === 'CLASS' ? 'From' : 'Day'}</span><input className="text-input" type="date" value={f.date || today()} max={today()} disabled={form === 'CLASS'} onChange={set('date')} /></label>}
+            {!['CLASS', 'OWNER', 'CLOSE', 'FILE'].includes(form) && <label className="sup-field"><span>Note</span><input className="text-input" value={f.note || ''} onChange={set('note')} /></label>}
+            <button type="submit" className="btn btn-primary" disabled={busy || (form === 'CLOSE' && !closing?.canBook) || (form === 'FILE' && (!activity?.events.length || activity.problems.length > 0))}>{form === 'CLOSE' ? 'Book the close' : form === 'FILE' ? 'Record the file' : 'Record'}</button>
           </form>
+          {form === 'FILE' && activity && activity.events.length > 0 && (
+            <div className="acct-tablewrap">
+              <table className="acct-table">
+                <thead><tr><th>What the file records</th><th>Day</th><th>Owners</th><th className="num">Amount</th></tr></thead>
+                <tbody>
+                  {activity.events.map((item) => (
+                    <tr key={item.key}>
+                      <td><Text name={`Capital activity file, ${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date}, ${name}`} value={CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} formula="The file's rows of one kind on one day are one capital event, with a line for each owner. A contribution is a call and its receipt; a distribution with no word of being declared is declared and paid." rows={[tRow('File', activity.name), tRow('Recorded under', item.key)]} /></td>
+                      <td><Text name={`Capital activity file, day of ${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date}, ${name}`} value={item.date} formula="The date on the file's rows." rows={[tRow('File', activity.name)]} /></td>
+                      <td><Text name={`Capital activity file, owners in ${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date}, ${name}`} value={item.lines.length === 1 ? item.lines[0].owner : `${item.lines.length} owners`} formula="Each owner the file names on this day for this kind, matched by its code or its name." rows={item.lines.slice(0, 12).map((line) => mRow(line.owner, line.amount))} /></td>
+                      <td className="num">{money(`${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date} in the file`, 'all owners', item.amount, "The file's rows of this kind on this day, added.", item.lines.slice(0, 12).map((line) => mRow(line.owner, line.amount)))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {form === 'FILE' && activity && <p className="acct-muted">{activity.name}: {activity.rows} {activity.rows === 1 ? 'row' : 'rows'} read into {activity.events.length} {activity.events.length === 1 ? 'event' : 'events'}.</p>}
+          {form === 'FILE' && activity && activity.problems.map((problem) => <p key={problem} className="resp-note acct-cap-flag" role="status">{problem}</p>)}
           {closing && (
             <div className="acct-tablewrap">
               <table className="acct-table">
@@ -1726,6 +1778,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
             {form === 'OWNER' && 'An owner is an investor, a feeder fund, the general partner or an affiliate, in one class. Saving a code the fund already has changes that owner.'}
             {form === 'SUBSCRIPTION' && 'A subscription issues units of a class measured by units: the amount divided by the price a unit on the dealing day, usually the class\'s value of a unit under Capital accounts. It is a receivable from the owner until its receipt is recorded.'}
             {form === 'REDEMPTION' && 'A redemption cancels units: the amount divided by the price a unit. It cannot redeem more units than the owner holds, and is a payable to the owner until its payment is recorded.'}
+            {form === 'FILE' && "The administrator's capital activity as a CSV with a Date, an Investor (the owner's code or name), a Type and an Amount on each row. Types read: Commitment, Capital call, Contribution (called and received at once), Receipt, Distribution (declared and paid at once), Distribution declared and Payment. Each kind on each day is one event, checked like any other; recording a file again replaces the events of the same kind and day instead of adding to them."}
             {form === 'CLASS' && 'Leave the fee empty for a class that pays none, such as the general partner\'s own commitment. Saving a code the fund already has changes that class.'}
           </p>
           {message && <p className="resp-note" role="status">{message}</p>}

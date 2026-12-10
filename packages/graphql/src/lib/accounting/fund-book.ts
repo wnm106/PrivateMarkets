@@ -147,7 +147,7 @@ export type FundBookStory = NonNullable<ReturnType<typeof fundBookStory>>;
 export interface AdminFileEntry { ref: string; date: string; description: string; lines: Array<{ account: string; amount: number }> }
 
 /** One line of CSV into cells: quoted cells may hold commas and doubled quotes. */
-function csvRows(text: string): string[][] {
+export function csvRows(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -184,7 +184,7 @@ const HEADINGS: Record<'ref' | 'date' | 'account' | 'accountName' | 'debit' | 'c
   description: /^(description|desc|memo|narrative|narration|comment|comments|line[ _-]*description|journal[ _-]*description)$/i,
 };
 
-const numberOf = (cell: string | undefined): number | null => {
+export const numberOf = (cell: string | undefined): number | null => {
   const text = (cell || '').trim();
   if (!text) return 0;
   const negative = /^\(.*\)$/.test(text) || /^-/.test(text) || /-$/.test(text);
@@ -193,7 +193,7 @@ const numberOf = (cell: string | undefined): number | null => {
   return (negative ? -1 : 1) * Number(digits);
 };
 
-const dayOf = (cell: string | undefined): string | null => {
+export const dayOf = (cell: string | undefined): string | null => {
   const text = (cell || '').trim();
   let match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
   if (match) return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
