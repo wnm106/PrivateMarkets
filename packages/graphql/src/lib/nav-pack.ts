@@ -13,6 +13,7 @@
  * Every check is a RecCheck, so the break summary, the Breaks tab and
  * certification treat it like any other.
  */
+import { runWaterfall, standardTiers } from './fund-accounting/waterfall';
 import type { RecBind, RecCheck, RecItem } from './fund-rec';
 
 /* ---------------------------------------------------------------- parts */
@@ -372,23 +373,14 @@ export function rolledCapital(account: PackCapitalAccount): number | null {
  * reconciliation recalculated.
  */
 export function waterfallTiers(perf: PackContext['perf']): WaterfallTier[] {
-  const carryShare = Math.max(0, perf.carryPct) / 100;
-  const catchUpShare = Math.max(0, perf.catchUpPct) / 100;
-  const tiers: WaterfallTier[] = [];
-  if (perf.basis === 'WATERFALL') {
-    tiers.push({ key: 'capital', label: 'Return of contributed capital', total: perf.contributions, gp: 0, lp: perf.contributions });
-  }
+  // Run by the one waterfall interpreter; this only states the pack's terms and figures as its inputs.
+  const carryRate = Math.max(0, perf.carryPct) / 100;
+  const liquidation = perf.basis === 'WATERFALL';
   const profit = Math.max(0, perf.profit);
-  const pref = Math.min(profit, Math.max(0, perf.hurdle));
-  tiers.push({ key: 'pref', label: 'Preferred return', total: pref, gp: 0, lp: pref });
-  const excess = Math.max(0, profit - pref);
-  // The catch-up runs until the GP holds its carry share of everything above capital: X with catchUp * X = carry * (pref + X).
-  const catchUpSpan = catchUpShare > carryShare && carryShare > 0 ? (carryShare * pref) / (catchUpShare - carryShare) : 0;
-  const catchUp = Math.min(excess, catchUpSpan);
-  tiers.push({ key: 'catchUp', label: 'GP catch-up', total: catchUp, gp: catchUp * catchUpShare, lp: catchUp * (1 - catchUpShare) });
-  const split = Math.max(0, excess - catchUp);
-  tiers.push({ key: 'split', label: `Carry split (${perf.carryPct}% to the GP)`, total: split, gp: split * carryShare, lp: split * (1 - carryShare) });
-  return tiers;
+  const tiers = standardTiers({ carryRate, catchUpShare: Math.max(0, perf.catchUpPct) / 100 }, { returnCapital: liquidation })
+    .map((tier) => (tier.key === 'split' ? { ...tier, label: `Carry split (${perf.carryPct}% to the GP)` } : tier));
+  const capital = liquidation ? perf.contributions : 0;
+  return runWaterfall(capital + profit, { capital, preferred: Math.max(0, perf.hurdle), carryRate }, tiers).tiers;
 }
 
 /** The rate applied to one unit of a currency in the base currency, from market rates quoted either way round. */
