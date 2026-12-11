@@ -1576,7 +1576,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See the fund structure and book an equity pickup',
         steps: [
           'Choose the fund in the tree, then the Fund tab and Structure. Set From and As Of to the period, usually a month.',
-          'Entities this fund holds lists each entity held with its Method, Share held, Its net assets, what is Carried here and the period\'s Pickup. Entities that hold this fund lists the feeders, GP vehicles and other entities above it.',
+          'Entities this fund holds lists each entity held with its Method, Share held, Its net assets, what is Carried here and the period\'s Pickup. Ownership draws every entity joined to the fund, each holder above what it holds, with the share on each line; choose an entity to open its own Structure.',
           'Under Add or change a holding, choose the Entity held, a Method (Fair value, Equity pickup, Pass-through or Cost), the Share held (%) and From, then Save holding. A feeder holds its master; a fund holds a blocker or holding company. A holding that would make a loop is refused.',
           'Choose an entity\'s name to see What the pickup books: each line with its debit or credit. Equity pickup books the share of the net result as one line; Pass-through books the share of each class of income and expense on its own account; Fair value books the change in the share of net assets.',
           'Lock the entity held through the period\'s end first (its Close tab). Then choose Book pickup, and Run the books on this fund\'s Close tab. Book again after a change replaces the period\'s pickup with a new version.',

@@ -16083,6 +16083,14 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table tr.acct-group-row th .acct-muted { font-weight: 400; margin-left: 6px; }
 .acct-table td.acct-fund-cell { vertical-align: top; }
 .acct-fund-line { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.acct-own { position: relative; display: flex; flex-direction: column; gap: 56px; padding: 8px 0 4px; overflow-x: auto; }
+.acct-own-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.acct-own-lines path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.acct-own-row { display: flex; justify-content: center; gap: 24px; flex-wrap: nowrap; position: relative; z-index: 1; }
+.acct-own-box { display: flex; flex-direction: column; gap: 2px; min-width: 180px; max-width: 280px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font-size: 13px; }
+.acct-own-box.is-this { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.acct-own-meta { font-size: 12px; color: var(--ink-3); }
+.acct-own-share { position: absolute; z-index: 2; transform: translate(-50%, -50%); font-size: 12px; font-weight: 600; color: var(--ink); background: var(--bg-alt); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; white-space: nowrap; }
 .acct-structure-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 4px 0 10px; font-size: 13px; color: var(--ink-2); }
 .acct-structure-line > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .acct-structure-piece { border: 1px solid var(--line); padding: 0 6px; background: var(--surface); }

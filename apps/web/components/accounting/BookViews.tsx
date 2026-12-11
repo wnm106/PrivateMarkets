@@ -14,7 +14,7 @@ import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/con
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { buildGlBatch, loadExternalAccounts, loadGlBatch, markGlBatch, setExternalLedger, setGlEntity, setGlMapping, closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
@@ -2110,7 +2110,66 @@ function CapitalAccounts({ story, view, name, onChanged }: { story: Data<'fund'>
 }
 
 /** The structure: what this fund holds in other entities, how each is accounted for, the period's pickup, and who holds this fund. */
-function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['structure']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
+/** Fund > Structure: every entity joined to this fund by holdings, each holder above what it holds, an edge a holding with its share. Boxes are laid out by the page; the edges are drawn in pixels over them at the size shown. */
+function OwnershipDiagram({ diagram, name }: { diagram: Data<'fund'>['structureDiagram']; name: string }) {
+  const frame = useRef<HTMLDivElement | null>(null);
+  const [lines, setLines] = useState<{ width: number; height: number; edges: Array<{ key: string; path: string; x: number; y: number; edge: NonNullable<typeof diagram>['edges'][number] }> } | null>(null);
+  useLayoutEffect(() => {
+    const root = frame.current;
+    if (!root || !diagram) return;
+    const draw = () => {
+      const base = root.getBoundingClientRect();
+      const box = (id: string) => { const node = root.querySelector<HTMLElement>(`[data-box="${CSS.escape(id)}"]`); return node ? node.getBoundingClientRect() : null; };
+      const into = new Map<string, number>();
+      for (const edge of diagram.edges) into.set(edge.to, (into.get(edge.to) || 0) + 1);
+      const edges = diagram.edges.flatMap((edge) => {
+        const from = box(edge.from); const to = box(edge.to);
+        if (!from || !to) return [];
+        const x1 = from.left + from.width / 2 - base.left; const y1 = from.bottom - base.top;
+        const x2 = to.left + to.width / 2 - base.left; const y2 = to.top - base.top;
+        const mid = y1 + (y2 - y1) / 2;
+        // The share sits on the end of the edge that is not shared: near the entity held, unless several hold it.
+        const shared = (into.get(edge.to) || 0) > 1;
+        return [{ key: `${edge.from}:${edge.to}`, path: `M${x1},${y1} V${mid} H${x2} V${y2}`, x: shared ? x1 : x2, y: shared ? y1 + (mid - y1) / 2 : mid + (y2 - mid) / 2, edge }];
+      });
+      setLines({ width: base.width, height: base.height, edges });
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [diagram]);
+  if (!diagram) return null;
+  return (
+    <div className="acct-own" ref={frame}>
+      {lines && (
+        <svg className="acct-own-lines" width={lines.width} height={lines.height} aria-hidden="true">
+          {lines.edges.map((line) => <path key={line.key} d={line.path} />)}
+        </svg>
+      )}
+      {diagram.rows.map((row) => (
+        <div key={row.level} className="acct-own-row">
+          {row.boxes.map((box) => (
+            <div key={box.id} data-box={box.id} className={`acct-own-box${box.isThisFund ? ' is-this' : ''}`}>
+              {box.canOpen ? <a className="acct-linkbtn" href={`?book=${box.id}&tab=fund&part=structure`}>{box.name}</a> : <strong>{box.name}</strong>}
+              <span className="acct-own-meta">
+                {box.isThisFund ? 'This fund' : box.ownedByFund != null ? <Text name={`${name}'s share of ${box.name}`} value={`${box.ownedByFund}% owned by this fund`} formula="This fund's share of the entity through every level: the shares along each path multiplied, added across paths." /> : 'Holds into this fund'}
+                {' · '}<Text name={`${box.name} close`} value={box.standingLabel} formula="Where the entity's books stand for the period's end: Locked, Ready to lock, Waiting, or Not kept here." />
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+      {lines?.edges.map((line) => (
+        <span key={line.key} className="acct-own-share" style={{ left: line.x, top: line.y }}>
+          <Text name={`${line.edge.holder}'s share of ${line.edge.investee}`} value={`${line.edge.sharePercent}%`} formula={`${line.edge.holder} holds this share of ${line.edge.investee}, accounted for by ${line.edge.methodLabel.toLowerCase()}.`} rows={[tRow('Holder', line.edge.holder), tRow('Held', line.edge.investee), tRow('Method', line.edge.methodLabel)]} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Structure({ story, diagram, view, name, onChanged }: { story: Data<'fund'>['structure']; diagram: Data<'fund'>['structureDiagram']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [investee, setInvestee] = useState('');
   const [method, setMethod] = useState<HoldingMethod>('EQUITY_PICKUP');
   const [percent, setPercent] = useState('');
@@ -2158,6 +2217,10 @@ function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['stru
 
   return (
     <>
+      <Section title={`Ownership · ${story.heldBy.length ? `${pct(story.heldByOthers)} of this fund held by the entities above it` : 'nothing holds this fund here'}`}>
+        {diagram ? <OwnershipDiagram diagram={diagram} name={name} /> : <p className="resp-note">This fund is joined to no other entity by a holding. Add one below: a feeder holds its master, a fund holds a blocker or a holding company, a GP vehicle holds its fund interest. A feeder's holding is recorded on the feeder's own Structure.</p>}
+        <p className="acct-muted">Each line is one holding, with the share the entity above holds of the one below. Choose an entity to open its own Structure.</p>
+      </Section>
       <Section title={`Entities this fund holds · ${story.holds.length}`}>
         {story.holds.length === 0 && <p className="resp-note">This fund holds no other entity. Add one below: a feeder holds its master, a fund holds a blocker or a holding company, a GP vehicle holds its fund interest.</p>}
         {story.holds.length > 0 && (
@@ -2214,26 +2277,6 @@ function Structure({ story, view, name, onChanged }: { story: Data<'fund'>['stru
           <p className="acct-muted">Carried before <Fig name={`Carrying before, ${shown.investee}`} value={shown.pickup.carryingBefore} formula="What earlier pickups booked to the investment, before this period." />, after <Fig name={`Carrying after, ${shown.investee}`} value={shown.pickup.carryingAfter} formula="Carried before, plus this pickup's result and capital." rows={[mRow('Carried before', shown.pickup.carryingBefore), mRow('+ Picked up', shown.pickup.income), mRow('+ Capital', shown.pickup.capital), mRow('= Carried after', shown.pickup.carryingAfter)]} />. This fund's share of the entity's net assets is <Fig name={`Share of net assets, ${shown.investee}`} value={shown.pickup.shareOfNetAssets} formula="Share held times the entity's net assets at the end day." />.</p>
         </Section>
       )}
-      <Section title={`Entities that hold this fund · ${story.heldBy.length ? `${pct(story.heldByOthers)} held by them` : 'none recorded'}`}>
-        {story.heldBy.length === 0 && <p className="resp-note">No entity kept here holds this fund. A feeder's or GP vehicle's holding is recorded on that entity's own Structure.</p>}
-        {story.heldBy.length > 0 && (
-          <div className="acct-tablewrap">
-            <table className="acct-table acct-fb-parts">
-              <thead><tr><th>Holder</th><th>Its method</th><th className="num">Share held</th><th>Since</th></tr></thead>
-              <tbody>
-                {story.heldBy.map((row) => (
-                  <tr key={row.holderId}>
-                    <td><Text name={`Holder, ${name}`} value={row.holder} formula="An entity that holds this fund. It picks up from this fund once this fund's period is locked." /></td>
-                    <td><Text name={`Holder method, ${row.holder}`} value={row.methodLabel} formula={HOLDING_METHOD_MEANING[row.method]} /></td>
-                    <td className="num"><Text name={`Holder share, ${row.holder}`} value={pct(row.sharePercent)} formula="The fraction of this fund the holder owns." /></td>
-                    <td><Text name={`Holder since, ${row.holder}`} value={row.startsOn} formula="The day the holding starts." /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
       {story.canManage && (
         <Section title="Add or change a holding">
           <form className="acct-form" onSubmit={(event) => void save(event)}>
@@ -2615,7 +2658,7 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
       <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'capitalAccounts'}><CapitalAccounts story={data.capitalAccounts} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
-      <div hidden={chosen !== 'structure'}><Structure story={data.structure} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'structure'}><Structure story={data.structure} diagram={data.structureDiagram} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} view={view} from={data.structure?.period.from || null} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'consolidated'}><Consolidated story={data.consolidated} view={view} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
