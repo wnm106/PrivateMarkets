@@ -26,6 +26,15 @@ describe('structureDiagram', () => {
     expect(box('master').isThisFund).toBe(true);
     expect(box('off').ownedByFund).toBeNull();
   });
+  it('draws the fund as a balance sheet whose net assets the holders above share', () => {
+    const sheet = { investments: 400, cash: 50, receivables: 10, otherAssets: 40, assets: 500, borrowings: 110, payables: 10, nav: 380 };
+    const holdings = { holds: [{ investeeId: 'blocker', investee: 'Blocker Corp', carrying: 30, sharePercent: 80 }, { investeeId: 'funding', investee: 'Funding I', carrying: 0, sharePercent: 100 }], heldBy: [{ holderId: 'on', holder: 'Onshore Feeder', sharePercent: 62 }, { holderId: 'off', holder: 'Offshore Feeder', sharePercent: 38 }] };
+    const balance = structureDiagram(closeOrderStory(read), sheet, holdings)!.balance!;
+    expect(balance.assets.map((row) => [row.label, row.amount])).toEqual([['Loans and other investments', 400], ['Blocker Corp', 30], ['Funding I', 0], ['Cash', 50], ['Interest and fees receivable', 10], ['Other assets', 10]]);
+    expect(balance.liabilities.map((row) => row.amount)).toEqual([110, 10]);
+    expect(balance.owners.map((row) => [row.label, row.amount])).toEqual([['Onshore Feeder', 235.6], ['Offshore Feeder', 144.4]]);
+    expect(balance.totalAssets).toBe(balance.liabilities.reduce((sum, row) => sum + row.amount, 0) + balance.netAssets);
+  });
   it('draws nothing for a fund joined to no other', () => {
     expect(structureDiagram(closeOrderStory({ ...read, entities: [entity('master', 'Master Fund')], holdings: [] }))).toBeNull();
   });
