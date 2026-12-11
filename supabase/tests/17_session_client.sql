@@ -23,7 +23,7 @@ INSERT INTO entity_instances.master_entities (id, entity_code, domain_code, enti
 
 -- ---------------------------------------------------------------- before a choice
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000001"}');
--- A person's sign-in works in no client until it chooses one (20270130110000).
+-- A person's sign-in works in no client until it chooses one (20270160100000).
 SELECT tests.expect_rows('A session that chose nothing works in no client',
     $$SELECT 1 FROM tenancy.current_client_ids()$$, 0);
 SELECT tests.expect_rows('It reads no record of either client',

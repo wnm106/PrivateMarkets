@@ -32,7 +32,7 @@ record of past sessions.
   There is no "see both" mode.
 - **The database enforces it.** A person's sign-in (any token carrying a session
   id) that entered no client acts in none: `tenancy.client_session_ok` is false
-  for every client (`20270130110000_client_required_per_sign_in.sql`). Server
+  for every client (`20270160100000_client_required_per_sign_in.sql`). Server
   code and job sessions (no session id) and a workflow service account's
   sessions are not narrowed.
 - **Every entry is recorded** in `tenancy.client_entries` (switch, sign-in or
