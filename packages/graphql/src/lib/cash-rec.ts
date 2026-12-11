@@ -166,6 +166,8 @@ const NON_CASH = new Set([
   'PIK', 'PIK_INTEREST', 'AMORTIZATION', 'ACCRETION', 'UNREALIZED', 'UNREALIZED_CHANGE', 'REALIZED', 'REALIZED_GAIN',
   // Interest paid by a draw, and a commitment raised or cut: no cash moves.
   'LOAN_FUNDED_INTEREST', 'LFI', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'COMMITMENT_TERMINATION',
+  // Interest written off or reserved, and a reserve released: settled in the books, not at the bank.
+  'INTEREST_WRITE_OFF', 'INTEREST_RESERVE', 'INTEREST_RESERVE_RELEASE',
 ]);
 
 export const CASH_RULE_LABEL: Record<CashRuleKind, string> = {

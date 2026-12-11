@@ -166,6 +166,7 @@ export function AccountingWorkspace() {
   // The step of the workflow open: ?step=, or an old ?tab= of New or Preview.
   const [workflowStep, setWorkflowStepState] = useState<WorkflowStep>(stepOf(searchParams.get('step')) || stepOf(askedTab) || 'setup');
   const [rollContract, setRollContract] = useState<string | null>(searchParams.get('contract'));
+  const [workflowSeed, setWorkflowSeed] = useState<{ kind: WorkflowKind; input: Record<string, unknown> } | null>(null);
   const [workflowsView, setWorkflowsView] = useState<WorkflowsView | null>(null);
   const [rollWindow, setRollWindow] = useState<{ from: string; to: string } | null>(null);
   const [planned, setPlanned] = useState<PlannedWorkflow | null>(null);
@@ -364,6 +365,7 @@ export function AccountingWorkspace() {
   // workflow's step is ?step=.
   const chooseWorkflow = (item: WorkflowItem, contractId: string | null = null) => {
     const keepStep = item === workflow;
+    setWorkflowSeed(null);
     setWorkflow(item);
     setOpenedBatch(null);
     if (!keepStep) setWorkflowStepState('setup');
@@ -411,7 +413,10 @@ export function AccountingWorkspace() {
     if (target.kind === 'workflow') {
       const batch = target.batchId ? workflowsView?.batches.find((row) => row.id === target.batchId) : null;
       if (batch) return void openBatch(batch);
-      return chooseWorkflow(target.workflow, target.contractId || null);
+      chooseWorkflow(target.workflow, target.contractId || null);
+      // A payment short or unpaid opens its workflow on the fund, position and amount it names.
+      if (target.positionId) setWorkflowSeed({ kind: target.workflow, input: { bookId: target.bookId, positionId: target.positionId, ...(target.amount != null ? { amount: target.amount } : {}) } });
+      return;
     }
     setWorkflow(null);
     setRollContract(null);
@@ -775,7 +780,7 @@ export function AccountingWorkspace() {
                 <div className="resp-note">Loading…</div>
               ) : (
                 <WorkflowsPanel item={workflow} view={workflowsView} step={workflowStep} onItem={(item) => chooseWorkflow(item)} onStep={setWorkflowStep} planned={planned}
-                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} onGo={goFromInbox} rollContract={rollContract}
+                  onPreview={previewWorkflow} onBooked={refresh} onWindow={setRollWindow} onGo={goFromInbox} rollContract={rollContract} seed={workflowSeed}
                   opened={openedBatch} onOpen={(batch) => void openBatch(batch)} onOpened={keepOpened} />
               )}
             </>

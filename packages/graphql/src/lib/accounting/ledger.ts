@@ -7,10 +7,10 @@
 
 import type { MarketData } from '../cashflow-engine';
 import { normalCurrency } from '../cashflow-engine';
-import { accrue, couponOn, ENGINE_PIK_PREFIX, enginePikEventId, type PikCapitalization, type PositionAccrualTerms } from './accruals';
+import { accrue, couponOn, ENGINE_PIK_PREFIX, enginePikEventId, nonAccrualStarts, onNonAccrual, type PikCapitalization, type PositionAccrualTerms } from './accruals';
 import { amortizationMethod, amortizationRecast, Amortizer } from './amortization';
 import { accruedInterestAt, settleAfter } from './bond-trades';
-import { interestTrueUps, type InterestTrueUp } from './true-up';
+import { interestTrueUps, type InterestTrueUp, type SettlementKind } from './true-up';
 import { accrueBorrowings, borrowingSweeps, type BorrowingDay, type BorrowingMove, type BorrowingSegment, type BorrowingSweep, type BorrowingTerms } from './borrowings';
 import { commitmentSegments, CommitmentTracker, type FeeDay, type PositionCommitment } from './commitments';
 import { FxRates, translateLedger } from './fx';
@@ -37,6 +37,21 @@ export const ACCRUAL_EVENT_TYPES = {
  * carry out, into it on the carry in. Only a basis that accrues posts them.
  */
 export const CARRY_EVENT_TYPES = { interestOut: 'TRANSFER_INTEREST_OUT', interestIn: 'TRANSFER_INTEREST_IN' } as const;
+
+/**
+ * Interest owed and not received, settled without cash (the Write off interest workflow): written off
+ * against the receivable, or held against it in a reserve and released. They post only on a basis that
+ * accrues: a cash basis has no receivable, so they post nothing there and are not flagged.
+ */
+export const SHORTFALL_EVENT_TYPES = { writeOff: 'INTEREST_WRITE_OFF', reserve: 'INTEREST_RESERVE', release: 'INTEREST_RESERVE_RELEASE' } as const;
+const ACCRUED_ONLY_TYPES: ReadonlySet<string> = new Set(Object.values(SHORTFALL_EVENT_TYPES));
+
+/**
+ * Non-accrual, by the engine on a basis that accrues: the day a position goes on it, the interest and PIK
+ * receivable it carries are reversed out of income (reversal); while it is on, interest received is income
+ * when it comes in (cashIncome), with nothing accrued for it to settle.
+ */
+export const NON_ACCRUAL_EVENT_TYPES = { reversal: 'NON_ACCRUAL_REVERSAL', pikReversal: 'NON_ACCRUAL_PIK_REVERSAL', cashIncome: 'INTEREST_ON_NON_ACCRUAL' } as const;
 
 /** The role a borrowing's balance is kept under: what a BORROWING event's rules post there moves the balance interest accrues on. */
 export const BORROWINGS_ROLE = 'BORROWINGS';
@@ -171,6 +186,8 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
   const interestRole = rulesFor(input.rules, ACCRUAL_EVENT_TYPES.cash, basis.code).find((rule) => rule.side === 'DEBIT')?.role || null;
   // Accrued interest bought (negative) and sold count here too, for the coupon period they fall in (within).
   const receipts: Array<{ positionId: string; date: string; amount: number; within?: boolean }> = [];
+  // Interest owed settled without cash: written off, or reversed on going on non-accrual.
+  const settlements: Array<{ positionId: string; date: string; amount: number; kind: SettlementKind }> = [];
   // Exit fees a same-day sale or paydown took into its proceeds: they post nothing themselves.
   const exitFeesTaken = new Set<string>();
   // What each carry out in this book took out of its lots, and how much of each a carry in has taken.
@@ -188,6 +205,10 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
       exitFeeOf: (positionId) => terms?.get(positionId)?.exitFeeRate || 0,
       methodOf: (positionId, date) => amortizationMethod(policyValue(input.policies, basis.code, POLICY_KEYS.amortization, { bookId, positionId, securityId: terms?.get(positionId)?.securityId ?? null, date }, 'EFFECTIVE_INTEREST'), 'EFFECTIVE_INTEREST'),
       recastOf: (positionId, date) => amortizationRecast(policyValue(input.policies, basis.code, POLICY_KEYS.amortizationRecast, { bookId, positionId, securityId: terms?.get(positionId)?.securityId ?? null, date }, 'PROSPECTIVE')),
+      nonAccrual: {
+        on: (positionId, date) => onNonAccrual(terms?.get(positionId), date),
+        cuts: (positionId, from, to) => (terms?.get(positionId)?.nonAccrualPeriods || []).flatMap((period) => [period.from, period.to]).filter((day): day is string => Boolean(day) && day! > from && day! < to),
+      },
     })
     : null;
 
@@ -443,12 +464,31 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         break;
       }
       case 'INCOME': {
+        // A write-off or reserve settles the receivable; a cash basis has none, so it posts nothing there.
+        if (!accrues && ACCRUED_ONLY_TYPES.has(type.code)) break;
+        // On non-accrual nothing is accrued for interest received to settle: it is income when it comes in,
+        // by the rules of the engine's own type in place of the type's own.
+        let used = rules;
+        let label = type.label;
+        const settlesReceivable = Boolean(interestRole) && rules.some((rule) => rule.side === 'CREDIT' && rule.role === interestRole) && rules.some((rule) => rule.side === 'DEBIT' && rule.role === 'CASH');
+        if (accrues && settlesReceivable && onNonAccrual(terms?.get(event.positionId), date)) {
+          const asIncome = rulesFor(input.rules, NON_ACCRUAL_EVENT_TYPES.cashIncome, basis.code);
+          if (asIncome.length) {
+            used = asIncome;
+            label = `${type.label}, taken as income (on non-accrual)`;
+          } else {
+            flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_POSTING_RULE', message: `No posting rule takes interest received on non-accrual as income on ${basis.label} (${NON_ACCRUAL_EVENT_TYPES.cashIncome}); ${shown(event.amount)} on ${date} settles the receivable instead.` });
+          }
+        }
         noRules();
-        const posted = postAmounts(event, { INCOME: event.amount }, rules, resolver, basis.code);
+        const posted = postAmounts(event, { INCOME: event.amount }, used, resolver, basis.code);
         flags.push(...posted.flags);
         const settled = interestRole ? money(-posted.lines.filter((line) => line.role === interestRole).reduce((sum, line) => sum + line.amount, 0)) : 0;
-        if (settled > 0) receipts.push({ positionId: event.positionId, date, amount: settled });
-        entry(posted.lines, `${type.label}`);
+        if (settled > 0) {
+          if (type.code === SHORTFALL_EVENT_TYPES.writeOff) settlements.push({ positionId: event.positionId, date, amount: settled, kind: 'WRITE_OFF' });
+          else receipts.push({ positionId: event.positionId, date, amount: settled });
+        }
+        entry(posted.lines, label);
         break;
       }
       case 'VALUE': {
@@ -615,7 +655,8 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
   if (accrues && input.accrual) {
     amortizer?.to(lots, nextDay(input.accrual.through));
     if (amortizer) flags.push(...amortizer.flags);
-    const accrued = accrue({ ...input.accrual, moves: faceMoves, receipts });
+    // What is written off stops default interest as a receipt does.
+    const accrued = accrue({ ...input.accrual, moves: faceMoves, receipts: [...receipts, ...settlements] });
     const borrowed = accrueBorrowings({ from: input.accrual.from, through: input.accrual.through, moves: borrowMoves, terms: borrowingTermsOn, market });
     borrowingRows = borrowed.segments;
     borrowingDays = borrowed.days;
@@ -638,6 +679,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
       fees: fees.map((day) => ({ ...day, currency: currencyOfPosition(day.positionId) })),
     };
     entries.push(...accrualEntries(days.accrued, days.amortized, days.fees, borrowingDays.map((day) => ({ ...day, currency: bookCurrency })), input, resolver, flags));
+    entries.push(...nonAccrualReversals({ input, resolver, flags, entries, settlements, interestRole, currencyOf: currencyOfPosition }));
   }
 
   // Into book currency: lines in another currency at their rates, realized FX, and month-end revaluation.
@@ -652,7 +694,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
   // A payment period that began before the books is only part in them when the position was held then (it opened with the books).
   const heldAtStart = new Set(faceMoves.filter((move) => move.cause === 'OPENING').map((move) => move.positionId));
   const trueUps = input.accrual ? interestTrueUps({
-    segments, receipts, from: input.accrual.from, through: input.accrual.through,
+    segments, receipts, settlements, from: input.accrual.from, through: input.accrual.through,
     groupStartOf: (positionId, paymentEnd) => (heldAtStart.has(positionId) ? terms?.get(positionId)?.periods?.find((period) => (period.paymentEnd || period.end) === paymentEnd)?.start ?? null : null),
   }) : [];
   return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, carries, flags }, capitalizations };
@@ -702,4 +744,56 @@ function accrualEntries(
     key: `accrual:${date}`, bookId, basis: basis.code, accountingDate: date, adjustsDate: null, kind: 'ACCRUAL', eventId: null,
     description: 'Daily accrual', lines,
   }));
+}
+
+/**
+ * The day a position goes on non-accrual inside the books, the interest and PIK receivable it carries at
+ * the end of that day's events (no accrual is made on it) are reversed out of income by the reversal
+ * type's rules, one entry for the position and day. What was reversed settles the payments still owed
+ * (true-up.ts), as a write-off does.
+ */
+function nonAccrualReversals(args: {
+  input: LedgerInput; resolver: AccountResolver; flags: LedgerFlag[]; entries: readonly JournalEntry[];
+  settlements: Array<{ positionId: string; date: string; amount: number; kind: SettlementKind }>;
+  interestRole: string | null; currencyOf: (positionId: string) => string;
+}): JournalEntry[] {
+  const { input, resolver, flags, settlements, interestRole } = args;
+  const { basis, bookId } = input;
+  const accrual = input.accrual;
+  if (!accrual) return [];
+  const pikRole = rulesFor(input.rules, ACCRUAL_EVENT_TYPES.pik, basis.code).find((rule) => rule.side === 'DEBIT')?.role || null;
+  const rules = rulesFor(input.rules, NON_ACCRUAL_EVENT_TYPES.reversal, basis.code);
+  const pikRules = rulesFor(input.rules, NON_ACCRUAL_EVENT_TYPES.pikReversal, basis.code);
+  const out: JournalEntry[] = [];
+  const starts = [...accrual.terms.entries()]
+    .flatMap(([positionId, terms]) => nonAccrualStarts(terms, accrual.from, accrual.through).map((day) => ({ positionId, day })))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.positionId.localeCompare(b.positionId));
+  for (const { positionId, day } of starts) {
+    const balance = (role: string | null) => (role ? money([...args.entries, ...out]
+      .filter((entry) => entry.accountingDate <= day)
+      .reduce((sum, entry) => sum + entry.lines.filter((line) => line.positionId === positionId && line.role === role).reduce((acc, line) => acc + line.amount, 0), 0)) : 0);
+    const interest = Math.max(0, balance(interestRole));
+    const pik = Math.max(0, balance(pikRole));
+    if (!cents(interest) && !cents(pik)) continue;
+    const missing = [cents(interest) && !rules.length ? NON_ACCRUAL_EVENT_TYPES.reversal : '', cents(pik) && !pikRules.length ? NON_ACCRUAL_EVENT_TYPES.pikReversal : ''].filter(Boolean);
+    if (missing.length) {
+      flags.push({ eventId: null, positionId, kind: 'NO_POSTING_RULE', message: `No posting rule reverses accrued interest on non-accrual on ${basis.label} (${missing.join(', ')}); ${shown(money(interest + pik))} accrued before ${day} stays in the receivable.` });
+      continue;
+    }
+    const currency = args.currencyOf(positionId);
+    const id = `nonaccrual:${positionId}:${day}`;
+    const description = `Accrued interest reversed: on non-accrual from ${day}`;
+    const event = (typeCode: string, amount: number): AccountingEvent => ({ id, typeCode, bookId, positionId, effectiveDate: day, settleDate: day, amount, face: null, currency, source: { kind: 'ENGINE_NON_ACCRUAL', id: null, label: description } });
+    const parts = [
+      cents(interest) ? postAmounts(event(NON_ACCRUAL_EVENT_TYPES.reversal, interest), { INCOME: interest }, rules, resolver, basis.code) : null,
+      cents(pik) ? postAmounts(event(NON_ACCRUAL_EVENT_TYPES.pikReversal, pik), { INCOME: pik }, pikRules, resolver, basis.code) : null,
+    ].filter((part): part is NonNullable<typeof part> => part != null);
+    for (const part of parts) flags.push(...part.flags);
+    const lines = parts.flatMap((part) => part.lines);
+    if (!lines.length) continue;
+    out.push({ key: id, bookId, basis: basis.code, accountingDate: day, adjustsDate: null, kind: 'ENGINE', eventId: id, description, lines: lines.map((line) => ({ ...line, currency })) });
+    const reversed = interestRole ? money(-lines.filter((line) => line.role === interestRole).reduce((sum, line) => sum + line.amount, 0)) : 0;
+    if (reversed > 0) settlements.push({ positionId, date: day, amount: reversed, kind: 'REVERSED' });
+  }
+  return out;
 }

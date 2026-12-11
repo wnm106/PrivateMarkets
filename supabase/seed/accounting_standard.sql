@@ -58,7 +58,13 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'EXCHANGE_SALE', 'Exchanged out at fair value', 'POSITION', 'SELL', '{EXCHANGE_SALE}', FALSE),
     (NULL, 'EXCHANGE_PURCHASE', 'Exchanged into at fair value', 'POSITION', 'BUY', '{EXCHANGE_PURCHASE}', FALSE),
     (NULL, 'TRANSFER_INTEREST_OUT', 'Accrued interest carried out', 'POSITION', 'CARRY_OUT', '{}', FALSE),
-    (NULL, 'TRANSFER_INTEREST_IN', 'Accrued interest carried in', 'POSITION', 'CARRY_IN', '{}', FALSE)
+    (NULL, 'TRANSFER_INTEREST_IN', 'Accrued interest carried in', 'POSITION', 'CARRY_IN', '{}', FALSE),
+    (NULL, 'INTEREST_WRITE_OFF', 'Interest written off', 'POSITION', 'INCOME', '{INTEREST_WRITE_OFF}', FALSE),
+    (NULL, 'INTEREST_RESERVE', 'Interest reserved', 'POSITION', 'INCOME', '{INTEREST_RESERVE}', FALSE),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'Interest reserve released', 'POSITION', 'INCOME', '{INTEREST_RESERVE_RELEASE}', FALSE),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'Accrued interest reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'Accrued PIK reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'Interest received on non-accrual', 'POSITION', 'INCOME', '{}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -87,7 +93,8 @@ INSERT INTO accounting.account_roles (code, label, description) VALUES
     ('BORROWING_INTEREST_PAYABLE', 'Interest and fees payable', 'Interest and unused fees accrued on borrowings and not yet paid. A control account: only the accruals and payments post here.'),
     ('INTEREST_EXPENSE', 'Interest expense', 'Interest charged on what is drawn, or on the minimum use once the ramp ends.'),
     ('UNUSED_FEE_EXPENSE', 'Unused fee expense', 'The fee a facility charges on what is not drawn.'),
-    ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.')
+    ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.'),
+    ('INTEREST_RESERVE', 'Reserve for uncollectible interest', 'Interest owed and not received, held against the receivable out of income until it is collected, written off or released. A control account: only the Write off interest workflow posts here.')
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
 
 INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header) VALUES
@@ -96,6 +103,7 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '1000', 'Cash', 'ASSET', '10', FALSE, FALSE),
     (NULL, '11', 'Receivables', 'ASSET', '1', FALSE, TRUE),
     (NULL, '1100', 'Interest receivable', 'ASSET', '11', TRUE, FALSE),
+    (NULL, '1105', 'Reserve for uncollectible interest', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1120', 'Fee receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1150', 'PIK interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1190', 'Transfers and exchanges clearing', 'ASSET', '11', FALSE, FALSE),
@@ -156,7 +164,8 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'BORROWING_INTEREST_PAYABLE', '2210'),
     (NULL, NULL, NULL, 'INTEREST_EXPENSE', '5100'),
     (NULL, NULL, NULL, 'UNUSED_FEE_EXPENSE', '5110'),
-    (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190')
+    (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190'),
+    (NULL, NULL, NULL, 'INTEREST_RESERVE', '1105')
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), (COALESCE(basis_code, '')),
              (COALESCE(book_id, '00000000-0000-0000-0000-000000000000'::UUID)), role_code)
 DO UPDATE SET account_code = EXCLUDED.account_code;
@@ -267,6 +276,18 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'RESTRUCTURE_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
+    (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
+    (NULL, 'INTEREST_RESERVE', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_RESERVED'),
+    (NULL, 'INTEREST_RESERVE', 'GAAP', 2, 'INTEREST_RESERVE', 'CREDIT', 'INCOME', 'INTEREST_RESERVED'),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'GAAP', 1, 'INTEREST_RESERVE', 'DEBIT', 'INCOME', 'RESERVE_RELEASED'),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'GAAP', 2, 'INTEREST_INCOME', 'CREDIT', 'INCOME', 'RESERVE_RELEASED'),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'GAAP', 1, 'PIK_INCOME', 'DEBIT', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'GAAP', 2, 'PIK_RECEIVABLE', 'CREDIT', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED'),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 1, 'CASH', 'DEBIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 2, 'INTEREST_INCOME', 'CREDIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_IN', NULL, 1, 'INTEREST_RECEIVABLE', 'DEBIT', 'AMOUNT', 'TRANSFER_IN'),
@@ -305,7 +326,10 @@ JOIN (VALUES
     ('RESTRUCTURE_OUT', 'Restructured out', 21, '["Restructuring out", "Exchanged out at carrying value"]'),
     ('RESTRUCTURE_IN', 'Restructured into', 22, '["Restructuring in", "New tranche from a restructuring"]'),
     ('EXCHANGE_SALE', 'Exchange out at fair value', 23, '["Exchange sale", "Extinguished in a restructuring"]'),
-    ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]')
+    ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]'),
+    ('INTEREST_WRITE_OFF', 'Interest written off', 25, '["Write-off of accrued interest", "Interest write-off", "Uncollectible interest"]'),
+    ('INTEREST_RESERVE', 'Interest reserved', 26, '["Interest reserve", "Reserve against accrued interest"]'),
+    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE
