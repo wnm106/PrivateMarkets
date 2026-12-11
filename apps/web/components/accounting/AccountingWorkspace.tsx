@@ -71,7 +71,8 @@ import {
   ACCOUNTING_TAB_KEYS,
   ACCOUNTING_TAB_MOVED,
   accountingBooksTab,
-  bookClose,
+  fundCloseRows,
+  type FundCloseRow,
   accountingTabs,
   COVERAGE_LABELS,
   type AccountingBookSummary,
@@ -934,16 +935,16 @@ export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoo
   const day = today();
   const tab = accountingBooksTab(loading ? null : books, outsideScope, day, holdings);
   const close = tab.data?.close;
-  // The table follows the tree: funds by strategy, each master with its feeders, blockers and vehicles indented under it.
-  const basesOf = new Map<string, AccountingBookSummary[]>();
-  for (const book of books) basesOf.set(book.bookId, [...(basesOf.get(book.bookId) || []), book]);
-  const tree = bookTree([...basesOf.values()].map((rows) => rows[0]), holdings);
-  type Ordered = { kind: 'strategy'; label: string; funds: number } | { kind: 'book'; book: AccountingBookSummary; first: boolean; depth: number; relation: string | null; short: string | null };
+  // The table follows the tree: funds by strategy, each master with its feeders, blockers and vehicles indented under it, one row a fund.
+  const funds = fundCloseRows(books, day);
+  const fundOf = new Map(funds.map((fund) => [fund.bookId, fund]));
+  const tree = bookTree([...new Map(books.map((book) => [book.bookId, book])).values()], holdings);
+  type Ordered = { kind: 'strategy'; label: string; funds: number } | { kind: 'fund'; fund: FundCloseRow; depth: number; relation: string | null; short: string | null };
   const ordered: Ordered[] = tree.strategies.flatMap((strategy) => [
     ...(tree.byStrategy ? [{ kind: 'strategy' as const, label: strategy.label, funds: strategy.funds }] : []),
     ...strategy.families.flatMap((family) => family.members.flatMap((member) => {
-      const rows = basesOf.get(member.bookId) || [];
-      return rows.map((book, index) => ({ kind: 'book' as const, book, first: index === 0, depth: member.depth, relation: member.relation, short: member.short }));
+      const fund = fundOf.get(member.bookId);
+      return fund ? [{ kind: 'fund' as const, fund, depth: member.depth, relation: member.relation, short: member.short }] : [];
     })),
   ]);
   const tone: Record<string, string> = { CURRENT: ' is-ok', IN_REVIEW: ' is-warn', REOPENED: ' is-warn', BEHIND: ' is-marks' };
@@ -959,7 +960,7 @@ export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoo
         <>
           {close && tab.data && (
             <div className="acct-tiles">
-              <div className="acct-tile"><span className="acct-tile-label">Closed through {tab.data.lastEndedMonth}</span><strong className="acct-tile-value"><Text name="Funds closed" value={close.closed} formula="Funds whose month-end close is certified through the last ended month." rows={[{ label: 'Funds listed', value: String(books.length) }, { label: 'Closed', value: String(close.closed) }]} /></strong><span className="acct-tile-sub">of {books.length} listed</span></div>
+              <div className="acct-tile"><span className="acct-tile-label">Closed through {tab.data.lastEndedMonth}</span><strong className="acct-tile-value"><Text name="Funds closed" value={close.closed} formula="Funds whose month-end close is certified through the last ended month." rows={[{ label: 'Funds listed', value: String(funds.length) }, { label: 'Closed', value: String(close.closed) }]} /></strong><span className="acct-tile-sub">of {funds.length} listed</span></div>
               <div className="acct-tile"><span className="acct-tile-label">In review</span><strong className="acct-tile-value"><Text name="Funds in review" value={close.inReview} formula="Funds whose next month is submitted and waiting for a second person to close it or send it back." /></strong><span className="acct-tile-sub">waiting on a reviewer</span></div>
               <div className="acct-tile"><span className="acct-tile-label">Reopened</span><strong className="acct-tile-value"><Text name="Funds reopened" value={close.reopened} formula="Funds with a closed month reopened and not closed again." /></strong><span className="acct-tile-sub">to close again</span></div>
               <div className="acct-tile"><span className="acct-tile-label">To close</span><strong className="acct-tile-value"><Text name="Funds to close" value={close.toClose} formula="Funds with an ended month that is open: not submitted and not closed." /></strong><span className="acct-tile-sub">{close.monthsToClose} {close.monthsToClose === 1 ? 'month' : 'months'} across all funds</span></div>
@@ -969,34 +970,33 @@ export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoo
           <div className="acct-tablewrap">
             <table className="acct-table">
               <thead>
-                <tr><th>Fund</th><th>Basis</th><th>Coverage</th><th>Close</th><th>Closed through</th><th>Where it stands</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
+                <tr><th>Fund</th><th>Bases</th><th>Coverage</th><th>Close</th><th>Closed through</th><th>Where it stands</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
               </thead>
               <tbody>
                 {ordered.map((item) => {
                   if (item.kind === 'strategy') {
                     return <tr key={`strategy:${item.label}`} className="acct-group-row"><th colSpan={10}>{item.label} <span className="acct-muted"><Text name={`Funds in ${item.label}`} value={item.funds} formula="The funds listed under this strategy: each fund whose own strategy this is, and the feeders, blockers and vehicles joined to it by holdings." /> {item.funds === 1 ? 'fund' : 'funds'}</span></th></tr>;
                   }
-                  const { book, first, depth, relation, short } = item;
-                  const standing = bookClose(book, day);
+                  const { fund, depth, relation, short } = item;
+                  const name = fund.bookName;
+                  const byBasis = (pick: (row: FundCloseRow['perBasis'][number]) => string) => fund.perBasis.length > 1 ? fund.perBasis.map((row) => ({ label: row.basis, value: pick(row) })) : undefined;
                   return (
-                    <tr key={`${book.bookId}:${book.basis}`} className={first ? 'acct-book-first' : undefined}>
-                      {first ? (
-                        <td className="acct-fund-cell" style={{ paddingLeft: 12 + depth * 18 }}>
-                          <span className="acct-fund-line">
-                            <button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button>
-                            {short && <span className="acct-held-tag"><Text name={`${book.bookName} holding`} value={short} formula="How this fund is joined to the one it sits under: the share it holds of that fund, or the share of it that fund holds, from the holdings recorded on Fund > Structure." rows={relation ? [{ label: 'Holding', value: relation }] : undefined} /></span>}
-                          </span>
-                        </td>
-                      ) : <td className="acct-fund-cell" aria-label={`${book.bookName}, ${book.basis} basis`} />}
-                      <td><Text name={`${book.bookName} basis`} value={book.basis} formula="The basis this ledger is kept on." /></td>
-                      <td><Text name={`${book.bookName} coverage`} value={COVERAGE_LABELS[book.mode]} formula="Whether the engine keeps this ledger, beside your own books or as the book of record, or only reports on it." rows={[{ label: 'Accounting starts', value: book.startsOn }]} /></td>
-                      <td><span className={`acct-badge${tone[standing.standing] || ''}`}><Text name={`${book.bookName} close`} value={standing.label} formula="Closed: certified through the last ended month. In review: the next month is submitted. Reopened: a closed month is open again. To close: an ended month is open." rows={[{ label: 'Closed through', value: standing.closedThroughMonth || 'No month yet' }, { label: 'Month to work on', value: standing.nextMonth || 'None' }, { label: 'Ended months not closed', value: String(standing.monthsToClose) }]} /></span></td>
-                      <td><Text name={`${book.bookName} closed through`} value={standing.closedThroughMonth || '—'} formula="The latest month whose close is certified." /></td>
-                      <td>{standing.standing === 'NOT_KEPT' || standing.standing === 'NOT_STARTED' || standing.standing === 'CURRENT' ? <span className="acct-muted">{standing.line}</span> : <button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId, 'close')}>{standing.line}</button>}</td>
-                      <td><Text name={`${book.bookName} locked through`} value={book.lockedThrough || 'Not locked'} formula="The last posted day. Days up to it never change." /></td>
-                      <td><Text name={`${book.bookName} last run`} value={book.lastRun ? new Date(book.lastRun.finishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'} formula="When the last run of this ledger finished." rows={book.lastRun ? [{ label: 'Events read', value: String(book.lastRun.events) }, { label: 'Entries computed', value: String(book.lastRun.entries) }] : undefined} /></td>
-                      <td className="num"><Text name={`${book.bookName} flags`} value={book.lastRun?.flags ?? 0} formula="What the last run flagged on this basis." /></td>
-                      <td className="num"><Text name={`${book.bookName} events since run`} value={book.eventsSinceRun} formula="Events recorded or changed since the last run finished." /></td>
+                    <tr key={fund.bookId}>
+                      <td className="acct-fund-cell" style={{ paddingLeft: 12 + depth * 18 }}>
+                        <span className="acct-fund-line">
+                          <button type="button" className="acct-linkbtn" onClick={() => onChoose(fund.bookId)}>{name}</button>
+                          {short && <span className="acct-held-tag"><Text name={`${name} holding`} value={short} formula="How this fund is joined to the one it sits under: the share it holds of that fund, or the share of it that fund holds, from the holdings recorded on Fund > Structure." rows={relation ? [{ label: 'Holding', value: relation }] : undefined} /></span>}
+                        </span>
+                      </td>
+                      <td><Text name={`${name} bases`} value={fund.bases.join(' · ')} formula="The bases this fund's books are kept on. Each figure on this row rolls them up." rows={fund.perBasis.map((row) => ({ label: row.basis, value: row.coverage }))} /></td>
+                      <td><Text name={`${name} coverage`} value={COVERAGE_LABELS[fund.mode]} formula="How the engine keeps this fund's books, its strongest across bases: beside your own books, as the book of record, or reported on only." rows={byBasis((row) => row.coverage)} /></td>
+                      <td><span className={`acct-badge${tone[fund.close.standing] || ''}`}><Text name={`${name} close`} value={fund.close.label} formula="The basis furthest behind. Closed: certified through the last ended month. In review: the next month is submitted. Reopened: a closed month is open again. To close: an ended month is open." rows={byBasis((row) => row.standing) || [{ label: 'Month to work on', value: fund.close.nextMonth || 'None' }, { label: 'Ended months not closed', value: String(fund.close.monthsToClose) }]} /></span></td>
+                      <td><Text name={`${name} closed through`} value={fund.closedThroughMonth || '—'} formula="The latest month whose close is certified on every basis." rows={byBasis((row) => row.closedThrough || 'No month yet')} /></td>
+                      <td>{fund.close.standing === 'NOT_KEPT' || fund.close.standing === 'NOT_STARTED' || fund.close.standing === 'CURRENT' ? <span className="acct-muted">{fund.close.line}</span> : <button type="button" className="acct-linkbtn" onClick={() => onChoose(fund.bookId, 'close')}>{fund.close.line}</button>}</td>
+                      <td><Text name={`${name} locked through`} value={fund.lockedThrough || 'Not locked'} formula="The last posted day on every basis. Days up to it never change." rows={byBasis((row) => row.lockedThrough || 'Not locked')} /></td>
+                      <td><Text name={`${name} last run`} value={fund.lastRun ? new Date(fund.lastRun).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'} formula="When the latest run of this fund's books finished, on any basis." rows={byBasis((row) => (row.lastRun ? new Date(row.lastRun).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'))} /></td>
+                      <td className="num"><Text name={`${name} flags`} value={fund.flags} formula="What the last run flagged, added up across bases." rows={byBasis((row) => String(row.flags))} /></td>
+                      <td className="num"><Text name={`${name} events since run`} value={fund.eventsSinceRun} formula="Events recorded or changed since the last run finished, added up across bases." rows={byBasis((row) => String(row.eventsSinceRun))} /></td>
                     </tr>
                   );
                 })}
