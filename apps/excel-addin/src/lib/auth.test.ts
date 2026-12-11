@@ -11,6 +11,7 @@ function session(overrides: Partial<ExcelSession> = {}): ExcelSession {
     expiresAt: NOW / 1000 + 3600,
     userId: 'user-1',
     email: 'analyst@example.com',
+    clientName: 'Acme Capital',
     supabaseUrl: 'https://project.supabase.co',
     anonKey: 'anon',
     ...overrides,
@@ -37,13 +38,20 @@ describe('the sign-in message', () => {
   it('carries the client the sign-in chose, for the pane to show', () => {
     const chosen = parseExcelSessionMessage(excelSessionMessage(session({ clientName: 'Acme Capital' })));
     expect(chosen?.clientName).toBe('Acme Capital');
-    expect(parseExcelSessionMessage(excelSessionMessage(session({ clientName: '  ' })))).toEqual(session());
-
     const auth = new ExcelAuth(browserStore(undefined));
     auth.accept(session());
-    expect(auth.clientName()).toBeNull();
-    auth.accept(session({ clientName: 'Acme Capital' }));
     expect(auth.clientName()).toBe('Acme Capital');
+  });
+
+  it('refuses a sign-in with no client: Excel never works without one', () => {
+    expect(parseExcelSessionMessage(excelSessionMessage(session({ clientName: '  ' })))).toBeNull();
+    const { clientName: _dropped, ...withoutClient } = session();
+    expect(parseExcelSessionMessage(excelSessionMessage(withoutClient as ExcelSession))).toBeNull();
+
+    // A session kept from before a client was required is not used: the pane asks for a sign-in.
+    const store = browserStore(undefined);
+    store.set(SESSION_KEY, JSON.stringify(withoutClient));
+    expect(new ExcelAuth(store).session()).toBeNull();
   });
 
   it('ignores other messages and refuses a non-https project', () => {

@@ -2673,6 +2673,7 @@ export const ME_QUERY = `
         clientCode
         clientName
         isCurrent
+        lastEnteredAt
       }
       workingClient {
         clientId
@@ -3064,12 +3065,6 @@ export const SET_ENTITY_ROLE_ACCESS_MUTATION = `
 export const ENTER_CLIENT_MUTATION = `
   mutation EnterClient($clientId: ID!) {
     enterClient(clientId: $clientId) { success clientId errors { field message code } }
-  }
-`;
-
-export const RESUME_LAST_CLIENT_MUTATION = `
-  mutation ResumeLastClient {
-    resumeLastClient { success resumed clientId errors { field message code } }
   }
 `;
 

@@ -3024,14 +3024,6 @@ type WorkingClient {
   clientName: String!
 }
 
-type ResumeClientResult {
-  success: Boolean!
-  # True when this sign-in entered the client last entered (or the person's only client).
-  resumed: Boolean!
-  clientId: ID
-  errors: [MutationError!]!
-}
-
 type EnterClientResult {
   success: Boolean!
   clientId: ID
@@ -5441,8 +5433,6 @@ type Mutation {
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
   # Enter one of your own clients, as a fresh sign-in into it (tenancy.enter_client).
   enterClient(clientId: ID!): EnterClientResult!
-  # Called once per sign-in: enters the client last entered, or the only one (tenancy.enter_last_client).
-  resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!

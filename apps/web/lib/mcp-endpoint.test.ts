@@ -159,14 +159,31 @@ describe('/api/mcp/<client> locks the sign-in to one client', () => {
   });
 });
 
-describe('/api/mcp, the shared address, is unchanged', () => {
-  it('serves without looking up or choosing a client', async () => {
-    const { state, deps } = fakeSession();
+describe('/api/mcp, the shared address, still works in one client', () => {
+  it('works in a person\'s only client, choosing it on the first request', async () => {
+    const { state, deps, chooseCalls } = fakeSession({ memberOf: [{ client_id: ACME, client_code: 'ACME', client_name: 'Acme Pension' }] });
     const response = await handleMcpEndpoint(request('/api/mcp'), undefined, deps);
     assert.equal(response.status, 200);
-    assert.deepEqual(state.calls.map((call) => call.fn).sort(), ['current_sign_in_decision', 'is_support_agent']);
-    assert.equal(state.chosen, null);
+    assert.equal(chooseCalls().length, 1);
+    assert.equal(state.chosen, ACME);
     assert.deepEqual((state.served[0] as { effects: unknown }).effects, REMOTE_TOOL_EFFECTS);
+  });
+
+  it('keeps the client a sign-in already chose', async () => {
+    const { state, deps, chooseCalls } = fakeSession({ chosen: GLOBEX });
+    const response = await handleMcpEndpoint(request('/api/mcp'), undefined, deps);
+    assert.equal(response.status, 200);
+    assert.equal(chooseCalls().length, 0);
+    assert.equal(state.chosen, GLOBEX);
+  });
+
+  it('refuses a person with several clients until the address names one, and serves nothing', async () => {
+    const { state, deps, chooseCalls } = fakeSession();
+    const response = await handleMcpEndpoint(request('/api/mcp'), undefined, deps);
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /one client at a time/);
+    assert.equal(chooseCalls().length, 0);
+    assert.equal(state.served.length, 0);
   });
 
   it('points a request with no token at the shared metadata', async () => {
@@ -184,7 +201,7 @@ describe('/api/mcp, the shared address, is unchanged', () => {
   });
 
   it('offers a support agent account reading tools only', async () => {
-    const { state, deps } = fakeSession({ supportAgent: true });
+    const { state, deps } = fakeSession({ supportAgent: true, chosen: ACME });
     await handleMcpEndpoint(request('/api/mcp'), undefined, deps);
     assert.deepEqual((state.served[0] as { effects: unknown }).effects, SUPPORT_AGENT_TOOL_EFFECTS);
   });

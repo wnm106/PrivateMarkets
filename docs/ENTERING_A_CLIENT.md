@@ -25,18 +25,31 @@ record of past sessions.
 - **Second factor.** A client that requires one refuses a password-only sign-in.
   The refusal leaves the sign-in where it was. Sign out and in again with the
   authenticator code.
-- **At sign-in.** `resumeLastClient` calls `tenancy.enter_last_client` once per
-  sign-in: the client you last entered, if you still have an account there, or
-  your only client. With accounts in several and none entered yet, the No client
-  chosen notice offers each.
+- **At sign-in.** Every sign-in works in exactly one client. The middleware
+  (`apps/web/lib/client-gate.ts`) holds every app page until the sign-in has
+  entered one: with one account it enters it without asking, with several it
+  sends the person to Choose a client (`/choose-client`), with none to No access.
+  There is no "see both" mode.
+- **The database enforces it.** A person's sign-in (any token carrying a session
+  id) that entered no client acts in none: `tenancy.client_session_ok` is false
+  for every client (`20270130110000_client_required_per_sign_in.sql`). Server
+  code and job sessions (no session id) and a workflow service account's
+  sessions are not narrowed.
 - **Every entry is recorded** in `tenancy.client_entries` (switch, sign-in or
   Excel), which is in the access log (`tenancy.audit_log`).
 
 ## In Excel and the MCP endpoint
 
 The sign-in page offers your own clients only (`tenancy.session_client_choices`)
-and `tenancy.choose_session_client` accepts only those. A choice is once per
-sign-in: sign in again to change it. See [EXCEL_ADDIN.md](EXCEL_ADDIN.md).
+and `tenancy.choose_session_client` accepts only those. Excel always records a
+choice, even for a person with one client, and refuses to connect an account
+with none. The add-in will not use a session that names no client, so one kept
+from before this rule asks for a new sign-in. A choice is once per sign-in: sign
+in again to change it. See [EXCEL_ADDIN.md](EXCEL_ADDIN.md).
+
+The MCP endpoint's shared address (`/api/mcp`) works in the client the sign-in
+chose, or the person's only client; with several it refuses and asks for the
+per-client address (`/api/mcp/<client>`).
 
 ## Giving staff access to a client
 

@@ -9,15 +9,13 @@ import { AppSidebar } from './AppSidebar';
 import { ChatPanel } from './ChatPanel';
 import { TaskWatcher } from './TaskCenter';
 import { LivePage } from './LivePage';
-import { ResumeLastClient } from './ResumeLastClient';
-import { ChooseClientNotice } from './ChooseClientNotice';
 import { RecordWindow } from './RecordWindow';
 import { AttributeInspectProvider } from '@/components/detail/AttributeInspect';
 import type { SurfaceNavLink } from '@/lib/surface-links';
 import type { RecordSurfaceLink } from '@/lib/record-surfaces';
 
 /** Routes rendered without the authenticated application chrome. */
-const BARE_PATHS = ['/welcome', '/login', '/no-access', '/portal', '/excel', '/oauth', '/chat'];
+const BARE_PATHS = ['/welcome', '/login', '/no-access', '/choose-client', '/portal', '/excel', '/oauth', '/chat'];
 
 export function AppChrome({
   children,
@@ -40,14 +38,12 @@ export function AppChrome({
 
   const shell = (
     <div className="app-frame">
-      <ResumeLastClient />
       {/* The assistant is a flex sibling of the page content, so opening it
           compresses the page rather than overlaying it. */}
       <div className="app-shell">
         <AppSidebar surfaceLinks={surfaceLinks} enabledToolHrefs={enabledToolHrefs} />
         <div className="app-shell-main">
           <TopBar />
-          <ChooseClientNotice />
           {/* Before the page, so a page that publishes its own data stays in front. */}
           <LivePage route={routeContext} />
           <main className="main">

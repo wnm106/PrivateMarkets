@@ -51,7 +51,7 @@ type Step =
    * `client` is null for an account in no client. `chosen` is true when this session
    * already holds the choice. `others` are the clients to go back to, when there are any.
    */
-  | { kind: 'confirm'; email: string; client: ClientChoice | null; chosen: boolean; others: ClientChoice[]; error: string | null }
+  | { kind: 'confirm'; email: string; client: ClientChoice; chosen: boolean; others: ClientChoice[]; error: string | null }
   | { kind: 'blocked'; reason: string }
   | { kind: 'sent'; email: string; clientName: string | null }
   | { kind: 'outside' };
@@ -134,7 +134,13 @@ export function ExcelConnect() {
       setStep({ kind: 'client', email, clients });
       return;
     }
-    setStep({ kind: 'confirm', email, client: clients[0] ?? null, chosen: false, others: [], error: null });
+    if (clients.length === 0) {
+      // Excel never works without a client: no account in an open client, no connection.
+      await client.auth.signOut({ scope: 'local' });
+      setStep({ kind: 'blocked', reason: 'This account has no client to work in. Ask a client administrator to add you, then sign in again.' });
+      return;
+    }
+    setStep({ kind: 'confirm', email, client: clients[0], chosen: false, others: [], error: null });
   }, []);
 
   useEffect(() => {
@@ -171,7 +177,7 @@ export function ExcelConnect() {
         return;
       }
       // The session is handed to Excel only once the database holds its client.
-      if (step.client && !step.chosen) {
+      if (!step.chosen) {
         const { error } = await client.schema('tenancy').rpc('choose_session_client', { p_client_id: step.client.id });
         if (error) {
           setStep({ ...step, error: `Excel was not connected: ${step.client.name} could not be set as this sign-in's client. Try again, or use a different account.` });
@@ -184,12 +190,12 @@ export function ExcelConnect() {
         expiresAt: session.expires_at ?? Math.floor(Date.now() / 1000) + (session.expires_in || 3600),
         userId: session.user.id,
         email: session.user.email || '',
-        ...(step.client ? { clientName: step.client.name } : {}),
+        clientName: step.client.name,
         supabaseUrl: publicSupabaseConfig.url,
         anonKey: publicSupabaseConfig.anonKey,
       }));
       forgetBrowserSession('excel');
-      setStep({ kind: 'sent', email: session.user.email || '', clientName: step.client?.name ?? null });
+      setStep({ kind: 'sent', email: session.user.email || '', clientName: step.client.name });
     } finally {
       setWorking(false);
     }
@@ -288,7 +294,7 @@ export function ExcelConnect() {
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
               Excel will read Tapestry data as <span className="font-medium">{step.email || 'you'}</span>
-              {step.client ? <> in <span className="font-medium">{step.client.name}</span></> : null}. Formulas show only what this account can see{step.client ? ' in this client' : ''}.
+              {' '}in <span className="font-medium">{step.client.name}</span>. Formulas show only what this account can see in this client.
             </p>
             {step.error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-800" role="alert">{step.error}</div>
