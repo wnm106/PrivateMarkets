@@ -8,7 +8,7 @@ import { attrBind, InspectValue } from '@/components/detail/InspectValue';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
 import { usePublishTab } from '@/lib/view-context';
-import { type DealCashflowRecords, type ScheduleMonth } from '@tapestrai/graphql/src/lib/cashflow-engine';
+import { recordedKind, TRUE_UP_LABELS, type DealCashflowRecords, type RecordedFlow, type ScheduleMonth, type SchedulePayment, type TrueUpStatus } from '@tapestrai/graphql/src/lib/cashflow-engine';
 import { trancheKey } from '@/lib/deal-tabs/cashflow';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { loadCovenantReadings, loadServicing, rateWords, servicingTab, servicingView, DRAW_STATUS, RATING, SERVICING_TAB, covenantStatus, cushion, formatDay, millions, multiple, percent, plainMillions, thousands, type BookRow, type Covenant, type CovenantReading, type Report, type Terms, type Tranche } from '@/lib/deal-tabs/servicing';
@@ -31,6 +31,7 @@ export function DealServicing({
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
   const [records, setRecords] = useState<DealCashflowRecords | null>(null);
+  const [recorded, setRecorded] = useState<RecordedFlow[] | null>(null);
   const [covenants, setCovenants] = useState<Covenant[]>([]);
   const [readings, setReadings] = useState<Record<string, CovenantReading>>({});
   const [reports, setReports] = useState<Report[]>([]);
@@ -56,6 +57,7 @@ export function DealServicing({
     }
     setTerms(result.value.terms);
     setRecords(result.value.records);
+    setRecorded(result.value.recorded);
     setCovenants(result.value.covenants);
     setReports(result.value.reports);
     setLoading(false);
@@ -71,8 +73,8 @@ export function DealServicing({
     return () => { live = false; };
   }, [asOfDate, dealId]);
   const view = useMemo(
-    () => servicingView({ records, terms, tranches, rows, closeDate, asOfDate, stage, trancheId }),
-    [records, terms, tranches, rows, closeDate, asOfDate, stage, trancheId],
+    () => servicingView({ records, recorded, terms, tranches, rows, closeDate, asOfDate, stage, trancheId }),
+    [records, recorded, terms, tranches, rows, closeDate, asOfDate, stage, trancheId],
   );
   const { debt, fundedTranches, unfundedTranches, initialFunded, initialUnfunded, spread, indexRate, fundedRates, rateDate, sizedDraws, schedule, live, fundCount, drawnToDate, nextPayment, coupon, usage, assumptions, failedChecks, showPik } = view;
 
@@ -88,7 +90,7 @@ export function DealServicing({
   const paymentHow = (payment: NonNullable<typeof nextPayment>, what: string, value: string): Derivation => ({
     title: `${what}, ${formatDay(payment.date, true)}`,
     value,
-    formula: `Our share of each projected flow paid on this date. Interest is the balance times the period's rate times its day-count fraction; the undrawn fee is the undrawn commitment times the fee rate for the period; amortization is the principal due. Total receipts is all three; PIK is added to principal, not paid. ${payment.projected ? 'Projected.' : 'Actual.'}`,
+    formula: `Our share of each projected flow due on this date. Interest is the balance times the period's rate times its day-count fraction; the undrawn fee is the undrawn commitment times the fee rate for the period; amortization is the principal due. Total receipts is all three; PIK is added to principal, not paid. ${payment.projected ? 'Projected.' : 'Due on or before As Of: what was received for it is in Received.'}`,
     rows: [
       ...payment.lines.map((line) => ({
         label: `${line.part}: ${line.label}`,
@@ -101,6 +103,19 @@ export function DealServicing({
       })),
       { label: 'Total receipts', value: plainMillions(payment.total) },
     ],
+  });
+  const receivedHow = (payment: SchedulePayment, what: string, value: string): Derivation => ({
+    title: `${what}, ${formatDay(payment.date, true)}`,
+    value,
+    formula: `Interest and fees due on this date at our share, by tranche, against what our positions received for them, from the cash flows on file as of As Of and Known. A receipt pays the payment period that ended before it came in; an excess first pays an earlier payment still short. Difference is received less due: below zero is still owed.`,
+    rows: (payment.dues || []).flatMap((due) => {
+      const part = debt.find((tranche) => tranche.id === due.part)?.name || 'Tranche';
+      return [
+        { label: `${part}: due`, value: plainMillions(due.expected) },
+        { label: `${part}: received`, sub: [due.receivedOn.length ? `On ${due.receivedOn.map((day) => formatDay(day, true)).join(', ')}` : 'Nothing received', due.note].filter(Boolean).join('. '), value: plainMillions(due.received) },
+        { label: `${part}: ${due.label}`, value: plainMillions(due.difference) },
+      ];
+    }),
   });
   const usageHow = (row: (typeof usage)[number], what: string, value: string): Derivation => ({
     title: `${row.name}, ${what}`,
@@ -159,8 +174,11 @@ export function DealServicing({
         <section className="da-sec">
           <div className="da-sechead">
             <h2>Cash flow roll-forward</h2>
-            <p>Monthly from close. Actuals are shaded, and projections start after the dashed line. Negative cash flow is cash out to the borrower.</p>
+            <p>{schedule.fromRecords
+              ? 'The last year of actual months, then two years of forecast. Actual months are shaded and read the cash flows on file for our positions; forecast starts after the dashed line. Negative cash flow is cash out to the borrower.'
+              : 'Monthly from close, all forecast until the deal funds. Negative cash flow is cash out to the borrower.'}</p>
           </div>
+          {schedule.fromRecords && schedule.recordedCount === 0 && <p className="da-note">No cash flows are on file for our positions in {trancheId === 'ALL' ? 'these tranches' : 'this tranche'} through {formatDay(asOfDate, true)}, so the actual months show nothing received.</p>}
           {assumptions.length > 0 && <p className="da-note">Projection assumes: {assumptions.join(' ')}</p>}
           {failedChecks.length > 0 && <p className="da-note">Check failed: {failedChecks.join(' ')}</p>}
           <div className="da-tabs" role="tablist" aria-label="Tranche" style={{ marginTop: 8 }}>
@@ -171,7 +189,7 @@ export function DealServicing({
               </button>
             ))}
           </div>
-          <RollForward months={schedule.months} showPik={showPik} />
+          <RollForward months={schedule.months} showPik={showPik} fromRecords={schedule.fromRecords} />
         </section>
       )}
 
@@ -188,6 +206,8 @@ export function DealServicing({
                   <th className="num">Amortization</th>
                   <th className="num">Total receipts</th>
                   <th className="num">PIK accrued</th>
+                  {schedule.fromRecords && <th className="num">Received</th>}
+                  {schedule.fromRecords && <th className="num">Difference</th>}
                   <th>Status</th>
                 </tr>
               </thead>
@@ -200,7 +220,9 @@ export function DealServicing({
                     <td className="num"><Derived name="Amortization" how={() => paymentHow(payment, 'Amortization', plainMillions(payment.amortization))}>{plainMillions(payment.amortization)}</Derived></td>
                     <td className="num"><b><Derived name="Total receipts" how={() => paymentHow(payment, 'Total receipts', plainMillions(payment.total))}>{plainMillions(payment.total)}</Derived></b></td>
                     <td className="num">{payment.pik ? <Derived name="PIK accrued" how={() => paymentHow(payment, 'PIK accrued', plainMillions(payment.pik))}>{plainMillions(payment.pik)}</Derived> : '—'}</td>
-                    <td><span className={payment.projected ? 'da-st na' : 'da-st ok'}>{payment.projected ? 'Projected' : 'Actual'}</span></td>
+                    {schedule.fromRecords && <td className="num">{payment.status ? <Derived name="Received" how={() => receivedHow(payment, 'Received', plainMillions(payment.received || 0))}>{plainMillions(payment.received || 0)}</Derived> : '—'}</td>}
+                    {schedule.fromRecords && <td className="num">{payment.status ? <Derived name="Difference" how={() => receivedHow(payment, 'Difference', plainMillions(payment.difference || 0))}>{plainMillions(payment.difference || 0)}</Derived> : '—'}</td>}
+                    <td><span className={`da-st ${payment.status ? STATUS_CLASS[payment.status] : 'na'}`}>{payment.status ? TRUE_UP_LABELS[payment.status] : payment.projected ? 'Projected' : 'Due'}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -356,31 +378,108 @@ export function DealServicing({
   );
 }
 
-function RollForward({ months, showPik }: { months: ScheduleMonth[]; showPik: boolean }) {
-  const lines: Array<{ label: string; band?: string; pick: (month: ScheduleMonth) => string; strong?: boolean; how?: string }> = [
+const STATUS_CLASS: Record<TrueUpStatus, string> = {
+  SETTLED: 'ok', OWED_BACK: 'near', SHORT: 'near', UNPAID: 'breach', NOT_DUE: 'na', PART_PERIOD: 'na', NO_RATE: 'na',
+};
+
+/** A dollar amount in full, for the cash flow records behind an actual figure. */
+function dollars(amount: number): string {
+  const body = Math.abs(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return amount < 0 ? `(${body})` : body;
+}
+
+type Line = {
+  label: string;
+  band?: string;
+  pick: (month: ScheduleMonth) => string;
+  strong?: boolean;
+  how?: string;
+  /** In an actual month, the line adds up these cash flows on file. */
+  onFile?: (flow: RecordedFlow) => boolean;
+  /** In an actual month, how the line is worked out instead. */
+  actualHow?: string;
+  /** Shown only when the past months read the records. */
+  recordsOnly?: boolean;
+};
+
+const KIND = (kinds: string[]) => (flow: RecordedFlow) => kinds.includes(recordedKind(flow.type));
+
+function RollForward({ months, showPik, fromRecords }: { months: ScheduleMonth[]; showPik: boolean; fromRecords: boolean }) {
+  const all: Line[] = [
     { label: 'Commitment amount', how: `Our hold of the facility: funded plus unfunded commitments, less what has been repaid.`, pick: (month) => thousands(month.commitment) },
     { label: 'Opening balance', how: `Last month's closing balance.`, pick: (month) => thousands(month.opening), strong: true },
-    { label: 'Undrawn commitment', how: `The commitment less the drawn balance.`, pick: (month) => thousands(month.undrawn) },
-    { label: 'Principal drawdown', how: `Our share of draws dated in the month.`, pick: (month) => thousands(month.drawdown, true) },
-    { label: 'Principal repayment', how: `Scheduled amortization paid in the month.`, pick: (month) => thousands(month.repayment, true) },
+    { label: 'Undrawn commitment', how: `The commitment less the drawn balance.`, actualHow: `Our hold of the commitment less what our positions have drawn, from the cash flows on file.`, pick: (month) => thousands(month.undrawn) },
+    { label: 'Principal drawdown', how: `Our share of draws dated in the month.`, actualHow: `Purchases, fundings and draws on file for our positions in the month, at face where the cash flow gives one.`, onFile: KIND(['DRAW']), pick: (month) => thousands(month.drawdown, true) },
+    { label: 'Principal repayment', how: `Scheduled amortization paid in the month.`, actualHow: `Repayments, paydowns, prepayments and sales on file for our positions in the month, at face where the cash flow gives one.`, onFile: KIND(['REPAY']), pick: (month) => thousands(month.repayment, true) },
     { label: 'Cash', band: 'Cash', pick: () => '' },
     { label: 'Index rate', how: `The index for the accrual period, after any floor or cap: from the forward curve, a contract fixing, or the deal's flat index rate. Weighted by balance across tranches.`, pick: (month) => percent(month.indexRate) },
     { label: 'Cash spread', how: `The tranche's cash spread over the index. A fixed coupon shows here in full.`, pick: (month) => percent(month.spread) },
     { label: 'Total cash coupon', how: `Index rate plus cash spread.`, pick: (month) => percent(month.coupon) },
-    { label: 'Cash interest', how: `The balance times the cash coupon times the day-count fraction of the days in the month.`, pick: (month) => thousands(month.cashInterest, true) },
+    { label: 'Cash interest', how: `The balance times the cash coupon times the day-count fraction of the days in the month.`, actualHow: `What the terms accrued in the month at our share: the contract balance times the cash coupon times the day-count fraction. What was received is Paid cash.`, pick: (month) => thousands(month.cashInterest, true) },
     { label: 'Undrawn fee', how: `The undrawn commitment times the undrawn fee rate times the day-count fraction of the days in the month.`, pick: (month) => thousands(month.undrawnFee, true) },
-    { label: 'Accrued cash', how: `Cash interest and fees accrued since the last payment.`, pick: (month) => thousands(month.accruedCash, true) },
-    { label: 'Paid cash', how: `Accrued cash paid on a payment month.`, pick: (month) => thousands(month.paidCash, true), strong: true },
+    { label: 'Accrued cash', how: `Cash interest and fees accrued since the last payment.`, actualHow: `Cash interest and fees accrued and not yet received: anything short or unpaid stays here.`, pick: (month) => thousands(month.accruedCash, true) },
+    { label: 'Paid cash', how: `Accrued cash paid on a payment month.`, actualHow: `Interest and fees received in the month, from the cash flows on file for our positions.`, onFile: KIND(['INTEREST', 'FEE']), pick: (month) => thousands(month.paidCash, true), strong: true },
+    { label: 'Against expected', band: 'Against expected', pick: () => '', recordsOnly: true },
+    { label: 'Payment due', how: `Interest and fees due on payments dated in the month, at our share, from the terms.`, pick: (month) => (month.actual ? thousands(month.expected, true) : ''), recordsOnly: true },
+    { label: 'Received for it', how: `What our positions received for the payments due in the month. A receipt pays the payment period that ended before it came in; an excess first pays an earlier payment still short.`, pick: (month) => (month.actual ? thousands(month.received, true) : ''), recordsOnly: true },
+    { label: 'Difference', how: `Received less due. Below zero is still owed; above zero is owed back or nets against the next payment.`, pick: (month) => (month.actual && month.difference != null ? thousands(month.difference, true) : ''), strong: true, recordsOnly: true },
+    { label: 'Payment status', how: `Settled, Short, Unpaid or Owed back, by the accounting true-up.`, pick: (month) => (month.status ? TRUE_UP_LABELS[month.status] : ''), recordsOnly: true },
     { label: 'PIK', band: 'PIK', pick: () => '' },
     { label: 'PIK coupon', how: `The tranche's PIK rate.`, pick: (month) => (showPik ? percent(month.pikRate) : '—') },
     { label: 'PIK interest', how: `The balance times the PIK rate times the day-count fraction of the days in the month.`, pick: (month) => thousands(showPik ? month.pikInterest : 0, true) },
     { label: 'Accrued PIK interest', how: `PIK interest accrued since the last payment.`, pick: (month) => thousands(showPik ? month.accruedPik : null, true) },
-    { label: 'Capitalised PIK', how: `Accrued PIK added to principal on a payment month.`, pick: (month) => thousands(showPik ? month.capitalisedPik : 0, true) },
+    { label: 'Capitalised PIK', how: `Accrued PIK added to principal on a payment month.`, actualHow: `PIK capitalised on file for our positions in the month.`, onFile: KIND(['PIK']), pick: (month) => thousands(month.capitalisedPik, true) },
     { label: 'PIK payment', how: `PIK paid in cash rather than capitalised.`, pick: (month) => thousands(showPik ? month.pikPayment : 0, true) },
     { label: 'Closing balance', how: `Opening balance plus drawdowns and capitalised PIK, less repayments.`, pick: (month) => thousands(month.closing), strong: true },
-    { label: 'Cash flow', how: `Cash received less cash drawn by the borrower in the month. Negative is cash out to the borrower.`, pick: (month) => thousands(month.cashFlow, true), strong: true },
+    { label: 'Cash flow', how: `Cash received less cash drawn by the borrower in the month. Negative is cash out to the borrower.`, actualHow: `Every cash flow on file for our positions in the month that moves money: cash paid out on a purchase or draw is negative, cash received positive.`, onFile: () => true, pick: (month) => thousands(month.cashFlow, true), strong: true },
     { label: 'Cumulative cash flow', how: `Every month's cash flow through this one, added up.`, pick: (month) => thousands(month.cumulative), strong: true },
   ];
+  const showDue = fromRecords && months.some((month) => month.actual);
+  const lines = all.filter((line) => showDue || !line.recordsOnly);
+  const cls = (month: ScheduleMonth) => `num${month.forecastStart ? ' cut' : ''}${month.actual ? ' actual' : ''}`;
+  const how = (line: Line, month: ScheduleMonth): Derivation => {
+    const value = line.pick(month);
+    const title = `${line.label}, ${month.label}`;
+    if (month.actual && fromRecords && line.onFile) {
+      const flows = month.recorded.filter(line.onFile);
+      return {
+        title,
+        value,
+        formula: `${line.actualHow || line.how || line.label} Actual. In $ thousands.${flows.length ? '' : ' Nothing on file in the month.'}`,
+        rows: flows.map((flow) => ({
+          label: flow.name,
+          sub: `${flow.type}, ${formatDay(flow.date, true)}`,
+          value: dollars(flow.amount),
+          bind: attrBind(flow.id, 'CASH_FLOW', 'AMOUNT', 'Amount', flow.name),
+        })),
+      };
+    }
+    if (month.actual && fromRecords && line.recordsOnly) {
+      return {
+        title,
+        value,
+        formula: `${line.how} In $ thousands.${month.dues.length ? '' : ' No payment was due in the month.'}`,
+        rows: month.dues.flatMap((due) => [
+          { label: `Due ${formatDay(due.payDate, true)}`, value: dollars(due.expected) },
+          { label: 'Received for it', sub: [due.receivedOn.length ? `On ${due.receivedOn.map((day) => formatDay(day, true)).join(', ')}` : 'Nothing received', due.note].filter(Boolean).join('. '), value: dollars(due.received) },
+          { label: due.label, value: dollars(due.difference) },
+        ]),
+      };
+    }
+    return {
+      title,
+      value,
+      formula: `${(month.actual && fromRecords && line.actualHow) || line.how || line.label} ${month.actual ? 'Actual.' : 'Forecast.'} In $ thousands.`,
+      rows: [
+        { label: 'Opening balance', value: thousands(month.opening) },
+        { label: 'Drawdown', value: thousands(month.drawdown, true) },
+        { label: 'Repayment', value: thousands(month.repayment, true) },
+        { label: 'Cash coupon', value: percent(month.coupon) },
+        ...month.rates.map((rate) => ({ label: rate.label, sub: rateWords(rate.build), value: percent(rate.build.allIn) })),
+        { label: 'Closing balance', value: thousands(month.closing) },
+      ],
+    };
+  };
 
   return (
     <div className="da-gridwrap">
@@ -389,13 +488,13 @@ function RollForward({ months, showPik }: { months: ScheduleMonth[]; showPik: bo
           <tr>
             <th>$ thousands</th>
             {months.map((month) => (
-              <th key={month.key} className={`num${month.forecastStart ? ' cut' : ''}${month.actual ? ' actual' : ''}`}>{month.label}</th>
+              <th key={month.key} className={cls(month)}>{month.label}</th>
             ))}
           </tr>
           <tr>
             <th>Actual or forecast</th>
             {months.map((month) => (
-              <th key={month.key} className={`num${month.forecastStart ? ' cut' : ''}${month.actual ? ' actual' : ''}`}>{month.actual ? 'Actual' : 'Forecast'}</th>
+              <th key={month.key} className={cls(month)}>{month.actual ? 'Actual' : 'Forecast'}</th>
             ))}
           </tr>
         </thead>
@@ -408,23 +507,16 @@ function RollForward({ months, showPik }: { months: ScheduleMonth[]; showPik: bo
             ) : (
               <tr key={line.label}>
                 <td>{line.strong ? <b>{line.label}</b> : line.label}</td>
-                {months.map((month) => (
-                  <td key={month.key} className={`num${month.forecastStart ? ' cut' : ''}${month.actual ? ' actual' : ''}`}>
-                    <Derived name={line.label} how={() => ({
-                      title: `${line.label}, ${month.label}`,
-                      value: line.pick(month),
-                      formula: `${line.how || line.label} ${month.actual ? 'Actual.' : 'Forecast.'} In $ thousands.`,
-                      rows: [
-                        { label: 'Opening balance', value: thousands(month.opening) },
-                        { label: 'Drawdown', value: thousands(month.drawdown, true) },
-                        { label: 'Repayment', value: thousands(month.repayment, true) },
-                        { label: 'Cash coupon', value: percent(month.coupon) },
-                        ...month.rates.map((rate) => ({ label: rate.label, sub: rateWords(rate.build), value: percent(rate.build.allIn) })),
-                        { label: 'Closing balance', value: thousands(month.closing) },
-                      ],
-                    })}>{line.strong ? <b>{line.pick(month)}</b> : line.pick(month)}</Derived>
-                  </td>
-                ))}
+                {months.map((month) => {
+                  const shown = line.pick(month);
+                  if (!shown) return <td key={month.key} className={cls(month)} />;
+                  const tone = line.label === 'Payment status' && month.status ? <span className={`da-st ${STATUS_CLASS[month.status]}`}>{shown}</span> : line.strong ? <b>{shown}</b> : shown;
+                  return (
+                    <td key={month.key} className={cls(month)}>
+                      <Derived name={line.label} how={() => how(line, month)}>{tone}</Derived>
+                    </td>
+                  );
+                })}
               </tr>
             )
           ))}

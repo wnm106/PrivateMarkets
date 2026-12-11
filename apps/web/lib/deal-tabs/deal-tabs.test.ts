@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { closingFigures, closingTab } from './closing';
 import { syndicateBook, syndicateTab } from './syndicate';
 import { outcome } from './common';
+import { scheduleWindow } from './servicing';
 
 const tranches = [
   { id: 't1', name: 'Term Loan', size: 100, instrumentType: 'LOAN' },
@@ -52,5 +53,11 @@ describe('deal tab stories', () => {
     assert.deepEqual(outcome({ aborted: true }, () => 1), { aborted: true });
     assert.deepEqual(outcome({ error: { message: 'no' } }, () => 1), { error: 'no' });
     assert.deepEqual(outcome({}, () => 1), { value: 1 });
+  });
+
+  it('shows the last year of actual months and two years of forecast once closed', () => {
+    assert.deepEqual(scheduleWindow({ closeDate: '2023-10-09', asOfDate: '2026-12-11', live: true }), { months: 63, showFrom: '2025-12' });
+    assert.deepEqual(scheduleWindow({ closeDate: '2026-06-15', asOfDate: '2026-12-11', live: true }), { months: 31, showFrom: '2026-06' });
+    assert.deepEqual(scheduleWindow({ closeDate: '2027-01-14', asOfDate: '2026-12-11', live: false }), {});
   });
 });

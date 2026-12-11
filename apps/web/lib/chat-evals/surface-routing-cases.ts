@@ -69,6 +69,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Servicing tab's actual months: the cash flows on file for our positions against what was due.
+    name: 'deal servicing actuals',
+    question: 'On Project Linden, did we receive the interest that was due over the last year, and was any payment short or unpaid?',
+    recordName: 'Project Linden',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Financials tab: reported quarters, then the borrower's forecast plans after the last one reported.
     name: 'deal financials',
     question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
