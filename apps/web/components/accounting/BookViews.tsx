@@ -2605,7 +2605,10 @@ function GlFeed({ story, view, name, onChanged }: { story: Data<'ledger'>['glFee
 
 function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { data: Data<'fund'> }) {
   const name = view.bookName;
-  const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : 'capital';
+  // With no owners recorded but a place in a structure, the tab opens on Structure.
+  const ownersRecorded = Boolean(data.capital && (data.capital.classes.length || data.capital.interests.length));
+  const inStructure = Boolean(data.structure && (data.structure.holds.length || data.structure.heldBy.length));
+  const chosen = (FUND_PART_KEYS as string[]).includes(part || '') ? (part as keyof typeof BOOK_FUND_PARTS) : !ownersRecorded && inStructure ? 'structure' : 'capital';
   return (
     <div className="acct-tab">
       <Tabs keys={FUND_PART_KEYS} labels={asLabels(BOOK_FUND_PARTS)} tab={chosen} onTab={onPart} />
